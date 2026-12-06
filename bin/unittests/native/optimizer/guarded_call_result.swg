@@ -43,7 +43,7 @@ func lookupAlternative(table: [*] u64, key, bias, scale: u64)->u64
     var sum = 0_u64
     for key in 16_u64
     {
-        sum += lookup(&table[0], key, 5, 2)
+        sum += lookup(ref table[0], key, 5, 2)
     }
 
     var expected = 0_u64
@@ -62,7 +62,7 @@ func lookupAlternative(table: [*] u64, key, bias, scale: u64)->u64
     expected    = 0
     for key in 16_u64
     {
-        sum += lookupAlternative(&table[0], key, 5, 2)
+        sum += lookupAlternative(ref table[0], key, 5, 2)
         let value = key < 8 and key != 2 ? key : key * 3 + 1
         expected += value * 2 + 5 + key
     }

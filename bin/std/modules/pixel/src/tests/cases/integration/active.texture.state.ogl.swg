@@ -49,49 +49,49 @@ func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget, red,
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
     var cpuRed = createSolidActiveTexture(reference, 255, 0, 0)
-    defer reference.removeTexture(&cpuRed)
+    defer reference.removeTexture(ref cpuRed)
     var cpuBlue = createSolidActiveTexture(reference, 0, 0, 255)
-    defer reference.removeTexture(&cpuBlue)
+    defer reference.removeTexture(ref cpuBlue)
     var cpuTarget = reference.createRenderTarget(ActiveTextureStateWidth, ActiveTextureStateHeight)
-    defer reference.deleteRenderTarget(&cpuTarget)
-    drawActiveTextureStatePass(reference, &cpuTarget, cpuRed, cpuBlue, false)
-    drawActiveTextureStatePass(reference, &cpuTarget, cpuRed, cpuBlue, true)
-    let expected = reference.readRenderTarget(&cpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
+    defer reference.deleteRenderTarget(ref cpuTarget)
+    drawActiveTextureStatePass(reference, ref cpuTarget, cpuRed, cpuBlue, false)
+    drawActiveTextureStatePass(reference, ref cpuTarget, cpuRed, cpuBlue, true)
+    let expected = reference.readRenderTarget(ref cpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
     Swag.require(expected.isValid())
 
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, ActiveTextureStateWidth, ActiveTextureStateHeight)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     var gpuRed = createSolidActiveTexture(gpu, 255, 0, 0)
-    defer gpu.removeTexture(&gpuRed)
+    defer gpu.removeTexture(ref gpuRed)
     var gpuBlue = createSolidActiveTexture(gpu, 0, 0, 255)
-    defer gpu.removeTexture(&gpuBlue)
+    defer gpu.removeTexture(ref gpuBlue)
     var gpuTarget = gpu.createRenderTarget(ActiveTextureStateWidth, ActiveTextureStateHeight)
-    defer gpu.deleteRenderTarget(&gpuTarget)
+    defer gpu.deleteRenderTarget(ref gpuTarget)
 
-    drawActiveTextureStatePass(gpu, &gpuTarget, gpuRed, gpuBlue, false)
+    drawActiveTextureStatePass(gpu, ref gpuTarget, gpuRed, gpuBlue, false)
 
     // Mutate the public context between streams and leave an unrelated texture unit active.
     glActiveTexture(GL_TEXTURE1)
     glBindTexture(GL_TEXTURE_2D, cast(GLuint, gpuRed.handle))
-    drawActiveTextureStatePass(gpu, &gpuTarget, gpuRed, gpuBlue, true)
+    drawActiveTextureStatePass(gpu, ref gpuTarget, gpuRed, gpuBlue, true)
 
-    let actual = gpu.readRenderTarget(&gpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
-    Testing.assertImagesNear(&expected, &actual, "active.texture.state.external", {maxChannelDelta: 0})
+    let actual = gpu.readRenderTarget(ref gpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
+    Testing.assertImagesNear(ref expected, ref actual, "active.texture.state.external", {maxChannelDelta: 0})
     Swag.require(actual.pixelColor(4, 4) == Color.fromArgb(Argb.Red) and
                  actual.pixelColor(20, 4) == Color.fromArgb(Argb.Blue) and
                  actual.pixelColor(40, 4) == Color.fromArgb(Argb.Magenta))

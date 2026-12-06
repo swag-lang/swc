@@ -9,7 +9,7 @@ using Core
 
 impl Encoder
 {
-    mtd setQuantTable(basicTable: const [*] u8, newTable: [*] u8)
+    mtd setQuantTable(basicTable: [*] const u8, newTable: [*] u8)
     {
         for i in 64
         {
@@ -89,7 +89,7 @@ impl Encoder
     const ChromaAcCodes = #run compileCodes!{256}(StdAcChrominanceNrCodes, StdAcChrominanceValues, true)
 
     // A symbol already determines the category. Keep the shifted prefix and combined bit count.
-    func(Size: u64) compileCodes(counts, symbols: const [..] u8, ac: bool)->[Size] u32
+    func compileCodes!{Size: u64}(counts, symbols: [..] const u8, ac: bool)->[Size] u32
     {
         var packed: #returntype
         if ac

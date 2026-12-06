@@ -25,7 +25,7 @@ func localAlignmentRemainder()->u64
     var value: LocalAligned64
     value.values[3] = 37
     Swag.assert(value.values[3] == 37)
-    return cast(u64, &value) % 64
+    return cast(u64, ref value) % 64
 }
 
 #[Swag.NoInline]
@@ -33,7 +33,7 @@ func nestedAlignmentRemainder(depth: u32)->u64
 {
     var value: LocalAligned64
     value.values[2] = depth
-    var remainder = localAlignmentRemainder() | (cast(u64, &value) % 64)
+    var remainder = localAlignmentRemainder() | (cast(u64, ref value) % 64)
     if depth != 0
     {
         remainder |= nestedAlignmentRemainder(depth - 1)
@@ -51,12 +51,12 @@ func nestedAlignmentRemainder(depth: u32)->u64
 #test
 {
     var values: [3]LocalAlignedField
-    for &value, index in values
+    for ref value, index in values
     {
         value.head = cast(u8, index + 1)
         value.hot  = index + 17
         Swag.require(cast(u64, value) % 128 == 0)
-        Swag.require(cast(u64, &value.hot) % 128 == 0)
+        Swag.require(cast(u64, ref value.hot) % 128 == 0)
     }
     for value, index in values
     {
@@ -68,10 +68,10 @@ func nestedAlignmentRemainder(depth: u32)->u64
 func makeAlignedLocal(seed: u64)->LocalAligned32
 {
     var result: LocalAligned32
-    Swag.assert(cast(u64, &result) % 32 == 0)
-    for &value, index in result.values
+    Swag.assert(cast(u64, ref result) % 32 == 0)
+    for ref value, index in result.values
     {
-        value[] = seed + index
+        deref value = seed + index
     }
     return result
 }
@@ -79,7 +79,7 @@ func makeAlignedLocal(seed: u64)->LocalAligned32
 #test
 {
     let value = makeAlignedLocal(41)
-    Swag.require(cast(u64, &value) % 32 == 0)
+    Swag.require(cast(u64, ref value) % 32 == 0)
     for entry, index in value.values
     {
         Swag.require(entry == 41 + index)

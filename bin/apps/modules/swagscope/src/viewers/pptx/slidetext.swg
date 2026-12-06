@@ -28,83 +28,83 @@ private impl RunStyle
     {
         if not readerStyle and (.size or not .color.isEmpty())
         {
-            paragraph[] += "<span style=\""
+            deref paragraph += "<span style=\""
             if .size
             {
                 let pixels = cast(f32, Math.clamp(.size, 100_u32, 40000)) / 100 * 96 / 72
-                paragraph[] += Format.toString("font-size:%{f4}vw;", pixels / pageWidth * 100)
+                deref paragraph += Format.toString("font-size:%{f4}vw;", pixels / pageWidth * 100)
             }
 
             if not .color.isEmpty()
             {
-                paragraph[] += Format.toString("color:#%;", .color)
+                deref paragraph += Format.toString("color:#%;", .color)
             }
 
-            paragraph[] += "\">"
+            deref paragraph += "\">"
         }
 
         if .bold
         {
-            paragraph[] += "<b>"
+            deref paragraph += "<b>"
         }
 
         if .italic
         {
-            paragraph[] += "<i>"
+            deref paragraph += "<i>"
         }
 
         if .underline
         {
-            paragraph[] += "<u>"
+            deref paragraph += "<u>"
         }
 
         if .strike
         {
-            paragraph[] += "<s>"
+            deref paragraph += "<s>"
         }
 
-        paragraph[] += run[]
+        deref paragraph += deref run
         if .strike
         {
-            paragraph[] += "</s>"
+            deref paragraph += "</s>"
         }
 
         if .underline
         {
-            paragraph[] += "</u>"
+            deref paragraph += "</u>"
         }
 
         if .italic
         {
-            paragraph[] += "</i>"
+            deref paragraph += "</i>"
         }
 
         if .bold
         {
-            paragraph[] += "</b>"
+            deref paragraph += "</b>"
         }
 
         if not readerStyle and (.size or not .color.isEmpty())
         {
-            paragraph[] += "</span>"
+            deref paragraph += "</span>"
         }
 
-        run[].clear()
+        (deref run).clear()
     }
 }
 
 impl SlideText
 {
-    func parse(source: string, images: *Package.ImageCatalog, theme: const *SlideTheme, pageWidth: f32, readerStyle = false)->SlideText fail
+    func parse(source: string, images: *Package.ImageCatalog, theme: *const SlideTheme, pageWidth: f32, readerStyle = false)->SlideText fail
     {
-        func readPictureExtent(token: const *Package.Token, width, height: *u32)
+        func readPictureExtent(token: *const Package.Token, width, height: *u32)
         {
             let cx = catch StrConv.toU64(token.attribute("cx") orelse "") { return; }
             let cy = catch StrConv.toU64(token.attribute("cy") orelse "") { return; }
             if cx >= 9525 and cy >= 9525 and cx <= 39_014_400 and cy <= 39_014_400
             {
-                width[]  = cast(u32, (cx + 4762) / 9525)
-                height[] = cast(u32, (cy + 4762) / 9525)
+                deref width  = cast(u32, (cx + 4762) / 9525)
+                deref height = cast(u32, (cy + 4762) / 9525)
             }
         }
 
@@ -133,7 +133,7 @@ impl SlideText
         var pictureDescription:  String
         var pictureWidth:        u32
         var pictureHeight:       u32
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -170,7 +170,7 @@ impl SlideText
                     {
                         result.plainText += value
                         result.plainText += " "
-                        Package.appendHtmlEscaped(&paragraph, value)
+                        Package.appendHtmlEscaped(ref paragraph, value)
                         paragraph += " "
                     }
                 }
@@ -222,7 +222,7 @@ impl SlideText
 
                         label += " "
                         result.plainText += label
-                        Package.appendHtmlEscaped(&paragraph, label)
+                        Package.appendHtmlEscaped(ref paragraph, label)
                     }
                     else
                     {
@@ -305,7 +305,7 @@ impl SlideText
                 }
                 else if inPicture and token.isElement("ext") and not pictureWidth
                 {
-                    readPictureExtent(&token, &pictureWidth, &pictureHeight)
+                    readPictureExtent(ref token, ref pictureWidth, ref pictureHeight)
                 }
 
                 if token.empty and token.isElement("pic")
@@ -313,7 +313,7 @@ impl SlideText
                     inPicture   = false
                     result.omittedImages += 1
                     result.html += "<p>"
-                    Package.appendHtmlEscaped(&result.html, texts().ui_ImageOmitted)
+                    Package.appendHtmlEscaped(ref result.html, texts().ui_ImageOmitted)
                     result.html += "</p>"
                 }
 
@@ -330,7 +330,7 @@ impl SlideText
 
                 if token.empty and token.isElement("r")
                 {
-                    runStyle.append(&paragraph, &run, pageWidth, readerStyle)
+                    runStyle.append(ref paragraph, ref run, pageWidth, readerStyle)
                     inRun = false
                 }
             }
@@ -341,7 +341,7 @@ impl SlideText
                     result.plainText += '\n'_u8
                     if inRun
                     {
-                        runStyle.append(&paragraph, &run, pageWidth, readerStyle)
+                        runStyle.append(ref paragraph, ref run, pageWidth, readerStyle)
                     }
 
                     result.html += "<p"
@@ -366,7 +366,7 @@ impl SlideText
                 }
                 else if token.isElement("r")
                 {
-                    runStyle.append(&paragraph, &run, pageWidth, readerStyle)
+                    runStyle.append(ref paragraph, ref run, pageWidth, readerStyle)
                     inRun = false
                 }
                 else if token.isElement("rPr")
@@ -393,11 +393,11 @@ impl SlideText
                     if image.isEmpty()
                     {
                         result.omittedImages += 1
-                        Package.appendHtmlEscaped(&result.html, texts().ui_ImageOmitted)
+                        Package.appendHtmlEscaped(ref result.html, texts().ui_ImageOmitted)
                         if not pictureDescription.isEmpty()
                         {
                             result.html += ": "
-                            Package.appendHtmlEscaped(&result.html, pictureDescription)
+                            Package.appendHtmlEscaped(ref result.html, pictureDescription)
                         }
                     }
                     else
@@ -413,11 +413,11 @@ impl SlideText
                 result.plainText += token.text
                 if inRun
                 {
-                    Package.appendHtmlEscaped(&run, token.text)
+                    Package.appendHtmlEscaped(ref run, token.text)
                 }
                 else
                 {
-                    Package.appendHtmlEscaped(&paragraph, token.text)
+                    Package.appendHtmlEscaped(ref paragraph, token.text)
                 }
             }
 

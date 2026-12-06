@@ -17,7 +17,7 @@ enum SceneLayout
 struct SceneView
 {
     path:            String
-    document:        *ViewerWindow?
+    document:        maybe *ViewerWindow
     reading:         ViewerReadingState
     readState:       bool
     explorerState:   ExplorerFolderState
@@ -130,7 +130,7 @@ impl ViewerScene
 
     mtd packCells()
     {
-        for &view in .views
+        for ref view in .views
         {
             view.cellPlusOne = 0
         }
@@ -147,7 +147,7 @@ impl ViewerScene
 
         if sparse
         {
-            for &view, i in .views
+            for ref view, i in .views
             {
                 view.cellPlusOne = .cellOf(i) + 1
             }
@@ -241,7 +241,7 @@ impl ViewerScene
         var view = #move .views[first]
         .views[first]  = #move .views[second]
         .views[second] = #move view
-        swap(&.views[first].cellPlusOne, &.views[second].cellPlusOne)
+        swap(ref .views[first].cellPlusOne, ref .views[second].cellPlusOne)
         .links.leader = remapSwappedView(.links.leader, first, second)
         .links.solo   = remapSwappedView(.links.solo, first, second)
     }
@@ -266,8 +266,8 @@ struct ViewerWorkspace
     late primary:        *ViewerWindow
     late tabs:           *SceneTabs
     late newTabButton:   *IconButton
-    columnDividers:      [3] (*SceneDivider?)
-    rowDividers:         [3] (*SceneDivider?)
+    columnDividers:      [3] maybe *SceneDivider
+    rowDividers:         [3] maybe *SceneDivider
     late mediaLinks:     *CaptionButton
     late mediaTransport: *CaptionButton
     late mediaPlayPause: *CaptionButton
@@ -278,7 +278,7 @@ struct ViewerWorkspace
     paintedScene:        u64
     sceneCaptionPending: bool
     retiring:            Array!{*ViewerWindow}
-    retireTimer:         *Timer?
+    retireTimer:         maybe *Timer
     restored:            Array!{SavedScene}
     restoredTab:         u64
     restoreScan:         ViewerPrivacyScan
@@ -287,22 +287,22 @@ struct ViewerWorkspace
     startupLayout:       SceneLayout
     switchOrder:         Array!{u64}
     switchCursor:        u64
-    switcher:            *FloatingPanel?
-    switchBackdrop:      *Wnd?
+    switcher:            maybe *FloatingPanel
+    switchBackdrop:      maybe *Wnd
     focusOnGrid:         bool     // The title strip has released the cell while the scene keeps its playback leader.
-    hoveredDocument:     *ViewerWindow?
+    hoveredDocument:     maybe *ViewerWindow
     pointerKnown:        bool
     pointerPosition:     Math.Point
-    maxHint:             *HintLine?
-    maxHintTimer:        *Timer?
-    comparison:          *SceneComparison?
-    comparisonScene:     *ViewerScene?
-    comparisonSheet:     *ComparisonSheet?
-    mediaTimer:          *Timer?
+    maxHint:             maybe *HintLine
+    maxHintTimer:        maybe *Timer
+    comparison:          maybe *SceneComparison
+    comparisonScene:     maybe *ViewerScene
+    comparisonSheet:     maybe *ComparisonSheet
+    mediaTimer:          maybe *Timer
     mediaPlayKeyDown:    bool
     alignSound:          SceneSoundAlignment
     dropView:            u64 = Swag.U64.Max
-    vacancy:             *ViewerWindow?
+    vacancy:             maybe *ViewerWindow
     vacantCell:          u64
     readingLinksBusy:    bool
 }
@@ -379,7 +379,7 @@ impl ViewerWorkspace
         return result
     }
 
-    mtd scene()->*ViewerScene?
+    mtd scene()->maybe *ViewerScene
     {
         if .active >= .scenes.count
         {
@@ -405,7 +405,7 @@ impl ViewerWorkspace
         return scene.views[scene.active].document orelse .primary
     }
 
-    mtd sceneName(scene: const *ViewerScene)->String
+    mtd sceneName(scene: *const ViewerScene)->String
     {
         if scene.views.isEmpty()
         {
@@ -468,7 +468,7 @@ impl ViewerWorkspace
 
         if not view.explorerState.path.isEmpty()
         {
-            document.openExplorer(view.path, restore: &view.explorerState, history: &view.explorerHistory)
+            document.openExplorer(view.path, restore: ref view.explorerState, history: ref view.explorerHistory)
             return
         }
 
@@ -530,7 +530,7 @@ impl ViewerWorkspace
         .openScene(paths.toSlice(), .Single, remember: remember, manual: newTab)
     }
 
-    mtd openScene(paths: const [..] String, layout: SceneLayout, compare = false, remember = true, manual = false)
+    mtd openScene(paths: [..] const String, layout: SceneLayout, compare = false, remember = true, manual = false)
     {
         if not paths.count
         {
@@ -552,11 +552,11 @@ impl ViewerWorkspace
         next.compared  = compare and paths.count == 2
         for path in paths
         {
-            next.views.add({path: path[]})
+            next.views.add({path: deref path})
         }
 
-        next.linked        = next.compared or paths.count > 1 and layout != .SideBySide and .allMedia(&next)
-        .scenes.addNew()[] = #move next
+        next.linked        = next.compared or paths.count > 1 and layout != .SideBySide and .allMedia(ref next)
+        deref .scenes.addNew() = #move next
         .active            = .scenes.count - 1
 
         if .active == 0 and
@@ -564,7 +564,7 @@ impl ViewerWorkspace
            .primary.pendingFile.isEmpty() and
            not .primary.isExploring()
         {
-            let view = &.scenes[0]!.views[0]
+            let view = ref .scenes[0]!.views[0]
             view.document = .primary
             .primary.queueFile(view.path, remember)
         }
@@ -597,7 +597,7 @@ impl ViewerWorkspace
             return
         }
 
-        let view     = &scene.views[index]
+        let view     = ref scene.views[index]
         let document = view.document
         if not document
         {
@@ -675,7 +675,7 @@ impl ViewerWorkspace
         scene.maximized = false
         scene.compared  = false
         scene.linked    = false
-        ViewerWorkspace.attachDocument(me, &scene.views[index], remember: true)
+        ViewerWorkspace.attachDocument(me, ref scene.views[index], remember: true)
         .showScene()
     }
 
@@ -687,7 +687,7 @@ impl ViewerWorkspace
             return
         }
 
-        for &view in scene.views where view.document == document and view.path != path
+        for ref view in scene.views where view.document == document and view.path != path
         {
             view.path      = path
             view.readState = false
@@ -722,7 +722,7 @@ impl ViewerWorkspace
         .storeComparisonState()
         .comparisonScene = null
         .closeComparisonSheet()
-        for &view in scene.views
+        for ref view in scene.views
         {
             let document = view.document
             if not document
@@ -778,7 +778,7 @@ impl ViewerWorkspace
             return
         }
 
-        let session = &document.instances[document.activeChoiceIndex]
+        let session = ref document.instances[document.activeChoiceIndex]
         if not session.view or document.readingState.restoring
         {
             return
@@ -796,7 +796,7 @@ impl ViewerWorkspace
         {
             .activation  += 1
             scene.recent = .activation
-            for &view in scene.views where not view.document
+            for ref view in scene.views where not view.document
             {
                 ViewerWorkspace.attachDocument(me, view, remember)
             }
@@ -1036,7 +1036,7 @@ impl ViewerWorkspace
             .suspendScene(capturePreview: false)
         }
 
-        .app().renderer.removeTexture(&.scenes[index]!.preview)
+        .app().renderer.removeTexture(ref .scenes[index]!.preview)
         .scenes.deleteAt(index)
         if selected
         {
@@ -1069,7 +1069,7 @@ impl ViewerWorkspace
 
         for index in reversed(.scenes.count) where not keepTab or index != keep
         {
-            .app().renderer.removeTexture(&.scenes[index]!.preview)
+            .app().renderer.removeTexture(ref .scenes[index]!.preview)
             .scenes.deleteAt(index)
         }
 
@@ -1104,7 +1104,7 @@ impl ViewerWorkspace
 
         document.closeInformation()
         document.closeFile()
-        document.stopTimer(&document.startupTimer)
+        document.stopTimer(ref document.startupTimer)
         document.hide()
         .retiring.add(document)
         if not .retireTimer
@@ -1225,7 +1225,7 @@ impl ViewerWorkspace
         var primaryShown = not scene
         if scene
         {
-            for &view, index in scene.views where view.document
+            for ref view, index in scene.views where view.document
             {
                 let visible = not (scene.maximized or scene.layout == .Single) or index == scene.active
                 let player  = ScenePlayer.from(view.document)
@@ -1315,10 +1315,10 @@ impl ViewerWorkspace
         .tabs.layoutTabs()
     }
 
-    mtd viewRect(scene: const *ViewerScene, index: u64)->Math.Rectangle
+    mtd viewRect(scene: *const ViewerScene, index: u64)->Math.Rectangle
         => .gridPaneRect(scene, index < scene.views.count ? scene.cellOf(index) : index)
 
-    private mtd gridPaneRect(scene: const *ViewerScene, cell: u64)->Math.Rectangle
+    private mtd gridPaneRect(scene: *const ViewerScene, cell: u64)->Math.Rectangle
     {
         let slot = .gridCellRect(scene, cell)
         return scene.cellCount() > 1 ? .paneContentRect(slot) : slot
@@ -1352,7 +1352,7 @@ impl ViewerWorkspace
 
     mtd gridGap()->f32 => .isMediaScene() ? 2.0 : 1.0
 
-    mtd gridCellRect(scene: const *ViewerScene, index: u64)->Math.Rectangle
+    mtd gridCellRect(scene: *const ViewerScene, index: u64)->Math.Rectangle
     {
         if scene.cellCount() == 1 and scene.views.count <= 1
         {
@@ -1372,7 +1372,7 @@ impl ViewerWorkspace
         let row  = index / cols
         let gap  = .gridGap()
 
-        func trackSpan(cuts: const *SceneTrackCuts, span, split, gap: f32, i, count: u64)->Math.Point
+        func trackSpan(cuts: *const SceneTrackCuts, span, split, gap: f32, i, count: u64)->Math.Point
         {
             if count == 1
             {
@@ -1387,8 +1387,8 @@ impl ViewerWorkspace
         }
 
         let split = scene.usesSplit() ? scene.split : 0
-        let x     = trackSpan(&scene.columnCuts, body.width, rows == 1 ? split : 0, gap, col, cols)
-        let y     = trackSpan(&scene.rowCuts, body.height, cols == 1 ? split : 0, gap, row, rows)
+        let x     = trackSpan(ref scene.columnCuts, body.width, rows == 1 ? split : 0, gap, col, cols)
+        let y     = trackSpan(ref scene.rowCuts, body.height, cols == 1 ? split : 0, gap, row, rows)
         return {body.x + x.x, body.y + y.x, x.y - x.x, y.y - y.x}
     }
 
@@ -1648,7 +1648,7 @@ impl IWnd for ViewerWorkspace
 
         if .retiring.isEmpty()
         {
-            .stopTimer(&.retireTimer)
+            .stopTimer(ref .retireTimer)
         }
     }
 
@@ -1722,7 +1722,7 @@ impl IWnd for ViewerWorkspace
         .alignSound.wait()
         for scene in .scenes
         {
-            .app().renderer.removeTexture(&scene!.preview)
+            .app().renderer.removeTexture(ref scene!.preview)
         }
     }
 

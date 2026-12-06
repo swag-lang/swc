@@ -5,7 +5,7 @@ attr Extension()
 
 struct OneFunc
 {
-    type: const *TypeInfoFunc?
+    type: maybe *const TypeInfoFunc
     name: string
 }
 
@@ -31,7 +31,7 @@ var g_Functions: Array!{OneFunc}
         return
     }
 
-    let typeFunc = assume cast(const *TypeInfoFunc, msg.type)
+    let typeFunc = assume cast(*const TypeInfoFunc, msg.type)
     if not Reflection.hasAttribute(typeFunc, Extension)
     {
         return
@@ -77,9 +77,9 @@ var g_Functions: Array!{OneFunc}
         builderVars.appendString(etype.fullname)
         builderVars.appendString("\nvar ext_")
         builderVars.appendString(e.name)
-        builderVars.appendString(": extType_")
+        builderVars.appendString(": maybe extType_")
         builderVars.appendString(e.name)
-        builderVars.appendString("?\n")
+        builderVars.appendString("\n")
 
         // Generate the wrapper function body.
         builderVars.appendString("public func ")
@@ -141,10 +141,10 @@ var g_Functions: Array!{OneFunc}
         // Initialize the variable with the getExtensionAddress.
         builderInit.appendString("\text_")
         builderInit.appendString(e.name)
-        builderInit.appendString(" = cast(")
+        builderInit.appendString(" = cast(maybe ")
         builderInit.appendString("extType_")
         builderInit.appendString(e.name)
-        builderInit.appendString("?, getExtensionAddress((\"")
+        builderInit.appendString(", getExtensionAddress((\"")
         builderInit.appendString(e.name)
         builderInit.appendString("\").buffer))\n")
     }

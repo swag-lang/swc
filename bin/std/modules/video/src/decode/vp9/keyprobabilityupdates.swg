@@ -68,10 +68,10 @@ func applyProbabilityUpdate(probability, update: u8)->u8
     return cast(u8, center <= 127 ? 1 + recenter(distance, center) : 255 - recenter(distance, 254 - center))
 }
 
-func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)->KeyProbabilityUpdates fail
+func readKeyProbabilityUpdates(compressedHeader: [..] const u8, lossless: bool)->KeyProbabilityUpdates fail
 {
     var reader = try startRangeReader(compressedHeader)
-    return try readInitialProbabilityUpdates(&reader, lossless)
+    return try readInitialProbabilityUpdates(ref reader, lossless)
 }
 
 func readInitialProbabilityUpdates(reader: *RangeReader, lossless: bool)->KeyProbabilityUpdates fail

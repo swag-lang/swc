@@ -39,7 +39,7 @@ struct Frame
     luma:         Array!{u8}     // Padded luma plane.
     cb:           Array!{u8}     // Padded blue-difference plane.
     cr:           Array!{u8}     // Padded red-difference plane.
-    lumaTarget:   [*] u8?        // Borrowed from one of the three owned planes.
+    lumaTarget:   maybe [*] u8        // Borrowed from one of the three owned planes.
     strideLuma:   u64
     strideChroma: u64
     mbWidth:      s32
@@ -137,15 +137,15 @@ impl Frame
 
         .isShortTerm = false
         .isLongTerm  = false
-        Atomic.exchange(&.heldByCaller, 0)
-        Atomic.exchange(&.parseProgress, 0)
-        Atomic.exchange(&.progressRows, 0)
-        Swag.assert(Atomic.get(&.reconstructionHolds) == 0)
+        Atomic.exchange(ref .heldByCaller, 0)
+        Atomic.exchange(ref .parseProgress, 0)
+        Atomic.exchange(ref .progressRows, 0)
+        Swag.assert(Atomic.get(ref .reconstructionHolds) == 0)
         Swag.assert(.progressWaiters == 0)
     }
 
     // Applies the colour range and matrix signalled by the sequence set.
-    mtd setColorSignal(sps: const *Sps)
+    mtd setColorSignal(sps: *const Sps)
     {
         .studioRange = not sps.fullRange
         switch sps.matrixCoefficients
@@ -161,10 +161,10 @@ impl Frame
     mtd const progressComplete()->s32 => .mbHeight + 1
 
     // Publishes reconstruction progress and releases everything waiting for less than it.
-    mtd publishProgress(rows: s32) => .publishRows(&.progressRows, rows)
+    mtd publishProgress(rows: s32) => .publishRows(ref .progressRows, rows)
 
     // Publishes a prefix of immutable co-located motion rows.
-    mtd publishParsedRows(rows: s32) => .publishRows(&.parseProgress, rows)
+    mtd publishParsedRows(rows: s32) => .publishRows(ref .parseProgress, rows)
 
     #[Swag.Inline]
     private mtd publishRows(progress: *s32, rows: s32)
@@ -188,10 +188,10 @@ impl Frame
     //
     // Metadata and pixels share one condition. Each waiter checks its own counter
     // under the lock, and the condition releases that lock when it begins waiting.
-    mtd awaitProgress(rows: s32)->s32 => .awaitRows(&.progressRows, rows)
+    mtd awaitProgress(rows: s32)->s32 => .awaitRows(ref .progressRows, rows)
 
     // Waits for co-located metadata. [[progressComplete]] also waits for final picture validation.
-    mtd awaitParsedRows(rows: s32)->s32 => .awaitRows(&.parseProgress, rows)
+    mtd awaitParsedRows(rows: s32)->s32 => .awaitRows(ref .parseProgress, rows)
 
     #[Swag.Inline]
     private mtd awaitRows(progress: *s32, rows: s32)->s32
@@ -212,7 +212,7 @@ impl Frame
                 break
             }
 
-            .progressChanged.wait(&.progressLock)
+            .progressChanged.wait(ref .progressLock)
         }
 
         .progressWaiters -= 1

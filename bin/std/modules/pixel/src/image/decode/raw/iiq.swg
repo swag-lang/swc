@@ -8,7 +8,7 @@ using Swag, Core, Core.Errors
 private const IiqBase        = 8_u64
 internal const IiqHeaderSize = 20_u32
 
-internal func hasIiqSignature(bytes: const [..] u8)->bool
+internal func hasIiqSignature(bytes: [..] const u8)->bool
 {
     if bytes.count < IiqHeaderSize
     {
@@ -32,7 +32,7 @@ internal func hasIiqSignature(bytes: const [..] u8)->bool
 }
 
 // The caller has validated the Phase One signature with hasIiqSignature.
-internal func readIiqOrientation(bytes: const [..] u8)->u32 fail
+internal func readIiqOrientation(bytes: [..] const u8)->u32 fail
 {
     let little   = bytes[IiqBase] == 'I'
     let relative = cast(u64, Tiff.rd32(bytes.buffer + IiqBase + 8, little))

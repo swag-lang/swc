@@ -2,7 +2,7 @@
 
 var dropPanics: u32
 
-func recordDropPanic(_: string?, _: Swag.SourceCodeLocation)
+func recordDropPanic(_: maybe string, _: Swag.SourceCodeLocation)
 {
     dropPanics += 1
 }
@@ -13,15 +13,15 @@ func recordDropPanic(_: string?, _: Swag.SourceCodeLocation)
 {
     var joined = false
     dropPanics = 0
-    let ready = withBlockedWorkers(func|&joined|()
+    let ready = withBlockedWorkers(func|ref joined|()
     {
         var completed: Swag.AtomicFlag
         var task:      Swag.Task
-        task.submit(func|&completed|() { discard completed.raise() })
+        task.submit(func|ref completed|() { discard completed.raise() })
 
         let context       = Swag.getContext()
         let previousPanic = context.panic
-        context.panic = &recordDropPanic
+        context.panic = ref recordDropPanic
         task.opDrop()
         context.panic = previousPanic
         joined        = completed.isRaised() and task.isDone()
@@ -94,7 +94,7 @@ func completeDescendants(depth: u32, completed: *Swag.AtomicValue!{u32})
         let value = round + 1
         for 5
         {
-            group.spawn(func|&total, value|() { total.add(value) })
+            group.spawn(func|ref total, value|() { total.add(value) })
         }
         expect group.join()
         Swag.require(not group.isCancelled())
@@ -107,8 +107,8 @@ func completeDescendants(depth: u32, completed: *Swag.AtomicValue!{u32})
 {
     var group: Swag.TaskGroup
     var task:  Swag.Task
-    let owner = &task
-    task.submit(func|&group, owner|()
+    let owner = ref task
+    task.submit(func|ref group, owner|()
     {
         owner.cancel()
         group.spawn(func() {})
@@ -123,7 +123,7 @@ func completeDescendants(depth: u32, completed: *Swag.AtomicValue!{u32})
 #test
 {
     var completed: Swag.AtomicValue!{u32}
-    completeDescendants(40, &completed)
+    completeDescendants(40, ref completed)
     Swag.require(completed.load() == 1)
 }
 
@@ -146,17 +146,17 @@ func dropGroupWhileFailing(succeeded, failed: *Swag.AtomicValue!{u32}) fail
 #test
 {
     var valid = false
-    let ready = withBlockedWorkers(func|&valid|()
+    let ready = withBlockedWorkers(func|ref valid|()
     {
         var succeeded:    Swag.AtomicValue!{u32}
         var failed:       Swag.AtomicValue!{u32}
         var errorOutcome: Swag.Error
-        catch dropGroupWhileFailing(&succeeded, &failed) as errorOutcome
+        catch dropGroupWhileFailing(ref succeeded, ref failed) into errorOutcome
         let error = errorOutcome.value()
         valid = error != null and (error is ParentFailure)
         if valid
         {
-            valid = assume cast(const *ParentFailure, error).value == 42
+            valid = assume cast(*const ParentFailure, error).value == 42
         }
         valid = valid and succeeded.load() == 11 and failed.load() == 0
     })
@@ -174,7 +174,7 @@ func dropGroupWhileFailing(succeeded, failed: *Swag.AtomicValue!{u32}) fail
     for path in 3_u32
     {
         var errorOutcome: Swag.Error
-        catch leaveTaskScope(&completed, &succeeded, &failed, &parentFailed, path) as errorOutcome
+        catch leaveTaskScope(ref completed, ref succeeded, ref failed, ref parentFailed, path) into errorOutcome
         let error = errorOutcome.value()
         Swag.require((error != null) == (path == 2))
         Swag.require(completed.load() == path + 1)
@@ -190,12 +190,12 @@ func dropGroupWhileFailing(succeeded, failed: *Swag.AtomicValue!{u32}) fail
     scope
     {
         var tasks: [16] Swag.Task
-        for &task in tasks
+        for ref task in tasks
         {
-            task.submit(func|&completed|()
+            task.submit(func|ref completed|()
             {
                 var child: Swag.Task
-                child.submit(func|&completed|() { completed.add(1) })
+                child.submit(func|ref completed|() { completed.add(1) })
             })
         }
     }
@@ -206,17 +206,17 @@ func dropGroupWhileFailing(succeeded, failed: *Swag.AtomicValue!{u32}) fail
 #test
 {
     var valid = false
-    let ready = withBlockedWorkers(func|&valid|()
+    let ready = withBlockedWorkers(func|ref valid|()
     {
         var succeeded:    Swag.AtomicValue!{u32}
         var failed:       Swag.AtomicValue!{u32}
         var errorOutcome: Swag.Error
-        catch joinWhileFailing(&succeeded, &failed) as errorOutcome
+        catch joinWhileFailing(ref succeeded, ref failed) into errorOutcome
         let error = errorOutcome.value()
         valid = error != null and (error is ParentFailure)
         if valid
         {
-            valid = assume cast(const *ParentFailure, error).value == 42
+            valid = assume cast(*const ParentFailure, error).value == 42
         }
         valid = valid and succeeded.load() == 1 and failed.load() == 0
     })
@@ -228,14 +228,14 @@ func dropGroupWhileFailing(succeeded, failed: *Swag.AtomicValue!{u32}) fail
 #test
 {
     var total: Swag.AtomicValue!{u32}
-    parallel for |&total| 16
+    parallel for |ref total| 16
     {
         var tasks: [8] Swag.Task
         for 16
         {
             for index in 8
             {
-                tasks[index].submit(func|&total, index|() { total.add(cast(u32, index) + 1) })
+                tasks[index].submit(func|ref total, index|() { total.add(cast(u32, index) + 1) })
             }
             for index in 8
             {
@@ -276,13 +276,13 @@ func withBlockedWorkers(body: func||())->bool
 
     for index in workers
     {
-        blockers[index].submit(func|&mutex, &gate, &open, &started|()
+        blockers[index].submit(func|ref mutex, ref gate, ref open, ref started|()
         {
             mutex.lock()
             started.add(1)
             while not open
             {
-                gate.wait(&mutex)
+                gate.wait(ref mutex)
             }
             mutex.unlock()
         })
@@ -294,7 +294,7 @@ func withBlockedWorkers(body: func||())->bool
         let ready = started.load() == workers
         if not ready
         {
-            discard gate.waitFor(&mutex, 1)
+            discard gate.waitFor(ref mutex, 1)
         }
         mutex.unlock()
         if ready
@@ -311,7 +311,7 @@ func withBlockedWorkers(body: func||())->bool
 #test
 {
     var invalid = false
-    let ready   = withBlockedWorkers(func|&invalid|()
+    let ready   = withBlockedWorkers(func|ref invalid|()
     {
         var lock:      Swag.Mutex
         var premature: Swag.AtomicFlag
@@ -319,8 +319,8 @@ func withBlockedWorkers(body: func||())->bool
         var target:    Swag.Task
         var unrelated: Swag.Task
         lock.lock()
-        target.submit(func|&completed|() { completed.add(1) })
-        unrelated.submit(func|&lock, &premature|()
+        target.submit(func|ref completed|() { completed.add(1) })
+        unrelated.submit(func|ref lock, ref premature|()
         {
             let acquired = lock.tryLock()
             if acquired
@@ -347,7 +347,7 @@ func withBlockedWorkers(body: func||())->bool
 #test
 {
     var invalid = false
-    let ready   = withBlockedWorkers(func|&invalid|()
+    let ready   = withBlockedWorkers(func|ref invalid|()
     {
         var runs:     [5] Swag.AtomicValue!{u32}
         var tasks:    [5] Swag.Task
@@ -357,7 +357,7 @@ func withBlockedWorkers(body: func||())->bool
         {
             for index in 5
             {
-                tasks[index].submit(func|&runs, index|() { runs[index].add(1) })
+                tasks[index].submit(func|ref runs, index|() { runs[index].add(1) })
             }
             for index in order
             {
@@ -378,22 +378,22 @@ func withBlockedWorkers(body: func||())->bool
 #test
 {
     var invalid = false
-    let ready   = withBlockedWorkers(func|&invalid|()
+    let ready   = withBlockedWorkers(func|ref invalid|()
     {
         var total:  Swag.AtomicValue!{u32}
         var parent: Swag.Task
-        parent.submit(func|&total|()
+        parent.submit(func|ref total|()
         {
             var group: Swag.TaskGroup
             for 40
             {
-                group.spawn(func|&total|() { total.add(1) })
+                group.spawn(func|ref total|() { total.add(1) })
             }
         })
         parent.wait()
-        parallel for |&total| 7
+        parallel for |ref total| 7
         {
-            parallel for |&total| 5
+            parallel for |ref total| 5
             {
                 total.add(1)
             }

@@ -8,7 +8,7 @@ var g_TestRunning:    bool
 var g_TestThreadId:   u64
 var g_TestsExecuted:  u32
 var g_TestsFailedCnt: u32
-var g_TestContext:    *Context?
+var g_TestContext:    maybe *Context
 
 #[Swag.NoReturn]
 private func resumeFailedTest()
@@ -40,7 +40,7 @@ private func resumeFailedTest()
 }
 
 #[Swag.NoReturn]
-func __testPanicHandler(message: string?, loc: Swag.SourceCodeLocation)
+func __testPanicHandler(message: maybe string, loc: Swag.SourceCodeLocation)
 {
     // Drop the hook first so a panic raised while printing takes the default path.
     Swag.getContext().panic = null
@@ -88,7 +88,7 @@ func __testHardwareException(code: u32, instructionAddress: u64, accessKind: u64
 // Records a failed 'Swag.check' in the running test, which goes on to its end and is then counted
 // as failed. Returns false when no test is running: nothing would ever count the failure, so the
 // caller stops the program instead.
-func __testCheckFailed(message: string?, loc: Swag.SourceCodeLocation)->bool
+func __testCheckFailed(message: maybe string, loc: Swag.SourceCodeLocation)->bool
 {
     // The callback belongs to the executable running the test. An independently loaded runtime
     // copy has its own globals, so it must not decide test ownership from those local copies.
@@ -96,7 +96,7 @@ func __testCheckFailed(message: string?, loc: Swag.SourceCodeLocation)->bool
     return handler != null and handler(message, loc)
 }
 
-private func recordTestCheckFailure(message: string?, loc: Swag.SourceCodeLocation)->bool
+private func recordTestCheckFailure(message: maybe string, loc: Swag.SourceCodeLocation)->bool
 {
     if not g_TestRunning
     {
@@ -208,7 +208,7 @@ func __isTestTagSelected(tag: string)->bool
 // Optimizations stay off: recovery re-enters this function with the registers captured before the
 // test ran, so every local must live on the stack rather than in a register the call could reuse.
 #[Swag.Optimize(false)]
-func __runTest(fn: *void, name: const [*] u8, path: const [*] u8, tag: const [*] u8)
+func __runTest(fn: *void, name: [*] const u8, path: [*] const u8, tag: [*] const u8)
 {
     if not __isTestRun()
     {
@@ -245,9 +245,9 @@ func __runTest(fn: *void, name: const [*] u8, path: const [*] u8, tag: const [*]
     let previousPanic  = cxt.panic
     let previousCheck  = cxt.testCheck
     let previousFilter = __hostTestInstallHardwareFilter()
-    cxt.panic = cast((func(string?, SourceCodeLocation))?, &__testPanicHandler)
+    cxt.panic = cast(maybe func(maybe string, SourceCodeLocation), ref __testPanicHandler)
 
-    cxt.testCheck = &recordTestCheckFailure
+    cxt.testCheck = ref recordTestCheckFailure
     g_TestRunning = true
     __hostTestCall(fn)
     g_TestRunning = false

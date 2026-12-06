@@ -77,7 +77,7 @@ func drawClosedOutline(painter: *Pixel.Painter, points: [..] Math.Vector2, pen: 
     }
 
     path.close()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
 }
 
 func drawScene(painter: *Pixel.Painter)
@@ -103,7 +103,7 @@ func display() fail
 {
     g_Render.begin(g_RC)
     g_Painter.begin()
-    drawScene(&g_Painter)
+    drawScene(ref g_Painter)
     g_Painter.end()
     try g_Painter.render()
     g_Render.end()
@@ -134,10 +134,10 @@ var g_RC:          Pixel.RenderContext
         flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = &g_Renderer
+    g_Render  = ref g_Renderer
     g_Painter = Pixel.Painter.create(g_Render)
     g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(&g_RC)
+    defer g_Render.deleteContext(ref g_RC)
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
@@ -145,7 +145,7 @@ var g_RC:          Pixel.RenderContext
     g_TitleFont = g_Renderer.fonts.createFont(typeface, 30)
     g_LabelFont = g_Renderer.fonts.createFont(typeface, 15)
 
-    g_Window.callbacks.onResize = &onResize
+    g_Window.callbacks.onResize = ref onResize
 
     try g_Window.show()
 

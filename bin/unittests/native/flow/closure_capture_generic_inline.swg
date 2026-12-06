@@ -21,7 +21,7 @@ impl GenericClosureOwner
     }
 }
 
-func(T) invokeClosure(work: func||()->T)->T => work()
+func invokeClosure!{T}(work: func||()->T)->T => work()
 
 #test
 {

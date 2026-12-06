@@ -17,14 +17,14 @@ func readWeights(input: *BitInput)->Weights fail
     var result: Weights
     if not try input.read(1)
     {
-        for &coefficient in result.coefficients
+        for ref coefficient in result.coefficients
         {
-            coefficient[] = try input.read(5)
+            deref coefficient = try input.read(5)
         }
 
-        for &balance in result.balance
+        for ref balance in result.balance
         {
-            balance[] = try input.read(4)
+            deref balance = try input.read(4)
         }
     }
 
@@ -72,19 +72,19 @@ impl WeightedRows
         .previous = completed
     }
 
-    internal mtd predict(config: const *Weights, samples: Neighbors, x, width: u32, property: *s32)->s32 fail
+    internal mtd predict(config: *const Weights, samples: Neighbors, x, width: u32, property: *s32)->s32 fail
     {
         let west      = x ? .line[.current + x - 1].combined : 0_s64
-        let north     = &.line[.previous + x]
-        let northWest = &.line[.previous + (x ? x - 1 : x)]
-        let northEast = &.line[.previous + (x + 1 < width ? x + 1 : x)]
+        let north     = ref .line[.previous + x]
+        let northWest = ref .line[.previous + (x ? x - 1 : x)]
+        let northEast = ref .line[.previous + (x + 1 < width ? x + 1 : x)]
         var extreme   = west
         for candidate in [north.combined, northWest.combined, northEast.combined] where Math.abs(candidate) > Math.abs(extreme)
         {
             extreme = candidate
         }
 
-        property[] = cast(s32, extreme)
+        deref property = cast(s32, extreme)
 
         let left       = cast(s64, samples.left) * 8
         let top        = cast(s64, samples.top) * 8
@@ -92,13 +92,13 @@ impl WeightedRows
         let diagonal   = cast(s64, samples.diagonal) * 8
         let above      = cast(s64, samples.above) * 8
         let totalError = north.combined + west
-        let c          = &config.coefficients
+        let c          = ref config.coefficients
         .candidates[0] = left + ahead - top
-        .candidates[1] = top - (((totalError + northEast.combined) * c[][0]) >> 5)
-        .candidates[2] = left - (((totalError + northWest.combined) * c[][1]) >> 5)
-        .candidates[3] = top - ((northWest.combined * c[][2] + north.combined * c[][3] +
-                                 northEast.combined * c[][4] + (above - top) * c[][5] +
-                                 (diagonal - left) * c[][6]) >> 5)
+        .candidates[1] = top - (((totalError + northEast.combined) * (deref c)[0]) >> 5)
+        .candidates[2] = left - (((totalError + northWest.combined) * (deref c)[1]) >> 5)
+        .candidates[3] = top - ((northWest.combined * (deref c)[2] + north.combined * (deref c)[3] +
+                                 northEast.combined * (deref c)[4] + (above - top) * (deref c)[5] +
+                                 (diagonal - left) * (deref c)[6]) >> 5)
 
         for candidate in .candidates
         {
@@ -145,8 +145,8 @@ impl WeightedRows
     internal mtd accept(x: u32, reconstructed: s32)
     {
         let sample = cast(s64, reconstructed) * 8
-        let target = &.line[.current + x]
-        let carry  = &.line[.previous + x + 1]
+        let target = ref .line[.current + x]
+        let carry  = ref .line[.previous + x + 1]
         target.combined = .combined - sample
         for i in 4
         {

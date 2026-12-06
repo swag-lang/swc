@@ -65,7 +65,7 @@ private impl VariableVlc
     }
 
     #[Swag.Inline]
-    mtd(First: bool) write(output: *BitOutput, symbol, sign: u32)
+    mtd write!{First: bool}(output: *BitOutput, symbol, sign: u32)
     {
         let down = .table ? .table - 1 : 0_u32
         #static if First
@@ -166,7 +166,7 @@ private func writeRun(output: *BitOutput, run, maxRun: u32)
 }
 
 #[Swag.Inline]
-private func(Adaptive: bool) encoderSlot(scan: const *ScanOrder?, index: u32)->u32
+private func encoderSlot!{Adaptive: bool}(scan: maybe *const ScanOrder, index: u32)->u32
 {
     #static if Adaptive
     {
@@ -179,11 +179,11 @@ private func(Adaptive: bool) encoderSlot(scan: const *ScanOrder?, index: u32)->u
     }
 }
 
-private func(Adaptive: bool) nextOccupied(scan: const *ScanOrder?, values: const *[16]s64, start: u32)->u32
+private func nextOccupied!{Adaptive: bool}(scan: maybe *const ScanOrder, values: *const ([16]s64), start: u32)->u32
 {
     for index in start until 16
     {
-        if values[][encoderSlot!{Adaptive}(scan, cast(u32, index))]
+        if (deref values)[encoderSlot!{Adaptive}(scan, cast(u32, index))]
         {
             return cast(u32, index)
         }
@@ -195,7 +195,7 @@ private func(Adaptive: bool) nextOccupied(scan: const *ScanOrder?, values: const
 private func followingCode(current, next: u32)->u32 => next == 16 ? 0_u32 : next == current + 1 ? 1_u32 : 2_u32
 
 #[Swag.Inline]
-private func(Value) signedCoefficient(magnitude: u32, negative: bool, step, bound: s64)->Value fail
+private func signedCoefficient!{Value}(magnitude: u32, negative: bool, step, bound: s64)->Value fail
 {
     #static if Value == s32
     {
@@ -217,7 +217,7 @@ private func(Value) signedCoefficient(magnitude: u32, negative: bool, step, boun
 
 internal impl RunLevels
 {
-    mtd(Adaptive: bool, Value = s64) decode(input: *BitInput, group, start: u32, scan: *ScanOrder?, values: *[16]Value, step = 1_s64, bound = 0x7FFFFFFF_s64)->u32 fail
+    mtd decode!{Adaptive: bool, Value = s64}(input: *BitInput, group, start: u32, scan: maybe *ScanOrder, values: *[16]Value, step = 1_s64, bound = 0x7FFFFFFF_s64)->u32 fail
     {
         let first    = .first[group].read(input, true)
         let minus    = input.entropyFlag()
@@ -238,7 +238,7 @@ internal impl RunLevels
         else
         {
             discard scan
-            values[][position] = value
+            (deref values)[position] = value
         }
 
         position += 1
@@ -280,7 +280,7 @@ internal impl RunLevels
             }
             else
             {
-                values[][position] = coefficient
+                (deref values)[position] = coefficient
             }
 
             position += 1
@@ -290,10 +290,10 @@ internal impl RunLevels
         return count
     }
 
-    mtd(Adaptive: bool) encode(output: *BitOutput, group: u32, scan: *ScanOrder?, values: const *[16]s64, start = 1_u32)->u32
+    mtd encode!{Adaptive: bool}(output: *BitOutput, group: u32, scan: maybe *ScanOrder, values: *const ([16]s64), start = 1_u32)->u32
     {
         var current = nextOccupied!{Adaptive}(scan, values, start)
-        var value   = values[][encoderSlot!{Adaptive}(scan, current)]
+        var value   = (deref values)[encoderSlot!{Adaptive}(scan, current)]
         #static if Adaptive
         {
             (unwrap scan).record(current)
@@ -324,7 +324,7 @@ internal impl RunLevels
             }
 
             current = next
-            value   = values[][encoderSlot!{Adaptive}(scan, current)]
+            value   = (deref values)[encoderSlot!{Adaptive}(scan, current)]
             #static if Adaptive
             {
                 (unwrap scan).record(current)
@@ -397,9 +397,9 @@ internal impl ScanOrder
     }
 
     #[Swag.Inline]
-    mtd(Value) place(dest: *[16]Value, index: u32, value: Value)
+    mtd place!{Value}(dest: *[16]Value, index: u32, value: Value)
     {
-        dest[][.order[index]] = value
+        (deref dest)[.order[index]] = value
         .record(index)
     }
 

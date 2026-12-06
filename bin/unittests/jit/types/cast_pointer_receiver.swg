@@ -26,7 +26,7 @@ var CastLimitsStorage: CastLimits
 
 #test
 {
-    let limits = &CastLimitsStorage
+    let limits = ref CastLimitsStorage
     limits.setRange(cast(u64, CastLimits.MinSize), cast(u64, CastLimits.MaxSize))
     Swag.require(CastLimitsStorage.lo == 16)
     Swag.require(CastLimitsStorage.hi == 4096)

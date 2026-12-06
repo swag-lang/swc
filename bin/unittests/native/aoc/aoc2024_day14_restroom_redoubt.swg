@@ -57,48 +57,48 @@ struct Fleet
     h:     s32
 }
 
-func parseS32(bytes: const [..] u8, pos: *u32)->s32
+func parseS32(bytes: [..] const u8, pos: *u32)->s32
 {
     var neg = false
-    if pos[] < bytes.count and bytes[pos[]] == '-'
+    if deref pos < bytes.count and bytes[deref pos] == '-'
     {
         neg   = true
-        pos[] += 1
+        deref pos += 1
     }
 
     var val: s32
     for
     {
-        if pos[] >= bytes.count
+        if deref pos >= bytes.count
         {
             break
         }
-        let ch = bytes[pos[]]
+        let ch = bytes[deref pos]
         if ch < '0' or ch > '9'
         {
             break
         }
         val   = val * 10 + cast(s32, (ch - '0'))
-        pos[] += 1
+        deref pos += 1
     }
 
     return neg ? -val : val
 }
 
-func skipToDigitOrMinus(bytes: const [..] u8, pos: *u32)
+func skipToDigitOrMinus(bytes: [..] const u8, pos: *u32)
 {
     for
     {
-        if pos[] >= bytes.count
+        if deref pos >= bytes.count
         {
             break
         }
-        let ch = bytes[pos[]]
+        let ch = bytes[deref pos]
         if ch == '-' or (ch >= '0' and ch <= '9')
         {
             break
         }
-        pos[] += 1
+        deref pos += 1
     }
 }
 
@@ -107,7 +107,7 @@ func parseFleet(text: string, w, h: s32)->Fleet
     var fleet: Fleet
     fleet.w = w
     fleet.h = h
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
 
     var pos: u32
     for
@@ -117,19 +117,19 @@ func parseFleet(text: string, w, h: s32)->Fleet
             break
         }
 
-        skipToDigitOrMinus(bytes, &pos)
+        skipToDigitOrMinus(bytes, ref pos)
         if pos >= bytes.count
         {
             break
         }
 
-        let px = parseS32(bytes, &pos)
-        skipToDigitOrMinus(bytes, &pos)
-        let py = parseS32(bytes, &pos)
-        skipToDigitOrMinus(bytes, &pos)
-        let vx = parseS32(bytes, &pos)
-        skipToDigitOrMinus(bytes, &pos)
-        let vy = parseS32(bytes, &pos)
+        let px = parseS32(bytes, ref pos)
+        skipToDigitOrMinus(bytes, ref pos)
+        let py = parseS32(bytes, ref pos)
+        skipToDigitOrMinus(bytes, ref pos)
+        let vx = parseS32(bytes, ref pos)
+        skipToDigitOrMinus(bytes, ref pos)
+        let vy = parseS32(bytes, ref pos)
 
         // Use 'with' block to populate the robot
         with fleet.bots[fleet.count]
@@ -327,7 +327,7 @@ func findClusterStep(fleet: *Fleet, maxSteps: u32)->u32
 #test
 {
     var fleet = parseFleet(SampleInput, SampleWidth, SampleHeight)
-    let sf    = safetyFactor(&fleet, Steps)
+    let sf    = safetyFactor(ref fleet, Steps)
     Swag.require(sf == 12_u64)
 }
 
@@ -359,7 +359,7 @@ func findClusterStep(fleet: *Fleet, maxSteps: u32)->u32
 {
     var fleet = parseFleet(SampleInput, SampleWidth, SampleHeight)
     var axisVariance: u64
-    computeVarianceX(&fleet, 0)
+    computeVarianceX(ref fleet, 0)
     Swag.require(axisVariance > 0_u64)
 }
 
@@ -367,7 +367,7 @@ func findClusterStep(fleet: *Fleet, maxSteps: u32)->u32
 #test
 {
     var fleet = parseFleet(SampleInput, SampleWidth, SampleHeight)
-    let best  = findClusterStep(&fleet, 20)
+    let best  = findClusterStep(ref fleet, 20)
     Swag.require(best < 20_u32)
 }
 

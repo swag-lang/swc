@@ -19,8 +19,8 @@ using Swag, Pixel
 
     const Columns: [6] u32 = [0, 1, 3, 5, 6, 8]
     const Rows:    [4] u32 = [0, 1, 3, 5]
-    reduceBgraNearest(&source, &destination, Columns.buffer)
-    let output = cast(const [*] u32, destination.pixels.storage())
+    reduceBgraNearest(ref source, ref destination, Columns.buffer)
+    let output = cast([*] const u32, destination.pixels.storage())
     for row in 4_u64
     {
         for column in 6_u64

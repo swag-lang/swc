@@ -9,11 +9,11 @@ using Core, Gui, Viewers
     let presentation = expect Odp.load(scopeTestDataPath("viewer.odp"))
     Swag.require(presentation.slides.count == 2)
     Swag.require(Math.abs(presentation.width - 960) < 1 and Math.abs(presentation.height - 540) < 1)
-    let first = &presentation.slides[0]
+    let first = ref presentation.slides[0]
     Swag.require(not first.simplified and first.shapes.count == 3)
     Swag.require(Utf8.contains(first.readingHtml(), "A little room to share"))
     Swag.require(first.shapes[2].fill == "216a56")
-    let second = &presentation.slides[1]
+    let second = ref presentation.slides[1]
     Swag.require(not second.simplified and second.shapes[1].picture)
     Swag.require(Utf8.contains(second.shapes[1].html, "data:image/jpeg;base64,"))
     Swag.require(not Utf8.contains(second.readingHtml(), "Speaker-only"))
@@ -32,7 +32,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.odp"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.odp"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odp")
     let panel = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(panel.view != null and panel.outline.headings.count == 2)

@@ -29,7 +29,7 @@ namespace OpaqueAttributeCollision
     {
         private
         {
-            address: const [*] u8 = DEFAULT_TEXT.buffer
+            address: [*] const u8 = DEFAULT_TEXT.buffer
             payload: Payload
         }
     }

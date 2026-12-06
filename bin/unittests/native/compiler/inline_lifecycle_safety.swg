@@ -8,14 +8,14 @@ struct InlineMovedValue
 #[Swag.Inline, Swag.Safety(.Lifecycle, true), Swag.Sanity(.Lifecycle, false)]
 func inlineMoveWithPoison(source: *InlineMovedValue)
 {
-    var target = #move source[]
+    var target = #move deref source
     discard target
 }
 
 #[Swag.Inline, Swag.Safety(.Lifecycle, false), Swag.Sanity(.Lifecycle, false)]
 func inlineMoveWithoutPoison(source: *InlineMovedValue)
 {
-    var target = #move source[]
+    var target = #move deref source
     discard target
 }
 
@@ -30,7 +30,7 @@ func nestedInlineMoveWithPoison(source: *InlineMovedValue)
 #test
 {
     var source = InlineMovedValue{value: 19}
-    inlineMoveWithPoison(&source)
+    inlineMoveWithPoison(ref source)
     Swag.require(source.value == -572662307)
 }
 
@@ -38,7 +38,7 @@ func nestedInlineMoveWithPoison(source: *InlineMovedValue)
 #test
 {
     var source = InlineMovedValue{value: 23}
-    inlineMoveWithoutPoison(&source)
+    inlineMoveWithoutPoison(ref source)
     Swag.require(source.value == 23)
 }
 
@@ -46,6 +46,6 @@ func nestedInlineMoveWithPoison(source: *InlineMovedValue)
 #test
 {
     var source = InlineMovedValue{value: 29}
-    nestedInlineMoveWithPoison(&source)
+    nestedInlineMoveWithPoison(ref source)
     Swag.require(source.value == -572662307)
 }

@@ -1,9 +1,9 @@
 ```swag
 #[Swag.Inline]
-func(T) clamp(value, low, high: T)->T => value < low ? low : value > high ? high : value
+func clamp!{T}(value, low, high: T)->T => value < low ? low : value > high ? high : value
 
 // Mirrors a struct, turning every field into a 'bool' at compile time.
-struct(T) IsSet
+struct IsSet!{T}
 {
     #ast
     {

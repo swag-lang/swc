@@ -6,7 +6,7 @@ func excludeCaptureChrome(_: *Surface) {}
 // X11 has no display-affinity contract. If the pill cannot fit outside the crop, unmap its
 // native window for the root read and map it immediately afterwards. The checked requests
 // order both operations with the separate capture connection, without changing GUI state.
-func captureRecordingFrame(drawCursor: bool, area: Math.Rectangle, chrome: *Surface?, x, y, w, h: s32)->Image fail
+func captureRecordingFrame(drawCursor: bool, area: Math.Rectangle, chrome: maybe *Surface, x, y, w, h: s32)->Image fail
 {
     if not chrome or not chrome.position.intersects(area)
     {
@@ -94,7 +94,7 @@ func captureWindowInfo(capture: *X11Capture, window: u32)->CaptureWindowInfo
 
     let path  = Format.toString("/proc/%/exe", native.processId)
     var buffer: [32768] u8
-    let count = Linux.readlinkat(Linux.AT_FDCWD, path.storage(), &buffer[0], buffer.count)
+    let count = Linux.readlinkat(Linux.AT_FDCWD, path.storage(), ref buffer[0], buffer.count)
     if count <= 0 or count >= cast(s64, buffer.count)
     {
         return result
@@ -137,7 +137,7 @@ func getCaptureWindowAtPos(surface: *Surface, x, y: f32)->{ rect: Math.Rectangle
     if window
     {
         result.rect = capture.windowRect(window)
-        result.info = captureWindowInfo(&capture, window)
+        result.info = captureWindowInfo(ref capture, window)
     }
 
     return result
@@ -162,7 +162,7 @@ func getCaptureWindowForRect(surface: *Surface, rect: Math.Rectangle)->CaptureWi
         return {}
     }
 
-    return captureWindowInfo(&capture, window)
+    return captureWindowInfo(ref capture, window)
 }
 
 func getBackgroundWindow()->{ rect: Math.Rectangle, info: CaptureWindowInfo }
@@ -173,7 +173,7 @@ func getBackgroundWindow()->{ rect: Math.Rectangle, info: CaptureWindowInfo }
     if window
     {
         result.rect = capture.windowRect(window)
-        result.info = captureWindowInfo(&capture, window)
+        result.info = captureWindowInfo(ref capture, window)
     }
 
     return result

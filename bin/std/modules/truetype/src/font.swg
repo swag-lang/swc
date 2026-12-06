@@ -87,8 +87,8 @@ struct GlyphNames
 
     // Format 2 maps glyphs to the standard names or to Pascal strings in the font.
     // Only the custom strings need an index because their records have variable length.
-    postIndices:      const [..] u8?
-    late postStrings: const [..] u8
+    postIndices:      maybe [..] const u8
+    late postStrings: [..] const u8
     postOffsets:      Array!{u32}
 
     byName: HashTable!{string, u32}
@@ -108,7 +108,7 @@ impl GlyphNames
         return .entries.count
     }
 
-    mtd const nameOf(glyphIndex: u32)->string?
+    mtd const nameOf(glyphIndex: u32)->maybe string
     {
         if let indices = .postIndices
         {
@@ -160,7 +160,7 @@ impl GlyphNames
 
         if not .ready.isRaised()
         {
-            Sync.scopedLock(&.lock)
+            Sync.scopedLock(ref .lock)
             if not .ready.isRaised()
             {
                 .buildIndex()
@@ -175,7 +175,7 @@ impl GlyphNames
 // stable addresses for the individual entries.
 struct VerticalMetricTable
 {
-    late bytes:     const [..] u8
+    late bytes:     [..] const u8
     late allocator: IAllocator
     glyphCount:     u32
     longCount:      u32
@@ -187,7 +187,7 @@ struct VerticalMetricTable
 
 impl VerticalMetricTable
 {
-    func create(bytes: const [..] u8, glyphCount, longCount: u32, allocator: IAllocator)->*VerticalMetricTable
+    func create(bytes: [..] const u8, glyphCount, longCount: u32, allocator: IAllocator)->*VerticalMetricTable
     {
         let table = Memory.new!{VerticalMetricTable}(allocator)
         table.bytes      = bytes
@@ -221,11 +221,11 @@ impl VerticalMetricTable
         return result
     }
 
-    mtd entries()->const [..] GlyphVerticalMetrics
+    mtd entries()->[..] const GlyphVerticalMetrics
     {
         if not .ready.isRaised()
         {
-            Sync.scopedLock(&.lock)
+            Sync.scopedLock(ref .lock)
             if not .ready.isRaised()
             {
                 .values = decodeVerticalMetrics(.bytes, .glyphCount, .longCount, .allocator)
@@ -254,13 +254,13 @@ struct FaceImpl
     fontData:               Array!{u8}
     fontSource:             FontSource
     tables:                 Array!{TableRecord}
-    sfntDirectory:          const [..] u8?     // Validated directory borrowed from the owned sfnt bytes.
-    verticalMetrics:        *VerticalMetricTable?
+    sfntDirectory:          maybe [..] const u8     // Validated directory borrowed from the owned sfnt bytes.
+    verticalMetrics:        maybe *VerticalMetricTable
     ownsVerticalMetrics:    bool
-    glyphLocations:         const [..] u8?
-    late glyphOutlines:     const [..] u8
-    late horizontalMetrics: const [..] u8
-    late chosenCMap:        const [..] u8
+    glyphLocations:         maybe [..] const u8
+    late glyphOutlines:     [..] const u8
+    late horizontalMetrics: [..] const u8
+    late chosenCMap:        [..] const u8
     cmapFormat:             u16
     unitsPerEm:             u16
     numLongMetrics:         u16
@@ -270,7 +270,7 @@ struct FaceImpl
 
     // Format-14 subtable holding the Unicode variation sequences, when the face
     // declares one. It supplements the selected map instead of replacing it.
-    variationCMap: const [..] u8?
+    variationCMap: maybe [..] const u8
 
     // Blue-zone metrics for vertical hinting, in font design units (0 = unknown).
     xHeight:   s16
@@ -280,15 +280,15 @@ struct FaceImpl
     // `outlineSource` is populated.
     outlineSource: OutlineSource = OutlineSource.Glyf
     cff:           CffFont
-    sharedCff:     *CffFont?
+    sharedCff:     maybe *CffFont
     type1:         Type1Font
-    sharedType1:   const *Type1Font?
+    sharedType1:   maybe *const Type1Font
 
     // Unicode map built from the font's own encoding, for a program that ships no `cmap`.
     // A bare CFF or Type 1 file is addressed by name or by code, and this is what still
     // lets it answer a character lookup.
     programTables:       ProgramTables
-    sharedProgramTables: const *ProgramTables?
+    sharedProgramTables: maybe *const ProgramTables
     hasCMap:             bool
 
     // The color lookup checks a packed base directory once for each face.
@@ -319,20 +319,20 @@ struct FaceImpl
 
     // A single ordered legacy kerning subtable can stay packed. Unordered or merged
     // pairs use the hash table with `(leftGlyph << 16) | rightGlyph` as the key.
-    kernData:  const [..] u8?
+    kernData:  maybe [..] const u8
     kernPairs: HashTable!{u32, s16}
 
     // Pair-adjustment subtables the GPOS 'kern' feature reaches, as offsets into
     // 'gposTable'. Class-based subtables describe a glyph-pair matrix far too large
     // to expand, so kerning is resolved per query rather than precomputed. These
     // answer before the legacy kerning pairs, which cover the pairs they leave at zero.
-    gposTable:         const [..] u8?
+    gposTable:         maybe [..] const u8
     gposPairSubtables: Array!{u32}
     gposPairLookups:   Array!{GposPairLookup}
 
     // Names borrow the owned sfnt bytes or the static Macintosh glyph vocabulary.
     postNames:       GlyphNames
-    sharedPostNames: *GlyphNames?
+    sharedPostNames: maybe *GlyphNames
 }
 
 impl FaceImpl
@@ -363,23 +363,23 @@ impl FaceImpl
         .kernPairs.free()
         .gposPairSubtables.free()
         .gposPairLookups.free()
-        Swag.drop(&.postNames)
-        Swag.init(&.postNames, 1)
+        Swag.drop(ref .postNames)
+        Swag.init(ref .postNames, 1)
         .programTables.advances.free()
         .programTables.cmap.free()
 
         // A custom drop owns nested cleanup, so release each string and parser
         // table explicitly and reset its fields afterwards.
         .face.releaseMetadataStrings()
-        Swag.init(&.face, 1)
-        Swag.drop(&.cff)
-        Swag.init(&.cff, 1)
-        Swag.drop(&.type1)
-        Swag.init(&.type1, 1)
+        Swag.init(ref .face, 1)
+        Swag.drop(ref .cff)
+        Swag.init(ref .cff, 1)
+        Swag.drop(ref .type1)
+        Swag.init(ref .type1, 1)
         .fontData.free()
     }
 
-    mtd const fontBytes()->const [..] u8
+    mtd const fontBytes()->[..] const u8
     {
         if .fontData.count
         {
@@ -389,7 +389,7 @@ impl FaceImpl
         return .fontSource.faceBytes()
     }
 
-    mtd loadCff(bytes: const [..] u8, cff2 = false) fail
+    mtd loadCff(bytes: [..] const u8, cff2 = false) fail
     {
         .sharedCff = try .fontSource.cachedCff(bytes, cff2)
         if not .sharedCff
@@ -399,12 +399,12 @@ impl FaceImpl
     }
 
     #[Swag.Inline]
-    mtd cffFont()->*CffFont => .sharedCff orelse &.cff
+    mtd cffFont()->*CffFont => .sharedCff orelse ref .cff
 
     #[Swag.Inline]
-    mtd const cffFont()->const *CffFont => .sharedCff orelse &.cff
+    mtd const cffFont()->*const CffFont => .sharedCff orelse ref .cff
 
-    mtd loadType1(bytes: const [..] u8) fail
+    mtd loadType1(bytes: [..] const u8) fail
     {
         .sharedType1 = try .fontSource.cachedType1(bytes)
         if not .sharedType1
@@ -414,16 +414,16 @@ impl FaceImpl
     }
 
     #[Swag.Inline]
-    mtd const type1Font()->const *Type1Font => .sharedType1 orelse &.type1
+    mtd const type1Font()->*const Type1Font => .sharedType1 orelse ref .type1
 
     #[Swag.Inline]
-    mtd postGlyphNames()->*GlyphNames => .sharedPostNames orelse &.postNames
+    mtd postGlyphNames()->*GlyphNames => .sharedPostNames orelse ref .postNames
 
     #[Swag.Inline]
-    mtd const postGlyphNames()->const *GlyphNames => .sharedPostNames orelse &.postNames
+    mtd const postGlyphNames()->*const GlyphNames => .sharedPostNames orelse ref .postNames
 
     #[Swag.Inline]
-    mtd const charstringTables()->const *ProgramTables => .sharedProgramTables orelse &.programTables
+    mtd const charstringTables()->*const ProgramTables => .sharedProgramTables orelse ref .programTables
 
     // The validated hmtx table stores the first advances explicitly. All short metrics reuse
     // the last long advance. Bare PostScript faces supply their own charstring advances.
@@ -481,7 +481,7 @@ impl FaceImpl
     }
 
     // Returns the glyph name held at an index, or null when unavailable.
-    mtd const glyphName(glyphIndex: u32)->string?
+    mtd const glyphName(glyphIndex: u32)->maybe string
     {
         if glyphIndex >= .face.glyphCount
         {
@@ -495,7 +495,7 @@ impl FaceImpl
             return font.isCff2 ? .postGlyphNames().nameOf(glyphIndex) : font.glyphNames.nameOf(glyphIndex)
 
         case .Type1:
-            let names = &.type1Font().glyphNames
+            let names = ref .type1Font().glyphNames
             if glyphIndex >= names.count
             {
                 return null
@@ -537,7 +537,7 @@ impl FaceImpl
     }
 }
 
-func getFaceImpl(face: *Face?)->*FaceImpl fail
+func getFaceImpl(face: maybe *Face)->*FaceImpl fail
 {
     if not face
     {
@@ -550,12 +550,12 @@ func getFaceImpl(face: *Face?)->*FaceImpl fail
 
 func getSlotImpl(slot: *GlyphSlot)->*FaceImpl fail => try getFaceImpl(slot.face)
 
-func findTable(faceData: const *FaceImpl, tag: u32)->TableRecord
+func findTable(faceData: *const FaceImpl, tag: u32)->TableRecord
 {
     if let directory = faceData.sfntDirectory
     {
         let target = Math.nativeToBigEndian(tag)
-        var entry  = cast(const [*] u32, directory.buffer)
+        var entry  = cast([*] const u32, directory.buffer)
         for directory.count / 16
         {
             if entry[0] == target
@@ -573,14 +573,14 @@ func findTable(faceData: const *FaceImpl, tag: u32)->TableRecord
     {
         if it.tag == tag
         {
-            return it[]
+            return deref it
         }
     }
 
     return {}
 }
 
-func getTableSlice(faceData: *FaceImpl, tag: u32, missingCode: u8)->const [..] u8 fail
+func getTableSlice(faceData: *FaceImpl, tag: u32, missingCode: u8)->[..] const u8 fail
 {
     let record = findTable(faceData, tag)
     if not record.tag

@@ -16,7 +16,7 @@ impl IRenderer for PresentProbe
 {
     mtd const impl needsNativeWindow()->bool => false
 
-    mtd impl createContext(renderHandle: const *void?, width, height: s32, _: *RenderContext? = null)->RenderContext fail
+    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
     {
         Swag.require(renderHandle == null, "CPU renderer contexts do not use a platform drawable")
         Swag.require(width > 0 and height > 0, "renderer context dimensions must be positive")
@@ -26,21 +26,21 @@ impl IRenderer for PresentProbe
 
     mtd impl deleteContext(context: *RenderContext)
     {
-        context[] = {}
+        deref context = {}
     }
 
-    mtd impl fontCache()->*FontCache => &.cpu.fonts
+    mtd impl fontCache()->*FontCache => ref .cpu.fonts
 
     mtd impl init() {}
 
     mtd impl setCurrentContext(rc: RenderContext)
     {
-        RenderCpu.begin(&.cpu, rc.width, rc.height)
+        RenderCpu.begin(ref .cpu, rc.width, rc.height)
     }
 
     mtd impl begin(rc: RenderContext)
     {
-        RenderCpu.begin(&.cpu, rc.width, rc.height)
+        RenderCpu.begin(ref .cpu, rc.width, rc.height)
     }
 
     mtd impl end()
@@ -73,12 +73,12 @@ impl IRenderer for PresentProbe
         painter.markSubmitted()
     }
 
-    mtd impl bindRenderTarget(target: *RenderTarget, _: *Math.Rectangle? = null)
+    mtd impl bindRenderTarget(target: *RenderTarget, _: maybe *Math.Rectangle = null)
     {
         .cpu.bindRenderTargetImpl(target)
     }
 
-    mtd impl readRenderTarget(target: const *RenderTarget, x, y, width, height: s32)->Image => .cpu.readRenderTargetImpl(target, x, y, width, height)
+    mtd impl readRenderTarget(target: *const RenderTarget, x, y, width, height: s32)->Image => .cpu.readRenderTargetImpl(target, x, y, width, height)
 
     mtd impl unbindRenderTargetToImage(x, y, width, height: s32)->Image => .cpu.unbindRenderTargetToImageImpl(x, y, width, height)
 
@@ -94,15 +94,15 @@ impl IRenderer for PresentProbe
         .cpu.deleteRenderTargetImpl(target)
     }
 
-    mtd impl addImage(view: const *YuvPlanarView)->Texture => .cpu.addImageImpl(view)
+    mtd impl addImage(view: *const YuvPlanarView)->Texture => .cpu.addImageImpl(view)
 
-    mtd impl updateTexture(texture: Texture, view: const *YuvPlanarView)->bool => .cpu.updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .cpu.updatePlanarImpl(texture, view)
 
     mtd impl addImage(fullName: string)->Texture fail => try .cpu.addImageImpl(fullName)
 
-    mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(&image)
+    mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(ref image)
 
-    mtd impl updateTexture(texture: Texture, pixels: const *u8)->bool => .cpu.updateTextureImpl(texture, pixels)
+    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .cpu.updateTextureImpl(texture, pixels)
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8} => .cpu.readTexturePixelsImpl(texture, pixelFormat)
 
@@ -143,7 +143,7 @@ impl IRenderer for PresentProbe
 
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget => .cpu.acquireRenderTargetImpl(width, height)
 
-    mtd impl releaseRenderTarget(target: *RenderTarget?)
+    mtd impl releaseRenderTarget(target: maybe *RenderTarget)
     {
         .cpu.releaseRenderTargetImpl(target)
     }

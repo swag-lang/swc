@@ -11,7 +11,7 @@ using Core.Errors
 //
 // ```swag
 // var zlib: Compress.ZLib
-// let packed   = try zlib.compress(cast(const [..] u8) "hello, hello, hello")
+// let packed   = try zlib.compress(cast([..] const u8) "hello, hello, hello")
 // let unpacked = try zlib.decompress(packed.toSlice())
 // ```
 #[Swag.Opaque]
@@ -82,7 +82,7 @@ impl ZLibChunks
 impl ZLib
 {
     // Compresses `buffer` with the default Deflate strategy into a new zlib stream.
-    mtd compress(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
+    mtd compress(buffer: [..] const u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
         return try .compress(buffer, level, .Default)
     }
@@ -90,7 +90,7 @@ impl ZLib
     // Compresses `buffer` using the given Deflate strategy.
     //
     // The header announces the default level. Decoders treat that field as informational.
-    mtd compress(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
+    mtd compress(buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
     {
         var result: #returntype
 
@@ -98,7 +98,7 @@ impl ZLib
         result.add(0x9C)
 
         .encoder.init(level, strategy)
-        try .encoder.compress(&result, buffer)
+        try .encoder.compress(ref result, buffer)
 
         let checksum = .encoder.adler.value()
         result.add(Math.byteAt(checksum, 3))
@@ -110,7 +110,7 @@ impl ZLib
     }
 
     // Compresses a buffer into ordered parts of one zlib stream using the default Deflate strategy.
-    mtd compressParallelChunks(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->ZLibChunks fail
+    mtd compressParallelChunks(buffer: [..] const u8, level = Deflate.CompressionLevel.Default)->ZLibChunks fail
     {
         var result = try .compressParallelChunks(buffer, level, .Default)
         return #move result
@@ -122,7 +122,7 @@ impl ZLib
     // level, serial runtimes and custom allocators use one part as in [[Core.Compress.ZLib.compress]].
     // The compressed bytes can differ from the serial form. Both streams decode to `buffer`.
     // All fragments use the same compression `level` and `strategy`.
-    mtd compressParallelChunks(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->ZLibChunks fail
+    mtd compressParallelChunks(buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->ZLibChunks fail
     {
         var result: #returntype
         let allocator = Swag.getContext().allocator
@@ -135,9 +135,9 @@ impl ZLib
         }
 
         result.parts[0].add([0x78_u8, 0x9C])
-        try encodeDeflateFragments(&result.parts, buffer, level, strategy, count, unwrap allocator)
+        try encodeDeflateFragments(ref result.parts, buffer, level, strategy, count, unwrap allocator)
 
-        let last     = &result.parts[count - 1]
+        let last     = ref result.parts[count - 1]
         let checksum = Hash.Adler32.compute(buffer)
         last.add(Math.byteAt(checksum, 3))
         last.add(Math.byteAt(checksum, 2))
@@ -153,10 +153,10 @@ impl ZLib
     // the hint must not exceed that limit. Fails with [[Core.Errors.InvalidFormatError]] for a
     // malformed stream or a checksum mismatch, and with [[Core.Errors.UnsupportedFormatError]]
     // for a preset dictionary, a window larger than 32 KiB, or output beyond the limit.
-    mtd decompress(buffer: const [..] u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max)->Array!{u8} fail
+    mtd decompress(buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max)->Array!{u8} fail
     {
         var result: #returntype
-        try .decompress(&result, buffer, hintSize, maxOutputSize)
+        try .decompress(ref result, buffer, hintSize, maxOutputSize)
         return result
     }
 
@@ -166,7 +166,7 @@ impl ZLib
     // The call can modify `output` before failing. An undersized slice fails with
     // [[Core.Errors.UnsupportedFormatError]]. Invalid streams have the same errors
     // as [[Core.Compress.ZLib.decompress]].
-    mtd decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
+    mtd decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
     {
         if buffer.count and
            output.count and
@@ -180,7 +180,7 @@ impl ZLib
 
         var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
         defer result.buffer = null
-        try .decompress(&result, buffer, maxOutputSize: output.count)
+        try .decompress(ref result, buffer, maxOutputSize: output.count)
         return result.count
     }
 
@@ -189,7 +189,7 @@ impl ZLib
     // `buffer` must come from separate storage. `hintSize` and `maxOutputSize` count only
     // appended bytes. On failure, `result` retains its original bytes and count. The call
     // can reallocate the destination, invalidating borrowed views even on failure.
-    mtd decompress(result: *Array!{u8}, buffer: const [..] u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
+    mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
         if buffer.count and
            result.buffer and
@@ -261,7 +261,7 @@ impl ZLib
         }
 
         var adler32: u32
-        .decoder.stream.read32Be(cast([*] u8, &adler32))
+        .decoder.stream.read32Be(cast([*] u8, ref adler32))
         if adler32 != .decoder.adler.value()
         {
             fail InvalidFormatError{"invalid checksum"}

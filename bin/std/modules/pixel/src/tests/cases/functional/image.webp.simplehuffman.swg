@@ -9,7 +9,7 @@ using Swag, Core
     const Expected: [8] u8  = [91, 39, 80, 255, 224, 39, 80, 255]
     let decoded = expect Image.decode("unsorted-simple.webp", Data)
     Swag.require(decoded.width == 2 and decoded.height == 1 and decoded.pixelFormat == .RGBA8)
-    Swag.require(Memory.compare(decoded.pixels.storage(), &Expected[0], Expected.count) == 0)
+    Swag.require(Memory.compare(decoded.pixels.storage(), ref Expected[0], Expected.count) == 0)
 }
 
 #test

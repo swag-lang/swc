@@ -109,7 +109,7 @@
 
 #test
 {
-    func earlyReturnAndElif(enabled: bool, text: string?, hasClear: bool)->s32
+    func earlyReturnAndElif(enabled: bool, text: maybe string, hasClear: bool)->s32
     {
         if not enabled
         {
@@ -166,7 +166,7 @@ impl EarlyReturnAndElifText
         return .length
     }
 
-    mtd const opEquals(other: string?)->bool
+    mtd const opEquals(other: maybe string)->bool
     {
         return .length == other.count
     }
@@ -176,8 +176,8 @@ struct EarlyReturnAndElifBox
 {
     enabled: bool
     text:    EarlyReturnAndElifText
-    button:  *EarlyReturnAndElifButton?
-    cb:      (func||())?
+    button:  maybe *EarlyReturnAndElifButton
+    cb:      maybe func||()
     value:   s32
 }
 
@@ -188,7 +188,7 @@ impl EarlyReturnAndElifBox
         .value += 10
     }
 
-    mtd setText(text: string?)
+    mtd setText(text: maybe string)
     {
         .text.length = text.count
     }
@@ -205,7 +205,7 @@ impl EarlyReturnAndElifBox
             if not .button
             {
                 let box = me
-                .button = &EarlyReturnAndElifGlobalButton
+                .button = ref EarlyReturnAndElifGlobalButton
                 .cb     = func|box|() { box.setText(null); }
                 .applyLayout()
             }

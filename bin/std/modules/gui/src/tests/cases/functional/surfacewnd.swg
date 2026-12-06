@@ -8,10 +8,10 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
     let applicationInk = host.theme.colors.wnd_BtnIcon
     var paper = ThemeColors.papierPalette()
-    host.surfaceWnd.setChromePalette(&paper)
+    host.surfaceWnd.setChromePalette(ref paper)
     Swag.require(host.surfaceWnd.themeColors().wnd_Bk == paper.ground)
     Swag.require(host.surfaceWnd.minimizeBtn!.themeColors().btnIcon_Icon == paper.faintText)
     Swag.require(host.theme.colors.wnd_BtnIcon == applicationInk)
@@ -30,7 +30,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
     let close    = unwrap host.surfaceWnd.closeBtn
     let maximize = unwrap host.surfaceWnd.maximizeBtn
@@ -57,7 +57,7 @@ using Swag, Core, Pixel
     let glyph  = host.app.appGlyph(18)
     let pixels = host.app.renderer.readTexturePixels(glyph.imageList!.texture, .RGBA8)
 
-    func at(pixels: const [..] u8, x, y: s32)->u32
+    func at(pixels: [..] const u8, x, y: s32)->u32
     {
         let offset = cast(u64, (y * 32 + x) * 4)
         return Math.make32(pixels[offset + 3], pixels[offset], pixels[offset + 1], pixels[offset + 2])
@@ -75,7 +75,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(480, 120)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
     let strip = host.theme.metrics.wnd_StripHeight
     Swag.require(host.surfaceWnd.stripHeight() == strip)
@@ -87,7 +87,7 @@ using Swag, Core, Pixel
     Swag.require(not host.surfaceWnd.hitTestCaption(close.surfaceRect().center()))
     Swag.require(close.position.right() <= host.surfaceWnd.clientRect().right())
 
-    var image  = host.render(&host.surfaceWnd)
+    var image  = host.render(ref host.surfaceWnd)
     let ground = host.theme.colors.wnd_Bk
     Swag.require(image.pixelColor(240, 4).argb == ground.argb)
     Swag.require(image.pixelColor(240, cast(s32, strip) + 8).argb == ground.argb)
@@ -100,14 +100,14 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
     let strip = host.theme.metrics.wnd_StripHeight
     Swag.require(host.root.position.y == 1 and host.root.position.height == 198)
     Swag.require(host.root.stripInset() == strip - 1)
 
     // A document continuing below the strip is content: the strip drags over it.
-    with let document = Wnd.create!{Wnd}(&host.root, {0, 0, 478, 198})
+    with let document = Wnd.create!{Wnd}(ref host.root, {0, 0, 478, 198})
     {
         .focusPolicy = .Tab
     }
@@ -117,12 +117,12 @@ using Swag, Core, Pixel
     Swag.require(document.stripInset() == strip - 1)
 
     // A button set in the strip is a control: it keeps its clicks, and the strip around it drags.
-    let share = PushButton.create(&host.root, "Share", {100, 10, 80, 32})
+    let share = PushButton.create(ref host.root, "Share", {100, 10, 80, 32})
     Swag.require(not host.surfaceWnd.hitTestCaption({140, 26}))
     Swag.require(host.surfaceWnd.hitTestCaption({240, 26}))
 
     // A band laid below the strip has nothing to keep clear of.
-    let band = Wnd.create!{Wnd}(&host.root, {0, strip, 478, 40})
+    let band = Wnd.create!{Wnd}(ref host.root, {0, strip, 478, 40})
     Swag.require(band.stripInset() == 0)
 
     // The window buttons stay above the view, and over them nothing drags.
@@ -139,7 +139,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
     let strip = host.theme.metrics.wnd_StripHeight
     Swag.require(not host.surfaceWnd.hitTestCaption({40, strip + 40}))
@@ -162,14 +162,14 @@ using Swag, Core, Pixel
     var resizes = 0
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
     host.surface.updateFlags(remove: .Border)
 
-    host.root.hookOnEvent = func|resizes = &resizes|(_, evt)->bool
+    host.root.hookOnEvent = func|resizes = ref resizes|(_, evt)->bool
     {
         if evt is ResizeEvent
         {
-            resizes[] += 1
+            deref resizes += 1
         }
 
         return false
@@ -191,7 +191,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(480, 120)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
     let title = String.from(host.surfaceWnd.name.text)
     host.surfaceWnd.showTitle(false)
     Swag.require(host.surfaceWnd.titleHidden and host.surfaceWnd.name.text == title)
@@ -206,14 +206,14 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
     let margin = 18.0
     host.surfaceWnd.setPosition(Math.Rectangle{margin, margin, 480 - 2 * margin, 200 - 2 * margin})
     host.surfaceWnd.applyLayout()
 
     let strip     = host.theme.metrics.wnd_StripHeight
-    with let band = Wnd.create!{Wnd}(&host.root, {0, 0, 440, strip - 1})
+    with let band = Wnd.create!{Wnd}(ref host.root, {0, 0, 440, strip - 1})
     {
         .dockStyle = .Float
     }

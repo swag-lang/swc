@@ -17,7 +17,7 @@ using Swag, Core
     for mask in [0x0003_u32, 0x0004_0000_u32]
     {
         var outcome: Swag.Error
-        discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, packets.toSlice(), Config, PacketStreamOptions{speakerMask: mask}) as outcome
+        discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, packets.toSlice(), Config, PacketStreamOptions{speakerMask: mask}) into outcome
         Swag.require(outcome.value() is Errors.BadParameterError)
     }
 }
@@ -37,11 +37,11 @@ using Swag, Core
     expect File.writeAllBytes(path, [0x00_u8])
 
     var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .Opus, 48_000, 3, 960, OpusPacket, OpusConfig) as outcome
+    discard catch SoundFile.openPacketStream(path, .Opus, 48_000, 3, 960, OpusPacket, OpusConfig) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
-    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 3, 1_152, Mp3Packet, mp3Config.toSlice()) as outcome
+    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 3, 1_152, Mp3Packet, mp3Config.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
-    discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 7, 1_024, AacPacket, AacConfig) as outcome
+    discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 7, 1_024, AacPacket, AacConfig) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
 }
 
@@ -53,7 +53,7 @@ using Swag, Core
     let path = audioGetTestDataPath("pcm16_stereo.wav")
 
     var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, Packet, Config) as outcome
+    discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, Packet, Config) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -67,7 +67,7 @@ using Swag, Core
     let path = audioGetTestDataPath("pcm16_stereo.wav")
 
     var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 1, Frames, Packets, [], PacketStreamOptions{leadingTrimFrames: Frames}) as outcome
+    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 1, Frames, Packets, [], PacketStreamOptions{leadingTrimFrames: Frames}) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
 }
 
@@ -85,7 +85,7 @@ using Swag, Core
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     discard expect voice.seekSampleFrame(Frames)
     Swag.require(voice.playbackSampleFrame() == sound.sampleFrameCount())
@@ -101,13 +101,13 @@ using Swag, Core
 {
     let sound = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
     var whole, selected: Array!{s16}
-    expect sound.decodePcm16(func|&whole|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref whole|(part: [..] const s16)->bool
     {
         whole.add(part)
         return true
     })
     let count = sound.sampleFrameCount() - 1
-    expect sound.decodePcm16(1, count, func|&selected|(part: const [..] s16)->bool
+    expect sound.decodePcm16(1, count, func|ref selected|(part: [..] const s16)->bool
     {
         selected.add(part)
         return true
@@ -116,14 +116,14 @@ using Swag, Core
     Swag.require(selected.count == count * sound.numChannels())
     Swag.require(Slice.equals(selected.toSlice(), whole.toSlice()[begin until begin + selected.count]))
     var calls: u32
-    expect sound.decodePcm16(sound.sampleFrameCount(), 0, func|&calls|(_)->bool
+    expect sound.decodePcm16(sound.sampleFrameCount(), 0, func|ref calls|(_)->bool
     {
         calls += 1
         return true
     })
     Swag.require(calls == 0)
     var failure: Swag.Error
-    catch sound.decodePcm16(sound.sampleFrameCount(), 1, func(_)->bool => true) as failure
+    catch sound.decodePcm16(sound.sampleFrameCount(), 1, func(_)->bool => true) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
 }
 
@@ -152,7 +152,7 @@ using Swag, Core
         let sound = expect SoundFile.load(path.toString(), preloadData: preload)
         var next  = 2 * First
         var calls = 0_u32
-        expect sound.decodePcm16(First, Count, func|&next, &calls, &samples|(part: const [..] s16)->bool
+        expect sound.decodePcm16(First, Count, func|ref next, ref calls, ref samples|(part: [..] const s16)->bool
         {
             Swag.require(part.count and part.count % 2 == 0)
             Swag.require(Slice.equals(part, samples.toSlice()[next until next + part.count]))
@@ -173,9 +173,9 @@ using Swag, Core
 
         expect sound.decodePcm16(sound.sampleFrameCount(), output.toSlice()[until 0])
         var error: Swag.Error
-        catch sound.decodePcm16(0, output.toSlice()[until 1]) as error
+        catch sound.decodePcm16(0, output.toSlice()[until 1]) into error
         Swag.require(error.value() is Errors.BadParameterError)
-        catch sound.decodePcm16(sound.sampleFrameCount(), selected) as error
+        catch sound.decodePcm16(sound.sampleFrameCount(), selected) into error
         Swag.require(error.value() is Errors.BadParameterError)
     }
 }
@@ -197,12 +197,12 @@ using Swag, Core
 
     for 16
     {
-        discard expect encoder.push(signal, &packet)
+        discard expect encoder.push(signal, ref packet)
         packets.add({bytes.count, cast(u32, packet.count), 1_024})
         bytes.add(packet.toSlice())
     }
 
-    while expect encoder.finish(&packet)
+    while expect encoder.finish(ref packet)
     {
         packets.add({bytes.count, cast(u32, packet.count), 1_024})
         bytes.add(packet.toSlice())
@@ -211,7 +211,7 @@ using Swag, Core
     discard expect File.writeAllBytes(path, bytes.toSlice())
     let sound = expect SoundFile.openPacketStream(path, .AacLc, 48_000, 1, packets.count * 1_024, packets.toSlice(), encoder.decoderConfig(), PacketStreamOptions{leadingTrimFrames: 1_024})
     var whole, selected: Array!{s16}
-    expect sound.decodePcm16(func|&whole|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref whole|(part: [..] const s16)->bool
     {
         whole.add(part)
         return true
@@ -222,7 +222,7 @@ using Swag, Core
     }
 
     discard expect File.writeAllBytes(path, bytes.toSlice())
-    expect sound.decodePcm16(12_345, 2_345, func|&selected|(part: const [..] s16)->bool
+    expect sound.decodePcm16(12_345, 2_345, func|ref selected|(part: [..] const s16)->bool
     {
         selected.add(part)
         return true
@@ -253,7 +253,7 @@ using Swag, Core
     Swag.require(touchedPackets > 1)
 
     var cancellationCalls = 0_u32
-    expect sound.decodePcm16(12_345, 2_345, func|&cancellationCalls|(_: const [..] s16)->bool
+    expect sound.decodePcm16(12_345, 2_345, func|ref cancellationCalls|(_: [..] const s16)->bool
     {
         cancellationCalls += 1
         return false
@@ -261,6 +261,6 @@ using Swag, Core
     Swag.require(cancellationCalls == 1)
 
     var failure: Swag.Error
-    catch sound.decodePcm16(0, 100, func(_)->bool => true) as failure
+    catch sound.decodePcm16(0, 100, func(_)->bool => true) into failure
     Swag.require(failure.value() != null)
 }

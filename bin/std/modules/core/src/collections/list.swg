@@ -3,12 +3,12 @@
 using Swag
 
 // A node of a doubly linked [[Core.List]], holding one value.
-struct(T) ListEntry
+struct ListEntry!{T}
 {
     public readonly
     {
-        prev: *ListEntry?     // Pointer to the previous node in the list.
-        next: *ListEntry?     // Pointer to the next node in the list.
+        prev: maybe *ListEntry     // Pointer to the previous node in the list.
+        next: maybe *ListEntry     // Pointer to the next node in the list.
     }
 
     public value: T     // The value stored in the node.
@@ -18,19 +18,19 @@ struct(T) ListEntry
 //
 // Insertion and removal at a known node take constant time, and a node stays at the same address
 // until it is removed, so node pointers survive changes to the rest of the list.
-struct(T) List
+struct List!{T}
 {
     public readonly
     {
-        head:  *ListEntry?     // Pointer to the first node in the list.
-        tail:  *ListEntry?     // Pointer to the last node in the list.
+        head:  maybe *ListEntry     // Pointer to the first node in the list.
+        tail:  maybe *ListEntry     // Pointer to the last node in the list.
         count: u64             // The total number of elements in the list.
     }
 }
 
 // Iterates a mutable borrowed list from its tail to its head.
 #[Swag.Opaque]
-struct(T) ReversedList
+struct ReversedList!{T}
 {
     source: *List!{T}
 }
@@ -39,7 +39,7 @@ impl ReversedList
 {
     // Visits borrowed list elements from tail to head, with a zero-based traversal index.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, node, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, node, index: u64))
     {
         var node = .source.tail
         var index: u64
@@ -52,7 +52,7 @@ impl ReversedList
                 #static if ptr
                 {
                     #inject(stmt,
-                            item = cast(*T, &current.value),
+                            item = cast(*T, ref current.value),
                             node = current,
                             index = index,
                             break = break to Up,
@@ -61,7 +61,7 @@ impl ReversedList
                 else if Reflection.isStruct(T)
                 {
                     #inject(stmt,
-                            item = cast(const *T, &current.value),
+                            item = cast(*const T, ref current.value),
                             node = current,
                             index = index,
                             break = break to Up,
@@ -86,29 +86,29 @@ impl ReversedList
 
 // Iterates a const borrowed list from its tail to its head.
 #[Swag.Opaque]
-struct(T) ConstReversedList
+struct ConstReversedList!{T}
 {
-    source: const *List!{T}
+    source: *const List!{T}
 }
 
 impl ConstReversedList
 {
     // Visits const borrowed list elements from tail to head, with a zero-based traversal index.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, node, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, node, index: u64))
     {
-        var node:  const *ListEntry!{T}? = .source.tail
+        var node:  maybe *const ListEntry!{T} = .source.tail
         var index: u64
         scope(Up)
         while node
         {
-            let current = node orelse cast(const *ListEntry!{T}, 1_u64)
+            let current = node orelse cast(*const ListEntry!{T}, 1_u64)
             scope(Down)
             {
                 #static if ptr
                 {
                     #inject(stmt,
-                            item = cast(const *T, &current.value),
+                            item = cast(*const T, ref current.value),
                             node = current,
                             index = index,
                             break = break to Up,
@@ -117,7 +117,7 @@ impl ConstReversedList
                 else if Reflection.isStruct(T)
                 {
                     #inject(stmt,
-                            item = cast(const *T, &current.value),
+                            item = cast(*const T, ref current.value),
                             node = current,
                             index = index,
                             break = break to Up,
@@ -146,7 +146,7 @@ impl List
     {
         var entry = ListEntry!{T}{prev: null, next: null, value: #fwd value}
         let node  = cast(*ListEntry!{T}, Memory.alloc(#sizeof(ListEntry!{T}), alignment: #alignof(ListEntry!{T})))
-        node[] = #relocate entry
+        deref node = #relocate entry
         Swag.postMove(node, 1)
         return node
     }
@@ -192,7 +192,7 @@ impl List
     // - `node`, the address of the [[Core.ListEntry]] holding it.
     // - `index`, its zero-based position.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, node, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, node, index: u64))
     {
         var n = .head
         var ordinal: u64 = 0
@@ -205,7 +205,7 @@ impl List
                 #static if ptr
                 {
                     #inject(stmt,
-                            item = cast(*T, &node.value),
+                            item = cast(*T, ref node.value),
                             node = node,
                             index = ordinal,
                             break = break to Up,
@@ -214,7 +214,7 @@ impl List
                 else if Reflection.isStruct(T)
                 {
                     #inject(stmt,
-                            item = cast(const *T, &node.value),
+                            item = cast(*const T, ref node.value),
                             node = node,
                             index = ordinal,
                             break = break to Up,

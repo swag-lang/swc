@@ -8,7 +8,7 @@
     #[Swag.Safety(.Assume, true)]
     func nullAnyExtractPanic()->bool
     {
-        var ns:    string? = null
+        var ns:    maybe string = null
         let boxed: any     = ns
         let back           = assume cast(string, boxed)     // swc-expected-error {{safety_err_runtime}}
         return back == null
@@ -24,7 +24,7 @@
     #[Swag.Safety(.Assume, true)]
     func nullAnyPointerDynamicCastPanic()->bool
     {
-        var np:    *s32? = null
+        var np:    maybe *s32 = null
         let boxed: any   = np
         let back         = assume cast(*s32, boxed)     // swc-expected-error {{safety_err_runtime}}
         return back == null
@@ -39,7 +39,7 @@
     #[Swag.Safety(.Assume, false)]
     func nullAnyExtractDisabled()->bool
     {
-        var ns:    string? = null
+        var ns:    maybe string = null
         let boxed: any     = ns
         let back           = assume cast(string, boxed)
         return back == null
@@ -55,9 +55,9 @@
     #[Swag.Safety(.Assume, true)]
     func nullAnyExtractOk()->bool
     {
-        var ns:    string? = null
+        var ns:    maybe string = null
         var boxed: any     = ns
-        if assume cast(string?, boxed) != null
+        if assume cast(maybe string, boxed) != null
         {
             return false
         }

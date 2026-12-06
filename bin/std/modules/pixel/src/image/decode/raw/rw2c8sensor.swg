@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors
 
-private func readPanasonicC8Tag(fields: const *DngSensorIfd, tag, length, count: u32)->const [*] u8 fail
+private func readPanasonicC8Tag(fields: *const DngSensorIfd, tag, length, count: u32)->[*] const u8 fail
 {
     let field = try fields.field(tag)
     if field.kind != 7 or field.count != length
@@ -22,7 +22,7 @@ private func readPanasonicC8Tag(fields: const *DngSensorIfd, tag, length, count:
     return data + 2
 }
 
-private func readPanasonicC8Tiles(fields: const *DngSensorIfd, tiles: [..] PanasonicC8Tile, width, height: u32)->u32 fail
+private func readPanasonicC8Tiles(fields: *const DngSensorIfd, tiles: [..] PanasonicC8Tile, width, height: u32)->u32 fail
 {
     let columns = try fields.integer(0x0042)
     let rows    = try fields.integer(0x0043)
@@ -100,7 +100,7 @@ private func readPanasonicC8Tiles(fields: const *DngSensorIfd, tiles: [..] Panas
     return count
 }
 
-internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSensorIfd, orientation: u32, options: DecodeOptions, encodedBytes: *u64? = null)->PanasonicSensor fail
+internal func loadPanasonicC8Sensor(bytes: [..] const u8, fields: *const DngSensorIfd, orientation: u32, options: DecodeOptions, encodedBytes: maybe *u64 = null)->PanasonicSensor fail
 {
     let width  = try fields.integer(0x0002)
     let height = try fields.integer(0x0003)
@@ -170,16 +170,16 @@ internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSens
     }
 
     var lookup: PanasonicC8Lookup
-    try buildPanasonicC8Lookup(&lookup, &codes)
+    try buildPanasonicC8Lookup(ref lookup, ref codes)
 
     var tiles: [12] PanasonicC8Tile
     let tileCount = try readPanasonicC8Tiles(fields, tiles, width, height)
     if let encoded = encodedBytes
     {
-        encoded[] = 0
-        for &tile in tiles[until tileCount]
+        deref encoded = 0
+        for ref tile in tiles[until tileCount]
         {
-            encoded[] += (tile.bits + 7) / 8
+            deref encoded += (tile.bits + 7) / 8
         }
     }
 
@@ -192,7 +192,7 @@ internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSens
         let count = cast(u64, width) * height
         result.samples.reserve(count)
         result.samples.count = count
-        try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], &lookup, &seeds, cast(u16, maximum))
+        try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], ref lookup, ref seeds, cast(u16, maximum))
     }
 
     return #move result

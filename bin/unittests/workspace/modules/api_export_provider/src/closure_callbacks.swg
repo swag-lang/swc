@@ -13,7 +13,7 @@ struct DepSelfBufferSet
 {
     public
     {
-        buffer:  [*] u8?
+        buffer:  maybe [*] u8
         count:   u32
         storage: [4] u8
     }
@@ -34,7 +34,7 @@ impl DepSelfBufferSet
     {
         if buffer
         {
-            buffer = cast([*] u8, &storage[0])
+            buffer = cast([*] u8, ref storage[0])
         }
     }
 
@@ -42,28 +42,28 @@ impl DepSelfBufferSet
     {
         if buffer
         {
-            buffer = cast([*] u8, &storage[0])
+            buffer = cast([*] u8, ref storage[0])
         }
     }
 
     #[Swag.NoInline]
-    mtd const toSlice()->const [..] u8
+    mtd const toSlice()->[..] const u8
     {
-        Swag.assert(buffer == cast([*] u8, &storage[0]))
+        Swag.assert(buffer == cast([*] u8, ref storage[0]))
         return Swag.makeSlice(buffer, count)
     }
 
     #[Swag.NoInline]
     mtd const contains(value: u8)->bool
     {
-        Swag.assert(buffer == cast([*] u8, &storage[0]))
+        Swag.assert(buffer == cast([*] u8, ref storage[0]))
         return depContains(.toSlice(), count, value)
     }
 
     #[Swag.NoInline]
     mtd const containsViaGeneric(value: u8)->bool
     {
-        Swag.assert(buffer == cast([*] u8, &storage[0]))
+        Swag.assert(buffer == cast([*] u8, ref storage[0]))
         return depContainsGeneric(.toSlice(), count, value)
     }
 }
@@ -73,13 +73,13 @@ func depMakeSelfBufferSet(a: u8, b: u8, c: u8, d: u8, count: u32)->DepSelfBuffer
 {
     var result: #returntype
     result.storage = [a, b, c, d]
-    result.buffer  = cast([*] u8, &result.storage[0])
+    result.buffer  = cast([*] u8, ref result.storage[0])
     result.count   = count
     return result
 }
 
 #[Swag.NoInline]
-func depContains(values: const [..] u8, count: u32, value: u8)->bool
+func depContains(values: [..] const u8, count: u32, value: u8)->bool
 {
     for i in count
     {
@@ -93,7 +93,7 @@ func depContains(values: const [..] u8, count: u32, value: u8)->bool
 }
 
 #[Swag.NoInline]
-func(T) depContainsGeneric(values: const [..] T, count: u32, value: T)->bool
+func depContainsGeneric!{T}(values: [..] const T, count: u32, value: T)->bool
 {
     for i in count
     {
@@ -122,13 +122,13 @@ func depInvokeUnary(value: u8, cb: func||(u8)->bool)->bool
 }
 
 #[Swag.NoInline]
-func(T) depInvokeGeneric(value: T, cb: func||(T)->bool)->bool
+func depInvokeGeneric!{T}(value: T, cb: func||(T)->bool)->bool
 {
     return cb(value)
 }
 
 #[Swag.NoInline]
-func(T) depAllOf(values: const [..] T, cb: func||(T)->bool)->bool
+func depAllOf!{T}(values: [..] const T, cb: func||(T)->bool)->bool
 {
     for v in values
     {

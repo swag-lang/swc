@@ -48,7 +48,7 @@ struct Inspector
 
     rows:    Array!{InspectorRow}
     actions: Array!{*IconButton}
-    content: *Wnd?
+    content: maybe *Wnd
 }
 
 // The dot written between two actions of the head of an [[Gui.Inspector]].
@@ -58,7 +58,7 @@ internal const ActionDot = "·"
 internal struct InspectorRow
 {
     label:  String     // Section label, or label of the editor; empty for a wide editor.
-    editor: *Wnd?      // Editor of the row, or `null` for a section label.
+    editor: maybe *Wnd      // Editor of the row, or `null` for a section label.
     fill:   bool       // Whether the editor takes the width of its column rather than its own size.
     top:    f32        // Top of the row in the body, from the latest layout.
 }
@@ -216,7 +216,7 @@ impl Inspector
 {
     // Creates an empty inspector floating over `parent`, unfolded.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null)->*Inspector
+    func create(parent: *Wnd, id: maybe WndId = null)->*Inspector
     {
         with let result = Wnd.create!{Inspector}(parent, null, {}, id)
         {
@@ -228,7 +228,7 @@ impl Inspector
     }
 
     // Names the selection: a bold `title` and an optional faint mono `detail`, such as a count.
-    mtd setTitle(title: string, detail: string? = null)
+    mtd setTitle(title: string, detail: maybe string = null)
     {
         .title  = title
         .detail = detail orelse ""
@@ -240,7 +240,7 @@ impl Inspector
     // The actions are small faint words after the title, a middle dot between two of them: they
     // say what can be done with the selection without standing out like buttons of a form.
     #[Swag.Discardable]
-    mtd addAction(text: string, id: WndId? = null)->*IconButton
+    mtd addAction(text: string, id: maybe WndId = null)->*IconButton
     {
         let metrics     = .themeMetrics()
         with let button = IconButton.createQuiet(me, id, menu: false)
@@ -273,7 +273,7 @@ impl Inspector
     {
         if editor.parent != me
         {
-            editor.setParent(&.wnd)
+            editor.setParent(ref .wnd)
         }
 
         .rows.add(InspectorRow{label: label, editor: editor, fill: fill})
@@ -296,7 +296,7 @@ impl Inspector
     {
         if content.parent != me
         {
-            content.setParent(&.wnd)
+            content.setParent(ref .wnd)
         }
 
         .content = content
@@ -361,7 +361,7 @@ impl Inspector
         let metrics = .themeMetrics()
         let pad     = .layoutPadding()
         var y       = pad + metrics.control_InspectorHeight + metrics.inspector_RowGap
-        for &row in .rows
+        for ref row in .rows
         {
             row.top = y
             y       += row.editor ? metrics.control_InspectorHeight + metrics.inspector_RowGap : metrics.inspector_SectionHeight

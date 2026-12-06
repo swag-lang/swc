@@ -47,7 +47,7 @@ impl MainWindow
         .beginOperation(.InstallDriver)
     }
 
-    mtd finishDriverInstall(operationError: any?)
+    mtd finishDriverInstall(operationError: maybe any)
     {
         if operationError == null
         {
@@ -60,7 +60,7 @@ impl MainWindow
         else
         {
             .setStatus(.DriverInstallStopped)
-            .showError(&appStrings().msg_WinFspInstallStopped, operationError)
+            .showError(ref appStrings().msg_WinFspInstallStopped, operationError)
         }
     }
 }

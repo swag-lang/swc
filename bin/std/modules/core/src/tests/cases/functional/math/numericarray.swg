@@ -3,7 +3,7 @@
 
 using Swag
 
-func expectNumericArray4(values: Math.NumericArray!{s32, 4_u32}, expected: const [..] s32)
+func expectNumericArray4(values: Math.NumericArray!{s32, 4_u32}, expected: [..] const s32)
 {
     Swag.require(expected.count == 4)
     for i in 4
@@ -38,12 +38,12 @@ func expectNumericArray4(values: Math.NumericArray!{s32, 4_u32}, expected: const
     let fromError = Swag.catchPanic(func||() { discard Math.NumericArray!{s32, 4_u32}.from(1, 2, 3) })
     Swag.require(fromError.raised)
 
-    let setError = Swag.catchPanic(func|&values|() { values.set(5, 6, 7) })
+    let setError = Swag.catchPanic(func|ref values|() { values.set(5, 6, 7) })
     Swag.require(setError.raised)
     expectNumericArray4(values, [1, 2, 3, 4])
 
     let short: [3] s32 = [5, 6, 7]
-    let sliceError     = Swag.catchPanic(func|&values, short|() { values = short })
+    let sliceError     = Swag.catchPanic(func|ref values, short|() { values = short })
     Swag.require(sliceError.raised)
     expectNumericArray4(values, [1, 2, 3, 4])
 }

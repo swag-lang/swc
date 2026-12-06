@@ -16,7 +16,7 @@ private const PaletteMapSize = 512_u32
 // A top-down rectangle in the image's bottom-up pixel buffer.
 private struct PalettePixels
 {
-    firstRow:      const [*] u8
+    firstRow:      [*] const u8
     rowStride:     s32
     width, height: s32
     pixelFormat:   PixelFormat
@@ -92,7 +92,7 @@ impl Encoder
         data.transparentIndex = -1
         data.indexes.grow(pixelCount)
         data.indexes.count = pixelCount
-        Memory.clear(&data.colors, #sizeof(data.colors))
+        Memory.clear(ref data.colors, #sizeof(data.colors))
     }
 
     func finishPaletteResult(data: *PaletteData)
@@ -102,7 +102,7 @@ impl Encoder
     }
 
     #[Inline]
-    func(T) allMaskedSamplesEqual(pixels: const [*] T, count: u64, mask: T)->bool
+    func allMaskedSamplesEqual!{T}(pixels: [*] const T, count: u64, mask: T)->bool
     {
         let sample = pixels[0] & mask
         if (pixels[count - 1] & mask) != sample
@@ -159,14 +159,14 @@ impl Encoder
             if not allMaskedSamplesEqual!
                 {
                 u16
-                }(cast(const [*] u16, pixels), count, mask)
+                }(cast([*] const u16, pixels), count, mask)
             {
                 return false
             }
 
         case 3:
             let last = pixels + (count - 1) * 3
-            if cast(const *u16, last)[] != cast(const *u16, pixels)[] or
+            if deref cast(*const u16, last) != deref cast(*const u16, pixels) or
                last[2] != pixels[2] or
                PackedPixel.countSame24(pixels, pixels + 3, count - 1) != count - 1
             {
@@ -174,7 +174,7 @@ impl Encoder
             }
 
         default:
-            let words = cast(const [*] u32, pixels)
+            let words = cast([*] const u32, pixels)
             if words[0] != words[count - 1] or PackedPixel.countSame32(pixels, pixels + 4, count - 1) != count - 1
             {
                 let mask = transparent ? 0x80000000_u32 : 0x80FFFFFF_u32
@@ -224,7 +224,7 @@ impl Encoder
                 }
 
                 seen[gray]         = true
-                order[][gray]      = cast(u8, count)
+                (deref order)[gray]      = cast(u8, count)
                 data.colors[count] = {gray, gray, gray}
                 count              += 1
                 if count == MaxPaletteColors
@@ -260,7 +260,7 @@ impl Encoder
         return true
     }
 
-    func(PixelBytes: u8, ReverseChannels: bool) tryBuildExactPalettePacked(data: *PaletteData, image: PalettePixels, hasTransparent: bool)->bool
+    func tryBuildExactPalettePacked!{PixelBytes: u8, ReverseChannels: bool}(data: *PaletteData, image: PalettePixels, hasTransparent: bool)->bool
     {
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         resetPaletteResult(data, pixelCount)
@@ -294,12 +294,12 @@ impl Encoder
                     var key: u32
                     #static if PixelBytes == 4
                     {
-                        let packed = cast(const *u32, pix)[]
+                        let packed = deref cast(*const u32, pix)
                         key = ReverseChannels ? Math.byteSwap(packed) >> 8 : packed & 0x00FFFFFF
                     }
                     else if PixelBytes == 3
                     {
-                        let first = cast(const *u16, pix)[]
+                        let first = deref cast(*const u16, pix)
                         key = ReverseChannels ? (cast(u32, Math.byteSwap(first)) << 8) | pix[2] :
                               cast(u32, first) | (cast(u32, pix[2]) << 16)
                     }
@@ -372,7 +372,7 @@ impl Encoder
     func histogramIndex(red, green, blue: u8)->u32 =>
         (cast(u32, red >> 3) << 10) | (cast(u32, green >> 3) << 5) | (blue >> 3)
 
-    func(T) occupiedBox(region: ColorBox, histogram: const [*] HistogramCell!{T})->ColorBox
+    func occupiedBox!{T}(region: ColorBox, histogram: [*] const HistogramCell!{T})->ColorBox
     {
         var result = ColorBox{32, -1, 32, -1, 32, -1}
 
@@ -405,7 +405,7 @@ impl Encoder
         return result
     }
 
-    func(T) splitBox(boxes: *[256] ColorBox, boxCount: u32, histogram: const [*] HistogramCell!{T})->bool
+    func splitBox!{T}(boxes: *[256] ColorBox, boxCount: u32, histogram: [*] const HistogramCell!{T})->bool
     {
         var selected = -1
         var best     = 0_u64
@@ -413,7 +413,7 @@ impl Encoder
         // Split the occupied region with the most pixels and the widest colour range.
         for i in boxCount
         {
-            let box   = boxes[][i]
+            let box   = (deref boxes)[i]
             let span  = Math.max(box.maxRed - box.minRed, Math.max(box.maxGreen - box.minGreen, box.maxBlue - box.minBlue))
             let score = cast(u64, span) * box.pixels
             if span > 0 and score > best
@@ -428,7 +428,7 @@ impl Encoder
             return false
         }
 
-        let box       = boxes[][selected]
+        let box       = (deref boxes)[selected]
         let redSpan   = box.maxRed - box.minRed
         let greenSpan = box.maxGreen - box.minGreen
         let blueSpan  = box.maxBlue - box.minBlue
@@ -449,7 +449,7 @@ impl Encoder
         }
 
         var slices: [32] u64
-        Memory.clear(&slices, #sizeof(slices))
+        Memory.clear(ref slices, #sizeof(slices))
 
         for red in box.minRed to box.maxRed
         {
@@ -492,12 +492,12 @@ impl Encoder
             right.minBlue = cut + 1
         }
 
-        boxes[][selected] = occupiedBox!{T}(left, histogram)
-        boxes[][boxCount] = occupiedBox!{T}(right, histogram)
+        (deref boxes)[selected] = occupiedBox!{T}(left, histogram)
+        (deref boxes)[boxCount] = occupiedBox!{T}(right, histogram)
         return true
     }
 
-    func(Dithered: bool) writeQuantizedIndexes(output: [*] u8, image: PalettePixels, mapping: const [*] u8, hasTransparent: bool)
+    func writeQuantizedIndexes!{Dithered: bool}(output: [*] u8, image: PalettePixels, mapping: [*] const u8, hasTransparent: bool)
     {
         let offsets = pixelChannelOffsets(image.pixelFormat, image.bytesPerPixel)
         let step    = image.bytesPerPixel
@@ -534,7 +534,7 @@ impl Encoder
         }
     }
 
-    func(T) buildQuantizedPalette(data: *PaletteData, image: PalettePixels, hasTransparent, dither: bool)
+    func buildQuantizedPalette!{T}(data: *PaletteData, image: PalettePixels, hasTransparent, dither: bool)
     {
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
         resetPaletteResult(data, pixelCount)
@@ -553,7 +553,7 @@ impl Encoder
                     let r    = pix[offsets.red]
                     let g    = pix[offsets.green]
                     let b    = pix[offsets.blue]
-                    let cell = &histogram[histogramIndex(r, g, b)]
+                    let cell = ref histogram[histogramIndex(r, g, b)]
                     #static if T == u32
                     {
                         let counters = cast([*] u32, cell)
@@ -581,7 +581,7 @@ impl Encoder
               splitBox!
             {
             T
-            }(&boxes, boxCount, histogram.storage())
+            }(ref boxes, boxCount, histogram.storage())
         {
             boxCount += 1
         }
@@ -687,7 +687,7 @@ impl Encoder
                 {
                     let blue    = Math.trailingZeros(needed)
                     let index   = (red << 10) | (green << 5) | blue
-                    let blueRow = cast(const [*] Math.Simd.S32x4, &blueCosts[blue, 0])
+                    let blueRow = cast([*] const Math.Simd.S32x4, ref blueCosts[blue, 0])
                     let ceiling = Math.Simd.splat(Swag.S32.Max)
                     var best0   = ceiling
                     var best1   = ceiling
@@ -737,16 +737,16 @@ impl Encoder
         let firstRow = image.pixels.storage() + cast(u64, image.height - 1 - y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
         let pixels   = PalettePixels{firstRow, image.rowStride, width, height, image.pixelFormat, image.bytesPerPixel}
         var result: #returntype
-        if not tryBuildExactPalette(&result, pixels, hasTransparent)
+        if not tryBuildExactPalette(ref result, pixels, hasTransparent)
         {
             // An individual cell's channel totals are bounded by 255 per pixel.
             if cast(u64, width) * cast(u64, height) <= Swag.U32.Max / 255
             {
-                buildQuantizedPalette!{u32}(&result, pixels, hasTransparent, dither)
+                buildQuantizedPalette!{u32}(ref result, pixels, hasTransparent, dither)
             }
             else
             {
-                buildQuantizedPalette!{u64}(&result, pixels, hasTransparent, dither)
+                buildQuantizedPalette!{u64}(ref result, pixels, hasTransparent, dither)
             }
         }
 
@@ -758,7 +758,7 @@ impl Encoder
         (cast(u32, red) << 16) | (cast(u32, green) << 8) | blue
 
     #[Inline]
-    func findColorSlot(table: const [*] u64, key: u32)->u32
+    func findColorSlot(table: [*] const u64, key: u32)->u32
     {
         var slot  = (key * #wrap 0x9E3779B9_u32) >> 23
         var entry = table[slot]
@@ -772,7 +772,7 @@ impl Encoder
     }
 
     // Caches the first index for each color in the animation's global table.
-    func buildColorIndexMap(table: const [..] u8)->Array!{u64}
+    func buildColorIndexMap(table: [..] const u8)->Array!{u64}
     {
         var result: #returntype
         result.resize(PaletteMapSize)
@@ -792,7 +792,7 @@ impl Encoder
     }
 
     // Rewrites frame indexes only when every frame colour exists in the shared colour table.
-    func remapToColorTable(palette: *PaletteData, table: const [..] u8, colorIndices: const [..] u64)->bool
+    func remapToColorTable(palette: *PaletteData, table: [..] const u8, colorIndices: [..] const u64)->bool
     {
         var mapping: [256] u8
         if colorIndices.count

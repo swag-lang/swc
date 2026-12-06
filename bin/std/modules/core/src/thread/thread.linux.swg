@@ -6,7 +6,7 @@ using Core.Errors, Math, Time
 internal func sleepNative(milliseconds: u32)
 {
     var deadline: Linux.timespec
-    if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, &deadline) != 0
+    if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, ref deadline) != 0
     {
         Swag.panic("cannot read the monotonic clock", #curlocation)
     }
@@ -22,7 +22,7 @@ internal func sleepNative(milliseconds: u32)
     // Retrying the same absolute deadline avoids drift when signals interrupt the wait.
     for
     {
-        let error = Linux.clock_nanosleep(Linux.CLOCK_MONOTONIC, Linux.TIMER_ABSTIME, &deadline, null)
+        let error = Linux.clock_nanosleep(Linux.CLOCK_MONOTONIC, Linux.TIMER_ABSTIME, ref deadline, null)
         if error == 0
         {
             return
@@ -46,14 +46,14 @@ internal func yieldNative()
 internal const MaxThreadWaitCount = 64_u32
 
 #[Swag.CallingConvention(.C)]
-private alias ThreadEntry = func(*void?)->u32
+private alias ThreadEntry = func(maybe *void)->u32
 
 private struct NativeThread
 {
     thread:     Linux.pthread_t
-    allocator:  Swag.IAllocator?
+    allocator:  maybe Swag.IAllocator
     late entry: ThreadEntry
-    param:      *void?
+    param:      maybe *void
     mutex:      Swag.Mutex
     changed:    Swag.Condition
     id:         s32
@@ -66,7 +66,7 @@ private struct NativeThread
 private func nativeThread(handle: ThreadHandle)->*NativeThread => cast #unconst (*NativeThread, unwrap handle)
 
 #[Swag.CallingConvention(.C)]
-private func nativeThreadEntry(param: *void?)->*void?
+private func nativeThreadEntry(param: maybe *void)->maybe *void
 {
     let state = cast(*NativeThread, unwrap param)
     state.mutex.lock()
@@ -74,7 +74,7 @@ private func nativeThreadEntry(param: *void?)->*void?
     state.changed.wakeAll()
     while not state.started
     {
-        state.changed.wait(&state.mutex)
+        state.changed.wait(ref state.mutex)
     }
 
     state.mutex.unlock()
@@ -106,7 +106,7 @@ internal func createSuspendedNative(entry: ThreadEntry, param: *void, id: *u64)-
     state.normalNice = normalNice
     state.entry      = entry
     state.param      = param
-    let error = Linux.pthread_create(&state.thread, null, &nativeThreadEntry, state)
+    let error = Linux.pthread_create(ref state.thread, null, ref nativeThreadEntry, state)
     if error != 0
     {
         Swag.drop(state, 1)
@@ -118,10 +118,10 @@ internal func createSuspendedNative(entry: ThreadEntry, param: *void, id: *u64)-
     state.mutex.lock()
     while state.id == 0
     {
-        state.changed.wait(&state.mutex)
+        state.changed.wait(ref state.mutex)
     }
 
-    id[] = cast(u64, state.id)
+    deref id = cast(u64, state.id)
     state.mutex.unlock()
     return state
 }
@@ -153,7 +153,7 @@ internal func setPriorityNative(handle: ThreadHandle, priority: ThreadPriority) 
     // Nice levels apply to the ordinary scheduler; do not silently replace a real-time policy.
     var policy:    s32
     var parameter: Linux.sched_param
-    let queried = Linux.pthread_getschedparam(state.thread, &policy, &parameter)
+    let queried = Linux.pthread_getschedparam(state.thread, ref policy, ref parameter)
     if queried != 0
     {
         try Errors.failLinuxError(queried)
@@ -220,7 +220,7 @@ internal func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
 
         let remaining = milliseconds - elapsed
         let chunk     = Math.min(remaining, cast(u64, Swag.U32.Max - 1))
-        discard state.changed.waitFor(&state.mutex, cast(u32, chunk))
+        discard state.changed.waitFor(ref state.mutex, cast(u32, chunk))
     }
 
     state.mutex.unlock()
@@ -235,7 +235,7 @@ internal func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
     return true
 }
 
-internal func waitManyNative(handles: const [..] ThreadHandle)
+internal func waitManyNative(handles: [..] const ThreadHandle)
 {
     for handle in handles
     {

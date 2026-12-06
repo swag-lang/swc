@@ -40,7 +40,7 @@ private func buildSynthesisRotations()->SynthesisRotations
 // before and after the FFT provides the half-sample offsets of the DCT-IV. Packed lanes
 // keep separate transforms for consecutive blocks. In history mode, store each sum and
 // difference together so both packed lanes reach the FIR in playback order.
-func(T, History: bool = false) synthesisDct(bands: const [*] T, stride: u64, output: *[32] T)
+func synthesisDct!{T, History: bool = false}(bands: [*] const T, stride: u64, output: *[32] T)
 {
     const BitReverse: [16] u32 = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
     var real, imaginary: [16] T
@@ -55,10 +55,10 @@ func(T, History: bool = false) synthesisDct(bands: const [*] T, stride: u64, out
         imaginary[reversed] = odd * cosine - even * sine
     }
 
-    fftStage!{T, 1}(&real, &imaginary)
-    fftStage!{T, 2}(&real, &imaginary)
-    fftStage!{T, 4}(&real, &imaginary)
-    fftStage!{T, 8}(&real, &imaginary)
+    fftStage!{T, 1}(ref real, ref imaginary)
+    fftStage!{T, 2}(ref real, ref imaginary)
+    fftStage!{T, 4}(ref real, ref imaginary)
+    fftStage!{T, 8}(ref real, ref imaginary)
 
     for index in 16
     {
@@ -71,25 +71,25 @@ func(T, History: bool = false) synthesisDct(bands: const [*] T, stride: u64, out
             if index < 8
             {
                 let band = 2 * index
-                output[][band]      = even - odd
-                output[][16 + band] = even + odd
+                (deref output)[band]      = even - odd
+                (deref output)[16 + band] = even + odd
             }
             else
             {
                 let band = 31 - 2 * index
-                output[][band]      = odd - even
-                output[][16 + band] = odd + even
+                (deref output)[band]      = odd - even
+                (deref output)[16 + band] = odd + even
             }
         }
         else
         {
-            output[][2 * index]      = even
-            output[][31 - 2 * index] = odd
+            (deref output)[2 * index]      = even
+            (deref output)[31 - 2 * index] = odd
         }
     }
 }
 
-private func(T, Half: u32) fftStage(real, imaginary: *[16] T)
+private func fftStage!{T, Half: u32}(real, imaginary: *[16] T)
 {
     const Step = 8 / Half
     for group in Step
@@ -101,18 +101,18 @@ private func(T, Half: u32) fftStage(real, imaginary: *[16] T)
             let sine      = Rotations.fftSine[index * Step]
             let first     = start + index
             let second    = first + Half
-            let rightReal = real[][second] * cosine - imaginary[][second] * sine
-            let rightImag = real[][second] * sine + imaginary[][second] * cosine
-            real[][second]      = real[][first] - rightReal
-            imaginary[][second] = imaginary[][first] - rightImag
-            real[][first]       += rightReal
-            imaginary[][first]  += rightImag
+            let rightReal = (deref real)[second] * cosine - (deref imaginary)[second] * sine
+            let rightImag = (deref real)[second] * sine + (deref imaginary)[second] * cosine
+            (deref real)[second]      = (deref real)[first] - rightReal
+            (deref imaginary)[second] = (deref imaginary)[first] - rightImag
+            (deref real)[first]       += rightReal
+            (deref imaginary)[first]  += rightImag
         }
     }
 }
 
 // Both filter halves use the same history vector after reversing the second half.
-private func buildPackedFilter(coefficients: const [..] f64)->[BandFirPerfect.count] f32
+private func buildPackedFilter(coefficients: [..] const f64)->[BandFirPerfect.count] f32
 {
     var result: #returntype
     for phase in BandFirPerfect.count / 32
@@ -151,16 +151,16 @@ private func writePcmLanes(output: [*] s16, stride, index: u32, first, second: S
     }
 }
 
-func synthesisFilter(perfect: bool)->const [*] f32
+func synthesisFilter(perfect: bool)->[*] const f32
 {
-    let coefficients: const [..] f32 = perfect ? PackedPerfectFilter : PackedNonPerfectFilter
+    let coefficients: [..] const f32 = perfect ? PackedPerfectFilter : PackedNonPerfectFilter
     return coefficients.buffer
 }
 
 // Accumulate eight independent lane groups over the difference history and then the
 // sum history. This keeps the coefficient walks contiguous and hides add latency.
 #[Swag.Inline]
-func synthesisFir(history, filter: const [*] f32, output: [*] s16, stride: u32)
+func synthesisFir(history, filter: [*] const f32, output: [*] s16, stride: u32)
 {
     var first0, first1, first2, first3:     Simd.F32x4
     var second0, second1, second2, second3: Simd.F32x4
@@ -201,7 +201,7 @@ private func pcm16(sample: f64)->s16
 }
 
 // Each row has a tap's coefficients in playback order, including the reversed half.
-private func(Factor: u32, Taps: u32) buildLfeCoefficients(coefficients: const [256] f64)->[Taps * Factor] f64
+private func buildLfeCoefficients!{Factor: u32, Taps: u32}(coefficients: [256] const f64)->[Taps * Factor] f64
 {
     var result: #returntype
     for tap in Taps
@@ -216,7 +216,7 @@ private func(Factor: u32, Taps: u32) buildLfeCoefficients(coefficients: const [2
     return result
 }
 
-func(Factor: u32, Taps: u32) synthesisLfe(destination: [*] s16, stride: u32, history: const [*] f64, sampleCount: u32)
+func synthesisLfe!{Factor: u32, Taps: u32}(destination: [*] s16, stride: u32, history: [*] const f64, sampleCount: u32)
 {
     #static if Factor == 64
     {
@@ -227,7 +227,7 @@ func(Factor: u32, Taps: u32) synthesisLfe(destination: [*] s16, stride: u32, his
         const Coefficients = #run buildLfeCoefficients!{128, 4}(LfeFir128)
     }
 
-    let table: const [..] f64 = Coefficients
+    let table: [..] const f64 = Coefficients
     let coefficients = table.buffer
     for sample in sampleCount
     {

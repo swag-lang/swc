@@ -47,7 +47,7 @@ using Core
                 }
             }
 
-            discard Mp3.inverseTransformBands(&lines, &overlap, 0, bands, blockType)
+            discard Mp3.inverseTransformBands(ref lines, ref overlap, 0, bands, blockType)
             for band in bands
             {
                 let base = cast(u64, band) * 18
@@ -79,11 +79,11 @@ using Core
 
         let mixed        = (frame & 1) != 0
         let longSubbands = mixed ? 2_u32 : 32_u32
-        discard Mp3.inverseTransformBands(&expected, &fullOverlap, 0, longSubbands, 0)
-        discard Mp3.inverseTransformBands(&expected, &fullOverlap, longSubbands, 32, 2)
+        discard Mp3.inverseTransformBands(ref expected, ref fullOverlap, 0, longSubbands, 0)
+        discard Mp3.inverseTransformBands(ref expected, ref fullOverlap, longSubbands, 32, 2)
 
-        let longEnd  = Mp3.inverseTransformBands(&actual, &boundedOverlap, 0, longSubbands, 0, previousEnd)
-        let shortEnd = Mp3.inverseTransformBands(&actual, &boundedOverlap, longSubbands, 32, 2, previousEnd)
+        let longEnd  = Mp3.inverseTransformBands(ref actual, ref boundedOverlap, 0, longSubbands, 0, previousEnd)
+        let shortEnd = Mp3.inverseTransformBands(ref actual, ref boundedOverlap, longSubbands, 32, 2, previousEnd)
         previousEnd = Math.max(longEnd, shortEnd)
         Swag.require(previousEnd == Bounds[frame])
 
@@ -113,7 +113,7 @@ using Core
             lines[i] = cast(f32, cast(s32, ((i * 41 + granule * 53) % 97)) - 48) / 64
         }
 
-        Mp3.synthesizeGranule(&state, &lines, &pcm[0])
+        Mp3.synthesizeGranule(ref state, ref lines, ref pcm[0])
 
         for block in 18_u64
         {
@@ -160,8 +160,8 @@ using Core
             lines[index] = cast(f32, cast(s32, ((index * 41 + granule * 53) % 97)) - 48) / 64
         }
 
-        Mp3.synthesizeGranule(&serial, &lines, &expected[0])
-        Mp3.synthesizeGranule(&rotated, &lines, &actual[0])
+        Mp3.synthesizeGranule(ref serial, ref lines, ref expected[0])
+        Mp3.synthesizeGranule(ref rotated, ref lines, ref actual[0])
         for index in 576_u64
         {
             Swag.require(actual[index] == expected[index])

@@ -33,7 +33,7 @@ impl ExecutorSignal
         defer .mutex.unlock()
         while not .raised
         {
-            .condition.wait(&.mutex)
+            .condition.wait(ref .mutex)
         }
     }
 
@@ -47,7 +47,7 @@ impl ExecutorSignal
             {
                 return true
             }
-            discard .condition.waitFor(&.mutex, 1)
+            discard .condition.waitFor(ref .mutex, 1)
         }
         return .raised
     }
@@ -61,7 +61,7 @@ func awaitExecutorStopping(executor: *Swag.Executor)->bool
         let stopping = executor.stopping
         if not stopping
         {
-            discard executor.ready.waitFor(&executor.mutex, 1)
+            discard executor.ready.waitFor(ref executor.mutex, 1)
         }
         let stopped = executor.stopping
         executor.mutex.unlock()
@@ -81,12 +81,12 @@ func awaitExecutorStopping(executor: *Swag.Executor)->bool
     var executor: Swag.Executor
     executor.start()
 
-    for &task in tasks
+    for ref task in tasks
     {
-        task.submit(func|&next|()->u32 => next.add(1), executor: &executor)
+        task.submit(func|ref next|()->u32 => next.add(1), executor: ref executor)
     }
 
-    for &task, index in tasks
+    for ref task, index in tasks
     {
         let order = expect task.take()
         Swag.require(order == cast(u32, index))
@@ -104,18 +104,18 @@ func awaitExecutorStopping(executor: *Swag.Executor)->bool
     var executor: Swag.Executor
     executor.start(.Background)
 
-    failing.submit(func()->u32 fail { fail ExecutorFailure{9} }, executor: &executor)
+    failing.submit(func()->u32 fail { fail ExecutorFailure{9} }, executor: ref executor)
     var errorOutcome: Swag.Error
-    discard catch failing.take() as errorOutcome
+    discard catch failing.take() into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is ExecutorFailure)
 
-    let self = &watched
+    let self = ref watched
     watched.submit(func|self|()->bool
     {
         self.cancel()
         return Swag.isCancelled()
-    }, executor: &executor)
+    }, executor: ref executor)
     Swag.require(watched.waitUnlessCancelled())
     let cancelled = expect watched.take()
     Swag.require(cancelled)
@@ -132,14 +132,14 @@ func awaitExecutorStopping(executor: *Swag.Executor)->bool
     {
         var executor: Swag.Executor
         executor.start()
-        for &task in tasks
+        for ref task in tasks
         {
-            task.submit(func|&finished|() { finished.add(1) }, executor: &executor)
+            task.submit(func|ref finished|() { finished.add(1) }, executor: ref executor)
         }
     }
 
     Swag.require(finished.load() == 4)
-    for &task in tasks
+    for ref task in tasks
     {
         Swag.require(task.isDone())
     }
@@ -157,14 +157,14 @@ struct ExecutorCloseProbe
 {
     var probe: ExecutorCloseProbe
     probe.executor.start()
-    probe.task.submit(func|&probe|()
+    probe.task.submit(func|ref probe|()
     {
-        let result = Swag.catchPanic(func|&probe|() { probe.executor.close() })
+        let result = Swag.catchPanic(func|ref probe|() { probe.executor.close() })
         if result.raised
         {
             discard probe.caught.raise()
         }
-    }, executor: &probe.executor)
+    }, executor: ref probe.executor)
     expect probe.task.take()
     Swag.require(probe.caught.isRaised() == (not Swag.jit()))
     probe.executor.close()
@@ -192,23 +192,23 @@ struct ExecutorCloseProbe
         executor.close()
     }
 
-    blocker.submit(func|&started, &release|()
+    blocker.submit(func|ref started, ref release|()
     {
         started.raise()
         release.wait()
-    }, executor: &executor)
+    }, executor: ref executor)
     Swag.require(started.waitFor())
 
-    closer.submit(func|&executor, &closeStarted|()
+    closer.submit(func|ref executor, ref closeStarted|()
     {
         closeStarted.raise()
         executor.close()
     })
     Swag.require(closeStarted.waitFor())
-    Swag.require(awaitExecutorStopping(&executor))
+    Swag.require(awaitExecutorStopping(ref executor))
     Swag.require(blocker.isPending())
 
-    let accepted = executor.post(&g_ClosingExecutorNode)
+    let accepted = executor.post(ref g_ClosingExecutorNode)
     Swag.require(not accepted)
     Swag.require(executor.head == null and g_ClosingExecutorNode.state.load() == Swag.WorkStateIdle)
 

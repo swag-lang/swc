@@ -18,22 +18,22 @@ struct Dialog
         using wnd: Wnd     // Embedded window behavior and presentation.
 
         // Runs before a result closes the dialog; returning false keeps the dialog open.
-        validateResult: (func||(*Dialog, WndId)->bool)?
+        validateResult: maybe func||(*Dialog, WndId)->bool
 
         readonly
         {
             late buttonBar: *StackLayoutCtrl        // Row of actions at the foot of the body, the primary one rightmost.
             buttons:        Array!{*PushButton}     // Buttons in insertion order.
-            parentSurface:  *Surface?               // Surface that owns the modal dialog.
+            parentSurface:  maybe *Surface               // Surface that owns the modal dialog.
             title:          RichString              // Title set as the first line of the body, or empty for none.
             failure:        bool                    // Whether the title reports a failure.
             titleMark:      ThemeIcons              // Status glyph before the title, when present.
             hasTitleMark:   bool                    // Whether the title has a status glyph.
-            leadingControl: *Wnd?                   // Quiet control holding the bottom-left slot of the actions.
+            leadingControl: maybe *Wnd                   // Quiet control holding the bottom-left slot of the actions.
         }
     }
 
-    internal contentView: *Wnd?     // Body created by [[Gui.Dialog.createContentView]].
+    internal contentView: maybe *Wnd     // Body created by [[Gui.Dialog.createContentView]].
 }
 
 impl IWnd for Dialog
@@ -90,7 +90,7 @@ impl IWnd for Dialog
                 font.opticalLineTop(centerY),
                 .position.width - pad - x,
                 Math.ceil(font.height)}
-            painter.drawRichString(line, &.title, sf)
+            painter.drawRichString(line, ref .title, sf)
         }
     }
 
@@ -117,7 +117,7 @@ impl Dialog
     // `width` and `height` are where the box starts; a box that fits itself to its content —
     // [[Gui.Dialog.fitHeightToContent]] — replaces the height.
     #[Swag.Discardable]
-    func create(from: *Surface, width = 512, height = 300, title: string? = null, flags = SurfaceFlags.None)->*Dialog
+    func create(from: *Surface, width = 512, height = 300, title: maybe string = null, flags = SurfaceFlags.None)->*Dialog
     {
         let dlg = Wnd.create!{Dialog}()
         let srf = dlg.createSurface(from, 0, 0, width, height, flags)
@@ -139,7 +139,7 @@ impl Dialog
     // `No` would have answered `Yes`, and how one carrying a `Do not ask again` option opened on
     // the option instead of on the question. Tab still reaches everything; this is only where the
     // keyboard starts.
-    mtd keyboardEntry()->*Wnd?
+    mtd keyboardEntry()->maybe *Wnd
     {
         for stop in FocusOrder.collect(.surface!.wnd).stops where not stop.wndFlags.has(.ActivatesOnKey)
         {
@@ -152,7 +152,7 @@ impl Dialog
     // Returns the button Escape stands for, or `null` when the box offers no way out other than answering it.
     //
     // A Cancel is the way out whenever the box has one; a No stands for it only in a box without one.
-    mtd const cancelButton()->*PushButton?
+    mtd const cancelButton()->maybe *PushButton
     {
         for btn in .buttons where btn.id == BtnCancel
         {
@@ -356,7 +356,7 @@ impl Dialog
     // Tab enters keyboard navigation and shows its focus ring.
     mtd doModal()->WndId => .runModal()
 
-    internal mtd runModal(cb: FrameCallback? = null)->WndId
+    internal mtd runModal(cb: maybe FrameCallback = null)->WndId
     {
         let surface = unwrap .surface
         .placeLeadingControl()
@@ -429,7 +429,7 @@ impl Dialog
 
     // Validates and submits a modal result, returning whether the dialog was allowed to close.
     #[Swag.Discardable]
-    mtd closeWithResult(result: WndId?)->bool
+    mtd closeWithResult(result: maybe WndId)->bool
     {
         let safeResult = result orelse ""
         let validator  = .validateResult

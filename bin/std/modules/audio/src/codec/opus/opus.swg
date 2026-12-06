@@ -53,7 +53,7 @@ private func frameSampleCount(config: u32)->u32
 // Returns the number of 48 kHz sample frames a packet plays, or zero for an invalid packet.
 //
 // The count follows from the table of contents alone, so an index can be built without decoding.
-internal func packetFrames(packet: const [..] u8)->u64
+internal func packetFrames(packet: [..] const u8)->u64
 {
     if not packet.count
     {
@@ -132,7 +132,7 @@ private func frameInfo(toc: u8)->FrameInfo
     return result
 }
 
-private func smoothFade(first, second: const [*] f32, out: [*] f32, channels: u32)
+private func smoothFade(first, second: [*] const f32, out: [*] f32, channels: u32)
 {
     for i in Frame2Ms5
     {
@@ -204,7 +204,7 @@ private impl Decoder
 
     // Reads the identification header, from the Ogg header pages or from the bare header a
     // Matroska track carries.
-    mtd readConfig(config: const [..] u8) fail
+    mtd readConfig(config: [..] const u8) fail
     {
         var head: Array!{u8}
         if config.count >= 4 and
@@ -323,7 +323,7 @@ private impl Decoder
     }
 
     // Decodes one frame of a packet and appends its samples to `.output`.
-    mtd decodeFrame(data: const [..] u8, info: FrameInfo) fail
+    mtd decodeFrame(data: [..] const u8, info: FrameInfo) fail
     {
         let CC        = .channels
         let frameSize = info.frameSize
@@ -373,7 +373,7 @@ private impl Decoder
             let silkOut = .silkPcm.storage()
             while decoded < frameSize
             {
-                let produced = try .silk.decode(&dec, decoded == 0, payloadMs, internalRate, info.streamChannels, silkOut + decoded * CC)
+                let produced = try .silk.decode(ref dec, decoded == 0, payloadMs, internalRate, info.streamChannels, silkOut + decoded * CC)
                 if not produced
                 {
                     fail InvalidFormatError{"Opus SILK frame decoded to nothing"}
@@ -446,7 +446,7 @@ private impl Decoder
             .celt.startBand = 0
             let bytes = data[usable until usable + cast(u64, redundancyBytes)]
             var rdec  = RangeDecoder.create(bytes)
-            try .celt.decodeFrame(bytes, &rdec, Frame5Ms, redundant)
+            try .celt.decodeFrame(bytes, ref rdec, Frame5Ms, redundant)
         }
 
         .celt.startBand = startBand
@@ -460,20 +460,20 @@ private impl Decoder
 
             if mode == ModeCelt and not .gainQ8
             {
-                try .celt.decodeFrame(data[0 until usable], &dec, celtFrameSize, pcm, .output.storage() + base)
+                try .celt.decodeFrame(data[0 until usable], ref dec, celtFrameSize, pcm, .output.storage() + base)
                 .prevMode       = mode
                 .prevRedundancy = false
                 return
             }
 
-            try .celt.decodeFrame(data[0 until usable], &dec, celtFrameSize, pcm)
+            try .celt.decodeFrame(data[0 until usable], ref dec, celtFrameSize, pcm)
         }
         else if .prevMode == ModeHybrid and not (redundancy and celtToSilk and .prevRedundancy)
         {
             // Let the CELT overlap fade out through a frame of silence.
             .celt.startBand = 0
             var sdec = RangeDecoder.create(SilenceFrame)
-            try .celt.decodeFrame(SilenceFrame, &sdec, Frame2Ms5, pcm)
+            try .celt.decodeFrame(SilenceFrame, ref sdec, Frame2Ms5, pcm)
         }
 
         if mode != ModeCelt
@@ -491,7 +491,7 @@ private impl Decoder
             .celt.startBand = 0
             let bytes = data[usable until usable + cast(u64, redundancyBytes)]
             var rdec  = RangeDecoder.create(bytes)
-            try .celt.decodeFrame(bytes, &rdec, Frame5Ms, redundant)
+            try .celt.decodeFrame(bytes, ref rdec, Frame5Ms, redundant)
             let tail = pcm + (frameSize - Frame2Ms5) * CC
             smoothFade(tail, redundant + Frame2Ms5 * CC, tail, CC)
         }
@@ -666,7 +666,7 @@ private impl Decoder
     }
 
     // Splits a packet into its frames, RFC 6716 clause 3.2, and decodes each of them.
-    mtd decodePacketFrames(packet: const [..] u8)->u64 fail
+    mtd decodePacketFrames(packet: [..] const u8)->u64 fail
     {
         if not packet.count
         {
@@ -695,7 +695,7 @@ private impl Decoder
 
         case 2:
             count = 2
-            let first = try parseFrameSize(packet, &pos, &len)
+            let first = try parseFrameSize(packet, ref pos, ref len)
             sizes[0] = first
             sizes[1] = cast(u32, len) - first
 
@@ -745,7 +745,7 @@ private impl Decoder
                 for i in count - 1
                 {
                     let before = len
-                    sizes[i] = try parseFrameSize(packet, &pos, &len)
+                    sizes[i] = try parseFrameSize(packet, ref pos, ref len)
                     last     -= (before - len) + cast(s64, sizes[i])
                 }
 
@@ -792,7 +792,7 @@ private impl Decoder
 
     // Decodes every packet of one run of pages and returns the frames the run completes, after
     // the trimming its granule positions ask for.
-    mtd decodeRun(run: const [..] u8)->u64 fail
+    mtd decodeRun(run: [..] const u8)->u64 fail
     {
         var produced      = 0_u64
         var lastGranule   = Ogg.NoGranule
@@ -900,7 +900,7 @@ impl IPacketCodec for Decoder
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Opus
 
-    mtd impl initialize(config: const [..] u8, sampleRateHz, channels: u32) fail
+    mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
         try .readConfig(config)
         if sampleRateHz != OutputRate or .channels != channels
@@ -918,7 +918,7 @@ impl IPacketCodec for Decoder
 
     mtd impl reset() => .resetState()
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: const [..] u8)->u64 fail
+    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         .outputCount = 0
         var frames: u64
@@ -948,19 +948,19 @@ impl IPacketCodec for Decoder
 }
 
 // Reads one frame size of a code-3 packet: one byte below 252, two bytes otherwise.
-private func parseFrameSize(packet: const [..] u8, pos: *u64, len: *s64)->u32 fail
+private func parseFrameSize(packet: [..] const u8, pos: *u64, len: *s64)->u32 fail
 {
-    if len[] < 1
+    if deref len < 1
     {
         fail InvalidFormatError{"Opus packet frame size is truncated"}
     }
 
-    let first = cast(u32, packet[pos[]])
+    let first = cast(u32, packet[deref pos])
     if first < 252
     {
-        pos[] += 1
-        len[] -= 1
-        if cast(s64, first) > len[]
+        deref pos += 1
+        deref len -= 1
+        if cast(s64, first) > deref len
         {
             fail InvalidFormatError{"Opus frame size exceeds the packet"}
         }
@@ -968,15 +968,15 @@ private func parseFrameSize(packet: const [..] u8, pos: *u64, len: *s64)->u32 fa
         return first
     }
 
-    if len[] < 2
+    if deref len < 2
     {
         fail InvalidFormatError{"Opus packet frame size is truncated"}
     }
 
-    let size = 4 * cast(u32, packet[pos[] + 1]) + first
-    pos[] += 2
-    len[] -= 2
-    if cast(s64, size) > len[]
+    let size = 4 * cast(u32, packet[deref pos + 1]) + first
+    deref pos += 2
+    deref len -= 2
+    if cast(s64, size) > deref len
     {
         fail InvalidFormatError{"Opus frame size exceeds the packet"}
     }

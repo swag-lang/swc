@@ -24,9 +24,9 @@ using Core, Pixel, Gui, Viewers
 
         var host: Testing.HeadlessHost
         host.setup(820, 520)
-        var session = openTestViewer(Picture.viewerPlugin(), &host.root, file, commandParent: &host.root, actionParent: &host.root)
+        var session = openTestViewer(Picture.viewerPlugin(), ref host.root, file, commandParent: ref host.root, actionParent: ref host.root)
         let view    = assume cast(*Picture.Panel, unwrap session.view)
-        completeViewerBackgroundLoad(&host, &view.load)
+        completeViewerBackgroundLoad(ref host, ref view.load)
         Swag.require(view.failureReason.isEmpty() and view.imageView.hasPicture() and not view.imageView.picture())
         Swag.require(view.imageView.pictureHasAlpha() == alpha)
         let overview = view.imageView.presentationTexture()
@@ -53,7 +53,7 @@ using Core, Pixel, Gui, Viewers
         if alpha
         {
             let rows  = view.information.rows.count
-            let sheet = InfoSheet.create(&host.root)
+            let sheet = InfoSheet.create(ref host.root)
             view.describeInformation(sheet)
             view.describeInformation(sheet)
             Swag.require(view.information.rows.count == rows + 1 and view.information.rows[rows].field == .Transparency)
@@ -72,10 +72,10 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var session = openTestViewer(Picture.viewerPlugin(), &host.root, file, commandParent: &host.root, actionParent: &host.root)
+    var session = openTestViewer(Picture.viewerPlugin(), ref host.root, file, commandParent: ref host.root, actionParent: ref host.root)
     Swag.require(session.view != null)
     let view = assume cast(*Picture.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     let picture = unwrap view.imageView.picture()
     Swag.require(picture.width == 3072 and picture.height == 2048)
     let overview = view.imageView.presentationTexture()

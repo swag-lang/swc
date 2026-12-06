@@ -10,7 +10,7 @@ func allocate(size: u64)->*void
 {
     var req: AllocatorRequest
     req.size = size
-    Swag.getContext().allocator!.alloc(&req)
+    Swag.getContext().allocator!.alloc(ref req)
     return unwrap req.address
 }
 
@@ -20,11 +20,11 @@ func release(ptr: *void, size: u64)
     var req: AllocatorRequest
     req.address = ptr
     req.size    = size
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 struct Composition { marker: s32 }
-struct Context { composition: *Composition? }
+struct Context { composition: maybe *Composition }
 
 // Releases what the field points to, never the context that carries the field.
 #[Swag.NoInline]
@@ -49,7 +49,7 @@ func dropContextByPointer(rc: *Context)
 {
     let context = cast(*Context, allocate(#sizeof(Context)))
     context.composition = cast(*Composition, allocate(#sizeof(Composition)))
-    dropContext(context[])
+    dropContext(deref context)
     release(context, #sizeof(Context))
 }
 
@@ -82,14 +82,14 @@ func dropLateContext(rc: LateContext)
 #[Swag.NoInline]
 func dropAndDeleteLate(rc: *LateContext)
 {
-    dropLateContext(rc[])
+    dropLateContext(deref rc)
     release(rc, #sizeof(LateContext))
 }
 
 #[Swag.NoInline]
 func dropAndDelete(rc: *Context)
 {
-    dropContext(rc[])
+    dropContext(deref rc)
     release(rc, #sizeof(Context))
 }
 

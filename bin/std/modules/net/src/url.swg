@@ -348,7 +348,7 @@ private func isValidIpv4Tail(address: string)->bool
 //
 // UTF-8 text is encoded byte by byte. Spaces become `%20`, not `+`; separators such as `&`,
 // `=`, `/` and `%` are encoded so the result can be inserted as one query value or path segment.
-func encodeComponent(bytes: const [..] u8)->String
+func encodeComponent(bytes: [..] const u8)->String
 {
     const Hex = "0123456789ABCDEF"
     var result: #returntype

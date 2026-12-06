@@ -8,13 +8,13 @@
 #[Swag.Macro]
 func macTwice(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return twice(value)
 }
 
 #[Swag.Mixin]
 func mixTwiceDefault(value: s32)->s32
 {
-    func(T) twice(x: T = 5)->T => x + x
+    func twice!{T}(x: T = 5)->T => x + x
     return twice(value) + twice()
 }

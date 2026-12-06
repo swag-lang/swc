@@ -100,7 +100,7 @@ This structure ensures efficient text manipulation and full Unicode compatibilit
     let a: string = "string 是"     // UTF-8 encoded string
 
     Swag.require(a == "string 是")
-    Swag.require(#sizeof(a) == 2 * #sizeof(*void?))     // Pointer + length
+    Swag.require(#sizeof(a) == 2 * #sizeof(maybe *void))     // Pointer + length
 }
 
 /**

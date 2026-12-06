@@ -8,7 +8,7 @@ func testWorkspace(host: *Testing.HeadlessHost, light = false, width = 1080, hei
     host.setup(width, height, dpiScale)
     shipFrame(host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
-    let workspace = ViewerWorkspace.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
     workspace.primary.applyTheme(cast(u32, light ? AppearanceTheme.Light : AppearanceTheme.Dark))
     return workspace
 }
@@ -16,7 +16,7 @@ func testWorkspace(host: *Testing.HeadlessHost, light = false, width = 1080, hei
 func openViews(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
 {
     let scene = unwrap workspace.scene()
-    for &view in scene.views
+    for ref view in scene.views
     {
         completeQueuedViewerFile(host, unwrap view.document)
     }

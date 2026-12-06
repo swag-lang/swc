@@ -17,7 +17,7 @@ struct Triple
 impl Triple
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for idx in 3
         {

@@ -174,7 +174,7 @@ AstNodeRef Parser::parseAlias()
     {
         nodePtr->nodeExprRef = parseType();
     }
-    else if (Token::isType(id()))
+    else if (Token::isType(id()) || isMaybeType(false))
     {
         nodePtr->nodeExprRef = parseType();
     }
@@ -421,7 +421,7 @@ AstNodeRef Parser::parseForLoop()
 
     nodePtr->modifierFlags = parseModifiers();
 
-    // The element-iteration forms ('&name' or several names) are
+    // The element-iteration forms ('ref name' or several names) are
     // resolved at parse time. A single value or index binding stays a ForStmt until
     // Sema knows whether the expression is a count/range or a collection.
     bool isElementForm = false;
@@ -429,7 +429,7 @@ AstNodeRef Parser::parseForLoop()
     SmallVector<TokenRef> tokNames;
     bool                  hasValueBinding = false;
 
-    if (consumeIf(TokenId::SymAmpersand).isValid())
+    if (consumeIf(TokenId::KwdRef).isValid())
     {
         nodePtr->addFlag(AstForeachStmtFlagsE::ByAddress);
         isElementForm          = true;
@@ -629,13 +629,12 @@ AstNodeRef Parser::parseErrorManagementStmt()
     else
         nodePtr->nodeBodyRef = parseExpression();
 
-    // 'as owner' stores the error; the handler runs only on failure. A block that follows
-    // the operand is that handler: a macro's trailing code needs '#code' here.
+    // 'as e' names the error and 'into owner' stores it; the handler runs only on failure. A
+    // block that follows the operand is that handler: a macro's trailing code needs '#code' here.
     if (opTokenId == TokenId::KwdCatch)
     {
-        if (consumeIf(TokenId::KwdAs).isValid())
-            nodePtr->nodeCaptureRef = parsePrefixExpr();
-        parseCatchHandlerOrFallback(nodePtr->nodeHandlerRef, nodePtr->errNameTokRef, true);
+        parseCatchBinding(nodePtr->errNameTokRef, nodePtr->nodeCaptureRef);
+        parseCatchHandlerOrFallback(nodePtr->nodeHandlerRef, true);
     }
 
     return nodeRef;
@@ -1277,6 +1276,7 @@ AstNodeRef Parser::parseEmbeddedStmt()
 
         case TokenId::Identifier:
         case TokenId::KwdUnwrap:
+        case TokenId::KwdDeref:
         case TokenId::KwdCast:
         case TokenId::SymDot:
         case TokenId::SymLeftParen:

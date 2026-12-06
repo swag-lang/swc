@@ -7,7 +7,7 @@ var registryEncoderDrops: u32
 var registryDecoderDrops: u32
 var registryAllocator:    Swag.Allocator
 
-struct(N: u32) RegistryPadding
+struct RegistryPadding!{N: u32}
 {
     value: u32 = N
 }
@@ -15,16 +15,16 @@ struct(N: u32) RegistryPadding
 impl IImageEncoder for RegistryPadding
 {
     mtd impl format()->ImageFormat => ImageFormat{"Registry padding", ".registrypadding"}
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail {}
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail {}
 }
 
 impl IImageDecoder for RegistryPadding
 {
     mtd impl format()->ImageFormat => ImageFormat{"Registry padding", ".registrypadding"}
-    mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail => Image.create(1, 1, .RGBA8)
+    mtd impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail => Image.create(1, 1, .RGBA8)
 }
 
-func(N: u32) registerPaddingCodecs()
+func registerPaddingCodecs!{N: u32}()
 {
     Image.registerEncoder!{RegistryPadding!{N}}()
     Image.registerDecoder!{RegistryPadding!{N}}()
@@ -52,7 +52,7 @@ impl IImageEncoder for RegistryEncoder
 {
     mtd impl format()->ImageFormat => {"Registry encoder", ".registrytest"}
 
-    mtd impl encode(result: *ConcatBuffer, _: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, _: Image, options: maybe any) fail
     {
         registerPaddingCodecs!{31}()
         if options != null
@@ -75,7 +75,7 @@ impl IImageDecoder for TruncatedPixelDecoder
 {
     mtd impl format()->ImageFormat => {"Truncated pixel output", ".truncatedpixels"}
 
-    mtd impl decode(_: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(_: [..] const u8, options: DecodeOptions)->Image fail
     {
         var result: Image
         result.init(1, 1, .RGBA8)
@@ -102,7 +102,7 @@ impl IImageDecoder for RegistryDecoder
 {
     mtd impl format()->ImageFormat => {"Registry decoder", ".registrytest"}
 
-    mtd impl decode(bytes: const [..] u8, _: DecodeOptions)->Image fail
+    mtd impl decode(bytes: [..] const u8, _: DecodeOptions)->Image fail
     {
         registerPaddingCodecs!{31}()
         if bytes.count == 1
@@ -119,7 +119,7 @@ internal impl Image
     // Isolate global registration and poison freed registry storage so stale borrows are visible.
     func checkRegistryCallback(decoding, failing: bool)
     {
-        let backing: IAllocator = &registryAllocator
+        let backing: IAllocator = ref registryAllocator
         var oldEncoders         = #move encoders
         var oldDecoders         = #move decoders
         defer
@@ -140,8 +140,8 @@ internal impl Image
         {
             let bytes = failing ? "x" : "input"
             var errOutcome: Swag.Error
-            var result:     #decltype(expect Image.decode("image.registrytest", cast(const [..] u8, bytes)))
-            catch { result = try Image.decode("image.registrytest", cast(const [..] u8, bytes)) } as errOutcome
+            var result:     #decltype(expect Image.decode("image.registrytest", cast([..] const u8, bytes)))
+            catch { result = try Image.decode("image.registrytest", cast([..] const u8, bytes)) } into errOutcome
             let err = errOutcome.value()
             Swag.require((err != null) == failing)
             if not failing
@@ -154,10 +154,10 @@ internal impl Image
         else
         {
             let image = Image.create(1, 1, .RGBA8)
-            let options:    any? = failing ? cast(any?, true) : null
+            let options:    maybe any = failing ? cast(maybe any, true) : null
             var errOutcome: Swag.Error
             var result:     #decltype(expect image.encode("image.registrytest", options))
-            catch { result = try image.encode("image.registrytest", options) } as errOutcome
+            catch { result = try image.encode("image.registrytest", options) } into errOutcome
             let err = errOutcome.value()
             Swag.require((err != null) == failing)
             if not failing
@@ -185,9 +185,9 @@ internal impl Image
     Image.checkRegistryCallback(true, false)
     Image.checkRegistryCallback(true, true)
     Swag.require(registryAllocator.stats().countAlloc == 0)
-    let backing: IAllocator = &registryAllocator
+    let backing: IAllocator = ref registryAllocator
     var request: AllocatorRequest
-    backing.freeAll(&request)
+    backing.freeAll(ref request)
 }
 
 // Direct decoding rejects incomplete pixels but permits metadata-only results.
@@ -197,7 +197,7 @@ internal impl Image
 
     var errorOutcome: Swag.Error
     var image:        #decltype(expect Image.decode("image.truncatedpixels", "input"))
-    catch { image = try Image.decode("image.truncatedpixels", "input") } as errorOutcome
+    catch { image = try Image.decode("image.truncatedpixels", "input") } into errorOutcome
     Swag.require((errorOutcome.value() is InvalidFormatError))
 
     let probe = expect Image.decode("image.truncatedpixels", "input", {decodePixels: false})

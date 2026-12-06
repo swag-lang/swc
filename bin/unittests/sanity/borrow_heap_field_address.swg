@@ -7,7 +7,7 @@ struct HeapFieldAddressEntry
 
 struct HeapFieldAddressTable
 {
-    entries: [*] HeapFieldAddressEntry?
+    entries: maybe [*] HeapFieldAddressEntry
 }
 
 impl HeapFieldAddressTable
@@ -16,25 +16,25 @@ impl HeapFieldAddressTable
     mtd valueAddr()->*s32
     {
         let slots = unwrap .entries
-        return &slots[0].value
+        return ref slots[0].value
     }
 }
 
-var heapFieldAddressSaved: *s32?
+var heapFieldAddressSaved: maybe *s32
 
 #test
 {
     var request: Swag.AllocatorRequest
     request.size = #sizeof(HeapFieldAddressEntry)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
-    defer allocator.free(&request)
+    allocator.alloc(ref request)
+    defer allocator.free(ref request)
 
     var table: HeapFieldAddressTable
     table.entries          = cast([*] HeapFieldAddressEntry, unwrap request.address)
     table.entries[0].value = 41
     heapFieldAddressSaved  = table.valueAddr()
-    Swag.require(heapFieldAddressSaved![] == 41)
+    Swag.require(deref unwrap heapFieldAddressSaved == 41)
     heapFieldAddressSaved = null
 }
 
@@ -43,6 +43,6 @@ func heapFieldAddressRejectLocal()
 {
     var entry: HeapFieldAddressEntry
     var table: HeapFieldAddressTable
-    table.entries         = cast([*] HeapFieldAddressEntry, &entry)
+    table.entries         = cast([*] HeapFieldAddressEntry, ref entry)
     heapFieldAddressSaved = table.valueAddr()     // swc-expected-error {{sanity_err_borrow_escape}}
 }

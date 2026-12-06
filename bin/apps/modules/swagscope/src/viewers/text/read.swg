@@ -47,7 +47,7 @@ impl Read
             discard try stream.seek(.Begin, .start)
             var readErrorOutcome: Swag.Error
             var chunk: #decltype(expect stream.readTextChunk(.limit, .encoding))
-            catch { chunk = try stream.readTextChunk(.limit, .encoding) } as readErrorOutcome
+            catch { chunk = try stream.readTextChunk(.limit, .encoding) } into readErrorOutcome
             let readError = readErrorOutcome.value()
             if readError == null
             {
@@ -79,7 +79,7 @@ impl Read
     //
     // `replace` asks for a new resident window, which may begin inside a character; otherwise the
     // chunk continues the text already shown.
-    mtd startRead(fileName: string, encoding: Text.Encoding, start, limit: u64, replace: bool, owner: *Wnd? = null)
+    mtd startRead(fileName: string, encoding: Text.Encoding, start, limit: u64, replace: bool, owner: maybe *Wnd = null)
     {
         Swag.assert(not .started)
         .fileName = fileName
@@ -95,10 +95,10 @@ impl Read
         let request = me
         .submit(func|request|()
         {
-            catch request.read()
+            catch request.read() as e
             {
                 request.failed = true
-                request.error  = Viewer.failureText(Swag.err)
+                request.error  = Viewer.failureText(e)
             }
         },
                 owner)

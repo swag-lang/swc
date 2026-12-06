@@ -605,7 +605,7 @@ namespace
             {
                 const auto&   unary = sourceNode.cast<AstUnaryExpr>();
                 const TokenId op    = sema.token(sourceNode.codeRef()).id;
-                if (op == TokenId::SymAmpersand)
+                if (op == TokenId::KwdRef)
                     return unary.nodeExprRef;
 
                 if ((op == TokenId::ModifierMove || op == TokenId::ModifierFwd) && unary.nodeExprRef.isValid())
@@ -626,7 +626,7 @@ namespace
 
         const auto&   unary = node.cast<AstUnaryExpr>();
         const TokenId op    = sema.token(node.codeRef()).id;
-        if (op == TokenId::SymAmpersand)
+        if (op == TokenId::KwdRef)
             return unary.nodeExprRef;
 
         if ((op != TokenId::ModifierMove && op != TokenId::ModifierFwd) || unary.nodeExprRef.isInvalid())
@@ -1321,7 +1321,7 @@ namespace
                     const auto*    member     = parent.safeCast<AstMemberAccessExpr>();
                     const bool     memberBase = member && member->nodeLeftRef == nodeRef;
                     countOf                   = parent.is(AstNodeId::CountOfExpr) || (memberBase && member->projectionId == TokenId::IntrinsicCountOf);
-                    use.address |= parent.is(AstNodeId::UnaryExpr) && parent.codeRef().isValid() && sema.token(parent.codeRef()).id == TokenId::SymAmpersand;
+                    use.address |= parent.is(AstNodeId::UnaryExpr) && parent.codeRef().isValid() && sema.token(parent.codeRef()).id == TokenId::KwdRef;
                     use.indexOrFor |= parent.is(AstNodeId::IndexExpr);
                     use.pointerLevel |= !memberBase;
                 }
@@ -1332,7 +1332,7 @@ namespace
         const auto* assignStmt      = node.safeCast<AstAssignStmt>();
         const auto* foreachStmt     = node.safeCast<AstForeachStmt>();
         const auto* unary           = node.safeCast<AstUnaryExpr>();
-        const bool  takesAddress    = unary && sema.token(node.codeRef()).id == TokenId::SymAmpersand;
+        const bool  takesAddress    = unary && sema.token(node.codeRef()).id == TokenId::KwdRef;
         const auto* member          = node.safeCast<AstMemberAccessExpr>();
         const auto* intrinsic       = node.safeCast<AstIntrinsicCall>();
         const bool  memberBuffer    = member && inlineMemberProjectsBuffer(sema, sourceAst, *member);

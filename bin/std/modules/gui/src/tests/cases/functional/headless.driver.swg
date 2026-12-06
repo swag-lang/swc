@@ -10,20 +10,20 @@ using Swag, Core
     host.setup(300, 120)
 
     host.clickModalButtonWhenShown("missing", maxFrames: 1)
-    host.driveAutoStages(&host.app)
-    host.driveAutoStages(&host.app)
+    host.driveAutoStages(ref host.app)
+    host.driveAutoStages(ref host.app)
     Swag.require(not host.autoArmed and not host.autoHandled)
     Swag.require(host.autoFailure == "modal did not appear while waiting for button 'missing'")
 
-    discard PushButton.create(&host.root, "Close", {10, 10, 90, 28}, id: "close")
+    discard PushButton.create(ref host.root, "Close", {10, 10, 90, 28}, id: "close")
     host.clickModalButtonWhenShown("missing", maxFrames: 1)
     Swag.require(host.autoFailure.isEmpty())
-    host.app.modalSurfaces.add(&host.surface)
-    host.driveAutoStages(&host.app)
+    host.app.modalSurfaces.add(ref host.surface)
+    host.driveAutoStages(ref host.app)
     host.app.modalSurfaces.removeBack()
 
     // Remember an observed modal even if it disappears before the timeout is reached.
-    host.driveAutoStages(&host.app)
+    host.driveAutoStages(ref host.app)
     Swag.require(not host.autoArmed and not host.autoHandled)
     Swag.require(host.autoFailure == "modal appeared without button 'missing'; observed button identifiers: 'close'")
 }
@@ -35,7 +35,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(300, 120)
 
-    let dlg = Dialog.create(&host.surface, 260, 150, title: "Validate")
+    let dlg = Dialog.create(ref host.surface, 260, 150, title: "Validate")
     dlg.addButton("Ok", Dialog.BtnOk, true)
     dlg.validateResult = func(_, _)->bool
     {
@@ -56,7 +56,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(300, 120)
 
-    let dlg = Dialog.create(&host.surface, 260, 150, title: "Validate")
+    let dlg = Dialog.create(ref host.surface, 260, 150, title: "Validate")
     dlg.addButton("Ok", Dialog.BtnOk, true)
     dlg.validateResult = func(bdlg, id)->bool
     {
@@ -81,11 +81,11 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(300, 120)
 
-    let parent        = Dialog.create(&host.surface, 260, 150, title: "Parent")
+    let parent        = Dialog.create(ref host.surface, 260, 150, title: "Parent")
     let parentSurface = unwrap parent.surface
     parent.addButton("Close", Dialog.BtnCancel, true)
     var stage: u32
-    host.app.sigFrame += func|host = &host, parentSurface, &stage|(app)
+    host.app.sigFrame += func|host = ref host, parentSurface, ref stage|(app)
     {
         if stage == 0 and app.modalSurfaces.count == 1
         {

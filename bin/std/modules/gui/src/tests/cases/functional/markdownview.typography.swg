@@ -11,13 +11,13 @@ using Core, Pixel
 
     var style = Markdown.Style.theme()
     style.bodyFontSize = 19
-    let view   = Markdown.View.createText(&host.root, "abandonnée comme axe", style)
+    let view   = Markdown.View.createText(ref host.root, "abandonnée comme axe", style)
     let inline = unwrap view.blocks[0].inline
     discard inline.layout(600)
 
     let font   = view.documentFont(.Paragraph, style.bodyFontSize)
     let shaped = Painter.shapeRun("abandonnée", font)
-    let width  = Painter.measureStringSnapped(&shaped, deviceScale: inline.deviceScale())
+    let width  = Painter.measureStringSnapped(ref shaped, deviceScale: inline.deviceScale())
     Swag.require(Math.isEqualEpsilon(inline.atoms[0].position.width, width, 0.001))
     Swag.require(inline.atoms[1].isSpace and inline.atoms[2].text == "comme")
     Swag.require(Math.isEqualEpsilon(inline.atoms[2].position.x, inline.atoms[0].position.width + inline.atoms[1].position.width, 0.001))
@@ -33,7 +33,7 @@ using Core, Pixel
     // The fallback metrics test owns its coverage instead of relying on installed fonts.
     let cjk = expect TypeFace.load(guiFixturePath("fonts/html-cjk.otf"))
     host.app.renderer.fontCache().setFallbackTypeFaces([host.theme.res.defaultTypeFaceR, cjk], false)
-    let view  = Markdown.View.createText(&host.root, "A\u2192\u65E5\u672C\u8A9E")
+    let view  = Markdown.View.createText(ref host.root, "A\u2192\u65E5\u672C\u8A9E")
     var style = Markdown.Style.theme()
     style.bodyTypeFaces[0] = host.theme.res.defaultFsTypeFaceR
     view.setDocumentStyle(style)
@@ -49,7 +49,7 @@ using Core, Pixel
     Swag.require(inline.lines[0].height >= metrics.height)
     discard host.render(view)
     Swag.require(not inline.textBatches.isEmpty())
-    let batch = &inline.textBatches[0]
+    let batch = ref inline.textBatches[0]
     let expectedBaseline = inline.atoms[0].position.y + inline.atoms[0].ascent
     Swag.require(Math.isEqualEpsilon(batch.origin.y + font.ascent, expectedBaseline, 0.001))
     for glyph in batch.shaped.glyphs
@@ -63,7 +63,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 400)
-    let view   = Markdown.View.createText(&host.root, "iiii WWWW")
+    let view   = Markdown.View.createText(ref host.root, "iiii WWWW")
     let inline = unwrap view.blocks[0].inline
     discard inline.layout(600)
     let original = inline.atoms[0].position.width
@@ -91,7 +91,7 @@ using Core, Pixel
 
     for source in ["prefix **word**, suffix", "prefix *word*, suffix", "prefix [word](target), suffix", "prefix `word`, suffix", "prefix **wo**rd, suffix", "prefix (**word**), suffix", "prefix $x$, suffix"]
     {
-        let view   = Markdown.View.createText(&host.root, source)
+        let view   = Markdown.View.createText(ref host.root, source)
         let inline = unwrap view.blocks[0].inline
         discard inline.layout(600)
         let end   = inline.atoms.count - 2
@@ -110,7 +110,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 400)
-    let view   = Markdown.View.createText(&host.root, "abcdefghijklmnopqrstuvwx, tail")
+    let view   = Markdown.View.createText(ref host.root, "abcdefghijklmnopqrstuvwx, tail")
     let inline = unwrap view.blocks[0].inline
     discard inline.layout(90)
     Swag.require(inline.atoms[0].text == "abcdefghijklmnopqrstuvwx,")
@@ -149,7 +149,7 @@ using Core, Pixel
     let fileName = Testing.tempFilePath("markdown-themed-html-", ".md")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, "<div>Readable HTML</div>")
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.setDocumentThemeColors("view_Bk 0xFFFFFFFF\nlabel_Text 0xFF333333")
     for 64 where view.isLoading()
     {

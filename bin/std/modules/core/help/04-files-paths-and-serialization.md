@@ -149,7 +149,7 @@ struct Status
 
 var output: ConcatBuffer
 var encoder: Serialization.Encoder!{Serialization}.Write.Xml
-try encoder.writeAll(&output, Status{true, 3})
+try encoder.writeAll(ref output, Status{true, 3})
 let xml = output.toString()
 ```
 
@@ -186,10 +186,10 @@ struct Preferences
 }
 
 let original = Preferences{theme: String.from("paper")}
-let bytes = try Serialization.TagBin.encodeTyped(&original, #typeof(Preferences))
+let bytes = try Serialization.TagBin.encodeTyped(ref original, #typeof(Preferences))
 
 var restored: Preferences
-try Serialization.TagBin.decodeTyped(bytes.toSlice(), &restored, #typeof(Preferences))
+try Serialization.TagBin.decodeTyped(bytes.toSlice(), ref restored, #typeof(Preferences))
 ```
 
 [[Core.Serialization.TagBin.encode]] and [[Core.Serialization.TagBin.decode]] work with generic

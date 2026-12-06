@@ -74,7 +74,7 @@ internal func webSocketAccept(key: string)->String fail
     var hash: Hash.Sha1
     var source = String.from(key)
     source += WebSocketGuid
-    hash.update(cast(const [..] u8, source))
+    hash.update(cast([..] const u8, source))
     let words = hash.finalize()
     var bytes: [20] u8
     for i in words.count
@@ -192,7 +192,7 @@ internal func webSocketValidateUpgrade(request: Http.ServerRequest)->String fail
     return try webSocketAccept(key.toString())
 }
 
-private func webSocketValidClosePayload(payload: const [..] u8)->bool
+private func webSocketValidClosePayload(payload: [..] const u8)->bool
 {
     if payload.count == 0
     {
@@ -288,7 +288,7 @@ impl WebSocket
         fail Errors.OverflowError{"HTTP upgrade headers exceed the configured limit"}
     }
 
-    private mtd writeAll(bytes: const [..] u8) fail
+    private mtd writeAll(bytes: [..] const u8) fail
     {
         var offset = 0_u64
         while offset < bytes.count
@@ -320,7 +320,7 @@ impl WebSocket
     mtd opDrop() { .close() }
 
     // Sends one frame, applying the client mask required by RFC 6455.
-    mtd sendFrame(opcode: WebSocketOpcode, payload: const [..] u8, final: bool = true) fail
+    mtd sendFrame(opcode: WebSocketOpcode, payload: [..] const u8, final: bool = true) fail
     {
         if not .open or payload.count > .options.maxFrameBytes
         {
@@ -476,7 +476,7 @@ impl WebSocket
     // Sends a close frame, answers intervening pings, and waits for the peer's close frame.
     mtd closeGracefully(code: u16 = 1000, reason: string = "") fail
     {
-        if reason.count > 123 or not Utf8.isValid(cast(const [..] u8, reason))
+        if reason.count > 123 or not Utf8.isValid(cast([..] const u8, reason))
         {
             fail Errors.BadParameterError{}
         }
@@ -712,7 +712,7 @@ impl WebSocket
         {
             var candidate: TcpStream
             var error:     Swag.Error
-            candidate = catch TcpStream.connect(endpoint) as error
+            candidate = catch TcpStream.connect(endpoint) into error
             {
                 if error.value() is NetworkError as networkError
                 {
@@ -739,7 +739,7 @@ impl WebSocket
         let authorityHost = Utf8.indexOf(host, ":") == Swag.U64.Max ? host : Format.toString("[%]", host)
         let authority     = port == 80 ? authorityHost : Format.toString("%:%", authorityHost, port)
         let request       = Format.toString("GET % HTTP/1.1\r\nHost: %\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %\r\nSec-WebSocket-Version: 13\r\n\r\n", path, authority, key)
-        try result.writeAll(cast(const [..] u8, request))
+        try result.writeAll(cast([..] const u8, request))
         let status = try result.readLine(8192)
         if not webSocketIsSwitchingProtocols(status)
         {

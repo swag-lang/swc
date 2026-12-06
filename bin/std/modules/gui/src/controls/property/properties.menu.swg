@@ -12,7 +12,7 @@ internal impl Properties
     // Resolve, for the current context-menu row (.menuItem), the enclosing array item and the
     // clicked element row (either may be null). Right-clicking an element's field still targets
     // the element, via resolveArrayElement walking ancestors.
-    mtd menuArrayContext()->{ arrItem: *PropertiesItem?, arrElem: *PropertiesItem? }
+    mtd menuArrayContext()->{ arrItem: maybe *PropertiesItem, arrElem: maybe *PropertiesItem }
     {
         var result: #returntype
         if not .menuItem
@@ -40,7 +40,7 @@ internal impl Properties
         let menu = MenuCtrl.createPopup(me)
 
         // Custom items first, contributed by the notify interface(s) along the parent chain.
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             scan.ntfyItf?.fillPopupMenu(me, item, menu)

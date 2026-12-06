@@ -36,7 +36,7 @@ func day8A()
     {
         // The match must run in every configuration; an assertion argument is not evaluated
         // where assertions are disabled.
-        let matched = re.match(l[])
+        let matched = re.match(deref l)
         Swag.assert(matched)
         var v0 = expect StrConv.toS32(re[3])
         let v1 = expect StrConv.toS32(re[6])

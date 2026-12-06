@@ -33,13 +33,13 @@ namespace ClosureGenericCallbackSupport
     }
 
     #[Swag.NoInline]
-    func(T) invokeGeneric(value: T, cb: func||(T)->bool)->bool
+    func invokeGeneric!{T}(value: T, cb: func||(T)->bool)->bool
     {
         return cb(value)
     }
 
     #[Swag.NoInline]
-    func(T) allOf(values: const [..] T, cb: func||(T)->bool)->bool
+    func allOf!{T}(values: [..] const T, cb: func||(T)->bool)->bool
     {
         for v in values
         {

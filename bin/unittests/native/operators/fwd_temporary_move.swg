@@ -60,7 +60,7 @@ impl Store
     {
         for index in .count
         {
-            Swag.drop(&.items[index])
+            Swag.drop(ref .items[index])
         }
 
         .count = 0
@@ -139,13 +139,13 @@ func reset()
 
 // In the move variant, '#fwd value' inside an aggregate literal moves the parameter into the
 // field, exactly as '#move value' would.
-struct(T) Entry
+struct Entry!{T}
 {
     tag:   s32
     value: T
 }
 
-struct(T) Slot
+struct Slot!{T}
 {
     last: Entry!{T}
 }

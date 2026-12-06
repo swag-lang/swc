@@ -67,7 +67,7 @@ impl Document
     // retained for saving.
     // The document retains URI and local page link targets as data. Encryption and embedded
     // executable content are unsupported.
-    func decode(bytes: const [..] u8)->Document fail
+    func decode(bytes: [..] const u8)->Document fail
     {
         return try decodeDocument(bytes)
     }
@@ -85,15 +85,15 @@ impl Document
         result.metadata = reader.metadata()
         result.uriBase  = #move reader.uriBase()
         catch { result.xmpPacket = #move try reader.loadXmpPacket() }
-        result.outline = #move readOutline(&reader.parser, reader.sources.toSlice(), &reader.destinations, retainUntitled: true)
-        let labels = readPageLabelRanges(&reader.parser)
+        result.outline = #move readOutline(ref reader.parser, reader.sources.toSlice(), ref reader.destinations, retainUntitled: true)
+        let labels = readPageLabelRanges(ref reader.parser)
         var labelCursor: u64
         for index in reader.pageCount()
         {
             var page = #move try reader.loadPageWithLinks(index)
             if not labels.isEmpty()
             {
-                page.label = #move readPageLabel(labels.toSlice(), index, &labelCursor)
+                page.label = #move readPageLabel(labels.toSlice(), index, ref labelCursor)
             }
 
             result.addPage(#move page)
@@ -121,7 +121,7 @@ impl Document
     {
         Swag.assert(index < .pages.count, "page index out of range")
         .pages.removeAtOrdered(index)
-        for &entry in .outline where entry.pageIndex != Swag.U64.Max
+        for ref entry in .outline where entry.pageIndex != Swag.U64.Max
         {
             if entry.pageIndex == index
             {
@@ -134,7 +134,7 @@ impl Document
             }
         }
 
-        for &page in .pages
+        for ref page in .pages
         {
             page.removeLinkDestination(index)
         }
@@ -146,7 +146,7 @@ impl Document
     mtd editPage(index: u64)->*Page
     {
         Swag.assert(index < .pages.count, "page index out of range")
-        return &.pages[index]
+        return ref .pages[index]
     }
 
     // Encodes the complete document as PDF 1.7 bytes.

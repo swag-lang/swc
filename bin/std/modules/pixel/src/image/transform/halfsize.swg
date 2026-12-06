@@ -6,7 +6,7 @@ const HalfRgbRight = cast(Math.Simd.U8x16, [3_u8, 4, 5, 9, 10, 11, 0x80, 0x80, 0
 // The wide reads stay inside the row by leaving the final one or two output
 // pixels to the scalar tail. Only six bytes are written per vector step.
 #[Swag.NoInline]
-private func halfByteRow3(source0, source1: const [*] u8, destination: [*] u8, width: u64)
+private func halfByteRow3(source0, source1: [*] const u8, destination: [*] u8, width: u64)
 {
     var top       = source0
     var bottom    = source1
@@ -47,7 +47,7 @@ private func halfByteRow3(source0, source1: const [*] u8, destination: [*] u8, w
 // Two four-channel output pixels use four source pixels from each row.
 // Sum in 16-bit lanes before shifting, so rounding matches the scalar box filter.
 #[Swag.NoInline]
-private func halfByteRow4(source0, source1: const [*] u8, destination: [*] u8, width: u64)
+private func halfByteRow4(source0, source1: [*] const u8, destination: [*] u8, width: u64)
 {
     var top       = source0
     var bottom    = source1
@@ -90,7 +90,7 @@ impl Image
             var premultipliedSource = .convertedTo(.RGBAF32)
             premultipliedSource.convertAlphaTo(.Premultiplied)
             var filtered = Image.create(dstImage.width, dstImage.height, .RGBAF32, alphaMode: .Premultiplied)
-            premultipliedSource.doHalfSize(&filtered)
+            premultipliedSource.doHalfSize(ref filtered)
             filtered.convertAlphaTo(.Straight)
             let result = filtered.convertedTo(dstImage.pixelFormat)
             Memory.copy(dstImage.pixels.storage(), result.pixels.storage(), dstImage.byteCount)
@@ -100,10 +100,10 @@ impl Image
         if .pixelFormat == .RGBAF32 and dstImage.pixelFormat == .RGBAF32
         {
             var context = {src: me, dst: dstImage}
-            parallel for |&context| parIndex in cast(u64, dstImage.height)
+            parallel for |ref context| parIndex in cast(u64, dstImage.height)
             {
                 let row        = cast(u32, parIndex)
-                let src        = cast(const *Image, context.src)
+                let src        = cast(*const Image, context.src)
                 let dst        = cast(*Image, context.dst)
                 let y0         = cast(s32, row) * 2
                 let sourceRow0 = src.pixels.storage() + cast(u64, y0) * cast(u64, src.rowStride)
@@ -112,10 +112,10 @@ impl Image
                 for x in dst.width
                 {
                     let x0     = cast(u64, x) * 2 * src.bytesPerPixel
-                    let p0     = cast(const [*] f32, sourceRow0 + x0)
-                    let p1     = cast(const [*] f32, sourceRow0 + x0 + src.bytesPerPixel)
-                    let p2     = cast(const [*] f32, sourceRow1 + x0)
-                    let p3     = cast(const [*] f32, sourceRow1 + x0 + src.bytesPerPixel)
+                    let p0     = cast([*] const f32, sourceRow0 + x0)
+                    let p1     = cast([*] const f32, sourceRow0 + x0 + src.bytesPerPixel)
+                    let p2     = cast([*] const f32, sourceRow1 + x0)
+                    let p3     = cast([*] const f32, sourceRow1 + x0 + src.bytesPerPixel)
                     let target = cast([*] f32, targetRow + cast(u64, x) * dst.bytesPerPixel)
                     for channel in 4_u64
                     {
@@ -134,10 +134,10 @@ impl Image
         if not legacy
         {
             var context = {src: me, dst: dstImage}
-            parallel for |&context| parIndex in cast(u64, dstImage.height)
+            parallel for |ref context| parIndex in cast(u64, dstImage.height)
             {
                 let row        = cast(u32, parIndex)
-                let src        = cast(const *Image, context.src)
+                let src        = cast(*const Image, context.src)
                 let dst        = cast(*Image, context.dst)
                 let y0         = cast(s32, row) * 2
                 let sourceRow0 = src.pixels.storage() + cast(u64, y0) * cast(u64, src.rowStride)
@@ -163,9 +163,9 @@ impl Image
         }
 
         var context = {src: me, dst: dstImage}
-        parallel for |&context| parIndex in cast(u64, dstImage.height)
+        parallel for |ref context| parIndex in cast(u64, dstImage.height)
         {
-            let src    = cast(const *Image, context.src)
+            let src    = cast(*const Image, context.src)
             let dst    = cast(*Image, context.dst)
             let bytes  = cast(u64, src.bytesPerPixel)
             let row0   = src.pixels.storage() + 2 * parIndex * cast(u64, src.rowStride)
@@ -196,7 +196,7 @@ impl Image
     {
         Swag.assert(.width > 1 and .height > 1)
         var result: #returntype = create(.width / 2, .height / 2, .pixelFormat, alphaMode: me.alphaMode)
-        .doHalfSize(&result)
+        .doHalfSize(ref result)
         result.metadata = .metadata
         return result
     }

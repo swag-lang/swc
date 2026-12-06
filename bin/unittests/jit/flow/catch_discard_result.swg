@@ -13,7 +13,7 @@ impl CatchDiscardOwner
 {
     mtd opDrop()
     {
-        Swag.assert(.target == &CatchDiscardTarget and .marker == 23)
+        Swag.assert(.target == ref CatchDiscardTarget and .marker == 23)
         CatchDiscardDrops += 1
     }
 }
@@ -25,7 +25,7 @@ func catchDiscardOwner(succeeds: bool)->CatchDiscardOwner fail
     {
         fail 7
     }
-    return {target: &CatchDiscardTarget}
+    return {target: ref CatchDiscardTarget}
 }
 
 #[Swag.Inline]
@@ -59,7 +59,7 @@ impl CatchDiscardSmallOwner
 {
     mtd opDrop()
     {
-        Swag.assert(.target == &CatchDiscardTarget)
+        Swag.assert(.target == ref CatchDiscardTarget)
         CatchDiscardDrops += 1
     }
 }
@@ -71,7 +71,7 @@ func catchDiscardSmallOwner(succeeds: bool)->CatchDiscardSmallOwner fail
     {
         fail 7
     }
-    return {target: &CatchDiscardTarget}
+    return {target: ref CatchDiscardTarget}
 }
 
 #test

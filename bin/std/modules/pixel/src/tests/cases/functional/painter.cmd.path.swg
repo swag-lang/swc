@@ -44,10 +44,10 @@ using Swag, Core
 
         var painter: Painter
         painter.begin()
-        painter.drawPath(&path, pen)
-        painter.drawPath(&short, pen)
+        painter.drawPath(ref path, pen)
+        painter.drawPath(ref short, pen)
         painter.end()
-        images[pass] = renderCpu(32, 28, &painter)
+        images[pass] = renderCpu(32, 28, ref painter)
         Swag.require(path.hasPolygonMetrics == (pass != 0))
         Swag.require(path.flattenedPolygon().perimeter > 0)
     }

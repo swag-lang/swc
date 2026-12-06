@@ -91,7 +91,7 @@ impl ExplorerEntry
     }
 
     // Keeps folders first, then orders by the current field with a natural-name tiebreaker.
-    mtd const compareForSort(other: const *ExplorerEntry, column: u32, descending: bool)->s32
+    mtd const compareForSort(other: *const ExplorerEntry, column: u32, descending: bool)->s32
     {
         if .directory != other.directory
         {
@@ -144,7 +144,7 @@ private const ProbeMarkdownExtensions = [".md", ".markdown"]
 private const ProbeFontExtensions     = [".ttf", ".otf"]
 
 // Reports whether the lowercased extension is one of `list`.
-private func probeKind(extension: string, list: const [..] string)->bool
+private func probeKind(extension: string, list: [..] const string)->bool
 {
     for one in list where extension == one
     {
@@ -173,7 +173,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
     if extension == ".mp3" or extension == ".flac"
     {
         let tags = SoundTags.read(entry.path)
-        entry.music = localMusicSummary(&tags)
+        entry.music = localMusicSummary(ref tags)
         return true
     }
 
@@ -268,7 +268,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         catch
         {
             let zip = try Viewers.Archive.Zip.load(entry.path)
-            for &member in zip.entries where not member.isDirectory
+            for ref member in zip.entries where not member.isDirectory
             {
                 entry.members += 1
             }
@@ -312,11 +312,11 @@ impl ExplorerListing
     {
         var result: #returntype
         result.path = try Path.absolute(path)
-        Path.normalize(&result.path)
+        Path.normalize(ref result.path)
         if Directory.exists(path)
         {
             let files = try Directory.enumerate(path, {})
-            for &file in files
+            for ref file in files
             {
                 with var entry: ExplorerEntry
                 {
@@ -340,7 +340,7 @@ impl ExplorerListing
 
             // What a cell shows of a file is read for a bounded number of them.
             var probed = 0_u64
-            for &entry in result.entries where not entry.directory and probed < 256
+            for ref entry in result.entries where not entry.directory and probed < 256
             {
                 if Swag.isCancelled()
                 {
@@ -356,14 +356,14 @@ impl ExplorerListing
             // A folder says how many items it holds; past a few dozen folders, counting them all
             // would keep a slow share waiting, and the count is left out.
             var counted = 0_u64
-            for &entry in result.entries where entry.directory and counted < 64
+            for ref entry in result.entries where entry.directory and counted < 64
             {
                 counted += 1
                 let inside = catch Directory.enumerate(entry.path, {}) orelse {}
                 entry.children = inside.count
                 var tracks = 0_u64
                 var first: String
-                for &file in inside where not file.isDirectory() and albumAudio(file.fullName)
+                for ref file in inside where not file.isDirectory() and albumAudio(file.fullName)
                 {
                     tracks += 1
                     if first.isEmpty()
@@ -376,7 +376,7 @@ impl ExplorerListing
                 {
                     entry.albumTrack = #move first
                     let tags = SoundTags.read(entry.albumTrack)
-                    entry.music = localMusicSummary(&tags)
+                    entry.music = localMusicSummary(ref tags)
                     if entry.music.title.isEmpty()
                     {
                         entry.music.title = entry.name
@@ -404,7 +404,7 @@ impl ExplorerListing
         var result:  #returntype
         var folders: HashTable!{String, u64}
         var latest:  Array!{Time.DateTime}
-        for &entry, index in .archive.entries where Utf8.startsWith(entry.path, folder)
+        for ref entry, index in .archive.entries where Utf8.startsWith(entry.path, folder)
         {
             let relative = entry.path.toString()[folder.count to]
             if not relative.count
@@ -447,7 +447,7 @@ impl ExplorerListing
             }
         }
 
-        for &entry, index in result where latest[index].year
+        for ref entry, index in result where latest[index].year
         {
             entry.modified      = latest[index].toString(.DateTimeIsoHm)
             entry.when          = latest[index]

@@ -48,7 +48,7 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     for layer in layers
     {
         try loadGlyphInternal(face, layer.glyphIndex)
-        try renderCurrentOutline(&face.glyph)
+        try renderCurrentOutline(ref face.glyph)
         let bitmap = face.glyph.bitmap
         if not bitmap.width or not bitmap.rows
         {
@@ -103,7 +103,7 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
     for layer in layers
     {
         try loadGlyphInternal(face, layer.glyphIndex)
-        try renderCurrentOutline(&face.glyph)
+        try renderCurrentOutline(ref face.glyph)
         let bitmap = face.glyph.bitmap
         if not bitmap.width or not bitmap.rows
         {

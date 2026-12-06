@@ -51,8 +51,8 @@ public struct TagBinRecordFrame
     hasRequestedId:    bool
     hasPendingField:   bool
     streaming:         bool
-    plan:              const *Serialization.TagBinPlan?
-    sidecar:           *Array!{Serialization.UnknownField}?
+    plan:              maybe *const Serialization.TagBinPlan
+    sidecar:           maybe *Array!{Serialization.UnknownField}
 }
 
 // Direct cursor reader for TagBin. Record indexes contain only field byte ranges; values
@@ -63,11 +63,11 @@ struct TagBin
 {
     private
     {
-        input:           const [..]u8?
+        input:           maybe [..] const u8
         stream:          ByteStream
-        expectedRoot:    const *Swag.TypeInfoStruct?
-        cachedPlanType:  const *Swag.TypeInfoStruct?
-        cachedPlan:      const *Serialization.TagBinPlan?
+        expectedRoot:    maybe *const Swag.TypeInfoStruct
+        cachedPlanType:  maybe *const Swag.TypeInfoStruct
+        cachedPlan:      maybe *const Serialization.TagBinPlan
         rootTypeId:      Guid128
         rootVersion:     u32
         rootEnd:         u64
@@ -86,7 +86,7 @@ struct TagBin
 
 impl TagBin
 {
-    private mtd planFor(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBinPlan fail
+    private mtd planFor(type: *const Swag.TypeInfoStruct)->*const Serialization.TagBinPlan fail
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -102,7 +102,7 @@ impl TagBin
     #[Swag.NoDoc]
     public mtd chargeAllocation(requestedBytes: u64) fail
     {
-        try Serialization.TagBin.chargeDecodedAllocationBudget(&.allocationBytes, requestedBytes)
+        try Serialization.TagBin.chargeDecodedAllocationBudget(ref .allocationBytes, requestedBytes)
     }
 
     #[Swag.NoDoc]
@@ -178,16 +178,16 @@ impl TagBin
 
     // Reads a packed s32 ZigZag value without carrying the wider u64 bounds through
     // the common static integer-array path.
-    private mtd readPackedS32Varint(bytes: const [..]u8, cursor: *u64)->u32 fail
+    private mtd readPackedS32Varint(bytes: [..] const u8, cursor: *u64)->u32 fail
     {
-        if cursor[] >= bytes.count
+        if deref cursor >= bytes.count
         {
             fail SerializationError{"TagBin varint is truncated"}
         }
 
-        let firstPosition = cursor[]
+        let firstPosition = deref cursor
         let first         = bytes.buffer[firstPosition]
-        cursor[] = firstPosition + 1
+        deref cursor = firstPosition + 1
         if first < 0x80
         {
             return first
@@ -199,7 +199,7 @@ impl TagBin
         }
 
         let second = bytes.buffer[firstPosition + 1]
-        cursor[] = firstPosition + 2
+        deref cursor = firstPosition + 2
         if second < 0x80
         {
             if second == 0
@@ -214,13 +214,13 @@ impl TagBin
         var index = 2_u32
         while index < 5
         {
-            if cursor[] >= bytes.count
+            if deref cursor >= bytes.count
             {
                 fail SerializationError{"TagBin varint is truncated"}
             }
 
-            let byte = bytes.buffer[cursor[]]
-            cursor[] += 1
+            let byte = bytes.buffer[deref cursor]
+            deref cursor += 1
             if index == 4 and byte > 0x0F
             {
                 fail SerializationError{"TagBin packed s32 varint exceeds u32"}
@@ -243,7 +243,7 @@ impl TagBin
         fail SerializationError{"TagBin packed s32 varint is too long"}
     }
 
-    private mtd findField(record: *TagBinRecordFrame, id: u32)->const *TagBinFieldRange?
+    private mtd findField(record: *TagBinRecordFrame, id: u32)->maybe *const TagBinFieldRange
     {
         // The direct typed decoder walks cached plan fields in ascending stable-ID
         // order, matching the canonical ordering of ranges in the document. Reuse a
@@ -293,7 +293,7 @@ impl TagBin
         return null
     }
 
-    private mtd openRecord(typeId: Guid128, version: u32, end: u64, plan: const *Serialization.TagBinPlan)->TagBinRecordFrame fail
+    private mtd openRecord(typeId: Guid128, version: u32, end: u64, plan: *const Serialization.TagBinPlan)->TagBinRecordFrame fail
     {
         let count = try .readBoundedVarint(end)
 
@@ -403,8 +403,8 @@ impl TagBin
         let source = unwrap .input
         let raw    = source[field.start until field.end]
         var value  = try Serialization.TagBin.decodeValueBytesWithSharedBudget(raw,
-                                                                                &.valueNodes,
-                                                                                &.allocationBytes,
+                                                                                ref .valueNodes,
+                                                                                ref .allocationBytes,
                                                                                 .records.count)
         if record.sidecar
         {
@@ -510,11 +510,11 @@ impl TagBin
             fail SerializationError{"TagBin root must be a struct"}
         }
 
-        .expectedRoot = assume cast(const *Swag.TypeInfoStruct, type)
+        .expectedRoot = assume cast(*const Swag.TypeInfoStruct, type)
     }
 
     #[Swag.NoDoc]
-    mtd startRead(input: const [..]u8) fail
+    mtd startRead(input: [..] const u8) fail
     {
         .input        = input
         .stream       = ByteStream.openRead(input)
@@ -562,7 +562,7 @@ impl TagBin
             fail SerializationError{"TagBin version or flags are unsupported"}
         }
 
-        Memory.copy(&.rootTypeId.bytes, input.buffer + 16, 16)
+        Memory.copy(ref .rootTypeId.bytes, input.buffer + 16, 16)
         if .rootTypeId.isNull()
         {
             fail SerializationError{"TagBin root type ID cannot be null"}
@@ -611,7 +611,7 @@ impl TagBin
     mtd version()->u32 => .records.isEmpty() ? .rootVersion : .records.back().version
 
     #[Swag.NoDoc]
-    mtd beginStruct(type: const *Swag.TypeInfoStruct, data: [*]u8?)->bool fail
+    mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*]u8)->bool fail
     {
         let plan = try .planFor(type)
         var record: TagBinRecordFrame
@@ -634,7 +634,7 @@ impl TagBin
             }
 
             var typeId: Guid128
-            Memory.copy(&typeId.bytes, .stream.remainingBytes().buffer, 16)
+            Memory.copy(ref typeId.bytes, .stream.remainingBytes().buffer, 16)
             .stream.advance(16)
             let version = try .readBoundedVarint(value.end)
             if version > Swag.U32.Max or typeId != plan.typeId
@@ -646,7 +646,7 @@ impl TagBin
         }
 
         let source = unwrap .input
-        var sidecar: *Array!{Serialization.UnknownField}?
+        var sidecar: maybe *Array!{Serialization.UnknownField}
         if plan.hasUnknownFields
         {
             sidecar        = cast(*Array!{Serialization.UnknownField}, unwrap data + plan.unknownFieldsOffset)
@@ -675,7 +675,7 @@ impl TagBin
                 }
 
                 let raw     = source[field.start until field.end]
-                var unknown = try Serialization.TagBin.decodeValueBytesWithSharedBudget(raw, &.valueNodes, &.allocationBytes, .records.count)
+                var unknown = try Serialization.TagBin.decodeValueBytesWithSharedBudget(raw, ref .valueNodes, ref .allocationBytes, .records.count)
                 if sidecar
                 {
                     try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
@@ -701,7 +701,7 @@ impl TagBin
     }
 
     #[Swag.NoDoc]
-    mtd currentPlan()->const *Serialization.TagBinPlan fail
+    mtd currentPlan()->*const Serialization.TagBinPlan fail
     {
         if .records.isEmpty() or not .records.back().plan
         {
@@ -915,7 +915,7 @@ impl TagBin
                 fail SerializationError{"TagBin null is not valid for this borrowed string field"}
             }
 
-            cast(*(string?), destination)[] = null
+            deref cast(*maybe string, destination) = null
             let record = .records.backPtr()
             if record.sidecar
             {
@@ -968,11 +968,11 @@ impl TagBin
         let text = Serialization.TagBin.appendBorrowedTextOwner(sidecar, fieldId, cast(string, bytes))
         if nullable
         {
-            cast(*(string?), destination)[] = text
+            deref cast(*maybe string, destination) = text
         }
         else
         {
-            cast(*string, destination)[] = text
+            deref cast(*string, destination) = text
         }
 
         var newOwnerIndex = sidecar.count - 1
@@ -995,7 +995,7 @@ impl TagBin
     }
 
     #[Swag.NoDoc]
-    mtd beginSequence(typeElem: typeinfo?, data: *u8?, countElem: *u64)->bool fail
+    mtd beginSequence(typeElem: maybe typeinfo, data: maybe *u8, countElem: *u64)->bool fail
     {
         let frame = try .currentValue()
         if not typeElem
@@ -1060,7 +1060,7 @@ impl TagBin
                 fail SerializationError{"TagBin packed array subtype does not match the schema"}
             }
 
-            if not dynamicElement and count != countElem[]
+            if not dynamicElement and count != deref countElem
             {
                 fail SerializationError{"TagBin static packed array count does not match its schema"}
             }
@@ -1110,7 +1110,7 @@ impl TagBin
             packedFrame.packedIndex = 0
             packedFrame.packedStart = packedStart
             .sequenceCounts.add(0)
-            countElem[] = count
+            deref countElem = count
             if dynamicElement
             {
                 try .chargeElements(count, elementType.sizeof)
@@ -1139,8 +1139,8 @@ impl TagBin
                     var cursor    = 0_u64
                     for count
                     {
-                        let encoded = try .readPackedS32Varint(payload, &cursor)
-                        values[] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
+                        let encoded = try .readPackedS32Varint(payload, ref cursor)
+                        deref values = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
                         values   += 1
                     }
 
@@ -1160,8 +1160,8 @@ impl TagBin
                     var cursor    = 0_u64
                     for count
                     {
-                        let encoded = try .readPackedS32Varint(payload, &cursor)
-                        values[] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
+                        let encoded = try .readPackedS32Varint(payload, ref cursor)
+                        deref values = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
                         values   += 1
                     }
 
@@ -1200,22 +1200,22 @@ impl TagBin
                 }
 
                 array.count = count
-                countElem[] = count
+                deref countElem = count
             }
             else
             {
-                if count != countElem[]
+                if count != deref countElem
                 {
                     fail SerializationError{"TagBin static byte array length does not match its schema"}
                 }
 
-                let retained = Math.min(countElem[], count)
+                let retained = Math.min(deref countElem, count)
                 if retained
                 {
                     Memory.copy(unwrap data, .stream.remainingBytes().buffer, retained)
                 }
 
-                countElem[] = retained
+                deref countElem = retained
             }
 
             .stream.setPosition(frame.end)
@@ -1233,7 +1233,7 @@ impl TagBin
             fail SerializationError{"TagBin array count exceeds the item limit"}
         }
 
-        if not dynamicElement and count != countElem[]
+        if not dynamicElement and count != deref countElem
         {
             fail SerializationError{"TagBin static array count does not match its schema"}
         }
@@ -1244,7 +1244,7 @@ impl TagBin
         }
 
         .sequenceCounts.add(0)
-        countElem[] = count
+        deref countElem = count
         return false
     }
 
@@ -1301,7 +1301,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd toNextSequenceElement(count: *u64)->bool
     {
-        if not count[]
+        if not deref count
         {
             return false
         }
@@ -1318,7 +1318,7 @@ impl TagBin
             packed.packedIndex += 1
         }
 
-        count[] -= 1
+        deref count -= 1
         return true
     }
 
@@ -1338,7 +1338,7 @@ impl TagBin
     }
 
     #[Swag.NoDoc]
-    mtd(NT) readNative()->NT fail
+    mtd readNative!{NT}()->NT fail
     {
         let frame = try .currentValue()
         if frame.kind == 0
@@ -1622,7 +1622,7 @@ impl TagBin
     }
 
     #[Swag.NoDoc]
-    mtd readBufferU8(count: u64)->*u8? fail
+    mtd readBufferU8(count: u64)->maybe *u8 fail
     {
         let frame = try .currentValue()
         if frame.kind != 8 or count != frame.end - .stream.position()

@@ -37,14 +37,14 @@ using Core, Core.Errors
     let encoded = expect image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 100})
     let actual  = expect Image.decode("scan.jp2", encoded.toSlice())
     Swag.require(actual.width == 29 and actual.height == 1 and actual.pixelFormat == .Gray16)
-    let sample = cast(const [*] u16, actual.pixels.storage())
+    let sample = cast([*] const u16, actual.pixels.storage())
     for i in 29
     {
         Swag.require(Math.abs(cast(s32, pixels[i]) - sample[i]) <= 32)
     }
 
     var error: Swag.Error
-    discard catch image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 0}) as error
+    discard catch image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 0}) into error
     Swag.require(error.value() is BadParameterError)
 }
 
@@ -64,11 +64,11 @@ using Core, Core.Errors
 
     let alpha = Image.create(11, 9, .GrayAlpha8)
     var error: Swag.Error
-    discard catch alpha.encodeToBytes("image.j2k") as error
+    discard catch alpha.encodeToBytes("image.j2k") into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
-private func(T) checkLossyAlpha(alpha, color: PixelFormat)
+private func checkLossyAlpha!{T}(alpha, color: PixelFormat)
 {
     const Width  = 137
     const Height = 83
@@ -97,8 +97,8 @@ private func(T) checkLossyAlpha(alpha, color: PixelFormat)
     let encoded = expect opaque.encodeToBytes("opaque.jp2", options)
     let colors  = expect Image.decode("opaque.jp2", encoded.toSlice())
     Swag.require(actual.width == Width and actual.height == Height and actual.pixelFormat == alpha)
-    let samples = cast(const [*] T, actual.pixels.storage())
-    let lossy   = cast(const [*] T, colors.pixels.storage())
+    let samples = cast([*] const T, actual.pixels.storage())
+    let lossy   = cast([*] const T, colors.pixels.storage())
     for i in cast(u64, Width * Height)
     {
         for c in channels - 1

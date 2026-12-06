@@ -11,11 +11,11 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(360, 96)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 360, 96})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 360, 96})
     ed.style.setFont(host.theme.createDefaultFont(15), .Regular)
     ed.setFlags(.ReadOnly | .DrawBlanks)
     ed.setText("Words  with two spaces\n\tafter a tab\nend  ")
 
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, "richedit.blanks")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "richedit.blanks")
 }

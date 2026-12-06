@@ -103,6 +103,8 @@ Unary operators operate on a single operand. These include logical NOT, bitwise
 NOT, and negation. Logical NOT is the keyword 'not', beside 'and' and 'or'; a
 prefix '!' is rejected. Use 'unwrap value' to extract a non-null value, or a
 postfix asserted access such as 'value!.field', 'buffer![index]', or 'handler!()'.
+'ref value' takes an address and 'deref pointer' reads or writes through one; '&' is
+the binary bit-AND only, and a prefix '&' or an empty '[]' after an expression is rejected.
 */
 #test
 {
@@ -315,7 +317,7 @@ replace a successful null, put the null-coalescing operator after the parenthesi
 */
 #test
 {
-    var a: string? = "string1"
+    var a: maybe string = "string1"
     let b = "string2"
 
     var c = a orelse b
@@ -357,7 +359,7 @@ and the ternary already expresses it:
     var empty = ""
     Swag.require((empty orelse "fallback") == "")
 
-    var missing: string? = null
+    var missing: maybe string = null
     Swag.require((missing orelse "fallback") == "fallback")
 }
 
@@ -415,11 +417,11 @@ Precedence runs from tightest (top) to loosest (bottom). Operators listed on the
 same line share a level.
 
 ```swag
-unwrap not ~ - +    (prefix)
+unwrap ref deref not ~ - +    (prefix)
 * / %
 + -
 >> <<
-&
+ref
 ^
 |
 <=> < <= > >=
@@ -471,6 +473,6 @@ operators '== !=', so 'a < b == c' parses as '(a < b) == c'.
     Swag.require(~0_u8 == 255)
 
     // 'orelse' and the ternary sit at the loosest level and group to the right.
-    let a: string? = null
+    let a: maybe string = null
     Swag.require((a orelse (false ? "x" : "y")) == "y")
 }

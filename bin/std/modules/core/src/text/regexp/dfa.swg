@@ -54,7 +54,7 @@ const MaxCachedStates      = 30_000_u64
 //
 // The overflow of the multiplication is the mixing, not a mistake.
 #[Swag.Safety(.Overflow, false)]
-func hashState(flags: u32, pcs: const [..] u32)->u64
+func hashState(flags: u32, pcs: [..] const u32)->u64
 {
     const Offset = 0xCBF2_9CE4_8422_2325_u64
     const Prime  = 0x0000_0100_0000_01B3_u64
@@ -112,7 +112,7 @@ impl Dfa
     // whole-subject match, for one — so the tables it needs are not built until a search
     // actually needs them.
     #[Swag.Inline]
-    mtd ensure(program: const *Program)
+    mtd ensure(program: *const Program)
     {
         if .stride == 0
         {
@@ -125,7 +125,7 @@ impl Dfa
     // The reverse automaton searches for where a match starts, which is why it keeps every
     // branch alive after a match: the leftmost start is found by the branch that reaches
     // furthest back, not by the one the pattern prefers.
-    mtd configure(program: const *Program)
+    mtd configure(program: *const Program)
     {
         // A state identifier is stored already multiplied by the stride, and the stride is a
         // power of two: the transition for the byte being read is then one addition away from
@@ -186,7 +186,7 @@ impl Dfa
 
     // Returns the identifier of the state holding those program counters and flags, creating
     // it when it is new.
-    mtd intern(pcs: const [..] u32, flags: u32)->u32
+    mtd intern(pcs: [..] const u32, flags: u32)->u32
     {
         var tags = 0_u32
         if (flags & FlagIsMatch) != 0
@@ -246,7 +246,7 @@ impl Dfa
     // The index behind an identifier, tags stripped.
     mtd const indexOf(identifier: u32)->u64 => cast(u64, (identifier & StateIndexMask)) >> .strideShift
 
-    mtd const sameState(stateId: u32, pcs: const [..] u32, flags: u32)->bool
+    mtd const sameState(stateId: u32, pcs: [..] const u32, flags: u32)->bool
     {
         if .stateFlags[stateId] != flags
         {
@@ -282,7 +282,7 @@ impl Dfa
         {
             let offset = .stateOffset[stateId]
             let count  = .stateData[offset]
-            let pcs    = Swag.makeSlice(cast(const [*] u32, &.stateData[offset + 1]), cast(u64, count))
+            let pcs    = Swag.makeSlice(cast([*] const u32, ref .stateData[offset + 1]), cast(u64, count))
 
             var slot = hashState(.stateFlags[stateId], pcs) & .hashMask
             while .hashSlots[slot] != 0
@@ -304,7 +304,7 @@ impl Dfa
     // that consumes nothing — which is where the zero-width assertions are decided, since both
     // the byte behind the position and the byte in front of it are known — and only then does
     // each of them read the byte.
-    mtd computeTransition(program: const *Program, stateId: u32, symbol: u64)->u32
+    mtd computeTransition(program: *const Program, stateId: u32, symbol: u64)->u32
     {
         let index  = .indexOf(stateId)
         let offset = .stateOffset[index]
@@ -456,7 +456,7 @@ impl Dfa
     }
 
     // The state a forward search starts in, at one offset of the subject.
-    mtd startState(program: const *Program, hay: const [..] u8, at: u64, anchored: bool)->u32
+    mtd startState(program: *const Program, hay: [..] const u8, at: u64, anchored: bool)->u32
     {
         // Every search begins here, so the answer is a table read and the state is built only
         // the first time each look-behind context is seen.
@@ -500,7 +500,7 @@ impl Dfa
     }
 
     // Builds one start state, the first time its look-behind context is met.
-    mtd createStartState(program: const *Program, flags: u32, index: u64, anchored: bool)->u32
+    mtd createStartState(program: *const Program, flags: u32, index: u64, anchored: bool)->u32
     {
         .roots.clear()
         .roots.add(anchored ? program.start : program.startUnanchored)
@@ -515,7 +515,7 @@ impl Dfa
     }
 
     // The state a reverse search starts in, at the offset a match ends at.
-    mtd startStateReverse(program: const *Program, hay: const [..] u8, at: u64)->u32
+    mtd startStateReverse(program: *const Program, hay: [..] const u8, at: u64)->u32
     {
         var flags = FlagIsStart
         if at == hay.count
@@ -560,7 +560,7 @@ impl Dfa
     // 'quit' means the automaton refused the subject — a byte outside ASCII where a word
     // boundary needs the whole scalar value, or a cache that filled up — and the caller must
     // run the simulation instead. It never means "no match".
-    mtd searchForward(program: const *Program, prefilter: const *Prefilter, hay: const [..] u8, start, limit: u64, anchored: bool)->{ found: bool, quit: bool, end: u64 }
+    mtd searchForward(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, start, limit: u64, anchored: bool)->{ found: bool, quit: bool, end: u64 }
     {
         var result: #returntype
         .ensure(program)
@@ -597,7 +597,7 @@ impl Dfa
         // into a local: the tables as raw pointers, and the two settings it tests. Everything
         // that happens rarely is a call, to keep this function — and its stack frame — small.
         let usePrefilter = not anchored and prefilter.isEnabled()
-        let classes      = cast(const [*] u8, &program.byteClass[0])
+        let classes      = cast([*] const u8, ref program.byteClass[0])
         let data         = hay.buffer
         let quitHigh     = .quitHigh
         var transitions  = .trans.storage()
@@ -684,7 +684,7 @@ impl Dfa
     }
 
     // Skips to the next offset a match could begin at, and re-enters the automaton there.
-    mtd resync(program: const *Program, prefilter: const *Prefilter, hay: const [..] u8, pos, limit: u64)->{ found: bool, quit: bool, at: u64, state: u32 }
+    mtd resync(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, pos, limit: u64)->{ found: bool, quit: bool, at: u64, state: u32 }
     {
         var result: #returntype
 
@@ -712,7 +712,7 @@ impl Dfa
     // This is the shape a search takes when there is nothing to skip: no scan, no way back to
     // a start state, and one answer — where the match ends, or that there is none, or that the
     // automaton refuses the subject.
-    mtd searchAnchoredEnd(program: const *Program, hay: const [..] u8, start, limit: u64)->u64
+    mtd searchAnchoredEnd(program: *const Program, hay: [..] const u8, start, limit: u64)->u64
     {
         .ensure(program)
         if .exhausted
@@ -726,7 +726,7 @@ impl Dfa
             return QuitOffset
         }
 
-        let classes     = cast(const [*] u8, &program.byteClass[0])
+        let classes     = cast([*] const u8, ref program.byteClass[0])
         let data        = hay.buffer
         let quitHigh    = .quitHigh
         var transitions = .trans.storage()
@@ -790,7 +790,7 @@ impl Dfa
     // alive, so what it reports is the earliest start, which is the leftmost match. A start
     // below 'start' belongs to a match the caller has already reported, so the walk stops
     // there.
-    mtd searchReverse(program: const *Program, hay: const [..] u8, start, end: u64)->{ found: bool, quit: bool, start: u64 }
+    mtd searchReverse(program: *const Program, hay: [..] const u8, start, end: u64)->{ found: bool, quit: bool, start: u64 }
     {
         var result: #returntype
         .ensure(program)
@@ -808,7 +808,7 @@ impl Dfa
             return result
         }
 
-        let classes     = cast(const [*] u8, &program.byteClass[0])
+        let classes     = cast([*] const u8, ref program.byteClass[0])
         let data        = hay.buffer
         let quitHigh    = .quitHigh
         var transitions = .trans.storage()
@@ -884,7 +884,7 @@ impl Dfa
     // Returns where the automaton goes from one state on one byte class, computing it the
     // first time it is asked. The search loops inline this; it is here for the steps that are
     // not on the hot path.
-    mtd transition(program: const *Program, stateId: u32, symbol: u64)->u32
+    mtd transition(program: *const Program, stateId: u32, symbol: u64)->u32
     {
         let slot   = cast(u64, (stateId & StateIndexMask)) + symbol
         let cached = .trans[slot]

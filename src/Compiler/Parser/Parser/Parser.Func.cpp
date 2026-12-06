@@ -141,7 +141,7 @@ AstNodeRef Parser::parseClosureArg()
     const TokenRef tokStart = ref();
     if (consumeIf(TokenId::KwdVar).isValid())
         flags.add(AstClosureArgumentFlagsE::Var);
-    if (consumeIf(TokenId::SymAmpersand).isValid())
+    if (consumeIf(TokenId::KwdRef).isValid())
         flags.add(AstClosureArgumentFlagsE::Address);
 
     auto [nodeRef, nodePtr]    = ast_->makeNode<AstNodeId::ClosureArgument>(tokStart);
@@ -325,7 +325,8 @@ AstNodeRef Parser::parseLambdaExpression()
 
 AstNodeRef Parser::parseFunctionDecl(const bool isInterfaceDefinition)
 {
-    EnumFlags flags = AstFunctionFlagsE::Zero;
+    EnumFlags      flags      = AstFunctionFlagsE::Zero;
+    const TokenRef tokKeyword = ref();
     if (consumeIf(TokenId::KwdMtd).isValid())
         flags.add(AstFunctionFlagsE::Method);
     else
@@ -342,20 +343,32 @@ AstNodeRef Parser::parseFunctionDecl(const bool isInterfaceDefinition)
     auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::FunctionDecl>(ref());
     nodePtr->flags()        = flags;
 
-    // Generic parameters
-    if (is(TokenId::SymLeftParen))
-        nodePtr->spanGenericParamsRef = parseCompoundContent(AstNodeId::GenericParamList, TokenId::SymLeftParen);
-    else
-        nodePtr->spanGenericParamsRef = SpanRef::invalid();
+    // A generic list before the name is the previous spelling: read it, report it after the name.
+    TokenRef legacyOpenRef;
+    TokenRef legacyCloseRef;
+    nodePtr->spanGenericParamsRef = parseLegacyGenericParams(legacyOpenRef, legacyCloseRef);
 
     // Modifiers
+    Utf8 modifiers;
     if (consumeIf(TokenId::KwdConst).isValid())
+    {
         flags.add(AstFunctionFlagsE::Const);
+        modifiers += "const ";
+    }
     if (consumeIf(TokenId::KwdImpl).isValid())
+    {
         flags.add(AstFunctionFlagsE::Impl);
+        modifiers += "impl ";
+    }
 
     // Name
     nodePtr->tokNameRef = expectAndConsume(TokenId::Identifier, DiagnosticId::parser_err_expected_token_fam_before);
+
+    // Generic parameters
+    if (isGenericParamListStart())
+        nodePtr->spanGenericParamsRef = parseGenericParamsAfterName();
+    if (legacyOpenRef.isValid())
+        reportLegacyGenericParams(tokKeyword, legacyOpenRef, legacyCloseRef, nodePtr->tokNameRef, modifiers, true);
     if (ast_->srcView().isRuntimeFile() && !hasContextFlag(ParserContextFlagsE::InNamespace) && nodePtr->tokNameRef.isValid())
     {
         const Token& tok     = ast_->srcView().token(nodePtr->tokNameRef);
@@ -711,6 +724,7 @@ AstNodeRef Parser::lowerSwagIntrinsicCall(const AstNodeRef nodeExpr, const SpanR
                 case TokenId::IntrinsicVecMaddUBS:
                 case TokenId::IntrinsicVecSad:
                 case TokenId::IntrinsicVecMulHi:
+                case TokenId::IntrinsicVecMulRoundQ15:
                 case TokenId::IntrinsicVecGather:
                 case TokenId::IntrinsicVecPerm:
                 case TokenId::IntrinsicVecRotateRight:

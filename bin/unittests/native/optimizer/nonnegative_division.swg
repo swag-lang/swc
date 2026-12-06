@@ -8,7 +8,7 @@
 // The loop condition proves 'cand' before the body takes its remainder.
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func follow(links: const [*] s64, start: s64)->s64
+func follow(links: [*] const s64, start: s64)->s64
 {
     var cand  = start
     var steps = 0_s64
@@ -114,10 +114,10 @@ func changedAfterTest(value: s64)->s64
 #test
 {
     let links: [8] s64 = [3, -1, 5, 6, 0, 7, 1, 2]
-    Swag.require(follow(&links[0], 4) == -95)
-    Swag.require(follow(&links[0], 12) == -95)
-    Swag.require(follow(&links[0], -3) == -300)
-    Swag.require(follow(&links[0], 2) == 516)
+    Swag.require(follow(ref links[0], 4) == -95)
+    Swag.require(follow(ref links[0], 12) == -95)
+    Swag.require(follow(ref links[0], -3) == -300)
+    Swag.require(follow(ref links[0], 2) == 516)
 
     Swag.require(middle(10, 100) == 55)
     Swag.require(middle(-101, 0) == -51)

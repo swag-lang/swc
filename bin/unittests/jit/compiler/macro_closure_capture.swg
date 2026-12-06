@@ -59,7 +59,7 @@ func macroClosureCaptureValue(value: s32)->s32
 {
     var payload = JitMacroClosurePayload{40}
     jitMacroInjectClosureCapture(#code {
-        Swag.require(jitMacroClosureCaptureRunTwice(func|&payload|()->s32
+        Swag.require(jitMacroClosureCaptureRunTwice(func|ref payload|()->s32
         {
             payload.total += 2
             return payload.total

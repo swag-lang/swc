@@ -1076,7 +1076,7 @@ namespace
             {
                 source += "        ";
                 source += intrinsicName;
-                source += "(&.";
+                source += "(ref .";
                 source += fields[i - 1];
                 source += ")\n";
             }
@@ -1088,7 +1088,7 @@ namespace
         {
             source += "        ";
             source += intrinsicName;
-            source += "(&.";
+            source += "(ref .";
             source += fieldName;
             source += ")\n";
         }

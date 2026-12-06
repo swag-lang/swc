@@ -1,101 +1,101 @@
 #global private
 
-func(T) identity(value: T)->T                        => value
-func(T) keepDeducedType(value, low, high: T)->T      => value
-func(T) doubleLeftLiteral(value: T)                  => 2 * value
-func(T = s32, V = s32) mixedMultiply(a: T, b: V)     => a * b
-func(T = s32) defaultTypeValue()->T                  => 42
-func(N: s32 = 3) defaultConstValue()->s32            => N
-func(T, N: s32) arrayCount(values: [N] T)->s32       => N
-func(T, N: s32 = 2) partialCount(values: [N] T)->s32 => N
+func identity!{T}(value: T)->T                        => value
+func keepDeducedType!{T}(value, low, high: T)->T      => value
+func doubleLeftLiteral!{T}(value: T)                  => 2 * value
+func mixedMultiply!{T = s32, V = s32}(a: T, b: V)     => a * b
+func defaultTypeValue!{T = s32}()->T                  => 42
+func defaultConstValue!{N: s32 = 3}()->s32            => N
+func arrayCount!{T, N: s32}(values: [N] T)->s32       => N
+func partialCount!{T, N: s32 = 2}(values: [N] T)->s32 => N
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-func(T, N: s32) bufferCount(buffer: Buffer!{T, N})->s32 => N
+func bufferCount!{T, N: s32}(buffer: Buffer!{T, N})->s32 => N
 
 func genericFunctionMakeS32()->s32 => 42
 func genericFunctionConsumeS32(_: s32) {}
 func genericFunctionS32ToBool(value: s32)->bool => value == 42
 
-func(T) callGenericFactory(factory: func()->T)->T
+func callGenericFactory!{T}(factory: func()->T)->T
 {
     return factory()
 }
 
-func(T) acceptGenericConsumer(consumer: func(T))
+func acceptGenericConsumer!{T}(consumer: func(T))
 {
     consumer(42)
 }
 
-func(T, U) applyGenericMapper(mapper: func(T)->U, value: T)->U
+func applyGenericMapper!{T, U}(mapper: func(T)->U, value: T)->U
 {
     return mapper(value)
 }
 
-func(T) genericVariadicFirst(values: T...)->T
+func genericVariadicFirst!{T}(values: T...)->T
 {
     return values[0]
 }
 
-func(T) genericVariadicAfterHead(head: s32, values: T...)->T
+func genericVariadicAfterHead!{T}(head: s32, values: T...)->T
 {
     return values[1]
 }
 
-func(T) genericVariadicForward(values: T...)->T
+func genericVariadicForward!{T}(values: T...)->T
 {
     return genericVariadicFirst(values)
 }
 
-func(T) genericDefaultArgument(value: T = 42)->T
+func genericDefaultArgument!{T}(value: T = 42)->T
 {
     return value
 }
 
-func(T) genericDefaultArray(values: [2] T = [1_u16, 2_u16])->T
+func genericDefaultArray!{T}(values: [2] T = [1_u16, 2_u16])->T
 {
     return values[0]
 }
 
-func(T) genericDefaultMatrix(values: [2, 2] T = [[1_u8, 2_u8], [3_u8, 4_u8]])->T
+func genericDefaultMatrix!{T}(values: [2, 2] T = [[1_u8, 2_u8], [3_u8, 4_u8]])->T
 {
     return values[1][0]
 }
 
-func(T) genericDefaultSlice(values: const [..] T = [1_u16, 2_u16])->T
+func genericDefaultSlice!{T}(values: [..] const T = [1_u16, 2_u16])->T
 {
     return values[0]
 }
 
-func(T) genericDefaultStringSlice(values: const [..] T = "abc")->T
+func genericDefaultStringSlice!{T}(values: [..] const T = "abc")->T
 {
     return values[0]
 }
 
-func(T) genericSliceFirst(values: const [..] T)->T
+func genericSliceFirst!{T}(values: [..] const T)->T
 {
     return values[0]
 }
 
-func(T, N: s32) genericDefaultBuffer(buffer: Buffer!{T, N} = {values: [1_u16, 2_u16, 3_u16]})->s32
+func genericDefaultBuffer!{T, N: s32}(buffer: Buffer!{T, N} = {values: [1_u16, 2_u16, 3_u16]})->s32
 {
     return N
 }
 
-func(U, M: s32) genericDefaultRenamedBuffer(buffer: Buffer!{U, M} = {values: [1_u8, 2_u8]})->U
+func genericDefaultRenamedBuffer!{U, M: s32}(buffer: Buffer!{U, M} = {values: [1_u8, 2_u8]})->U
 {
     return buffer.values[0]
 }
 
-func(T) genericAnonymousField(value: struct { field: T })->T
+func genericAnonymousField!{T}(value: struct { field: T })->T
 {
     return value.field
 }
 
-func(T) genericDefaultAnonymousField(value: struct { field: T } = {field: 12_u16})->T
+func genericDefaultAnonymousField!{T}(value: struct { field: T } = {field: 12_u16})->T
 {
     return value.field
 }
@@ -137,8 +137,8 @@ func semaTest004()
 
 func semaTest005()
 {
-    func(T) localDouble(value: T) => 2 * value
-    func(T = s32, V = s32) localMixedMultiply(a: T, b: V) => a * b
+    func localDouble!{T}(value: T) => 2 * value
+    func localMixedMultiply!{T = s32, V = s32}(a: T, b: V) => a * b
 
     #assert(localDouble!{s32}(21) == 42)
     #assert(localDouble(2.5_f32) == 5.0_f32)
@@ -156,12 +156,12 @@ func semaTest006()
 
 func semaTest007()
 {
-    let made = callGenericFactory(&genericFunctionMakeS32)
+    let made = callGenericFactory(ref genericFunctionMakeS32)
     #assert(#typeof(made) == s32)
 
-    acceptGenericConsumer(&genericFunctionConsumeS32)
+    acceptGenericConsumer(ref genericFunctionConsumeS32)
 
-    let mapped = applyGenericMapper(&genericFunctionS32ToBool, 42)
+    let mapped = applyGenericMapper(ref genericFunctionS32ToBool, 42)
     #assert(#typeof(mapped) == bool)
 }
 

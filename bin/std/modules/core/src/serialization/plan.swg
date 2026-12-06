@@ -23,7 +23,7 @@ public struct Plan
 {
     public
     {
-        structType: const *Swag.TypeInfoStruct?     // The type this plan describes.
+        structType: maybe *const Swag.TypeInfoStruct     // The type this plan describes.
         hasCustom:  bool                            // Whether the type implements [[Core.Serialization.ISerialize]] and drives its own fields.
         fields:     Array!{PlanField}               // The serializable fields, in declaration order.
         keyToIndex: HashTable!{string, u64}         // Maps a field key to its index in 'fields'.
@@ -33,7 +33,7 @@ public struct Plan
 
 public impl Plan
 {
-    private mtd build(structType: const *Swag.TypeInfoStruct) fail
+    private mtd build(structType: *const Swag.TypeInfoStruct) fail
     {
         .structType = structType
 
@@ -79,7 +79,7 @@ public impl Plan
     }
 
     // Returns the plan field whose wire key is `key`, or null when there is none.
-    mtd const fieldByKey(key: string)->const *PlanField?
+    mtd const fieldByKey(key: string)->maybe *const PlanField
     {
         let entry = .keyToIndex.tryFind(key)
         if not entry
@@ -102,14 +102,14 @@ private
 }
 
 // Returns the shared serialization plan of a struct type, building it on first use.
-public func planFor(structType: const *Swag.TypeInfoStruct)->const *Plan fail
+public func planFor(structType: *const Swag.TypeInfoStruct)->*const Plan fail
 {
     let key = cast(u64, structType)
 
     // Fast path: the plan already exists.
     scope
     {
-        Sync.sharedLock(&g_PlanLock)
+        Sync.sharedLock(ref g_PlanLock)
         let existing = g_Plans.tryFind(key)
         if existing
         {
@@ -117,7 +117,7 @@ public func planFor(structType: const *Swag.TypeInfoStruct)->const *Plan fail
         }
     }
 
-    Sync.scopedLock(&g_PlanLock)
+    Sync.scopedLock(ref g_PlanLock)
 
     // Another thread can have built the plan between the two locks.
     let existing = g_Plans.tryFind(key)
@@ -129,7 +129,7 @@ public func planFor(structType: const *Swag.TypeInfoStruct)->const *Plan fail
     var built: Plan
     try built.build(structType)
     let plan = g_PlanPool.addNew()
-    plan[] = #move built
+    deref plan = #move built
     g_Plans.add(key, plan)
     return plan
 }

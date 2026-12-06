@@ -7,7 +7,7 @@ const MaximumIoBatchBlocks = 256_u64
 // One run of consecutive blocks sealed or opened in parallel, one block per job.
 struct CryptoBatch
 {
-    keys:        const *Crypto.Keys
+    keys:        *const Crypto.Keys
     physical:    u64            // Container block of the first record.
     records:     [..] u8        // Sealed records, `BlockRecordSize` bytes each.
     plain:       [..] u8        // Plain blocks, `BlockSize` bytes each.
@@ -19,14 +19,14 @@ struct CryptoBatch
 impl CryptoBatch
 {
     // Keeps `err` as the batch failure unless a job has already reported one.
-    mtd keepFirstError(err: any?)
+    mtd keepFirstError(err: maybe any)
     {
         if err == null
         {
             return
         }
 
-        Sync.scopedLock(&.errorLock)
+        Sync.scopedLock(ref .errorLock)
         if .error.isEmpty()
         {
             .error.capture(err)
@@ -90,7 +90,7 @@ impl VolumeProgress
     mtd begin(total: u64, phase = VolumeProgressPhase.Volume)
     {
         .setTotal(total, phase)
-        Atomic.exchange(&.canceled, 0_u8)
+        Atomic.exchange(ref .canceled, 0_u8)
     }
 
     // Starts measuring a phase of the running operation. The cancellation is deliberately
@@ -99,30 +99,30 @@ impl VolumeProgress
     // exactly the window in which the user hits Cancel while the job is still queued.
     mtd setTotal(total: u64, phase = VolumeProgressPhase.Volume)
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .snapshot = VolumeProgressSnapshot{phase, 0, total}
     }
 
     // Publishes how many bytes the current phase has processed.
     mtd publish(done: u64)
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .snapshot.done = done
     }
 
     // Asks the operation to stop at its next boundary.
     mtd cancel()
     {
-        Atomic.exchange(&.canceled, 1_u8)
+        Atomic.exchange(ref .canceled, 1_u8)
     }
 
     // Returns whether the watcher asked the operation to stop.
-    mtd isCanceled()->bool => Atomic.get(&.canceled) != 0
+    mtd isCanceled()->bool => Atomic.get(ref .canceled) != 0
 
     // Returns the current phase with its corresponding byte counts.
     mtd counts()->VolumeProgressSnapshot
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         return .snapshot
     }
 }
@@ -200,7 +200,7 @@ func camouflageSize(logicalSize: u64, avoidedSize = 0_u64)->u64 fail
     }
 
     var random = 0_u64
-    try Core.Crypto.randomBytes(Swag.makeSlice(cast([*] u8, &random), #sizeof(random)))
+    try Core.Crypto.randomBytes(Swag.makeSlice(cast([*] u8, ref random), #sizeof(random)))
     let range  = maximum - minimum + 1
     var result = logicalSize + minimum + random % range
     if result == avoidedSize
@@ -216,7 +216,7 @@ impl Volume
     // Fills a physical range rather than merely resizing the file. This keeps
     // the container fully allocated and makes the camouflage tail look exactly
     // like encrypted data.
-    mtd randomizeRange(first, last: u64, progress: *VolumeProgress?, progressBase: u64) fail
+    mtd randomizeRange(first, last: u64, progress: maybe *VolumeProgress, progressBase: u64) fail
     {
         if first >= last
         {
@@ -291,7 +291,7 @@ impl Volume
     // Randomizing the container dominates the call, so `progress` reports how far it has come
     // and carries the caller's cancellation. A canceled creation fails with `.Canceled` and
     // deletes the partial file, exactly like any other failure.
-    func create(path: string, password: const [..] u8, requestedSize: u64, progress: *VolumeProgress? = null)->Volume fail
+    func create(path: string, password: [..] const u8, requestedSize: u64, progress: maybe *VolumeProgress = null)->Volume fail
     {
         if requestedSize < MinimumSize
         {
@@ -381,7 +381,7 @@ impl Volume
         }
 
         result.nodes.add(#move root)
-        let rootIndexed = result.nodeLookup.add(&result.nodes[0], 0)
+        let rootIndexed = result.nodeLookup.add(ref result.nodes[0], 0)
         Swag.assert(rootIndexed)
 
         result.blocks.initialize(result.blockCount)
@@ -402,7 +402,7 @@ impl Volume
     // The password selects the outer or hidden filesystem. Supplying protectionPassword
     // authenticates the hidden range and rejects outer writes into it for this handle only.
     // Empty protection bytes leave normal allocation and writes unrestricted.
-    func open(path: string, password: const [..] u8, readOnly = false, protectionPassword: const [..] u8 = "")->Volume fail
+    func open(path: string, password: [..] const u8, readOnly = false, protectionPassword: [..] const u8 = "")->Volume fail
     {
         if (try File.attributes(path)).has(.SparseFile)
         {
@@ -448,7 +448,7 @@ impl Volume
 
         discard catch result.unlock(password)
         {
-            let region = try HiddenLocator.find(&result.file.stream, password)
+            let region = try HiddenLocator.find(ref result.file.stream, password)
             result.file.base     = region.first
             result.file.limit    = region.count
             result.physicalSize  = region.count
@@ -464,7 +464,7 @@ impl Volume
                 fail volumeError(.InvalidInput)
             }
 
-            let region = try HiddenLocator.find(&result.file.stream, protectionPassword)
+            let region = try HiddenLocator.find(ref result.file.stream, protectionPassword)
             result.file.protectedFirst = region.first
             result.file.protectedEnd   = region.first + region.count
         }
@@ -473,25 +473,25 @@ impl Volume
         defer Core.Crypto.secureClear(first.plain.toSlice())
         var second = try result.readHeader(1)
         defer Core.Crypto.secureClear(second.plain.toSlice())
-        var selected: *HeaderCandidate?
+        var selected: maybe *HeaderCandidate
         if first.valid and second.valid
         {
-            selected = first.sequence >= second.sequence ? &first : &second
+            selected = first.sequence >= second.sequence ? ref first : ref second
         }
         else if first.valid
         {
-            selected = &first
+            selected = ref first
         }
         else if second.valid
         {
-            selected = &second
+            selected = ref second
         }
         else
         {
             fail volumeError(.PasswordOrDamaged)
         }
 
-        result.activeSlot = selected == &first ? 0 : 1
+        result.activeSlot = selected == ref first ? 0 : 1
 
         // Every way the metadata can be rejected reports the same thing: a
         // caller must not be able to tell a wrong password from a damaged
@@ -548,9 +548,9 @@ impl Volume
     // Creating another hidden volume replaces the previous hidden access and may overwrite it.
     func createHidden(path: string,
                       outerPassword,
-                      hiddenPassword: const [..] u8,
+                      hiddenPassword: [..] const u8,
                       requestedSize: u64,
-                      progress: *VolumeProgress? = null,
+                      progress: maybe *VolumeProgress = null,
                       outerReserve: u64 = MinimumBlocks * BlockSize)->Volume fail
     {
         if requestedSize < MinimumSize
@@ -652,7 +652,7 @@ impl Volume
         }
 
         result.nodes.add(#move root)
-        let indexed = result.nodeLookup.add(&result.nodes[0], 0)
+        let indexed = result.nodeLookup.add(ref result.nodes[0], 0)
         Swag.assert(indexed)
         result.blocks.initialize(result.blockCount)
         result.dirty = true
@@ -661,7 +661,7 @@ impl Volume
         // Remove every old hidden access before publishing the replacement's first locator.
         for index in KeySlotCount
         {
-            try HiddenLocator.erase(&result.file.stream, index)
+            try HiddenLocator.erase(ref result.file.stream, index)
         }
 
         try result.writeKeySlot(slot, hiddenPassword)

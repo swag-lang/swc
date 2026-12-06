@@ -124,7 +124,7 @@ struct HtmlImageCache
     basePath:     String
     entries:      Array!{HtmlImageEntry}
     index:        HashTable!{String, u32}
-    renderer:     IRenderer?
+    renderer:     maybe IRenderer
     asynchronous: bool
     parsing:      Array!{*HtmlImageParse}
     loadingPhase: f32
@@ -139,12 +139,12 @@ impl HtmlImageCache
         let renderer = .renderer
         if renderer
         {
-            for &entry in .entries
+            for ref entry in .entries
             {
                 entry.tiles.clear()
                 if entry.uploaded
                 {
-                    renderer.removeTexture(&entry.texture)
+                    renderer.removeTexture(ref entry.texture)
                     entry.uploaded = false
                 }
             }
@@ -183,7 +183,7 @@ impl HtmlImageCache
     }
 
     // Keep the source aspect ratio: CSS may stretch the image independently.
-    private func vectorRasterSize(entry: const *HtmlImageEntry, pixelWidth, pixelHeight: f32)->Math.Vector2
+    private func vectorRasterSize(entry: *const HtmlImageEntry, pixelWidth, pixelHeight: f32)->Math.Vector2
     {
         let size           = entry.naturalSize
         let requestedScale = Math.max(Math.max(pixelWidth, entry.rasterSize.x) / size.x, Math.max(pixelHeight, entry.rasterSize.y) / size.y)
@@ -230,7 +230,7 @@ impl HtmlImageCache
         let interpolation = painter.interpolationMode()
         painter.setInterpolationMode(.Linear)
         defer painter.setInterpolationMode(interpolation)
-        painter.drawTexture(frame, texture[], tint)
+        painter.drawTexture(frame, deref texture, tint)
         return true
     }
 
@@ -279,7 +279,7 @@ impl HtmlImageCache
                     var stored   = ViewportImageTile{renderer, renderer.addImage(image)}
                     if tile
                     {
-                        tile[] = #move stored
+                        deref tile = #move stored
                     }
                     else
                     {
@@ -314,9 +314,9 @@ impl HtmlImageCache
             }
 
             var errorOutcome: Swag.Error
-            catch parsing.task.take() as errorOutcome
+            catch parsing.task.take() into errorOutcome
             let error = errorOutcome.value()
-            let entry = &.entries[parsing.slot]
+            let entry = ref .entries[parsing.slot]
             entry.loaded       = error == null
             entry.needsParsing = false
             entry.drawing      = #move parsing.drawing
@@ -356,7 +356,7 @@ impl HtmlImageCache
     // A `data:` reference carries its bytes in the document and decodes in place. Otherwise only
     // a local reference is followed: the engine never opens a network connection for a document
     // it is asked to display, which is what makes viewing an untrusted file safe.
-    mtd fetch(source: string)->*HtmlImageEntry?
+    mtd fetch(source: string)->maybe *HtmlImageEntry
     {
         if not source.count
         {
@@ -366,7 +366,7 @@ impl HtmlImageCache
         let found = .index.tryFind(String.from(source))
         if found
         {
-            return .entries[found.value].loaded ? &.entries[found.value] : null
+            return .entries[found.value].loaded ? ref .entries[found.value] : null
         }
 
         let slot = cast(u32, .entries.count)
@@ -380,7 +380,7 @@ impl HtmlImageCache
         {
             var parseErrorOutcome: Swag.Error
             var drawing: #decltype(expect Svg.Drawing.parse(markup.toString()))
-            catch { drawing = try Svg.Drawing.parse(markup.toString()) } as parseErrorOutcome
+            catch { drawing = try Svg.Drawing.parse(markup.toString()) } into parseErrorOutcome
             if parseErrorOutcome.value() != null or drawing.width <= 0 or drawing.height <= 0
             {
                 return null
@@ -390,7 +390,7 @@ impl HtmlImageCache
             .entries[slot].drawing     = #move drawing
             .entries[slot].isVector    = true
             .entries[slot].loaded      = true
-            return &.entries[slot]
+            return ref .entries[slot]
         }
 
         if Utf8.startsWith(source, "data:")
@@ -399,7 +399,7 @@ impl HtmlImageCache
             .entries[slot].image       = embedded
             .entries[slot].naturalSize = Math.Vector2{cast(f32, embedded.width), cast(f32, embedded.height)}
             .entries[slot].loaded      = true
-            return &.entries[slot]
+            return ref .entries[slot]
         }
 
         let fileName = htmlLocalResourcePath(.basePath.toString(), source)
@@ -418,12 +418,12 @@ impl HtmlImageCache
                 .entries[slot].isVector     = true
                 .entries[slot].loaded       = true
                 .entries[slot].needsParsing = true
-                return &.entries[slot]
+                return ref .entries[slot]
             }
 
             var parseErrorOutcome: Swag.Error
             var drawing: #decltype(expect Svg.Drawing.parse(text.toString()))
-            catch { drawing = try Svg.Drawing.parse(text.toString()) } as parseErrorOutcome
+            catch { drawing = try Svg.Drawing.parse(text.toString()) } into parseErrorOutcome
             let parseError = parseErrorOutcome.value()
             if parseError != null or drawing.width <= 0 or drawing.height <= 0
             {
@@ -434,7 +434,7 @@ impl HtmlImageCache
             .entries[slot].drawing     = #move drawing
             .entries[slot].isVector    = true
             .entries[slot].loaded      = true
-            return &.entries[slot]
+            return ref .entries[slot]
         }
 
         let image = catch Image.load(fileName.toString()) { return null }
@@ -442,7 +442,7 @@ impl HtmlImageCache
         .entries[slot].image       = image
         .entries[slot].naturalSize = Math.Vector2{cast(f32, image.width), cast(f32, image.height)}
         .entries[slot].loaded      = true
-        return &.entries[slot]
+        return ref .entries[slot]
     }
 
     // Collects layout sizes before paint, so repeated references share one sufficiently large texture.
@@ -460,7 +460,7 @@ impl HtmlImageCache
 
     // Rasterizes vectors at their displayed pixel size, retaining the largest requested raster.
     // Layout only parses the source; invisible vectors do not allocate or render a bitmap.
-    mtd texture(renderer: IRenderer, source: string, pixelWidth, pixelHeight: f32)->*Texture?
+    mtd texture(renderer: IRenderer, source: string, pixelWidth, pixelHeight: f32)->maybe *Texture
     {
         .finishParsing()
         let entry = .fetch(source)
@@ -478,7 +478,7 @@ impl HtmlImageCache
             {
                 if entry.uploaded
                 {
-                    .renderer!.removeTexture(&entry.texture)
+                    .renderer!.removeTexture(ref entry.texture)
                     entry.uploaded = false
                 }
 
@@ -495,12 +495,12 @@ impl HtmlImageCache
 
         if entry.uploaded
         {
-            return &entry.texture
+            return ref entry.texture
         }
 
         .renderer      = renderer
         entry.texture  = renderer.addImage(entry.image)
         entry.uploaded = entry.texture.isValid()
-        return &entry.texture
+        return ref entry.texture
     }
 }

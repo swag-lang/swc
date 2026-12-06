@@ -178,7 +178,7 @@ func runeGlyphName(value: rune)->string
 private func parseGlyphHex(digits: string)->rune
 {
     var result = 0_u32
-    for c in cast(const [..] u8, digits)
+    for c in cast([..] const u8, digits)
     {
         if not isHex(c)
         {

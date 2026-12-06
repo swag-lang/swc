@@ -29,7 +29,7 @@ func day9B()
 
     for line in lines
     {
-        let valueTokens = Tokenize.split(line[], ' '_u8)
+        let valueTokens = Tokenize.split(deref line, ' '_u8)
 
         var differences: Array!{s64}
         for token in valueTokens

@@ -12,11 +12,11 @@ using Swag
     let start    = bytes.count
     var deflater: Compress.Deflate
     deflater.init(.NoCompression)
-    expect deflater.compress(&bytes, bytes.toSlice())
+    expect deflater.compress(ref bytes, bytes.toSlice())
 
     var inflater: Compress.Inflate
     var decoded:  Array!{u8}
-    expect inflater.decompress(&decoded, bytes[start to])
+    expect inflater.decompress(ref decoded, bytes[start to])
     Swag.require(Slice.equals(decoded.toSlice(), original.toSlice()))
 }
 
@@ -53,12 +53,12 @@ func fillText(buffer: [..] u8)
     let end      = bytes.count
     var deflater: Compress.Deflate
     deflater.init(.Default)
-    expect deflater.compress(&bytes, bytes.toSlice()[7 until end - 3])
+    expect deflater.compress(ref bytes, bytes.toSlice()[7 until end - 3])
     Swag.require(Slice.equals(bytes.toSlice()[until end], original.toSlice()))
 
     var inflater: Compress.Inflate
     var decoded:  Array!{u8}
-    expect inflater.decompress(&decoded, bytes.toSlice()[end to])
+    expect inflater.decompress(ref decoded, bytes.toSlice()[end to])
     Swag.require(Slice.equals(decoded.toSlice(), original.toSlice()[7 until end - 3]))
 }
 
@@ -86,7 +86,7 @@ func fillText(buffer: [..] u8)
 
         var deflater: Compress.Deflate
         deflater.init(level)
-        expect deflater.compress(&output, Swag.makeSlice(source, size))
+        expect deflater.compress(ref output, Swag.makeSlice(source, size))
         Swag.require(output.capacity > capacity)
         if start
         {
@@ -95,7 +95,7 @@ func fillText(buffer: [..] u8)
 
         var inflater: Compress.Inflate
         var decoded:  Array!{u8}
-        expect inflater.decompress(&decoded, output.toSlice()[start to])
+        expect inflater.decompress(ref decoded, output.toSlice()[start to])
         Swag.require(Slice.equals(decoded.toSlice(), original.toSlice()))
 
         var checksum: Hash.Adler32
@@ -104,16 +104,16 @@ func fillText(buffer: [..] u8)
     }
 }
 
-func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, strategy: Compress.Deflate.CompressionStrategy)->bool
+func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel, strategy: Compress.Deflate.CompressionStrategy)->bool
 {
     var deflater: Compress.Deflate
     deflater.init(level, strategy)
     var compressed: Array!{u8}
-    expect deflater.compress(&compressed, input)
+    expect deflater.compress(ref compressed, input)
 
     var inflater: Compress.Inflate
     var decoded:  Array!{u8}
-    expect inflater.decompress(&decoded, compressed.toSlice())
+    expect inflater.decompress(ref decoded, compressed.toSlice())
     return Slice.equals(decoded.toSlice(), input)
 }
 
@@ -159,7 +159,7 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, s
     var deflater: Compress.Deflate
     deflater.init(.Default)
     var compressed: Array!{u8}
-    expect deflater.compress(&compressed, data.toSlice())
+    expect deflater.compress(ref compressed, data.toSlice())
     Swag.require(Hash.Crc64.compute(compressed.toSlice()) == 0x4FE2E238BFEA4C70)
 }
 
@@ -210,17 +210,17 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, s
         let source = data.toSlice()[data.count - size to]
         reused.init(.Default)
         var actual: Array!{u8}
-        expect reused.compress(&actual, source)
+        expect reused.compress(ref actual, source)
 
         var fresh: Compress.Deflate
         fresh.init(.Default)
         var expected: Array!{u8}
-        expect fresh.compress(&expected, source)
+        expect fresh.compress(ref expected, source)
         Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
 
         var inflater: Compress.Inflate
         var decoded:  Array!{u8}
-        expect inflater.decompress(&decoded, actual.toSlice())
+        expect inflater.decompress(ref decoded, actual.toSlice())
         Swag.require(Slice.equals(decoded.toSlice(), source))
     }
 }
@@ -257,18 +257,18 @@ func roundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, s
     var deflater:   Compress.Deflate
     var compressed: Array!{u8}
     deflater.init(.NoCompression)
-    expect deflater.compress(&compressed, first)
+    expect deflater.compress(ref compressed, first)
     let secondStart = compressed.count
 
     deflater.init(.BestCompression)
-    expect deflater.compress(&compressed, second)
+    expect deflater.compress(ref compressed, second)
 
     var inflater:     Compress.Inflate
     var decodedFirst: Array!{u8}
-    expect inflater.decompress(&decodedFirst, compressed.toSlice()[until secondStart])
+    expect inflater.decompress(ref decodedFirst, compressed.toSlice()[until secondStart])
     Swag.require(Slice.equals(decodedFirst.toSlice(), first))
 
     var decodedSecond: Array!{u8}
-    expect inflater.decompress(&decodedSecond, compressed.toSlice()[secondStart to])
+    expect inflater.decompress(ref decodedSecond, compressed.toSlice()[secondStart to])
     Swag.require(Slice.equals(decodedSecond.toSlice(), second))
 }

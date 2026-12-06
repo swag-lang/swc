@@ -13,7 +13,7 @@ public func printImage(from: *Surface, image: Image, name: string, dpi = 96.0_f3
     document.name     = name
     document.image    = image
     document.imageDpi = dpi
-    show(from, &document, "")
+    show(from, ref document, "")
 }
 
 // Opens the standard print workflow for a PDF file.
@@ -29,13 +29,13 @@ public func printPdf(from: *Surface, fileName: string)
     document.pdf  = #move catch runWork(from, strings().print_Preparing, func|fileName|()->Pdf.Reader fail
     {
         return try Pdf.Reader.open(fileName)
-    })
+    }) as e
     {
-        reportError(from, Swag.err)
+        reportError(from, e)
         return
     }
 
-    show(from, &document, fileName)
+    show(from, ref document, fileName)
 }
 
 // Opens the standard print workflow for a plain text file.
@@ -52,11 +52,11 @@ public func printText(from: *Surface, fileName: string, encoding: Text.Encoding 
     document.text     = #move catch runWork(from, strings().print_Preparing, func|fileName, encoding|()->String fail
     {
         return try File.readAllText(fileName, encoding)
-    })
+    }) as e
     {
-        reportError(from, Swag.err)
+        reportError(from, e)
         return
     }
 
-    show(from, &document, fileName)
+    show(from, ref document, fileName)
 }

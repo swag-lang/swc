@@ -92,7 +92,7 @@ func dispatch(key: u64, width: u16, tag: s8)->u64
     }
 
     var bytes: [64] u8
-    Swag.memset(&bytes[0], cast #wrap (u8, tag) + #wrap 0, 64)
+    Swag.memset(ref bytes[0], cast #wrap (u8, tag) + #wrap 0, 64)
     var pair: Pair = {low: 0, high: cast #wrap (s64, value)}
     hash = (hash ^ cast #wrap (u64, pair.high)) * #wrap 1099511628211
     return hash

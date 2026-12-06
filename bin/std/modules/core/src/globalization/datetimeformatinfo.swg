@@ -66,8 +66,8 @@ public impl DateTimeFormatInfo
             return false
         }
 
-        let patternToken  = cast(const [..] u8, pattern[index until index + token.count])
-        let expectedToken = cast(const [..] u8, token)
+        let patternToken  = cast([..] const u8, pattern[index until index + token.count])
+        let expectedToken = cast([..] const u8, token)
         return Utf8.compare(patternToken, expectedToken, .Latin1) == 0
     }
 

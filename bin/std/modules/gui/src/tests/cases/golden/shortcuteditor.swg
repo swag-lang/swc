@@ -35,10 +35,10 @@ using Core
     }
 
     host.root.registerKeyShortcut(.Control, .O, "test.open")
-    expect host.app.registerUserHotKey(.CtrlShift, .F9, "test.capture", &host.root)
-    let lens = Lens.View.create(&host.root)
+    expect host.app.registerUserHotKey(.CtrlShift, .F9, "test.capture", ref host.root)
+    let lens = Lens.View.create(ref host.root)
     lens.addCommands("Fichier", ["test.open", "test.inspect", "test.capture"])
-    host.app.sigFrame += func|host = &host, &captured|(_)
+    host.app.sigFrame += func|host = ref host, ref captured|(_)
     {
         if captured or host.app.modalSurfaces.isEmpty()
         {
@@ -47,7 +47,7 @@ using Core
 
         captured = true
         let image = host.renderSurface(host.app.modalSurfaces.back())
-        Pixel.Testing.assertImageGolden(&image, "shortcuts.editor.paper")
+        Pixel.Testing.assertImageGolden(ref image, "shortcuts.editor.paper")
         Swag.require(host.clickModalButton(Dialog.BtnCancel))
     }
 
@@ -66,11 +66,11 @@ using Core
     host.app.setGlobalHotKeysEnabled(false)
     host.theme.setDark()
     host.notify(.ThemeChanged)
-    expect host.app.registerUserHotKey(.CtrlShift, .F9, "test.system-capture", &host.root)
-    let lens = Lens.View.create(&host.root)
+    expect host.app.registerUserHotKey(.CtrlShift, .F9, "test.system-capture", ref host.root)
+    let lens = Lens.View.create(ref host.root)
     lens.addCommands("Capture", ["test.system-capture"])
 
-    let capture: FrameCallback = func|host = &host, &stage|(app)
+    let capture: FrameCallback = func|host = ref host, ref stage|(app)
     {
         let surface = app.modalSurfaces.back()
         let root    = surface.view()
@@ -106,7 +106,7 @@ using Core
 
             Swag.require(keys.selectedItem()!.name.text == "F10")
             let image = host.renderSurface(surface)
-            Pixel.Testing.assertImageGolden(&image, "shortcuts.system-picker.encre")
+            Pixel.Testing.assertImageGolden(ref image, "shortcuts.system-picker.encre")
             Swag.require(host.clickModalButton(Dialog.BtnCancel))
         }
     }

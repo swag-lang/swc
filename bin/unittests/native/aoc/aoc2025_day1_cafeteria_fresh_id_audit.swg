@@ -18,14 +18,14 @@ struct FreshIdAudit
     overlappingFresh: u32
 }
 
-func parseNumber(bytes: const [..] u8, index: *u32)->u32
+func parseNumber(bytes: [..] const u8, index: *u32)->u32
 {
     var result: u32
 
-    while index[] < bytes.count and bytes[index[]] >= '0' and bytes[index[]] <= '9'
+    while deref index < bytes.count and bytes[deref index] >= '0' and bytes[deref index] <= '9'
     {
-        result  = result * 10_u32 + cast(u32, (bytes[index[]] - '0'))
-        index[] += 1
+        result  = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
+        deref index += 1
     }
 
     return result
@@ -33,18 +33,18 @@ func parseNumber(bytes: const [..] u8, index: *u32)->u32
 
 func parseRange(text: string)->IdRange
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
 
     var result: IdRange
     var index:  u32
 
-    result.min = parseNumber(bytes, &index)
+    result.min = parseNumber(bytes, ref index)
     index      += 1
-    result.max = parseNumber(bytes, &index)
+    result.max = parseNumber(bytes, ref index)
     return result
 }
 
-func countRangeMatches(ranges: const [..] IdRange, value: u32)->u32
+func countRangeMatches(ranges: [..] const IdRange, value: u32)->u32
 {
     var result: u32
 
@@ -59,7 +59,7 @@ func countRangeMatches(ranges: const [..] IdRange, value: u32)->u32
     return result
 }
 
-func auditFreshIds(rangeLines: const [..] string, availableIds: const [..] u32)->FreshIdAudit
+func auditFreshIds(rangeLines: [..] const string, availableIds: [..] const u32)->FreshIdAudit
 {
     var ranges: [16] IdRange
     var result: FreshIdAudit

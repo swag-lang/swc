@@ -12,6 +12,6 @@ func extract()
     consume(unwrap pointer)
     pointer!.member = element
     buffer![index] = sum
-    pointer![] = value
+    deref unwrap pointer = value
     handler!()
 }

@@ -43,16 +43,16 @@ struct timeval
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
     func socket(domain: s32, kind: s32, protocol: s32)->s32
-    func connect(fd: s32, address: const *sockaddr, length: u32)->s32
-    func bind(fd: s32, address: const *sockaddr, length: u32)->s32
+    func connect(fd: s32, address: *const sockaddr, length: u32)->s32
+    func bind(fd: s32, address: *const sockaddr, length: u32)->s32
     func listen(fd: s32, backlog: s32)->s32
-    func accept4(fd: s32, address: *sockaddr?, length: *u32?, flags: s32)->s32
+    func accept4(fd: s32, address: maybe *sockaddr, length: maybe *u32, flags: s32)->s32
     func getsockname(fd: s32, address: *sockaddr, length: *u32)->s32
     func getsockopt(fd: s32, level: s32, option: s32, value: *void, length: *u32)->s32
-    func setsockopt(fd: s32, level: s32, option: s32, value: const *void, length: u32)->s32
+    func setsockopt(fd: s32, level: s32, option: s32, value: *const void, length: u32)->s32
     func recv(fd: s32, buffer: *void, size: u64, flags: s32)->s64
-    func send(fd: s32, buffer: const *void, size: u64, flags: s32)->s64
-    func recvfrom(fd: s32, buffer: *void, size: u64, flags: s32, address: *sockaddr?, length: *u32?)->s64
-    func sendto(fd: s32, buffer: const *void, size: u64, flags: s32, address: const *sockaddr, length: u32)->s64
+    func send(fd: s32, buffer: *const void, size: u64, flags: s32)->s64
+    func recvfrom(fd: s32, buffer: *void, size: u64, flags: s32, address: maybe *sockaddr, length: maybe *u32)->s64
+    func sendto(fd: s32, buffer: *const void, size: u64, flags: s32, address: *const sockaddr, length: u32)->s64
     func shutdown(fd: s32, how: s32)->s32
 }

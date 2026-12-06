@@ -9,7 +9,7 @@
 // Layer 1: Vec2(T)
 // ---------------------------------------------------------------------------
 
-struct(T) Vec2
+struct Vec2!{T}
 {
     x: T
     y: T
@@ -17,13 +17,13 @@ struct(T) Vec2
 
 impl Vec2
 {
-    func(op: Swag.Operator) opUnary(const me)->Vec2
+    func opUnary!{op: Swag.Operator}(const me)->Vec2
         where op == .Neg
     {
         return {x: -me.x, y: -me.y}
     }
 
-    func(op: Swag.Operator) opBinary(const me, other: Vec2)->Vec2
+    func opBinary!{op: Swag.Operator}(const me, other: Vec2)->Vec2
         where op == .Add or op == .Sub
     {
         #static switch op
@@ -37,7 +37,7 @@ impl Vec2
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Vec2
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2
         where op == .Mul
     {
         return {x: me.x * scalar, y: me.y * scalar}
@@ -68,7 +68,7 @@ impl Vec2
 //
 // ---------------------------------------------------------------------------
 
-struct(T) Mat2
+struct Mat2!{T}
 {
     a: T
     b: T
@@ -120,14 +120,14 @@ impl Mat2
                 y: me.c * v.x + me.d * v.y}
     }
 
-    func(op: Swag.Operator) opUnary(const me)->Mat2
+    func opUnary!{op: Swag.Operator}(const me)->Mat2
         where op == .Neg
     {
         return {a: -me.a, b: -me.b, c: -me.c, d: -me.d}
     }
 
     // Mat2 +/- Mat2, Mat2 * Mat2
-    func(op: Swag.Operator) opBinary(const me, other: Mat2)->Mat2
+    func opBinary!{op: Swag.Operator}(const me, other: Mat2)->Mat2
         where op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
@@ -150,7 +150,7 @@ impl Mat2
     }
 
     // Mat2 * scalar
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Mat2
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Mat2
         where op == .Mul
     {
         return {a: me.a * scalar, b: me.b * scalar,
@@ -181,7 +181,7 @@ impl Mat2
 // Layer 3: AffineMap(T) -- maps point p -> mat * p + offset
 // ---------------------------------------------------------------------------
 
-struct(T) AffineMap
+struct AffineMap!{T}
 {
     mat:    Mat2
     offset: Vec2
@@ -213,7 +213,7 @@ impl AffineMap
     func compose(a: AffineMap, b: AffineMap)->AffineMap
     {
         let newMat     = a.mat * b.mat
-        let rotatedOff = a.mat.transform(&b.offset)
+        let rotatedOff = a.mat.transform(ref b.offset)
         return {mat: newMat, offset: rotatedOff + a.offset}
     }
 
@@ -239,7 +239,7 @@ impl AffineMap
     Swag.require(p.lengthSq() == 25)
 
     // Perpendicular is orthogonal
-    Swag.require(Vec2!{s32}.dot(&v, &p) == 0)
+    Swag.require(Vec2!{s32}.dot(ref v, ref p) == 0)
 
     // perp(perp(v)) == -v
     let pp = p.perp()
@@ -398,7 +398,7 @@ impl AffineMap
 {
     let id: Mat2!{s32} = {a: 1, b: 0, c: 0, d: 1}
     var v:  Vec2!{s32} = {x: 7, y: 13}
-    let result         = id.transform(&v)
+    let result         = id.transform(ref v)
 
     #assert(#typeof(result) == Vec2!{s32})
     Swag.require(result.x == 7 and result.y == 13)
@@ -410,16 +410,16 @@ impl AffineMap
     let rot90: Mat2!{s32} = {a: 0, b: -1, c: 1, d: 0}
 
     var v0: Vec2!{s32} = {x: 1, y: 0}
-    var v1 = rot90.transform(&v0)
+    var v1 = rot90.transform(ref v0)
     Swag.require(v1.x == 0 and v1.y == 1)
 
-    var v2 = rot90.transform(&v1)
+    var v2 = rot90.transform(ref v1)
     Swag.require(v2.x == -1 and v2.y == 0)
 
-    var v3 = rot90.transform(&v2)
+    var v3 = rot90.transform(ref v2)
     Swag.require(v3.x == 0 and v3.y == -1)
 
-    var v4 = rot90.transform(&v3)
+    var v4 = rot90.transform(ref v3)
     Swag.require(v4.x == 1 and v4.y == 0)     // full circle
 }
 
@@ -428,7 +428,7 @@ impl AffineMap
 {
     let scale: Mat2!{s32} = {a: 3, b: 0, c: 0, d: 2}
     var v:     Vec2!{s32} = {x: 4, y: 5}
-    let result = scale.transform(&v)
+    let result = scale.transform(ref v)
     Swag.require(result.x == 12 and result.y == 10)
 }
 
@@ -437,7 +437,7 @@ impl AffineMap
 {
     let shear: Mat2!{s32} = {a: 1, b: 2, c: 0, d: 1}
     var v:     Vec2!{s32} = {x: 3, y: 4}
-    let result = shear.transform(&v)
+    let result = shear.transform(ref v)
 
     // x' = 1*3 + 2*4 = 11, y' = 0*3 + 1*4 = 4
     Swag.require(result.x == 11 and result.y == 4)
@@ -451,7 +451,7 @@ impl AffineMap
 {
     var c0: Vec2!{s32} = {x: 1, y: 3}
     var c1: Vec2!{s32} = {x: 2, y: 4}
-    let m = Mat2!{s32}.fromCols(&c0, &c1)
+    let m = Mat2!{s32}.fromCols(ref c0, ref c1)
 
     // row0 = (c0.x, c1.x), row1 = (c0.y, c1.y)
     Swag.require(m.a == 1 and m.b == 2)
@@ -468,7 +468,7 @@ impl AffineMap
 {
     var r0: Vec2!{s32} = {x: 5, y: 6}
     var r1: Vec2!{s32} = {x: 7, y: 8}
-    let m = Mat2!{s32}.fromRows(&r0, &r1)
+    let m = Mat2!{s32}.fromRows(ref r0, ref r1)
 
     Swag.require(m.a == 5 and m.b == 6)
     Swag.require(m.c == 7 and m.d == 8)
@@ -484,7 +484,7 @@ impl AffineMap
 {
     var v: Vec2!{s32} = {x: 2, y: 3}
     var w: Vec2!{s32} = {x: 4, y: 5}
-    let m = Mat2!{s32}.outer(&v, &w)
+    let m = Mat2!{s32}.outer(ref v, ref w)
 
     // | 2*4  2*5 |   | 8   10 |
     // | 3*4  3*5 | = | 12  15 |
@@ -503,7 +503,7 @@ impl AffineMap
 {
     let t             = AffineMap!{s32}.translation(10, -5)
     var p: Vec2!{s32} = {x: 3, y: 7}
-    let result        = t.apply(&p)
+    let result        = t.apply(ref p)
 
     #assert(#typeof(result) == Vec2!{s32})
     Swag.require(result.x == 13 and result.y == 2)
@@ -514,7 +514,7 @@ impl AffineMap
 {
     let s             = AffineMap!{s32}.scaling(3, 2)
     var p: Vec2!{s32} = {x: 4, y: 5}
-    let result        = s.apply(&p)
+    let result        = s.apply(ref p)
 
     Swag.require(result.x == 12 and result.y == 10)
     Swag.require(s.det() == 6)     // 3 * 2
@@ -527,16 +527,16 @@ impl AffineMap
     let scale     = AffineMap!{s32}.scaling(2, 2)
 
     // "scale after translate": first translate p, then scale result
-    let composed      = AffineMap!{s32}.compose(&scale, &translate)
+    let composed      = AffineMap!{s32}.compose(ref scale, ref translate)
     var p: Vec2!{s32} = {x: 3, y: 4}
 
     // translate(3,4) = (4,5), then scale(4,5) = (8,10)
-    let result = composed.apply(&p)
+    let result = composed.apply(ref p)
     Swag.require(result.x == 8 and result.y == 10)
 
     // Verify against step-by-step
-    var step1 = translate.apply(&p)
-    let step2 = scale.apply(&step1)
+    var step1 = translate.apply(ref p)
+    let step2 = scale.apply(ref step1)
     Swag.require(result.x == step2.x and result.y == step2.y)
 }
 
@@ -547,16 +547,16 @@ impl AffineMap
     let scale     = AffineMap!{s32}.scaling(2, 2)
 
     // "translate after scale": first scale p, then translate result
-    let composed      = AffineMap!{s32}.compose(&translate, &scale)
+    let composed      = AffineMap!{s32}.compose(ref translate, ref scale)
     var p: Vec2!{s32} = {x: 3, y: 4}
 
     // scale(3,4) = (6,8), then translate(6,8) = (7,9)
-    let result = composed.apply(&p)
+    let result = composed.apply(ref p)
     Swag.require(result.x == 7 and result.y == 9)
 
     // Composition is non-commutative
-    let otherWay    = AffineMap!{s32}.compose(&scale, &translate)
-    let otherResult = otherWay.apply(&p)
+    let otherWay    = AffineMap!{s32}.compose(ref scale, ref translate)
+    let otherResult = otherWay.apply(ref p)
     Swag.require(result.x != otherResult.x or result.y != otherResult.y)
 }
 
@@ -567,15 +567,15 @@ impl AffineMap
     let b = AffineMap!{s32}.scaling(2, 3)
     let c = AffineMap!{s32}.translation(0, -5)
 
-    let ab   = AffineMap!{s32}.compose(&a, &b)
-    let ab_c = AffineMap!{s32}.compose(&ab, &c)
+    let ab   = AffineMap!{s32}.compose(ref a, ref b)
+    let ab_c = AffineMap!{s32}.compose(ref ab, ref c)
 
-    let bc   = AffineMap!{s32}.compose(&b, &c)
-    let a_bc = AffineMap!{s32}.compose(&a, &bc)
+    let bc   = AffineMap!{s32}.compose(ref b, ref c)
+    let a_bc = AffineMap!{s32}.compose(ref a, ref bc)
 
     var p: Vec2!{s32} = {x: 1, y: 1}
-    let r1 = ab_c.apply(&p)
-    let r2 = a_bc.apply(&p)
+    let r1 = ab_c.apply(ref p)
+    let r2 = a_bc.apply(ref p)
     Swag.require(r1.x == r2.x and r1.y == r2.y)
 }
 
@@ -590,7 +590,7 @@ impl AffineMap
     Swag.require(m.det() == 100000_s64 * 400000 - 200000_s64 * 300000)
 
     var v: Vec2!{s64} = {x: 1000_s64, y: 2000_s64}
-    let result        = m.transform(&v)
+    let result        = m.transform(ref v)
     #assert(#typeof(result) == Vec2!{s64})
 
     // x' = 100000*1000 + 200000*2000 = 500000000
@@ -603,7 +603,7 @@ impl AffineMap
 {
     let t             = AffineMap!{s64}.translation(1000000_s64, -500000_s64)
     var p: Vec2!{s64} = {x: 42_s64, y: 99_s64}
-    let result        = t.apply(&p)
+    let result        = t.apply(ref p)
 
     #assert(#typeof(result) == Vec2!{s64})
     Swag.require(result.x == 1000042_s64 and result.y == -499901_s64)

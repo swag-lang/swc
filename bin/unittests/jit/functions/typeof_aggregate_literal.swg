@@ -2,7 +2,7 @@
 
 func typeofMixedArrayLiteral()->bool
 {
-    #assert(#typeof([1, 2.5]) == const [2] f32)
+    #assert(#typeof([1, 2.5]) == [2] const f32)
     let values = [1, 2.5]
     let idx    = 1
     return values[0] == 1.0_f32 and values[idx] == 2.5_f32
@@ -10,7 +10,7 @@ func typeofMixedArrayLiteral()->bool
 
 func typeofWideArrayLiteral()->bool
 {
-    #assert(#typeof([1, 5_000_000_000]) == const [2] s64)
+    #assert(#typeof([1, 5_000_000_000]) == [2] const s64)
     let values = [1, 5_000_000_000]
     let idx    = 1
     return values[0] == 1_s64 and values[idx] == 5_000_000_000_s64
@@ -21,7 +21,7 @@ func typeofWideArrayLiteral()->bool
 // receives through a variable declaration.
 func typeofNarrowSuffixArrayLiteral()->bool
 {
-    #assert(#typeof([1_u8, 2, 3]) == const [3] u8)
+    #assert(#typeof([1_u8, 2, 3]) == [3] const u8)
     #assert(#sizeof([1_u8, 2, 3]) == 3)
 
     let values = [1_u8, 2, 3]
@@ -34,7 +34,7 @@ func typeofNarrowSuffixArrayLiteral()->bool
 
 func typeofSignedNarrowSuffixArrayLiteral()->bool
 {
-    #assert(#typeof([-1_s16, 2, 3]) == const [3] s16)
+    #assert(#typeof([-1_s16, 2, 3]) == [3] const s16)
     let values = [-1_s16, 2, 3]
     let idx    = 0
     return values[idx] == -1_s16 and values[1] == 2_s16
@@ -44,7 +44,7 @@ func typeofSignedNarrowSuffixArrayLiteral()->bool
 // value-aware, the suffix is a seed and not a cap.
 func typeofOverflowingUntypedSibling()->bool
 {
-    #assert(#typeof([1_u8, 300]) == const [2] s32)
+    #assert(#typeof([1_u8, 300]) == [2] const s32)
     let values = [1_u8, 300]
     let idx    = 1
     return values[0] == 1_s32 and values[idx] == 300_s32

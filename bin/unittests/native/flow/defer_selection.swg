@@ -47,11 +47,11 @@ func selectionMayFail(raise: bool) fail
 
 // Cleanup is emitted separately for the failed call and the successful return.
 #[Swag.NoInline]
-func deferredSelections(value: *s32?, box: *SelectionValue?, left: bool, raise: bool) fail
+func deferredSelections(value: maybe *s32, box: maybe *SelectionValue, left: bool, raise: bool) fail
 {
     defer
     {
-        g_Selected += (value orelse &g_Fallback)[]
+        g_Selected += deref (value orelse ref g_Fallback)
         g_Selected += box?.value orelse fallbackValue()
         g_Selected += left ? selectedValue(true) : selectedValue(false)
     }
@@ -68,7 +68,7 @@ func deferredSelections(value: *s32?, box: *SelectionValue?, left: bool, raise: 
     g_LeftCalls     = 0
     g_RightCalls    = 0
 
-    expect deferredSelections(&value, &box, true, false)
+    expect deferredSelections(ref value, ref box, true, false)
     Swag.require(g_Selected == 31)
     Swag.require(g_FallbackCalls == 0 and g_LeftCalls == 1 and g_RightCalls == 0)
 
@@ -80,7 +80,7 @@ func deferredSelections(value: *s32?, box: *SelectionValue?, left: bool, raise: 
     Swag.require(g_Selected == 161)
     Swag.require(g_FallbackCalls == 2 and g_LeftCalls == 1 and g_RightCalls == 2)
 
-    discard catch deferredSelections(&value, &box, true, true)
+    discard catch deferredSelections(ref value, ref box, true, true)
     Swag.require(g_Selected == 192)
     Swag.require(g_FallbackCalls == 2 and g_LeftCalls == 2 and g_RightCalls == 2)
 }

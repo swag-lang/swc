@@ -17,9 +17,9 @@ enum MkanyKind: u16
     func mkanyRoundtripS32()->s32
     {
         var x: s32 = 42
-        let a: any = Swag.makeAny(&x, s32)
+        let a: any = Swag.makeAny(ref x, s32)
         let p      = cast(*s32, a.buffer)
-        return p[]
+        return deref p
     }
 
     const V = #run mkanyRoundtripS32()
@@ -32,11 +32,11 @@ enum MkanyKind: u16
     {
         var x: s32 = 123
         var y: s32 = 7
-        var a: any = Swag.makeAny(&x, s32)
-        var b: any = Swag.makeAny(&y, s32)
+        var a: any = Swag.makeAny(ref x, s32)
+        var b: any = Swag.makeAny(ref y, s32)
         b = a
         let p = cast(*s32, b.buffer)
-        return p[]
+        return deref p
     }
 
     const V = #run mkanyAssignAny()
@@ -48,7 +48,7 @@ enum MkanyKind: u16
     func mkanyKindof()->bool
     {
         var x: s64 = 9000
-        let a: any = Swag.makeAny(&x, s64)
+        let a: any = Swag.makeAny(ref x, s64)
         return Swag.kindOf(a) == s64
     }
 
@@ -61,9 +61,9 @@ enum MkanyKind: u16
     func mkanyRoundtripPair()->s32
     {
         var p: MkanyPair = MkanyPair{a: 11, b: 31}
-        let a: any       = Swag.makeAny(&p, MkanyPair)
+        let a: any       = Swag.makeAny(ref p, MkanyPair)
         let data         = cast(*MkanyPair, a.buffer)
-        let value        = data[]
+        let value        = deref data
         return value.a + value.b
     }
 
@@ -76,10 +76,10 @@ enum MkanyKind: u16
     func mkanyRoundtripArray()->s32
     {
         var arr: [6] s32 = [1, 2, 3, 4, 5, 6]
-        let ptr          = cast(*[6] s32, &arr)
+        let ptr          = cast(*[6] s32, ref arr)
         let a:   any     = Swag.makeAny(ptr, [6] s32)
         let p            = cast(*[6] s32, a.buffer)
-        let value        = p[]
+        let value        = deref p
         var acc: s32     = 0
         for v, i in value
         {
@@ -98,10 +98,10 @@ enum MkanyKind: u16
     func mkanyBlockVoidPointer()->s32
     {
         var x: s32 = 55
-        let ptr    = cast([*] void, &x)
+        let ptr    = cast([*] void, ref x)
         let a: any = Swag.makeAny(ptr, s32)
         let p      = cast(*s32, a.buffer)
-        return p[]
+        return deref p
     }
 
     const V = #run mkanyBlockVoidPointer()
@@ -113,13 +113,13 @@ enum MkanyKind: u16
     func mkanyKindAndValue()->bool
     {
         var k: MkanyKind = MkanyKind.B
-        let a: any       = Swag.makeAny(&k, MkanyKind)
+        let a: any       = Swag.makeAny(ref k, MkanyKind)
         if Swag.kindOf(a) != MkanyKind
         {
             return false
         }
         let p = cast(*MkanyKind, a.buffer)
-        return p[] == MkanyKind.B
+        return deref p == MkanyKind.B
     }
 
     const V = #run mkanyKindAndValue()
@@ -134,24 +134,24 @@ enum MkanyKind: u16
         var s1: s64 = 20
         var s2: s64 = 30
         var s3: s64 = 40
-        var a:  any = Swag.makeAny(&s0, s64)
-        var b:  any = Swag.makeAny(&s1, s64)
-        var c:  any = Swag.makeAny(&s2, s64)
-        var d:  any = Swag.makeAny(&s3, s64)
+        var a:  any = Swag.makeAny(ref s0, s64)
+        var b:  any = Swag.makeAny(ref s1, s64)
+        var c:  any = Swag.makeAny(ref s2, s64)
+        var d:  any = Swag.makeAny(ref s3, s64)
 
         b = a
         c = b
         d = c
-        a = Swag.makeAny(&s3, s64)
-        b = Swag.makeAny(&s2, s64)
-        c = Swag.makeAny(&s1, s64)
-        d = Swag.makeAny(&s0, s64)
+        a = Swag.makeAny(ref s3, s64)
+        b = Swag.makeAny(ref s2, s64)
+        c = Swag.makeAny(ref s1, s64)
+        d = Swag.makeAny(ref s0, s64)
 
         let p0 = cast(*s64, a.buffer)
         let p1 = cast(*s64, b.buffer)
         let p2 = cast(*s64, c.buffer)
         let p3 = cast(*s64, d.buffer)
-        return cast(u64, (p0[] + p1[] + p2[] + p3[]))
+        return cast(u64, (deref p0 + deref p1 + deref p2 + deref p3))
     }
 
     const V = #run mkanyRewriteStress()
@@ -172,7 +172,7 @@ enum MkanyKind: u16
 
 #test
 {
-    func mkanyStringBytesLen(bytes: const [..] u8?)->u64
+    func mkanyStringBytesLen(bytes: maybe [..] const u8)->u64
     {
         return bytes.count
     }
@@ -193,11 +193,11 @@ enum MkanyKind: u16
     {
         var b:  bool = true
         var r:  rune = 'A'
-        let ab: any  = Swag.makeAny(&b, bool)
-        let ar: any  = Swag.makeAny(&r, rune)
+        let ab: any  = Swag.makeAny(ref b, bool)
+        let ar: any  = Swag.makeAny(ref r, rune)
         let pb       = cast(*bool, ab.buffer)
         let pr       = cast(*rune, ar.buffer)
-        return cast(s32, pb[]) + cast(s32, pr[])
+        return cast(s32, deref pb) + cast(s32, deref pr)
     }
 
     const V = #run mkanyBoolRuneMix()
@@ -210,9 +210,9 @@ enum MkanyKind: u16
     {
         var values     = [1, 2.5]
         let info       = #typeof(values)
-        let boxed: any = Swag.makeAny(&values, info)
+        let boxed: any = Swag.makeAny(ref values, info)
         let data       = cast(*[2] f32, boxed.buffer)
-        let array      = data[]
+        let array      = deref data
         return array[0] + array[1]
     }
 

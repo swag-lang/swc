@@ -27,7 +27,7 @@ func weigh(a: s32, b: s32)->s32
 }
 
 #[Swag.Inline]
-func(T) clampTo(value: T, low: T, high: T)->T
+func clampTo!{T}(value: T, low: T, high: T)->T
 {
     if value < low
     {

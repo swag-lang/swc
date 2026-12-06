@@ -112,7 +112,7 @@ impl Document
             return "4/4"
         }
 
-        let meter = &.timeSignatures[0]
+        let meter = ref .timeSignatures[0]
         return Format.toString("%/%", meter.numerator, meter.denominator)
     }
 
@@ -124,7 +124,7 @@ impl Document
             return Format.toString("C %", texts().ui_Major)
         }
 
-        let key = &.keySignatures[0]
+        let key = ref .keySignatures[0]
         return Format.toString("% %",
                                keySignatureName(key.sharps),
                                key.minor ? texts().ui_Minor : texts().ui_Major)
@@ -170,8 +170,8 @@ impl Document
         var changes = 0_u64
         for index in 1 until .timeSignatures.count
         {
-            let previous = &.timeSignatures[index - 1]
-            let meter    = &.timeSignatures[index]
+            let previous = ref .timeSignatures[index - 1]
+            let meter    = ref .timeSignatures[index]
             if meter.numerator != previous.numerator or meter.denominator != previous.denominator
             {
                 changes += 1
@@ -187,8 +187,8 @@ impl Document
         var changes = 0_u64
         for index in 1 until .keySignatures.count
         {
-            let previous = &.keySignatures[index - 1]
-            let key      = &.keySignatures[index]
+            let previous = ref .keySignatures[index - 1]
+            let key      = ref .keySignatures[index]
             if key.sharps != previous.sharps or key.minor != previous.minor
             {
                 changes += 1
@@ -220,21 +220,21 @@ private struct Vlq
 }
 
 // Bounded readers over the raw file: MIDI stores every multi-byte number big-endian.
-private func hasBytes(bytes: const [..] u8, offset, count: u64)->bool => offset <= bytes.count and count <= bytes.count - offset
+private func hasBytes(bytes: [..] const u8, offset, count: u64)->bool => offset <= bytes.count and count <= bytes.count - offset
 
-private func matchesAt(bytes: const [..] u8, offset: u64, tag: string)->bool
+private func matchesAt(bytes: [..] const u8, offset: u64, tag: string)->bool
 {
     if not hasBytes(bytes, offset, tag.count)
     {
         return false
     }
 
-    return Slice.equals(bytes[offset until offset + tag.count], cast(const [..] u8, tag))
+    return Slice.equals(bytes[offset until offset + tag.count], cast([..] const u8, tag))
 }
 
-private func readU16(bytes: const [..] u8, offset: u64)->u16 => Math.make16(bytes[offset], bytes[offset + 1])
+private func readU16(bytes: [..] const u8, offset: u64)->u16 => Math.make16(bytes[offset], bytes[offset + 1])
 
-private func readU32(bytes: const [..] u8, offset: u64)->u32
+private func readU32(bytes: [..] const u8, offset: u64)->u32
 {
     return Math.make32(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3])
 }
@@ -256,7 +256,7 @@ private func validDivision(division: u16)->bool
 
 // Reads a MIDI variable-length quantity at `at`. The result is invalid when it runs past `end` or
 // past four bytes.
-private func readVlq(bytes: const [..] u8, at, end: u64)->Vlq
+private func readVlq(bytes: [..] const u8, at, end: u64)->Vlq
 {
     var result: #returntype
     result.next = at
@@ -282,7 +282,7 @@ private func readVlq(bytes: const [..] u8, at, end: u64)->Vlq
 
 // Reads a meta-event text for display: control bytes become dots, and so do bytes above 127 when
 // the text is not valid UTF-8.
-private func readText(bytes: const [..] u8, at, length: u64)->String
+private func readText(bytes: [..] const u8, at, length: u64)->String
 {
     if not length
     {
@@ -302,9 +302,9 @@ private func readText(bytes: const [..] u8, at, length: u64)->String
         return cast(string, text.toSlice())
     }
 
-    for &value in text where value[] >= 128
+    for ref value in text where deref value >= 128
     {
-        value[] = '.'_u8
+        deref value = '.'_u8
     }
 
     return cast(string, text.toSlice())
@@ -313,20 +313,20 @@ private func readText(bytes: const [..] u8, at, length: u64)->String
 // Ends the note an `active` slot holds, as a one-based index into the notes, and frees the slot.
 private func closeNote(document: *Document, active: *u64, tick: u64)
 {
-    if not active[]
+    if not deref active
     {
         return
     }
 
-    let note = &document.notes[active[] - 1]
+    let note = ref document.notes[deref active - 1]
     note.endTick = Math.max(tick, note.startTick + 1)
-    active[]     = 0
+    deref active     = 0
 }
 
 // Parses the events of one track chunk, adding its notes, tempos, and time and key signatures to
 // `document`. Fails on any malformed event; notes still sounding at the end of the track are closed
 // there.
-private func parseTrack(document: *Document, bytes: const [..] u8, trackIndex: u32, at, end: u64) fail
+private func parseTrack(document: *Document, bytes: [..] const u8, trackIndex: u32, at, end: u64) fail
 {
     var track:   Track
     var active:  [16 * 128] u64
@@ -400,11 +400,11 @@ private func parseTrack(document: *Document, bytes: const [..] u8, trackIndex: u
                 let index   = cast(u64, channel) * 128 + key
                 if kind == 0x8 or data2 == 0
                 {
-                    closeNote(document, &active[index], tick)
+                    closeNote(document, ref active[index], tick)
                 }
                 else
                 {
-                    closeNote(document, &active[index], tick)
+                    closeNote(document, ref active[index], tick)
                     if document.notes.count >= NoteLimit
                     {
                         fail UnsupportedFormatError{Errors.mkString(texts().err_TooManyNotes)}
@@ -480,7 +480,7 @@ private func parseTrack(document: *Document, bytes: const [..] u8, trackIndex: u
     }
 
     track.lastTick = tick
-    for &slot in active
+    for ref slot in active
     {
         closeNote(document, slot, tick)
     }
@@ -597,7 +597,7 @@ func loadDocument(fileName: string)->Document fail
             fail InvalidFormatError{Errors.mkString(texts().err_Track)}
         }
 
-        try parseTrack(&result, bytes, trackIndex, body, body + length)
+        try parseTrack(ref result, bytes, trackIndex, body, body + length)
         scan = body + length
     }
 
@@ -622,6 +622,6 @@ func loadDocument(fileName: string)->Document fail
     result.tempos.sort(func(a, b) => a.tick <=> b.tick)
     result.timeSignatures.sort(func(a, b) => a.tick <=> b.tick)
     result.keySignatures.sort(func(a, b) => a.tick <=> b.tick)
-    computeDuration(&result)
+    computeDuration(ref result)
     return result
 }

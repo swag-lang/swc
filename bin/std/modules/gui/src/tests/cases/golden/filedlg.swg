@@ -4,7 +4,7 @@
 using Core, Pixel
 
 // Pin the displayed levels independently of the host's drive-root syntax.
-func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
+func pinFolderBreadcrumb(bar: *PathBar, folders: [..] const string)
 {
     var path = String.from("C:/")
     bar.breadcrumb.clear()
@@ -37,7 +37,7 @@ func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
     defer discard catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
     host.setup(720, 200, dpiScale: 1.5)
-    let browser = FileBrowserCtrl.create(&host.root, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false}, {12, 12, 696, 176})
+    let browser = FileBrowserCtrl.create(ref host.root, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false}, {12, 12, 696, 176})
     pinFolderBreadcrumb(browser.pathBar, ["Perso"])
     browser.listCtrl.selectLine(0)
     browser.choiceLabel.setText("C:/Perso/chouette")
@@ -53,7 +53,7 @@ func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
     {
         let item = unwrap line!.items[1]
         Swag.require(item.name.chunks.count > 0)
-        for &chunk in item.name.chunks
+        for ref chunk in item.name.chunks
         {
             Swag.require(chunk.visible)
             for glyph in chunk.shaped.glyphs
@@ -63,7 +63,7 @@ func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
         }
     }
 
-    Pixel.Testing.assertImageGolden(&image, "dialogs.folder.dates.encre.hidpi")
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.folder.dates.encre.hidpi")
 }
 
 // Editing a path uses one full-width field and keeps its focus ring intact at fractional DPI.
@@ -76,7 +76,7 @@ func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
 
     var host: Testing.HeadlessHost
     host.setup(900, 700, dpiScale: 1.5)
-    let dlg = FileDlg.create(&host.surface, {mode: .SelectFolder, initialFolder: folder.toString(), showLocationsPane: false})
+    let dlg = FileDlg.create(ref host.surface, {mode: .SelectFolder, initialFolder: folder.toString(), showLocationsPane: false})
     dlg.surface!.setDpiScaleRaw(1.5)
     var rect = dlg.surface.position
     rect.width  = 640 * dlg.surface.dpiScale
@@ -107,7 +107,7 @@ func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
         }
     }
 
-    Pixel.Testing.assertImageGolden(&image, "dialogs.folder.empty.encre.hidpi")
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.folder.empty.encre.hidpi")
     dlg.surface.destroy()
     host.pump()
 }
@@ -129,14 +129,14 @@ func pinFolderBreadcrumb(bar: *PathBar, folders: const [..] string)
     host.setup(900, 700)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
-    let dlg = FileDlg.create(&host.surface, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false})
+    let dlg = FileDlg.create(ref host.surface, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false})
     pinFolderBreadcrumb(dlg.browser.pathBar, ["Perso", "Projets"])
     dlg.browser.listCtrl.selectLine(0)
     dlg.browser.choiceLabel.setText(Format.toString("C:/Perso/Projets/%", longName))
     pinBrowserDates(dlg.browser)
     dlg.applyLayout()
     let image = host.renderSurface(unwrap dlg.surface)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.folder.selection.fr.encre")
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.folder.selection.fr.encre")
     dlg.surface.destroy()
     host.pump()
 }

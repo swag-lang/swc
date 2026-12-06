@@ -17,7 +17,7 @@ impl ThumbnailCandidate
 {
     mtd prepare(maxSide: u32, pixelAspect: f32 = 1)
     {
-        trimLetterbox(&.image)
+        trimLetterbox(ref .image)
         .analyze()
         let width        = cast(f32, .image.width) * pixelAspect
         let height       = cast(f32, .image.height)
@@ -80,17 +80,17 @@ impl ThumbnailCandidate
 }
 
 // Pick the histogram nearest the usable sample mean, excluding fades to black or white.
-func representativeThumbnail(candidates: const [..] ThumbnailCandidate)->u64
+func representativeThumbnail(candidates: [..] const ThumbnailCandidate)->u64
 {
     var quality: f32
-    for &candidate in candidates
+    for ref candidate in candidates
     {
         quality = Math.max(quality, candidate.quality)
     }
 
     var average: [48] f32
     var count:   f32
-    for &candidate in candidates where candidate.usable and candidate.quality >= quality * 0.5
+    for ref candidate in candidates where candidate.usable and candidate.quality >= quality * 0.5
     {
         for bin in average.count
         {
@@ -112,7 +112,7 @@ func representativeThumbnail(candidates: const [..] ThumbnailCandidate)->u64
 
     var best     = 0_u64
     var distance = Swag.F32.Max
-    for &candidate, index in candidates where candidate.usable and candidate.quality >= quality * 0.5
+    for ref candidate, index in candidates where candidate.usable and candidate.quality >= quality * 0.5
     {
         var score: f32
         for bin in average.count
@@ -185,8 +185,8 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
 
         if candidate.lively
         {
-            labelDuration(&candidate.image, duration)
-            labelVideoInformation(&candidate.image, &reader)
+            labelDuration(ref candidate.image, duration)
+            labelVideoInformation(ref candidate.image, ref reader)
             return #move candidate.image
         }
 
@@ -195,7 +195,7 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
 
     var usable = false
     var bestQuality: f32
-    for &candidate in candidates
+    for ref candidate in candidates
     {
         usable      = usable or candidate.usable
         bestQuality = Math.max(bestQuality, candidate.quality)
@@ -224,8 +224,8 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
                 continue
             }
 
-            labelDuration(&candidate.image, duration)
-            labelVideoInformation(&candidate.image, &reader)
+            labelDuration(ref candidate.image, duration)
+            labelVideoInformation(ref candidate.image, ref reader)
             return #move candidate.image
         }
 
@@ -236,8 +236,8 @@ func loadThumbnail(fileName: string, maxSide: u32 = 256)->Image fail
     }
 
     let selected = representativeThumbnail(candidates.toSlice())
-    labelDuration(&candidates[selected].image, duration)
-    labelVideoInformation(&candidates[selected].image, &reader)
+    labelDuration(ref candidates[selected].image, duration)
+    labelVideoInformation(ref candidates[selected].image, ref reader)
     return #move candidates[selected].image
 }
 
@@ -293,10 +293,10 @@ func trimLetterbox(image: *Image)
 {
     let width  = image.width
     let height = image.height
-    var top    = bandDepth(image, height * 45 / 100, func(image: const *Image, depth, sample: s32)->Color => image.pixelColor(sample * image.width / 32, depth))
-    var bottom = bandDepth(image, height * 45 / 100, func(image: const *Image, depth, sample: s32)->Color => image.pixelColor(sample * image.width / 32, image.height - 1 - depth))
-    var left   = bandDepth(image, width * 45 / 100, func(image: const *Image, depth, sample: s32)->Color => image.pixelColor(depth, sample * image.height / 32))
-    var right  = bandDepth(image, width * 45 / 100, func(image: const *Image, depth, sample: s32)->Color => image.pixelColor(image.width - 1 - depth, sample * image.height / 32))
+    var top    = bandDepth(image, height * 45 / 100, func(image: *const Image, depth, sample: s32)->Color => image.pixelColor(sample * image.width / 32, depth))
+    var bottom = bandDepth(image, height * 45 / 100, func(image: *const Image, depth, sample: s32)->Color => image.pixelColor(sample * image.width / 32, image.height - 1 - depth))
+    var left   = bandDepth(image, width * 45 / 100, func(image: *const Image, depth, sample: s32)->Color => image.pixelColor(depth, sample * image.height / 32))
+    var right  = bandDepth(image, width * 45 / 100, func(image: *const Image, depth, sample: s32)->Color => image.pixelColor(image.width - 1 - depth, sample * image.height / 32))
     if not top or not bottom
     {
         top    = 0
@@ -318,7 +318,7 @@ func trimLetterbox(image: *Image)
 }
 
 // Returns how many lines from one edge are near black, or zero when the run reaches `limit`.
-private func bandDepth(image: const *Image, limit: s32, sampleAt: func(const *Image, s32, s32)->Color)->s32
+private func bandDepth(image: *const Image, limit: s32, sampleAt: func(*const Image, s32, s32)->Color)->s32
 {
     var depth = 0
     while depth < limit

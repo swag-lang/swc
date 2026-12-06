@@ -13,7 +13,7 @@ var g_Histogram: [16] u32
 var g_Words:     [4] u32
 
 #[Swag.Optimize(true), Swag.NoInline]
-func addInto(values: const [*] u32, count: u64)
+func addInto(values: [*] const u32, count: u64)
 {
     for i in count
     {
@@ -22,7 +22,7 @@ func addInto(values: const [*] u32, count: u64)
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func xorInto(values: const [*] u64, count: u64)
+func xorInto(values: [*] const u64, count: u64)
 {
     for i in count
     {
@@ -31,7 +31,7 @@ func xorInto(values: const [*] u64, count: u64)
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func countAbove(values: const [*] u32, count: u64, limit: u32)
+func countAbove(values: [*] const u32, count: u64, limit: u32)
 {
     for i in count where values[i] > limit
     {
@@ -40,7 +40,7 @@ func countAbove(values: const [*] u32, count: u64, limit: u32)
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func tally(values: const [*] u8, count: u64)
+func tally(values: [*] const u8, count: u64)
 {
     for i in count
     {
@@ -66,14 +66,14 @@ func addToWords(rounds: u64, step: u32)
 {
     var values: [4] u32 = [1, 2, 3, 4]
     g_Total = 5
-    addInto(&values[0], 4)
+    addInto(ref values[0], 4)
     Swag.require(g_Total == 15)
 
     // The source is the global: each trip doubles what the previous one wrote.
     g_Total = 3
-    addInto(&g_Total, 1)
+    addInto(ref g_Total, 1)
     Swag.require(g_Total == 6)
-    addInto(&g_Total, 1)
+    addInto(ref g_Total, 1)
     Swag.require(g_Total == 12)
 }
 
@@ -81,9 +81,9 @@ func addToWords(rounds: u64, step: u32)
 {
     var values: [3] u64 = [0xFF00, 0x0FF0, 0x00FF]
     g_Wide = 0
-    xorInto(&values[0], 3)
+    xorInto(ref values[0], 3)
     Swag.require(g_Wide == 0xF00F)
-    xorInto(&g_Wide, 1)
+    xorInto(ref g_Wide, 1)
     Swag.require(g_Wide == 0)
 }
 
@@ -91,16 +91,16 @@ func addToWords(rounds: u64, step: u32)
 {
     var values: [6] u32 = [1, 9, 3, 7, 5, 5]
     g_Hits = 0
-    countAbove(&values[0], 6, 4)
+    countAbove(ref values[0], 6, 4)
     Swag.require(g_Hits == 4)
-    countAbove(&values[0], 0, 0)
+    countAbove(ref values[0], 0, 0)
     Swag.require(g_Hits == 4)
 }
 
 #test
 {
     var values: [6] u8 = [1, 17, 2, 33, 15, 2]
-    tally(&values[0], 6)
+    tally(ref values[0], 6)
     Swag.require(g_Histogram[1] == 3 and g_Histogram[2] == 2 and g_Histogram[15] == 1 and g_Histogram[0] == 0)
 }
 

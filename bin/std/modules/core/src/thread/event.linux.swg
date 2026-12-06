@@ -31,13 +31,13 @@ private func createEventState(manual, initState: bool)->*EventState fail
 
     let state = cast(*EventState, allocation)
     defer #fail Linux.free(state)
-    try eventStatus(Linux.pthread_mutex_init(&state.mutex, null)).raise()
-    defer #fail discard Linux.pthread_mutex_destroy(&state.mutex)
+    try eventStatus(Linux.pthread_mutex_init(ref state.mutex, null)).raise()
+    defer #fail discard Linux.pthread_mutex_destroy(ref state.mutex)
     var condAttributes: Linux.pthread_condattr_t
-    try eventStatus(Linux.pthread_condattr_init(&condAttributes)).raise()
-    defer #fail discard Linux.pthread_condattr_destroy(&condAttributes)
-    try eventStatus(Linux.pthread_condattr_setclock(&condAttributes, Linux.CLOCK_MONOTONIC)).raise()
-    try eventStatus(Linux.pthread_cond_init(&state.changed, cast(const *void, &condAttributes))).raise()
+    try eventStatus(Linux.pthread_condattr_init(ref condAttributes)).raise()
+    defer #fail discard Linux.pthread_condattr_destroy(ref condAttributes)
+    try eventStatus(Linux.pthread_condattr_setclock(ref condAttributes, Linux.CLOCK_MONOTONIC)).raise()
+    try eventStatus(Linux.pthread_cond_init(ref state.changed, cast(*const void, ref condAttributes))).raise()
     state.manual   = manual
     state.signaled = initState
     return state
@@ -50,7 +50,7 @@ private func createEventState(manual, initState: bool)->*EventState fail
 // until reset. The owner must outlive all operations; join waiters before release or drop.
 // Linux named interprocess events are not provided by this type yet.
 #[Swag.NoCopy, Swag.Opaque]
-public struct Event { private state: *EventState? }
+public struct Event { private state: maybe *EventState }
 
 public impl Event
 {
@@ -89,8 +89,8 @@ public impl Event
         }
 
         let state: *EventState = .state
-        expect eventStatus(Linux.pthread_cond_destroy(&state.changed)).raise()
-        expect eventStatus(Linux.pthread_mutex_destroy(&state.mutex)).raise()
+        expect eventStatus(Linux.pthread_cond_destroy(ref state.changed)).raise()
+        expect eventStatus(Linux.pthread_mutex_destroy(ref state.mutex)).raise()
         Linux.free(state)
         .state = null
     }
@@ -120,7 +120,7 @@ public impl Event
 
         let timeoutMilliseconds = timeout.millisecondsCeiling()
         var deadline: Linux.timespec
-        if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, &deadline) != 0
+        if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, ref deadline) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
@@ -139,7 +139,7 @@ public impl Event
         }
 
         let state: *EventState = unwrap .state
-        let locked = Linux.pthread_mutex_lock(&state.mutex)
+        let locked = Linux.pthread_mutex_lock(ref state.mutex)
         if locked != 0
         {
             try eventStatus(locked).raise()
@@ -159,7 +159,7 @@ public impl Event
                 }
             }
 
-            let unlocked = Linux.pthread_mutex_unlock(&state.mutex)
+            let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
             if unlocked != 0
             {
                 try eventStatus(unlocked).raise()
@@ -170,7 +170,7 @@ public impl Event
 
         if not timeoutMilliseconds
         {
-            let unlocked = Linux.pthread_mutex_unlock(&state.mutex)
+            let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
             if unlocked != 0
             {
                 try eventStatus(unlocked).raise()
@@ -184,7 +184,7 @@ public impl Event
         var waited: s32
         while state.manual ? not state.signaled and state.generation == generation : state.permits == 0 and not state.signaled
         {
-            waited = Linux.pthread_cond_timedwait(&state.changed, &state.mutex, &deadline)
+            waited = Linux.pthread_cond_timedwait(ref state.changed, ref state.mutex, ref deadline)
             if waited != 0
             {
                 break
@@ -194,7 +194,7 @@ public impl Event
         if waited != 0 and waited != Linux.ETIMEDOUT
         {
             state.waiters -= #wrap 1
-            let unlocked = Linux.pthread_mutex_unlock(&state.mutex)
+            let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
             if unlocked != 0
             {
                 try eventStatus(unlocked).raise()
@@ -217,7 +217,7 @@ public impl Event
         }
 
         state.waiters -= #wrap 1
-        let unlocked = Linux.pthread_mutex_unlock(&state.mutex)
+        let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
 
         if unlocked != 0
         {
@@ -239,7 +239,7 @@ public impl Event
         }
 
         let state: *EventState = .state
-        let locked = Linux.pthread_mutex_lock(&state.mutex)
+        let locked = Linux.pthread_mutex_lock(ref state.mutex)
         if locked != 0
         {
             return eventStatus(locked)
@@ -260,8 +260,8 @@ public impl Event
             state.signaled = true
         }
 
-        let notified = state.manual ? Linux.pthread_cond_broadcast(&state.changed) : Linux.pthread_cond_signal(&state.changed)
-        let unlocked = Linux.pthread_mutex_unlock(&state.mutex)
+        let notified = state.manual ? Linux.pthread_cond_broadcast(ref state.changed) : Linux.pthread_cond_signal(ref state.changed)
+        let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
         return eventStatus(notified != 0 ? notified : unlocked)
     }
 
@@ -274,14 +274,14 @@ public impl Event
         }
 
         let state: *EventState = .state
-        let locked = Linux.pthread_mutex_lock(&state.mutex)
+        let locked = Linux.pthread_mutex_lock(ref state.mutex)
         if locked != 0
         {
             return eventStatus(locked)
         }
 
         state.signaled = false
-        return eventStatus(Linux.pthread_mutex_unlock(&state.mutex))
+        return eventStatus(Linux.pthread_mutex_unlock(ref state.mutex))
     }
 
     // Waits for a signal and returns an outcome for deferred failure handling.
@@ -296,7 +296,7 @@ public impl Event
         }
 
         let state: *EventState = .state
-        let locked = Linux.pthread_mutex_lock(&state.mutex)
+        let locked = Linux.pthread_mutex_lock(ref state.mutex)
         if locked != 0
         {
             return eventStatus(locked)
@@ -309,7 +309,7 @@ public impl Event
                 state.signaled = false
             }
 
-            return eventStatus(Linux.pthread_mutex_unlock(&state.mutex))
+            return eventStatus(Linux.pthread_mutex_unlock(ref state.mutex))
         }
 
         let generation = state.generation
@@ -317,7 +317,7 @@ public impl Event
         var waited: s32
         while state.manual ? not state.signaled and state.generation == generation : state.permits == 0 and not state.signaled
         {
-            waited = Linux.pthread_cond_wait(&state.changed, &state.mutex)
+            waited = Linux.pthread_cond_wait(ref state.changed, ref state.mutex)
             if waited != 0
             {
                 break
@@ -337,7 +337,7 @@ public impl Event
             }
         }
 
-        let unlocked = Linux.pthread_mutex_unlock(&state.mutex)
+        let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
         return eventStatus(waited != 0 ? waited : unlocked)
     }
 }

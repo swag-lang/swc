@@ -35,11 +35,11 @@
     InlineCrossAstCall.inlineInjectedPointerOffset(data.buffer)
     Swag.require(data[6] == 91)
     var pixelProbe = InlineCrossAstCall.InlinePixelProbe{buffer: data.buffer, bpp8: 2, width: 4}
-    InlineCrossAstCall.inlineInjectedPointerOffsetShadow(&pixelProbe)
+    InlineCrossAstCall.inlineInjectedPointerOffsetShadow(ref pixelProbe)
     Swag.require(data[6] == 103)
-    InlineCrossAstCall.inlineInjectedContextDataShadow(&pixelProbe)
+    InlineCrossAstCall.inlineInjectedContextDataShadow(ref pixelProbe)
     Swag.require(data[6] == 117)
-    InlineCrossAstCall.inlineInjectedLocalContextDataShadow(&pixelProbe)
+    InlineCrossAstCall.inlineInjectedLocalContextDataShadow(ref pixelProbe)
     Swag.require(data[6] == 119)
     Swag.require(InlineCrossAstCall.inlineMixinCapture(6) == 9)
 }

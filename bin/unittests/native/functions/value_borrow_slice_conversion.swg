@@ -1,16 +1,16 @@
 #global private
 
 #[Swag.Inline]
-func first(values: const [..] s32)->s32 => values[0]
+func first(values: [..] const s32)->s32 => values[0]
 
 #[Swag.Inline]
-func matches(values: *[3] s32, expected: const [..] s32)->bool
+func matches(values: *[3] s32, expected: [..] const s32)->bool
 {
     if expected.count != 3
     {
         return false
     }
-    for value, index in values[]
+    for value, index in deref values
     {
         if value != expected[index]
         {
@@ -30,7 +30,7 @@ func matches(values: *[3] s32, expected: const [..] s32)->bool
 #test
 {
     var values   = [1, 2, 3]
-    let observed = matches(&values, [1, 2, 3])
+    let observed = matches(ref values, [1, 2, 3])
     Swag.require(observed)
 }
 

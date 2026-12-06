@@ -60,7 +60,7 @@ func isSmallInteger(value: const any)->bool
 {
     switch value
     {
-    case s32 as integer where integer[] < 10: return true
+    case s32 as integer where deref integer < 10: return true
     }
 
     return false
@@ -162,7 +162,7 @@ func coveredByRange(state: SignedState)->bool
     }
 }
 
-enum TextState: string? { Active = "active", Idle = "idle" }
+enum TextState: maybe string { Active = "active", Idle = "idle" }
 
 func isNamed(state: TextState)->bool
 {
@@ -174,7 +174,7 @@ func isNamed(state: TextState)->bool
     return false
 }
 
-enum TextWithEmpty: string? { Empty = "", Active = "active" }
+enum TextWithEmpty: maybe string { Empty = "", Active = "active" }
 
 func isEmpty(state: TextWithEmpty)->bool
 {
@@ -196,7 +196,7 @@ func isActive(state: NamedText)->bool
     }
 }
 
-enum NullableStringCase: string? { Absent = null, Ready = "ready", Other = "other" }
+enum NullableStringCase: maybe string { Absent = null, Ready = "ready", Other = "other" }
 
 func nullableStringCaseRank(state: NullableStringCase)->s32
 {

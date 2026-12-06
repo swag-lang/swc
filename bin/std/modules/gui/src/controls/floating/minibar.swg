@@ -42,7 +42,7 @@ struct MiniBarItem
 {
     public
     {
-        wnd: *Wnd?     // Control the bar holds, or `null` for a separator.
+        wnd: maybe *Wnd     // Control the bar holds, or `null` for a separator.
     }
 }
 
@@ -88,7 +88,7 @@ impl MiniBar
 {
     // Creates an empty, hidden mini-bar over `parent`.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null)->*MiniBar
+    func create(parent: *Wnd, id: maybe WndId = null)->*MiniBar
     {
         with let result = Wnd.create!{MiniBar}(parent, null, {}, id)
         {
@@ -104,7 +104,7 @@ impl MiniBar
     // The glyph is drawn at the row size of the chart; `toolTip` names the command, since the bar
     // writes no word beside a glyph.
     #[Swag.Discardable]
-    mtd addButton(icon: Icon, id: WndId? = null, toolTip: string? = null, flags = IconButtonFlags.None)->*IconButton
+    mtd addButton(icon: Icon, id: maybe WndId = null, toolTip: maybe string = null, flags = IconButtonFlags.None)->*IconButton
     {
         let metrics = .themeMetrics()
         var glyph   = icon
@@ -124,7 +124,7 @@ impl MiniBar
 
     // Appends a quiet text button, such as "Group", and returns it.
     #[Swag.Discardable]
-    mtd addTextButton(text: string, id: WndId? = null)->*PushButton
+    mtd addTextButton(text: string, id: maybe WndId = null)->*PushButton
     {
         let metrics = .themeMetrics()
         let button  = PushButton.create(me, text, {0, 0, 0, metrics.miniBar_ButtonSize}, id, .Flat)
@@ -141,7 +141,7 @@ impl MiniBar
     {
         if control.parent != me
         {
-            control.setParent(&.wnd)
+            control.setParent(ref .wnd)
         }
 
         control.resize(control.position.width, .themeMetrics().miniBar_ButtonSize)

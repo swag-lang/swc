@@ -50,7 +50,7 @@ func heapAlloc(size: u64)->*void
     var req: AllocatorRequest
     req.size = size
     let itf = unwrap Swag.getContext().allocator
-    itf.alloc(&req)
+    itf.alloc(ref req)
     return unwrap req.address
 }
 
@@ -61,7 +61,7 @@ func heapFree(ptr: *void, size: u64)
     req.address = ptr
     req.size    = size
     let itf = unwrap Swag.getContext().allocator
-    itf.free(&req)
+    itf.free(ref req)
 }
 
 // Retain physical storage until the probe ends. Known static misses can then execute
@@ -96,7 +96,7 @@ impl RetainedHeap
     {
         for index in .count
         {
-            .base.free(&.requests[index])
+            .base.free(ref .requests[index])
         }
     }
 }
@@ -107,7 +107,7 @@ impl IAllocator for RetainedHeap
     {
         Swag.assert(.count < .requests.count)
         .base.alloc(request)
-        .requests[.count] = request[]
+        .requests[.count] = deref request
         .count += 1
     }
 

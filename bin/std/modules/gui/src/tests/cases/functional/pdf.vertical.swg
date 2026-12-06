@@ -2,9 +2,9 @@
 
 using Core, Core.Math, Pdf, Pixel
 
-private func checkGlyphOrigin(page: const *Page, itemIndex, codeIndex: u64, x, y: f32)
+private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y: f32)
 {
-    let item    = &page.items[itemIndex]
+    let item    = ref page.items[itemIndex]
     let offset  = item.verticalOffsets.hasValues() ? item.verticalOffsets.toSlice()[codeIndex] : Math.Point{}
     let painted = item.transform.transformPoint(Math.Vector2{offset.x, item.fontSize + offset.y})
     Swag.require(Math.abs(painted.x - x) < 0.001)
@@ -19,10 +19,10 @@ private func checkGlyphOrigin(page: const *Page, itemIndex, codeIndex: u64, x, y
     const Descendant = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /DW 600 /W [1 [278] 34 [700 500 400]] /DW2 [900 -1100] /W2 [34 [-800 350 700] 35 36 -700 250 650] >>"
     const Content    = "BT /F1 10 Tf 70 Tz 2 Tc 99 Tw 2 Ts 1 0 0 1 20 100 Tm [<0041> 200 <0042004300200044>] TJ /F2 10 Tf <45> Tj ET"
     var objects: Array!{u8}
-    addObject(&objects, 5, Font)
-    addObject(&objects, 6, Descendant)
-    addObject(&objects, 7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    let bytes = singlePagePdf("/Font << /F1 5 0 R /F2 7 0 R >>", cast(const [..] u8, Content), objects.toSlice(), "[0 0 200 200]")
+    addObject(ref objects, 5, Font)
+    addObject(ref objects, 6, Descendant)
+    addObject(ref objects, 7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    let bytes = singlePagePdf("/Font << /F1 5 0 R /F2 7 0 R >>", cast([..] const u8, Content), objects.toSlice(), "[0 0 200 200]")
 
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-vertical-%{X016}.pdf", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
@@ -41,13 +41,13 @@ private func checkGlyphOrigin(page: const *Page, itemIndex, codeIndex: u64, x, y
     }
 
     // Origins measured through FPDFText_GetCharOrigin in the PDFium reference renderer.
-    checkGlyphOrigin(&page, 0, 0, 17.55, 95)
-    checkGlyphOrigin(&page, 1, 0, 18.25, 87.5)
-    checkGlyphOrigin(&page, 1, 1, 18.25, 82.5)
-    checkGlyphOrigin(&page, 1, 2, 19.027, 75)
-    checkGlyphOrigin(&page, 1, 3, 17.9, 66)
-    checkGlyphOrigin(&page, 2, 0, 20, 66)
-    Swag.require(TextIndex.build(&page).text == text)
+    checkGlyphOrigin(ref page, 0, 0, 17.55, 95)
+    checkGlyphOrigin(ref page, 1, 0, 18.25, 87.5)
+    checkGlyphOrigin(ref page, 1, 1, 18.25, 82.5)
+    checkGlyphOrigin(ref page, 1, 2, 19.027, 75)
+    checkGlyphOrigin(ref page, 1, 3, 17.9, 66)
+    checkGlyphOrigin(ref page, 2, 0, 20, 66)
+    Swag.require(TextIndex.build(ref page).text == text)
     scope
     {
         var edited = page
@@ -55,7 +55,7 @@ private func checkGlyphOrigin(page: const *Page, itemIndex, codeIndex: u64, x, y
         Swag.require(not edited.items[0].verticalOffsets.hasValues())
     }
 
-    checkGlyphOrigin(&page, 0, 0, 17.55, 95)
+    checkGlyphOrigin(ref page, 0, 0, 17.55, 95)
 
     let raster = expect page.render()
     var paintedPixels: u64
@@ -82,9 +82,9 @@ private func checkGlyphOrigin(page: const *Page, itemIndex, codeIndex: u64, x, y
     // The writer refuses vertical text before it opens the destination.
     let document = #move expect Document.decode(bytes.toSlice())
     var error: Swag.Error
-    discard catch document.encode() as error
+    discard catch document.encode() into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
-    catch { try document.save(fileName) } as error
+    catch { try document.save(fileName) } into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
     let original = expect File.readAllBytes(fileName)
     Swag.require(Slice.equals(original.toSlice(), bytes.toSlice()))
@@ -98,12 +98,12 @@ private func checkGlyphOrigin(page: const *Page, itemIndex, codeIndex: u64, x, y
     const ToUnicode  = "1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0014> <0041> <0015> <0042> endbfchar"
     const Content    = "BT /F1 10 Tf 20 100 Td <00140015> Tj ET"
     var objects: Array!{u8}
-    addObject(&objects, 5, Font)
-    addObject(&objects, 6, Descendant)
-    addStreamObject(&objects, 7, "", cast(const [..] u8, ToUnicode))
-    let bytes    = singlePagePdf("/Font << /F1 5 0 R >>", cast(const [..] u8, Content), objects.toSlice(), "[0 0 200 200]")
+    addObject(ref objects, 5, Font)
+    addObject(ref objects, 6, Descendant)
+    addStreamObject(ref objects, 7, "", cast([..] const u8, ToUnicode))
+    let bytes    = singlePagePdf("/Font << /F1 5 0 R >>", cast([..] const u8, Content), objects.toSlice(), "[0 0 200 200]")
     let document = #move expect Document.decode(bytes.toSlice())
-    let page     = &document.pages[0]
+    let page     = ref document.pages[0]
     let item     = onlyItem(page, .Text)
     Swag.require(item.text == "AB")
     Swag.require(item.textCodes[0] == 20 and item.textCodes[1] == 21)

@@ -104,8 +104,8 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
     // Struct equality compares string content, so hashing must not include the buffer address.
     var left:  [4] u8 = ['s', 'a', 'm', 'e']
     var right: [4] u8 = ['s', 'a', 'm', 'e']
-    let leftText      = cast(string, Swag.makeSlice(cast(const [*] u8, left.buffer), 4))
-    let rightText     = cast(string, Swag.makeSlice(cast(const [*] u8, right.buffer), 4))
+    let leftText      = cast(string, Swag.makeSlice(cast([*] const u8, left.buffer), 4))
+    let rightText     = cast(string, Swag.makeSlice(cast([*] const u8, right.buffer), 4))
     Swag.require(leftText.buffer != rightText.buffer)
     let leftValue  = HashTestTypes.StringHolder{text: leftText, tag: 7}
     let rightValue = HashTestTypes.StringHolder{text: rightText, tag: 7}
@@ -160,7 +160,7 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
     // A subview may start at any byte offset. Exercise misaligned 32-bit and 64-bit
     // reads for both the head and overlapping tail paths.
     var source: [72] u8
-    let base   = cast(u64, cast(const [*] u8, source.buffer))
+    let base   = cast(u64, cast([*] const u8, source.buffer))
     let offset = (1 + 8 - (base & 7)) & 7
     var view   = source[offset to offset + 64]
     for i in view.count
@@ -168,10 +168,10 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
         view[i] = cast(u8, ((i * 29 + 7) & 0xFF))
     }
 
-    Swag.require((cast(u64, cast(const [*] u8, view.buffer)) & 7) == 1)
+    Swag.require((cast(u64, cast([*] const u8, view.buffer)) & 7) == 1)
 
     var copied: [64] u8
-    Memory.copy(cast([*] void, &copied[0]), cast(const [*] void, view.buffer), view.count)
+    Memory.copy(cast([*] void, ref copied[0]), cast([*] const void, view.buffer), view.count)
     for length in 4 to 64
     {
         Swag.require(Hash.hashBytes32(view[until length]) == Hash.hashBytes32(copied[until length]))
@@ -202,8 +202,8 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
         // Bytes beyond 'length' must not take part: same prefix in a differently
         // filled buffer has to produce the same value
         var padded: [80] u8
-        Memory.set(&padded[0], 0xAA_u8, 80)
-        Memory.copy(&padded[0], &source[0], length)
+        Memory.set(ref padded[0], 0xAA_u8, 80)
+        Memory.copy(ref padded[0], ref source[0], length)
         Swag.require(Hash.hashBytes32(padded[until length]) == hashed)
 
         // Flipping the last byte has to change the hash

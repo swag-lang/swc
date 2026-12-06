@@ -29,13 +29,13 @@ struct Header
 struct Chunk
 {
     kind: u32
-    data: const [..] u8
+    data: [..] const u8
     end:  u64
 }
 
 struct Payload
 {
-    first:  const [..] u8?
+    first:  maybe [..] const u8
     joined: Array!{u8}
 }
 
@@ -49,9 +49,9 @@ struct Datastream
 
 internal struct Decoder {}
 
-func read32(source: const [*] u8)->u32 => Math.bigEndianToNative(cast(const [*] u32, source)[0])
+func read32(source: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, source)[0])
 
-func readChunk(bytes: const [..] u8, offset: u64)->Chunk fail
+func readChunk(bytes: [..] const u8, offset: u64)->Chunk fail
 {
     if bytes.count - offset < 12
     {
@@ -74,7 +74,7 @@ func readChunk(bytes: const [..] u8, offset: u64)->Chunk fail
     return {read32(source + 4), bytes[offset + 8 until crc], crc + 4}
 }
 
-func readHeader(data: const [..] u8)->Header fail
+func readHeader(data: [..] const u8)->Header fail
 {
     if data.count != 16
     {
@@ -154,7 +154,7 @@ impl Header
 
 impl Payload
 {
-    mtd const bytes()->const [..] u8
+    mtd const bytes()->[..] const u8
     {
         if .joined.count
         {
@@ -164,7 +164,7 @@ impl Payload
         return .first orelse ""
     }
 
-    mtd add(data: const [..] u8)
+    mtd add(data: [..] const u8)
     {
         if not data.count
         {
@@ -186,7 +186,7 @@ impl Payload
     }
 }
 
-func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fail
+func readDatastream(bytes: [..] const u8, options: DecodeOptions)->Datastream fail
 {
     let first = try readChunk(bytes, 0)
     if first.kind != HeaderChunk
@@ -293,7 +293,7 @@ func readDatastream(bytes: const [..] u8, options: DecodeOptions)->Datastream fa
     }
 }
 
-func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDepth: bool)
+func combineAlpha(output: *Image, color, alpha: *const Image, grayscale, highDepth: bool)
 {
     let count   = cast(u64, color.width) * cast(u64, color.height)
     let samples = color.pixels.storage()
@@ -302,7 +302,7 @@ func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDep
     if highDepth
     {
         let words   = cast([*] u16, target)
-        let opacity = cast(const [*] u16, mask)
+        let opacity = cast([*] const u16, mask)
         if grayscale
         {
             for i in count
@@ -350,7 +350,7 @@ func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDep
         while count - x >= 6
         {
             let bgr     = load(samples + x * 3)
-            let opacity = cast #bit(U8x16, splat(cast(const *u32, mask + x)[]))
+            let opacity = cast #bit(U8x16, splat(deref cast(*const u32, mask + x)))
             store(target + x * 4, shuffle(bgr, Color) | shuffle(opacity, Alpha))
             x += 4
         }
@@ -365,7 +365,7 @@ func combineAlpha(output: *Image, color, alpha: const *Image, grayscale, highDep
     }
 }
 
-internal func decodeDatastream(bytes: const [..] u8, options: DecodeOptions)->Image fail
+internal func decodeDatastream(bytes: [..] const u8, options: DecodeOptions)->Image fail
 {
     let stream = try readDatastream(bytes, options)
     let header = stream.header
@@ -396,7 +396,7 @@ internal func decodeDatastream(bytes: const [..] u8, options: DecodeOptions)->Im
     if options.decodePixels
     {
         result.allocPixels()
-        combineAlpha(&result, &color, &alpha, header.grayscale, header.alphaDepth == 16)
+        combineAlpha(ref result, ref color, ref alpha, header.grayscale, header.alphaDepth == 16)
     }
 
     return #move result
@@ -406,7 +406,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"JNG - JPEG Network Graphics", ".jng"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         if buffer.count < Magic.count or not Slice.equals(buffer[until Magic.count], Magic)
         {

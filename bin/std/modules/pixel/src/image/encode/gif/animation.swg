@@ -220,7 +220,7 @@ private impl AnimationWriter
         if .globalTable.isEmpty()
         {
             var colorTable: ConcatBuffer
-            Encoder.writeColorTable(&colorTable, palette)
+            Encoder.writeColorTable(ref colorTable, palette)
             colorTable.makeLinear()
             .globalTable.add(unwrap colorTable.toSlice())
             .globalBits = palette.tableBits
@@ -233,7 +233,7 @@ private impl AnimationWriter
                 .globalColorMap = Encoder.buildColorIndexMap(.globalTable.toSlice())
             }
 
-            useGlobal = Encoder.remapToColorTable(&palette, .globalTable.toSlice(), .globalColorMap.toSlice())
+            useGlobal = Encoder.remapToColorTable(ref palette, .globalTable.toSlice(), .globalColorMap.toSlice())
         }
 
         // Keep the control extension and image payload in the same buffered write.
@@ -241,21 +241,21 @@ private impl AnimationWriter
 
         // Image descriptor, with a local colour table only when the global one lacks a colour.
         block.addNative(0x2C_u8)
-        Encoder.writeU16(&block, cast(u16, .pendingX))
-        Encoder.writeU16(&block, cast(u16, .pendingY))
-        Encoder.writeU16(&block, cast(u16, .pendingWidth))
-        Encoder.writeU16(&block, cast(u16, .pendingHeight))
+        Encoder.writeU16(ref block, cast(u16, .pendingX))
+        Encoder.writeU16(ref block, cast(u16, .pendingY))
+        Encoder.writeU16(ref block, cast(u16, .pendingWidth))
+        Encoder.writeU16(ref block, cast(u16, .pendingHeight))
         block.addNative(useGlobal ? 0_u8 : 0x80_u8 | (palette.tableBits - 1))
         if not useGlobal
         {
-            Encoder.writeColorTable(&block, palette)
+            Encoder.writeColorTable(ref block, palette)
         }
 
         let codeSize = useGlobal ? Math.max(.globalBits, 2_u8) : palette.lzwMinCodeSize
         block.addNative(codeSize)
 
         let compressed = Encoder.lzwCompress(palette.indexes.toSlice(), codeSize, palette.count == 1)
-        Encoder.writeSubBlocks(&block, compressed.toSlice())
+        Encoder.writeSubBlocks(ref block, compressed.toSlice())
 
         block.makeLinear()
         let picture   = unwrap block.toSlice()
@@ -279,7 +279,7 @@ private impl AnimationWriter
     }
 
     #[Inline]
-    func channelsDiffer(first, second: const [*] u8, swap: bool)->bool
+    func channelsDiffer(first, second: [*] const u8, swap: bool)->bool
     {
         let red  = swap ? 2 : 0
         let blue = 2 - red
@@ -287,7 +287,7 @@ private impl AnimationWriter
     }
 
     // Compares packed RGB channels with different pixel strides or channel orders.
-    func changedMixedRow(first, second: const [*] u8, width: s32, firstStep, secondStep: u8, swap: bool)->{ left, right: s32 }
+    func changedMixedRow(first, second: [*] const u8, width: s32, firstStep, secondStep: u8, swap: bool)->{ left, right: s32 }
     {
         const CopyRGB = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 128, 128, 128, 128])
         const SwapRGB = cast(Math.Simd.U8x16, [2_u8, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 128, 128, 128, 128])

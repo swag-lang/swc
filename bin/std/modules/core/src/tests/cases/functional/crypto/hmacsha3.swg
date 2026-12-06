@@ -88,11 +88,11 @@ func hmacSha3HexBytes(text: string)->Array!{u8}
     var message:       [1] u8
     var invalidDigest: [31] u8
     var error:         Swag.Error
-    discard catch Crypto.HmacSha3.compute(key, message, 31, invalidDigest) as error
+    discard catch Crypto.HmacSha3.compute(key, message, 31, invalidDigest) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     var wrongOutput: [31] u8
-    discard catch Crypto.HmacSha3.compute(key, message, 32, wrongOutput) as error
+    discard catch Crypto.HmacSha3.compute(key, message, 32, wrongOutput) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 

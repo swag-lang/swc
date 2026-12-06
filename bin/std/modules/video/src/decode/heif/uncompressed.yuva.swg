@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-func copyUncompressedYuvaAlpha(image: *Image, alpha: const [*] u8, alphaStride: u64) fail
+func copyUncompressedYuvaAlpha(image: *Image, alpha: [*] const u8, alphaStride: u64) fail
 {
     image.convertTo(.RGBA8)
     const Pixels  = cast(Math.Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
@@ -40,12 +40,12 @@ func copyUncompressedYuvaAlpha(image: *Image, alpha: const [*] u8, alphaStride: 
     }
 }
 
-func splitPackedYuva444(luma, cb, cr, alpha: [*] u8, input: const [*] u8, width: u64, order: const *[4] u8)
+func splitPackedYuva444(luma, cb, cr, alpha: [*] u8, input: [*] const u8, width: u64, order: *const ([4] u8))
 {
     let outputs = [luma, cb, cr, alpha]
     for channel in 4
     {
-        let offset = order[][channel]
+        let offset = (deref order)[channel]
         let output = outputs[channel]
         var x: u64
         while x + 4 <= width

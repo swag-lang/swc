@@ -15,7 +15,7 @@ internal enum Compression: u8
 
 internal struct Input
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     at:    u64
 }
 
@@ -58,13 +58,13 @@ internal struct Layer
     lockPosition:    bool
     lockAlpha:       bool
     group:           bool
-    itemPath:        const [..] u8?
+    itemPath:        maybe [..] const u8
     depth:           u64
     sibling:         u32
     subtreeEnd:      u64
     fileOffset:      u64
     floatingTarget:  u64
-    floating:        const *Layer?
+    floating:        maybe *const Layer
     floatingMask:    bool
     selection:       u64
     selectionLinear: bool
@@ -74,15 +74,15 @@ internal struct Layer
 }
 
 #[Swag.Inline]
-internal func read16(source: const [*] u8)->u32 => (cast(u32, source[0]) << 8) | source[1]
+internal func read16(source: [*] const u8)->u32 => (cast(u32, source[0]) << 8) | source[1]
 
 #[Swag.Inline]
-internal func read32(source: const [*] u8)->u32 => (read16(source) << 16) | read16(source + 2)
+internal func read32(source: [*] const u8)->u32 => (read16(source) << 16) | read16(source + 2)
 
 internal impl Input
 {
     #[Swag.Inline]
-    mtd take(count: u64)->const [*] u8 fail
+    mtd take(count: u64)->[*] const u8 fail
     {
         if count > .bytes.count - .at
         {
@@ -108,7 +108,7 @@ internal impl Input
         return value
     }
 
-    mtd prop()->{ kind: u32, data: const [..] u8 } fail
+    mtd prop()->{ kind: u32, data: [..] const u8 } fail
     {
         let pair  = try .take(8)
         let kind  = read32(pair)
@@ -128,7 +128,7 @@ internal impl Input
     }
 }
 
-private func propertyWord(bytes: const [..] u8)->u32 fail
+private func propertyWord(bytes: [..] const u8)->u32 fail
 {
     if bytes.count < 4
     {
@@ -148,7 +148,7 @@ private func dimension(size: u32)->s32 fail
     return cast(s32, size)
 }
 
-private func readVersion(header: const [..] u8)->u32 fail
+private func readVersion(header: [..] const u8)->u32 fail
 {
     if cast(string, header[until 9]) != "gimp xcf " or header[13] != 0
     {
@@ -192,7 +192,7 @@ internal impl Layout
         return .sampleBytes == 2 and .sampleEncoding == .Unsigned ? .RGBA16 : .RGBAF32
     }
 
-    func read(bytes: const [..] u8)->Layout fail
+    func read(bytes: [..] const u8)->Layout fail
     {
         var input: Input = {bytes: bytes}
         let header       = Swag.makeSlice(try input.take(26), 26)
@@ -289,7 +289,7 @@ internal impl Layout
 
 private impl Layer
 {
-    func read(bytes: const [..] u8, offset: u64, layout: const *Layout)->Layer fail
+    func read(bytes: [..] const u8, offset: u64, layout: *const Layout)->Layer fail
     {
         var input:  Input = {bytes, offset}
         var result: Layer = {fileOffset: offset}
@@ -447,10 +447,10 @@ private func linkLayerGroups(layers: *Array!{Layer}) fail
     }
 }
 
-private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout: const *Layout) fail
+private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout: *const Layout) fail
 {
-    var floating: *Layer?
-    for &layer in layers
+    var floating: maybe *Layer
+    for ref layer in layers
     {
         if layer.floatingTarget
         {
@@ -502,7 +502,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
         }
     }
 
-    for &layer in layers
+    for ref layer in layers
     {
         if layer.fileOffset == source.floatingTarget
         {
@@ -521,7 +521,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
         }
     }
 
-    for &layer in layers
+    for ref layer in layers
     {
         if layer.mask == source.floatingTarget
         {
@@ -543,7 +543,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"XCF - GIMP Image", ".xcf"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout = try Layout.read(buffer)
         try options.checkImage(layout.width, layout.height, layout.outputFormat())
@@ -563,12 +563,12 @@ internal impl IImageDecoder for Decoder
             }
 
             try options.checkFrameCount(layers.count + 1)
-            let layer = try Layer.read(buffer, offset, &layout)
+            let layer = try Layer.read(buffer, offset, ref layout)
             layers.add(layer)
         }
 
-        try linkLayerGroups(&layers)
-        try linkFloatingSelection(directory, layers.toSlice(), &layout)
-        return try render(buffer, &layout, layers.toSlice(), options)
+        try linkLayerGroups(ref layers)
+        try linkFloatingSelection(directory, layers.toSlice(), ref layout)
+        return try render(buffer, ref layout, layers.toSlice(), options)
     }
 }

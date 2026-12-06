@@ -27,13 +27,13 @@ internal func previewWav()->Array!{u8}
         result[index] = value
     }
 
-    writeU32(&result, 4, cast(u32, 36 + PayloadSize))
+    writeU32(ref result, 4, cast(u32, 36 + PayloadSize))
     result[22] = 1                                       // One channel.
-    writeU32(&result, 24, cast(u32, SampleRate))         // Frames per second.
-    writeU32(&result, 28, cast(u32, SampleRate * 2))     // Bytes per second.
+    writeU32(ref result, 24, cast(u32, SampleRate))         // Frames per second.
+    writeU32(ref result, 28, cast(u32, SampleRate * 2))     // Bytes per second.
     result[32] = 2                                       // Bytes per frame.
     result[34] = 16                                      // Bits per sample.
-    writeU32(&result, 40, cast(u32, PayloadSize))
+    writeU32(ref result, 40, cast(u32, PayloadSize))
 
     for frame in FrameCount
     {
@@ -52,7 +52,7 @@ internal func previewWav()->Array!{u8}
         let click     = inBurst < 0.01 ? (frame & 1 ? 0.9_f32 : -0.9) : 0
         let value     = Math.clamp(carrier * envelope + click * envelope, -1, 1)
         let quantized = cast(s16, value * 32_000)
-        writeU16(&result, 44 + frame * 2, cast #bit (u16, quantized))
+        writeU16(ref result, 44 + frame * 2, cast #bit (u16, quantized))
     }
 
     return result
@@ -90,7 +90,7 @@ internal func waitForSoundOpen(host: *Testing.HeadlessHost, view: *Sound.Panel)
 func markSoundOpenFailure(wnd: *Wnd, _: string)
 {
     let failed = cast(*bool, unwrap wnd.userData)
-    failed[] = true
+    deref failed = true
 }
 
 #test
@@ -124,13 +124,13 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     host.setup(640, 420)
 
     var failed: bool
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root, services: {reportFailure: &markSoundOpenFailure})
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, services: {reportFailure: ref markSoundOpenFailure})
     Swag.require(result.view != null and result.commands != null)
     Swag.require(result.isLoading != null and result.needsLoadingOverlay != null)
     let view = assume cast(*Sound.Panel, result.view)
-    view.userData = &failed
+    view.userData = ref failed
     Swag.require(result.isLoading() and result.needsLoadingOverlay())
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(failed and not view.opened)
 }
 
@@ -147,13 +147,13 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     host.setup(640, 360)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 80, 36})
-    var result   = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+    var result   = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     Swag.require(result.commands != null and result.isLoading != null and result.needsLoadingOverlay != null)
     let view = assume cast(*Sound.Panel, result.view)
     Swag.require(result.isLoading() and result.needsLoadingOverlay())
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(not result.needsLoadingOverlay())
     Swag.require(view.engineReady and view.playButton.isEnabled())
     Swag.require(view.backwardButton.icon.isValid() and view.forwardButton.icon.isValid())
@@ -168,11 +168,11 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     // A second file opened after the engine exists must decode exactly like the first one: a
     // failure swallowed inside the engine on its way out of the module would leave every waveform
     // but the first one empty.
-    let replacementCommands = Wnd.create!{Wnd}(&host.root, {0, 0, 80, 36})
-    var replacementResult   = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: replacementCommands)
+    let replacementCommands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+    var replacementResult   = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: replacementCommands)
     Swag.require(replacementResult.view != null)
     let replacement = assume cast(*Sound.Panel, replacementResult.view)
-    waitForSoundOpen(&host, replacement)
+    waitForSoundOpen(ref host, replacement)
     finishWaveform(replacement)
     Swag.require(replacement.engineReady and replacement.playButton.isEnabled())
     Swag.require(replacement.waveform.samples.count == view.waveform.samples.count)
@@ -188,7 +188,7 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     // The information sheet gives every tag the file names, the track and the genre among them.
     view.tags.track = "4/12"
     view.tags.genre = "Ambient"
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let information = sheet.text()
     Swag.require(Utf8.contains(information, "Tags\nAlbum artist\nVarious Artists\nYear\n1999\nTrack\n4/12\nGenre\nAmbient"), information)
@@ -232,12 +232,12 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     view.togglePlayback()
     Swag.require(not view.playing)
     var reading: ViewerReadingState
-    reading.capture(&result, "sound", "")
+    reading.capture(ref result, "sound", "")
     view.stopPlayback()
     view.setVolume(1)
     Swag.require(view.elapsed == 0)
-    reading.applySettings(&result)
-    let restored = reading.restore(&result)
+    reading.applySettings(ref result)
+    let restored = reading.restore(ref result)
     Swag.require(restored and not view.playing)
     Swag.require(Math.isEqualEpsilon(view.elapsed, cast(f32, reading.seconds), 0.00001))
     Swag.require(view.volume == 0.4 and not view.muted)
@@ -246,11 +246,11 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
 
 // Reduces interleaved `samples` of `channels` channels to `pointCount` points in one chunk, the
 // way the viewer's worker reduces each chunk the decoder hands it.
-func reduceWaveform(samples: const [..] s16, channels: u32, pointCount: u64)->Array!{Sound.WaveformPoint}
+func reduceWaveform(samples: [..] const s16, channels: u32, pointCount: u64)->Array!{Sound.WaveformPoint}
 {
     var result: Array!{Sound.WaveformPoint}
     result.resize(pointCount)
-    var reducer = Sound.WaveformReducer{&result, samples.count / channels, pointCount, channels}
+    var reducer = Sound.WaveformReducer{ref result, samples.count / channels, pointCount, channels}
     reducer.consume(samples)
     reducer.finish()
     Swag.require(reducer.readyCount == pointCount)
@@ -297,7 +297,7 @@ func reduceWaveform(samples: const [..] s16, channels: u32, pointCount: u64)->Ar
 
 // Reduces `samples` the way the reducer once did, working out the point of every frame on its own
 // from its offset, and reports in `ready` how many points it stored.
-func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, ready: *u64)->Array!{Sound.WaveformPoint}
+func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, ready: *u64)->Array!{Sound.WaveformPoint}
 {
     var result: #returntype
     result.resize(pointCount)
@@ -312,7 +312,7 @@ func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, 
         if target != current
         {
             result[current] = Sound.WaveformPoint{peak, count ? cast(f32, (sum / cast(f64, count))) : 0}
-            ready[]         = current + 1
+            deref ready         = current + 1
             current         = target
             peak            = 0
             sum             = 0
@@ -334,7 +334,7 @@ func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, 
     if count
     {
         result[current] = Sound.WaveformPoint{peak, cast(f32, (sum / cast(f64, count)))}
-        ready[]         = current + 1
+        deref ready         = current + 1
     }
 
     return result
@@ -357,11 +357,11 @@ func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, 
     {
         let slice    = all[0 until shape.frames * 2]
         var ready    = 0_u64
-        let expected = referenceWaveform(slice, 2, shape.points, &ready)
+        let expected = referenceWaveform(slice, 2, shape.points, ref ready)
 
         var points: Array!{Sound.WaveformPoint}
         points.resize(shape.points)
-        var reducer = Sound.WaveformReducer{&points, shape.frames, shape.points, 2}
+        var reducer = Sound.WaveformReducer{ref points, shape.frames, shape.points, 2}
         var start   = 0_u64
         while start < shape.frames
         {
@@ -404,11 +404,11 @@ func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, 
 
     var host: Testing.HeadlessHost
     host.setup(640, 320)
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 80, 36})
-    var result   = openTestViewer(Sound.viewerPlugin(), &host.root, pacmanWav, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+    var result   = openTestViewer(Sound.viewerPlugin(), ref host.root, pacmanWav, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(not view.sound.isDataPreloaded())
     finishWaveform(view)
     Swag.require(view.details.indexOf("11025") != Swag.U64.Max)
@@ -443,10 +443,10 @@ func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, 
 
     var host: Testing.HeadlessHost
     host.setup(720, 420)
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 80, 36})
-    var result   = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+    var result   = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     let view     = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     finishWaveform(view)
 
     Swag.require(view.sound.numChannels() == 2 and view.duration == 6)
@@ -468,7 +468,7 @@ func referenceWaveform(samples: const [..] s16, channels: u32, pointCount: u64, 
 func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 {
     let answer = cast(*Viewer.Continuation, unwrap wnd.userData)
-    return answer[]
+    return deref answer
 }
 
 // Played through, a sound does what the host's answer calls for: a replay starts again from the
@@ -486,13 +486,13 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
     var host: Testing.HeadlessHost
     host.setup(720, 420)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 480, 36})
-    var result   = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: commands, services: {reportFinished: &answerSoundEnd})
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 480, 36})
+    var result   = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: commands, services: {reportFinished: ref answerSoundEnd})
     Swag.require(result.view != null)
     let view   = assume cast(*Sound.Panel, result.view)
     var answer = Viewer.Continuation.Replay
-    view.userData = &answer
-    waitForSoundOpen(&host, view)
+    view.userData = ref answer
+    waitForSoundOpen(ref host, view)
     finishWaveform(view)
     view.togglePlayback()
     Swag.require(view.playing and view.voice != null)
@@ -525,9 +525,9 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.opened and view.cover.isValid() and not view.coverImage.isValid())
 }
 
@@ -538,14 +538,14 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
     var tags: SoundTags
     tags.picture = expect File.readAllBytes(scopeTestDataPath("title.png"))
     tags.pictureExtension = ".png"
-    let image = Sound.embeddedSleeve(&tags)
+    let image = Sound.embeddedSleeve(ref tags)
     Swag.require(image.isValid() and Math.max(image.width, image.height) <= cast(s32, Sound.CoverSize * 2))
     Swag.require(tags.picture.isEmpty())
 
     tags.picture.add(0xFF_u8)
     tags.picture.add(0xD8_u8)
     tags.pictureExtension = ".jpg"
-    Swag.require(not Sound.embeddedSleeve(&tags).isValid())
+    Swag.require(not Sound.embeddedSleeve(ref tags).isValid())
 }
 
 // The thumbnail of a recording that embeds its sleeve is that sleeve, fitted to the size asked for,
@@ -625,20 +625,20 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 80, 36})
-    var result   = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+    var result   = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     let view     = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.playbackRate == 1)
 
     var faster = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Shift}
-    view.sendEvent(&faster)
+    view.sendEvent(ref faster)
     Swag.require(view.playbackRate == 1.25 and Utf8.contains(view.details.toString(), "1.25×"))
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Sound", host.theme)
-    view.describeLens(&entries)
-    for &entry in results.sections[0]!.entries where entry.title == Sound.texts().cmd_Slower
+    var entries = Viewer.LensEntries.create(ref results, "Sound", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == Sound.texts().cmd_Slower
     {
         entry.run!()
     }
@@ -647,7 +647,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 
     for 9
     {
-        view.sendEvent(&faster)
+        view.sendEvent(ref faster)
     }
 
     Swag.require(view.playbackRate == Viewer.PlaybackRates[Viewer.PlaybackRates.count - 1])
@@ -661,9 +661,9 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("pacman_beginning.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), false)
     let view   = assume cast(*Sound.Panel, window.instances[window.activeChoiceIndex].view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.playButton.isEnabled() and view.duration > 3)
     Swag.require(view.playModeButton.isEnabled() and view.playModeButton.parent == view.commands)
 
@@ -690,7 +690,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 }
 
 // Writes `samples` as a 16-bit mono WAV at 8 kHz.
-func pcm16Wav(samples: const [..] s16)->Array!{u8}
+func pcm16Wav(samples: [..] const s16)->Array!{u8}
 {
     var result: #returntype
     result.resize(44 + samples.count * 2)
@@ -699,14 +699,14 @@ func pcm16Wav(samples: const [..] s16)->Array!{u8}
         result[index] = value
     }
 
-    writeU32(&result, 4, cast(u32, 36 + samples.count * 2))
-    writeU32(&result, 28, 16_000)     // Bytes per second.
+    writeU32(ref result, 4, cast(u32, 36 + samples.count * 2))
+    writeU32(ref result, 28, 16_000)     // Bytes per second.
     result[32] = 2      // Bytes per frame.
     result[34] = 16     // Bits per sample.
-    writeU32(&result, 40, cast(u32, samples.count * 2))
+    writeU32(ref result, 40, cast(u32, samples.count * 2))
     for sample, index in samples
     {
-        writeU16(&result, 44 + index * 2, cast #bit (u16, sample))
+        writeU16(ref result, 44 + index * 2, cast #bit (u16, sample))
     }
 
     return result
@@ -743,7 +743,7 @@ func writeGeneratedCueFlac(fileName: string)
 }
 
 // Opens `bytes` as a WAV, measures it in full, and returns what the information sheet reads.
-func soundInformation(bytes: const [..] u8)->String
+func soundInformation(bytes: [..] const u8)->String
 {
     let fileName = Gui.Testing.tempFilePath("scope-sound-levels-", ".wav")
     defer discard catch File.delete(fileName)
@@ -751,10 +751,10 @@ func soundInformation(bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
-    let sheet = InfoSheet.create(&host.root)
+    waitForSoundOpen(ref host, view)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     Swag.require(not Utf8.contains(sheet.text(), "Sample peak"))
     finishWaveform(view)
@@ -801,13 +801,13 @@ func soundInformation(bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
 
     // A recording still opening cannot play, so it has no passage to mark.
     view.setLoopStart()
     Swag.require(view.loopStart < 0)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.engineReady and view.duration > 2.9)
 
     // An end before any start loops from the beginning; a start after the end drops the end.
@@ -857,10 +857,10 @@ func soundInformation(bytes: const [..] u8)->String
 
     // The lens copies the instant playback stands at, as the clock writes it.
     var results = Testing.lensResults("copy")
-    var entries = Viewer.LensEntries.create(&results, "Sound", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Sound", host.theme)
+    view.describeLens(ref entries)
     var found = false
-    for &entry in results.sections[0]!.entries where entry.title == Format.toString(appStrings().cmd_CopyTime, "0:01")
+    for ref entry in results.sections[0]!.entries where entry.title == Format.toString(appStrings().cmd_CopyTime, "0:01")
     {
         entry.run!()
         found = true
@@ -888,9 +888,9 @@ func soundInformation(bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.duration > 3.9 and not view.playing)
 
     view.seekSeconds(0.5)
@@ -944,18 +944,18 @@ func soundInformation(bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(640, 360)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     Swag.require(Sound.texts().cmd_GoToTime == "Aller à une position…")
     var lensResults = Testing.lensResults("Sound")
-    var lensEntries = Viewer.LensEntries.create(&lensResults, "Sound", host.theme)
-    view.describeLens(&lensEntries)
+    var lensEntries = Viewer.LensEntries.create(ref lensResults, "Sound", host.theme)
+    view.describeLens(ref lensEntries)
     var hasGoToTime = false
-    for &entry in lensResults.sections[0]!.entries where entry.title == Sound.texts().cmd_GoToTime
+    for ref entry in lensResults.sections[0]!.entries where entry.title == Sound.texts().cmd_GoToTime
     {
         Swag.require(entry.detail == Input.formatKeyShortcut(.Control, .G) and not entry.disabled)
         hasGoToTime = true
@@ -965,7 +965,7 @@ func soundInformation(bytes: const [..] u8)->String
 
     host.clickModalButtonWhenShown(Dialog.BtnOk)
     var goTo = KeyEvent{kind: .Pressed, key: .G, modifiers: .Control}
-    view.sendEvent(&goTo)
+    view.sendEvent(ref goTo)
     Swag.require(host.autoHandled and Math.abs(view.elapsed) < 0.01 and not view.playing)
 
     view.togglePlayback()
@@ -998,9 +998,9 @@ func soundInformation(bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.landmarks.count == 2 and view.landmarkWarning)
     Swag.require(view.landmarks[0].source == .Sidecar and view.landmarks[0].label == "Opening")
     Swag.require(Math.abs(view.landmarks[0].seconds - 1) < 0.01)
@@ -1028,10 +1028,10 @@ func soundInformation(bytes: const [..] u8)->String
     host.notify(.LanguageChanged)
     Swag.require(Sound.texts().cmd_AddMarker == "Ajouter un repère de session")
     var results = Testing.lensResults("Riverside")
-    var entries = Viewer.LensEntries.create(&results, "Sound", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Sound", host.theme)
+    view.describeLens(ref entries)
     var found = false
-    for &entry in results.sections[0]!.entries where Utf8.contains(entry.title, "Riverside") and Utf8.contains(entry.title, "fichier cue")
+    for ref entry in results.sections[0]!.entries where Utf8.contains(entry.title, "Riverside") and Utf8.contains(entry.title, "fichier cue")
     {
         found = true
     }
@@ -1053,9 +1053,9 @@ func soundInformation(bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Sound.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Sound.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Sound.Panel, result.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     Swag.require(view.duration > 3.9 and view.landmarks.count == 2 and view.landmarkWarning)
     Swag.require(view.landmarks[0].source == .Sidecar and view.landmarks[0].label == "Opening")
     Swag.require(view.landmarks[1].source == .Sidecar and view.landmarks[1].label == "Riverside")
@@ -1070,9 +1070,9 @@ func soundInformation(bytes: const [..] u8)->String
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("pacman_beginning.wav"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), false)
     let view   = assume cast(*Sound.Panel, window.instances[window.activeChoiceIndex].view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     window.layoutViewerBar()
     Swag.require(window.documentPanel.margin.w == 0 and not window.concealsViewerBar())
     Swag.require(window.viewerBar.isLocallyVisible() and window.documentArea().contains(window.viewerBar.position))

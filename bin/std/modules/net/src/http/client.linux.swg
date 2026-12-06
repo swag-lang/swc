@@ -37,7 +37,7 @@ private func checkCurl(code: s32) fail
 
 private func ensureCurl()->*CurlLibrary fail
 {
-    func(T) symbol(library: const *NativeLibrary, name: string)->T fail
+    func symbol!{T}(library: *const NativeLibrary, name: string)->T fail
     {
         let address = library.symbol(name)
         if not address
@@ -52,7 +52,7 @@ private func ensureCurl()->*CurlLibrary fail
     defer g_CurlMutex.unlock()
     if g_CurlReady
     {
-        return &g_Curl
+        return ref g_Curl
     }
 
     var state: CurlLibrary
@@ -61,21 +61,21 @@ private func ensureCurl()->*CurlLibrary fail
         fail NetworkError{"cannot load libcurl.so.4", code: Curl.CURLE_FAILED_INIT}
     }
 
-    state.globalInit    = try symbol!{Curl.curl_global_init_fn}(&state.library, "curl_global_init")
-    state.globalCleanup = try symbol!{Curl.curl_global_cleanup_fn}(&state.library, "curl_global_cleanup")
-    state.versionInfo   = try symbol!{Curl.curl_version_info_fn}(&state.library, "curl_version_info")
-    state.easyInit      = try symbol!{Curl.curl_easy_init_fn}(&state.library, "curl_easy_init")
-    state.easyCleanup   = try symbol!{Curl.curl_easy_cleanup_fn}(&state.library, "curl_easy_cleanup")
-    state.setOption     = try symbol!{Curl.curl_easy_setopt_fn}(&state.library, "curl_easy_setopt")
-    state.getInfo       = try symbol!{Curl.curl_easy_getinfo_fn}(&state.library, "curl_easy_getinfo")
-    state.perform       = try symbol!{Curl.curl_easy_perform_fn}(&state.library, "curl_easy_perform")
-    state.appendHeader  = try symbol!{Curl.curl_slist_append_fn}(&state.library, "curl_slist_append")
-    state.freeHeaders   = try symbol!{Curl.curl_slist_free_all_fn}(&state.library, "curl_slist_free_all")
-    state.createUrl     = try symbol!{Curl.curl_url_fn}(&state.library, "curl_url")
-    state.freeUrl       = try symbol!{Curl.curl_url_cleanup_fn}(&state.library, "curl_url_cleanup")
-    state.setUrlPart    = try symbol!{Curl.curl_url_set_fn}(&state.library, "curl_url_set")
-    state.getUrlPart    = try symbol!{Curl.curl_url_get_fn}(&state.library, "curl_url_get")
-    state.freeUrlText   = try symbol!{Curl.curl_free_fn}(&state.library, "curl_free")
+    state.globalInit    = try symbol!{Curl.curl_global_init_fn}(ref state.library, "curl_global_init")
+    state.globalCleanup = try symbol!{Curl.curl_global_cleanup_fn}(ref state.library, "curl_global_cleanup")
+    state.versionInfo   = try symbol!{Curl.curl_version_info_fn}(ref state.library, "curl_version_info")
+    state.easyInit      = try symbol!{Curl.curl_easy_init_fn}(ref state.library, "curl_easy_init")
+    state.easyCleanup   = try symbol!{Curl.curl_easy_cleanup_fn}(ref state.library, "curl_easy_cleanup")
+    state.setOption     = try symbol!{Curl.curl_easy_setopt_fn}(ref state.library, "curl_easy_setopt")
+    state.getInfo       = try symbol!{Curl.curl_easy_getinfo_fn}(ref state.library, "curl_easy_getinfo")
+    state.perform       = try symbol!{Curl.curl_easy_perform_fn}(ref state.library, "curl_easy_perform")
+    state.appendHeader  = try symbol!{Curl.curl_slist_append_fn}(ref state.library, "curl_slist_append")
+    state.freeHeaders   = try symbol!{Curl.curl_slist_free_all_fn}(ref state.library, "curl_slist_free_all")
+    state.createUrl     = try symbol!{Curl.curl_url_fn}(ref state.library, "curl_url")
+    state.freeUrl       = try symbol!{Curl.curl_url_cleanup_fn}(ref state.library, "curl_url_cleanup")
+    state.setUrlPart    = try symbol!{Curl.curl_url_set_fn}(ref state.library, "curl_url_set")
+    state.getUrlPart    = try symbol!{Curl.curl_url_get_fn}(ref state.library, "curl_url_get")
+    state.freeUrlText   = try symbol!{Curl.curl_free_fn}(ref state.library, "curl_free")
 
     // Lazy initialization happens in an already threaded program. NOSIGNAL also needs an
     // asynchronous resolver for the request deadline to cover DNS lookup.
@@ -89,7 +89,7 @@ private func ensureCurl()->*CurlLibrary fail
     try checkCurl(state.globalInit(Curl.CURL_GLOBAL_DEFAULT))
     g_Curl      = #move state
     g_CurlReady = true
-    return &g_Curl
+    return ref g_Curl
 }
 
 #drop
@@ -110,10 +110,10 @@ private struct CurlResponse
     response:             Response
     maxBodyBytes:         u64
     bodyBytes:            u64
-    bodyHandler:          BodyHandler?
-    bodyContext:          *void?
-    bodyReader:           BodyReader?
-    requestContext:       *void?
+    bodyHandler:          maybe BodyHandler
+    bodyContext:          maybe *void
+    bodyReader:           maybe BodyReader
+    requestContext:       maybe *void
     headerParser:         ResponseHeaderParser
     headerBytes:          u64
     overflow:             bool
@@ -125,7 +125,7 @@ private struct CurlResponse
 }
 
 #[Swag.CallingConvention(.C)]
-private func sendBody(bytes: [*]u8, size, count: u64, user: *void?)->u64
+private func sendBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let state = cast(*CurlResponse, unwrap user)
     if size != 0 and count > Swag.U64.Max / size
@@ -159,7 +159,7 @@ private func sendBody(bytes: [*]u8, size, count: u64, user: *void?)->u64
 }
 
 #[Swag.CallingConvention(.C)]
-private func receiveBody(bytes: [*]u8, size, count: u64, user: *void?)->u64
+private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let state = cast(*CurlResponse, unwrap user)
     if size != 0 and count > Swag.U64.Max / size
@@ -193,7 +193,7 @@ private func receiveBody(bytes: [*]u8, size, count: u64, user: *void?)->u64
 }
 
 #[Swag.CallingConvention(.C)]
-private func receiveHeader(bytes: [*]u8, size, count: u64, user: *void?)->u64
+private func receiveHeader(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let state = cast(*CurlResponse, unwrap user)
     if size != 0 and count > Swag.U64.Max / size
@@ -226,7 +226,7 @@ private func receiveHeader(bytes: [*]u8, size, count: u64, user: *void?)->u64
     }
     else if state.inHeaders and length > 0
     {
-        if not appendResponseHeader(&state.response, &state.headerParser, line)
+        if not appendResponseHeader(ref state.response, ref state.headerParser, line)
         {
             if state.headerParser.overflow
             {
@@ -264,7 +264,7 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
     }
 
     defer api.freeUrl(unwrap url)
-    var headers: *Curl.curl_slist?
+    var headers: maybe *Curl.curl_slist
     defer api.freeHeaders(headers)
     var received = CurlResponse{maxBodyBytes: options.maxBodyBytes,
                                 bodyHandler: options.bodyHandler,
@@ -299,8 +299,8 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
         fail Errors.BadParameterError{}
     }
 
-    var authorityText: [*]u8?
-    if api.getUrlPart(url, Curl.CURLUPART_URL, &authorityText, 0) != Curl.CURLUE_OK or not authorityText
+    var authorityText: maybe [*]u8
+    if api.getUrlPart(url, Curl.CURLUPART_URL, ref authorityText, 0) != Curl.CURLUE_OK or not authorityText
     {
         fail Errors.BadParameterError{}
     }
@@ -369,18 +369,18 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
 
     try checkCurl(api.setOption(request, Curl.CURLOPT_HTTPHEADER, headers))
 
-    try checkCurl(api.setOption(request, Curl.CURLOPT_WRITEDATA, &received))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_WRITEFUNCTION, &receiveBody))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADERDATA, &received))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADERFUNCTION, &receiveHeader))
+    try checkCurl(api.setOption(request, Curl.CURLOPT_WRITEDATA, ref received))
+    try checkCurl(api.setOption(request, Curl.CURLOPT_WRITEFUNCTION, ref receiveBody))
+    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADERDATA, ref received))
+    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADERFUNCTION, ref receiveHeader))
     if post
     {
         try checkCurl(api.setOption(request, Curl.CURLOPT_POST, 1_s64))
         try checkCurl(api.setOption(request, Curl.CURLOPT_POSTFIELDSIZE_LARGE, cast(s64, options.requestBodyLength)))
         if options.bodyReader
         {
-            try checkCurl(api.setOption(request, Curl.CURLOPT_READDATA, &received))
-            try checkCurl(api.setOption(request, Curl.CURLOPT_READFUNCTION, &sendBody))
+            try checkCurl(api.setOption(request, Curl.CURLOPT_READDATA, ref received))
+            try checkCurl(api.setOption(request, Curl.CURLOPT_READFUNCTION, ref sendBody))
         }
     }
 
@@ -407,7 +407,7 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
 
     try checkCurl(code)
     var status: s64
-    try checkCurl(api.getInfo(request, Curl.CURLINFO_RESPONSE_CODE, &status))
+    try checkCurl(api.getInfo(request, Curl.CURLINFO_RESPONSE_CODE, ref status))
     received.response.status = cast(u32, status)
     return #move received.response
 }

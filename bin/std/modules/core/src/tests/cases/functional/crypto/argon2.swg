@@ -13,10 +13,10 @@ func filledBytes(count: u64, value: u8)->Array!{u8}
     return result
 }
 
-func expectLengthRejected(password, salt, associatedData: const [..] u8, destination: [..] u8)
+func expectLengthRejected(password, salt, associatedData: [..] const u8, destination: [..] u8)
 {
     var errorOutcome: Swag.Error
-    discard catch Crypto.argon2id(password, salt, "", associatedData, {memoryKib: 8, iterations: 1, parallelism: 1}, destination) as errorOutcome
+    discard catch Crypto.argon2id(password, salt, "", associatedData, {memoryKib: 8, iterations: 1, parallelism: 1}, destination) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is Errors.BadParameterError)
 }
@@ -25,8 +25,8 @@ func expectLengthRejected(password, salt, associatedData: const [..] u8, destina
 {
     var source      = [0_u8]
     let oversized   = Swag.makeSlice(source.buffer, cast(u64, Swag.U32.Max) + 1)
-    let password    = cast(const [..] u8, "password")
-    let salt        = cast(const [..] u8, "12345678")
+    let password    = cast([..] const u8, "password")
+    let salt        = cast([..] const u8, "12345678")
     var destination = [0_u8, 0, 0, 0]
 
     expectLengthRejected(oversized, salt, "", destination)
@@ -117,29 +117,29 @@ func expectLengthRejected(password, salt, associatedData: const [..] u8, destina
     var tag: [32] u8
 
     var noPassOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 0, parallelism: 1}, tag) as noPassOutcome
+    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 0, parallelism: 1}, tag) into noPassOutcome
     let noPass = noPassOutcome.value()
     Swag.require(noPass != null)
 
     var noLaneOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 0}, tag) as noLaneOutcome
+    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 0}, tag) into noLaneOutcome
     let noLane = noLaneOutcome.value()
     Swag.require(noLane != null)
 
     var tooLittleMemoryOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 4, iterations: 1, parallelism: 1}, tag) as tooLittleMemoryOutcome
+    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 4, iterations: 1, parallelism: 1}, tag) into tooLittleMemoryOutcome
     let tooLittleMemory = tooLittleMemoryOutcome.value()
     Swag.require(tooLittleMemory != null)
 
     let shortSalt = filledBytes(Crypto.Argon2MinSaltSize - 1, 0x11)
     var shortSaltErrorOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", shortSalt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, tag) as shortSaltErrorOutcome
+    discard catch Crypto.argon2id("password", shortSalt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, tag) into shortSaltErrorOutcome
     let shortSaltError = shortSaltErrorOutcome.value()
     Swag.require(shortSaltError != null)
 
     var shortTag: [Crypto.Argon2MinTagSize - 1] u8
     var shortTagErrorOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, shortTag) as shortTagErrorOutcome
+    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, shortTag) into shortTagErrorOutcome
     let shortTagError = shortTagErrorOutcome.value()
     Swag.require(shortTagError != null)
 }
@@ -171,7 +171,7 @@ func expectLengthRejected(password, salt, associatedData: const [..] u8, destina
     // Derivations may themselves be children of CPU tasks. Each call owns its
     // matrix and must finish its nested partitions before publishing its result.
     var tags: [3][32] u8
-    parallel for |&tags| index in 3
+    parallel for |ref tags| index in 3
     {
         expect Crypto.argon2id("parallel passphrase", "parallel salt!!!", {memoryKib: 1549, iterations: 3, parallelism: 3}, tags[index])
     }

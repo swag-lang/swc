@@ -28,11 +28,11 @@ func failCopied() fail
 #test
 {
     var serialErrorOutcome: Swag.Error
-    catch failCopied() as serialErrorOutcome
+    catch failCopied() into serialErrorOutcome
     let serialError = serialErrorOutcome.value()
     Swag.require(serialError != null and (serialError is CopiedLoopFailure))
-    let serialGeneration = assume cast(const *CopiedLoopFailure, serialError).generation
-    for &drops in copiedErrorDrops
+    let serialGeneration = assume cast(*const CopiedLoopFailure, serialError).generation
+    for ref drops in copiedErrorDrops
     {
         drops.store(0)
     }
@@ -41,10 +41,10 @@ func failCopied() fail
     catch parallel for || 1
     {
         try failCopied()
-    } as errorOutcome
+    } into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null and (error is CopiedLoopFailure))
-    let generation = assume cast(const *CopiedLoopFailure, error).generation
+    let generation = assume cast(*const CopiedLoopFailure, error).generation
     Swag.require(generation == serialGeneration + 2)
     Swag.require(copiedErrorDrops[serialGeneration + 1].load() == 1)
 }
@@ -78,7 +78,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
 {
     var values:  [257] u64
     var unwound: Swag.AtomicValue!{u32}
-    expect fillFallible(values, Swag.U64.Max, &unwound)
+    expect fillFallible(values, Swag.U64.Max, ref unwound)
     for index in 257
     {
         Swag.require(values[index] == index + 1)
@@ -86,10 +86,10 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     Swag.require(unwound.load() == 0)
 
     var errorOutcome: Swag.Error
-    catch fillFallible(values, 128, &unwound) as errorOutcome
+    catch fillFallible(values, 128, ref unwound) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null and (error is LoopFailure))
-    let detail = assume cast(const *LoopFailure, error)
+    let detail = assume cast(*const LoopFailure, error)
     Swag.require(detail.index == 128)
     for slot in 32
     {
@@ -102,7 +102,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     catch parallel for || index in 0
     {
         try failAt(index)
-    } as emptyErrorOutcome
+    } into emptyErrorOutcome
     let emptyError = emptyErrorOutcome.value()
     Swag.require(emptyError == null)
 }
@@ -114,17 +114,17 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     var active:       Swag.AtomicValue!{u32}
     var finished:     Swag.AtomicValue!{u32}
     var errorOutcome: Swag.Error
-    catch parallel for |&active, &finished| index in 1024
+    catch parallel for |ref active, ref finished| index in 1024
     {
         active.add(1)
         defer active.sub(1)
         defer #fail finished.add(1)
         try failAt(index)
-    } as errorOutcome
+    } into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null and (error is LoopFailure))
     Swag.require(active.load() == 0 and finished.load() > 0)
-    let detail = assume cast(const *LoopFailure, error)
+    let detail = assume cast(*const LoopFailure, error)
     Swag.require(detail.index < 1024)
     for slot in 32
     {
@@ -146,7 +146,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     Swag.require(handled == 1)
 
     var values: [17] u64
-    expect parallel for |&values| index in 17
+    expect parallel for |ref values| index in 17
     {
         values[index] = index + 1
     }
@@ -161,7 +161,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
 {
     var active:       Swag.AtomicValue!{u32}
     var errorOutcome: Swag.Error
-    catch parallel for |&active| row in 8
+    catch parallel for |ref active| row in 8
     {
         active.add(1)
         defer active.sub(1)
@@ -172,11 +172,11 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
                 try failAt(row * 8 + column)
             }
         }
-    } as errorOutcome
+    } into errorOutcome
     let error = errorOutcome.value()
     Swag.require(active.load() == 0)
     Swag.require(error != null and (error is LoopFailure))
-    let detail = assume cast(const *LoopFailure, error)
+    let detail = assume cast(*const LoopFailure, error)
     Swag.require(detail.index < 64 and detail.index % 8 == 3)
 }
 
@@ -189,7 +189,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
         var group: Swag.TaskGroup
         for row in 8
         {
-            group.spawn(func|&results, row|()
+            group.spawn(func|ref results, row|()
             {
                 var errorOutcome: Swag.Error
                 catch parallel for |row| index in 257
@@ -198,11 +198,11 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
                     {
                         try failAt(row * 1000 + index)
                     }
-                } as errorOutcome
+                } into errorOutcome
                 let error = errorOutcome.value()
                 if error != null and (error is LoopFailure)
                 {
-                    results[row] = assume cast(const *LoopFailure, error).index
+                    results[row] = assume cast(*const LoopFailure, error).index
                 }
             })
         }

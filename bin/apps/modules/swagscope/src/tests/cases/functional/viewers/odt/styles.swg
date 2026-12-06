@@ -42,7 +42,7 @@ using Core, Viewers
     Swag.require(quiet.paragraph.line == 240 and quiet.paragraph.lineRule == "auto")
     var run   = quiet.run
     let small = styles.lookup("Small", .Text)
-    small.applyRun(&run)
+    small.applyRun(ref run)
     Swag.require(run.size == 21 and run.italic == .On)
 }
 

@@ -15,7 +15,7 @@ const EndMarkerSize = 8_u64
 internal struct Decoder {}
 
 #[Swag.Inline]
-func readU32BigEndian(source: const [*] u8)->u32
+func readU32BigEndian(source: [*] const u8)->u32
 {
     return (cast(u32, source[0]) << 24) |
            (cast(u32, source[1]) << 16) |
@@ -58,7 +58,7 @@ private func cacheColorBatch(index: [*] u32, pixels: Math.Simd.U32x4)
     index[hashes[3]] = pixels[3]
 }
 
-private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image, buffer: const [..] u8)->u64 fail
+private func decodePayload!{CHANNELS: u32, DENSE_RGB: bool = false}(image: *Image, buffer: [..] const u8)->u64 fail
 {
     let source     = buffer.buffer
     let width      = cast(u64, image.width)
@@ -99,7 +99,7 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
                 else
                 {
                     let pixel = previous
-                    PackedPixel.fillBgr24Row(cast(const [*] u8, &pixel), target, span)
+                    PackedPixel.fillBgr24Row(cast([*] const u8, ref pixel), target, span)
                 }
 
                 target   += span * CHANNELS
@@ -132,7 +132,7 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
                         const RgbBytes  = cast(U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80])
                         let raw    = load(source + input)
                         let pixels = cast #bit(U32x4, shuffle(raw, RgbaWords)) | (previous & 0xFF000000_u32)
-                        cacheColorBatch(&index[0], pixels)
+                        cacheColorBatch(ref index[0], pixels)
                         let packed = shuffle(raw, RgbBytes)
                         storeLow8(target, packed)
                         cast([*] u32, target + 8)[0] = cast #bit(U32x4, packed)[2]
@@ -150,7 +150,7 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
                 }
 
                 // The mandatory end marker leaves room for the unused high byte.
-                let word = cast(const [*] u32, source + input)[0]
+                let word = cast([*] const u32, source + input)[0]
                 previous = (previous & 0xFF00_0000_u32) | (word & 0x00FF_FFFF_u32)
                 input    += 3
             }
@@ -171,7 +171,7 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
                         let first  = load(source + input)
                         let last   = load(source + input + 3)
                         let pixels = cast #bit(U32x4, permute2(first, last, RgbaWords))
-                        cacheColorBatch(&index[0], pixels)
+                        cacheColorBatch(ref index[0], pixels)
                         store(cast([*] u32, target), pixels)
                         previous = pixels[3]
                         target   += 16
@@ -186,7 +186,7 @@ private func(CHANNELS: u32, DENSE_RGB: bool = false) decodePayload(image: *Image
                     fail InvalidFormatError{"QOI RGBA chunk is truncated"}
                 }
 
-                previous = cast(const [*] u32, source + input)[0]
+                previous = cast([*] const u32, source + input)[0]
                 input    += 4
             }
             else
@@ -249,7 +249,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"QOI - Quite OK Image", ".qoi"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         if buffer.count < HeaderSize + EndMarkerSize
         {
@@ -310,7 +310,7 @@ internal impl IImageDecoder for Decoder
         var input: u64
         if channels == 4
         {
-            input = try decodePayload!{4}(&result, buffer)
+            input = try decodePayload!{4}(ref result, buffer)
         }
         else
         {
@@ -319,11 +319,11 @@ internal impl IImageDecoder for Decoder
             let payloadBytes = buffer.count - HeaderSize - EndMarkerSize
             if width >= 4 and payloadBytes >= pixels * 3 + pixels / 2
             {
-                input = try decodePayload!{3, true}(&result, buffer)
+                input = try decodePayload!{3, true}(ref result, buffer)
             }
             else
             {
-                input = try decodePayload!{3}(&result, buffer)
+                input = try decodePayload!{3}(ref result, buffer)
             }
         }
 

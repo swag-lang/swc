@@ -52,13 +52,13 @@ namespace
 
     constexpr std::string_view GENERIC_UNION_DEDUCTION_SOURCE = R"(#global private
 
-union(T) ValueOrPtr
+union ValueOrPtr!{T}
 {
     value: T
     ptr:   *T
 }
 
-func(T) takeValue(boxed: ValueOrPtr!{T})->T
+func takeValue!{T}(boxed: ValueOrPtr!{T})->T
 {
     return boxed.value
 }
@@ -868,7 +868,7 @@ impl Counter
     mtd const get()->s32 => .value
     mtd const isActive()->bool => .mode == CounterMode.Active
 
-    mtd const fromContext(other: const *Shadow)->s32
+    mtd const fromContext(other: *const Shadow)->s32
     {
         with other
         {
@@ -890,12 +890,12 @@ func contextSum(delta: s32)->s32
         {
             return raised
         }
-        return raised + counter.get() + counter.fromContext(&shadow) + .value
+        return raised + counter.get() + counter.fromContext(ref shadow) + .value
     }
 }
 
 struct CounterBox { counter: Counter }
-struct Link { box: *CounterBox? }
+struct Link { box: maybe *CounterBox }
 
 impl Link
 {
@@ -1123,7 +1123,7 @@ private func increment(value: s32)->s32 => value + 1
 #[Swag.Inline]
 func nested(value: s32)->s32 => increment(value) * 2
 #[Swag.Inline]
-func(T) identity(value: T)->T => value
+func identity!{T}(value: T)->T => value
 struct Buffer { value: *s32 }
 impl Buffer
 {
@@ -2318,29 +2318,29 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(Compiler_AutoInlineAssertionsNeedOneRepeatedCallSite)
 {
     static constexpr std::string_view PROVIDER     = R"(#global private
-func inLoop(value: *s32?)->s32 => value![]
-func inRecursion(value: *s32?)->s32 => value![]
-func inMutualRecursion(value: *s32?)->s32 => value![]
-func inSetup(value: *s32?)->s32 => value![]
-func addressTaken(value: *s32?)->s32 => value![]
-func managed(value: *s32?)->s32 => try fallibleRead(value)
+func inLoop(value: maybe *s32)->s32 => deref unwrap value
+func inRecursion(value: maybe *s32)->s32 => deref unwrap value
+func inMutualRecursion(value: maybe *s32)->s32 => deref unwrap value
+func inSetup(value: maybe *s32)->s32 => deref unwrap value
+func addressTaken(value: maybe *s32)->s32 => deref unwrap value
+func managed(value: maybe *s32)->s32 => try fallibleRead(value)
 )";
     static constexpr std::string_view CALLER       = R"(#global private
-func recursive(value: *s32?, depth: u32)->s32
+func recursive(value: maybe *s32, depth: u32)->s32
 {
     if depth == 0 { return 0 }
     return inRecursion(value) + recursive(value, depth - 1)
 }
-func first(value: *s32?, depth: u32)->s32
+func first(value: maybe *s32, depth: u32)->s32
 {
     if depth == 0 { return 0 }
     return inMutualRecursion(value) + second(value, depth - 1)
 }
-func second(value: *s32?, depth: u32)->s32
+func second(value: maybe *s32, depth: u32)->s32
 {
     return first(value, depth)
 }
-func use(value: *s32?, count: u32)
+func use(value: maybe *s32, count: u32)
 {
     let cold = inSetup(value)
     let callback = addressTaken

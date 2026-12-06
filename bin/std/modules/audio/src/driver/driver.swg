@@ -42,9 +42,9 @@ struct Driver
     driverIsClosing: bool
 }
 
-internal func updateThreadProc(th: const *Threading.Thread)
+internal func updateThreadProc(th: *const Threading.Thread)
 {
-    let driver = &g_Driver
+    let driver = ref g_Driver
     while not th.requestEnd.isRaised()
     {
         // Wait for an update to be requested
@@ -172,7 +172,7 @@ impl Driver
             }
         }
 
-        try .updateTh.init(&updateThreadProc)
+        try .updateTh.init(ref updateThreadProc)
 
         #static if #command == Swag.CompilerCommand.Test
         {
@@ -311,7 +311,7 @@ impl Driver
 
     mtd createVoice()->*Voice
     {
-        var back: *Voice?
+        var back: maybe *Voice
         .mutexRecycleVoices.lock()
         if not .toRecycleVoices.isEmpty()
         {
@@ -330,7 +330,7 @@ impl Driver
             back.streamBuffer.allocator  = .allocationAllocator
             back.packetBuffer.allocator  = .allocationAllocator
             back.packetScratch.allocator = .allocationAllocator
-            for &buffer in back.decodedBuffers
+            for ref buffer in back.decodedBuffers
             {
                 buffer.allocator = .allocationAllocator
             }

@@ -33,10 +33,10 @@ internal enum ContainerColor
 
 internal struct Container
 {
-    data:            const [..] u8 = []
-    alpha:           const [..] u8 = []
-    icc:             const [..] u8 = []
-    xmp:             const [..] u8 = []
+    data:            [..] const u8 = []
+    alpha:           [..] const u8 = []
+    icc:             [..] const u8 = []
+    xmp:             [..] const u8 = []
     width:           u32           = 0
     height:          u32           = 0
     orientation:     u8
@@ -49,12 +49,12 @@ internal struct Container
 }
 
 #[Swag.Inline]
-private func little16(data: const [*] u8)->u32 => cast(u32, data[0]) | (cast(u32, data[1]) << 8)
+private func little16(data: [*] const u8)->u32 => cast(u32, data[0]) | (cast(u32, data[1]) << 8)
 
 #[Swag.Inline]
-private func little32(data: const [*] u8)->u32 => little16(data) | (little16(data + 2) << 16)
+private func little32(data: [*] const u8)->u32 => little16(data) | (little16(data + 2) << 16)
 
-private func imageData(bytes: const [..] u8, offset, length: u64)->const [..] u8 fail
+private func imageData(bytes: [..] const u8, offset, length: u64)->[..] const u8 fail
 {
     if offset > bytes.count or length > bytes.count - offset
     {
@@ -64,7 +64,7 @@ private func imageData(bytes: const [..] u8, offset, length: u64)->const [..] u8
     return bytes[offset until offset + length]
 }
 
-private func tagValue(entry: const [*] u8)->u32 fail
+private func tagValue(entry: [*] const u8)->u32 fail
 {
     if little32(entry + 4) != 1
     {
@@ -81,7 +81,7 @@ private func tagValue(entry: const [*] u8)->u32 fail
     fail InvalidFormatError{"JPEG XR scalar tag has an invalid element type"}
 }
 
-private func identifyPixelFormat(result: *Container, guid: const [..] u8) fail
+private func identifyPixelFormat(result: *Container, guid: [..] const u8) fail
 {
     const Rgb32: [16]u8 = [0x95, 0x6B, 0x8C, 0xD9, 0xFE, 0x3E, 0xD6, 0x47, 0xBB, 0x25, 0xEB, 0x17, 0x48, 0xAB, 0x0C, 0xF1]
     if Memory.compare(guid.buffer, PixelGuidPrefix.buffer, PixelGuidPrefix.count) != 0
@@ -205,7 +205,7 @@ private func identifyPixelFormat(result: *Container, guid: const [..] u8) fail
     }
 }
 
-internal func readContainer(bytes: const [..] u8)->Container fail
+internal func readContainer(bytes: [..] const u8)->Container fail
 {
     if bytes.count < 8 or bytes[0] != 'I' or bytes[1] != 'I' or bytes[2] != 0xBC
     {
@@ -226,7 +226,7 @@ internal func readContainer(bytes: const [..] u8)->Container fail
     let entries = cast(u64, little16(bytes.buffer + ifd))
     let records = try imageData(bytes, ifd + 2, entries * 12 + 4)
     var result: Container
-    Swag.init(&result)
+    Swag.init(ref result)
     var imageOffset, imageLength, alphaOffset, alphaLength: u64
     var hasImageLength, hasAlphaLength: bool
     for index in entries
@@ -241,7 +241,7 @@ internal func readContainer(bytes: const [..] u8)->Container fail
             }
 
             let guid = try imageData(bytes, little32(entry + 8), 16)
-            try identifyPixelFormat(&result, guid)
+            try identifyPixelFormat(ref result, guid)
 
         case 0xBC02:
             let orientation = try tagValue(entry)

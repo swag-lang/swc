@@ -51,7 +51,7 @@ using Swag, Core
     Swag.require(f.capture.formCaches.count >= 2)
     for i in 0 until 2
     {
-        let shadow = &f.capture.formCaches[i]!.shadow
+        let shadow = ref f.capture.formCaches[i]!.shadow
         Swag.require(shadow.contentTarget != null and shadow.shadowTarget == null)
         Swag.require(shadow.contentTarget.colorBuffer.width <= MaxFormShadowDim and
                      shadow.contentTarget.colorBuffer.height <= MaxFormShadowDim)

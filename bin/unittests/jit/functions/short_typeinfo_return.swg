@@ -13,8 +13,8 @@ func makeFuncInfo()           => #typeof(shortTypeInfoFunc)
 {
     let structInfo = makeStructInfo()
     let funcInfo   = makeFuncInfo()
-    #assert(#typeof(structInfo) == const *TypeInfoStruct)
-    #assert(#typeof(funcInfo) == const *TypeInfoFunc)
+    #assert(#typeof(structInfo) == *const TypeInfoStruct)
+    #assert(#typeof(funcInfo) == *const TypeInfoFunc)
     Swag.require(structInfo.fields![0].name == "x")
     Swag.require(funcInfo.returnType == s32)
 }

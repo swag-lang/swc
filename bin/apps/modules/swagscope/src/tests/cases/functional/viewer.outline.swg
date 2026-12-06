@@ -10,11 +10,11 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
                         "viewer.field-notes.ipynb", "document-outline.pdf", "viewer.geometry.pptx", "viewer.xlsx"]
     {
         var host: HeadlessHost
-        let workspace = testWorkspace(&host, light: index % 2 == 0)
+        let workspace = testWorkspace(ref host, light: index % 2 == 0)
         defer host.shutdown()
         let window = workspace.primary
         window.openFile(scopeTestDataPath(file), remember: false)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         window.sendCommandEvent(ViewerCommands.Outline)
         let lane    = unwrap window.currentSidePanelHost
         let outline = unwrap lane.childById("scope.outline")
@@ -22,7 +22,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
         let page = window.documentHost.surfaceRect()
         let grip = Math.Point{page.x - 2, page.vertCenter()}
         host.moveMouse(grip)
-        let image  = host.renderSettled(&host.surfaceWnd)
+        let image  = host.renderSettled(ref host.surfaceWnd)
         let review = Env.variable("SWAG_SCOPE_REVIEW")
         if not review.isEmpty()
         {
@@ -61,11 +61,11 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName)
     let zoom    = assume cast(*MarkdownText.ZoomButton, session.info!.children[0])
     let outline = unwrap zoom.outline
     outline.startMarkdown()
-    completeViewerBackgroundLoad(&host, &outline.load)
+    completeViewerBackgroundLoad(ref host, ref outline.load)
     Swag.require(outline.rows.count == 1)
     Swag.require(outline.headings[0].title == title)
     Swag.require(outline.rows[0].items[0]!.name == title)
@@ -90,7 +90,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(Html.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Html.Panel, session.view)
     defer view.setZoom(100)
     for 128 where session.isLoading!()
@@ -123,16 +123,16 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
 
     var host: HeadlessHost
-    let workspace = testWorkspace(&host, width: 880, height: 560)
+    let workspace = testWorkspace(ref host, width: 880, height: 560)
     defer host.shutdown()
     workspace.openScene([fileName, scopeTestDataPath("sample.cpp")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let window = workspace.primary
 
     let zoom    = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
     let outline = unwrap zoom.outline
     outline.startMarkdown()
-    completeViewerBackgroundLoad(&host, &outline.load)
+    completeViewerBackgroundLoad(ref host, ref outline.load)
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     window.applyLayout()
@@ -155,13 +155,13 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
         let x       = cast(s32, thumb.x)
         let y       = cast(s32, thumb.y)
         host.moveMouse({4, 4})
-        let rest = host.renderSettled(&host.surfaceWnd).pixelColor(x, y)
+        let rest = host.renderSettled(ref host.surfaceWnd).pixelColor(x, y)
         host.moveMouse(body.center())
-        Swag.require(host.renderSettled(&host.surfaceWnd).pixelColor(x, y) == rest)
+        Swag.require(host.renderSettled(ref host.surfaceWnd).pixelColor(x, y) == rest)
         host.moveMouse(thumb)
-        Swag.require(host.renderSettled(&host.surfaceWnd).pixelColor(x, y) != rest)
+        Swag.require(host.renderSettled(ref host.surfaceWnd).pixelColor(x, y) != rest)
         host.moveMouse(body.center())
-        Swag.require(host.renderSettled(&host.surfaceWnd).pixelColor(x, y) == rest)
+        Swag.require(host.renderSettled(ref host.surfaceWnd).pixelColor(x, y) == rest)
         host.mouseWheel(body.center(), -120)
         Swag.require(scroll.scrollTarget().y > 0)
     }
@@ -176,10 +176,10 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     var host: HeadlessHost
     host.setup(880, 560)
-    shipFrame(&host)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
 
     let outline = unwrap (assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])).outline
@@ -218,9 +218,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     host.setup(640, 360)
     let path    = scopeTestDataPath("document-outline.pdf")
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, path)
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, path)
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     let outline = unwrap view.outline
     Swag.require(outline.rows.count == 4 and outline.rows[1].level == 1 and not outline.rows[0].canExpand())
     view.pdfView.setZoom(1)

@@ -51,14 +51,14 @@ impl SectionLabel
         // One shaped run keeps tracking continuous across spaces between words.
         var shaped = Painter.shapeRun(text, font, letterSpacing: metrics.sectionLabel_LetterSpacing)
         painter.pushClippingRect(rect)
-        painter.drawShapedRun(rect.x, font.opticalLineTop(rect.vertCenter()), &shaped, font, Brush.createSolid(wnd.themeColors().faintText))
+        painter.drawShapedRun(rect.x, font.opticalLineTop(rect.vertCenter()), ref shaped, font, Brush.createSolid(wnd.themeColors().faintText))
         painter.popClippingRect()
         return shaped.metrics.width
     }
 
     // Creates a section label naming `text` in `parent`.
     #[Swag.Discardable]
-    func create(parent: *Wnd, text: string, position: Math.Rectangle = {}, id: WndId? = null)->*SectionLabel
+    func create(parent: *Wnd, text: string, position: Math.Rectangle = {}, id: maybe WndId = null)->*SectionLabel
     {
         with let result = Wnd.create!{SectionLabel}(parent, null, position, id)
         {

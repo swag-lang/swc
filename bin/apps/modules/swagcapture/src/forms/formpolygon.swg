@@ -30,7 +30,7 @@ impl IForm for FormPolygon
 {
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormPolygon?, ptr) orelse null
+        let other = catch cast(maybe *FormPolygon, ptr) orelse null
         if not other
         {
             return false
@@ -84,22 +84,22 @@ impl IForm for FormPolygon
 
     mtd impl moveBaseForm(newPosX, newPosY, _, _: s32)
     {
-        offsetPoints(&.points, newPosX, newPosY)
+        offsetPoints(ref .points, newPosX, newPosY)
     }
 
     mtd impl scaleBaseForm(scale: f32)
     {
-        scalePointsBy(&.points, scale)
+        scalePointsBy(ref .points, scale)
     }
 
     mtd impl setBaseForm(newPosX, newPosY, newSizeX, newSizeY: s32)
     {
-        scalePointsTo(&.points, .boundRect(), newPosX, newPosY, newSizeX, newSizeY)
+        scalePointsTo(ref .points, .boundRect(), newPosX, newPosY, newSizeX, newSizeY)
     }
 
     mtd impl moveForm(newPosX, newPosY: s32)
     {
-        offsetPoints(&.points, newPosX, newPosY)
+        offsetPoints(ref .points, newPosX, newPosY)
     }
 
     mtd impl movePoint(pt: u32, newPosX, newPosY: s32)
@@ -115,7 +115,7 @@ impl IForm for FormPolygon
             .setDefaultShape()
         }
 
-        return boundOfPoints(&.points)
+        return boundOfPoints(ref .points)
     }
 
     mtd impl mouse(view: *EditView, pos: Math.Point, evt: *MouseEvent)->bool => .gizmo.mouse(view, pos, evt)
@@ -179,21 +179,21 @@ impl IForm for FormPolygon
         {
             if .alpha != 100 and .subKind == .Highlight
             {
-                painter.fillPath(&.linePath, backBrush)
+                painter.fillPath(ref .linePath, backBrush)
             }
 
-            painter.fillPath(&.linePath, bk)
+            painter.fillPath(ref .linePath, bk)
         }
         else
         {
-            painter.fillPolygon(&.linePath, bk)
+            painter.fillPolygon(ref .linePath, bk)
         }
 
         pen.joinStyle = .joinStyle
-        painter.drawPath(&.linePath, pen)
+        painter.drawPath(ref .linePath, pen)
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmo.sigChanged = func|form = me|(diff, pt, first) { GizmoPoints.apply(form, diff, pt, first) }

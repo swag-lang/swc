@@ -63,14 +63,14 @@ struct ImageView
 
 private impl ImageView
 {
-    mtd const currentImage()->const *Image
+    mtd const currentImage()->*const Image
     {
         if .movie.isValid()
         {
-            return &.movie.frame
+            return ref .movie.frame
         }
 
-        return &.image
+        return ref .image
     }
 
     // Reports whether the view holds a vector document rather than a bitmap.
@@ -79,9 +79,9 @@ private impl ImageView
     // Reports whether the view has something to paint, whatever kind of content it holds.
     internal mtd const hasContent()->bool => .hasPicture() or .planarWidth > 0 or .hasDrawing()
 
-    internal mtd const regionFrame()->const *ImageFrameInfo?
+    internal mtd const regionFrame()->maybe *const ImageFrameInfo
     {
-        return .regionReader.isOpen() ? &.regionReader.info.frames[.regionIndex] : null
+        return .regionReader.isOpen() ? ref .regionReader.info.frames[.regionIndex] : null
     }
 
     // Returns the size the content is laid out and drawn at.
@@ -209,13 +209,13 @@ private impl ImageView
 
     mtd updateUploadedFrame()
     {
-        let frame = &.movie.frame
+        let frame = ref .movie.frame
         if not .uploadedTexture.isValid() or
            .uploadedTexture.width != frame.width or
            .uploadedTexture.height != frame.height or
            .uploadedTexture.pixelFormat != frame.pixelFormat
         {
-            let uploaded = .app().renderer.addImage(frame[])
+            let uploaded = .app().renderer.addImage(deref frame)
             if not uploaded.isValid()
             {
                 return
@@ -223,7 +223,7 @@ private impl ImageView
 
             if .uploadedTexture.isValid()
             {
-                .app().renderer.removeTexture(&.uploadedTexture)
+                .app().renderer.removeTexture(ref .uploadedTexture)
             }
 
             .uploadedTexture = uploaded
@@ -232,12 +232,12 @@ private impl ImageView
         {
             if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(frame.pixels.buffer))
             {
-                .app().renderer.removeTexture(&.uploadedTexture)
+                .app().renderer.removeTexture(ref .uploadedTexture)
             }
         }
     }
 
-    mtd applyZoom(value: f32, anchor: const *Math.Point? = null)
+    mtd applyZoom(value: f32, anchor: maybe *const Math.Point = null)
     {
         let oldZoom = .effectiveZoom()
         let oldRect = .contentRect()
@@ -269,7 +269,7 @@ private impl ImageView
     // Zooms to `target`, one step from the scale shown, unless the step heads past a limit the
     // image already stands at. Any explicit zoom is clamped inside the limits, so a picture fitted
     // beyond one would otherwise move the other way: a zoom in that shrinks it.
-    mtd stepZoom(target: f32, anchor: const *Math.Point? = null)
+    mtd stepZoom(target: f32, anchor: maybe *const Math.Point = null)
     {
         if target > .effectiveZoom() ? .canZoomIn() : .canZoomOut()
         {
@@ -306,7 +306,7 @@ impl IWnd for ImageView
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task == &.tileRender.task
+        if evt.task == ref .tileRender.task
         {
             .invalidate()
         }
@@ -391,7 +391,7 @@ impl IWnd for ImageView
 
             let factor = evt.delta.y > 0 ? 1.12_f32 : 1.0_f32 / 1.12
             let anchor = .surfaceToLocal(evt.surfacePos)
-            .stepZoom(.effectiveZoom() * factor, &anchor)
+            .stepZoom(.effectiveZoom() * factor, ref anchor)
 
         case .DoubleClick where evt.button == .Left:
             if .isFitted
@@ -447,7 +447,7 @@ impl ImageView
 
     // Creates an empty image viewer.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*ImageView
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ImageView
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{ImageView}(parent, null, position, id)
@@ -483,13 +483,13 @@ impl ImageView
     {
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
         .movie.clear()
         .clearDrawing()
-        Swag.drop(&.image, 1)
-        Swag.init(&.image, 1)
+        Swag.drop(ref .image, 1)
+        Swag.init(ref .image, 1)
         .planarWidth          = 0
         .planarHeight         = 0
         .zoom                 = 1
@@ -572,7 +572,7 @@ impl ImageView
     // borrows it for the upload and owns `reader` after success. Returns false if `index` cannot
     // be decoded regionally or the overview cannot be uploaded. On failure both values stay
     // unchanged. On success the view fits the new picture to the viewport.
-    mtd takeImageReader(reader: *ImageReader, index: u32, overview: const *Image? = null)->bool
+    mtd takeImageReader(reader: *ImageReader, index: u32, overview: maybe *const Image = null)->bool
     {
         if not reader.canReadRegion(index)
         {
@@ -582,7 +582,7 @@ impl ImageView
         var uploaded: Texture
         if overview and overview.isValid()
         {
-            uploaded = .app().renderer.addImage(overview[])
+            uploaded = .app().renderer.addImage(deref overview)
             if not uploaded.isValid()
             {
                 return false
@@ -590,7 +590,7 @@ impl ImageView
         }
 
         .clear()
-        .regionReader    = #move reader[]
+        .regionReader    = #move deref reader
         .regionIndex     = index
         .tiledImage      = true
         .uploadedTexture = uploaded
@@ -618,7 +618,7 @@ impl ImageView
     // This is the decoded still image or current movie frame. Returns null for a drawing,
     // a region-backed bitmap, or an empty view. Use [[Gui.ImageView.readPicture]] to obtain
     // owned pixels for any bitmap.
-    mtd const picture()->const *Image?
+    mtd const picture()->maybe *const Image
     {
         if .hasDrawing()
         {
@@ -637,7 +637,7 @@ impl ImageView
     {
         if let bitmap = .picture()
         {
-            return bitmap[]
+            return deref bitmap
         }
 
         if let frame = .regionFrame()
@@ -751,7 +751,7 @@ impl ImageView
     // retain a second pixel buffer; use [[Gui.ImageView.setImage]] when the caller keeps its own
     // independent image. A valid `overview` covering the whole image enables on-demand upload
     // of visible tiles. The view borrows the overview only during this call.
-    mtd takeImage(image: *Image, overview: const *Image? = null)
+    mtd takeImage(image: *Image, overview: maybe *const Image = null)
     {
         if not image.isValid()
         {
@@ -761,14 +761,14 @@ impl ImageView
 
         let tiled    = overview and overview.isValid()
         let renderer = .app().renderer
-        let uploaded = tiled ? renderer.addImage(overview![]) : renderer.addImage(image[])
+        let uploaded = tiled ? renderer.addImage(deref unwrap overview) : renderer.addImage(deref image)
         if not uploaded.isValid()
         {
             return
         }
 
         .clear()
-        .image           = #move image[]
+        .image           = #move deref image
         .uploadedTexture = uploaded
         .tiledImage      = tiled
         .zoomToFit()
@@ -779,7 +779,7 @@ impl ImageView
     // `image` is borrowed for the call and its pixels are copied. When its dimensions or pixel
     // format differ from the current still image, this behaves like [[Gui.ImageView.setImage]]
     // and fits the replacement to the viewport. An animated image is replaced by a still one.
-    mtd updateImage(image: const *Image)
+    mtd updateImage(image: *const Image)
     {
         if not image.isValid()
         {
@@ -794,20 +794,20 @@ impl ImageView
            image.height != .image.height or
            image.pixelFormat != .image.pixelFormat
         {
-            .setImage(image[])
+            .setImage(deref image)
             return
         }
 
         if .tiledImage
         {
-            .replaceImage(image[], 1)
+            .replaceImage(deref image, 1)
             return
         }
 
         Memory.copy(.image.pixels.storage(), image.pixels.storage(), .image.byteCount)
         if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
         .invalidate()
@@ -852,7 +852,7 @@ impl ImageView
     // let planes = picture.view()
     // view.updateVideoFrame(&planes)
     // ```
-    mtd updateVideoFrame(view: const *YuvPlanarView)
+    mtd updateVideoFrame(view: *const YuvPlanarView)
     {
         if view.width <= 0 or view.height <= 0
         {
@@ -886,7 +886,7 @@ impl ImageView
 
         if not .app().renderer.updateTexture(.uploadedTexture, view)
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
         .invalidate()
@@ -923,30 +923,30 @@ impl ImageView
            image.height != .image.height or
            image.pixelFormat != .image.pixelFormat
         {
-            .setImage(image[])
+            .setImage(deref image)
             return
         }
 
         if .tiledImage
         {
-            let uploaded = .app().renderer.addImage(image[])
+            let uploaded = .app().renderer.addImage(deref image)
             if not uploaded.isValid()
             {
                 return
             }
 
             .clearDrawing()
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
             .uploadedTexture = uploaded
-            swap(&.image, image)
+            swap(ref .image, image)
             .invalidate()
             return
         }
 
-        swap(&.image, image)
+        swap(ref .image, image)
         if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
         .invalidate()
@@ -991,7 +991,7 @@ impl ImageView
     // Preserves the view as in [[Gui.ImageView.replaceImage]]. A whole-image `overview` enables
     // tiled upload as in [[Gui.ImageView.takeImage]]. The caller keeps its image if texture
     // allocation fails.
-    mtd takeReplacementImage(image: *Image, scaleRatio: f32, overview: const *Image? = null)
+    mtd takeReplacementImage(image: *Image, scaleRatio: f32, overview: maybe *const Image = null)
     {
         if scaleRatio <= 0 or not image.isValid()
         {
@@ -1001,14 +1001,14 @@ impl ImageView
 
         let tiled    = overview and overview.isValid()
         let renderer = .app().renderer
-        let uploaded = tiled ? renderer.addImage(overview![]) : renderer.addImage(image[])
+        let uploaded = tiled ? renderer.addImage(deref unwrap overview) : renderer.addImage(deref image)
         if not uploaded.isValid()
         {
             return
         }
 
         .clearForReplacement(scaleRatio)
-        .image           = #move image[]
+        .image           = #move deref image
         .uploadedTexture = uploaded
         .tiledImage      = tiled
         .sigZoomChanged.call(me)
@@ -1044,7 +1044,7 @@ impl ImageView
         var movie: Movie
         try movie.load(fileName)
 
-        if not .exchangeMovie(&movie)
+        if not .exchangeMovie(ref movie)
         {
             fail Pixel.RenderResourceError{"renderer cannot allocate the movie texture"}
         }
@@ -1070,14 +1070,14 @@ impl ImageView
 
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
         .clearDrawing()
-        Swag.drop(&.image, 1)
-        Swag.init(&.image, 1)
+        Swag.drop(ref .image, 1)
+        Swag.init(ref .image, 1)
         .planarWidth, .planarHeight = 0
-        swap(&.movie, movie)
+        swap(ref .movie, movie)
         .reportedMovieFailure = false
         .uploadedTexture      = uploaded
         .isFitted             = true

@@ -27,34 +27,34 @@ internal func findRunArgument(name: string)->{ found: bool, value: String }
     }
 
     var cursor = scan
-    while cursor[]
+    while deref cursor
     {
-        while cursor[] == ' '
+        while deref cursor == ' '
         {
             cursor += 1
         }
 
-        if cursor[] == 0
+        if deref cursor == 0
         {
             break
         }
 
         // Tokens are separated by spaces, and a quoted token may contain them.
         var quoted = false
-        if cursor[] == '"'
+        if deref cursor == '"'
         {
             quoted = true
             cursor += 1
         }
 
         let start = cursor
-        while cursor[] and (quoted ? cursor[] != '"' : cursor[] != ' ')
+        while deref cursor and (quoted ? deref cursor != '"' : deref cursor != ' ')
         {
             cursor += 1
         }
 
         let token = cast(string, Swag.makeSlice(start, cast(u64, (cursor - start))))
-        if cursor[]
+        if deref cursor
         {
             cursor += 1
         }
@@ -120,6 +120,6 @@ internal func absolutePath(path: string)->String
 
     arr16.count = written
     result      = Utf8.fromUtf16(arr16.toSlice())
-    Path.normalize(&result)
+    Path.normalize(ref result)
     return result
 }

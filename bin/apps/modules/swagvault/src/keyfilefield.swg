@@ -109,7 +109,7 @@ private impl KeyFileField
                 firstAdded = cast(u32, .paths.count)
             }
 
-            .paths.add(path[])
+            .paths.add(deref path)
         }
 
         if firstAdded != Swag.U32.Max
@@ -157,9 +157,9 @@ private impl KeyFileField
         }
 
         var path = dialog.selectedPath()
-        discard catch writeRandomKeyFile(path)
+        discard catch writeRandomKeyFile(path) as e
         {
-            let failure = describeFailure(Swag.err)
+            let failure = describeFailure(e)
             MessageDlg.error(.surface, failure.reason(), options: {title: appStrings().msg_KeyFileCreateFailed, detail: failure.codeText()})
             return
         }
@@ -269,12 +269,12 @@ impl KeyFileField
     }
 
     // Replaces the selection with a copy of `paths`, in order.
-    mtd setPaths(paths: const [..] String)
+    mtd setPaths(paths: [..] const String)
     {
         .paths.clear()
         for path in paths
         {
-            .paths.add(path[])
+            .paths.add(deref path)
         }
 
         .rebuild()
@@ -286,19 +286,19 @@ impl KeyFileField
         destination.clear()
         for path in .paths
         {
-            destination.add(path[])
+            destination.add(deref path)
         }
     }
 
     // Returns whether the selection is exactly `paths`, in the same order.
-    mtd samePaths(paths: const [..] String)->bool
+    mtd samePaths(paths: [..] const String)->bool
     {
         if .paths.count != paths.count
         {
             return false
         }
 
-        for path, index in .paths where path[] != paths[index]
+        for path, index in .paths where deref path != paths[index]
         {
             return false
         }

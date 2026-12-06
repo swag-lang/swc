@@ -12,17 +12,17 @@ struct Pair
 }
 
 #[Swag.Optimize(false)]
-func eqBytes(a, b: const [..] u8)->bool => a == b
+func eqBytes(a, b: [..] const u8)->bool => a == b
 #[Swag.Optimize(false)]
-func neBytes(a, b: const [..] u8)->bool => a != b
+func neBytes(a, b: [..] const u8)->bool => a != b
 #[Swag.Optimize(false)]
-func eqWords(a, b: const [..] u32)->bool => a == b
+func eqWords(a, b: [..] const u32)->bool => a == b
 #[Swag.Optimize(false)]
-func eqPairs(a, b: const [..] Pair)->bool => a == b
+func eqPairs(a, b: [..] const Pair)->bool => a == b
 #[Swag.Optimize(false)]
-func isNullSlice(a: const [..] u8?)->bool => a == null
+func isNullSlice(a: maybe [..] const u8)->bool => a == null
 
-const MISSING_BYTES: const [..] u8? = null
+const MISSING_BYTES: maybe [..] const u8 = null
 
 var g_left:  [8] u8
 var g_right: [8] u8
@@ -104,10 +104,10 @@ var g_pairs: [2] [3] Pair
 // Constant slices fold to the answer the runtime comparison gives.
 #test
 {
-    const a: const [..] u32 = [1, 2, 3]
-    const b: const [..] u32 = [1, 2, 3]
-    const c: const [..] u32 = [1, 2, 4]
-    const d: const [..] u32 = [1, 2]
+    const a: [..] const u32 = [1, 2, 3]
+    const b: [..] const u32 = [1, 2, 3]
+    const c: [..] const u32 = [1, 2, 4]
+    const d: [..] const u32 = [1, 2]
 
     #assert(a == b)
     #assert(a != c)

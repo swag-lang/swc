@@ -16,7 +16,7 @@ impl ActionEdit
 
 // Returns the face style of the selected text or callout; `found` is false when the selection is
 // neither.
-func selectedFontStyle(capture: *Capture?)->{found: bool, style: FontFamilyStyle}
+func selectedFontStyle(capture: maybe *Capture)->{found: bool, style: FontFamilyStyle}
 {
     switch capture?.getSelectedBaseForm()
     {
@@ -93,7 +93,7 @@ impl IActionUI for ActionEdit
         let hasSel  = capture and capture.selection.count
 
         // Null-initialized: '!lastSelType' below is a genuine "no selection" test.
-        var lastSelType: typeinfo?
+        var lastSelType: maybe typeinfo
         if capture
         {
             if capture.selection.count

@@ -56,7 +56,7 @@ func constexprFactorial(value: u32)->u32
 }
 
 #[Swag.ConstExpr]
-func constexprSum(values: const [..] s32)->s32
+func constexprSum(values: [..] const s32)->s32
 {
     var result = 0
     for value in values

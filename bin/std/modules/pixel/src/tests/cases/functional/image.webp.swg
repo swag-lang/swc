@@ -25,10 +25,10 @@ using Swag, Core
             writer.writeBits(19, 5)
             writer.finish()
 
-            let data   = cast(const [*] u8, writer.bytes.storage())
+            let data   = cast([*] const u8, writer.bytes.storage())
             var reader = Webp.LosslessBitReader{ptr: data, last: data + writer.bytes.count}
             reader.refill()
-            let decoded = expect group.readLiteral(&reader, 23)
+            let decoded = expect group.readLiteral(ref reader, 23)
             let color   = 0xFF001700_u32 | cast(u32, red) | (cast(u32, blue) << 16)
             Swag.require(decoded == color)
             let suffix = expect reader.read(5)
@@ -61,7 +61,7 @@ using Swag, Core
             pixels[i] = cast(u8, ((i * 29 + (i / 4) * 17 + i / 2) % 256))
         }
 
-        Webp.losslessInversePredictor(&transform, &pixels, 9)
+        Webp.losslessInversePredictor(ref transform, ref pixels, 9)
         Swag.require(Hash.Crc64.compute(pixels.toSlice()) == Expected[mode])
     }
 }
@@ -81,7 +81,7 @@ using Swag, Core
             }
 
             pixels[distance + length] = Guard
-            Webp.losslessCopyRun(&pixels[distance], distance, length)
+            Webp.losslessCopyRun(ref pixels[distance], distance, length)
             for i in length
             {
                 Swag.require(pixels[distance + i] == pixels[i % distance])
@@ -98,7 +98,7 @@ using Swag, Core
     const Data   = [0x6B_u8, 0x20, 0x9D, 0xF4, 0x12, 0x34, 0xC7, 0x80, 0x45, 0xBA, 0x0D, 0xE5, 0x60, 0x9F, 0xE0, 0x73]
     const Counts = [3_u32, 11, 32, 14, 32, 26, 10]
     const Fields = [3_u32, 0x40D, 0xD04BD274, 0x31C, 0x50DBA458, 0x209F60E, 0x1CF]
-    let data   = cast(const [*] u8, &Data[0])
+    let data   = cast([*] const u8, ref Data[0])
     var reader = Webp.LosslessBitReader{ptr: data, last: data + Data.count}
     for i in Counts.count
     {
@@ -107,7 +107,7 @@ using Swag, Core
     }
 
     var error: Swag.Error
-    discard catch reader.read(1) as error
+    discard catch reader.read(1) into error
     Swag.require(error.value() != null)
 }
 
@@ -127,7 +127,7 @@ using Swag, Core
     for checkpoint in Checkpoints
     {
         var partition: Webp.Vp8Partition
-        partition.init(&Data[0], checkpoint.bytes)
+        partition.init(ref Data[0], checkpoint.bytes)
         var bits: s32
         var code: u64
         for i in 256
@@ -151,7 +151,7 @@ using Swag, Core
 // Canonical byte literals must work for every bit alignment and leave the following field unread.
 #test
 {
-    func(CHANNELS: u32) check(source: const [*] u8, shift, color: u32)
+    func check!{CHANNELS: u32}(source: [*] const u8, shift, color: u32)
     {
         const Count = 23_u32
         const Guard = 0xE2A76D61_u32
@@ -163,7 +163,7 @@ using Swag, Core
         var reference = reader
         discard expect reader.read(shift)
         discard expect reference.read(shift)
-        let decoded = Webp.losslessDecodeByteLiterals!{CHANNELS}(&reader, &actual[1], Count, color)
+        let decoded = Webp.losslessDecodeByteLiterals!{CHANNELS}(ref reader, ref actual[1], Count, color)
         Swag.require(decoded)
 
         for i in Count
@@ -192,7 +192,7 @@ using Swag, Core
         var short = Webp.LosslessBitReader{ptr: source, last: source + Count * CHANNELS - 1}
         discard expect short.read(shift)
         let saved  = short
-        let danger = Webp.losslessDecodeByteLiterals!{CHANNELS}(&short, &actual[1], Count, color)
+        let danger = Webp.losslessDecodeByteLiterals!{CHANNELS}(ref short, ref actual[1], Count, color)
         Swag.require(not danger)
         Swag.require(short.ptr == saved.ptr and short.nBits == saved.nBits and short.bits == saved.bits)
     }
@@ -205,9 +205,9 @@ using Swag, Core
 
     for shift in 8_u32
     {
-        check!{1}(&source[0], shift, 0xA042000F)
-        check!{3}(&source[0], shift, 0xA0000000)
-        check!{4}(&source[0], shift, 0)
+        check!{1}(ref source[0], shift, 0xA042000F)
+        check!{3}(ref source[0], shift, 0xA0000000)
+        check!{4}(ref source[0], shift, 0)
     }
 }
 
@@ -220,8 +220,8 @@ using Swag, Core
     for size in [1_u32, 7, 8, 9, 15, 16]
     {
         var reference, faster: Webp.Vp8Partition
-        reference.init(&Data[0], size)
-        faster.init(&Data[0], size)
+        reference.init(ref Data[0], size)
+        faster.init(ref Data[0], size)
         for index in 256
         {
             let magnitudeProbability = cast(u8, ((index * 29) & 0xFF))
@@ -249,7 +249,7 @@ using Swag, Core
 #test
 {
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: &input[0]}
+    var decoder = Webp.Vp8Decoder{source: ref input[0]}
     for coefficient in [-32768_s32, -2048, -1025, -9, -4, 0, 3, 4, 9, 1024, 2048, 32767]
     {
         decoder.coeff[0] = cast(s16, coefficient)
@@ -264,7 +264,7 @@ using Swag, Core
                 }
             }
 
-            Webp.vp8InverseDct4Dc(&decoder, 22, x, 0)
+            Webp.vp8InverseDct4Dc(ref decoder, 22, x, 0)
             for row in 4_s32
             {
                 for column in 32_s32
@@ -321,9 +321,9 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
                 payload[i + 1] = cast #wrap(u8, (cast(s32, expected[i]) - prediction))
             }
 
-            let container = Webp.Container{alpha: {data: &payload[0], size: cast(u32, pixels + 1)}}
+            let container = Webp.Container{alpha: {data: ref payload[0], size: cast(u32, pixels + 1)}}
             var storage: Array!{u8}
-            let decoded   = unwrap (expect Webp.vp8DecodeAlpha(container, width, Height, &storage))
+            let decoded   = unwrap (expect Webp.vp8DecodeAlpha(container, width, Height, ref storage))
             for i in pixels
             {
                 Swag.require(decoded[i] == expected[i])
@@ -346,8 +346,8 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
     const Width  = 33_s32
     const Height = 3_s32
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: &input[0], header: {width: Width, height: Height}, mbWidth: 3, mbHeight: 1}
-    Webp.vp8AllocatePlanes(&decoder, 1)
+    var decoder = Webp.Vp8Decoder{source: ref input[0], header: {width: Width, height: Height}, mbWidth: 3, mbHeight: 1}
+    Webp.vp8AllocatePlanes(ref decoder, 1)
 
     var alpha: Array!{u8}
     alpha.resize(Width * Height)
@@ -371,9 +371,9 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
     var rgba: Image
     rgba.init(Width, Height, .RGBA8)
     opaque.allocPixels()
-    Webp.vp8WriteRgbaRow(&decoder, null, &opaque, 0, 0)
+    Webp.vp8WriteRgbaRow(ref decoder, null, ref opaque, 0, 0)
     rgba.allocPixels()
-    Webp.vp8WriteRgbaRow(&decoder, alpha.buffer, &rgba, 0, 0)
+    Webp.vp8WriteRgbaRow(ref decoder, alpha.buffer, ref rgba, 0, 0)
     for row in Height
     {
         for x in Width
@@ -508,7 +508,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     var image = Image.create(1, 1, .Gray16)
     cast([*] u16, image.pixels.storage())[0] = 0x1234
     var errorOutcome: Swag.Error
-    catch { discard try image.encodeToBytes("unsupported.webp") } as errorOutcome
+    catch { discard try image.encodeToBytes("unsupported.webp") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -626,7 +626,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         0xBC, 0x01]
     let image = expect Image.decode("grouped-palette.webp", Fixture)
     Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == .RGBA8)
-    let pixels = cast(const [*] u32, image.pixels.storage())
+    let pixels = cast([*] const u32, image.pixels.storage())
     for y in 3
     {
         let color = cast(u32, (5 - 2 * y)) * 0x010101
@@ -773,7 +773,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 {
     var source: Image
     var encodeErrorOutcome: Swag.Error
-    discard catch source.encode("memory.webp") as encodeErrorOutcome
+    discard catch source.encode("memory.webp") into encodeErrorOutcome
     let encodeError = encodeErrorOutcome.value()
     Swag.require(encodeError != null)
 }
@@ -841,13 +841,13 @@ func assertEncodedWebpRoundtrip(source: Image)
         'R', 'I', 'F', 'F', 4, 0, 0, 0, 'N', 'O', 'P', 'E']
     var decoded:     Image
     var err5Outcome: Swag.Error
-    catch { decoded = try Image.decode("bad.webp", Swag.makeSlice(&bad[0], bad.count), {}) } as err5Outcome
+    catch { decoded = try Image.decode("bad.webp", Swag.makeSlice(ref bad[0], bad.count), {}) } into err5Outcome
     let err5 = err5Outcome.value()
     Swag.require(err5 != null)
 
     let bytes = expect File.readAllBytes(getTestDataPath("gopher-doc.lossless.webp"))
     var err7Outcome: Swag.Error
-    catch { decoded = try Image.decode("truncated.webp", Swag.makeSlice(bytes.buffer, 32), {}) } as err7Outcome
+    catch { decoded = try Image.decode("truncated.webp", Swag.makeSlice(bytes.buffer, 32), {}) } into err7Outcome
     let err7 = err7Outcome.value()
     Swag.require(err7 != null)
 }
@@ -881,12 +881,12 @@ func assertEncodedWebpRoundtrip(source: Image)
 
     var image: Image
     var versionErrorOutcome: Swag.Error
-    catch { image = try Image.decode("reserved-version.webp", bytes.toSlice()) } as versionErrorOutcome
+    catch { image = try Image.decode("reserved-version.webp", bytes.toSlice()) } into versionErrorOutcome
     Swag.require(versionErrorOutcome.value() != null)
 
     bytes[frameOffset] = frameTag & 0xEF
     var showFrameErrorOutcome: Swag.Error
-    catch { image = try Image.decode("hidden-frame.webp", bytes.toSlice()) } as showFrameErrorOutcome
+    catch { image = try Image.decode("hidden-frame.webp", bytes.toSlice()) } into showFrameErrorOutcome
     Swag.require(showFrameErrorOutcome.value() != null)
 }
 
@@ -897,7 +897,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     bytes[67] |= 4     // First ANMF frame flags: only bits 0 and 1 are defined.
     var reader:       ImageReader
     var errorOutcome: Swag.Error
-    catch { reader = try ImageReader.decode("reserved-frame-flags.webp", bytes.toSlice()) } as errorOutcome
+    catch { reader = try ImageReader.decode("reserved-frame-flags.webp", bytes.toSlice()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -977,7 +977,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     var decoded: Image
     var decodeErrorOutcome: Swag.Error
-    catch { decoded = try Image.decode("animated.webp", Swag.makeSlice(&animated[0], animated.count), {}) } as decodeErrorOutcome
+    catch { decoded = try Image.decode("animated.webp", Swag.makeSlice(ref animated[0], animated.count), {}) } into decodeErrorOutcome
     let decodeError = decodeErrorOutcome.value()
     Swag.require(decodeError != null)
 }
@@ -1012,10 +1012,10 @@ func assertEncodedWebpRoundtrip(source: Image)
 
     for mode in 2
     {
-        let data  = mode ? cast(const [..] u8, DistinctAlpha) : cast(const [..] u8, UniformRgba)
+        let data  = mode ? cast([..] const u8, DistinctAlpha) : cast([..] const u8, UniformRgba)
         let image = expect Image.decode("grouped-bytes.webp", data)
         Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == .RGBA8)
-        let pixels = cast(const [*] u32, image.pixels.storage())
+        let pixels = cast([*] const u32, image.pixels.storage())
         for row in 3
         {
             let y = 2 - row

@@ -14,8 +14,8 @@ using Core, Pixel, Video, Audio
     var audio: VideoRecordingAudio
     audio.microphoneQueue = expect CaptureQueue.create(48_000, 1, 0, 48_000, slots: 16)
     audio.systemQueue     = expect CaptureQueue.create(48_000, 2, 0, 48_000, slots: 16)
-    audio.microphonePump  = expect VideoAudioPump.create(&session, &audio.microphoneQueue, 0)
-    audio.systemPump      = expect VideoAudioPump.create(&session, &audio.systemQueue, 1)
+    audio.microphonePump  = expect VideoAudioPump.create(ref session, ref audio.microphoneQueue, 0)
+    audio.systemPump      = expect VideoAudioPump.create(ref session, ref audio.systemQueue, 1)
     audio.wantsMicrophone = true
     audio.wantsSystem     = true
     var mono:   [960] s16
@@ -67,7 +67,7 @@ using Core, Pixel, Video, Audio
     var fragmentOffset: u64
     var fragmentCount:  u32
     var frameCount:     u64
-    while expect cursor.nextPacket(&packet)
+    while expect cursor.nextPacket(ref packet)
     {
         Swag.require(packet.isVideo)
         if packet.fragmentOffset != fragmentOffset

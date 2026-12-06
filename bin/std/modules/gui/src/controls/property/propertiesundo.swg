@@ -28,7 +28,7 @@ internal struct PropFieldValue
         isString: bool               // Whether the value is a String copied by content.
         n:        u64                // Number of captured instances.
         sz:       u64                // Per-instance byte size, for raw bytes only.
-        addrs:    Array!{*u8?}       // Field address in each captured instance.
+        addrs:    Array!{maybe *u8}       // Field address in each captured instance.
         bytes:    Array!{u8}         // `n * sz` contiguous raw bytes, for raw bytes only.
         strings:  Array!{String}     // `n` strings, for a String only.
     }
@@ -38,7 +38,7 @@ internal impl PropFieldValue
 {
     // True for the types the grid can snapshot/restore safely: dynamic String (by content) or
     // any POD value (native/enum/bool/color/vector/POD struct/static array of POD).
-    func canSnapshot(type: typeinfo?)->bool
+    func canSnapshot(type: maybe typeinfo)->bool
     {
         if not type
         {
@@ -96,7 +96,7 @@ internal impl PropFieldValue
             .strings.reserve(.n)
             for k in .n
             {
-                .strings.add(cast(const *String, unwrap .addrs[k])[])
+                .strings.add(deref cast(*const String, unwrap .addrs[k]))
             }
         }
         else
@@ -131,7 +131,7 @@ internal impl PropFieldValue
         {
             for k in .n
             {
-                cast(*String, unwrap .addrs[k])[] = .strings[k]
+                deref cast(*String, unwrap .addrs[k]) = .strings[k]
             }
         }
         else
@@ -254,7 +254,7 @@ internal impl Properties
             return
         }
 
-        if item.undoValue.valid and not item.undoValue.isEqual(&cur)
+        if item.undoValue.valid and not item.undoValue.isEqual(ref cur)
         {
             if .dragItem == item and .dragCmd
             {
@@ -345,7 +345,7 @@ impl Properties
     //
     // Property edits and the host's other commands then share a single undo timeline. The grid
     // must stay alive as long as the external manager holds commands recorded by it.
-    mtd setExternalUndoMgr(mgr: *UndoManager?)
+    mtd setExternalUndoMgr(mgr: maybe *UndoManager)
     {
         .externUndoMgr = mgr
     }
@@ -390,5 +390,5 @@ impl Properties
 
 internal impl Properties
 {
-    mtd activeUndoMgr()->*UndoManager => .externUndoMgr orelse &.undoMgr
+    mtd activeUndoMgr()->*UndoManager => .externUndoMgr orelse ref .undoMgr
 }

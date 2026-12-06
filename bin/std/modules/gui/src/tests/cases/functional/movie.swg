@@ -68,7 +68,7 @@ using Core, Pixel
 
     var host: Testing.HeadlessHost
     host.setup(300, 200)
-    let view = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
     expect view.loadMovie(guiTestDataPath("imageset-icons.ico").toString())
     Swag.require(not view.movie.isAnimated() and view.movie.isPaused and view.movie.frameIndex == 1)
     Swag.require(view.uploadedTexture.width == 4)

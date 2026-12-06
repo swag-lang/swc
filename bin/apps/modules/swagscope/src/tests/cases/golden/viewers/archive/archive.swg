@@ -14,21 +14,21 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
 
     var host: Testing.HeadlessHost
     host.setup(1180, 720)
-    shipFrame(&host)
+    shipFrame(ref host)
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .thumbnailMode = true
         .resize(1180, 720)
         .openFile(archiveFile)
     }
 
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
 
     let viewer = assume cast(*Archive.Panel, window.currentView)
-    completeViewerBackgroundLoad(&host, &viewer.load)
+    completeViewerBackgroundLoad(ref host, ref viewer.load)
     Swag.require(viewer.list.lineCount() == 4)
     Swag.require(viewer.entryLines.count == 2)
 
@@ -36,7 +36,7 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
     // checking that the viewer supplied icons, then render fixed folder/JSON/text inputs.
     let iconFile  = scopeTestDataPath("viewer.archive.icons.png")
     let iconImage = expect Image.load(iconFile)
-    var icons     = ImageList.create(host.app.renderer.addImage(&iconImage), 16, 16)
+    var icons     = ImageList.create(host.app.renderer.addImage(ref iconImage), 16, 16)
     defer icons.release(host.app.renderer)
     Swag.require(icons.frameCount == 3)
     for index in viewer.list.lineCount()
@@ -45,7 +45,7 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
         let item = row.itemAt(0)
         Swag.require(item.icon.isValid())
         let frame = row.canExpand() ? 0 : item.name == "sample.json" ? 1 : 2
-        item.icon = Icon.from(&icons, frame)
+        item.icon = Icon.from(ref icons, frame)
     }
 
     let line         = unwrap viewer.entryLines[1]
@@ -72,22 +72,22 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
     Swag.require(embedded.currentView != null)
 
     let textView = assume cast(*PlainText.Panel, embedded.currentView)
-    completeTextReads(&host, textView)
+    completeTextReads(ref host, textView)
     host.fireTimer(textView.loadTimer)
 
     Swag.require(not viewer.embedded.isLoading())
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.archive.document")
-    assertScopeAnchoredMenu(&host, window, embedded.viewerMenu, "menus.archive.viewer")
+    assertScopeImageGolden(ref image, "viewer.archive.document")
+    assertScopeAnchoredMenu(ref host, window, embedded.viewerMenu, "menus.archive.viewer")
 
     var matches: Array!{Viewer.SearchMatch}
-    let session = &window.instances[window.activeChoiceIndex]
-    collectViewerMatches(unwrap session.collectMatches, "readme", &matches)
+    let session = ref window.instances[window.activeChoiceIndex]
+    collectViewerMatches(unwrap session.collectMatches, "readme", ref matches)
     Swag.require(matches.count == 1 and matches[0].major == 1)
     let revealed = session.revealMatch!(matches[0], "readme")
     Swag.require(revealed)
     var bounds: Math.Rectangle
-    Swag.require(session.searchBounds!(matches[0], &bounds) and not bounds.isEmpty())
+    Swag.require(session.searchBounds!(matches[0], ref bounds) and not bounds.isEmpty())
     session.clearSearch!()
 
     defer discard catch host.app.setLanguage(ReferenceLanguage)
@@ -104,5 +104,5 @@ func archiveViewerFixturePath()->String => scopeTestDataPath("viewer.archive.zip
     Swag.require(viewer.facts.isLocallyVisible() and not viewer.returnBar.isLocallyVisible())
     Swag.require(embedded.currentView == null and viewer.previewFile.isEmpty())
     var entries = host.renderSettled(window)
-    assertScopeImageGolden(&entries, "viewer.archive.entries")
+    assertScopeImageGolden(ref entries, "viewer.archive.entries")
 }

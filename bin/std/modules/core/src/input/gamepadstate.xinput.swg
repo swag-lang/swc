@@ -82,7 +82,7 @@ private func rawButtons(buttons: u16)->RawGamepadButtons
 func readRawGamepadState(padIndex: u32)->RawGamepadState fail
 {
     var state: XINPUT_STATE
-    let status = XInputGetState(padIndex, &state)
+    let status = XInputGetState(padIndex, ref state)
     switch status
     {
     case ERROR_SUCCESS: break

@@ -13,7 +13,7 @@ internal struct Decoder {}
 
 private struct Cursor
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     at:    u64
 }
 
@@ -29,7 +29,7 @@ private struct Bitmap
     bits:          u16
     version:       u8
     compressed:    bool
-    bytes:         const [..] u8
+    bytes:         [..] const u8
     palette:       Palette
 }
 
@@ -42,14 +42,14 @@ private struct Output
 }
 
 #[Swag.Inline]
-private func readU16(source: const [*] u8)->u16 => cast(u16, source[0]) | (cast(u16, source[1]) << 8)
+private func readU16(source: [*] const u8)->u16 => cast(u16, source[0]) | (cast(u16, source[1]) << 8)
 
-private func readU32(source: const [*] u8)->u32 => cast(u32, readU16(source)) | (cast(u32, readU16(source + 2)) << 16)
+private func readU32(source: [*] const u8)->u32 => cast(u32, readU16(source)) | (cast(u32, readU16(source + 2)) << 16)
 
 private impl Cursor
 {
     #[Swag.Inline]
-    mtd take(count: u64)->const [*] u8 fail
+    mtd take(count: u64)->[*] const u8 fail
     {
         if count > .bytes.count - .at
         {
@@ -84,7 +84,7 @@ private impl Cursor
 
 private impl Palette
 {
-    mtd read(bytes: const [..] u8, channels: u64) fail
+    mtd read(bytes: [..] const u8, channels: u64) fail
     {
         if bytes.count < 4
         {
@@ -126,7 +126,7 @@ private impl Palette
 
 private impl Bitmap
 {
-    func read(buffer: const [..] u8)->Bitmap fail
+    func read(buffer: [..] const u8)->Bitmap fail
     {
         if buffer.count < HeaderSize or readU32(buffer.buffer) != Signature or buffer[9] != 0x16
         {
@@ -263,7 +263,7 @@ private impl Output
     }
 }
 
-private func unpackV1(source: const [..] u8, raster: *Output) fail
+private func unpackV1(source: [..] const u8, raster: *Output) fail
 {
     var input: Cursor = {bytes: source}
     while raster.position < raster.count
@@ -294,7 +294,7 @@ private func unpackV1(source: const [..] u8, raster: *Output) fail
     }
 }
 
-private func repeatSample(raster: *Output, sample: const [*] u8, size, count: u64) fail
+private func repeatSample(raster: *Output, sample: [*] const u8, size, count: u64) fail
 {
     let target = try raster.advance(size * count)
     if size == 1
@@ -309,7 +309,7 @@ private func repeatSample(raster: *Output, sample: const [*] u8, size, count: u6
     }
 }
 
-private func unpackV2(source: const [..] u8, raster: *Output) fail
+private func unpackV2(source: [..] const u8, raster: *Output) fail
 {
     var input:   Cursor = {bytes: source}
     var pattern: [8] u8
@@ -326,7 +326,7 @@ private func unpackV2(source: const [..] u8, raster: *Output) fail
                 fail InvalidFormatError{"WPG2 sample size is outside its supported range"}
             }
 
-            Swag.init(&pattern)
+            Swag.init(ref pattern)
 
         case 0x7E:
             fail UnsupportedFormatError{"WPG2 XOR raster prediction is unsupported"}
@@ -367,7 +367,7 @@ private func unpackV2(source: const [..] u8, raster: *Output) fail
     }
 }
 
-private func(BITS: u64, CHANNELS: u64) expandIndices(source: const [*] u8, target: [*] u8, width: u64, palette: const *Palette) fail
+private func expandIndices!{BITS: u64, CHANNELS: u64}(source: [*] const u8, target: [*] u8, width: u64, palette: *const Palette) fail
 {
     const Mask = (1_u32 << BITS) - 1
     for x in width
@@ -393,17 +393,17 @@ private func(BITS: u64, CHANNELS: u64) expandIndices(source: const [*] u8, targe
         let output = target + x * CHANNELS
         #static if CHANNELS == 4
         {
-            cast(*u32, output)[] = cast(const *u32, rgb)[]
+            deref cast(*u32, output) = deref cast(*const u32, rgb)
         }
         else
         {
-            cast(*u16, output)[] = cast(const *u16, rgb)[]
+            deref cast(*u16, output) = deref cast(*const u16, rgb)
             output[2] = rgb[2]
         }
     }
 }
 
-private func(CHANNELS: u64) writeIndexedRow(source: const [*] u8, target: [*] u8, width: u64, bits: u16, palette: const *Palette) fail
+private func writeIndexedRow!{CHANNELS: u64}(source: [*] const u8, target: [*] u8, width: u64, bits: u16, palette: *const Palette) fail
 {
     switch bits
     {
@@ -419,7 +419,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"WPG - WordPerfect Graphics", ".wpg"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let bitmap   = try Bitmap.read(buffer)
         let hasAlpha = bitmap.bits != 24 and bitmap.palette.hasAlpha(bitmap.bits)
@@ -449,11 +449,11 @@ internal impl IImageDecoder for Decoder
             var raster: Output = {unpacked.storage(), rasterBytes, rowBytes, 0}
             if bitmap.version == 1
             {
-                try unpackV1(bitmap.bytes, &raster)
+                try unpackV1(bitmap.bytes, ref raster)
             }
             else
             {
-                try unpackV2(bitmap.bytes, &raster)
+                try unpackV2(bitmap.bytes, ref raster)
             }
 
             source = unpacked.storage()
@@ -471,11 +471,11 @@ internal impl IImageDecoder for Decoder
             }
             else if hasAlpha
             {
-                try writeIndexedRow!{4}(row, target, width, bitmap.bits, &bitmap.palette)
+                try writeIndexedRow!{4}(row, target, width, bitmap.bits, ref bitmap.palette)
             }
             else
             {
-                try writeIndexedRow!{3}(row, target, width, bitmap.bits, &bitmap.palette)
+                try writeIndexedRow!{3}(row, target, width, bitmap.bits, ref bitmap.palette)
             }
         }
 

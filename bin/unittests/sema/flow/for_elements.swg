@@ -14,13 +14,13 @@ struct ForeachAliasBuffer
 impl ForeachAliasBuffer
 {
     #[Macro, Swag.CalleeReturn]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for idx in (.data).count
         {
             #static if ptr
             {
-                #inject(stmt, item = &me.data[idx], index = idx)
+                #inject(stmt, item = ref me.data[idx], index = idx)
             }
             else
             {
@@ -68,7 +68,7 @@ func semaTest003()
 func semaTest004()
 {
     var arr: [2] u32 = [10_u32, 20]
-    for &v in arr
+    for ref v in arr
     {
         var x = v
         discard x
@@ -179,8 +179,8 @@ func semaTest011()
 
     for c, i in text
     {
-        var cell: *u32 = &freq[i, c - 'a']
-        cell[] += 1_u32
+        var cell: *u32 = ref freq[i, c - 'a']
+        deref cell += 1_u32
     }
 }
 

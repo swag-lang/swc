@@ -24,7 +24,7 @@ struct ThemeStyle
 
     // The shared theme this style resolves against, and whether it must be resolved again.
     // The style takes and releases the reference itself, so its count stays correct.
-    refr:  *ThemeStyleRef?     // Reference-counted theme this style resolves to.
+    refr:  maybe *ThemeStyleRef     // Reference-counted theme this style resolves to.
     dirty: bool     // Whether the style sheets must be applied again.
 }
 
@@ -93,7 +93,7 @@ impl ThemeStyle
     {
         .free()
         let theme = Memory.new!{Theme}()
-        theme[] = parent.refr!.theme[]
+        deref theme = deref parent.refr!.theme
         .set(theme)
     }
 
@@ -122,7 +122,7 @@ impl ThemeStyle
         evt.accepted = false
         evt.style    = me
         evt.parent   = parent
-        owner.sendEvent(&evt)
+        owner.sendEvent(ref evt)
 
         // Nothing to override
         if .styleSheetColors.isEmpty() and
@@ -147,14 +147,14 @@ impl ThemeStyle
         if not .styleSheetColors.isEmpty()
         {
             var tf: File.TweakFile
-            tf.registerFolder!{ThemeColors}(&own.theme.colors)
+            tf.registerFolder!{ThemeColors}(ref own.theme.colors)
             catch tf.parse(.styleSheetColors)
         }
 
         if not .styleSheetMetrics.isEmpty()
         {
             var tf: File.TweakFile
-            tf.registerFolder!{ThemeMetrics}(&own.theme.metrics)
+            tf.registerFolder!{ThemeMetrics}(ref own.theme.metrics)
             catch tf.parse(.styleSheetMetrics)
         }
     }
@@ -200,7 +200,7 @@ impl ThemeStyle
     mtd const resolvedFont()->FontFamily
     {
         var result: #returntype
-        let df = &.refr!.theme.res.fontDefault
+        let df = ref .refr!.theme.res.fontDefault
         result.regular    = .font.regular orelse df.regular
         result.bold       = .font.bold orelse df.bold
         result.italic     = .font.italic orelse df.italic
@@ -225,7 +225,7 @@ impl ThemeStyle
     // Removes every local font-face override.
     mtd clearFont()
     {
-        Swag.init(&.font, 1)
+        Swag.init(ref .font, 1)
         .dirty = true
     }
 }

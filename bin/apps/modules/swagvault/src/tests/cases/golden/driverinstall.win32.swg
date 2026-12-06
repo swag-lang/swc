@@ -6,16 +6,16 @@
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25)
+    let window = testSetupMainWindow(ref host, 1.25)
     expect host.app.setLanguage("fr")
     defer expect host.app.setLanguage(ReferenceLanguage)
     host.theme.setDark()
     host.notify(.ThemeChanged)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -24,12 +24,12 @@
         {
             if surface.view() is MessageDlg as dialog
             {
-                captured[] = true
+                deref captured = true
                 Testing.assertContentFits(dialog)
                 host.keyPress(.Tab)
                 host.keyPress(.Tab, .Shift)
                 let image = host.renderSurface(surface)
-                Pixel.Testing.assertImageGolden(&image, "winfsp.choice.encre")
+                Pixel.Testing.assertImageGolden(ref image, "winfsp.choice.encre")
                 dialog.closeWithResult(Dialog.BtnCancel)
                 return
             }
@@ -45,13 +45,13 @@
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     host.theme.setLight()
     host.notify(.ThemeChanged)
     window.preferPortableWinFsp = true
     window.showPage(.Options, animate: false)
     let scroll = window.optionsPage.scroll
     scroll.setScrollPos(0, scroll.scrollSize.y)
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "winfsp.options.papier")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "winfsp.options.papier")
 }

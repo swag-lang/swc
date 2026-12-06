@@ -88,7 +88,7 @@ impl CaptureMicrophone
 
         var count = 0_u32
         var packet: WasapiCapturePacket
-        while try .native.nextPacket(&packet)
+        while try .native.nextPacket(ref packet)
         {
             defer #fail discard catch .native.releasePacket()
             count += 1
@@ -109,7 +109,7 @@ impl CaptureMicrophone
             {
                 if .format.sampleFormat == .Pcm16
                 {
-                    let pcm = cast(const [*] s16, unwrap packet.data)
+                    let pcm = cast([*] const s16, unwrap packet.data)
                     try .feeder.pushPcm16(Swag.makeSlice(pcm, cast(u64, packet.frames) * .format.channels),
                                           packet.timestamp100ns,
                                           packet.devicePosition,
@@ -117,7 +117,7 @@ impl CaptureMicrophone
                 }
                 else
                 {
-                    let pcm = cast(const [*] f32, unwrap packet.data)
+                    let pcm = cast([*] const f32, unwrap packet.data)
                     try .feeder.pushFloat32(Swag.makeSlice(pcm, cast(u64, packet.frames) * .format.channels),
                                             packet.timestamp100ns,
                                             packet.devicePosition,

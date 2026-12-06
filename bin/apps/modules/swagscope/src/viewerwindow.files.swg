@@ -175,7 +175,7 @@ impl ViewerWindow
             document.text      = colors.label_Text
             document.softText  = colors.label_TextLight
             document.faintText = colors.label_TextFaint
-            .surface?.wnd.setChromePalette(&document)
+            .surface?.wnd.setChromePalette(ref document)
             .style.setStyleSheetColors(Format.toString("ground 0x%{X08}", document.ground.argb))
         }
         else
@@ -220,7 +220,7 @@ impl ViewerWindow
         }
 
         .recentOpened.resize(.recent.count)
-        for one, index in .recent where one[] == fileName
+        for one, index in .recent where deref one == fileName
         {
             .recent.removeAtOrdered(index)
             .recentOpened.removeAtOrdered(index)
@@ -314,7 +314,7 @@ impl ViewerWindow
             return ""
         }
 
-        let item = &explorer.entries[explorer.selected]
+        let item = ref explorer.entries[explorer.selected]
         return item.directory ? "" : item.path.toString()
     }
 
@@ -406,7 +406,7 @@ impl ViewerWindow
     mtd forgetRecent(fileName: string)
     {
         .recentOpened.resize(.recent.count)
-        for one, index in .recent where one[] == fileName
+        for one, index in .recent where deref one == fileName
         {
             .recent.removeAtOrdered(index)
             .recentOpened.removeAtOrdered(index)
@@ -545,7 +545,7 @@ impl ViewerWindow
         {
             let files = .imageSiblings()
             var current: u64
-            for file, index in files where file[] == .currentFile
+            for file, index in files where deref file == .currentFile
             {
                 current = index
                 break
@@ -563,7 +563,7 @@ impl ViewerWindow
         .navigateAmong(delta, .siblings.toSlice(), .siblingIndex)
     }
 
-    private mtd navigateAmong(delta: s32, files: const [..] String, current: u64)
+    private mtd navigateAmong(delta: s32, files: [..] const String, current: u64)
     {
         if files.count <= 1
         {
@@ -595,9 +595,9 @@ impl ViewerWindow
         }
 
         let pluginIndex = .choices[.activeChoiceIndex].pluginIndex
-        for file in .folderFiles where .index.offersViewer(file[], pluginIndex)
+        for file in .folderFiles where .index.offersViewer(deref file, pluginIndex)
         {
-            result.add(file[])
+            result.add(deref file)
         }
 
         return result
@@ -610,9 +610,9 @@ impl ViewerWindow
         for file in .folderFiles
         {
             var pluginIndex: u64
-            if .index.namePlugin(file[], &pluginIndex) and .index.plugins[pluginIndex].key == "image"
+            if .index.namePlugin(deref file, ref pluginIndex) and .index.plugins[pluginIndex].key == "image"
             {
-                result.add(file[])
+                result.add(deref file)
             }
         }
 

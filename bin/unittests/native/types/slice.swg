@@ -1,8 +1,8 @@
 #global private
 
-var A: [..] s32?
-#assert(#typeof(A) == [..] s32?)
-#assert(#nameof(#typeof(A)) == "[..] s32?")
+var A: maybe [..] s32
+#assert(#typeof(A) == maybe [..] s32)
+#assert(#nameof(#typeof(A)) == "maybe [..] s32")
 
 #test
 {
@@ -15,14 +15,14 @@ var A: [..] s32?
 
 #test
 {
-    var c: const [..] u8 = "abc"
+    var c: [..] const u8 = "abc"
     Swag.require(c[0] == 'a')
     Swag.require(c.count == 3)
 }
 
 #test
 {
-    const s: const [..] s32 = [1, 2, 3]
+    const s: [..] const s32 = [1, 2, 3]
     Swag.require(s.count == 3)
     Swag.require(s[0] == 1)
     Swag.require(s[2] == 3)
@@ -31,7 +31,7 @@ var A: [..] s32?
 #test
 {
     var a: [3] s32        = [1, 2, 3]
-    var s: const [..] s32 = a
+    var s: [..] const s32 = a
     Swag.require(s.count == 3)
     Swag.require(s[1] == 2)
 }
@@ -47,7 +47,7 @@ var A: [..] s32?
 
 #test
 {
-    const s: const [..] u16 = [1_u8, 2_u16, 3]
+    const s: [..] const u16 = [1_u8, 2_u16, 3]
     Swag.require(s.count == 3)
     Swag.require(s[0] == 1_u16)
     Swag.require(s[2] == 3_u16)
@@ -123,21 +123,21 @@ var A: [..] s32?
 #test
 {
     var arr:    [5] s32  = [10, 20, 30, 40, 50]
-    var arrRef: *[5] s32 = &arr
-    let arrSlice         = arrRef[][1 to 3]
+    var arrRef: *[5] s32 = ref arr
+    let arrSlice         = (deref arrRef)[1 to 3]
     Swag.require(arrSlice.count == 3)
     Swag.require(arrSlice[0] == 20)
     arrSlice[1] = 77
     Swag.require(arr[2] == 77)
 
     var view:    [..] s32        = arr
-    let viewRef: const *[..] s32 = &view
-    let sub = viewRef[][1 until 3]
+    let viewRef: *const ([..] s32) = ref view
+    let sub = (deref viewRef)[1 until 3]
     Swag.require(sub.count == 2)
     Swag.require(sub[0] == 20)
     Swag.require(sub[1] == 77)
 
     let text = "string"
-    let textRef: const *string = &text
-    Swag.require(textRef[][1 to 3] == "tri")
+    let textRef: *const string = ref text
+    Swag.require((deref textRef)[1 to 3] == "tri")
 }

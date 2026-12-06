@@ -33,8 +33,8 @@ const Unvisited = 0xFFFFFFFF_u32
 
 struct Grid
 {
-    cells:   [*] u8?
-    dist:    [*] u32?     // distance from S along the single path
+    cells:   maybe [*] u8
+    dist:    maybe [*] u32     // distance from S along the single path
     w:       u32
     h:       u32
     sr:      u32
@@ -47,8 +47,8 @@ struct Grid
 func gridInit()->Grid
 {
     var g: Grid
-    g.cells = cast([*] u8?, testAlloc(cast(u64, MaxCells)))
-    g.dist  = cast([*] u32?, testAlloc(cast(u64, MaxCells) * #sizeof(u32)))
+    g.cells = cast(maybe [*] u8, testAlloc(cast(u64, MaxCells)))
+    g.dist  = cast(maybe [*] u32, testAlloc(cast(u64, MaxCells) * #sizeof(u32)))
     let cells = unwrap g.cells
     let dist  = unwrap g.dist
     for index in MaxCells
@@ -135,7 +135,7 @@ func parseGrid(text: string)->Grid
 {
     var g     = gridInit()
     let cells = unwrap g.cells
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var row: u32
     var col: u32
 
@@ -303,12 +303,12 @@ struct SolveResult
 func solve(text: string, minSaving: u32)->SolveResult
 {
     var g = parseGrid(text)
-    defer gridFree(&g)
-    tracePath(&g)
+    defer gridFree(ref g)
+    tracePath(ref g)
 
     var result: SolveResult
-    result.part1 = countCheats(&g, 2, minSaving)
-    result.part2 = countCheats(&g, 20, minSaving)
+    result.part1 = countCheats(ref g, 2, minSaving)
+    result.part2 = countCheats(ref g, 20, minSaving)
     return result
 }
 
@@ -320,7 +320,7 @@ func solve(text: string, minSaving: u32)->SolveResult
 #test
 {
     var g = parseGrid(SampleInput)
-    defer gridFree(&g)
+    defer gridFree(ref g)
     Swag.require(g.w == 15_u32)
     Swag.require(g.h == 15_u32)
     Swag.require(g.sr == 3_u32)
@@ -333,7 +333,7 @@ func solve(text: string, minSaving: u32)->SolveResult
 #test
 {
     var g = parseGrid(SampleInput)
-    defer gridFree(&g)
+    defer gridFree(ref g)
     Swag.require(not g.isOpen(0, 0))     // wall
     Swag.require(g.isOpen(1, 1))         // open
     Swag.require(g.cell(0, 0) == '#')
@@ -366,8 +366,8 @@ func solve(text: string, minSaving: u32)->SolveResult
 #test
 {
     var g = parseGrid(SampleInput)
-    defer gridFree(&g)
-    tracePath(&g)
+    defer gridFree(ref g)
+    tracePath(ref g)
     Swag.require(g.pathLen == 84_u32)
     Swag.require(g.distAt(g.sr, g.sc) == 0_u32)
     Swag.require(g.distAt(g.er, g.ec) == 84_u32)
@@ -391,7 +391,7 @@ func solve(text: string, minSaving: u32)->SolveResult
 #test
 {
     var g = gridInit()
-    defer gridFree(&g)
+    defer gridFree(ref g)
     g.w = 3; g.h = 3
     // ###
     // #S#   (S is also E)
@@ -401,7 +401,7 @@ func solve(text: string, minSaving: u32)->SolveResult
     cells[1 * MaxDim + 0] = '#'; cells[1 * MaxDim + 1] = 'S'; cells[1 * MaxDim + 2] = '#'
     cells[2 * MaxDim + 0] = '#'; cells[2 * MaxDim + 1] = '#'; cells[2 * MaxDim + 2] = '#'
     g.sr = 1; g.sc = 1; g.er = 1; g.ec = 1
-    tracePath(&g)
+    tracePath(ref g)
     Swag.require(g.pathLen == 0_u32)
 }
 
@@ -417,7 +417,7 @@ func solve(text: string, minSaving: u32)->SolveResult
 #test
 {
     var g = parseGrid(SampleInput)
-    defer gridFree(&g)
+    defer gridFree(ref g)
     Swag.require(g.inBounds(0, 0))
     var neg: s32 = -1
     Swag.require(not g.inBounds(neg, 0))

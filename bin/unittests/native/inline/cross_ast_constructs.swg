@@ -6,7 +6,7 @@
 // Instantiating a generic clones the method into its own Ast, so inlining it at the call site is
 // a genuine cross-Ast inline. The asserts verify the materialized cast computes correctly.
 
-struct(T) CrossAstCastProbe
+struct CrossAstCastProbe!{T}
 {
     val: T
 }

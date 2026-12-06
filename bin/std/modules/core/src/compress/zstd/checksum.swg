@@ -15,7 +15,7 @@ private func mergeLane(hash, value: u64)->u64 => (hash ^ hashRound(0, value)) * 
 
 // The Zstandard content checksum stores the lower 32 bits of XXH64.
 #[Swag.Safety(.Overflow, false)]
-func contentChecksum(bytes: const [..] u8)->u32
+func contentChecksum(bytes: [..] const u8)->u32
 {
     var offset = 0_u64
     var hash   = Prime5

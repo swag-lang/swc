@@ -16,8 +16,8 @@ impl Capture
         if seconds >= 3600
         {
             result.appendFormat("%:", seconds / 3600)
-            digit(&result, (seconds / 600) % 6)
-            digit(&result, (seconds / 60) % 10)
+            digit(ref result, (seconds / 600) % 6)
+            digit(ref result, (seconds / 60) % 10)
         }
         else
         {
@@ -25,12 +25,12 @@ impl Capture
         }
 
         result += ":"
-        digit(&result, (seconds % 60) / 10)
-        digit(&result, seconds % 10)
+        digit(ref result, (seconds % 60) / 10)
+        digit(ref result, seconds % 10)
         if tenths
         {
             result += "."
-            digit(&result, time / 100_000)
+            digit(ref result, time / 100_000)
         }
 
         return result
@@ -133,11 +133,11 @@ impl Capture
 
     // Makes a new animation capture in the library from the animated picture at `path`, its frames
     // written to a frame file; null when the picture holds fewer than two frames of animation.
-    func importAnimation(path: string)->*Capture? fail
+    func importAnimation(path: string)->maybe *Capture fail
     {
         let bytes  = try File.readAllBytes(path)
         var reader = try ImageReader.decode(path, bytes.toSlice())
-        let info   = &reader.info
+        let info   = ref reader.info
 
         var animated = 0
         for frame in info.frames where frame.kind == .Animation
@@ -213,7 +213,7 @@ impl Capture
         .playhead            = 0
         .mediaMissing        = false
 
-        .takeFrames(&frames)
+        .takeFrames(ref frames)
         try .showFrame(0)
     }
 
@@ -237,7 +237,7 @@ impl Capture
             return
         }
 
-        .takeFrames(&frames)
+        .takeFrames(ref frames)
         catch .showFrame(Math.min(.playhead, .timeline.frameCount - 1))
         {
             return
@@ -404,12 +404,12 @@ impl Capture
     {
         if .media == .Video
         {
-            try .frames!.readVideoInto(&.backImg, frame)
+            try .frames!.readVideoInto(ref .backImg, frame)
         }
         else
         {
             let picture = try .frames!.read(frame)
-            .backImg = picture[]
+            .backImg = deref picture
         }
 
         .playbackPlanar = false
@@ -428,7 +428,7 @@ impl Capture
             return
         }
 
-        try .frames!.readVideoPlanesInto(&.playbackPlanes, frame)
+        try .frames!.readVideoPlanesInto(ref .playbackPlanes, frame)
         .playbackPlanar = true
         .playhead       = frame
         .backgroundChanged()
@@ -439,8 +439,8 @@ impl Capture
     mtd presentPlaybackFrame(planes: *PlanarFrame, frame: u64)
     {
         var spare = #move .playbackPlanes
-        .playbackPlanes = #move planes[]
-        planes[]        = #move spare
+        .playbackPlanes = #move deref planes
+        deref planes        = #move spare
         .playbackPlanar = true
         .playhead       = frame
         .backgroundChanged()
@@ -501,7 +501,7 @@ impl Capture
     private mtd takeFrames(frames: *TimedReader)
     {
         let owned = Memory.new!{TimedReader}()
-        owned[] = #move frames[]
+        deref owned = #move deref frames
         .frames = owned
     }
 }

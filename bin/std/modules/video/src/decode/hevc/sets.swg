@@ -98,8 +98,8 @@ impl ScalingLists
     // Fills every matrix with sixteen, which is what a stream without scaling lists uses.
     mtd setFlat()
     {
-        Memory.set(&.lists, 16, #sizeof(.lists))
-        Memory.set(&.dc, 16, #sizeof(.dc))
+        Memory.set(ref .lists, 16, #sizeof(.lists))
+        Memory.set(ref .dc, 16, #sizeof(.dc))
     }
 
     // Reads one `scaling_list_data` structure, clause 7.3.4.
@@ -428,7 +428,7 @@ impl Sps
 
         for index in .numShortTermRps
         {
-            try readShortTermRps(reader, &.shortTermRps[0], index, .numShortTermRps)
+            try readShortTermRps(reader, ref .shortTermRps[0], index, .numShortTermRps)
         }
 
         .longTermRefPics = reader.bit() != 0
@@ -619,7 +619,7 @@ impl Pps
     //
     // `sps` is the sequence this set refers to, which the caller resolved from the identifier the
     // set carries: the tile geometry cannot be derived without it.
-    mtd read(reader: *BitReader, sps: const *Sps) fail
+    mtd read(reader: *BitReader, sps: *const Sps) fail
     {
         .spsId = reader.ue()
         .dependentSliceSegments  = reader.bit() != 0
@@ -795,7 +795,7 @@ impl Pps
     }
 
     // Computes the tile column and row boundaries of clause 6.5.1, in coding tree blocks.
-    private mtd deriveTiles(sps: const *Sps) fail
+    private mtd deriveTiles(sps: *const Sps) fail
     {
         if .numTileColumns > sps.widthInCtbs or .numTileRows > sps.heightInCtbs
         {
@@ -987,7 +987,7 @@ func readShortTermRps(reader: *BitReader, sets: [*] ShortTermRps, index, count: 
     let sign        = reader.bit()
     let absDelta    = cast(s32, (reader.ue() + 1))
     let deltaRps    = sign ? -absDelta : absDelta
-    let source      = &sets[index - deltaIdx]
+    let source      = ref sets[index - deltaIdx]
     let sourceTotal = source.totalCount()
 
     var used, useDelta: [MaxRefPics + 1] bool

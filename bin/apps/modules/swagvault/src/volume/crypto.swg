@@ -54,7 +54,7 @@ namespace Crypto
     // This is the only place a password is turned into key material, and it is
     // deliberately expensive: Argon2id costs an attacker memory, which is what
     // PBKDF2 never did.
-    func deriveSlotKey(password, salt: const [..] u8)->[KeySize] u8 fail
+    func deriveSlotKey(password, salt: [..] const u8)->[KeySize] u8 fail
     {
         var result: #returntype
         try Core.Crypto.argon2id(password, salt, slotParameters(), result)
@@ -62,7 +62,7 @@ namespace Crypto
     }
 
     // Expands the master key into the keys the container actually uses.
-    func deriveKeys(master: const [..] u8)->Keys fail
+    func deriveKeys(master: [..] const u8)->Keys fail
     {
         var result: #returntype
         try Core.Hash.Blake2b.computeKeyed(master, RecordKeyContext, result.record)
@@ -85,7 +85,7 @@ namespace Crypto
 
     // Reads four little-endian bytes.
     #[Swag.Inline]
-    func load32(data: const [*] u8)->u32
+    func load32(data: [*] const u8)->u32
     {
         return cast(u32, data[0]) | (cast(u32, data[1]) << 8) |
                (cast(u32, data[2]) << 16) | (cast(u32, data[3]) << 24)
@@ -96,21 +96,21 @@ namespace Crypto
     func associatedData(kind: u32, recordId: u64)->[12] u8
     {
         var result: #returntype
-        store32(&result[0], kind)
-        store32(&result[4], low32(recordId))
-        store32(&result[8], low32(recordId >> 32))
+        store32(ref result[0], kind)
+        store32(ref result[4], low32(recordId))
+        store32(ref result[8], low32(recordId >> 32))
         return result
     }
 
     // Produces a key-dependent record locator. Its bytes can be stored in the
     // container without exposing a stable file signature.
-    func recordLocator(key: const [..] u8, kind: u32, recordId: u64)->[RecordLocatorSize] u8 fail
+    func recordLocator(key: [..] const u8, kind: u32, recordId: u64)->[RecordLocatorSize] u8 fail
     {
         var context: [16] u8
-        store32(&context[0], kind)
-        store32(&context[4], low32(recordId))
-        store32(&context[8], low32(recordId >> 32))
-        store32(&context[12], 0x6163_6F6C)     // "loca", used only inside the keyed hash.
+        store32(ref context[0], kind)
+        store32(ref context[4], low32(recordId))
+        store32(ref context[8], low32(recordId >> 32))
+        store32(ref context[12], 0x6163_6F6C)     // "loca", used only inside the keyed hash.
 
         var result: #returntype
         try Core.Hash.Blake2b.computeKeyed(key, context, result)
@@ -118,7 +118,7 @@ namespace Crypto
     }
 
     // Encrypts and authenticates one record in a single pass over the data.
-    func seal(keys: const *Keys, kind: u32, recordId: u64, plaintext: const [..] u8, nonce: [..] u8, ciphertext: [..] u8, tag: [..] u8) fail
+    func seal(keys: *const Keys, kind: u32, recordId: u64, plaintext: [..] const u8, nonce: [..] u8, ciphertext: [..] u8, tag: [..] u8) fail
     {
         Swag.assert(nonce.count == NonceSize)
         Swag.assert(ciphertext.count == plaintext.count)
@@ -129,7 +129,7 @@ namespace Crypto
 
     // Verifies and decrypts one record. Reports whether the record was authentic
     // for this key, kind, and position; `plaintext` is untouched when it was not.
-    func open(keys: const *Keys, kind: u32, recordId: u64, nonce, ciphertext, tag: const [..] u8, plaintext: [..] u8)->bool fail
+    func open(keys: *const Keys, kind: u32, recordId: u64, nonce, ciphertext, tag: [..] const u8, plaintext: [..] u8)->bool fail
     {
         if nonce.count != NonceSize or tag.count != TagSize or ciphertext.count != plaintext.count
         {

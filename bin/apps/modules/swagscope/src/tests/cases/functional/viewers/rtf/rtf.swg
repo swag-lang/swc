@@ -6,13 +6,13 @@ using Core, Gui, Gui.Testing, Viewers
 // RTF identifiers have the full signed 32-bit range.
 #test
 {
-    let maximum = expect Rtf.Control.parse(cast(const [..] u8, "\\listid2147483647 "), 0)
-    let minimum = expect Rtf.Control.parse(cast(const [..] u8, "\\bliptag-2147483648 "), 0)
+    let maximum = expect Rtf.Control.parse(cast([..] const u8, "\\listid2147483647 "), 0)
+    let minimum = expect Rtf.Control.parse(cast([..] const u8, "\\bliptag-2147483648 "), 0)
     Swag.require(maximum.hasNumber and maximum.number == Swag.S32.Max)
     Swag.require(minimum.hasNumber and minimum.number == Swag.S32.Min)
 
     var overflow: Swag.Error
-    discard catch Rtf.Control.parse(cast(const [..] u8, "\\listid2147483648 "), 0) as overflow
+    discard catch Rtf.Control.parse(cast([..] const u8, "\\listid2147483648 "), 0) into overflow
     Swag.require(overflow.value() != null)
 
     let document = expect Rtf.Document.load(scopeTestDataPath("viewer.large-control.rtf"))
@@ -45,7 +45,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.rtf"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.rtf"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "rtf")
     let view = assume cast(*Rtf.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.view != null and view.document.paragraphs == 3)
@@ -91,6 +91,6 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Rtf.Document.load(scopeTestDataPath("viewer.damaged.rtf")) as loadError
+    discard catch Rtf.Document.load(scopeTestDataPath("viewer.damaged.rtf")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }

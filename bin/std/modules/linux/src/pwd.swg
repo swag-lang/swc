@@ -5,13 +5,13 @@ struct passwd
 {
     public
     {
-        pw_name:   [*] u8?
-        pw_passwd: [*] u8?
+        pw_name:   maybe [*] u8
+        pw_passwd: maybe [*] u8
         pw_uid:    u32
         pw_gid:    u32
-        pw_gecos:  [*] u8?
-        pw_dir:    [*] u8?
-        pw_shell:  [*] u8?
+        pw_gecos:  maybe [*] u8
+        pw_dir:    maybe [*] u8
+        pw_shell:  maybe [*] u8
     }
 }
 
@@ -19,4 +19,4 @@ struct passwd
 #assert(#offsetof(passwd.pw_dir) == 32)
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func getpwuid_r(uid: u32, pwd: *passwd, buf: [*] u8, buflen: u64, result: *(*passwd?))->s32
+func getpwuid_r(uid: u32, pwd: *passwd, buf: [*] u8, buflen: u64, result: *maybe *passwd)->s32

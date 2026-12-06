@@ -7,10 +7,10 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.showChapter(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     let scroll = assume cast(*ScrollWnd, panel.view!.children[0])
     scroll.setScrollPos(0, scroll.scrollableClientRect().height * 0.75)
@@ -18,10 +18,10 @@ using Core, Gui, Viewers
     Swag.require(progress > 0.65 and panel.view.readingPosition().isValid())
 
     panel.showChapter(2)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     panel.goBack()
     Swag.require(panel.chapter == 1 and panel.pendingPosition.isValid() and panel.view.presentationOpacity == 0)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.view.presentationOpacity == 1 and not panel.pendingPosition.isValid())
     Swag.require(Math.abs(panel.view.readingProgress() - progress) < 0.02)
 }
@@ -30,15 +30,15 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
-    let session = &window.instances[window.activeChoiceIndex]
+    let session = ref window.instances[window.activeChoiceIndex]
     Swag.require(panel.view != null and panel.view.findText("Paragraph 15."))
     let beforeChapter  = panel.chapter
     let beforeProgress = panel.view.readingProgress()
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(unwrap session.collectMatches, "chapter: Paragraph 0.", &matches)
+    collectViewerMatches(unwrap session.collectMatches, "chapter: Paragraph 0.", ref matches)
     Swag.require(matches.count == 1 and panel.revealSearchMatch(matches[0], "Paragraph 0."))
     Swag.require(panel.history.backVisits.count == 1 and panel.history.backVisits[0].position.isValid())
     Swag.require(panel.view.readingProgress() < beforeProgress)
@@ -51,16 +51,16 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null and panel.view.findText("Paragraph 15."))
     let expectedProgress = panel.view.readingProgress()
 
     var setResults: Lens.Results
-    var setEntries = Viewer.LensEntries.create(&setResults, "EPUB", host.theme)
-    panel.describeLens(&setEntries)
-    var setBookmark: *Lens.Entry?
-    for &entry in setResults.sections[0]!.entries where entry.title == Epub.texts().ui_SetBookmark
+    var setEntries = Viewer.LensEntries.create(ref setResults, "EPUB", host.theme)
+    panel.describeLens(ref setEntries)
+    var setBookmark: maybe *Lens.Entry
+    for ref entry in setResults.sections[0]!.entries where entry.title == Epub.texts().ui_SetBookmark
     {
         setBookmark = entry
     }
@@ -70,28 +70,28 @@ using Core, Gui, Viewers
     Swag.require(panel.hasBookmark and panel.bookmark.chapter == 0 and panel.bookmark.position.isValid())
 
     panel.showChapter(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1)
 
     var goResults: Lens.Results
-    var goEntries = Viewer.LensEntries.create(&goResults, "EPUB", host.theme)
-    panel.describeLens(&goEntries)
+    var goEntries = Viewer.LensEntries.create(ref goResults, "EPUB", host.theme)
+    panel.describeLens(ref goEntries)
     let title = Format.toString(Epub.texts().ui_GoToBookmark, 1)
-    var goBookmark: *Lens.Entry?
-    for &entry in goResults.sections[0]!.entries where entry.title == title
+    var goBookmark: maybe *Lens.Entry
+    for ref entry in goResults.sections[0]!.entries where entry.title == title
     {
         goBookmark = entry
     }
 
     Swag.require(goBookmark != null and not goBookmark.disabled)
     goBookmark.run!()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 0 and
                  Math.abs(panel.view.readingProgress() - expectedProgress) < 0.05 and
                  panel.history.canGoBack())
 
     panel.goBack()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1)
 
     defer expect host.app.setLanguage(ReferenceLanguage)
@@ -104,7 +104,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.history.backVisits.isEmpty() and panel.history.forwardVisits.isEmpty())
 
@@ -118,19 +118,19 @@ using Core, Gui, Viewers
 
     Swag.require(panel.view != null and panel.view.findText("Paragraph 15."))
     panel.followLink("two.xhtml#arrival")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1 and
                  panel.history.backVisits.count == 1 and
                  panel.history.forwardVisits.isEmpty())
     Swag.require(panel.history.backVisits[0].chapter == 0 and panel.history.backVisits[0].position.isValid())
     panel.goBack()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 0 and
                  panel.history.backVisits.isEmpty() and
                  panel.history.forwardVisits.count == 1)
     Swag.require(not panel.pendingPosition.isValid())
     panel.goForward()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1 and
                  panel.history.backVisits.count == 1 and
                  panel.history.forwardVisits.isEmpty())
@@ -139,16 +139,16 @@ using Core, Gui, Viewers
     Swag.require(panel.view != null)
     panel.view.setFocus()
     host.keyPress(.Left, .Alt)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 0)
     Swag.require(panel.view != null)
     panel.view.setFocus()
     host.keyPress(.Right, .Alt)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1)
 
     panel.goBack()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     panel.followLink("#passage")
     Swag.require(panel.chapter == 0 and
                  panel.history.backVisits.count == 1 and
@@ -156,12 +156,12 @@ using Core, Gui, Viewers
 
     // A new visit drops the forward branch.
     panel.showChapter(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     panel.goBack()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.history.forwardVisits.count == 1)
     panel.showChapter(1, "arrival")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.history.forwardVisits.isEmpty())
     panel.goForward()
     Swag.require(panel.chapter == 1)

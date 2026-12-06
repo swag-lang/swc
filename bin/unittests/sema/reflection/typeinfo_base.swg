@@ -4,31 +4,31 @@
 #assert(s32 != u32)
 #assert(not (s8 == s32))
 
-#assert(cast(const *Swag.TypeInfo, #typeof(f32)).name == "f32")
+#assert(cast(*const Swag.TypeInfo, #typeof(f32)).name == "f32")
 #assert(cast(typeinfo, #typeof(f32)).name == "f32")
 
-#assert(assume cast(const *Swag.TypeInfoPointer, #typeof(*f32)).pointedType.name == "f32")
+#assert(assume cast(*const Swag.TypeInfoPointer, #typeof(*f32)).pointedType.name == "f32")
 
 struct A { R, G, B: s32 }
-#assert((assume cast(const *Swag.TypeInfoStruct, #typeof(A)).fields).count == 3)
+#assert((assume cast(*const Swag.TypeInfoStruct, #typeof(A)).fields).count == 3)
 
 func semaTest001()
 {
     using Swag
 
     let nativeInfo = bool
-    #assert(#typeof(nativeInfo) == #typeof(const *TypeInfoNative))
+    #assert(#typeof(nativeInfo) == #typeof(*const TypeInfoNative))
 
     let arrayInfo = #type [2] s32
-    #assert(#typeof(arrayInfo) == #typeof(const *TypeInfoArray))
+    #assert(#typeof(arrayInfo) == #typeof(*const TypeInfoArray))
 
     let literalArrayInfo = #typeof([1, 2, 3])
-    #assert(#typeof(literalArrayInfo) == #typeof(const *TypeInfoArray))
+    #assert(#typeof(literalArrayInfo) == #typeof(*const TypeInfoArray))
     #assert(literalArrayInfo.kind == TypeInfoKind.Array)
     #assert(#typeof((1, 2, 3)).kind == TypeInfoKind.Struct)
 }
 
-const PA = assume cast(const *Swag.TypeInfoStruct, #typeof(A))
+const PA = assume cast(*const Swag.TypeInfoStruct, #typeof(A))
 #assert(PA.fields[0].name == "R")
 #assert(PA.fields[1].name == "G")
 #assert(PA.fields[2].name == "B")
@@ -47,7 +47,7 @@ func semaTest002()
 func semaTest003()
 {
     var a: typeinfo = #typeof(*f32)
-    var b = assume cast(const *Swag.TypeInfoPointer, (a))
+    var b = assume cast(*const Swag.TypeInfoPointer, (a))
     var c = b.pointedType == f32
     discard c
 }
@@ -71,7 +71,7 @@ func semaTest004()
 func semaTest005()
 {
     const p = #typeof(*s32)
-    #assert(assume cast(const *Swag.TypeInfoPointer, p).pointedType == s32)
+    #assert(assume cast(*const Swag.TypeInfoPointer, p).pointedType == s32)
 }
 
 #[Swag.ConstExpr]
@@ -91,5 +91,5 @@ func switchFieldTypeHit()->bool
 func semaTest006()
 {
     const t = #typeof(A)
-    #assert(cast(const *Swag.TypeInfo, t).name == "A")
+    #assert(cast(*const Swag.TypeInfo, t).name == "A")
 }

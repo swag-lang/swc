@@ -79,7 +79,7 @@ private func quantizationSpec(precision, gain: u32, step: f32)->QuantizationSpec
     return {cast(u16, (exponent << 11) | fraction), 1.0 / actual}
 }
 
-private func makeWritePlan(image: const *Image, options: EncodeOptions)->WritePlan fail
+private func makeWritePlan(image: *const Image, options: EncodeOptions)->WritePlan fail
 {
     if options.tileSide < 64 or options.tileSide > 1024 or (options.tileSide & (options.tileSide - 1))
     {
@@ -133,7 +133,7 @@ private func word(output: *ConcatBuffer, value: u16) => output.addNative(Math.na
 #[Swag.Inline]
 private func long(output: *ConcatBuffer, value: u32) => output.addNative(Math.nativeToBigEndian(value))
 
-private func writeJp2Header(output: *ConcatBuffer, plan: const *WritePlan)
+private func writeJp2Header(output: *ConcatBuffer, plan: *const WritePlan)
 {
     output.addBytes(EncoderSignature[until EncoderSignature.count])
     long(output, 20)
@@ -190,7 +190,7 @@ private func writeReversibleQuantization(output: *ConcatBuffer, precision, level
     }
 }
 
-private func writeCodestreamHeader(output: *ConcatBuffer, plan: const *WritePlan)
+private func writeCodestreamHeader(output: *ConcatBuffer, plan: *const WritePlan)
 {
     word(output, 0xFF4F)
     word(output, 0xFF51)
@@ -248,7 +248,7 @@ private func writeCodestreamHeader(output: *ConcatBuffer, plan: const *WritePlan
     }
 }
 
-private func(T, Lossy: bool) loadTile(image: const *Image, plan: const *WritePlan, left, top, width, height: u32)->[4] Array!{s32}
+private func loadTile!{T, Lossy: bool}(image: *const Image, plan: *const WritePlan, left, top, width, height: u32)->[4] Array!{s32}
 {
     let count    = cast(u64, width) * height
     let channels = plan.channels
@@ -264,7 +264,7 @@ private func(T, Lossy: bool) loadTile(image: const *Image, plan: const *WritePla
     let data   = image.pixels.storage()
     for y in height
     {
-        let row   = cast(const [*] T, data + cast(u64, plan.height - 1 - top - y) * stride) + cast(u64, left) * channels
+        let row   = cast([*] const T, data + cast(u64, plan.height - 1 - top - y) * stride) + cast(u64, left) * channels
         let start = cast(u64, y) * width
         for x in width
         {
@@ -326,7 +326,7 @@ private struct EncodedBand
     columns, rows, nominalPlanes: u32
 }
 
-private func encodeBand(plane: const [..] s32, stride, left, top, width, height, orientation, nominalPlanes: u32)->EncodedBand
+private func encodeBand(plane: [..] const s32, stride, left, top, width, height, orientation, nominalPlanes: u32)->EncodedBand
 {
     var result = EncodedBand{nominalPlanes: nominalPlanes}
     if not width or not height
@@ -354,7 +354,7 @@ private func encodeBand(plane: const [..] s32, stride, left, top, width, height,
     return #move result
 }
 
-private func writeBandHeader(writer: *PacketWriter, band: const *EncodedBand) fail
+private func writeBandHeader(writer: *PacketWriter, band: *const EncodedBand) fail
 {
     if not band.blocks.count
     {
@@ -364,7 +364,7 @@ private func writeBandHeader(writer: *PacketWriter, band: const *EncodedBand) fa
     var includeValues, zeroValues: Array!{u32}
     includeValues.reserve(band.blocks.count)
     zeroValues.reserve(band.blocks.count)
-    for &block in band.blocks
+    for ref block in band.blocks
     {
         if block.planes > band.nominalPlanes
         {
@@ -378,7 +378,7 @@ private func writeBandHeader(writer: *PacketWriter, band: const *EncodedBand) fa
     var inclusion, zeroPlanes: WriteTagTree
     inclusion.init(includeValues.toSlice(), band.columns, band.rows)
     zeroPlanes.init(zeroValues.toSlice(), band.columns, band.rows)
-    for &block, index in band.blocks
+    for ref block, index in band.blocks
     {
         let leaf = cast(u32, index)
         inclusion.writeBelow(writer, leaf, 1)
@@ -391,12 +391,12 @@ private func writeBandHeader(writer: *PacketWriter, band: const *EncodedBand) fa
     }
 }
 
-private func writePacket(output: *ConcatBuffer, bands: const [..] EncodedBand) fail
+private func writePacket(output: *ConcatBuffer, bands: [..] const EncodedBand) fail
 {
     var present: bool
-    for &band in bands
+    for ref band in bands
     {
-        for &block in band.blocks
+        for ref block in band.blocks
         {
             present = present or block.passes != 0
         }
@@ -410,23 +410,23 @@ private func writePacket(output: *ConcatBuffer, bands: const [..] EncodedBand) f
 
     var writer: PacketWriter
     writer.bit(true)
-    for &band in bands
+    for ref band in bands
     {
-        try writeBandHeader(&writer, band)
+        try writeBandHeader(ref writer, band)
     }
 
     writer.finish()
     output.addBytes(writer.bytes.toSlice())
-    for &band in bands
+    for ref band in bands
     {
-        for &block in band.blocks
+        for ref block in band.blocks
         {
             output.addBytes(block.bytes.toSlice(), false)
         }
     }
 }
 
-private func transformTileComponent(plane: [..] s32, width, height, component: u32, plan: const *WritePlan)
+private func transformTileComponent(plane: [..] s32, width, height, component: u32, plan: *const WritePlan)
 {
     if component < plan.lossyColors
     {
@@ -455,7 +455,7 @@ private func quantizeBand(plane: [..] s32, stride, x, y, width, height: u32, qua
     }
 }
 
-private func encodeComponentPacket(output: *ConcatBuffer, plan: const *WritePlan, plane: [..] s32, width, height, resolution, component: u32) fail
+private func encodeComponentPacket(output: *ConcatBuffer, plan: *const WritePlan, plane: [..] s32, width, height, resolution, component: u32) fail
 {
     let shift     = plan.levels - resolution
     let round     = (1_u32 << shift) - 1
@@ -489,9 +489,9 @@ private func encodeComponentPacket(output: *ConcatBuffer, plan: const *WritePlan
     try writePacket(output, bands[until count])
 }
 
-private func appendChunks(output: *ConcatBuffer, source: const *ConcatBuffer)
+private func appendChunks(output: *ConcatBuffer, source: *const ConcatBuffer)
 {
-    for bucket in source[] where bucket.count
+    for bucket in deref source where bucket.count
     {
         output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
     }
@@ -499,13 +499,13 @@ private func appendChunks(output: *ConcatBuffer, source: const *ConcatBuffer)
 
 private struct ComponentWriteWork
 {
-    plan:          const *WritePlan
+    plan:          *const WritePlan
     planes:        [*] Array!{s32}
     packets:       [*] ConcatBuffer
     width, height: u32
 }
 
-private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes: *[4] Array!{s32}, width, height: u32, useComponents: bool) fail
+private func encodePackets(output: *ConcatBuffer, plan: *const WritePlan, planes: *[4] Array!{s32}, width, height: u32, useComponents: bool) fail
 {
     let workers = useComponents and cast(u64, width) * height >= 96_000 ?
                   Math.min(plan.channels, Swag.workerCount()) : 1_u32
@@ -515,14 +515,14 @@ private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes
     {
         for c in plan.channels
         {
-            transformTileComponent(planes[][c].toSlice(), width, height, c, plan)
+            transformTileComponent((deref planes)[c].toSlice(), width, height, c, plan)
         }
 
         for r in plan.levels + 1
         {
             for c in plan.channels
             {
-                try encodeComponentPacket(output, plan, planes[][c].toSlice(), width, height, r, c)
+                try encodeComponentPacket(output, plan, (deref planes)[c].toSlice(), width, height, r, c)
             }
         }
 
@@ -532,8 +532,8 @@ private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes
     // Components are processed independently but emitted in resolution/component order.
     const MaximumResolutions = 11
     var packets: [4 * MaximumResolutions] ConcatBuffer
-    let work  = ComponentWriteWork{plan, planes[].buffer, packets.buffer, width, height}
-    let input = &work
+    let work  = ComponentWriteWork{plan, (deref planes).buffer, packets.buffer, width, height}
+    let input = ref work
     var tasks:   Swag.TaskGroup
     for lane in workers
     {
@@ -549,7 +549,7 @@ private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes
                     transformTileComponent(plane, input.width, input.height, c, format)
                     for r in format.levels + 1
                     {
-                        try encodeComponentPacket(&input.packets[r * format.channels + c], format, plane, input.width, input.height, r, c)
+                        try encodeComponentPacket(ref input.packets[r * format.channels + c], format, plane, input.width, input.height, r, c)
                     }
 
                     c += workers
@@ -561,11 +561,11 @@ private func encodePackets(output: *ConcatBuffer, plan: const *WritePlan, planes
     try tasks.join()
     for at in (plan.levels + 1) * plan.channels
     {
-        appendChunks(output, &packets[at])
+        appendChunks(output, ref packets[at])
     }
 }
 
-private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const *WritePlan, tileX, tileY: u32, useComponents = false) fail
+private func encodeTile(output: *ConcatBuffer, image: *const Image, plan: *const WritePlan, tileX, tileY: u32, useComponents = false) fail
 {
     let left   = tileX * plan.tileSide
     let top    = tileY * plan.tileSide
@@ -590,24 +590,24 @@ private func encodeTile(output: *ConcatBuffer, image: const *Image, plan: const 
     let partLength = cast(*u32, output.reserveInPlace(4))
     output.addBytes([0_u8, 1])
     word(output, 0xFF93)
-    try encodePackets(output, plan, &planes, width, height, useComponents)
+    try encodePackets(output, plan, ref planes, width, height, useComponents)
     let length = output.count() - start
     if length > Swag.U32.Max
     {
         fail UnsupportedFormatError{"JPEG 2000 tile part exceeds four gigabytes"}
     }
 
-    partLength[] = Math.nativeToBigEndian(cast(u32, length))
+    deref partLength = Math.nativeToBigEndian(cast(u32, length))
 }
 
 private struct TileWriteWork
 {
-    image:  const *Image
-    plan:   const *WritePlan
+    image:  *const Image
+    plan:   *const WritePlan
     chunks: [*] ConcatBuffer
 }
 
-private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const *WritePlan) fail
+private func encodeTiles(output: *ConcatBuffer, image: *const Image, plan: *const WritePlan) fail
 {
     const MaxWorkers        = 4_u32
     const MinParallelPixels = 400_000_u64
@@ -636,14 +636,14 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
     const MaxBatch = MaxWorkers * 2
     var chunks: [MaxBatch] ConcatBuffer
     let work  = TileWriteWork{image, plan, chunks.buffer}
-    let input = &work
+    let input = ref work
     let batch = plan.tileSide <= 512 ? workers * 2 : workers
     var first:  u32
     while first < count
     {
         let active = Math.min(batch, count - first)
         var cursor: u32
-        let next   = &cursor
+        let next   = ref cursor
         var tasks:  Swag.TaskGroup
         for Math.min(workers, active)
         {
@@ -661,7 +661,7 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
                         }
 
                         let tile = first + at
-                        try encodeTile(&input.chunks[at], input.image, input.plan, tile % width, tile / width)
+                        try encodeTile(ref input.chunks[at], input.image, input.plan, tile % width, tile / width)
                     }
                 }
             })
@@ -670,7 +670,7 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
         try tasks.join()
         for lane in active
         {
-            let chunk = &chunks[lane]
+            let chunk = ref chunks[lane]
             appendChunks(output, chunk)
             chunk.clear()
         }
@@ -679,7 +679,7 @@ private func encodeTiles(output: *ConcatBuffer, image: const *Image, plan: const
     }
 }
 
-private func writeJpeg2000(buf: *ConcatBuffer, img: const *Image, options: any?, container: bool) fail
+private func writeJpeg2000(buf: *ConcatBuffer, img: *const Image, options: maybe any, container: bool) fail
 {
     var settings: EncodeOptions
     if options
@@ -689,21 +689,21 @@ private func writeJpeg2000(buf: *ConcatBuffer, img: const *Image, options: any?,
             fail BadParameterError{"JPEG 2000 encoder options must be Jp2.EncodeOptions"}
         }
 
-        settings = cast(const *EncodeOptions, options.buffer)[]
+        settings = deref cast(*const EncodeOptions, options.buffer)
     }
 
     let plan = try makeWritePlan(img, settings)
     if container
     {
-        writeJp2Header(buf, &plan)
+        writeJp2Header(buf, ref plan)
     }
     else if plan.channels != 1 and plan.channels != 3
     {
         fail UnsupportedFormatError{"raw JPEG 2000 codestreams need grayscale or RGB without alpha"}
     }
 
-    writeCodestreamHeader(buf, &plan)
-    try encodeTiles(buf, img, &plan)
+    writeCodestreamHeader(buf, ref plan)
+    try encodeTiles(buf, img, ref plan)
     word(buf, 0xFFD9)
 }
 
@@ -711,9 +711,9 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"JPEG 2000", ".jp2"}
 
-    mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
     {
-        try writeJpeg2000(buf, &img, options, true)
+        try writeJpeg2000(buf, ref img, options, true)
     }
 }
 
@@ -721,8 +721,8 @@ internal impl IImageEncoder for CodestreamEncoder
 {
     mtd impl format()->ImageFormat => {"JPEG 2000 codestream", ".j2k;.j2c;.jpc"}
 
-    mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
     {
-        try writeJpeg2000(buf, &img, options, false)
+        try writeJpeg2000(buf, ref img, options, false)
     }
 }

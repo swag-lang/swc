@@ -137,13 +137,13 @@ impl IPropertyNotify for SceneCard
 // ---------------------------------------------------------------------------
 
 var app:           Application
-var g_Surface:     *Surface?
-var g_View:        *Wnd?
-var g_Title:       *Label?
-var g_SubTitle:    *Label?
-var g_ThemeButton: *PushButton?
-var g_PageView:    *Wnd?
-var g_Footer:      *Label?
+var g_Surface:     maybe *Surface
+var g_View:        maybe *Wnd
+var g_Title:       maybe *Label
+var g_SubTitle:    maybe *Label
+var g_ThemeButton: maybe *PushButton
+var g_PageView:    maybe *Wnd
+var g_Footer:      maybe *Label
 var g_DarkTheme:   bool
 var g_StatusText:  String
 
@@ -152,12 +152,12 @@ var g_CardCount:   s32 = 2
 var g_DisplayMode: PropertiesKind = .Grid
 var g_Filter:      String
 
-var g_ObjHost:      *Wnd?
-var g_PropCtrl:     *PropertiesCtrl?
-var g_Props:        *Properties?
-var g_Preview:      *Wnd?
-var g_DisplayCombo: *ComboBox?
-var g_CountCombo:   *ComboBox?
+var g_ObjHost:      maybe *Wnd
+var g_PropCtrl:     maybe *PropertiesCtrl
+var g_Props:        maybe *Properties
+var g_Preview:      maybe *Wnd
+var g_DisplayCombo: maybe *ComboBox
+var g_CountCombo:   maybe *ComboBox
 
 var g_TestFrame: s32
 var g_TestStep:  s32
@@ -251,7 +251,7 @@ func initCard(c: *SceneCard,
 func initDemoData()
 {
     // Deliberately different values so a multi-selection shows shared fields and "mixed" fields.
-    initCard(&g_Cards[0],
+    initCard(ref g_Cards[0],
              label: "Alpha",
              argb: 0xFF6495ED,
              shape: .Card,
@@ -262,7 +262,7 @@ func initDemoData()
              shadow: true,
              shadowKind: .Soft,
              badges: CardBadge.Accent | CardBadge.Tag)
-    initCard(&g_Cards[1],
+    initCard(ref g_Cards[1],
              label: "Beta",
              argb: 0xFFE2725B,
              shape: .Banner,
@@ -273,7 +273,7 @@ func initDemoData()
              shadow: false,
              shadowKind: .None,
              badges: CardBadge.Ring)
-    initCard(&g_Cards[2],
+    initCard(ref g_Cards[2],
              label: "Gamma",
              argb: 0xFF66BB6A,
              shape: .Pill,
@@ -343,7 +343,7 @@ func rebuildInspector()
     var bases: Array!{*u8}
     for i in g_CardCount
     {
-        bases.add(cast(*u8, &g_Cards[i]))
+        bases.add(cast(*u8, ref g_Cards[i]))
     }
 
     props.addStructMulti(SceneCard,
@@ -434,7 +434,7 @@ func createInspectorPage(parent: *Wnd)
     frame.dockStyle = .Center
     let preview = frame.view
     g_Preview = preview
-    preview.hookOnEvent = &onPreviewEvent
+    preview.hookOnEvent = ref onPreviewEvent
 }
 
 // ---------------------------------------------------------------------------
@@ -526,7 +526,7 @@ func onPreviewEvent(view: *Wnd, evt: IEvent)->bool
         for i in NumCards
         {
             let slot = Math.Rectangle{rect.x + Gap, y, rect.width - 2 * Gap, slotH}
-            drawCard(painter, slot, &g_Cards[i], cast(s32, i) < g_CardCount)
+            drawCard(painter, slot, ref g_Cards[i], cast(s32, i) < g_CardCount)
             y += slotH + Gap
         }
     }
@@ -545,12 +545,12 @@ struct RatingEditor {}
 
 impl IPropertyEditor for RatingEditor
 {
-    mtd impl canEdit(type: typeinfo?)->bool => type == Rating
+    mtd impl canEdit(type: maybe typeinfo)->bool => type == Rating
 
-    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem
+    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem
     {
         let item   = list.addItem(value, data, parent)
-        let rating = cast(*Rating?, data)
+        let rating = cast(maybe *Rating, data)
         let prop   = list
 
         let height = Math.min(item.line.position.height, list.themeMetrics().editBox_Height)
@@ -611,7 +611,7 @@ impl IPropertyEditor for RatingEditor
 // Root view / app
 // ---------------------------------------------------------------------------
 
-func updateStatus(item: *PropertiesItem?)
+func updateStatus(item: maybe *PropertiesItem)
 {
     if item == null
     {
@@ -716,7 +716,7 @@ func createRootView()
     g_ThemeButton = themeButton
     themeButton.setForm(.Flat)
     themeButton.setIcon(app.theme.icon(ThemeIcons.Picker, 18))
-    themeButton.sigPressed += &toggleTheme
+    themeButton.sigPressed += ref toggleTheme
 
     let pageView = Wnd.create!{Wnd}(view, {})
     g_PageView = pageView
@@ -728,7 +728,7 @@ func createRootView()
     footer.updateFlags(.SecondaryText)
 
     layoutRootView()
-    view.hookOnEvent = &onRootEvent
+    view.hookOnEvent = ref onRootEvent
 }
 
 // In test mode, cycle the display mode and the edited-card count through the combos (driving the
@@ -791,7 +791,7 @@ func onFrame(_: *Application)
     updateHeader()
     applyTheme()
 
-    app.sigFrame += &onFrame
+    app.sigFrame += ref onFrame
     if Env.isSmokeRun()
     {
         app.maxRunFrame = 240

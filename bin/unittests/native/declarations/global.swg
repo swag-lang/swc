@@ -47,12 +47,12 @@ var GText:  string  = "abc"
     Swag.require(GArray[2] == 30)
     Swag.require(GText == "xyz")
 
-    var pInt = &GInt
-    pInt[] = 77
+    var pInt = ref GInt
+    deref pInt = 77
     Swag.require(GInt == 77)
 
-    var pPair = &GPair
-    pPair[] = {x: 100, y: 200}
+    var pPair = ref GPair
+    deref pPair = {x: 100, y: 200}
     Swag.require(GPair.x == 100)
     Swag.require(GPair.y == 200)
 }

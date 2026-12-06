@@ -22,7 +22,7 @@ impl ThumbnailService
             .ready    = true
         }
 
-        var image   = try renderThumbnail(&.registry, &.renderer, path)
+        var image   = try renderThumbnail(ref .registry, ref .renderer, path)
         let largest = Math.max(image.width, image.height)
         if largest > ThumbnailMaxSize
         {
@@ -37,12 +37,12 @@ impl ThumbnailService
 }
 
 // Uses a plugin decoder when it has one, otherwise renders a bounded source sample.
-func renderThumbnail(registry: const *ViewerPluginRegistry,
+func renderThumbnail(registry: *const ViewerPluginRegistry,
                      renderer: *ThumbnailRenderer,
                      path: string)->Image fail
 {
     var pluginIndex: u64
-    let knownPlugin = registry.namePlugin(path, &pluginIndex)
+    let knownPlugin = registry.namePlugin(path, ref pluginIndex)
     if knownPlugin and registry.plugins[pluginIndex].thumbnail
     {
         let image = try registry.plugins[pluginIndex].thumbnail!(path, ThumbnailMaxSize)
@@ -56,7 +56,7 @@ func renderThumbnail(registry: const *ViewerPluginRegistry,
     let textual    = knownPlugin and registry.plugins[pluginIndex].textual
     if not renderer.bodyFont
     {
-        renderer[] = try ThumbnailRenderer.create()
+        deref renderer = try ThumbnailRenderer.create()
     }
 
     return try renderer.render(path, viewerName, textual)

@@ -237,7 +237,7 @@ impl StandardFont
     }
 }
 
-private func standardWidths(font: StandardFont)->const [..] u16
+private func standardWidths(font: StandardFont)->[..] const u16
 {
     switch font
     {

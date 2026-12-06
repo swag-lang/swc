@@ -100,20 +100,20 @@ const FoldedBitVocabulary = #run bitVocabulary()
 #[Swag.NoInline, Swag.Optimize(true)]
 func rotateFourWords(values: *[12] u32)
 {
-    values[][4]  = Swag.rol(values[][0], 8)
-    values[][5]  = Swag.rol(values[][1], 8)
-    values[][6]  = Swag.rol(values[][2], 8)
-    values[][7]  = Swag.rol(values[][3], 8)
-    values[][8]  = Swag.rol(values[][0], 16)
-    values[][9]  = Swag.rol(values[][1], 16)
-    values[][10] = Swag.rol(values[][2], 16)
-    values[][11] = Swag.rol(values[][3], 16)
+    (deref values)[4]  = Swag.rol((deref values)[0], 8)
+    (deref values)[5]  = Swag.rol((deref values)[1], 8)
+    (deref values)[6]  = Swag.rol((deref values)[2], 8)
+    (deref values)[7]  = Swag.rol((deref values)[3], 8)
+    (deref values)[8]  = Swag.rol((deref values)[0], 16)
+    (deref values)[9]  = Swag.rol((deref values)[1], 16)
+    (deref values)[10] = Swag.rol((deref values)[2], 16)
+    (deref values)[11] = Swag.rol((deref values)[3], 16)
 }
 
 func jitRotateFourWords()->bool
 {
     var values: [12] u32 = [0x01234567, 0x89ABCDEF, 0x10203040, 0xFFEEDDCC, 0, 0, 0, 0, 0, 0, 0, 0]
-    rotateFourWords(&values)
+    rotateFourWords(ref values)
     return values[4] == 0x23456701 and values[5] == 0xABCDEF89 and
            values[6] == 0x20304010 and values[7] == 0xEEDDCCFF and
            values[8] == 0x45670123 and values[9] == 0xCDEF89AB and
@@ -151,16 +151,16 @@ func xorFourFromFrame(output: *[4] u32, seed: u32)
     {
         input = [1, 10, 20, 30]
     }
-    output[][0] ^= input[0] + 7
-    output[][1] ^= input[1] + 7
-    output[][2] ^= input[2] + 7
-    output[][3] ^= input[3] + 7
+    (deref output)[0] ^= input[0] + 7
+    (deref output)[1] ^= input[1] + 7
+    (deref output)[2] ^= input[2] + 7
+    (deref output)[3] ^= input[3] + 7
 }
 
 func jitGroupedXor()->bool
 {
     var output: [4] u32 = [100, 200, 300, 400]
-    xorFourFromFrame(&output, 10)
+    xorFourFromFrame(ref output, 10)
     return output == [100 ^ 18, 200 ^ 27, 300 ^ 37, 400 ^ 47]
 }
 

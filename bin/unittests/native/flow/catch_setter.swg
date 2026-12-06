@@ -2,21 +2,21 @@
 
 struct SetterValue
 {
-    text:    string?
+    text:    maybe string
     padding: [40] u8
 }
 
 impl SetterValue
 {
     #[Swag.Implicit, Swag.Inline]
-    mtd const opCast()->string?
+    mtd const opCast()->maybe string
     {
         Swag.assert(.padding[39] == (.text == null ? 0 : 91))
         return .text
     }
 
     #[Swag.Implicit]
-    mtd opSet(value: string?)
+    mtd opSet(value: maybe string)
     {
         .text = value
     }
@@ -52,11 +52,11 @@ impl SetterReceiver
     mtd direct(failing: bool)->bool fail
     {
         var errorOutcome: Swag.Error
-        .value = catch produceSetterValue(failing) as errorOutcome orelse SetterValue{}
+        .value = catch produceSetterValue(failing) into errorOutcome orelse SetterValue{}
         let error = errorOutcome.value()
         if error is s32 as number
         {
-            Swag.assert(number[] == 73)
+            Swag.assert(deref number == 73)
             Swag.assert(.value.text == null)
             return false
         }
@@ -69,11 +69,11 @@ impl SetterReceiver
     mtd staged(failing: bool)->bool fail
     {
         var errorOutcome: Swag.Error
-        let value = catch produceSetterValue(failing) as errorOutcome orelse SetterValue{}
+        let value = catch produceSetterValue(failing) into errorOutcome orelse SetterValue{}
         let error = errorOutcome.value()
         if error is s32 as number
         {
-            Swag.assert(number[] == 73)
+            Swag.assert(deref number == 73)
             Swag.assert(value.text == null)
             return false
         }

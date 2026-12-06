@@ -38,7 +38,7 @@ func finishManualSubtitle(view: *Film.Panel)
     let file = expect videoPreviewFile("scope-time-interactions.y4m", 16)
     defer catch File.delete(file)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, false)
+    let window = framedViewerWindow(ref host, file, false)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     if view.playing
@@ -74,7 +74,7 @@ func finishManualSubtitle(view: *Film.Panel)
     Swag.require(host.autoHandled and view.playing)
     host.clickModalButtonWhenShown(Dialog.BtnCancel)
     var goTo = KeyEvent{kind: .Pressed, key: .G, modifiers: .Control}
-    Swag.require(window.routePlaybackKey(&goTo))
+    Swag.require(window.routePlaybackKey(ref goTo))
     Swag.require(host.autoHandled and view.playing)
 }
 
@@ -94,7 +94,7 @@ func finishManualSubtitle(view: *Film.Panel)
     expect File.writeAllBytes(subtitles, "1\n00:00:00,000 --> 00:00:03,000\nA manually loaded caption\n")
     expect File.writeAllBytes(broken, "No timed cues")
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, false)
+    let window = framedViewerWindow(ref host, file, false)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     view.togglePlayback()
@@ -102,7 +102,7 @@ func finishManualSubtitle(view: *Film.Panel)
     waitForVideoFrame(view)
     Swag.require(not view.subtitleReady and view.tracksButton.isEnabled())
     var point = view.imageView.surfaceRect().center()
-    window.surface!.surfaceToScreen(&point)
+    window.surface!.surfaceToScreen(ref point)
     Swag.require(host.dropFiles(point, [subtitles.toString()]) == DropEffect.Copy)
     Swag.require(window.pendingFile.isEmpty() and view.pendingSubtitle == subtitles)
     host.fireTimer(view.timer)
@@ -123,6 +123,6 @@ func finishManualSubtitle(view: *Film.Panel)
     Swag.require(window.currentFile == file and not view.playing)
     view.subtitleDelay = 0.3
     var reading: ViewerReadingState
-    reading.capture(&window.instances[window.activeChoiceIndex], "video", "")
+    reading.capture(ref window.instances[window.activeChoiceIndex], "video", "")
     Swag.require(reading.subtitleDelay == 0.3)
 }

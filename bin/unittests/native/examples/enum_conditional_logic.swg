@@ -27,7 +27,7 @@ struct OrderSummary
     needsSignature: bool
 }
 
-func countUnits(lines: const [..] OrderLine)->u32
+func countUnits(lines: [..] const OrderLine)->u32
 {
     var result: u32
     for line in lines
@@ -37,7 +37,7 @@ func countUnits(lines: const [..] OrderLine)->u32
     return result
 }
 
-func computeSubtotal(lines: const [..] OrderLine)->u32
+func computeSubtotal(lines: [..] const OrderLine)->u32
 {
     var result: u32
     for line in lines
@@ -47,7 +47,7 @@ func computeSubtotal(lines: const [..] OrderLine)->u32
     return result
 }
 
-func hasFragileLine(lines: const [..] OrderLine)->bool
+func hasFragileLine(lines: [..] const OrderLine)->bool
 {
     for line in lines
     {
@@ -60,7 +60,7 @@ func hasFragileLine(lines: const [..] OrderLine)->bool
     return false
 }
 
-func computePackaging(lines: const [..] OrderLine)->u32
+func computePackaging(lines: [..] const OrderLine)->u32
 {
     const BasePackaging = 250_u32
     const UnitPackaging = 50_u32
@@ -94,7 +94,7 @@ func computeDiscount(subtotalCents: u32, tier: CustomerTier)->u32
     return 0
 }
 
-func findTopSku(lines: const [..] OrderLine)->string
+func findTopSku(lines: [..] const OrderLine)->string
 {
     var bestSku   = lines[0].sku
     var bestPrice = lines[0].unitPriceCents
@@ -111,7 +111,7 @@ func findTopSku(lines: const [..] OrderLine)->string
     return bestSku
 }
 
-func buildOrderSummary(lines: const [..] OrderLine, tier: CustomerTier)->OrderSummary
+func buildOrderSummary(lines: [..] const OrderLine, tier: CustomerTier)->OrderSummary
 {
     var result: OrderSummary
     result.unitCount      = countUnits(lines)

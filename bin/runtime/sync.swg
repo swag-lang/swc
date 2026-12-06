@@ -12,19 +12,19 @@ const InfiniteWait = 0xFFFF_FFFF_u32
 struct Mutex
 {
     // Host lock storage. Never read or written by user code.
-    storage: *void?
+    storage: maybe *void
 }
 
 impl Mutex
 {
     // Acquires the lock, waiting until no other thread holds it.
-    mtd lock() => __hostLockExclusive(&.storage)
+    mtd lock() => __hostLockExclusive(ref .storage)
 
     // Releases the lock. Only the thread that acquired it may release it.
-    mtd unlock() => __hostUnlockExclusive(&.storage)
+    mtd unlock() => __hostUnlockExclusive(ref .storage)
 
     // Acquires the lock only if it is free, and returns whether it did.
-    mtd tryLock()->bool => __hostTryLockExclusive(&.storage)
+    mtd tryLock()->bool => __hostTryLockExclusive(ref .storage)
 }
 
 // A lock that admits either one writer or any number of concurrent readers.
@@ -35,28 +35,28 @@ impl Mutex
 struct RWLock
 {
     // Host lock storage. Never read or written by user code.
-    storage: *void?
+    storage: maybe *void
 }
 
 impl RWLock
 {
     // Acquires exclusive access, waiting until no reader or writer holds the lock.
-    mtd lock() => __hostLockExclusive(&.storage)
+    mtd lock() => __hostLockExclusive(ref .storage)
 
     // Releases exclusive access.
-    mtd unlock() => __hostUnlockExclusive(&.storage)
+    mtd unlock() => __hostUnlockExclusive(ref .storage)
 
     // Acquires exclusive access only if the lock is free, and returns whether it did.
-    mtd tryLock()->bool => __hostTryLockExclusive(&.storage)
+    mtd tryLock()->bool => __hostTryLockExclusive(ref .storage)
 
     // Acquires shared access, waiting until no writer holds the lock.
-    mtd lockShared() => __hostLockShared(&.storage)
+    mtd lockShared() => __hostLockShared(ref .storage)
 
     // Releases shared access.
-    mtd unlockShared() => __hostUnlockShared(&.storage)
+    mtd unlockShared() => __hostUnlockShared(ref .storage)
 
     // Acquires shared access only if no writer holds the lock, and returns whether it did.
-    mtd tryLockShared()->bool => __hostTryLockShared(&.storage)
+    mtd tryLockShared()->bool => __hostTryLockShared(ref .storage)
 }
 
 // A wait queue attached to a [[Swag.Mutex]], for state one thread publishes and another awaits.
@@ -74,7 +74,7 @@ impl RWLock
 struct Condition
 {
     // Host condition storage. Never read or written by user code.
-    storage: *void?
+    storage: maybe *void
 }
 
 impl Condition
@@ -83,19 +83,19 @@ impl Condition
     //
     // A waiting thread does not run ready work, so the wake must come from something that is
     // already running rather than from work still queued behind this wait.
-    mtd wait(mutex: *Mutex) { discard __hostConditionWait(&.storage, &mutex.storage, InfiniteWait) }
+    mtd wait(mutex: *Mutex) { discard __hostConditionWait(ref .storage, ref mutex.storage, InfiniteWait) }
 
     // Waits like [[Swag.Condition.wait]] but gives up after `milliseconds`.
     //
     // Returns `false` when the deadline expired rather than a wake arriving. `mutex` is
     // reacquired either way.
-    mtd waitFor(mutex: *Mutex, milliseconds: u32)->bool => __hostConditionWait(&.storage, &mutex.storage, milliseconds)
+    mtd waitFor(mutex: *Mutex, milliseconds: u32)->bool => __hostConditionWait(ref .storage, ref mutex.storage, milliseconds)
 
     // Wakes one waiter, if any is waiting.
-    mtd wake() => __hostConditionWake(&.storage)
+    mtd wake() => __hostConditionWake(ref .storage)
 
     // Wakes every current waiter.
-    mtd wakeAll() => __hostConditionWakeAll(&.storage)
+    mtd wakeAll() => __hostConditionWakeAll(ref .storage)
 }
 
 // A counted set of permits, acquired and released by any thread.
@@ -135,7 +135,7 @@ impl Semaphore
         .mutex.lock()
         while .permits == 0
         {
-            .available.wait(&.mutex)
+            .available.wait(ref .mutex)
         }
 
         .permits -= 1
@@ -250,7 +250,7 @@ impl Barrier
 
         while .phase == current
         {
-            .released.wait(&.mutex)
+            .released.wait(ref .mutex)
         }
 
         .mutex.unlock()
@@ -262,7 +262,7 @@ impl Barrier
 //
 // The lock is released by the scope's exit, including an early return or a raised error.
 #[Swag.Mixin]
-func(T) scopedLock(syncObj: *T)
+func scopedLock!{T}(syncObj: *T)
 {
     syncObj.lock()
     defer syncObj.unlock()
@@ -270,7 +270,7 @@ func(T) scopedLock(syncObj: *T)
 
 // Takes shared access to `syncObj` for the rest of the enclosing scope.
 #[Swag.Mixin]
-func(T) scopedLockShared(syncObj: *T)
+func scopedLockShared!{T}(syncObj: *T)
 {
     syncObj.lockShared()
     defer syncObj.unlockShared()

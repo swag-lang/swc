@@ -11,10 +11,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "binary"
         .staticName   = "Binary"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Binary)
-        .create       = &createViewer
+        .create       = ref createViewer
         .smokeFixture = "appicon.ico"
         .addSelectors([
             ".exe", ".dll", ".sys", ".ocx", ".cpl", ".scr", ".efi", ".drv", ".mui", ".mun",
@@ -82,19 +82,19 @@ struct Panel
 
     hasPage: bool     // Whether the format gave an overview the report page can show.
 
-    previewBand:             *StackLayoutCtrl?
+    previewBand:             maybe *StackLayoutCtrl
     doc:                     Document
     pendingDoc:              Document
-    rowLines:                Array!{*ListLine?}     // Line created for each report row, in row order.
-    fillParents:             Array!{*ListLine?}
+    rowLines:                Array!{maybe *ListLine}     // Line created for each report row, in row order.
+    fillParents:             Array!{maybe *ListLine}
     fillIndex:               u64
     details:                 String
     failureReason:           String
     loadFileName:            String
     loadTexts:               Texts
     loadTask:                Swag.Task!{bool}     // Reads the image into `pendingDoc`; true when it opened.
-    loadTimer:               *Timer?
-    filterTimer:             *Timer?
+    loadTimer:               maybe *Timer
+    filterTimer:             maybe *Timer
     loadPublished:           bool
     services:                Viewer.HostServices
     retireRequested:         bool
@@ -120,7 +120,7 @@ impl Panel
     // Returns the exact text displayed in one logical report cell.
     private mtd cellText(rowIndex, column: u64)->String
     {
-        let row = &.doc.report.rows[rowIndex]
+        let row = ref .doc.report.rows[rowIndex]
         switch column
         {
         case cast(u64, Column.Field):  return row.label
@@ -134,7 +134,7 @@ impl Panel
     // Gives every lane a stable semantic ink derived from the current theme.
     private mtd styleLine(rowIndex: u64, line: *ListLine)
     {
-        let row    = &.doc.report.rows[rowIndex]
+        let row    = ref .doc.report.rows[rowIndex]
         let colors = .themeColors()
         let theme  = .theme()
 
@@ -169,9 +169,9 @@ impl Panel
 
         for index in .fillIndex until end where .filterIncluded.isEmpty() or .filterIncluded[index]
         {
-            let row   = &.doc.report.rows[index]
+            let row   = ref .doc.report.rows[index]
             let depth = cast(u64, row.level)
-            var parent: *ListLine? = null
+            var parent: maybe *ListLine = null
             if depth and depth <= .fillParents.count
             {
                 parent = .fillParents[depth - 1]
@@ -358,7 +358,7 @@ impl Panel
         return true
     }
 
-    private mtd reportIndexOf(line: *ListLine?)->u64
+    private mtd reportIndexOf(line: maybe *ListLine)->u64
     {
         if not line
         {
@@ -445,15 +445,15 @@ impl Panel
         var matcher = catch Viewer.createNameMatcher(text, options) { return; }
         for row, rowIndex in .doc.report.rows where .filterIncluded.isEmpty() or .filterIncluded[rowIndex]
         {
-            Viewer.collectTextMatches(row.label, &matcher, rowIndex, cast(u64, Column.Field), 0, result)
-            Viewer.collectTextMatches(row.value, &matcher, rowIndex, cast(u64, Column.Value), 0, result)
+            Viewer.collectTextMatches(row.label, ref matcher, rowIndex, cast(u64, Column.Field), 0, result)
+            Viewer.collectTextMatches(row.value, ref matcher, rowIndex, cast(u64, Column.Value), 0, result)
             if row.offset != Swag.U64.Max
             {
                 let offset = hexText(row.offset, 8)
-                Viewer.collectTextMatches(offset, &matcher, rowIndex, cast(u64, Column.Offset), 0, result)
+                Viewer.collectTextMatches(offset, ref matcher, rowIndex, cast(u64, Column.Offset), 0, result)
             }
 
-            Viewer.collectTextMatches(row.detail, &matcher, rowIndex, cast(u64, Column.Detail), 0, result)
+            Viewer.collectTextMatches(row.detail, ref matcher, rowIndex, cast(u64, Column.Detail), 0, result)
         }
     }
 
@@ -520,15 +520,15 @@ impl Panel
     // hexadecimal offset.
     private mtd rowMatchesFilter(rowIndex: u64, matcher: *Text.NameMatcher)->bool
     {
-        let row = &.doc.report.rows[rowIndex]
+        let row = ref .doc.report.rows[rowIndex]
         var matches: Array!{Viewer.SearchMatch}
-        Viewer.collectTextMatches(row.label, matcher, 0, 0, 0, &matches)
-        Viewer.collectTextMatches(row.value, matcher, 0, 0, 0, &matches)
-        Viewer.collectTextMatches(row.detail, matcher, 0, 0, 0, &matches)
+        Viewer.collectTextMatches(row.label, matcher, 0, 0, 0, ref matches)
+        Viewer.collectTextMatches(row.value, matcher, 0, 0, 0, ref matches)
+        Viewer.collectTextMatches(row.detail, matcher, 0, 0, 0, ref matches)
         if row.offset != Swag.U64.Max
         {
             let offset = hexText(row.offset, 8)
-            Viewer.collectTextMatches(offset, matcher, 0, 0, 0, &matches)
+            Viewer.collectTextMatches(offset, matcher, 0, 0, 0, ref matches)
         }
 
         return not matches.isEmpty()
@@ -555,7 +555,7 @@ impl Panel
         .filterIncluded.resize(.doc.report.rows.count)
         for index in .doc.report.rows.count
         {
-            .filterIncluded[index] = .rowMatchesFilter(index, &matcher)
+            .filterIncluded[index] = .rowMatchesFilter(index, ref matcher)
         }
 
         // Rows are stored in preorder, so walking backward from a direct match finds each parent
@@ -603,7 +603,7 @@ impl Panel
         }
 
         .rebuildFilterIndex()
-        .stopTimer(&.filterTimer)
+        .stopTimer(ref .filterTimer)
 
         .beginFillList()
         if .fillListStep()
@@ -983,7 +983,7 @@ impl IWnd for Panel
                 return
             }
 
-            .stopTimer(&.filterTimer)
+            .stopTimer(ref .filterTimer)
             .layoutColumns()
             .invalidate()
             return
@@ -1000,7 +1000,7 @@ impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task != &.loadTask or not .loadTask.isDone()
+        if evt.task != ref .loadTask or not .loadTask.isDone()
         {
             evt.accepted = false
             return
@@ -1044,7 +1044,7 @@ impl IWnd for Panel
 
         // An executable opens on its report page; the tree is a lens entry away.
         .hasPage = not .doc.report.overview.sections.isEmpty()
-        .page.setDocument(&.doc, Path.fileName(.loadFileName) orelse "")
+        .page.setDocument(ref .doc, Path.fileName(.loadFileName) orelse "")
         .showPage(true)
 
         // The report fills the list a slice per frame, so a large one never stalls the window.
@@ -1154,18 +1154,18 @@ impl Panel
     // arrives as a [[Gui.TaskEvent]].
     private mtd startLoad(notify = true)
     {
-        .loadTexts     = texts()[]
+        .loadTexts     = deref texts()
         .loadPublished = false
-        .stopTimer(&.loadTimer)
+        .stopTimer(ref .loadTimer)
 
         let view = me
         .loadTask.submit(func|view|()->bool
         {
-            setTextsOverride(&view.loadTexts)
+            setTextsOverride(ref view.loadTexts)
             defer setTextsOverride(null)
             return view.pendingDoc.open(view.loadFileName)
         },
-                         .taskNotifier(&.loadTask),
+                         .taskNotifier(ref .loadTask),
                          .Background)
 
         if notify
@@ -1183,9 +1183,9 @@ impl Panel
 
     private mtd finishLoadTimer()
     {
-        .stopTimer(&.loadTimer)
+        .stopTimer(ref .loadTimer)
 
-        .stopTimer(&.filterTimer)
+        .stopTimer(ref .filterTimer)
 
         .services.loadingChanged(me)
     }
@@ -1201,7 +1201,7 @@ impl Panel
         if not .retireRequested
         {
             .retireRequested = true
-            .stopTimer(&.loadTimer)
+            .stopTimer(ref .loadTimer)
             .loadTask.cancel()
         }
 

@@ -27,7 +27,7 @@ private func missingCbpContextBit(pattern, mask: u32)->u64 => pattern & mask ? 0
 // The bins themselves are decoded by the mixins of `Slice` below, on the caller's own locals.
 struct CabacReader
 {
-    data:     const [*] u8?     // Slice data, free of emulation prevention, padded past `size`.
+    data:     maybe [*] const u8     // Slice data, free of emulation prevention, padded past `size`.
     size:     u64
     position: u64           // Next data byte to load.
     low:      u32           // codIOffset << 17, then sixteen look-ahead bits, then the marker.
@@ -118,7 +118,7 @@ impl CabacReader
     //
     // `data` must be followed by [[RbspPadding]] readable zero bytes past `size`, which is how
     // `unescapeRbsp` leaves a payload.
-    mtd start(data: const [*] u8, size: u64)
+    mtd start(data: [*] const u8, size: u64)
     {
         .data     = data
         .size     = size
@@ -746,7 +746,7 @@ impl Slice
             return mb.ctxRef[cast(u64, list), quad] > 0
         }
 
-        let neighbor = rx < 0 ? &.neighbors.a : &.neighbors.b
+        let neighbor = rx < 0 ? ref .neighbors.a : ref .neighbors.b
         if not neighbor.available
         {
             return false
@@ -1035,7 +1035,7 @@ impl Slice
     // stream carries each get a body whose bounds, table choice and store are folded, and only
     // the values the loops read stay live across them. The shape also fixes the scan and the
     // dequantization shift, so neither is a value the level loop has to keep.
-    func(const MaxCoeffs: u32, const IsDc: bool) residualCabac(me, mb: *Mb, cat: u32, coeffs: [*] s16, nzA, nzB: s32, scale: const [*] u32?)->u32
+    func residualCabac!{MaxCoeffs: u32, IsDc: bool}(me, mb: *Mb, cat: u32, coeffs: [*] s16, nzA, nzB: s32, scale: maybe [*] const u32)->u32
     {
         const Order = IsDc ? ResidualOrderDc : MaxCoeffs == 64 ? ResidualOrder8x8 : MaxCoeffs == 15 ? ResidualOrderAc : ResidualOrder4x4
         const Shift = MaxCoeffs == 64 ? 6_u32 : 4_u32
@@ -1213,7 +1213,7 @@ impl Slice
         }
     }
 
-    func(const Blocks: u32) parseChromaResidualCabac(me, mb: *Mb, dc, ac: [*] s16)
+    func parseChromaResidualCabac!{Blocks: u32}(me, mb: *Mb, dc, ac: [*] s16)
     {
         for plane in 2_s32
         {
@@ -1348,7 +1348,7 @@ impl Slice
     // it is unavailable; `which` selects luma, Cb, or Cr.
     mtd const dcFlagNeighbor(_: *Mb, dx, _: s32, which: s32)->s32
     {
-        let neighbor = dx < 0 ? &.neighbors.a : &.neighbors.b
+        let neighbor = dx < 0 ? ref .neighbors.a : ref .neighbors.b
         if not neighbor.available
         {
             return -1

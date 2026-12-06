@@ -14,15 +14,15 @@ private func containsContentString(type: typeinfo)->bool
     switch type.kind
     {
     case .Alias:
-        let info = assume cast(const *TypeInfoAlias, type)
+        let info = assume cast(*const TypeInfoAlias, type)
         return containsContentString(info.rawType)
 
     case .Array, .TypeListArray:
-        let info = assume cast(const *TypeInfoArray, type)
+        let info = assume cast(*const TypeInfoArray, type)
         return containsContentString(info.pointedType)
 
     case .Struct, .TypeListTuple:
-        let info = assume cast(const *TypeInfoStruct, type)
+        let info = assume cast(*const TypeInfoStruct, type)
         for field in info.fields
         {
             if field.pointedType and containsContentString(field.pointedType)
@@ -42,7 +42,7 @@ private func containsContentString(type: typeinfo)->bool
 // treating an embedded String as an owned local whose drop would release the original buffer.
 private struct NativeStringView
 {
-    buffer: const [*] u8?
+    buffer: maybe [*] const u8
     count:  u64
 }
 
@@ -50,24 +50,24 @@ private struct NativeStringView
 
 private struct OwnedStringView
 {
-    buffer: [*] u8?
+    buffer: maybe [*] u8
     length: u64
 }
 
 // Hash dynamic identity fields and strings by their values instead of their storage addresses.
 #[ConstExpr, Safety(.All, false)]
-private func hashDynamicStorage(type: typeinfo, data: const [*] u8)->u64
+private func hashDynamicStorage(type: typeinfo, data: [*] const u8)->u64
 {
     if type.kind == .Alias
     {
-        let info = assume cast(const *TypeInfoAlias, type)
+        let info = assume cast(*const TypeInfoAlias, type)
         return hashDynamicStorage(info.rawType, data)
     }
 
     if Reflection.isString(type)
     {
         var value: NativeStringView = {buffer: null, count: 0}
-        Memory.copy(cast([*] void, &value), cast(const [*] void, data), #sizeof(value))
+        Memory.copy(cast([*] void, ref value), cast([*] const void, data), #sizeof(value))
         if not value.count
         {
             return murmur3(data, 0, 0)
@@ -79,7 +79,7 @@ private func hashDynamicStorage(type: typeinfo, data: const [*] u8)->u64
     if type == Core.String
     {
         var value: OwnedStringView = {buffer: null, length: 0}
-        Memory.copy(cast([*] void, &value), cast(const [*] void, data), #sizeof(value))
+        Memory.copy(cast([*] void, ref value), cast([*] const void, data), #sizeof(value))
         if not value.length
         {
             return murmur3(data, 0, 0)
@@ -96,7 +96,7 @@ private func hashDynamicStorage(type: typeinfo, data: const [*] u8)->u64
     switch type.kind
     {
     case .Array, .TypeListArray:
-        let info   = assume cast(const *TypeInfoArray, type)
+        let info   = assume cast(*const TypeInfoArray, type)
         var result = 0_u64
         for i in info.count
         {
@@ -106,7 +106,7 @@ private func hashDynamicStorage(type: typeinfo, data: const [*] u8)->u64
         return result
 
     case .Struct, .TypeListTuple:
-        let info   = assume cast(const *TypeInfoStruct, type)
+        let info   = assume cast(*const TypeInfoStruct, type)
         var result = 0_u64
         for field in info.fields
         {
@@ -133,7 +133,7 @@ public interface IHash64
 // or [[Core.Hash.IHash32]] supplies its own hash; another struct hashes its bytes, skipping the
 // dynamic identity slots it contains. Other values hash their bits.
 #[ConstExpr, Safety(.All, false)]
-public func(T) hash64(value: T)->u64
+public func hash64!{T}(value: T)->u64
 {
     #static if Reflection.isString(T)
     {
@@ -149,11 +149,11 @@ public func(T) hash64(value: T)->u64
     }
     else if Reflection.hasDynamicStorage(T) or containsContentString(T)
     {
-        return hashDynamicStorage(T, cast(const [*] u8, &value))
+        return hashDynamicStorage(T, cast([*] const u8, ref value))
     }
     else if Reflection.isStruct(T)
     {
-        return Hash.murmur3(cast(const [*] u8, &value), #sizeof(T), 0)
+        return Hash.murmur3(cast([*] const u8, ref value), #sizeof(T), 0)
     }
     else if Reflection.isFloat(T)
     {
@@ -186,6 +186,6 @@ public func(T) hash64(value: T)->u64
     }
     else
     {
-        return murmur3(cast(const [*] u8, &value), #sizeof(T), 0)
+        return murmur3(cast([*] const u8, ref value), #sizeof(T), 0)
     }
 }

@@ -45,7 +45,7 @@ func globalFill(value: f32)
 }
 
 #[Swag.NoInline]
-func fusedThree(a: const [*] f64, b: const [*] f64, c: const [*] f64, d: [*] f64, n: u64)
+func fusedThree(a: [*] const f64, b: [*] const f64, c: [*] const f64, d: [*] f64, n: u64)
 {
     for i in n
     {
@@ -84,7 +84,7 @@ func rowUpdate(k, i: s32, s: f32, n: s32)
 // A scalar read inside the loop from an address the loop never moves, which the loop's own
 // store may or may not reach.
 #[Swag.NoInline]
-func scaleByCell(a: [*] f32, cell: const [*] f32, n: u64)
+func scaleByCell(a: [*] f32, cell: [*] const f32, n: u64)
 {
     for i in n
     {
@@ -101,7 +101,7 @@ func addElement(a: [*] f64, k: u64, n: u64)
     }
 }
 
-func rowAxpy(out: [..] f32, row: const [..] f32, s: f32)
+func rowAxpy(out: [..] f32, row: [..] const f32, s: f32)
 {
     for j in out.count
     {
@@ -305,7 +305,7 @@ func fill(values: [*] f32, count: u64, seed: s64)
                 expected[i] = expected[i] * expected[cellAt]
             }
 
-            scaleByCell(values.buffer, &values[cellAt], n)
+            scaleByCell(values.buffer, ref values[cellAt], n)
             for i in 48
             {
                 Swag.require(values[i] == expected[i])

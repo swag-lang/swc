@@ -18,14 +18,14 @@ impl SetterItem
     }
 }
 
-struct(T) GenericSetterItem
+struct GenericSetterItem!{T}
 {
     count: u64
 }
 
 impl GenericSetterItem
 {
-    mtd opSet(values: const [..] T)
+    mtd opSet(values: [..] const T)
     {
         me.count = values.count
     }
@@ -33,7 +33,7 @@ impl GenericSetterItem
 
 func set()->ShadowItem { return {count: -1} }
 func set(value: s32)->s32 { return value }
-func(T) set(value: T)->T { return value }
+func set!{T}(value: T)->T { return value }
 func makeShadowItem(value: s32)->ShadowItem { return {count: value} }
 
 #test

@@ -21,7 +21,7 @@ using Core, Gui
 
     var selected: bool
     defer app.sigFrame.clear()
-    app.sigFrame += func|journey = &journey, &selected|(application)
+    app.sigFrame += func|journey = ref journey, ref selected|(application)
     {
         for surface in application.surfaces
         {
@@ -37,7 +37,7 @@ using Core, Gui
     }
 
     hub.choose(ActionCapture.Area)
-    journey.waitFor("copied area in the capture window", func|main, &selected|()->bool =>
+    journey.waitFor("copied area in the capture window", func|main, ref selected|()->bool =>
                     selected and Clipboard.hasImage() and main.residentPanel != null)
     let area = getGrabRect()
     let img  = Clipboard.getImage()

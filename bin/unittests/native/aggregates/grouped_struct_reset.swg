@@ -28,12 +28,12 @@ func resetGroupedRectangles()
     items[1].body  = {50, 60}
     items[1].arrow = {70, 80}
 
-    for &it in items
+    for ref it in items
     {
         it.body, it.arrow = {}
     }
 
-    for &it in items
+    for ref it in items
     {
         Swag.require(it.body.x == 0)
         Swag.require(it.body.width == 0)
@@ -45,7 +45,7 @@ func resetGroupedRectangles()
 func resetGroupedWideRectangles()
 {
     var items: [2] GroupedWideItem
-    for &it in items
+    for ref it in items
     {
         it.body  = {1, 2, 3, 4}
         it.arrow = {5, 6, 7, 8}

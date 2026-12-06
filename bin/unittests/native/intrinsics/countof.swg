@@ -116,11 +116,11 @@ namespace NS {}
 
 #test
 {
-    var a: string?
+    var a: maybe string
     var b = a.count
     #assert(#typeof(b) == u64)
 
-    var cs: cstring?
+    var cs: maybe cstring
     var csc = cs.count
     #assert(#typeof(csc) == u64)
 
@@ -214,24 +214,24 @@ namespace NS {}
 #test
 {
     var buf: [5] s32 = [10, 20, 30, 40, 50]
-    let sl = Swag.makeSlice(&buf[0], 3)
+    let sl = Swag.makeSlice(ref buf[0], 3)
     Swag.require(sl.count == 3)
 
-    let sl2 = Swag.makeSlice(&buf[0], 5)
+    let sl2 = Swag.makeSlice(ref buf[0], 5)
     Swag.require(sl2.count == 5)
 
-    let sl3 = Swag.makeSlice(&buf[0], 0)
+    let sl3 = Swag.makeSlice(ref buf[0], 0)
     Swag.require(sl3.count == 0)
 }
 
 func countStringRef(value: *string)->u64
 {
-    return (value[]).count
+    return (deref value).count
 }
 
 func countCStringRef(value: *cstring)->u64
 {
-    return (value[]).count
+    return (deref value).count
 }
 
 func countSliceRef(value: [..] u8)->u64
@@ -241,17 +241,17 @@ func countSliceRef(value: [..] u8)->u64
 
 func countUnsignedRef(value: *u32)->u32
 {
-    return (value[]).count
+    return (deref value).count
 }
 
 func countSignedRef(value: *s32)->s32
 {
-    return (value[]).count
+    return (deref value).count
 }
 
 func countEnumRef(value: *RefCountKind)->u64
 {
-    return (value[]).count
+    return (deref value).count
 }
 
 func countSpecOpRef(value: RefCountedRuntime)->u64
@@ -272,7 +272,7 @@ func loopStringRef(value: string)->u64
 func loopCStringRef(value: *cstring)->u64
 {
     var count: u64 = 0
-    for value[]
+    for deref value
     {
         count += 1
     }
@@ -292,7 +292,7 @@ func loopSliceRef(value: [..] u8)->u64
 func loopUnsignedRef(value: *u32)->u32
 {
     var count: u32 = 0
-    for value[]
+    for deref value
     {
         count += 1
     }
@@ -302,7 +302,7 @@ func loopUnsignedRef(value: *u32)->u32
 func loopSignedRef(value: *s32)->s32
 {
     var count: s32 = 0
-    for value[]
+    for deref value
     {
         count += 1
     }
@@ -312,18 +312,18 @@ func loopSignedRef(value: *s32)->s32
 #test
 {
     var text = "hello"
-    var textRef: *string = &text
-    Swag.require((textRef[]).count == 5)
+    var textRef: *string = ref text
+    Swag.require((deref textRef).count == 5)
     Swag.require(countStringRef(textRef) == 5)
-    Swag.require(loopStringRef(textRef[]) == 5)
+    Swag.require(loopStringRef(deref textRef) == 5)
 }
 
 #test
 {
     var data:    [5] u8   = ['a'_u8, 'b'_u8, 'c'_u8, 'd'_u8, 0]
-    var cstr:    cstring  = cast(cstring, &data[0])
-    var cstrRef: *cstring = &cstr
-    Swag.require((cstrRef[]).count == 4)
+    var cstr:    cstring  = cast(cstring, ref data[0])
+    var cstrRef: *cstring = ref cstr
+    Swag.require((deref cstrRef).count == 4)
     Swag.require(countCStringRef(cstrRef) == 4)
     Swag.require(loopCStringRef(cstrRef) == 4)
 }
@@ -331,23 +331,23 @@ func loopSignedRef(value: *s32)->s32
 #test
 {
     var array:    [2, 3] u8
-    var arrayRef: *[2, 3] u8 = &array
-    Swag.require((arrayRef[]).count == 6)
+    var arrayRef: *[2, 3] u8 = ref array
+    Swag.require((deref arrayRef).count == 6)
 
     var flat:     [6] u8         = [1, 2, 3, 4, 5, 6]
     let slice = cast([..] u8, flat)
-    var sliceRef: const *[..] u8 = &slice
-    Swag.require((sliceRef[]).count == 6)
-    Swag.require(countSliceRef(sliceRef[]) == 6)
-    Swag.require(loopSliceRef(sliceRef[]) == 6)
+    var sliceRef: *const ([..] u8) = ref slice
+    Swag.require((deref sliceRef).count == 6)
+    Swag.require(countSliceRef(deref sliceRef) == 6)
+    Swag.require(loopSliceRef(deref sliceRef) == 6)
 }
 
 #test
 {
     var number:    u32  = 7
-    var numberRef: *u32 = &number
-    Swag.require(#typeof((numberRef[]).count) == u32)
-    Swag.require((numberRef[]).count == 7)
+    var numberRef: *u32 = ref number
+    Swag.require(#typeof((deref numberRef).count) == u32)
+    Swag.require((deref numberRef).count == 7)
     Swag.require(countUnsignedRef(numberRef) == 7)
     Swag.require(loopUnsignedRef(numberRef) == 7)
 }
@@ -355,9 +355,9 @@ func loopSignedRef(value: *s32)->s32
 #test
 {
     var number:    s32  = 7
-    var numberRef: *s32 = &number
-    Swag.require(#typeof((numberRef[]).count) == s32)
-    Swag.require((numberRef[]).count == 7)
+    var numberRef: *s32 = ref number
+    Swag.require(#typeof((deref numberRef).count) == s32)
+    Swag.require((deref numberRef).count == 7)
     Swag.require(countSignedRef(numberRef) == 7)
     Swag.require(loopSignedRef(numberRef) == 7)
 }
@@ -365,13 +365,13 @@ func loopSignedRef(value: *s32)->s32
 #test
 {
     var kind = RefCountKind.C
-    var kindRef: *RefCountKind = &kind
-    Swag.require((kindRef[]).count == 4)
+    var kindRef: *RefCountKind = ref kind
+    Swag.require((deref kindRef).count == 4)
     Swag.require(countEnumRef(kindRef) == 4)
 
     let counted = RefCountedRuntime{count: 11}
-    let countedRef: const *RefCountedRuntime = &counted
-    Swag.require((countedRef[]).count == 11)
+    let countedRef: *const RefCountedRuntime = ref counted
+    Swag.require((deref countedRef).count == 11)
     Swag.require(countSpecOpRef(countedRef) == 11)
 }
 

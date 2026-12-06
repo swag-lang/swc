@@ -30,11 +30,11 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "font"
         .staticName   = "Font"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Font)
-        .create       = &createViewer
-        .probe        = &pluginProbe
+        .create       = ref createViewer
+        .probe        = ref pluginProbe
         .smokeFixture = "font-fixture-cjk.otf"
         .addSelectors(".ttf;.ttc;.otf")
     }
@@ -70,7 +70,7 @@ struct FaceFacts
 private func countBlockCoverage(face: *Face)->[BlockFirst.count] u32
 {
     var result: #returntype
-    for &covered, index in result
+    for ref covered, index in result
     {
         let last = BlockLast[index]
         face.visitCharacters(BlockFirst[index], func|covered, last|(character: rune, glyphIndex: u32)->bool
@@ -81,7 +81,7 @@ private func countBlockCoverage(face: *Face)->[BlockFirst.count] u32
                 return false
             }
 
-            covered[] += 1
+            deref covered += 1
             return true
         })
     }
@@ -115,7 +115,7 @@ private func faceSelectionStorePath()->String
     return Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "font-faces.json")
 }
 
-private func faceSelectionIdentity(path: string, bytes: const [..] u8)->String
+private func faceSelectionIdentity(path: string, bytes: [..] const u8)->String
 {
     var filePath = String.from(path)
     if WINDOWS
@@ -124,7 +124,7 @@ private func faceSelectionIdentity(path: string, bytes: const [..] u8)->String
     }
 
     var hash: Hash.Sha256
-    hash.update(cast(const [..] u8, filePath.toString()))
+    hash.update(cast([..] const u8, filePath.toString()))
     const Separator: [1] u8 = [0]
     hash.update(Separator)
     hash.update(bytes)
@@ -143,7 +143,7 @@ private func readFaceSelectionStore(path: string)->FaceSelectionStore
     let bytes   = catch File.readAllBytes(path) { return {} }
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let decoded = catch decoder.readAll!{FaceSelectionStore}(bytes.toSlice()) { return {} }
-    var result  = #move decoded[]
+    var result  = #move deref decoded
     Memory.delete(decoded)
     return result
 }
@@ -187,7 +187,7 @@ private func saveFaceSelection(path, identity: string, memberIndex: u32) fail
 
     var encoder: Serialization.Encoder!{Serialization.Write.Json}
     var encoded: ConcatBuffer
-    try encoder.writeAll(&encoded, store)
+    try encoder.writeAll(ref encoded, store)
     let folder = Path.directoryName(storePath) orelse ""
     if folder.count
     {
@@ -196,7 +196,7 @@ private func saveFaceSelection(path, identity: string, memberIndex: u32) fail
 
     let temporary = Path.combine(folder, Format.toString(".font-faces-%.tmp", Guid128.random()))
     defer discard catch File.delete(temporary)
-    try File.writeAllBytes(temporary, cast(const [..] u8, encoded.toString()))
+    try File.writeAllBytes(temporary, cast([..] const u8, encoded.toString()))
     try File.move(storePath, temporary)
 }
 
@@ -206,8 +206,8 @@ private func saveFaceSelection(path, identity: string, memberIndex: u32) fail
 struct ViewerContent
 {
     source:            FontSource
-    face:              *Face?
-    typeFace:          *TypeFace?
+    face:              maybe *Face
+    typeFace:          maybe *TypeFace
     faceCount:         u32
     faceNames:         Array!{String}
     faceIndices:       Array!{u32}     // Original TTC member indices for the faces the parser can load.
@@ -253,9 +253,9 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
     // independently and retain only faces whose outline parser can load.
     for memberIndex in 0 until collectionCount
     {
-        var candidate:   *Face?
+        var candidate:   maybe *Face
         var loadOutcome: Swag.Error
-        catch { candidate = try result.source.loadFace(memberIndex) } as loadOutcome
+        catch { candidate = try result.source.loadFace(memberIndex) } into loadOutcome
         if loadOutcome.value() != null
         {
             continue
@@ -313,11 +313,11 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
         result.cacheKey = Format.toString("%|scope-font|%{X08}", fileName, Hash.Crc32.compute(bytes))
     }
 
-    result.typeFace = try TypeFace.createFromSource(result.cacheKey, &result.source, selectedMember)
+    result.typeFace = try TypeFace.createFromSource(result.cacheKey, ref result.source, selectedMember)
 
     let face = unwrap result.face
-    buildGlyphNameIndex(face, &result.glyphNames)
-    buildCharacterIndex(face, &result.pageStarts, &result.glyphCharacters)
+    buildGlyphNameIndex(face, ref result.glyphNames)
+    buildCharacterIndex(face, ref result.pageStarts, ref result.glyphCharacters)
 
     result.facts.coverage = countBlockCoverage(face)
 
@@ -639,7 +639,7 @@ private impl Panel
         {
             for name, index in names
             {
-                let label = index == selectedFace ? Format.toString("✓ %", name[]) : name[]
+                let label = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
                 .addItem(label, Format.toString("scope.font.face.%", index), icon)
             }
         }
@@ -650,7 +650,7 @@ private impl Panel
             if selected == Format.toString("scope.font.face.%", index)
             {
                 var error: Swag.Error
-                catch .selectFace(index) as error
+                catch .selectFace(index) into error
                 if error.value() != null
                 {
                     .services.failed(me, Viewer.failureText(error.value()))
@@ -683,7 +683,7 @@ private impl Panel
             face.destroy()
         }
 
-        let typeFace = try TypeFace.createFromSource(.cacheKey, &.document.fontSource, memberIndex)
+        let typeFace = try TypeFace.createFromSource(.cacheKey, ref .document.fontSource, memberIndex)
 
         var facts: FaceFacts
         facts.coverage = countBlockCoverage(face)
@@ -904,7 +904,7 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(&content)
+        .failureReason = .load.finish(ref content)
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
@@ -982,7 +982,7 @@ impl Panel
         }
 
         result.applyLayout()
-        result.load.start(fileName, &loadViewerContent, result)
+        result.load.start(fileName, ref loadViewerContent, result)
         return result
     }
 

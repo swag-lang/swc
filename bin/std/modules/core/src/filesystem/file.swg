@@ -164,7 +164,7 @@ func readAllText(fullName: string, normalizeEol = false)->String fail
     var result: #returntype = try readWholeUtf8(fullName, strict: true, extraBytes: normalizeEol ? 1 : 0)
     if normalizeEol and result.length
     {
-        normalizeFileEol(&result)
+        normalizeFileEol(ref result)
     }
 
     return result
@@ -192,16 +192,16 @@ private func normalizeFileEol(text: *String)
             break
         }
 
-        target[]       = '\n'
+        deref target       = '\n'
         source, target += 1
-        if source < end and source[] == '\n'
+        if source < end and deref source == '\n'
         {
             source += 1
         }
     }
 
     text.length = cast(u64, target - start)
-    target[]    = 0
+    deref target    = 0
     if start[text.length - 1] != '\n'
     {
         text.append('\n'_u8)
@@ -221,7 +221,7 @@ func readAllText(fullName: string, encoding: Text.Encoding)->String fail
 
     var stream = try openRead(fullName)
     let length = try stream.size()
-    return try readTranscodedText(&stream, encoding, length)
+    return try readTranscodedText(ref stream, encoding, length)
 }
 
 private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, length: u64)->String fail
@@ -235,10 +235,10 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
     {
         if length
         {
-            count = try stream.read(&probe[0], length)
+            count = try stream.read(ref probe[0], length)
         }
 
-        let extra = try stream.read(&probe[count], 1)
+        let extra = try stream.read(ref probe[count], 1)
         if not extra
         {
             if not count
@@ -260,7 +260,7 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
     let storage = buffer.storage()
     if count
     {
-        Memory.copy(storage, &probe[0], count)
+        Memory.copy(storage, ref probe[0], count)
     }
 
     count += try stream.read(storage + count, window - count)
@@ -298,7 +298,7 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
     {
         let content  = Swag.makeSlice(storage + start, count - start)
         let complete = Text.completeEncodedPrefix(content, encoding)
-        Text.appendEncodedUnits(&result, content[until complete], encoding)
+        Text.appendEncodedUnits(ref result, content[until complete], encoding)
         let carry = content.count - complete
         if carry
         {
@@ -333,7 +333,7 @@ func readAllLines(fullName: string)->Array!{String} fail
 
     var result: #returntype
     var line:   String
-    while try reader.readLine(&line)
+    while try reader.readLine(ref line)
     {
         result.add(#move line)
     }
@@ -353,9 +353,9 @@ func readEachLine(fullName: string, stmt: #code(var line: *String)) fail
     try reader.open(fullName)
 
     var buffer: String
-    while try reader.readLine(&buffer)
+    while try reader.readLine(ref buffer)
     {
-        #inject(stmt, line = &buffer)
+        #inject(stmt, line = ref buffer)
     }
 }
 
@@ -366,14 +366,14 @@ func readEachLine(fullName: string, stmt: #code(var line: *String)) fail
 func readAllBytes(fullName: string, maxBytes: u64 = Swag.U64.Max)->Array!{u8} fail
 {
     var result: #returntype
-    try readWholeFile(fullName, &result, &result.count, maxBytes)
+    try readWholeFile(fullName, ref result, ref result.count, maxBytes)
     return result
 }
 
 private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->String fail
 {
     var result: #returntype
-    try readWholeFile(fullName, &result, &result.length, Swag.U64.Max, extraBytes)
+    try readWholeFile(fullName, ref result, ref result.length, Swag.U64.Max, extraBytes)
 
     let bytes = result.toSlice()
     let skip  = Text.hasBom(bytes, .Utf8) ? Text.bomLength(.Utf8) : 0_u64
@@ -406,15 +406,15 @@ private func readWholeUtf8(fullName: string, strict: bool, extraBytes = 0_u64)->
     return result
 }
 
-private func(Buffer) readWholeFile(fullName: string, output: *Buffer, count: *u64, maxBytes: u64, extraBytes = 0_u64) fail
+private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, count: *u64, maxBytes: u64, extraBytes = 0_u64) fail
 {
     var stream = try openRead(fullName)
     let length = try stream.size()
-    try readRemainingFile(&stream, output, count, cast(const [..] u8, ""), length, maxBytes, extraBytes)
+    try readRemainingFile(ref stream, output, count, cast([..] const u8, ""), length, maxBytes, extraBytes)
 }
 
 // Reads a buffered prefix and then the physical stream tail into the same owned output.
-internal func(Buffer) readRemainingFile(stream: *FileStream, output: *Buffer, count: *u64, prefix: const [..] u8, length, maxBytes: u64, extraBytes = 0_u64) fail
+internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, count: *u64, prefix: [..] const u8, length, maxBytes: u64, extraBytes = 0_u64) fail
 {
     let reserved = extraBytes + (Buffer == String ? 1_u64 : 0_u64)
     let limit    = Math.min(maxBytes, Swag.U64.Max - reserved)
@@ -432,49 +432,49 @@ internal func(Buffer) readRemainingFile(stream: *FileStream, output: *Buffer, co
             Memory.copy(storage, prefix.buffer, prefix.count)
         }
 
-        count[] = prefix.count
+        deref count = prefix.count
         if length
         {
-            count[] += try stream.read(storage + count[], length)
+            deref count += try stream.read(storage + deref count, length)
         }
 
         #static if Buffer == String
         {
-            storage[count[]] = 0
+            storage[deref count] = 0
         }
     }
 
     // Probe before growing so a reliable size needs only one allocation.
     var byte: u8
-    while try stream.read(&byte, 1)
+    while try stream.read(ref byte, 1)
     {
-        if count[] == limit
+        if deref count == limit
         {
             fail OverflowError{"file content exceeds the byte limit"}
         }
 
         let capacity = output.capacity ? output.capacity - reserved : 0_u64
-        if count[] == capacity
+        if deref count == capacity
         {
-            let growth = Math.min(limit - count[], Math.max(4096_u64, capacity))
-            output.reserve(count[] + growth + reserved)
+            let growth = Math.min(limit - deref count, Math.max(4096_u64, capacity))
+            output.reserve(deref count + growth + reserved)
         }
 
-        let tail = output.storage() + count[]
+        let tail = output.storage() + deref count
         tail[0] = byte
-        let space = Math.min(output.capacity - reserved, limit) - count[] - 1
+        let space = Math.min(output.capacity - reserved, limit) - deref count - 1
         let extra = space ? try stream.read(tail + 1, space) : 0
-        count[] += 1 + extra
+        deref count += 1 + extra
         #static if Buffer == String
         {
-            output.storage()[count[]] = 0
+            output.storage()[deref count] = 0
         }
     }
 }
 
 // Creates or replaces a file with all of `buffer` and returns the number of bytes written.
 #[Swag.Discardable]
-func writeAllBytes(fullName: string, buffer: const [..] u8)->u64 fail
+func writeAllBytes(fullName: string, buffer: [..] const u8)->u64 fail
 {
     var stream = try openWrite(fullName)
     try stream.writeAll(buffer)
@@ -487,14 +487,14 @@ func writeAllBytes(fullName: string, buffer: const [..] u8)->u64 fail
 func writeAllBytes(fullName: string, buffer: ConcatBuffer)->u64 fail
 {
     var stream = try openWrite(fullName)
-    try stream.writeBuckets(&buffer)
+    try stream.writeBuckets(ref buffer)
     try stream.closeChecked()
     return buffer.count()
 }
 
 // Creates or replaces a file with the UTF-8 bytes of `text` and returns the number of bytes written.
 #[Swag.Discardable]
-func writeAllText(fullName: string, text: string)->u64 fail => try writeAllBytes(fullName, cast(const [..] u8, text))
+func writeAllText(fullName: string, text: string)->u64 fail => try writeAllBytes(fullName, cast([..] const u8, text))
 
 // Encodes `text` as `encoding`, writes the resulting bytes, and returns their count.
 //
@@ -505,14 +505,14 @@ func writeAllText(fullName: string, text: string, encoding: Text.Encoding, inclu
 {
     if encoding == .Utf8
     {
-        let body = cast(const [..] u8, text)
+        let body = cast([..] const u8, text)
         try Text.validateEncodeInput(body)
         if not includeBom
         {
             return try writeAllBytes(fullName, body)
         }
 
-        let bom    = cast(const [..] u8, Text.Utf8Bom)
+        let bom    = cast([..] const u8, Text.Utf8Bom)
         var stream = try openWrite(fullName)
         try stream.writePrefixed(bom, body)
         try stream.closeChecked()

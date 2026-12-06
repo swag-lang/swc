@@ -59,7 +59,7 @@ initialization as an optimization, without changing the program's semantics.
     var a: bool
     Swag.require(a == false)
 
-    var b: string?
+    var b: maybe string
     Swag.require(b == null)
 
     var c: f64
@@ -77,7 +77,7 @@ before any read, escape, or drop, it can omit the redundant default clear itself
 {
     var a: bool
     a = true
-    var b: string?
+    var b: maybe string
     b = "ready"
 }
 

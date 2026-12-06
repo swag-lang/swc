@@ -8,7 +8,7 @@
 // element the next trip loads: that loop must keep reading memory.
 
 #[Swag.Optimize(true), Swag.NoInline]
-func prefixRow(row: [*] u64, costs: const [*] u64, n: u64)->u64
+func prefixRow(row: [*] u64, costs: [*] const u64, n: u64)->u64
 {
     for y in n
     {
@@ -19,7 +19,7 @@ func prefixRow(row: [*] u64, costs: const [*] u64, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func prefixRowRef(row: [*] u64, costs: const [*] u64, n: u64)->u64
+func prefixRowRef(row: [*] u64, costs: [*] const u64, n: u64)->u64
 {
     for y in n
     {
@@ -92,7 +92,7 @@ func aliasedStoreRef(row, other: [*] u64, n: u64)->u64
         var a, b: [13] u64
         a[0] = 4
         b[0] = 4
-        Swag.require(prefixRow(&a[0], &costs[0], n) == prefixRowRef(&b[0], &costs[0], n))
+        Swag.require(prefixRow(ref a[0], ref costs[0], n) == prefixRowRef(ref b[0], ref costs[0], n))
         for i in 13
         {
             Swag.require(a[i] == b[i])
@@ -113,7 +113,7 @@ func aliasedStoreRef(row, other: [*] u64, n: u64)->u64
         a[0] = 1
         b[0] = 1
         // `other` one element ahead of `row`: other[y] is row[y + 1].
-        Swag.require(aliasedStore(&a[0], &a[1], n) == aliasedStoreRef(&b[0], &b[1], n))
+        Swag.require(aliasedStore(ref a[0], ref a[1], n) == aliasedStoreRef(ref b[0], ref b[1], n))
         for i in 12
         {
             Swag.require(a[i] == b[i])
@@ -122,14 +122,14 @@ func aliasedStoreRef(row, other: [*] u64, n: u64)->u64
         var c, d, e, f: [12] u64
         c[0] = 3
         e[0] = 3
-        Swag.require(aliasedStore(&c[0], &d[0], n) == aliasedStoreRef(&e[0], &f[0], n))
+        Swag.require(aliasedStore(ref c[0], ref d[0], n) == aliasedStoreRef(ref e[0], ref f[0], n))
     }
 }
 
 // A read window uses the preceding trip's second element, including a
 // descending index and a pointer store that may invalidate that element.
 #[Swag.Optimize(true), Swag.NoInline]
-func window(row: const [*] u64, n: u64)->u64
+func window(row: [*] const u64, n: u64)->u64
 {
     var sum = 0_u64
     for i in n
@@ -140,7 +140,7 @@ func window(row: const [*] u64, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func windowRef(row: const [*] u64, n: u64)->u64
+func windowRef(row: [*] const u64, n: u64)->u64
 {
     var sum = 0_u64
     for i in n
@@ -151,7 +151,7 @@ func windowRef(row: const [*] u64, n: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func reverseWindow(row: const [*] u64, n: u64)->u64
+func reverseWindow(row: [*] const u64, n: u64)->u64
 {
     var sum = 0_u64
     var i   = n
@@ -164,7 +164,7 @@ func reverseWindow(row: const [*] u64, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func reverseWindowRef(row: const [*] u64, n: u64)->u64
+func reverseWindowRef(row: [*] const u64, n: u64)->u64
 {
     var sum = 0_u64
     var i   = n
@@ -201,7 +201,7 @@ func modifiedWindowRef(row, other: [*] u64, n: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func multipleWindows(row: const [*] u64, n: u64)->u64
+func multipleWindows(row: [*] const u64, n: u64)->u64
 {
     var sum = 0_u64
     for i in n
@@ -216,7 +216,7 @@ func multipleWindows(row: const [*] u64, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func multipleWindowsRef(row: const [*] u64, n: u64)->u64
+func multipleWindowsRef(row: [*] const u64, n: u64)->u64
 {
     var sum = 0_u64
     for i in n
@@ -240,10 +240,10 @@ func multipleWindowsRef(row: const [*] u64, n: u64)->u64
             a[i] = cast(u64, i) * 111
             b[i] = a[i]
         }
-        Swag.require(multipleWindows(&a[0], n) == multipleWindowsRef(&b[0], n))
-        Swag.require(window(&a[0], n) == windowRef(&b[0], n))
-        Swag.require(reverseWindow(&a[0], n) == reverseWindowRef(&b[0], n))
-        Swag.require(modifiedWindow(&a[0], &a[1], n) == modifiedWindowRef(&b[0], &b[1], n))
+        Swag.require(multipleWindows(ref a[0], n) == multipleWindowsRef(ref b[0], n))
+        Swag.require(window(ref a[0], n) == windowRef(ref b[0], n))
+        Swag.require(reverseWindow(ref a[0], n) == reverseWindowRef(ref b[0], n))
+        Swag.require(modifiedWindow(ref a[0], ref a[1], n) == modifiedWindowRef(ref b[0], ref b[1], n))
         for i in 13
         {
             Swag.require(a[i] == b[i])

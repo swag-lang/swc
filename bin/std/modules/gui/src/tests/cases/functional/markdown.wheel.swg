@@ -18,7 +18,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 1000)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 1000)
     view.applyLayout()
     host.fireTimer(view.loadTimer)
@@ -53,7 +53,7 @@ using Swag, Core
         var host: Testing.HeadlessHost
         host.setup(720, 1000)
         host.setReducedMotion(reduced)
-        let view = Markdown.View.createFile(&host.root, fileName)
+        let view = Markdown.View.createFile(ref host.root, fileName)
         view.resize(720, 1000)
         view.applyLayout()
         Swag.require(view.blocks.isEmpty() and view.isLoading())
@@ -93,7 +93,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     host.mouseWheel({360, 240}, -2)

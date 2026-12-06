@@ -46,15 +46,15 @@ struct RequiredBox { owner: RequiredOwner }
 #test
 {
     var value  = 1
-    var source = RequiredOwner{&value}
+    var source = RequiredOwner{ref value}
     let moved  = RequiredBox{#move source}     // swc-expected-error {{sema_err_move_source_no_default}}
 }
 
 #test
 {
     var value  = 1
-    var source = RequiredOwner{&value}
-    let moved  = value == 1 ? #move source : RequiredOwner{&value}     // swc-expected-error {{sema_err_move_source_no_default}}
+    var source = RequiredOwner{ref value}
+    let moved  = value == 1 ? #move source : RequiredOwner{ref value}     // swc-expected-error {{sema_err_move_source_no_default}}
 }
 
 #test

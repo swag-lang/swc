@@ -18,10 +18,10 @@ func recordPlacementFocus(_: *Env.Window, focused: bool)
     {
         let context  = expect LinuxDesktop.ensure()
         let drawable = expect window.xcbDrawable()
-        var error: *Linux.xcb_generic_error_t?
+        var error: maybe *Linux.xcb_generic_error_t
         let reply    = context.xcb_get_geometry_reply(unwrap context.connection,
                                                       context.xcb_get_geometry(context.connection, drawable.window),
-                                                      &error)
+                                                      ref error)
         defer if error
         {
             Linux.free(error)
@@ -39,9 +39,9 @@ func recordPlacementFocus(_: *Env.Window, focused: bool)
     var original = expect Env.createWindow({identifier: "swag-placement", title: "Window placement", width: 80, height: 60})
     let drawable = original.nativeRenderHandle()
     var window   = #move original
-    window.callbacks.onFocus = &recordPlacementFocus
+    window.callbacks.onFocus = ref recordPlacementFocus
     expect window.setPosition(-130, 42)
-    Swag.require(geometry(&window) == Math.Rectangle{-130, 42, 80, 60})
+    Swag.require(geometry(ref window) == Math.Rectangle{-130, 42, 80, 60})
     expect window.show()
     expect window.requestFocus()
     Swag.require(Env.processWindowMessages() and g_PlacementFocused)
@@ -52,11 +52,11 @@ func recordPlacementFocus(_: *Env.Window, focused: bool)
 
     // A hidden drawable still has geometry, but the X11 server rejects keyboard focus.
     var outcome: Swag.Error
-    catch window.requestFocus() as outcome
+    catch window.requestFocus() into outcome
     Swag.require(outcome.value() is Swag.SystemError)
     expect window.setPosition(19, -7)
     expect window.setClientSize(110, 70)
-    Swag.require(geometry(&window) == Math.Rectangle{19, -7, 110, 70})
+    Swag.require(geometry(ref window) == Math.Rectangle{19, -7, 110, 70})
     expect window.show()
     expect window.requestFocus()
     Swag.require(Env.processWindowMessages() and g_PlacementFocused)
@@ -64,45 +64,45 @@ func recordPlacementFocus(_: *Env.Window, focused: bool)
     let outside: [4]Math.Point = [{-32769, 0}, {32768, 0}, {0, -32769}, {0, 32768}]
     for point in outside
     {
-        catch window.setPosition(cast(s32, point.x), cast(s32, point.y)) as outcome
+        catch window.setPosition(cast(s32, point.x), cast(s32, point.y)) into outcome
         Swag.require(outcome.value() is Errors.BadParameterError)
     }
 
-    Swag.require(geometry(&window) == Math.Rectangle{19, -7, 110, 70})
+    Swag.require(geometry(ref window) == Math.Rectangle{19, -7, 110, 70})
     expect window.close()
-    catch window.hide() as outcome
+    catch window.hide() into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
-    catch window.requestFocus() as outcome
+    catch window.requestFocus() into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
-    catch window.setPosition(0, 0) as outcome
+    catch window.setPosition(0, 0) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
     g_PlacementFocused = false
 }
 
 struct WindowThreadProbe
 {
-    window:   *Env.Window?
+    window:   maybe *Env.Window
     rejected: u32
 }
 
-func mutateWindowFromWorker(thread: const *Threading.Thread)
+func mutateWindowFromWorker(thread: *const Threading.Thread)
 {
     let probe  = cast(*WindowThreadProbe, unwrap thread.userParam)
     let window = unwrap probe.window
     var outcome: Swag.Error
-    catch window.setPosition(31, 47) as outcome
+    catch window.setPosition(31, 47) into outcome
     if outcome.value() is Errors.BadParameterError
     {
         probe.rejected += 1
     }
 
-    catch window.hide() as outcome
+    catch window.hide() into outcome
     if outcome.value() is Errors.BadParameterError
     {
         probe.rejected += 1
     }
 
-    catch window.requestFocus() as outcome
+    catch window.requestFocus() into outcome
     if outcome.value() is Errors.BadParameterError
     {
         probe.rejected += 1
@@ -113,9 +113,9 @@ func mutateWindowFromWorker(thread: const *Threading.Thread)
 #test
 {
     var window = expect Env.createWindow({identifier: "swag-placement-thread", title: "Window owner", width: 80, height: 60})
-    var probe  = WindowThreadProbe{&window}
+    var probe  = WindowThreadProbe{ref window}
     var thread: Threading.Thread
-    expect thread.init(&mutateWindowFromWorker, &probe)
+    expect thread.init(ref mutateWindowFromWorker, ref probe)
     expect thread.start()
     thread.wait()
     Swag.require(probe.rejected == 3 and window.isOpen())

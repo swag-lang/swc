@@ -5,9 +5,9 @@ namespace InlineCodePayload
     // The macro is called qualified, as 'Debug.safetyBoundCheck' is: the '#code' argument is then
     // analyzed in place, inside the inline frame, before the macro expands it.
     #[Swag.NoCopy]
-    struct(T) Store
+    struct Store!{T}
     {
-        buffer: [*] T?
+        buffer: maybe [*] T
         count:  u64
     }
 

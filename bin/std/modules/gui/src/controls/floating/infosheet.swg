@@ -46,8 +46,8 @@ struct InfoSheet
         {
             title:     String           // Title of the sheet, set large and bold.
             identity:  String           // Mono line of identity under the title: a path, a format, a date.
-            action:    *PushButton?     // The one primary action of the sheet, when it has one.
-            secondary: *PushButton?     // The action beside the primary one, when it has one.
+            action:    maybe *PushButton     // The one primary action of the sheet, when it has one.
+            secondary: maybe *PushButton     // The action beside the primary one, when it has one.
             picture:   Texture          // Picture heading the sheet, borrowed from its owner; invalid for none.
             beside:    bool             // Whether the picture stands at the left of the title, as a poster or a cover does.
             pageIndex: u32              // Zero-based page currently shown when the sheet has pages.
@@ -95,7 +95,7 @@ internal struct InfoSheetBlock
     number:    String     // Number of a track.
     mono:      bool       // Whether the value is a measure, set in the fixed-width face.
     wrapped:   bool       // Whether the value of a reading runs on several lines, from the latest layout.
-    id:        WndId?     // Command a link posts.
+    id:        maybe WndId     // Command a link posts.
     commandId: String     // Owns a dynamically supplied link command for as long as the block exists.
     left:      f32        // Indent of the block in the body, from the latest layout.
     top:       f32        // Top of the block in the body, from the latest layout.
@@ -264,7 +264,7 @@ impl IWnd for InfoSheet
                 {
                     var text = .plainRich(block.value)
                     let rect = .wrappedValueRect(valueX, top, right - valueX, block.height)
-                    painter.drawRichString(rect, &text, .valueFormat(block.mono, colors.text))
+                    painter.drawRichString(rect, ref text, .valueFormat(block.mono, colors.text))
                 }
                 else
                 {
@@ -277,7 +277,7 @@ impl IWnd for InfoSheet
             case .Text:
                 var text: RichString
                 text.set(block.label)
-                painter.drawRichString(Math.Rectangle{x, top, width, block.height}, &text, .paragraphFormat(colors.softText))
+                painter.drawRichString(Math.Rectangle{x, top, width, block.height}, ref text, .paragraphFormat(colors.softText))
 
             case .Link:
                 let color = index == .hotLink ? colors.arc : colors.link
@@ -303,7 +303,7 @@ impl IWnd for InfoSheet
                 var text: RichString
                 text.set(block.label)
                 let indent = .noteIndent()
-                painter.drawRichString(Math.Rectangle{x + indent, top, width - indent, block.height}, &text, .paragraphFormat(colors.softText))
+                painter.drawRichString(Math.Rectangle{x + indent, top, width - indent, block.height}, ref text, .paragraphFormat(colors.softText))
 
             case .Footnote:
                 let lineHeight = monoFont.height
@@ -406,7 +406,7 @@ impl InfoSheet
     //
     // Set `closeButton` to false when a persistent opener toggles the sheet instead.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null, closeButton = true)->*InfoSheet
+    func create(parent: *Wnd, id: maybe WndId = null, closeButton = true)->*InfoSheet
     {
         with let result = Wnd.create!{InfoSheet}(parent, null, {}, id)
         {
@@ -553,7 +553,7 @@ impl InfoSheet
     // The figures of a page stand on one line under the title, in the order they were added,
     // wherever they were added among the other readings: a viewer adds what its file is about and
     // the window adds the size after it.
-    mtd addFact(value: string, unit: string? = null)
+    mtd addFact(value: string, unit: maybe string = null)
     {
         .blocks.add(InfoSheetBlock{kind: .Fact, label: unit orelse "", value: value, page: .writingPage})
         .relayout()
@@ -608,7 +608,7 @@ impl InfoSheet
     // Appends a faint footnote, such as the source of the readings.
     //
     // A non-empty `link` appears after the text in Arc and posts command `id` when clicked.
-    mtd addFootnote(text: string, link: string = "", id: WndId? = null)
+    mtd addFootnote(text: string, link: string = "", id: maybe WndId = null)
     {
         .blocks.add(InfoSheetBlock{kind: .Footnote, label: text, value: link, page: .writingPage})
         if id
@@ -822,7 +822,7 @@ impl InfoSheet
         var factX      = 0_f32
         var factTop    = headY + metrics.infoSheet_LineGap * 2
         var hasFacts   = false
-        for &block in .blocks where block.page == .pageIndex and block.kind == .Fact
+        for ref block in .blocks where block.page == .pageIndex and block.kind == .Fact
         {
             var factWidth = Painter.measureString(block.value, factFont).width
             if not block.label.isEmpty()
@@ -876,12 +876,12 @@ impl InfoSheet
         // The values of a page share one column, wide enough for its longest label, so a long
         // label moves every value with it rather than its own alone.
         var valueLeft = metrics.infoSheet_LabelWidth
-        for &block in .blocks where block.page == .pageIndex and block.kind == .Reading
+        for ref block in .blocks where block.page == .pageIndex and block.kind == .Reading
         {
             valueLeft = Math.max(valueLeft, Math.ceil(Painter.measureString(block.label, bodyFont).width + metrics.iconText_Margin * 2))
         }
 
-        for &block in .blocks where block.page == .pageIndex and block.kind != .Fact
+        for ref block in .blocks where block.page == .pageIndex and block.kind != .Fact
         {
             // Readings that follow a paragraph or a note keep the air a paragraph is given.
             block.left = 0
@@ -904,7 +904,7 @@ impl InfoSheet
                     var text = .plainRich(block.value)
                     text.compute()
                     let rect = .wrappedValueRect(0, 0, room, MaxTextLayoutExtent)
-                    Painter.computeLayout(rect, &text, .valueFormat(block.mono, .themeColors().text), scale)
+                    Painter.computeLayout(rect, ref text, .valueFormat(block.mono, .themeColors().text), scale)
                     block.height = Math.max(block.height, Math.ceil(text.boundRect.height) + metrics.infoSheet_LineGap)
                 }
 
@@ -929,7 +929,7 @@ impl InfoSheet
                 var text: RichString
                 text.set(block.label)
                 text.compute()
-                Painter.computeLayout(Math.Rectangle{0, 0, Math.max(inner - indent, 1), MaxTextLayoutExtent}, &text, .paragraphFormat(.themeColors().softText), scale)
+                Painter.computeLayout(Math.Rectangle{0, 0, Math.max(inner - indent, 1), MaxTextLayoutExtent}, ref text, .paragraphFormat(.themeColors().softText), scale)
                 block.height = Math.ceil(text.boundRect.height) + metrics.infoSheet_LineGap
 
             case .Footnote:
@@ -1110,7 +1110,7 @@ impl InfoSheet
     {
         var result: #returntype
         let size = .themeMetrics().defaultFontSize
-        .theme().setTextColors(&result, color)
+        .theme().setTextColors(ref result, color)
         result.font          = mono ? .theme().createDefaultFontFamilyFs(size) : .theme().createDefaultFontFamily(size)
         result.horzAlignment = .Left
         result.vertAlignment = .Top
@@ -1122,7 +1122,7 @@ impl InfoSheet
     private mtd paragraphFormat(color: Color)->RichStringFormat
     {
         var result: #returntype
-        .theme().setTextColors(&result, color)
+        .theme().setTextColors(ref result, color)
         result.font          = .theme().createDefaultFontFamily(.themeMetrics().defaultFontSize)
         result.horzAlignment = .Left
         result.vertAlignment = .Top

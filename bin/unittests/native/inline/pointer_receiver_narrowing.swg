@@ -2,7 +2,7 @@
 
 struct PointerReceiverNarrowing
 {
-    buffer: [*] u8?
+    buffer: maybe [*] u8
 }
 
 impl PointerReceiverNarrowing
@@ -21,7 +21,7 @@ impl PointerReceiverNarrowing
 {
     var storage = [7_u8]
     var value: PointerReceiverNarrowing
-    value.buffer = &storage[0]
+    value.buffer = ref storage[0]
     value.clearFirst()
     Swag.require(storage[0] == 0)
 }

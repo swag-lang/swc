@@ -18,7 +18,7 @@ enum CrossAstSafetyWhat
 }
 
 #[Swag.Macro]
-func(what: CrossAstSafetyWhat) crossAstSafety(cond: #code->bool, loc = #callerlocation)
+func crossAstSafety!{what: CrossAstSafetyWhat}(cond: #code->bool, loc = #callerlocation)
 {
     if not #inject(cond)
     {

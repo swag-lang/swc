@@ -16,29 +16,29 @@ using Swag, Core, File
     {
         var host: Testing.HeadlessHost
         host.setup(900, 700)
-        let dlg = FileDlg.create(&host.surface, {mode: mode, showLocationsPane: false, initialFolder: root.toString(), initialName: "draft.txt"})
+        let dlg = FileDlg.create(ref host.surface, {mode: mode, showLocationsPane: false, initialFolder: root.toString(), initialName: "draft.txt"})
         var checked: bool
 
-        host.app.sigFrame += func|host = &host, dlg, folder = &folder, checked = &checked|(_)
+        host.app.sigFrame += func|host = ref host, dlg, folder = ref folder, checked = ref checked|(_)
         {
-            if checked[]
+            if deref checked
             {
                 return
             }
 
-            checked[] = true
+            deref checked = true
 
             let list  = dlg.browser.listCtrl
             let view  = list.listView
             let room  = view.paddedClientRect()
             var point = view.localToSurface(Math.Point{room.x + 60, room.y + list.lineHeight() * 0.5})
-            view.surface!.surfaceToScreen(&point)
+            view.surface!.surfaceToScreen(ref point)
 
             host.click(point)
             Swag.require(list.isLineSelected(0) and list.lines[0]!.itemAt(0).name.text == "sub")
 
             host.doubleClick(point)
-            Swag.require(not host.app.endModal and dlg.browser.currentFolder == folder[])
+            Swag.require(not host.app.endModal and dlg.browser.currentFolder == deref folder)
             Swag.require(list.lineCount() == 1 and list.lines[0]!.itemAt(0).name.text == "inside")
 
             let cancelled = host.clickModalButton(Dialog.BtnCancel)

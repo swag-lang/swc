@@ -12,7 +12,7 @@ struct AmbiguousBinaryRight
 
 impl AmbiguousBinaryLeft
 {
-    mtd(op: Swag.Operator) const opBinary(other: AmbiguousBinaryRight)->AmbiguousBinaryLeft
+    mtd const opBinary!{op: Swag.Operator}(other: AmbiguousBinaryRight)->AmbiguousBinaryLeft
     {
         return {value: .value + other.value}
     }
@@ -20,7 +20,7 @@ impl AmbiguousBinaryLeft
 
 impl AmbiguousBinaryRight
 {
-    mtd(op: Swag.Operator) const opBinaryRight(other: AmbiguousBinaryLeft)->AmbiguousBinaryRight
+    mtd const opBinaryRight!{op: Swag.Operator}(other: AmbiguousBinaryLeft)->AmbiguousBinaryRight
     {
         return {value: other.value + .value}
     }

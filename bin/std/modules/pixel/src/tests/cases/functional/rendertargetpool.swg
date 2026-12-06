@@ -7,7 +7,7 @@ using Core
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 16, height: 16})
     let target = renderer.acquireRenderTarget(1025, 513)
     Swag.require(target.colorBuffer.width >= 1025 and target.colorBuffer.width < 1089)
@@ -23,7 +23,7 @@ using Core
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 16, height: 16})
     let target = renderer.acquireRenderTarget(2147483585, 1)
     Swag.require(not target.colorBuffer.isValid())
@@ -35,7 +35,7 @@ using Core
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 16, height: 16})
     let first  = renderer.acquireRenderTarget(65, 33)
     let handle = first.handle

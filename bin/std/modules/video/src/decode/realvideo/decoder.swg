@@ -133,10 +133,10 @@ impl Decoder
     mtd subblock(block: *[16] s32, offset, code: s32, transpose: bool, dc, ac1, ac2: s32)
     {
         let digits = cast(s32, SubblockDigits[code])
-        block[][offset]                       = .coefficient(digits & 3, 3, dc)
-        block[][offset + (transpose ? 4 : 1)] = .coefficient((digits >> 2) & 3, 2, ac1)
-        block[][offset + (transpose ? 1 : 4)] = .coefficient((digits >> 4) & 3, 2, ac1)
-        block[][offset + 5]                   = .coefficient(digits >> 6, 2, ac2)
+        (deref block)[offset]                       = .coefficient(digits & 3, 3, dc)
+        (deref block)[offset + (transpose ? 4 : 1)] = .coefficient((digits >> 2) & 3, 2, ac1)
+        (deref block)[offset + (transpose ? 1 : 4)] = .coefficient((digits >> 4) & 3, 2, ac1)
+        (deref block)[offset + 5]                   = .coefficient(digits >> 6, 2, ac2)
     }
 
     mtd coefficients(first, second, dc, ac1, ac2: s32)->[16] s32
@@ -145,20 +145,20 @@ impl Decoder
         let root    = .interTable ? InterFirst[.table * 2 + first] : IntraFirst[.table * 4 + first]
         let code    = .bits.code(root)
         let pattern = code & 7
-        .subblock(&result, 0, code >> 3, false, dc, ac1, ac2)
+        .subblock(ref result, 0, code >> 3, false, dc, ac1, ac2)
         if (pattern & 4) != 0
         {
-            .subblock(&result, 2, .bits.code(.interTable ? InterSecond[.table * 2 + second] : IntraSecond[.table * 2 + second]), false, ac2, ac2, ac2)
+            .subblock(ref result, 2, .bits.code(.interTable ? InterSecond[.table * 2 + second] : IntraSecond[.table * 2 + second]), false, ac2, ac2, ac2)
         }
 
         if (pattern & 2) != 0
         {
-            .subblock(&result, 8, .bits.code(.interTable ? InterSecond[.table * 2 + second] : IntraSecond[.table * 2 + second]), true, ac2, ac2, ac2)
+            .subblock(ref result, 8, .bits.code(.interTable ? InterSecond[.table * 2 + second] : IntraSecond[.table * 2 + second]), true, ac2, ac2, ac2)
         }
 
         if (pattern & 1) != 0
         {
-            .subblock(&result, 10, .bits.code(.interTable ? InterThird[.table * 2 + second] : IntraThird[.table * 2 + second]), false, ac2, ac2, ac2)
+            .subblock(ref result, 10, .bits.code(.interTable ? InterThird[.table * 2 + second] : IntraThird[.table * 2 + second]), false, ac2, ac2, ac2)
         }
 
         return result
@@ -541,15 +541,15 @@ impl Decoder
             }
         }
 
-        let vectors = &.current.blocks[.blockAt].motion
+        let vectors = ref .current.blocks[.blockAt].motion
         for channel in 3_s32
         {
             let chroma    = channel != 0
             let size      = chroma ? 4 : 8
             let baseX     = .blockAt % .current.columns * size * 2
             let baseY     = .blockAt / .current.columns * size * 2
-            let plane     = &.current.planes[channel]
-            let reference = .pictureKind == 2 ? &.future.planes[channel] : &.past.planes[channel]
+            let plane     = ref .current.planes[channel]
+            let reference = .pictureKind == 2 ? ref .future.planes[channel] : ref .past.planes[channel]
             for part in 4_s32
             {
                 let x   = baseX + (part & 1) * size
@@ -557,25 +557,25 @@ impl Decoder
                 let dst = plane.at(x, y)
                 if kind == Backward
                 {
-                    predictMotion(dst, plane.stride, &.future.planes[channel], x, y, size, vectors[][1][part], chroma)
+                    predictMotion(dst, plane.stride, ref .future.planes[channel], x, y, size, (deref vectors)[1][part], chroma)
                     continue
                 }
 
-                predictMotion(dst, plane.stride, reference, x, y, size, vectors[][0][part], chroma)
+                predictMotion(dst, plane.stride, reference, x, y, size, (deref vectors)[0][part], chroma)
                 if two
                 {
                     var next: [64] u8
-                    predictMotion(&next[0], size, &.future.planes[channel], x, y, size, vectors[][1][part], chroma)
+                    predictMotion(ref next[0], size, ref .future.planes[channel], x, y, size, (deref vectors)[1][part], chroma)
                     let average = kind == Bidirectional or w1 == 8192
 
                     // Two-reference modes only occur in B pictures, with weights bounded by the interval check.
                     if chroma
                     {
-                        blendMotion!{4}(dst, &next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
+                        blendMotion!{4}(dst, ref next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
                     }
                     else
                     {
-                        blendMotion!{8}(dst, &next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
+                        blendMotion!{8}(dst, ref next[0], plane.stride, average, cast(u16, w2), cast(u16, w1))
                     }
                 }
             }
@@ -649,7 +649,7 @@ impl Decoder
         {
             let dc = Quant[LumaDcQuant[(kind == Mixed16 ? 32 : 0) + .header.quant]]
             dcBlock = .coefficients(3, 0, dc, dc, Quant[.header.quant])
-            inverseTransform(&dcBlock, true)
+            inverseTransform(ref dcBlock, true)
         }
 
         for channel in 3_s32
@@ -663,7 +663,7 @@ impl Decoder
             let blocks = size / 4
             let baseX  = .blockAt % .current.columns * size
             let baseY  = .blockAt / .current.columns * size
-            let plane  = &.current.planes[channel]
+            let plane  = ref .current.planes[channel]
             let quant  = channel == 0 ? Quant[.header.quant] : Quant[ChromaQuant[.header.quant]]
             let dc     = channel == 0 ? quant : Quant[ChromaQuant[32 + .header.quant]]
             if kind == Intra16
@@ -723,7 +723,7 @@ impl Decoder
                         coeff[0] = dcBlock[y * 4 + x]
                     }
 
-                    addResidual(dst, plane.stride, &coeff)
+                    addResidual(dst, plane.stride, ref coeff)
                 }
             }
         }
@@ -772,12 +772,12 @@ impl Decoder
         return horizontalMask | verticalMask
     }
 
-    mtd decode(payload: const [..] u8, target: *PlanarFrame) fail
+    mtd decode(payload: [..] const u8, target: *PlanarFrame) fail
     {
         defer #fail .reset()
         let packet = try Packet.open(payload)
         .bits = Bits.open(packet.slice(0))
-        let first = try SliceHeader.read(&.bits, .width, .height)
+        let first = try SliceHeader.read(ref .bits, .width, .height)
         if first.start != 0
         {
             fail InvalidFormatError{"RealVideo picture does not start with its first macroblock"}
@@ -799,7 +799,7 @@ impl Decoder
         for slice in packet.offsets.count
         {
             .bits   = Bits.open(packet.slice(slice))
-            .header = try SliceHeader.read(&.bits, .width, .height)
+            .header = try SliceHeader.read(ref .bits, .width, .height)
             if .header.kind != first.kind or
                .header.timestamp != first.timestamp or
                .header.width != .width or
@@ -813,7 +813,7 @@ impl Decoder
             if slice + 1 < packet.offsets.count
             {
                 var look      = Bits.open(packet.slice(slice + 1))
-                let following = try SliceHeader.read(&look, .width, .height)
+                let following = try SliceHeader.read(ref look, .width, .height)
                 end = following.start
             }
 
@@ -832,14 +832,14 @@ impl Decoder
             }
         }
 
-        filterFrame(&.current)
+        filterFrame(ref .current)
         .current.valid = true
         .current.write(target)
         if first.kind != 3
         {
             // Reuse the old past picture as the next reconstruction buffer.
-            Core.swap(&.past, &.future)
-            Core.swap(&.future, &.current)
+            Core.swap(ref .past, ref .future)
+            Core.swap(ref .future, ref .current)
         }
     }
 }

@@ -9,7 +9,7 @@ using Core, Gui
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     for tag in [ReferenceLanguage, "fr"]
     {
         expect g_App.setLanguage(tag)
@@ -39,7 +39,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25, width: 1280, height: 800)
+    let window = testSetupMainWindow(ref host, 1.25, width: 1280, height: 800)
     fillPictureList(window)
     for index in 8
     {

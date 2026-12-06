@@ -33,7 +33,7 @@ func formatReferencedString(value: String)->String => Format.toString("%", value
     Swag.require(assertFormatString(mixed, "% core FF 007"))
 
     var replaced: String = "seed"
-    Format.replaceString(&replaced, "%{02}:%{02}", 3, 9)
+    Format.replaceString(ref replaced, "%{02}:%{02}", 3, 9)
     Swag.require(assertFormatString(replaced, "03:09"))
 }
 
@@ -78,7 +78,7 @@ struct ShortestFloatCase
     for sample in cases
     {
         buffer.clear()
-        StrConv.Dtoa.append(&buffer, sample.value, 'G', -1, true)
+        StrConv.Dtoa.append(ref buffer, sample.value, 'G', -1, true)
         Swag.require(buffer.toString() == sample.expected)
     }
 }
@@ -106,7 +106,7 @@ struct ShortestFloatCase
 #test
 {
     var dest: String
-    Format.replaceString(&dest, "fresh %", "value")
+    Format.replaceString(ref dest, "fresh %", "value")
     Swag.require(assertFormatString(dest, "fresh value"))
     Swag.require(dest.storage()[dest.count] == 0)
 }
@@ -114,7 +114,7 @@ struct ShortestFloatCase
 #test
 {
     var dest: String = "small"
-    Format.replaceString(&dest, "a replacement larger than inline storage: %", 42)
+    Format.replaceString(ref dest, "a replacement larger than inline storage: %", 42)
     Swag.require(assertFormatString(dest, "a replacement larger than inline storage: 42"))
     Swag.require(dest.storage()[dest.count] == 0)
 }
@@ -123,7 +123,7 @@ struct ShortestFloatCase
 {
     var dest: String = "original"
     let borrowed     = dest.toString()
-    Format.replaceString(&dest, "[%] %", borrowed, borrowed)
+    Format.replaceString(ref dest, "[%] %", borrowed, borrowed)
     Swag.require(assertFormatString(dest, "[original] original"))
 }
 
@@ -131,11 +131,11 @@ struct ShortestFloatCase
 {
     var dest: String = "abcdefghijklmnopqrstuvwxyz"
     let storage      = dest.buffer
-    Format.replaceString(&dest, "%", "short")
+    Format.replaceString(ref dest, "%", "short")
     Swag.require(assertFormatString(dest, "short"))
     Swag.require(dest.buffer == storage)
     Swag.require(dest.storage()[dest.count] == 0)
-    Format.replaceString(&dest, "")
+    Format.replaceString(ref dest, "")
     Swag.require(dest.isEmpty())
     Swag.require(dest.buffer == storage)
     Swag.require(dest.storage()[0] == 0)
@@ -147,13 +147,13 @@ struct ShortestFloatCase
     let fmt:    StrConv.ConvertFormat
     let text = "variable"
 
-    StrConv.convertAny(&direct, "literal", fmt, null)
-    StrConv.convertAny(&direct, " ", fmt, null)
-    StrConv.convertAny(&direct, text, fmt, null)
-    StrConv.convertAny(&direct, " ", fmt, null)
-    StrConv.convertAny(&direct, true, fmt, null)
-    StrConv.convertAny(&direct, " ", fmt, null)
-    StrConv.convertAny(&direct, cast(rune, 'A'), fmt, null)
+    StrConv.convertAny(ref direct, "literal", fmt, null)
+    StrConv.convertAny(ref direct, " ", fmt, null)
+    StrConv.convertAny(ref direct, text, fmt, null)
+    StrConv.convertAny(ref direct, " ", fmt, null)
+    StrConv.convertAny(ref direct, true, fmt, null)
+    StrConv.convertAny(ref direct, " ", fmt, null)
+    StrConv.convertAny(ref direct, cast(rune, 'A'), fmt, null)
 
     Swag.require(assertFormatString(direct.toString(), "literal variable true A"))
 }

@@ -51,7 +51,7 @@ impl DesktopInput
     mtd moveTo(target: *Wnd, point: Math.Point)
     {
         var screen = point
-        .surface.surfaceToScreen(&screen)
+        .surface.surfaceToScreen(ref screen)
         .sendNativeMotion(screen)
         .app.runFrame()
         .requireNativeFocus()
@@ -88,7 +88,7 @@ impl DesktopInput
                 let center = Math.Point{target.position.width * 0.5, target.position.height * 0.5}
                 let point  = target.localToSurface(center)
                 var screen = point
-                .surface.surfaceToScreen(&screen)
+                .surface.surfaceToScreen(ref screen)
                 .sendNativeMotion(screen)
                 .app.runFrame()
                 if target.surfaceRect() == rect and .surface.wnd.windowAt(point.x, point.y, false) == target

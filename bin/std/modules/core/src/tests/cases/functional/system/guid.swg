@@ -8,16 +8,16 @@ using Swag
     var guid: Guid64
     Swag.require(guid.isNull())
 
-    Swag.require(Guid64.tryParse("0123456789ABCDEF", &guid))
+    Swag.require(Guid64.tryParse("0123456789ABCDEF", ref guid))
     Swag.require(not guid.isNull())
     Swag.require(guid.value == 0x0123456789ABCDEF_u64)
     Swag.require(guid.toString() == "0123456789ABCDEF")
     Swag.require((expect Guid64.parse("0123456789ABCDEF")) == guid)
     Swag.require((expect Guid64.parse("0x0123456789ABCDEF")) == guid)
-    Swag.require(not Guid64.tryParse("A1zz", &guid))
-    Swag.require(not Guid64.tryParse("0123456789ABCDE", &guid))
-    Swag.require(not Guid64.tryParse("0123456789ABCDEG", &guid))
-    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Swag.makeSlice(cast(const [*] u8, &guid.value), #sizeof(u64))))
+    Swag.require(not Guid64.tryParse("A1zz", ref guid))
+    Swag.require(not Guid64.tryParse("0123456789ABCDE", ref guid))
+    Swag.require(not Guid64.tryParse("0123456789ABCDEG", ref guid))
+    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Swag.makeSlice(cast([*] const u8, ref guid.value), #sizeof(u64))))
 
     guid.clear()
     Swag.require(guid.isNull())
@@ -26,13 +26,13 @@ using Swag
 #test
 {
     var guid: Guid128
-    Swag.require(Guid128.tryParse("01234567-89ab-cdef-1032-547698badcfe", &guid))
+    Swag.require(Guid128.tryParse("01234567-89ab-cdef-1032-547698badcfe", ref guid))
 
     Swag.require(guid.toString() == "01234567-89ab-cdef-1032-547698badcfe")
     Swag.require((expect Guid128.parse("01234567-89AB-CDEF-1032-547698BADCFE")) == guid)
-    Swag.require(not Guid128.tryParse("0123456789ab-cdef-1032-547698badcfe", &guid))
-    Swag.require(not Guid128.tryParse("01234567-89ab-cdef-1032-547698badcfz", &guid))
-    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Swag.makeSlice(&guid.bytes[0], 16)))
+    Swag.require(not Guid128.tryParse("0123456789ab-cdef-1032-547698badcfe", ref guid))
+    Swag.require(not Guid128.tryParse("01234567-89ab-cdef-1032-547698badcfz", ref guid))
+    Swag.require(Hash.hash32(guid) == Hash.Crc32.compute(Swag.makeSlice(ref guid.bytes[0], 16)))
 
     var copy = guid
     Swag.require(copy == guid)
@@ -58,7 +58,7 @@ using Swag
     var previous:         u64
     for index in 5000
     {
-        let key = Core.nextTimestampedGuidKey(1234, &lastMilliseconds, &counter, &initialized)
+        let key = Core.nextTimestampedGuidKey(1234, ref lastMilliseconds, ref counter, ref initialized)
         Swag.require(key > previous)
         if index == 4096
         {
@@ -85,29 +85,29 @@ struct Guid128Race
     drawn: [16] Guid128
 }
 
-func guid128RaceWorker(thread: const *Threading.Thread)
+func guid128RaceWorker(thread: *const Threading.Thread)
 {
     let race = cast(*Guid128Race, unwrap thread.userParam)
-    discard Swag.atomicAdd(&race.ready, 1)
-    while Swag.atomicLoad(&race.start) == 0
+    discard Swag.atomicAdd(ref race.ready, 1)
+    while Swag.atomicLoad(ref race.start) == 0
     {
         Threading.Thread.yield()
     }
 
-    let slot = Swag.atomicAdd(&race.next, 1)
+    let slot = Swag.atomicAdd(ref race.next, 1)
     race.drawn[slot] = Guid128.random()
 }
 
-func guidRaceWorker(thread: const *Threading.Thread)
+func guidRaceWorker(thread: *const Threading.Thread)
 {
     let race = cast(*GuidRace, unwrap thread.userParam)
-    discard Swag.atomicAdd(&race.ready, 1)
-    while Swag.atomicLoad(&race.start) == 0
+    discard Swag.atomicAdd(ref race.ready, 1)
+    while Swag.atomicLoad(ref race.start) == 0
     {
         Threading.Thread.yield()
     }
 
-    let slot = Swag.atomicAdd(&race.next, 1)
+    let slot = Swag.atomicAdd(ref race.next, 1)
     race.drawn[slot] = Guid64.random().value
 }
 
@@ -117,19 +117,19 @@ func guidRaceWorker(thread: const *Threading.Thread)
 {
     var race:    GuidRace
     var threads: [16] Threading.Thread
-    for &thread in threads
+    for ref thread in threads
     {
-        discard expect thread.init(&guidRaceWorker, &race)
+        discard expect thread.init(ref guidRaceWorker, ref race)
         discard expect thread.start()
     }
 
-    while Swag.atomicLoad(&race.ready) != threads.count
+    while Swag.atomicLoad(ref race.ready) != threads.count
     {
         Threading.Thread.yield()
     }
 
-    discard Swag.atomicExchange(&race.start, 1)
-    for &thread in threads
+    discard Swag.atomicExchange(ref race.start, 1)
+    for ref thread in threads
     {
         thread.wait()
     }
@@ -148,19 +148,19 @@ func guidRaceWorker(thread: const *Threading.Thread)
 {
     var race:    Guid128Race
     var threads: [16] Threading.Thread
-    for &thread in threads
+    for ref thread in threads
     {
-        discard expect thread.init(&guid128RaceWorker, &race)
+        discard expect thread.init(ref guid128RaceWorker, ref race)
         discard expect thread.start()
     }
 
-    while Swag.atomicLoad(&race.ready) != threads.count
+    while Swag.atomicLoad(ref race.ready) != threads.count
     {
         Threading.Thread.yield()
     }
 
-    discard Swag.atomicExchange(&race.start, 1)
-    for &thread in threads
+    discard Swag.atomicExchange(ref race.start, 1)
+    for ref thread in threads
     {
         thread.wait()
     }

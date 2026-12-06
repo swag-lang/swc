@@ -8,7 +8,7 @@ func read(value: Value)->u64 => value.first
 
 func restoredReader()->u64
 {
-    let address      = cast(*void, &read)
+    let address      = cast(*void, ref read)
     let callback     = cast(Reader, address)
     var value: Value = Value{first: 383}
     return callback(value)
@@ -16,7 +16,7 @@ func restoredReader()->u64
 
 func restoredEncodedReader()->u64
 {
-    let encoded      = cast(u64, cast(*void, &read))
+    let encoded      = cast(u64, cast(*void, ref read))
     let callback     = cast(Reader, cast(*void, encoded))
     var value: Value = Value{first: 389}
     return callback(value)
@@ -37,8 +37,8 @@ struct ReaderBox { callback: Reader }
 
 func restoredReaderStorage()->u64
 {
-    var box:   ReaderBox = ReaderBox{callback: &read}
-    let encoded          = cast(u64, &box)
+    var box:   ReaderBox = ReaderBox{callback: ref read}
+    let encoded          = cast(u64, ref box)
     let restored         = cast(*ReaderBox, cast(*void, encoded))
     var value: Value     = Value{first: 409}
     return restored.callback(value)
@@ -62,7 +62,7 @@ impl ReflectedReader
 
 func reflectedReader()->u64
 {
-    const info = assume cast(const *Swag.TypeInfoStruct, #typeof(ReflectedReader))
+    const info = assume cast(*const Swag.TypeInfoStruct, #typeof(ReflectedReader))
     let entry        = info.methods![0]
     let callback     = cast(Reader, unwrap entry.value)
     var value: Value = Value{first: 419}

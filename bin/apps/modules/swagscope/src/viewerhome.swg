@@ -22,7 +22,7 @@ struct ViewerHomeRow
 
 impl ViewerHomeRow
 {
-    mtd cropPainter(shape: ThumbnailShape)->(func||(*Wnd, *Painter, Math.Rectangle)->bool)?
+    mtd cropPainter(shape: ThumbnailShape)->maybe func||(*Wnd, *Painter, Math.Rectangle)->bool
     {
         if .fit != .Cover or not .texture.isValid()
         {
@@ -78,7 +78,7 @@ impl ViewerHomeFolders
         }
 
         let load = me
-        .submit(func|load|() { load.probe() }, home, executor: &.executor)
+        .submit(func|load|() { load.probe() }, home, executor: ref .executor)
     }
 
     private mtd probe()
@@ -108,7 +108,7 @@ impl ViewerHomeFolders
         .collect(.system.toSlice(), knownPlaces: .useSystemPlaces)
     }
 
-    private mtd collect(paths: const [..] String, knownPlaces = false)
+    private mtd collect(paths: [..] const String, knownPlaces = false)
     {
         for path, index in paths
         {
@@ -117,10 +117,10 @@ impl ViewerHomeFolders
                 return
             }
 
-            if Directory.exists(path[])
+            if Directory.exists(deref path)
             {
                 .folderKinds[.folders.count] = knownPlaces ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
-                .folders.add(path[])
+                .folders.add(deref path)
             }
         }
     }
@@ -290,9 +290,9 @@ impl ViewerHome
         // A vacant cell invites; it has neither history nor folders to show.
         if .isVacant()
         {
-            for &old in .rows where old.texture.isValid()
+            for ref old in .rows where old.texture.isValid()
             {
-                .app().renderer.removeTexture(&old.texture)
+                .app().renderer.removeTexture(ref old.texture)
             }
 
             .rows.clear()
@@ -320,14 +320,14 @@ impl ViewerHome
             }
 
             var plugin: u64
-            if window.index.namePlugin(file, &plugin)
+            if window.index.namePlugin(file, ref plugin)
             {
-                let descriptor = &window.index.plugins[plugin]
+                let descriptor = ref window.index.plugins[plugin]
                 row.previewable = descriptor.thumbnail != null or descriptor.textual
                 row.fit         = descriptor.thumbnail != null and (descriptor.key == "image" or descriptor.key == "video") ? .Cover : .Contain
             }
 
-            for &old in .rows where old.file == file
+            for ref old in .rows where old.file == file
             {
                 row.texture   = old.texture
                 row.attempted = old.attempted
@@ -335,9 +335,9 @@ impl ViewerHome
             }
         }
 
-        for &old in .rows where old.texture.isValid()
+        for ref old in .rows where old.texture.isValid()
         {
-            .app().renderer.removeTexture(&old.texture)
+            .app().renderer.removeTexture(ref old.texture)
         }
 
         .rows = #move rows
@@ -396,7 +396,7 @@ impl ViewerHome
 
         for folder, index in .folders.folders
         {
-            .places.add(ViewerHomePlace{folder[], .theme().fileGlyph(folder[], true), .folders.folderKinds[index]})
+            .places.add(ViewerHomePlace{deref folder, .theme().fileGlyph(deref folder, true), .folders.folderKinds[index]})
         }
 
         .explored     = .folders.explored
@@ -485,19 +485,19 @@ impl ViewerHome
         // The folders are the first to give way when the window is too short for the whole page.
         func fit(height: *f32, places: *f32, room: f32)->bool
         {
-            if height[] > room and places[] > 0
+            if deref height > room and deref places > 0
             {
-                height[] -= places[]
-                places[] = 0
+                deref height -= deref places
+                deref places = 0
             }
 
-            return places[] > 0
+            return deref places > 0
         }
 
         if .rows.isEmpty()
         {
             var height = MarkSize + MarkToLine + LineToActions + metrics.btnPush_Height + places
-            result.showPlaces = fit(&height, &places, room)
+            result.showPlaces = fit(ref height, ref places, room)
             let top = Math.round(Math.max(ceiling, client.y + (client.height - height) * 0.42))
             result.column      = {left, top, width, height}
             result.mark        = {Math.round(client.horzCenter() - MarkSize * 0.5), top, MarkSize, MarkSize}
@@ -518,7 +518,7 @@ impl ViewerHome
         let actionSpan = metrics.btnPush_Height + 2 * ActionInset
         let recent     = tiles ? LabelHeight + LabelGap + tilesSpan : 0
         var height     = LabelHeight + LabelGap + HeroHeight + actionSpan + recent + places
-        result.showPlaces = fit(&height, &places, room)
+        result.showPlaces = fit(ref height, ref places, room)
         let top = Math.round(Math.max(ceiling, client.y + (client.height - height) * 0.42))
 
         result.column    = {left, top, width, height}
@@ -630,7 +630,7 @@ impl ViewerHome
     // Uses the same labels as the file chooser for known places, and path names for history.
     mtd placeName(index: u64)->string
     {
-        let place  = &.places[index]
+        let place  = ref .places[index]
         let labels = Gui.strings()
         switch place.specialDirectory
         {
@@ -720,7 +720,7 @@ impl ViewerHome
             return
         }
 
-        for &row, index in .rows where not row.attempted
+        for ref row, index in .rows where not row.attempted
         {
             row.attempted = true
             if not row.previewable
@@ -740,7 +740,7 @@ impl ViewerHome
                 .previewExecutor.start(.Background)
             }
 
-            .preview.start(me, executor: &.previewExecutor)
+            .preview.start(me, executor: ref .previewExecutor)
             return
         }
     }
@@ -753,7 +753,7 @@ impl ViewerHome
             return false
         }
 
-        for &row in .rows where not row.attempted
+        for ref row in .rows where not row.attempted
         {
             return false
         }
@@ -928,11 +928,11 @@ impl ViewerHome
     // Paints the card of the last file: its picture with how far it was read along its foot, its
     // name, where it lives and when it was opened, and where it was left. Its actions stand at the
     // foot of the words.
-    private mtd paintHero(painter: *Painter, place: const *ViewerHomeLayout)
+    private mtd paintHero(painter: *Painter, place: *const ViewerHomeLayout)
     {
         let colors  = .themeColors()
         let metrics = .themeMetrics()
-        let row     = &.rows[0]
+        let row     = ref .rows[0]
         let point   = .window.resumePoint(row.file)
 
         var content: FileTile.Content
@@ -944,7 +944,7 @@ impl ViewerHome
         options.hovered        = .hovered == 0
         options.selected       = .chosen == 0 and .hasFocus()
         options.showCaption    = false
-        FileTile.paint(me, painter, place.hero, &content, options)
+        FileTile.paint(me, painter, place.hero, ref content, options)
 
         if point
         {
@@ -984,7 +984,7 @@ impl ViewerHome
     // has one, where it was left.
     private mtd paintTile(painter: *Painter, index: u64)
     {
-        let row    = &.rows[index]
+        let row    = ref .rows[index]
         let point  = .window.resumePoint(row.file)
         let file   = row.file.toString()
         let when   = ViewerHome.openedText(row.opened, .now ? .now : Time.Timestamp.now().ticks)
@@ -1006,11 +1006,11 @@ impl ViewerHome
         options.previewPainter = row.cropPainter(.Grid)
         options.hovered        = index == .hovered
         options.selected       = index == .chosen and .hasFocus()
-        FileTile.paint(me, painter, .pictureRect(index), &content, options)
+        FileTile.paint(me, painter, .pictureRect(index), ref content, options)
     }
 
     // Paints the folders as quiet chips: the glyph of a folder and its name, raised under the hand.
-    private mtd paintPlaces(painter: *Painter, place: const *ViewerHomeLayout)
+    private mtd paintPlaces(painter: *Painter, place: *const ViewerHomeLayout)
     {
         if not place.showPlaces
         {
@@ -1038,7 +1038,7 @@ impl ViewerHome
     }
 
     // Paints the invitation of a vacant cell: one faint sentence, when the cell has room for it.
-    private mtd paintVacancy(painter: *Painter, place: const *ViewerHomeLayout)
+    private mtd paintVacancy(painter: *Painter, place: *const ViewerHomeLayout)
     {
         if not place.invite
         {
@@ -1052,7 +1052,7 @@ impl ViewerHome
     }
 
     // Paints a home without history: the mark and the invitation; the actions are children.
-    private mtd paintInvitation(painter: *Painter, place: const *ViewerHomeLayout)
+    private mtd paintInvitation(painter: *Painter, place: *const ViewerHomeLayout)
     {
         let colors = .themeColors()
         let body   = .theme().createDefaultFont(FontSize)
@@ -1068,7 +1068,7 @@ impl ViewerHome
     }
 
     // Keeps the drop invitation visible beside the same opening controls when history exists.
-    private mtd paintDropHint(painter: *Painter, place: const *ViewerHomeLayout)
+    private mtd paintDropHint(painter: *Painter, place: *const ViewerHomeLayout)
     {
         let body = .theme().createDefaultFont(FontSize)
         painter.drawString(place.column.x, body.opticalLineTop(place.line), appStrings().home_Invite, body, .themeColors().softText)
@@ -1122,11 +1122,11 @@ impl IWnd for ViewerHome
             {
                 if .rows[index].texture.isValid()
                 {
-                    .app().renderer.removeTexture(&.rows[index].texture)
+                    .app().renderer.removeTexture(ref .rows[index].texture)
                 }
 
                 .rows[index].texture = uploaded
-                .rows[index].framing = ThumbnailFraming.fromImage(&.preview.image)
+                .rows[index].framing = ThumbnailFraming.fromImage(ref .preview.image)
             }
         }
 
@@ -1143,9 +1143,9 @@ impl IWnd for ViewerHome
         .preview.task.cancel()
         .preview.wait()
         .previewExecutor.close()
-        for &row in .rows where row.texture.isValid()
+        for ref row in .rows where row.texture.isValid()
         {
-            .app().renderer.removeTexture(&row.texture)
+            .app().renderer.removeTexture(ref row.texture)
         }
     }
 
@@ -1157,22 +1157,22 @@ impl IWnd for ViewerHome
 
         if .isVacant()
         {
-            .paintVacancy(painter, &place)
+            .paintVacancy(painter, ref place)
             return
         }
 
         if .rows.isEmpty()
         {
-            .paintInvitation(painter, &place)
-            .paintPlaces(painter, &place)
+            .paintInvitation(painter, ref place)
+            .paintPlaces(painter, ref place)
             return
         }
 
         let texts = appStrings()
         let point = .window.resumePoint(.rows[0].file)
         SectionLabel.paint(me, painter, place.heroLabel, point ? texts.home_Continue : texts.home_LastOpened)
-        .paintHero(painter, &place)
-        .paintDropHint(painter, &place)
+        .paintHero(painter, ref place)
+        .paintDropHint(painter, ref place)
         if .rows.count > 1
         {
             SectionLabel.paint(me, painter, place.recentLabel, texts.ui_Recent)
@@ -1189,7 +1189,7 @@ impl IWnd for ViewerHome
             painter.fillRoundRect(.removeRect(.hovered), metrics.corner_Control, metrics.corner_Control, .themeColors().surface)
         }
 
-        .paintPlaces(painter, &place)
+        .paintPlaces(painter, ref place)
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)

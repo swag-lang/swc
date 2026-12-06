@@ -13,14 +13,27 @@ import tempfile
 import time
 
 
-from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage,
+from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage, tagged_modules,
                   module_names, module_stage, portability_check, source_stages, workspace_stages)
+
+
+def probe_capabilities():
+    """Name the optional host capabilities that tests may require; tags 'needs.<name>' skip without them."""
+    import socket
+    available = {}
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            probe.bind(('::1', 0))
+        available['ipv6'] = True
+    except OSError:
+        available['ipv6'] = False
+    return available
 
 
 SUITES = ('all', 'compiler', *COMPILER_SUITES, *WORKSPACES, 'dynamic-library')
 
 
-def plan(args, scratch, compiler, dev_compiler):
+def plan(args, scratch, compiler, dev_compiler, output_root=None):
     """Use the same command builders as the Windows launchers, in an isolated tree."""
     stages = []
     suites = COMPILER_SUITES if args.suite in ('all', 'compiler') else (args.suite,)
@@ -34,6 +47,15 @@ def plan(args, scratch, compiler, dev_compiler):
         common.append('--rebuild')
     filters = [arg for value in args.test_file for arg in ('--test-file', value)]
     filters += [arg for value in args.test_tag for arg in ('--test-tag', value)]
+    # A test that needs a capability this host lacks is skipped, never reported as a failure.
+    # Exclude it only in modules that declare such a test: a filter that selects zero tests fails.
+    missing = {f'needs.{name}' for name, ok in probe_capabilities().items() if not ok}
+    declared = {(workspace, module): tags & missing for workspace, module, tags in tagged_modules(scratch, windows=False)}
+    for tag in sorted(set().union(*declared.values())):
+        print(f'SKIPPED tests tagged {tag}: this host lacks {tag[len("needs."):]}', flush=True)
+
+    def exclusions(workspace, module):
+        return [arg for tag in sorted(declared.get((workspace, module), ())) for arg in ('--test-tag', '!' + tag)]
     for suite in suites:
         if suite == 'cpp':
             stages.append(cpp_stage(dev_compiler or compiler, ['--verbose-unittest'],
@@ -46,7 +68,7 @@ def plan(args, scratch, compiler, dev_compiler):
                 options.append('--no-test-native')
             elif args.execution == 'native':
                 options.append('--no-test-jit')
-            stages += source_stages(compiler, scratch, suite, options, output_root=scratch)
+            stages += source_stages(compiler, scratch, suite, options, output_root=output_root or scratch)
         elif suite in ('workspace', 'dynamic-library'):
             modules = [args.module] if args.module else None
             if suite == 'dynamic-library':
@@ -57,8 +79,9 @@ def plan(args, scratch, compiler, dev_compiler):
         else:
             modules = [args.module] if args.module else module_names(scratch / suite)
             for module in modules:
-                options = [*common, *filters]
-                mode = args.execution or ('both' if args.module and suite == 'std' else 'native' if suite in ('std', 'apps') else 'both')
+                options = [*common, *filters, *exclusions(suite, module)]
+                # std and apps tests run natively by default; some are native.only and would fail under the JIT.
+                mode = args.execution or ('native' if suite in ('std', 'apps') else 'both')
                 if mode == 'jit':
                     options += ['--test-jit', '--no-test-native']
                 elif mode == 'native':
@@ -210,25 +233,29 @@ def main():
     print(f'Test artifacts: {scratch}', flush=True)
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    compiler = scratch / 'swc'
+    # Mirror the checkout (bin/ and the few src/ inputs tests read) so relative paths in tests resolve.
+    tree = scratch / 'bin'
+    tree.mkdir()
+    compiler = tree / 'swc'
     shutil.copy2(args.compiler.resolve(), compiler)
     dev_compiler = None
     if args.dev_compiler:
-        dev_compiler = scratch / 'swc.dm'
+        dev_compiler = tree / 'swc.dm'
         shutil.copy2(args.dev_compiler.resolve(), dev_compiler)
     # Keep the installed bin layout, including data and golden fixtures. Exclude only
     # generated workspace output and caches; never select a subset of source files.
     for name in ('runtime', 'unittests', 'std', *(WORKSPACES[1:] if args.suite == 'all' else (args.suite,) if args.suite in WORKSPACES[1:] else ())):
-        shutil.copytree(root / 'bin' / name, scratch / name, ignore=shutil.ignore_patterns('.output', '.tmp'))
+        shutil.copytree(root / 'bin' / name, tree / name, ignore=shutil.ignore_patterns('.output', '.tmp'))
+    shutil.copytree(root / 'src/Compiler/Lexer', scratch / 'src/Compiler/Lexer', ignore=shutil.ignore_patterns('*.cpp', '*.h'))
     (scratch / 'temp').mkdir()
     (scratch / 'logs').mkdir()
     environment = os.environ.copy()
-    environment.update(TMPDIR=str(scratch / 'temp'), SWAG_PATH=str(scratch))
+    environment.update(TMPDIR=str(scratch / 'temp'), SWAG_PATH=str(tree))
     if environment.get('SWAG_GOLDEN_CONTINUE') == '1':
         parser.error('SWAG_GOLDEN_CONTINUE=1 hides golden failures; unset it before running tests')
     if args.suite == 'all':
         portability_check(root)
-    stages = plan(args, scratch, compiler, dev_compiler)
+    stages = plan(args, tree, compiler, dev_compiler, output_root=scratch)
     (scratch / 'plan.json').write_text(json.dumps([vars(stage) for stage in stages], indent=2) + '\n')
     if args.dry_run:
         print(f'Planned {len(stages)} stages; no tests executed.', flush=True)

@@ -13,7 +13,7 @@ internal struct StrokeIntervalRow
 private impl StrokeIntervalRow
 {
     #[Swag.Inline]
-    mtd storage()->[*] ScanInterval => .count > InlineCount ? .overflow.storage() : cast([*] ScanInterval, &.local[0])
+    mtd storage()->[*] ScanInterval => .count > InlineCount ? .overflow.storage() : cast([*] ScanInterval, ref .local[0])
 
     #[Swag.Inline]
     mtd add(interval: ScanInterval)
@@ -60,7 +60,7 @@ internal impl ScanScratch
         let count = cast(u64, height) * VerticalSamples
         .intervalRows.growResize(count)
         let rows = .intervalRows.toSlice()[until count]
-        for &row in rows
+        for ref row in rows
         {
             row.clear()
         }
@@ -76,7 +76,7 @@ internal impl ScanScratch
         let samples  = rows[start until start + VerticalSamples]
         var low      = cast(f32, width)
         var high: f32
-        for &sample in samples where sample.count
+        for ref sample in samples where sample.count
         {
             var ordered   = true
             let intervals = sample.storage()
@@ -127,7 +127,7 @@ internal impl ScanScratch
         }
 
         Memory.clear(coverage + first, (end - first) * #sizeof(f32))
-        for &sample in samples where sample.count
+        for ref sample in samples where sample.count
         {
             paintIntervals(coverage, Swag.makeSlice(sample.storage(), sample.count))
         }
@@ -136,7 +136,7 @@ internal impl ScanScratch
     }
 
     #[Swag.Inline]
-    func paintIntervals(coverage: [*] f32, intervals: const [..] ScanInterval)
+    func paintIntervals(coverage: [*] f32, intervals: [..] const ScanInterval)
     {
         var covered = intervals[0]
         for interval in intervals[1 until intervals.count]
@@ -165,11 +165,11 @@ private struct IntervalEdge
 
 // Projects a quad's four vertices onto the same sample grid as the scalar collector.
 #[Swag.Inline]
-private func projectStrokeQuad(source: const [*] Vector2, transform: const *Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->{valid: bool, low, high: s32, top, bottom: u64}
+private func projectStrokeQuad(source: [*] const Vector2, transform: *const Transform2, origin: Vector2, start, end: s32, points: [*] Vector2, samples: [*] s32)->{valid: bool, low, high: s32, top, bottom: u64}
 {
     using Math.Simd
     #assert(#sizeof(Vector2) == 2 * #sizeof(f32))
-    let input = cast(const [*] u32, source)
+    let input = cast([*] const u32, source)
     let p01   = load(input)
     let p23   = load(input + 4)
     let lo    = Swag.vecInterleaveLo(p01, p23)
@@ -201,7 +201,7 @@ private func projectStrokeQuad(source: const [*] Vector2, transform: const *Tran
 
 // Both chains of a vertically monotone stroke fragment cover the same sample rows.
 // Pair their crossings as they are generated, so the winding resolver sees only intervals.
-internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..] Vector2, transform: const *Transform2, origin: Vector2, forwardRight: bool, firstRow: s32, minX, maxX: f32)->bool
+internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: [..] const Vector2, transform: *const Transform2, origin: Vector2, forwardRight: bool, firstRow: s32, minX, maxX: f32)->bool
 {
     const Capacity = 16
     if source.count < 3 or source.count > Capacity
@@ -218,7 +218,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
     var top, bottom: u64
     if source.count == 4
     {
-        let quad = projectStrokeQuad(source.buffer, transform, origin, start, end, &points[0], &samples[0])
+        let quad = projectStrokeQuad(source.buffer, transform, origin, start, end, ref points[0], ref samples[0])
         if not quad.valid
         {
             return false
@@ -284,7 +284,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
     var edges  = [IntervalEdge{point: top, end: low}, IntervalEdge{point: top, end: low}]
     while cursor < high
     {
-        for &edge, side in edges
+        for ref edge, side in edges
         {
             while edge.end <= cursor
             {
@@ -322,7 +322,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
 
                 if a < b
                 {
-                    let list = &rows[row]
+                    let list = ref rows[row]
                     if list.count
                     {
                         let previous = list.storage() + list.count - 1
@@ -356,7 +356,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
 
                 if a < b
                 {
-                    let list = &rows[row]
+                    let list = ref rows[row]
                     if list.count
                     {
                         let previous = list.storage() + list.count - 1

@@ -5,7 +5,7 @@
 using Win32
 
 var g_WinPointerNotices: Array!{Env.WindowPointerEvent}
-var g_WinPointerOwner:   *Env.Window?
+var g_WinPointerOwner:   maybe *Env.Window
 
 func recordWinPointer(owner: *Env.Window, event: Env.WindowPointerEvent)
 {
@@ -25,12 +25,12 @@ func pointerCoordinates(x, y: s32)->LPARAM
 {
     var window = expect Env.createWindow({identifier: "swag-pointer", title: "Pointer", width: 80, height: 60})
     let handle = cast(HWND, window.nativeRenderHandle())
-    window.callbacks.onPointer = &recordWinPointer
+    window.callbacks.onPointer = ref recordWinPointer
     g_WinPointerNotices.clear()
     defer g_WinPointerNotices.clear()
     var moved = #move window
     discard SendMessageA(handle, WM_MOUSEMOVE, 0, pointerCoordinates(-32768, 32767))
-    Swag.require(g_WinPointerOwner == &moved and g_WinPointerNotices.count == 1)
+    Swag.require(g_WinPointerOwner == ref moved and g_WinPointerNotices.count == 1)
     Swag.require(g_WinPointerNotices[0].kind == .Move)
     Swag.require(g_WinPointerNotices[0].x == -32768 and g_WinPointerNotices[0].y == 32767)
 
@@ -52,7 +52,7 @@ func pointerCoordinates(x, y: s32)->LPARAM
     }
 
     var position: POINT = {-5, 7}
-    let converted       = ClientToScreen(handle, &position)
+    let converted       = ClientToScreen(handle, ref position)
     Swag.require(converted != 0)
     let coordinates = pointerCoordinates(position.x, position.y)
     let positive    = cast(WPARAM, 60) << 16
@@ -81,7 +81,7 @@ func closeWinPointer(owner: *Env.Window, _: Env.WindowPointerEvent)
 #test
 {
     var window = expect Env.createWindow({identifier: "swag-pointer-close", title: "Close", width: 80, height: 60})
-    window.callbacks.onPointer = &closeWinPointer
+    window.callbacks.onPointer = ref closeWinPointer
     let handle = cast(HWND, window.nativeRenderHandle())
     discard SendMessageA(handle, WM_LBUTTONDOWN, 0, pointerCoordinates(2, 3))
     Swag.require(not window.isOpen())

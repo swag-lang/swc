@@ -32,7 +32,7 @@ struct BorrowInvTaggedHolder
 // what ties the payload's life to the value's.
 struct BorrowInvBuffer
 {
-    data:     [*] u8?
+    data:     maybe [*] u8
     length:   u64
     capacity: u64
 }
@@ -58,7 +58,7 @@ impl BorrowInvBuffer
         req.size    = .capacity
 
         let alloc = unwrap Swag.getContext().allocator
-        alloc.free(&req)
+        alloc.free(ref req)
 
         .data     = null
         .capacity = 0
@@ -79,9 +79,9 @@ impl BorrowInvBuffer
         req.oldSize = .capacity
 
         let alloc = unwrap Swag.getContext().allocator
-        alloc.realloc(&req)
+        alloc.realloc(ref req)
 
-        .data     = cast([*] u8?, req.address)
+        .data     = cast(maybe [*] u8, req.address)
         .capacity = newCapacity
     }
 
@@ -206,28 +206,28 @@ struct BorrowInvPair
 }
 
 // A non-null assertion preserves the field that owns the borrowed payload.
-func borrowInvNullableReceiverMatchingField(pair: *BorrowInvPair?)->u8
+func borrowInvNullableReceiverMatchingField(pair: maybe *BorrowInvPair)->u8
 {
     let view = unwrap pair!.right.data
     pair.right.reserve(64)     // swc-expected-error {{sanity_err_borrow_invalidated}}
     return view[0]
 }
 
-func borrowInvNullableReceiverSiblingField(pair: *BorrowInvPair?)->u8
+func borrowInvNullableReceiverSiblingField(pair: maybe *BorrowInvPair)->u8
 {
     let view = unwrap pair!.left.data
     pair.right.reserve(64)
     return view[0]
 }
 
-func borrowInvNullableReceiverSiblingAccessor(pair: *BorrowInvPair?)->u8
+func borrowInvNullableReceiverSiblingAccessor(pair: maybe *BorrowInvPair)->u8
 {
     let view = pair!.left.view()
     pair.right.reserve(64)
     return view[0]
 }
 
-func borrowInvNullableReceiverMatchingAccessor(pair: *BorrowInvPair?)->u8
+func borrowInvNullableReceiverMatchingAccessor(pair: maybe *BorrowInvPair)->u8
 {
     let view = pair!.right.view()
     pair.right.reserve(64)     // swc-expected-error {{sanity_err_borrow_invalidated}}
@@ -307,7 +307,7 @@ func borrowInvRelease()->u8
 // The spelling the standard library actually uses: the payload goes to a free HELPER,
 // and "this method can move what its receiver owns" is inferred through that helper's
 // own summary rather than from an allocator call in the method itself.
-func borrowInvFreeBlock(block: [*] u8?, size: u64)
+func borrowInvFreeBlock(block: maybe [*] u8, size: u64)
 {
     if not block
     {
@@ -319,12 +319,12 @@ func borrowInvFreeBlock(block: [*] u8?, size: u64)
     req.size    = size
 
     let alloc = unwrap Swag.getContext().allocator
-    alloc.free(&req)
+    alloc.free(ref req)
 }
 
 struct BorrowInvChained
 {
-    data:     [*] u8?
+    data:     maybe [*] u8
     capacity: u64
 }
 
@@ -362,7 +362,7 @@ func borrowInvTaggedPayloadPointer()->f32
 {
     var shape: BorrowInvTagged
     shape.geometry = .Circle{radius: 2}
-    let payload = &shape.circle
+    let payload = ref shape.circle
     shape.geometry = .Rect{w: 3, h: 4}     // swc-expected-error {{sanity_err_borrow_invalidated}}
     return payload.radius
 }
@@ -371,7 +371,7 @@ func borrowInvTaggedPayloadThroughUsingHolder()->f32
 {
     var holder: BorrowInvTaggedHolder
     holder.shape.geometry = .Circle{radius: 2}
-    let payload = &holder.circle
+    let payload = ref holder.circle
     holder.shape.geometry = .Rect{w: 3, h: 4}     // swc-expected-error {{sanity_err_borrow_invalidated}}
     return payload.radius
 }
@@ -382,7 +382,7 @@ func borrowInvTaggedPayloadRebound()->f32
     var shape: BorrowInvTagged
     shape.geometry = .Circle{radius: 2}
     shape.geometry = .Rect{w: 3, h: 4}
-    let payload = &shape.rect
+    let payload = ref shape.rect
     return payload.w
 }
 
@@ -535,7 +535,7 @@ func borrowInvPointerToValue()->u64
 {
     var buf: BorrowInvBuffer
     buf.reserve(4)
-    let p = &buf
+    let p = ref buf
     buf.reserve(64)
     return p.length
 }
@@ -622,7 +622,7 @@ func borrowInvInterfaceToValue()
 {
     var buf: BorrowInvBuffer
     buf.reserve(4)
-    let sink: IBorrowInvSink = &buf
+    let sink: IBorrowInvSink = ref buf
     buf.reserve(64)
     sink.feed(1)
 }
@@ -672,7 +672,7 @@ func borrowInvGlobalConstMethod()->u8
 func borrowInvGlobalPointerToValue()->u64
 {
     borrowInvGlobalBuf.reserve(4)
-    let p = &borrowInvGlobalBuf
+    let p = ref borrowInvGlobalBuf
     borrowInvGlobalBuf.reserve(64)
     return p.length
 }
@@ -961,7 +961,7 @@ func borrowInvSanityOff()->u8
 // A generic macro has no resolved body before it is expanded. Its local owner and view
 // therefore become judgeable only inside the materialized expansion.
 #[Swag.Macro]
-func(var T) borrowInvMacroInvalidates(_: T)
+func borrowInvMacroInvalidates!{T}(_: T)
 {
     var buf: BorrowInvBuffer
     buf.reserve(4)
@@ -988,7 +988,7 @@ struct BorrowInvNode
 
 struct BorrowInvTable
 {
-    slots:    [*] *BorrowInvNode?
+    slots:    maybe [*] *BorrowInvNode
     length:   u64
     capacity: u64
 }
@@ -1011,7 +1011,7 @@ impl BorrowInvIndexedOwner
         return node.value
     }
 
-    mtd readSlot()->**BorrowInvNode => &.table[0]
+    mtd readSlot()->**BorrowInvNode => ref .table[0]
 
     mtd slotBeforeBreak(condition: bool)->u8
     {
@@ -1023,7 +1023,7 @@ impl BorrowInvIndexedOwner
                 .grow()
                 break
             }
-            return slot[].value
+            return (deref slot).value
         }
         return 0
     }
@@ -1036,14 +1036,14 @@ impl BorrowInvIndexedOwner
             .grow()     // swc-expected-error {{sanity_err_borrow_invalidated}}
             break
         }
-        return slot[].value     // swc-expected-note {{sema_note_borrow_read_here}}
+        return (deref slot).value     // swc-expected-note {{sema_note_borrow_read_here}}
     }
 
     mtd slotAfterGrowth()->u8
     {
         let slot = .readSlot()     // swc-expected-note {{sema_note_borrow_taken_here}}
         .grow()     // swc-expected-error {{sanity_err_borrow_invalidated}}
-        return slot[].value        // swc-expected-note {{sema_note_borrow_read_here}}
+        return (deref slot).value        // swc-expected-note {{sema_note_borrow_read_here}}
     }
 }
 
@@ -1076,7 +1076,7 @@ impl BorrowInvTable
         req.size    = .capacity * #sizeof(*BorrowInvNode)
 
         let alloc = unwrap Swag.getContext().allocator
-        alloc.free(&req)
+        alloc.free(ref req)
 
         .slots    = null
         .capacity = 0
@@ -1096,9 +1096,9 @@ impl BorrowInvTable
         req.oldSize = .capacity * #sizeof(*BorrowInvNode)
 
         let alloc = unwrap Swag.getContext().allocator
-        alloc.realloc(&req)
+        alloc.realloc(ref req)
 
-        .slots    = cast([*] *BorrowInvNode?, req.address)
+        .slots    = cast(maybe [*] *BorrowInvNode, req.address)
         .capacity = newCapacity
     }
 
@@ -1115,6 +1115,6 @@ impl BorrowInvTable
     {
         let slot = unwrap .slots + 0     // swc-expected-note {{sema_note_borrow_taken_here}}
         .reserve(64)            // swc-expected-error {{sanity_err_borrow_invalidated}}
-        return slot[].value     // swc-expected-note {{sema_note_borrow_read_here}}
+        return (deref slot).value     // swc-expected-note {{sema_note_borrow_read_here}}
     }
 }

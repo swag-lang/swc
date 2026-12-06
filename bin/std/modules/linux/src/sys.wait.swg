@@ -14,4 +14,4 @@ func WIFSIGNALED(status: s32)->bool => (status & 0x7F) != 0 and (status & 0x7F) 
 func WTERMSIG(status: s32)->s32 => status & 0x7F
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func waitpid(pid: s32, wstatus: *s32?, options: s32)->s32
+func waitpid(pid: s32, wstatus: maybe *s32, options: s32)->s32

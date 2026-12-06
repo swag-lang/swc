@@ -1,6 +1,6 @@
 #global private
 
-// The by-value struct binding of 'for' is a const reference: mutation requires '&name'.
+// The by-value struct binding of 'for' is a const reference: mutation requires 'ref name'.
 
 struct Cell
 {
@@ -26,7 +26,7 @@ struct Cell
 }
 
 // An array is stored in its binding, so an immutable binding reaches its elements:
-// '&name' over a 'let' or 'const' array binds a const reference too. Without this the
+// 'ref name' over a 'let' or 'const' array binds a const reference too. Without this the
 // assignment used to compile and then be silently dropped.
 
 func makeCells()->[2] Cell => [Cell{1}, Cell{2}]
@@ -34,7 +34,7 @@ func makeCells()->[2] Cell => [Cell{1}, Cell{2}]
 #test
 {
     let arr = makeCells()
-    for &v in arr
+    for ref v in arr
     {
         v.x = 5     // swc-expected-error {{sema_err_assign_to_const}}
     }
@@ -43,17 +43,17 @@ func makeCells()->[2] Cell => [Cell{1}, Cell{2}]
 #test
 {
     let values = [1, 2]
-    for &v in values
+    for ref v in values
     {
-        v[] = 5     // swc-expected-error {{sema_err_assign_to_const}}
+        deref v = 5     // swc-expected-error {{sema_err_assign_to_const}}
     }
 }
 
 #test
 {
     const values = [1, 2]
-    for &v in values
+    for ref v in values
     {
-        v[] = 5     // swc-expected-error {{sema_err_assign_to_const}}
+        deref v = 5     // swc-expected-error {{sema_err_assign_to_const}}
     }
 }

@@ -30,7 +30,7 @@ const PairAbove: [38] u8 = [
     0x49, 0x7E, 0x77, 0x89, 0xC8, 0x7B, 0x49, 0x5E, 0x51, 0x30, 0xFF, 0x00,
     0xFF, 0xD9]
 
-func makePairJpeg(scan: const [..] u8)->Array!{u8}
+func makePairJpeg(scan: [..] const u8)->Array!{u8}
 {
     var result: #returntype
     result.add(PairHeader)
@@ -44,7 +44,7 @@ func makePairJpeg(scan: const [..] u8)->Array!{u8}
         128, 30, 116, 206, 134, 38, 132, 74,
         94, 220, 158, 38, 86, 106, 144, 126,
         162, 92, 58, 174, 216, 14, 150, 56]
-    let scans: [3] const [..] u8 = [PairLeft, PairGradient, PairAbove]
+    let scans: [3] [..] const u8 = [PairLeft, PairGradient, PairAbove]
     for scan in scans
     {
         let source  = makePairJpeg(scan)
@@ -58,9 +58,9 @@ func makePairJpeg(scan: const [..] u8)->Array!{u8}
 {
     let source   = makePairJpeg(PairGradient)
     var rejected = false
-    discard catch Raw.decodeDngLosslessJpeg(source.toSlice(), 24, 8, 6)
+    discard catch Raw.decodeDngLosslessJpeg(source.toSlice(), 24, 8, 6) as e
     {
-        Swag.require(Swag.err is InvalidFormatError)
+        Swag.require(e is InvalidFormatError)
         rejected = true
     }
 
@@ -88,7 +88,7 @@ func makePairJpeg(scan: const [..] u8)->Array!{u8}
     let bytes  = source.toSlice()
     var entered, ready: Swag.AtomicFlag
     var task: Swag.Task!{Array!{u16}}
-    task.submit(func|bytes, &entered, &ready|()->Array!{u16} fail
+    task.submit(func|bytes, ref entered, ref ready|()->Array!{u16} fail
     {
         discard entered.raise()
         while not ready.isRaised()
@@ -107,6 +107,6 @@ func makePairJpeg(scan: const [..] u8)->Array!{u8}
     task.cancel()
     discard ready.raise()
     var outcome: Swag.Error
-    catch { discard try task.take() } as outcome
+    catch { discard try task.take() } into outcome
     Swag.require(outcome.value() is Jpg.DecodeCancelledError)
 }

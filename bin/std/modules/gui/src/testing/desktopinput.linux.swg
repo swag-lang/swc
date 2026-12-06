@@ -19,7 +19,7 @@ private alias XSync            = func(*void, s32)->s32
 
 internal struct NativeDesktopInput
 {
-    x11, xtst, display: *void?
+    x11, xtst, display: maybe *void
     priorFocus:         u64
     late motion:        XTestMotion
     late button:        XTestButton
@@ -52,7 +52,7 @@ impl DesktopInput
         .getFocus = expect LinuxDesktop.symbol!{XGetInputFocus}(x11, "XGetInputFocus")
         .sync     = expect LinuxDesktop.symbol!{XSync}(x11, "XSync")
         var revertTo: s32
-        discard .getFocus(.display, &.priorFocus, &revertTo)
+        discard .getFocus(.display, ref .priorFocus, ref revertTo)
     }
 
     internal mtd closeNative()
@@ -120,7 +120,7 @@ impl DesktopInput
     {
         var focused:  u64
         var revertTo: s32
-        discard .getFocus(unwrap .display, &focused, &revertTo)
+        discard .getFocus(unwrap .display, ref focused, ref revertTo)
         Swag.require(focused == .surface.windowId, "the test window lost X11 keyboard focus")
     }
 

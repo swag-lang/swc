@@ -6,21 +6,21 @@ using Core, Core.Errors, Pixel
 private func assertInvalidSourceOptions(options: SourceOptions)
 {
     var failure: Swag.Error
-    discard catch Source.open(options) as failure
+    discard catch Source.open(options) into failure
     Swag.require(failure.value() is BadParameterError)
 }
 
 private func assertInvalidMonitorIndex(monitorIndex: u64)
 {
     var failure: Swag.Error
-    discard catch Source.openMonitor(monitorIndex) as failure
+    discard catch Source.openMonitor(monitorIndex) into failure
     Swag.require(failure.value() is BadParameterError)
 }
 
 private func assertInvalidMonitor(monitor: Env.Monitor)
 {
     var failure: Swag.Error
-    discard catch Source.openMonitor(monitor) as failure
+    discard catch Source.openMonitor(monitor) into failure
     Swag.require(failure.value() is BadParameterError)
 }
 
@@ -78,11 +78,11 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
     var cached = Image.create(8, 4, .BGRA8)
     Memory.set(target.pixels.storage(), 0x00, target.byteCount)
     Memory.set(cached.pixels.storage(), 0x37, cached.byteCount)
-    let imageAddress   = cast(u64, &target)
+    let imageAddress   = cast(u64, ref target)
     let storageAddress = cast(u64, target.pixels.storage())
 
-    Swag.require(targetMatchesImage(&target, 8, 4, imageAddress, storageAddress, true))
-    Swag.require(not copyCachedFrameIfNeeded(&target,
+    Swag.require(targetMatchesImage(ref target, 8, 4, imageAddress, storageAddress, true))
+    Swag.require(not copyCachedFrameIfNeeded(ref target,
                                              cached.pixels.storage(),
                                              8,
                                              4,
@@ -95,7 +95,7 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
 
     target.pixels.clear()
     Swag.require(not target.isValid())
-    Swag.require(copyCachedFrameIfNeeded(&target,
+    Swag.require(copyCachedFrameIfNeeded(ref target,
                                          cached.pixels.storage(),
                                          8,
                                          4,
@@ -107,13 +107,13 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
                  Memory.compare(target.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
                  "an invalid target should be rebuilt from the cached frame")
 
-    Swag.require(not targetMatchesImage(&target, 8, 4, imageAddress, storageAddress + 1, true))
-    Swag.require(not targetMatchesImage(&target, 8, 4, imageAddress + 1, storageAddress, true))
-    Swag.require(not targetMatchesImage(&target, 7, 4, imageAddress, storageAddress, true))
+    Swag.require(not targetMatchesImage(ref target, 8, 4, imageAddress, storageAddress + 1, true))
+    Swag.require(not targetMatchesImage(ref target, 8, 4, imageAddress + 1, storageAddress, true))
+    Swag.require(not targetMatchesImage(ref target, 7, 4, imageAddress, storageAddress, true))
 
     var replacement = Image.create(8, 4, .BGRA8)
     Memory.set(replacement.pixels.storage(), 0xAA, replacement.byteCount)
-    Swag.require(copyCachedFrameIfNeeded(&replacement,
+    Swag.require(copyCachedFrameIfNeeded(ref replacement,
                                          cached.pixels.storage(),
                                          8,
                                          4,
@@ -130,7 +130,7 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
 {
     var source: Source
     let native = Memory.new!{NativeSource}()
-    native[].metrics = SourceMetrics{acquiredFrames: 1,
+    (deref native).metrics = SourceMetrics{acquiredFrames: 1,
                                      unchangedFrames: 1,
                                      coalescedUpdates: 1,
                                      acquireMicroseconds: 1,
@@ -168,5 +168,5 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
                  metrics.multiRectFrames == 0 and
                  metrics.copiedPixels == 0 and
                  metrics.mirroredPixels == 0)
-    Swag.require(native[].metrics.mirroredPixels == 0)
+    Swag.require((deref native).metrics.mirroredPixels == 0)
 }

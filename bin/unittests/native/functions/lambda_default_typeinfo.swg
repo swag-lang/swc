@@ -9,7 +9,7 @@ alias LambdaDefaultTypeInfoFn = func(info = #typeof(lambdaDefaultTypeInfoFunc0))
 {
     let cb: LambdaDefaultTypeInfoFn = func(info)->u64
     {
-        #assert(#typeof(info) == const *TypeInfoFunc)
+        #assert(#typeof(info) == *const TypeInfoFunc)
         return cast(u64, info.parameters.count)
     }
 

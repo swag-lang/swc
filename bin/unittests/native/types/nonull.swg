@@ -15,7 +15,7 @@ struct NativeNonNullForwardHolder
 }
 
 alias NativeNonNullPointerAlias = *NativeNonNullItem
-alias NativeConstPointerAlias   = const *NativeNonNullItem
+alias NativeConstPointerAlias   = *const NativeNonNullItem
 
 const NATIVE_NONULL_POINTER_DEFAULT_TEXT = "fallback"
 
@@ -24,7 +24,7 @@ struct NativeNonNullStringDefault
     value: string = "fallback"
 }
 
-struct(T) NativeNonNullGenericBox
+struct NativeNonNullGenericBox!{T}
 {
     value: T
 }
@@ -51,8 +51,8 @@ const NATIVE_NONULL_PARTIAL_ARRAY:     [2] NativeNonNullStringDefault = [NativeN
 struct NativeNonNullHolder
 {
     required: *NativeNonNullItem
-    optional: *NativeNonNullItem?
-    legacy:   *NativeNonNullItem?
+    optional: maybe *NativeNonNullItem
+    legacy:   maybe *NativeNonNullItem
     count:    s32 = 7
 }
 
@@ -60,7 +60,7 @@ alias NativeNonNullHolderAlias = NativeNonNullHolder
 
 struct NativeNonNullPointerDefault
 {
-    required: const [*] u8 = NATIVE_NONULL_POINTER_DEFAULT_TEXT.buffer
+    required: [*] const u8 = NATIVE_NONULL_POINTER_DEFAULT_TEXT.buffer
 }
 
 struct NativeNonNullMoveDefault
@@ -117,35 +117,35 @@ func nativeNonNullConstruction()->bool
     var blockStorage:   [2] NativeNonNullItem = [NativeNonNullItem{value: 31}, NativeNonNullItem{value: 32}]
     var cstringStorage: [4] u8 = ['a'_u8, 'b'_u8, 'c'_u8, 0]
 
-    let direct:                    *NativeNonNullItem              = &first
-    let block:                     [*] NativeNonNullItem           = cast([*] NativeNonNullItem, &blockStorage[0])
+    let direct:                    *NativeNonNullItem              = ref first
+    let block:                     [*] NativeNonNullItem           = cast([*] NativeNonNullItem, ref blockStorage[0])
     let slice:                     [..] NativeNonNullItem          = blockStorage
     let text:                      string                          = "nonull"
-    let ctext:                     cstring                         = cast(cstring, &cstringStorage[0])
+    let ctext:                     cstring                         = cast(cstring, ref cstringStorage[0])
     let boxed:                     any                             = 123
     let reflectedType:             typeinfo                        = NativeNonNullItem
-    var nullableValuePointer:      *NativeNonNullItem?             = null
-    var nullableBlockPointer:      [*] NativeNonNullItem?          = null
-    var nullableSlice:             [..] NativeNonNullItem?         = null
-    var nullableString:            string?                         = null
-    var nullableCString:           cstring?                        = null
-    var nullableTypeInfo:          typeinfo?                       = null
+    var nullableValuePointer:      maybe *NativeNonNullItem             = null
+    var nullableBlockPointer:      maybe [*] NativeNonNullItem          = null
+    var nullableSlice:             maybe [..] NativeNonNullItem         = null
+    var nullableString:            maybe string                         = null
+    var nullableCString:           maybe cstring                        = null
+    var nullableTypeInfo:          maybe typeinfo                       = null
     let boxedNullableValuePointer: any                             = nullableValuePointer
     let boxedNullableBlockPointer: any                             = nullableBlockPointer
     let boxedNullableSlice:        any                             = nullableSlice
     let boxedNullableString:       any                             = nullableString
     let boxedNullableCString:      any                             = nullableCString
     let boxedNullableTypeInfo:     any                             = nullableTypeInfo
-    let aliasReadOnly:             const NativeNonNullPointerAlias = &first
-    let aliasRequired:             NativeConstPointerAlias         = &first
-    let legacySource:              *NativeNonNullItem              = &first
+    let aliasReadOnly:             const NativeNonNullPointerAlias = ref first
+    let aliasRequired:             NativeConstPointerAlias         = ref first
+    let legacySource:              *NativeNonNullItem              = ref first
     let migrated:                  *NativeNonNullItem              = migrateNativeLegacyPointer(legacySource)
-    var widened:                   *NativeNonNullItem?             = migrated
+    var widened:                   maybe *NativeNonNullItem             = migrated
     widened = null     // the qualifier is real: null flows into it
     widened = migrated
 
-    #assert(#typeof(aliasReadOnly) == const *NativeNonNullItem)
-    #assert(#typeof(aliasRequired) == const *NativeNonNullItem)
+    #assert(#typeof(aliasReadOnly) == *const NativeNonNullItem)
+    #assert(#typeof(aliasRequired) == *const NativeNonNullItem)
     #assert(#typeof(direct) == *NativeNonNullItem)
     #assert(#typeof(block) == [*] NativeNonNullItem)
     #assert(#typeof(slice) == [..] NativeNonNullItem)
@@ -176,13 +176,13 @@ func nativeNonNullConstruction()->bool
         return false
     }
 
-    let holderType           = cast(const *Swag.TypeInfoStruct, #typeof(NativeNonNullHolder))
+    let holderType           = cast(*const Swag.TypeInfoStruct, #typeof(NativeNonNullHolder))
     let nestedType           = #typeof(NativeNonNullNested)
     let holderArrayType      = #typeof([2] NativeNonNullHolder)
     let pointerArrayType     = #typeof([2] *NativeNonNullItem)
     let defaultContainerType = #typeof(NativeNonNullDefaultContainer)
-    let genericRequiredType  = cast(const *Swag.TypeInfoStruct, #typeof(NativeNonNullGenericBox!{*NativeNonNullItem}))
-    let genericDefaultType   = cast(const *Swag.TypeInfoStruct, #typeof(NativeNonNullGenericBox!{NativeNonNullStringDefault}))
+    let genericRequiredType  = cast(*const Swag.TypeInfoStruct, #typeof(NativeNonNullGenericBox!{*NativeNonNullItem}))
+    let genericDefaultType   = cast(*const Swag.TypeInfoStruct, #typeof(NativeNonNullGenericBox!{NativeNonNullStringDefault}))
     if holderType.opInit != null or not (holderType.flags & Swag.TypeInfoFlags.RequiresExplicitInit)
     {
         return false
@@ -211,19 +211,19 @@ func nativeNonNullConstruction()->bool
     }
 
     let holder                              = NativeNonNullHolder{required: direct}
-    var moveSource                          = NativeNonNullHolder{required: &first}
+    var moveSource                          = NativeNonNullHolder{required: ref first}
     let moveTarget                          = #move moveSource
     let blockHolder                         = NativeNonNullBlockHolder{required: block}
-    let contextual: NativeNonNullHolder     = NativeNonNullHolder{required: &second, count: 9}
-    let nested                              = NativeNonNullNested{holder: NativeNonNullHolder{required: &first}}
+    let contextual: NativeNonNullHolder     = NativeNonNullHolder{required: ref second, count: 9}
+    let nested                              = NativeNonNullNested{holder: NativeNonNullHolder{required: ref first}}
     let array:      [2] NativeNonNullHolder = [
-        NativeNonNullHolder{required: &first},
-        NativeNonNullHolder{required: &second, count: 8}
+        NativeNonNullHolder{required: ref first},
+        NativeNonNullHolder{required: ref second, count: 8}
         ]
-    let genericRequired: NativeNonNullGenericBox!{*NativeNonNullItem} = {value: &first}
+    let genericRequired: NativeNonNullGenericBox!{*NativeNonNullItem} = {value: ref first}
     var genericDefault:  NativeNonNullGenericBox!{NativeNonNullStringDefault}
-    let pointerArray:    [2] *NativeNonNullItem   = [&first, &second]
-    let aliasedHolder:   NativeNonNullHolderAlias = {required: &first}
+    let pointerArray:    [2] *NativeNonNullItem   = [ref first, ref second]
+    let aliasedHolder:   NativeNonNullHolderAlias = {required: ref first}
     let pointerDefault                            = NativeNonNullPointerDefault{}
     var moveDefaultSource                         = NativeNonNullMoveDefault{required: "explicit"}
     let moveDefaultTarget                         = #move moveDefaultSource
@@ -247,15 +247,15 @@ func nativeNonNullConstruction()->bool
     #assert(#typeof(pointerArray[0]) == *NativeNonNullItem)
     #assert(#typeof(aliasedHolder) == NativeNonNullHolder)
     #assert(#typeof(aliasedHolder.required) == *NativeNonNullItem)
-    #assert(#typeof(pointerDefault.required) == const [*] u8)
+    #assert(#typeof(pointerDefault.required) == [*] const u8)
     #assert(#typeof(moveDefaultSource.required) == string)
     #assert(#typeof(moveDefaultTarget.required) == string)
 
-    if holder.required != &first or holder.required.value != 11
+    if holder.required != ref first or holder.required.value != 11
     {
         return false
     }
-    if moveTarget.required != &first
+    if moveTarget.required != ref first
     {
         return false
     }
@@ -267,31 +267,31 @@ func nativeNonNullConstruction()->bool
     {
         return false
     }
-    if contextual.required != &second or contextual.count != 9
+    if contextual.required != ref second or contextual.count != 9
     {
         return false
     }
-    if nested.holder.required != &first or nested.holder.optional != null
+    if nested.holder.required != ref first or nested.holder.optional != null
     {
         return false
     }
-    if array[0].required != &first or array[0].count != 7
+    if array[0].required != ref first or array[0].count != 7
     {
         return false
     }
-    if array[1].required != &second or array[1].count != 8
+    if array[1].required != ref second or array[1].count != 8
     {
         return false
     }
-    if migrated != &first or widened != &first
+    if migrated != ref first or widened != ref first
     {
         return false
     }
-    if genericRequired.value != &first or genericDefault.value.value != "fallback"
+    if genericRequired.value != ref first or genericDefault.value.value != "fallback"
     {
         return false
     }
-    if families.valuePointer != &first or families.blockPointer[1].value != 32
+    if families.valuePointer != ref first or families.blockPointer[1].value != 32
     {
         return false
     }
@@ -316,7 +316,7 @@ func nativeNonNullConstruction()->bool
     {
         return false
     }
-    if pointerArray[0] != &first or pointerArray[1] != &second or aliasedHolder.required != &first
+    if pointerArray[0] != ref first or pointerArray[1] != ref second or aliasedHolder.required != ref first
     {
         return false
     }
@@ -363,8 +363,8 @@ func nativeNonNullConstruction()->bool
     }
 
     var mutable = holder
-    Swag.init(mutable)(&second)
-    if mutable.required != &second or
+    Swag.init(mutable)(ref second)
+    if mutable.required != ref second or
        mutable.optional != null or
        mutable.legacy != null or
        mutable.count != 7
@@ -373,15 +373,15 @@ func nativeNonNullConstruction()->bool
     }
 
     // Non-null values are initialized explicitly; no uninitialized escape exists.
-    var initializedPointer: *NativeNonNullItem = &second
-    var initializedHolder = NativeNonNullRequiredHolder{required: &second}
+    var initializedPointer: *NativeNonNullItem = ref second
+    var initializedHolder = NativeNonNullRequiredHolder{required: ref second}
     #assert(#typeof(initializedPointer) == *NativeNonNullItem)
     #assert(#typeof(initializedHolder.required) == *NativeNonNullItem)
 
     // Explicitly nullable pointers keep their null default during migration.
-    var nullablePointer: *NativeNonNullItem?
-    var legacyPointer:   *NativeNonNullItem?
-    var legacyHolder:    struct {ptr: *NativeNonNullItem?}
+    var nullablePointer: maybe *NativeNonNullItem
+    var legacyPointer:   maybe *NativeNonNullItem
+    var legacyHolder:    struct {ptr: maybe *NativeNonNullItem}
     if nullablePointer != null or legacyPointer != null or legacyHolder.ptr != null
     {
         return false

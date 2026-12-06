@@ -321,7 +321,7 @@ namespace
             switch (node.id())
             {
                 case AstNodeId::UnaryExpr:
-                    return tokenIdOf(node, TokenId::SymLeftBracket) == TokenId::SymAmpersand;
+                    return tokenIdOf(node, TokenId::Invalid) == TokenId::KwdRef;
 
                 case AstNodeId::Identifier:
                 {
@@ -1703,8 +1703,8 @@ namespace
                 case AstNodeId::UnaryExpr:
                 {
                     const auto&   unary   = node.cast<AstUnaryExpr>();
-                    const TokenId tokenId = tokenIdOf(node, TokenId::SymAmpersand);
-                    if (tokenId == TokenId::SymAmpersand)
+                    const TokenId tokenId = tokenIdOf(node, TokenId::KwdRef);
+                    if (tokenId == TokenId::KwdRef)
                     {
                         noteNullableLocalWrite(unary.nodeExprRef, AstNodeRef::invalid(), true);
 
@@ -2313,7 +2313,7 @@ namespace
             if (targetRef.isValid())
             {
                 const AstNode& target = sema_->node(targetRef);
-                if (target.is(AstNodeId::UnaryExpr) && tokenIdOf(target, TokenId::SymAmpersand) == TokenId::SymAmpersand)
+                if (target.is(AstNodeId::UnaryExpr) && tokenIdOf(target, TokenId::KwdRef) == TokenId::KwdRef)
                     targetRef = target.cast<AstUnaryExpr>().nodeExprRef;
             }
 

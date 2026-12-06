@@ -11,7 +11,7 @@ func writeMrwEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeBigEndian(value)
 }
 
-func makeMrwFixture(jpeg, thumb: const [..] u8, repair, badPreview: bool, usePair = false)->Array!{u8}
+func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePair = false)->Array!{u8}
 {
     const ExifOffset = 62_u32
     const NoteOffset = 80_u32
@@ -21,31 +21,31 @@ func makeMrwFixture(jpeg, thumb: const [..] u8, repair, badPreview: bool, usePai
     let jpegBytes  = cast(u32, jpeg.count)
 
     var tiff: Array!{u8}
-    var writer = ByteStream.openWrite(&tiff)
+    var writer = ByteStream.openWrite(ref tiff)
     writer.writeBigEndian(0x4D4D002A_u32)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(4_u16)
-    writeMrwEntry(&writer, 0x0112, 3, 1, 6 << 16)
-    writeMrwEntry(&writer, 0x0201, 4, 1, thumbBytes ? jpegOffset + jpegBytes : 0)
-    writeMrwEntry(&writer, 0x0202, 4, 1, thumbBytes)
-    writeMrwEntry(&writer, 0x8769, 4, 1, ExifOffset)
+    writeMrwEntry(ref writer, 0x0112, 3, 1, 6 << 16)
+    writeMrwEntry(ref writer, 0x0201, 4, 1, thumbBytes ? jpegOffset + jpegBytes : 0)
+    writeMrwEntry(ref writer, 0x0202, 4, 1, thumbBytes)
+    writeMrwEntry(ref writer, 0x8769, 4, 1, ExifOffset)
     writer.writeBigEndian(0_u32)
 
     writer.writeBigEndian(1_u16)
-    writeMrwEntry(&writer, 0x927C, 7, noteBytes, NoteOffset)
+    writeMrwEntry(ref writer, 0x927C, 7, noteBytes, NoteOffset)
     writer.writeBigEndian(0_u32)
 
     let previewOffset = badPreview ? jpegOffset + jpegBytes + thumbBytes : jpegOffset
     if usePair
     {
         writer.writeBigEndian(2_u16)
-        writeMrwEntry(&writer, 0x0088, 4, 1, previewOffset)
-        writeMrwEntry(&writer, 0x0089, 4, 1, jpegBytes)
+        writeMrwEntry(ref writer, 0x0088, 4, 1, previewOffset)
+        writeMrwEntry(ref writer, 0x0089, 4, 1, jpegBytes)
     }
     else
     {
         writer.writeBigEndian(1_u16)
-        writeMrwEntry(&writer, 0x0081, 7, jpegBytes, previewOffset)
+        writeMrwEntry(ref writer, 0x0081, 7, jpegBytes, previewOffset)
     }
 
     writer.writeBigEndian(0_u32)
@@ -57,7 +57,7 @@ func makeMrwFixture(jpeg, thumb: const [..] u8, repair, badPreview: bool, usePai
     }
 
     var result: #returntype
-    writer = ByteStream.openWrite(&result)
+    writer = ByteStream.openWrite(ref result)
     writer.writeBigEndian(0x004D524D_u32)
     writer.writeBigEndian(16 + cast(u32, tiff.count))
     writer.writeBigEndian(0x00505244_u32)
@@ -109,9 +109,9 @@ func makeMrwFixture(jpeg, thumb: const [..] u8, repair, badPreview: bool, usePai
 
     let broken = makeMrwFixture(large.toSlice(), small.toSlice()[0 until 0], false, true)
     var outcome: Swag.Error
-    discard catch Image.decode("invalid.mrw", broken.toSlice()) as outcome
+    discard catch Image.decode("invalid.mrw", broken.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
-    discard catch Image.decode("truncated.mrw", file.toSlice()[0 until file.count - 1]) as outcome
+    discard catch Image.decode("truncated.mrw", file.toSlice()[0 until file.count - 1]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

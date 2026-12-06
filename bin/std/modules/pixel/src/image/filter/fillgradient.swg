@@ -18,13 +18,13 @@ public impl Image
         if not .hasStraightByteColors()
         {
             var context = {color0: color0, color1: color1}
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let params = cast(const *#decltype(context), unwrap userData)[]
+                let params = deref cast(*const #decltype(context), unwrap userData)
                 let factor = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
                 let first  = colorPixelValue(params.color0)
                 let second = colorPixelValue(params.color1)
-                value[] = PixelValue{
+                deref value = PixelValue{
                     Math.lerp(first.r, second.r, factor),
                     Math.lerp(first.g, second.g, factor),
                     Math.lerp(first.b, second.b, factor),
@@ -35,7 +35,7 @@ public impl Image
         }
 
         #[Swag.Mixin]
-        mtd(PF: PixelFormat) doIt()
+        mtd doIt!{PF: PixelFormat}()
         {
             var pix = .pixels.buffer
             for x in .width
@@ -81,9 +81,9 @@ public impl Image
         var ctx = FillGradient4Context{topLeft, topRight, bottomLeft, bottomRight}
         if not .hasStraightByteColors()
         {
-            .transformLogicalPixels(&ctx)
+            .transformLogicalPixels(ref ctx)
             {
-                let colors      = cast(const *FillGradient4Context, unwrap userData)[]
+                let colors      = deref cast(*const FillGradient4Context, unwrap userData)
                 let factor0     = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
                 let factor1     = image.height > 1 ? y / cast(f32, (image.height - 1)) : 0
                 let topLeft     = colorPixelValue(colors.topLeft)
@@ -96,7 +96,7 @@ public impl Image
                 let upper = PixelValue{
                     Math.lerp(topLeft.r, topRight.r, factor0), Math.lerp(topLeft.g, topRight.g, factor0),
                     Math.lerp(topLeft.b, topRight.b, factor0), Math.lerp(topLeft.a, topRight.a, factor0)}
-                value[] = PixelValue{
+                deref value = PixelValue{
                     Math.lerp(lower.r, upper.r, factor1), Math.lerp(lower.g, upper.g, factor1),
                     Math.lerp(lower.b, upper.b, factor1), Math.lerp(lower.a, upper.a, factor1)}
             }
@@ -105,9 +105,9 @@ public impl Image
         }
 
         #[Swag.Mixin]
-        mtd(PF: PixelFormat) doIt()
+        mtd doIt!{PF: PixelFormat}()
         {
-            .visitPixels(&ctx)
+            .visitPixels(ref ctx)
             {
                 let colors  = cast(*FillGradient4Context, unwrap userData)
                 let factor0 = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0

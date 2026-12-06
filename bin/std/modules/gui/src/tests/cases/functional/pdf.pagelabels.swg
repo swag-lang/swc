@@ -37,7 +37,7 @@ using Core, Pdf
     Swag.require(restored.pages.count == 6)
     for page, index in restored.pages
     {
-        let prior = &loaded.pages[index]
+        let prior = ref loaded.pages[index]
         Swag.require(page.width == prior.width and
                      page.label.style == prior.label.style and
                      page.label.number == prior.label.number and

@@ -171,7 +171,7 @@ struct XAUDIO2_SEND_DESCRIPTOR
     public
     {
         flags:        UINT32
-        pOutputVoice: *IXAudio2Voice?
+        pOutputVoice: maybe *IXAudio2Voice
     }
 }
 
@@ -192,13 +192,13 @@ struct XAUDIO2_BUFFER
     {
         flags:      UINT32          // Either 0 or XAUDIO2_END_OF_STREAM.
         audioBytes: UINT32          // Size of the audio data buffer in bytes.
-        pAudioData: const *BYTE     // Pointer to the audio data buffer.
+        pAudioData: *const BYTE     // Pointer to the audio data buffer.
         playBegin:  UINT32          // First sample in this buffer to be played.
         playLength: UINT32          // Length of the region to be played in samples, or 0 to play the whole buffer.
         loopBegin:  UINT32          // First sample of the region to be looped.
         loopLength: UINT32          // Length of the desired loop region in samples, or 0 to loop the entire buffer.
         loopCount:  UINT32          // Number of times to repeat the loop region, or XAUDIO2_LOOP_INFINITE to loop forever.
-        pContext:   *void?          // Context value to be passed back in callbacks.
+        pContext:   maybe *void          // Context value to be passed back in callbacks.
     }
 }
 
@@ -206,7 +206,7 @@ struct XAUDIO2_BUFFER_WMA
 {
     public
     {
-        pDecodedPacketCumulativeBytes: const *UINT32
+        pDecodedPacketCumulativeBytes: *const UINT32
         PacketCount: UINT32
     }
 }
@@ -216,7 +216,7 @@ struct XAUDIO2_VOICE_STATE
 {
     public
     {
-        pCurrentBufferContext: *void?
+        pCurrentBufferContext: maybe *void
         buffersQueued:         UINT32
         samplesPlayed:         UINT64
     }
@@ -302,10 +302,10 @@ struct IXAudio2VoiceCallbackItf
         onVoiceProcessingPassStart: func(this: *IXAudio2VoiceCallback, bytesRequired: UINT32)
         onVoiceProcessingPassEnd:   func(this: *IXAudio2VoiceCallback)
         onStreamEnd:                func(this: *IXAudio2VoiceCallback)
-        onBufferStart:              func(this: *IXAudio2VoiceCallback, pBufferContext: *void?)
-        onBufferEnd:                func(this: *IXAudio2VoiceCallback, pBufferContext: *void?)
-        onLoopEnd:                  func(this: *IXAudio2VoiceCallback, pBufferContext: *void?)
-        onVoiceError:               func(this: *IXAudio2VoiceCallback, pBufferContext: *void?, error: HRESULT)
+        onBufferStart:              func(this: *IXAudio2VoiceCallback, pBufferContext: maybe *void)
+        onBufferEnd:                func(this: *IXAudio2VoiceCallback, pBufferContext: maybe *void)
+        onLoopEnd:                  func(this: *IXAudio2VoiceCallback, pBufferContext: maybe *void)
+        onVoiceError:               func(this: *IXAudio2VoiceCallback, pBufferContext: maybe *void, error: HRESULT)
     }
 }
 
@@ -313,43 +313,43 @@ struct IXAudio2Itf
 {
     public
     {
-        queryInterface:       *void?
+        queryInterface:       maybe *void
         addRef:               func(this: *IXAudio2)->ULONG
         release:              func(this: *IXAudio2)->ULONG
         registerForCallbacks: func(this: *IXAudio2,
                                    pCallback: *IXAudio2EngineCallback)->HRESULT
         unregisterForCallbacks: func(this: *IXAudio2, pCallback: *IXAudio2EngineCallback)
         createSourceVoice:      func(this: *IXAudio2,
-                                     ppSourceVoice: *(*IXAudio2SourceVoice?),
-                                     pSourceFormat: const *WAVEFORMATEX,
+                                     ppSourceVoice: *maybe *IXAudio2SourceVoice,
+                                     pSourceFormat: *const WAVEFORMATEX,
                                      flags: UINT32,
                                      maxFrequencyRatio: f32,
-                                     pCallback: *IXAudio2VoiceCallback?,
-                                     pSendList: const *XAUDIO2_VOICE_SENDS?,
-                                     pEffectChain: const *XAUDIO2_EFFECT_CHAIN?)->HRESULT
+                                     pCallback: maybe *IXAudio2VoiceCallback,
+                                     pSendList: maybe *const XAUDIO2_VOICE_SENDS,
+                                     pEffectChain: maybe *const XAUDIO2_EFFECT_CHAIN)->HRESULT
         createSubmixVoice: func(this: *IXAudio2,
-                                ppSubmixVoice: *(*IXAudio2SubmixVoice?),
+                                ppSubmixVoice: *maybe *IXAudio2SubmixVoice,
                                 inputChannels: UINT32,
                                 inputSampleRate: UINT32,
                                 flags: UINT32,
                                 processingStage: UINT32,
-                                pSendList: const *XAUDIO2_VOICE_SENDS?,
-                                pEffectChain: const *XAUDIO2_EFFECT_CHAIN?)->HRESULT
+                                pSendList: maybe *const XAUDIO2_VOICE_SENDS,
+                                pEffectChain: maybe *const XAUDIO2_EFFECT_CHAIN)->HRESULT
         createMasteringVoice: func(this: *IXAudio2,
-                                   voice: *(*IXAudio2MasteringVoice?),
+                                   voice: *maybe *IXAudio2MasteringVoice,
                                    inputChannels: UINT32 = XAUDIO2_DEFAULT_CHANNELS,
                                    inputSampleRate: UINT32 = XAUDIO2_DEFAULT_SAMPLERATE,
                                    flags: UINT32 = 0,
-                                   szDeviceId: LPCWSTR? = null,
-                                   effectChain: *XAUDIO2_EFFECT_CHAIN? = null,
+                                   szDeviceId: maybe LPCWSTR = null,
+                                   effectChain: maybe *XAUDIO2_EFFECT_CHAIN = null,
                                    streamCategory = AUDIO_STREAM_CATEGORY.AudioCategory_GameEffects)->HRESULT
         startEngine:           func(this: *IXAudio2)->HRESULT
         stopEngine:            func(this: *IXAudio2)
         commitChanges:         func(this: *IXAudio2, operationSet: UINT32)->HRESULT
         getPerformanceData:    func(this: *IXAudio2, pPerfData: *XAUDIO2_PERFORMANCE_DATA)
         setDebugConfiguration: func(this: *IXAudio2,
-                                    pDebugConfiguration: const *XAUDIO2_DEBUG_CONFIGURATION,
-                                    pReserved: *void?)
+                                    pDebugConfiguration: *const XAUDIO2_DEBUG_CONFIGURATION,
+                                    pReserved: maybe *void)
     }
 }
 
@@ -358,14 +358,14 @@ struct IXAudio2VoiceItf
     public
     {
         getVoiceDetails:     func(this: *IXAudio2Voice, pVoiceDetails: *XAUDIO2_VOICE_DETAILS)
-        setOutputVoices:     func(this: *IXAudio2Voice, pSendList: const *XAUDIO2_VOICE_SENDS?)->HRESULT
-        setEffectChain:      func(this: *IXAudio2Voice, pEffectChain: const *XAUDIO2_EFFECT_CHAIN?)
+        setOutputVoices:     func(this: *IXAudio2Voice, pSendList: maybe *const XAUDIO2_VOICE_SENDS)->HRESULT
+        setEffectChain:      func(this: *IXAudio2Voice, pEffectChain: maybe *const XAUDIO2_EFFECT_CHAIN)
         enableEffect:        func(this: *IXAudio2Voice, effectIndex: UINT32, operationSet: UINT32)->HRESULT
         disableEffect:       func(this: *IXAudio2Voice, effectIndex: UINT32, operationSet: UINT32)->HRESULT
         getEffectState:      func(this: *IXAudio2Voice, effectIndex: UINT32, pEnabled: *BOOL)
         setEffectParameters: func(this: *IXAudio2Voice,
                                   effectIndex: UINT32,
-                                  pParameters: const *void,
+                                  pParameters: *const void,
                                   parametersByteSize: UINT32,
                                   operationSet: UINT32)->HRESULT
         getEffectParameters: func(this: *IXAudio2Voice,
@@ -373,12 +373,12 @@ struct IXAudio2VoiceItf
                                   pParameters: *void,
                                   parametersByteSize: UINT32)->HRESULT
         setFilterParameters: func(this: *IXAudio2Voice,
-                                  pParameters: const *XAUDIO2_FILTER_PARAMETERS,
+                                  pParameters: *const XAUDIO2_FILTER_PARAMETERS,
                                   operationSet: UINT32)->HRESULT
         getFilterParameters:       func(this: *IXAudio2Voice, pParameters: *XAUDIO2_FILTER_PARAMETERS)
         setOutputFilterParameters: func(this: *IXAudio2Voice,
                                         pDestinationVoice: *IXAudio2Voice,
-                                        pParameters: const *XAUDIO2_FILTER_PARAMETERS,
+                                        pParameters: *const XAUDIO2_FILTER_PARAMETERS,
                                         operationSet: UINT32)->HRESULT
         getOutputFilterParameters: func(this: *IXAudio2Voice,
                                         pDestinationVoice: *IXAudio2Voice,
@@ -387,14 +387,14 @@ struct IXAudio2VoiceItf
         getVolume:         func(this: *IXAudio2Voice, pVolume: *f32)
         setChannelVolumes: func(this: *IXAudio2Voice,
                                 channels: UINT32,
-                                pVolumes: const *f32,
+                                pVolumes: *const f32,
                                 operationSet: UINT32)->HRESULT
         getChannelVolumes: func(this: *IXAudio2Voice, channels: UINT32, pVolumes: *f32)
         setOutputMatrix:   func(this: *IXAudio2Voice,
                                 pDestinationVoice: *IXAudio2Voice,
                                 sourceChannels: UINT32,
                                 destinationChannels: UINT32,
-                                pLevelMatrix: const *f32,
+                                pLevelMatrix: *const f32,
                                 operationSet: UINT32)->HRESULT
         getOutputMatrix: func(this: *IXAudio2Voice,
                               pDestinationVoice: *IXAudio2Voice,
@@ -427,8 +427,8 @@ struct IXAudio2SourceVoiceItf
         start:              func(this: *IXAudio2SourceVoice, flags: UINT32, operationSet: UINT32)->HRESULT
         stop:               func(this: *IXAudio2SourceVoice, flags: UINT32, operationSet: UINT32)->HRESULT
         submitSourceBuffer: func(this: *IXAudio2SourceVoice,
-                                 pBuffer: const *XAUDIO2_BUFFER,
-                                 pBufferWMA: const *XAUDIO2_BUFFER_WMA?)->HRESULT
+                                 pBuffer: *const XAUDIO2_BUFFER,
+                                 pBufferWMA: maybe *const XAUDIO2_BUFFER_WMA)->HRESULT
         flushSourceBuffers:  func(this: *IXAudio2SourceVoice)->HRESULT
         discontinuity:       func(this: *IXAudio2SourceVoice)->HRESULT
         exitLoop:            func(this: *IXAudio2SourceVoice, OperationSet: UINT32)->HRESULT
@@ -476,6 +476,6 @@ struct WAVEFORMATEXTENSIBLE
 
 #[Swag.Foreign(module: "xaudio2_9", link: "xaudio2", callconv: Swag.CallConv.C)]
 {
-    func XAudio2Create(ppXAudio2: *(*IXAudio2?), flags: UINT32, processor: XAUDIO2_PROCESSOR = XAUDIO2_ANY_PROCESSOR)->HRESULT
+    func XAudio2Create(ppXAudio2: *maybe *IXAudio2, flags: UINT32, processor: XAUDIO2_PROCESSOR = XAUDIO2_ANY_PROCESSOR)->HRESULT
     func X3DAudioInitialize(speakerChannelMask: UINT32, speedOfSound: FLOAT32, instance: X3DAUDIO_HANDLE)
 }

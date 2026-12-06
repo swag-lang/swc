@@ -6,12 +6,12 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     Swag.require(workspace.activeDocument().sendComputeCommandStateEvent(ViewerCommands.Print).hidden)
 
     workspace.openScene([scopeTestDataPath("viewer.pdf"), scopeTestDataPath("viewer.srt")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     for index in 2_u64
     {
@@ -24,7 +24,7 @@ using Core, Gui, Pixel
         var count = 0_u64
         for section in document.lens.results.sections
         {
-            for &entry in section!.entries where entry.title == Gui.strings().print_Command
+            for ref entry in section!.entries where entry.title == Gui.strings().print_Command
             {
                 count += 1
             }
@@ -37,13 +37,13 @@ using Core, Gui, Pixel
     let document = workspace.activeDocument()
     Swag.require(document.currentView is Viewers.Captions.Panel)
     let view  = unwrap document.currentView
-    let image = expect renderViewerForPrint(view, &host.surface)
+    let image = expect renderViewerForPrint(view, ref host.surface)
     let scale = view.deviceScale()
     Swag.require(image.width == cast(s32, Math.ceil(view.position.width * scale)))
     Swag.require(image.height == cast(s32, Math.ceil(view.position.height * scale)))
 
     var sawPrint = false
-    host.app.sigFrame += func|host = &host, &sawPrint|(app)
+    host.app.sigFrame += func|host = ref host, ref sawPrint|(app)
     {
         let surface = app.surfaces.back()
         if surface.isHidden or surface.isDisabled
@@ -72,18 +72,18 @@ using Core, Gui, Pixel
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     defer host.shutdown()
     for choice, index in window.choices where choice.key == "hex" and index != window.activeChoiceIndex
     {
         window.selectViewer(cast(u32, index))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Viewers.Hex.Panel)
 
     var previewed = false
-    host.app.sigFrame += func|host = &host, &previewed|(app)
+    host.app.sigFrame += func|host = ref host, ref previewed|(app)
     {
         if not app.isInModalLoop()
         {

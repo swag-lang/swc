@@ -140,7 +140,7 @@ func callBetween(x: s64)->Defaults
 func escapeBetween(x: s64)->Defaults
 {
     var r: Defaults
-    observe(&r)
+    observe(ref r)
     r.a = x
     r.b = cast(s32, x)
     r.c = 0
@@ -154,17 +154,17 @@ func escapeBetween(x: s64)->Defaults
 
     // Storage that held other bytes before the call must come back with its padding cleared.
     var q: Padded
-    Swag.memset(&q, 0xAB, #sizeof(Padded))
+    Swag.memset(ref q, 0xAB, #sizeof(Padded))
     q = padded(10)
     Swag.require(q.a == 1 and q.b == 10 and q.c == 9 and q.d == 0)
-    let qBytes = cast(const [*] u8, &q)
+    let qBytes = cast([*] const u8, ref q)
     for i in 1 until 8
     {
         Swag.require(qBytes[i] == 0)
     }
 
     var h: Holds
-    Swag.memset(&h, 0xCD, #sizeof(Holds))
+    Swag.memset(ref h, 0xCD, #sizeof(Holds))
     h = overlay(0x1_0000_0007)
     Swag.require(h.tag == 5 and h.over.y == 7 and h.over.x == 7 and h.over.z[1] == 0 and h.tail == 0x1_0000_0007)
 

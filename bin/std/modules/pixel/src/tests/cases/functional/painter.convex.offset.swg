@@ -27,10 +27,10 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
     var painter: Painter
     painter.begin()
     painter.setAntialiased(antialiased)
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
 
-    let polygon = &path.polygon
+    let polygon = ref path.polygon
     let points  = polygon.points.count - 1
     let inset   = antialiased ? (polygon.isClockwise ? -0.5_f32 : 0.5_f32) : 0_f32
     var solid   = 3_u64

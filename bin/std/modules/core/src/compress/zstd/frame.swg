@@ -41,10 +41,10 @@ private struct FrameRange
 // [[Core.Errors.InvalidFormatError]]. Output beyond the limit or a required dictionary
 // fails with [[Core.Errors.UnsupportedFormatError]].
 // Large groups of independent frames can decode concurrently in bounded batches.
-public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fail
+public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fail
 {
     var result: #returntype
-    try decode!{true}(&result, buffer, maxOutputSize)
+    try decode!{true}(ref result, buffer, maxOutputSize)
     return result
 }
 
@@ -54,7 +54,7 @@ public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fa
 // fails with [[Core.Errors.UnsupportedFormatError]]. The call can modify `output` before failing.
 // Successful calls preserve unused bytes in `output`. For concurrent decoding of frames
 // without a declared size, this function can use a temporary buffer of up to 16 MiB.
-public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
+public func decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
 {
     if lzBuffersOverlap(output, buffer)
     {
@@ -63,11 +63,11 @@ public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 
     var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
     defer result.buffer = null
-    try decode!{false}(&result, buffer, output.count)
+    try decode!{false}(ref result, buffer, output.count)
     return result.count
 }
 
-private func(Owned: bool) decode(result: *Array!{u8}, buffer: const [..] u8, limit: u64) fail
+private func decode!{Owned: bool}(result: *Array!{u8}, buffer: [..] const u8, limit: u64) fail
 {
     let allocator = Swag.getContext().allocator
     let allocatorType: typeinfo = Swag.Allocator
@@ -85,7 +85,7 @@ private func(Owned: bool) decode(result: *Array!{u8}, buffer: const [..] u8, lim
     }
 }
 
-private func readHeader(frame: const [..] u8)->FrameHeader fail
+private func readHeader(frame: [..] const u8)->FrameHeader fail
 {
     if frame.count < 5
     {
@@ -144,7 +144,7 @@ private func readHeader(frame: const [..] u8)->FrameHeader fail
 }
 
 #[Swag.Inline]
-private func readBlockHeader(frame: const [..] u8, cursor, maxBlock: u64)->BlockHeader fail
+private func readBlockHeader(frame: [..] const u8, cursor, maxBlock: u64)->BlockHeader fail
 {
     if frame.count - cursor < 3
     {
@@ -163,7 +163,7 @@ private func readBlockHeader(frame: const [..] u8, cursor, maxBlock: u64)->Block
     return {kind: kind, size: size, end: cursor + 3 + stored, last: (field & 1) != 0}
 }
 
-private func decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64) fail
+private func decodeFrames(result: *Array!{u8}, buffer: [..] const u8, limit: u64) fail
 {
     if not buffer.count
     {
@@ -177,7 +177,7 @@ private func decodeFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64
     }
 }
 
-private func decodeNextFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
+private func decodeNextFrame(result: *Array!{u8}, frame: [..] const u8, limit: u64)->u64 fail
 {
     if frame.count < 4
     {
@@ -209,7 +209,7 @@ private func decodeNextFrame(result: *Array!{u8}, frame: const [..] u8, limit: u
     return 8 + size
 }
 
-private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)->u64 fail
+private func decodeFrame(result: *Array!{u8}, frame: [..] const u8, limit: u64)->u64 fail
 {
     let header = try readHeader(frame)
     let start  = result.count
@@ -299,7 +299,7 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
 }
 
 // Read the frame boundary and check the upper bound before reserving a destination.
-private func(TrackExact: bool) scanFrame(frame: const [..] u8, header: FrameHeader, capacity: u64)->{consumed: u64, size: u64, inexact: bool} fail
+private func scanFrame!{TrackExact: bool}(frame: [..] const u8, header: FrameHeader, capacity: u64)->{consumed: u64, size: u64, inexact: bool} fail
 {
     let maxBlock = Math.min(MaxBlock, header.window)
     var cursor   = header.consumed
@@ -359,7 +359,7 @@ private func(TrackExact: bool) scanFrame(frame: const [..] u8, header: FrameHead
     return {consumed: cursor, size: size, inexact: inexact}
 }
 
-private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: const [..] u8, limit: u64, allocator: Swag.IAllocator) fail
+private func decodeParallelFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..] const u8, limit: u64, allocator: Swag.IAllocator) fail
 {
     const BatchSize     = 16_u64
     const MaxKnownBytes = Owned ? MaxBufferedBytes : Swag.U64.Max
@@ -431,7 +431,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
         }
 
         let destination = staged ? workspace.storage() : result.storage() + result.count
-        try parallel for |&ranges, destination, buffer, allocator| index in count
+        try parallel for |ref ranges, destination, buffer, allocator| index in count
         {
             let context  = Swag.getContext()
             let previous = context.allocator
@@ -441,7 +441,7 @@ private func(Owned: bool) decodeParallelFrames(result: *Array!{u8}, buffer: cons
             let range   = ranges[index]
             var segment = Array!{u8}{buffer: destination + range.outputStart, capacity: range.size}
             defer segment.buffer = null
-            discard try decodeFrame(&segment, buffer[range.packedStart until range.packedEnd], range.size)
+            discard try decodeFrame(ref segment, buffer[range.packedStart until range.packedEnd], range.size)
             ranges[index].decoded = segment.count
         }
 

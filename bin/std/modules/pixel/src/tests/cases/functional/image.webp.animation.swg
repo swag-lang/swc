@@ -33,12 +33,12 @@ func webpAnimationPath()->String
     third.fill(Color.fromArgb(61, 93, 93, 93))
     third.convertAlphaTo(.Premultiplied)
 
-    let frames = [&first, &second, &third]
+    let frames = [ref first, ref second, ref third]
     let times  = [17_u32, 113, 0xFF_FFFF]
     var writer = expect Webp.AnimationWriter.create(path, Width, Height, {loopCount: 7})
     for i in frames.count
     {
-        expect writer.addFrame(frames[i][], times[i])
+        expect writer.addFrame(deref frames[i], times[i])
     }
 
     expect writer.end()
@@ -61,7 +61,7 @@ func webpAnimationPath()->String
         Swag.require(info.x == 0 and info.y == 0 and info.width == Width and info.height == Height)
         Swag.require(info.durationSeconds == cast(f64, times[i]) / 1000)
         let actual   = expect reader.read(i)
-        var expected = frames[i][]
+        var expected = deref frames[i]
         if expected.alphaMode == .Premultiplied
         {
             expected.convertAlphaTo(.Straight)
@@ -89,11 +89,11 @@ func webpAnimationPath()->String
     }
 
     let opaque = source.convertedTo(.BGR8)
-    let frames: [2] const *Image = [&opaque, &source]
+    let frames: [2] *const Image = [ref opaque, ref source]
     var writer = expect Webp.AnimationWriter.create(path, Width, Height, {webp: settings})
     for i in frames.count
     {
-        expect writer.addFrame(frames[i][], cast(u32, i) * 55)
+        expect writer.addFrame(deref frames[i], cast(u32, i) * 55)
     }
 
     expect writer.end()
@@ -122,29 +122,29 @@ func webpAnimationPath()->String
     discard expect File.writeAllBytes(path, [41_u8, 92, 83])
 
     var failure: Swag.Error
-    discard catch Webp.AnimationWriter.create(path, 0, 1) as failure
+    discard catch Webp.AnimationWriter.create(path, 0, 1) into failure
     Swag.require(failure.value() is InvalidFormatError)
-    discard catch Webp.AnimationWriter.create(path, 16384, 1, {webp: {compression: .Lossy}}) as failure
+    discard catch Webp.AnimationWriter.create(path, 16384, 1, {webp: {compression: .Lossy}}) into failure
     Swag.require(failure.value() is UnsupportedFormatError)
-    discard catch Webp.AnimationWriter.create(path, 1, 1, {webp: {compression: .Lossy, quality: 101}}) as failure
+    discard catch Webp.AnimationWriter.create(path, 1, 1, {webp: {compression: .Lossy, quality: 101}}) into failure
     Swag.require(failure.value() is BadParameterError)
     let untouched = expect File.readAllBytes(path)
     Swag.require(Slice.equals(untouched.toSlice(), [41_u8, 92, 83]))
 
     var writer = expect Webp.AnimationWriter.create(path, 1, 1, {loopCount: 3})
     let image  = Image.create(1, 1, .RGB8, [219_u8, 41, 79])
-    discard catch writer.end() as failure
+    discard catch writer.end() into failure
     Swag.require(failure.value() is InvalidFormatError)
-    discard catch writer.addFrame(image, 0x100_0000) as failure
+    discard catch writer.addFrame(image, 0x100_0000) into failure
     Swag.require(failure.value() is BadParameterError)
-    discard catch writer.addFrame(Image.create(2, 1, .RGB8), 30) as failure
+    discard catch writer.addFrame(Image.create(2, 1, .RGB8), 30) into failure
     Swag.require(failure.value() is InvalidFormatError)
-    discard catch writer.addFrame(Image.create(1, 1, .Gray16), 30) as failure
+    discard catch writer.addFrame(Image.create(1, 1, .Gray16), 30) into failure
     Swag.require(failure.value() is UnsupportedFormatError)
 
     expect writer.addFrame(image, 67)
     expect writer.end()
-    discard catch writer.addFrame(image, 68) as failure
+    discard catch writer.addFrame(image, 68) into failure
     Swag.require(failure.value() is BadParameterError)
     let bytes     = expect File.readAllBytes(path)
     let container = expect Webp.parseContainer(bytes.toSlice())
@@ -192,7 +192,7 @@ func webpAnimationPath()->String
         {
             let frame = expect reader.read(i)
             Swag.require(reader.info.frames[i].durationSeconds == cast(f64, durations[i]) / 1000)
-            let expected = i ? &second : &first
+            let expected = i ? ref second : ref first
             for pixel in Width * Height
             {
                 Swag.require(frame.pixels[4 * pixel + 3] == expected.pixels[4 * pixel + 3])

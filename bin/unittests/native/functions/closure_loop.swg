@@ -3,7 +3,7 @@
 // An untyped range still gives a captured iteration value concrete storage.
 #test
 {
-    var callbacks: [3] ((func||()->s64)?) = cast((func||()->s64)?, null)
+    var callbacks: [3] maybe (func||()->s64) = cast(maybe func||()->s64, null)
     let base:      s32 = 10
     for index in 0 until callbacks.count
     {
@@ -18,7 +18,7 @@
 // Closure created in a loop captures by value correctly
 #test
 {
-    var closures: [5] ((func||()->s32)?) = cast((func||()->s32)?, null)
+    var closures: [5] maybe (func||()->s32) = cast(maybe func||()->s32, null)
 
     for i in 5
     {
@@ -36,7 +36,7 @@
 // Closure captures computed value in loop
 #test
 {
-    var closures: [4] ((func||()->s32)?) = cast((func||()->s32)?, null)
+    var closures: [4] maybe (func||()->s32) = cast(maybe func||()->s32, null)
 
     for i in 4
     {
@@ -53,8 +53,8 @@
 // Multiple closures from same iteration capture different values
 #test
 {
-    var adders:   [3] ((func||()->s32)?) = cast((func||()->s32)?, null)
-    var doublers: [3] ((func||()->s32)?) = cast((func||()->s32)?, null)
+    var adders:   [3] maybe (func||()->s32) = cast(maybe func||()->s32, null)
+    var doublers: [3] maybe (func||()->s32) = cast(maybe func||()->s32, null)
 
     for i in 3
     {
@@ -74,7 +74,7 @@
 // Closure in while loop
 #test
 {
-    var closures: [3] ((func||()->s32)?) = cast((func||()->s32)?, null)
+    var closures: [3] maybe (func||()->s32) = cast(maybe func||()->s32, null)
     var i = 0
     while i < 3
     {

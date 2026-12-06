@@ -16,7 +16,7 @@ func observe(a: u64)->u64 => a ^ 0xABCDE
 func addThenCall(a, b: u64)->u64 => observe(a + b)
 
 #[Swag.NoInline, Swag.Safety(.Overflow, false)]
-func sumPairs(values: const [..] u64)->u64
+func sumPairs(values: [..] const u64)->u64
 {
     var total = 0_u64
     for i in 0 until values.count - 1

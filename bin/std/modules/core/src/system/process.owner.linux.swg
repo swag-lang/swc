@@ -9,13 +9,13 @@ private func processPipeHandle(fd: s32)->ProcessHandle         => cast(ProcessHa
 
 private func closeProcessPipe(handle: *ProcessHandle)
 {
-    if not handle[]
+    if not deref handle
     {
         return
     }
 
-    let fd = processPipeDescriptor(handle[])
-    handle[] = null
+    let fd = processPipeDescriptor(deref handle)
+    deref handle = null
 
     // Linux releases the descriptor even when close reports EINTR; never retry a reused number.
     discard Linux.close(fd)
@@ -52,13 +52,13 @@ private func prepareProcessStream(actions: *Linux.posix_spawn_file_actions_t, re
         try Errors.failLinuxError(Linux.errno())
     }
 
-    parentEnd[] = processPipeHandle(pipes[target == 0 ? 1 : 0])
-    childEnd[]  = processPipeHandle(pipes[target == 0 ? 0 : 1])
+    deref parentEnd = processPipeHandle(pipes[target == 0 ? 1 : 0])
+    deref childEnd  = processPipeHandle(pipes[target == 0 ? 0 : 1])
 
     // A caller may have closed fd 0/1/2. Keep sources out of the dup2 destination range.
     func normalize(handle: *ProcessHandle) fail
     {
-        let fd = processPipeDescriptor(handle[])
+        let fd = processPipeDescriptor(deref handle)
         if fd >= 3
         {
             return
@@ -71,12 +71,12 @@ private func prepareProcessStream(actions: *Linux.posix_spawn_file_actions_t, re
         }
 
         closeProcessPipe(handle)
-        handle[] = processPipeHandle(replacement)
+        deref handle = processPipeHandle(replacement)
     }
 
     try normalize(parentEnd)
     try normalize(childEnd)
-    let parent = processPipeDescriptor(parentEnd[])
+    let parent = processPipeDescriptor(deref parentEnd)
     let flags  = Linux.fcntl(parent, Linux.F_GETFL)
     if flags < 0
     {
@@ -88,7 +88,7 @@ private func prepareProcessStream(actions: *Linux.posix_spawn_file_actions_t, re
         try Errors.failLinuxError(Linux.errno())
     }
 
-    try checkSpawnError(Linux.posix_spawn_file_actions_adddup2(actions, processPipeDescriptor(childEnd[]), target))
+    try checkSpawnError(Linux.posix_spawn_file_actions_adddup2(actions, processPipeDescriptor(deref childEnd), target))
 }
 
 internal func startProcessNative(info: StartInfo)->Process fail
@@ -108,17 +108,17 @@ internal func startProcessNative(info: StartInfo)->Process fail
         }
     }
 
-    var argv: Array!{[*] u8?}
-    for &argument in arguments
+    var argv: Array!{maybe [*] u8}
+    for ref argument in arguments
     {
         argv.add(argument.storage())
     }
 
-    argv.add(cast([*] u8?, null))
+    argv.add(cast(maybe [*] u8, null))
 
     var environment:       Array!{String}
-    var envp:              Array!{[*] u8?}
-    var nativeEnvironment: const [*] ([*] u8?)?
+    var envp:              Array!{maybe [*] u8}
+    var nativeEnvironment: maybe [*] const maybe [*] u8
     if info.environment
     {
         for name, value in info.environment.variables
@@ -126,38 +126,38 @@ internal func startProcessNative(info: StartInfo)->Process fail
             environment.add(Format.toString("%=%", name.toString(), value.toString()))
         }
 
-        for &entry in environment
+        for ref entry in environment
         {
             envp.add(entry.storage())
         }
 
-        envp.add(cast([*] u8?, null))
+        envp.add(cast(maybe [*] u8, null))
         nativeEnvironment = envp.storage()
     }
     else
     {
         let address = try nativeEnvironmentAddress()
-        nativeEnvironment = address[]
+        nativeEnvironment = deref address
     }
 
     var actions: Linux.posix_spawn_file_actions_t
-    try checkSpawnError(Linux.posix_spawn_file_actions_init(&actions))
-    defer discard Linux.posix_spawn_file_actions_destroy(&actions)
+    try checkSpawnError(Linux.posix_spawn_file_actions_init(ref actions))
+    defer discard Linux.posix_spawn_file_actions_destroy(ref actions)
     var directory: String
     if info.workingDirectory
     {
         directory = String.from(info.workingDirectory)
-        try checkSpawnError(Linux.posix_spawn_file_actions_addchdir_np(&actions, directory.storage()))
+        try checkSpawnError(Linux.posix_spawn_file_actions_addchdir_np(ref actions, directory.storage()))
     }
 
     var result: #returntype
     var childInput, childOutput, childError: ProcessHandle
-    defer closeProcessPipe(&childInput)
-    defer closeProcessPipe(&childOutput)
-    defer closeProcessPipe(&childError)
-    try prepareProcessStream(&actions, info.standardInput, 0, &result.inputPipe, &childInput)
-    try prepareProcessStream(&actions, info.standardOutput, 1, &result.outputPipe, &childOutput)
-    try prepareProcessStream(&actions, info.standardError, 2, &result.errorPipe, &childError)
+    defer closeProcessPipe(ref childInput)
+    defer closeProcessPipe(ref childOutput)
+    defer closeProcessPipe(ref childError)
+    try prepareProcessStream(ref actions, info.standardInput, 0, ref result.inputPipe, ref childInput)
+    try prepareProcessStream(ref actions, info.standardOutput, 1, ref result.outputPipe, ref childOutput)
+    try prepareProcessStream(ref actions, info.standardError, 2, ref result.errorPipe, ref childError)
 
     let memory = Linux.calloc(1, #sizeof(LinuxProcessState))
     if not memory
@@ -177,7 +177,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
 
     // Start the reaper before spawning, so no later close needs to allocate or start a thread.
     try ensureProcessReaperNative()
-    try checkSpawnError(Linux.posix_spawnp(&state.pid, arguments[0].storage(), &actions, null, argv.storage(), nativeEnvironment))
+    try checkSpawnError(Linux.posix_spawnp(ref state.pid, arguments[0].storage(), ref actions, null, argv.storage(), nativeEnvironment))
     result.handle    = state
     result.processId = cast(u64, state.pid)
     published        = true
@@ -188,9 +188,9 @@ impl Process
 {
     internal mtd closeNative()
     {
-        closeProcessPipe(&.inputPipe)
-        closeProcessPipe(&.outputPipe)
-        closeProcessPipe(&.errorPipe)
+        closeProcessPipe(ref .inputPipe)
+        closeProcessPipe(ref .outputPipe)
+        closeProcessPipe(ref .errorPipe)
         if .handle
         {
             let state = nativeProcess(.handle)
@@ -199,20 +199,20 @@ impl Process
         }
     }
 
-    internal mtd closeStandardInputNative() => closeProcessPipe(&.inputPipe)
+    internal mtd closeStandardInputNative() => closeProcessPipe(ref .inputPipe)
 
     internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
     {
-        if not pipe[]
+        if not deref pipe
         {
             return
         }
 
-        let fd = processPipeDescriptor(pipe[])
+        let fd = processPipeDescriptor(deref pipe)
         var available: s32
         for
         {
-            if Linux.ioctl(fd, Linux.FIONREAD, &available) == 0
+            if Linux.ioctl(fd, Linux.FIONREAD, ref available) == 0
             {
                 break
             }
@@ -265,7 +265,7 @@ impl Process
         for
         {
             var status: s32
-            let result = Linux.waitpid(state.pid, &status, blocking ? 0 : Linux.WNOHANG)
+            let result = Linux.waitpid(state.pid, ref status, blocking ? 0 : Linux.WNOHANG)
             if result < 0
             {
                 let error = Linux.errno()
@@ -339,26 +339,26 @@ impl Process
 
         let fd = processPipeDescriptor(.inputPipe)
         var blocked, previous, pending: Linux.sigset_t
-        if Linux.sigemptyset(&blocked) != 0 or Linux.sigaddset(&blocked, Linux.SIGPIPE) != 0
+        if Linux.sigemptyset(ref blocked) != 0 or Linux.sigaddset(ref blocked, Linux.SIGPIPE) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
 
-        try checkSpawnError(Linux.pthread_sigmask(Linux.SIG_BLOCK, &blocked, &previous))
-        defer discard Linux.pthread_sigmask(Linux.SIG_SETMASK, &previous, null)
-        if Linux.sigpending(&pending) != 0
+        try checkSpawnError(Linux.pthread_sigmask(Linux.SIG_BLOCK, ref blocked, ref previous))
+        defer discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
+        if Linux.sigpending(ref pending) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
 
-        let alreadyPending = Linux.sigismember(&pending, Linux.SIGPIPE) == 1
+        let alreadyPending = Linux.sigismember(ref pending, Linux.SIGPIPE) == 1
         var broken         = false
         defer
         {
             if broken and not alreadyPending
             {
                 var noWait: Linux.timespec
-                while Linux.sigtimedwait(&blocked, null, &noWait) < 0 and Linux.errno() == Linux.EINTR {}
+                while Linux.sigtimedwait(ref blocked, null, ref noWait) < 0 and Linux.errno() == Linux.EINTR {}
             }
         }
 

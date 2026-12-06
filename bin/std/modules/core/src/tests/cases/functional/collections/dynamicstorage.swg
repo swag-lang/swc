@@ -14,19 +14,19 @@ struct CollectionDynamicChild
 {
     var child: CollectionDynamicChild
     var base:  CollectionDynamicBase
-    Reflection.assign(&base, &child.base, CollectionDynamicBase)
-    Swag.require(not (&base is CollectionDynamicChild))
-    Reflection.assign(&child.base, &base, CollectionDynamicBase)
-    Swag.require((expect cast(*CollectionDynamicChild, &child.base)) == &child)
+    Reflection.assign(ref base, ref child.base, CollectionDynamicBase)
+    Swag.require(not (ref base is CollectionDynamicChild))
+    Reflection.assign(ref child.base, ref base, CollectionDynamicBase)
+    Swag.require((expect cast(*CollectionDynamicChild, ref child.base)) == ref child)
 }
 
 #test
 {
     var child: CollectionDynamicChild
     child.value = 42
-    Reflection.reset(&child.base, CollectionDynamicBase)
+    Reflection.reset(ref child.base, CollectionDynamicBase)
     Swag.require(child.value == 17)
-    Swag.require((expect cast(*CollectionDynamicChild, &child.base)) == &child)
+    Swag.require((expect cast(*CollectionDynamicChild, ref child.base)) == ref child)
 }
 
 #test
@@ -47,7 +47,7 @@ impl CollectionSwapBase
 {
     mtd opDrop()
     {
-        Swag.require(cast(*CollectionSwapBase?, me) == me)
+        Swag.require(cast(maybe *CollectionSwapBase, me) == me)
     }
 }
 
@@ -59,10 +59,10 @@ struct CollectionSwapChild { using base: CollectionSwapBase }
     var right: CollectionSwapChild
     left.value  = 17
     right.value = 42
-    swap(&left.base, &right.base)
+    swap(ref left.base, ref right.base)
     Swag.require(left.value == 42 and right.value == 17)
-    Swag.require((expect cast(*CollectionSwapChild, &left.base)) == &left)
-    Swag.require((expect cast(*CollectionSwapChild, &right.base)) == &right)
+    Swag.require((expect cast(*CollectionSwapChild, ref left.base)) == ref left)
+    Swag.require((expect cast(*CollectionSwapChild, ref right.base)) == ref right)
 }
 
 // A base view and an independent value have different identities but equal keys.
@@ -84,11 +84,11 @@ struct CollectionSwapChild { using base: CollectionSwapBase }
     var child:  CollectionDynamicChild
     var values: HashTable!{u32, CollectionDynamicBase}
     values.add(1, child.base)
-    Swag.require(not (&values.find(1).value is CollectionDynamicChild))
+    Swag.require(not (ref values.find(1).value is CollectionDynamicChild))
     values.reserve(64)
-    Swag.require(not (&values.find(1).value is CollectionDynamicChild))
+    Swag.require(not (ref values.find(1).value is CollectionDynamicChild))
     var copied = values
-    Swag.require(not (&copied.find(1).value is CollectionDynamicChild))
+    Swag.require(not (ref copied.find(1).value is CollectionDynamicChild))
 }
 
 #test
@@ -99,13 +99,13 @@ struct CollectionSwapChild { using base: CollectionSwapBase }
     #assert(not Reflection.isPod(CollectionDynamicBase))
 
     var child:  CollectionDynamicChild
-    let baseView = Swag.makeSlice(&child.base, 1)
+    let baseView = Swag.makeSlice(ref child.base, 1)
     var values: Array!{CollectionDynamicBase}
     values.add(baseView)
     values.insertAt(0, baseView)
     values.reserve(64)
     Swag.require(values.count == 2)
-    for &value in values
+    for ref value in values
     {
         Swag.require(value.value == 17)
         Swag.require(not (value is CollectionDynamicChild))
@@ -114,24 +114,24 @@ struct CollectionSwapChild { using base: CollectionSwapBase }
     var copied = values
     values.removeAt(0)
     Swag.require(copied.count == 2)
-    Swag.require(not (&values[0] is CollectionDynamicChild))
-    Swag.require(not (&copied[0] is CollectionDynamicChild))
+    Swag.require(not (ref values[0] is CollectionDynamicChild))
+    Swag.require(not (ref copied[0] is CollectionDynamicChild))
 }
 
 #test
 {
     var child:  CollectionDynamicChild
-    let baseView = Swag.makeSlice(&child.base, 1)
+    let baseView = Swag.makeSlice(ref child.base, 1)
     var values: StaticArray!{CollectionDynamicBase, 4}
     values.add(baseView)
     values.insertAt(0, baseView)
     Swag.require(values.count == 2)
-    for &value in values
+    for ref value in values
     {
         Swag.require(value.value == 17)
         Swag.require(not (value is CollectionDynamicChild))
     }
 
     values.removeAt(0)
-    Swag.require(not (&values[0] is CollectionDynamicChild))
+    Swag.require(not (ref values[0] is CollectionDynamicChild))
 }

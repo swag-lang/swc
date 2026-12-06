@@ -19,15 +19,15 @@ namespace WinFsp
         //
         // `readOnly` travels no further than [[Volume.open]] and the volume parameters WinFsp is
         // given: the drive is what carries the state, so nothing here has to remember it.
-        mtd open(path: string, password: const [..] u8, mountPoint: string, readOnly = false, protectionPassword: const [..] u8 = "") fail
+        mtd open(path: string, password: [..] const u8, mountPoint: string, readOnly = false, protectionPassword: [..] const u8 = "") fail
         {
             .volume     = try Volume.open(path, password, readOnly, protectionPassword)
             .volumeOpen = true
             traceWinFspStage("calling WinFspMount.start from MountedVolume.open")
-            discard catch .mount.start(&.volume, mountPoint)
+            discard catch .mount.start(ref .volume, mountPoint) as e
             {
                 discard catch .close(force: true)
-                fail Swag.err
+                fail e
             }
 
             traceWinFspStage("WinFspMount.start returned to MountedVolume.open")
@@ -59,26 +59,26 @@ namespace WinFsp
 }
 
 // Creates the Windows mount behind the platform-neutral application handle.
-func mountVaultNative(path: string, password: const [..] u8, destination: string, readOnly: bool, protectionPassword: const [..] u8)->*void fail
+func mountVaultNative(path: string, password: [..] const u8, destination: string, readOnly: bool, protectionPassword: [..] const u8)->*void fail
 {
     let mounted = Memory.new!{WinFsp.MountedVolume}()
-    discard catch mounted.open(path, password, destination, readOnly, protectionPassword)
+    discard catch mounted.open(path, password, destination, readOnly, protectionPassword) as e
     {
         Memory.delete(mounted)
-        fail Swag.err
+        fail e
     }
 
     return mounted
 }
 
 // Stops and releases the Windows mount even when flushing it reports a failure.
-func unmountVaultNative(handle: *(*void?), force: bool) fail
+func unmountVaultNative(handle: *maybe *void, force: bool) fail
 {
-    let mounted = cast(*WinFsp.MountedVolume, unwrap handle[])
+    let mounted = cast(*WinFsp.MountedVolume, unwrap deref handle)
     try mounted.mount.prepareStop(force)
-    handle[] = null
+    deref handle = null
     var unmountErrorOutcome: Swag.Error
-    discard catch mounted.close(force: true) as unmountErrorOutcome
+    discard catch mounted.close(force: true) into unmountErrorOutcome
     Memory.delete(mounted)
     try unmountErrorOutcome.raise()
 }

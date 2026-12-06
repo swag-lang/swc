@@ -6,7 +6,7 @@ using Swag
 func expectInvalidNativeLibraryPath(path: string)
 {
     var error: Swag.Error
-    discard catch NativeLibrary.load(path) as error
+    discard catch NativeLibrary.load(path) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -17,7 +17,7 @@ func expectInvalidNativeLibraryPath(path: string)
     Swag.require(not File.exists(path.toString()))
 
     var error: Swag.Error
-    discard catch NativeLibrary.load(path.toString()) as error
+    discard catch NativeLibrary.load(path.toString()) into error
     Swag.require(error.value() != null)
 }
 

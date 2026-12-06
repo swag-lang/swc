@@ -20,7 +20,7 @@ using Swag, Core, Core.Errors
         0x57, 0x2B, 0xE0, 0xE5, 0xD2, 0x57, 0xF1, 0xFD, 0x9E, 0xFE, 0x90, 0x2F]
     var reader  = Raw.Reader{bytes: bytes}
     let root    = expect reader.readExifRoot()
-    let profile = expect Raw.readSonyPrivateCalibration(&reader, &root, false)
+    let profile = expect Raw.readSonyPrivateCalibration(ref reader, ref root, false)
     Swag.require(profile.black[0] == 512 and
                  profile.black[1] == 513 and
                  profile.black[2] == 514 and
@@ -33,6 +33,6 @@ using Swag, Core, Core.Errors
 
     bytes[68 + 10] ^= 110
     var error: Swag.Error
-    discard catch Raw.readSonyPrivateCalibration(&reader, &root, false) as error
+    discard catch Raw.readSonyPrivateCalibration(ref reader, ref root, false) into error
     Swag.require(error.value() is InvalidFormatError)
 }

@@ -68,18 +68,18 @@ const MapCap = 4096_u32
 
 struct StoneMap
 {
-    keys:   [*] u64?
-    counts: [*] u64?
-    alive:  [*] bool?
+    keys:   maybe [*] u64
+    counts: maybe [*] u64
+    alive:  maybe [*] bool
     used:   u32
 }
 
 func mapInit()->StoneMap
 {
     var result: #returntype
-    result.keys   = cast([*] u64?, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
-    result.counts = cast([*] u64?, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
-    result.alive  = cast([*] bool?, testAlloc(cast(u64, MapCap) * #sizeof(bool)))
+    result.keys   = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    result.counts = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    result.alive  = cast(maybe [*] bool, testAlloc(cast(u64, MapCap) * #sizeof(bool)))
     result.used   = 0
     let alive  = unwrap result.alive
     let counts = unwrap result.counts
@@ -133,14 +133,14 @@ func mapProbe(m: *StoneMap, key: u64)->u32
 }
 
 // Lookup returning a nullable pointer — enables orelse
-func mapLookup(m: *StoneMap, key: u64)->*u64?
+func mapLookup(m: *StoneMap, key: u64)->maybe *u64
 {
     let idx   = mapProbe(m, key)
     let alive = unwrap m.alive
     let keys  = unwrap m.keys
     if alive[idx] and keys[idx] == key
     {
-        return &m.counts![idx]
+        return ref m.counts![idx]
     }
     return null
 }
@@ -259,7 +259,7 @@ func mapFromValues(values: u64...)->StoneMap
     var result: #returntype = mapInit()
     for v in values
     {
-        mapAdd(&result, v, 1)
+        mapAdd(ref result, v, 1)
     }
     return result
 }
@@ -267,7 +267,7 @@ func mapFromValues(values: u64...)->StoneMap
 func parseInput(text: string)->StoneMap
 {
     var result: #returntype = mapInit()
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var acc:    u64
     var inNum = false
 
@@ -281,7 +281,7 @@ func parseInput(text: string)->StoneMap
         }
         else if inNum
         {
-            mapAdd(&result, acc, 1)
+            mapAdd(ref result, acc, 1)
             acc   = 0
             inNum = false
         }
@@ -289,7 +289,7 @@ func parseInput(text: string)->StoneMap
 
     if inNum
     {
-        mapAdd(&result, acc, 1)
+        mapAdd(ref result, acc, 1)
     }
     return result
 }
@@ -322,7 +322,7 @@ func solve(text: string)->BlinkResult
 
     for i in 75
     {
-        let cur = currentMap(&a, &b, cast(u32, i))
+        let cur = currentMap(ref a, ref b, cast(u32, i))
         if i == 6
         {
             result.after6 = mapTotal(cur)
@@ -334,18 +334,18 @@ func solve(text: string)->BlinkResult
 
         if i % 2 == 0
         {
-            blinkOnce(&a, &b)
+            blinkOnce(ref a, ref b)
         }
         else
         {
-            blinkOnce(&b, &a)
+            blinkOnce(ref b, ref a)
         }
     }
 
-    let final = currentMap(&a, &b, 75)
+    let final = currentMap(ref a, ref b, 75)
     result.after75 = mapTotal(final)
-    mapFree(&a)
-    mapFree(&b)
+    mapFree(ref a)
+    mapFree(ref b)
     return result
 }
 
@@ -389,102 +389,102 @@ func solve(text: string)->BlinkResult
 #test
 {
     var m = mapInit()
-    Swag.require(mapIsEmpty(&m))
+    Swag.require(mapIsEmpty(ref m))
 
-    mapAdd(&m, 42, 5)
-    Swag.require(not mapIsEmpty(&m))
+    mapAdd(ref m, 42, 5)
+    Swag.require(not mapIsEmpty(ref m))
 
     var zero: u64 = 0
-    let p         = mapLookup(&m, 42) orelse &zero
-    Swag.require(p[] == 5_u64)
+    let p         = mapLookup(ref m, 42) orelse ref zero
+    Swag.require(deref p == 5_u64)
 
-    let q = mapLookup(&m, 999) orelse &zero
-    Swag.require(q[] == 0_u64)
+    let q = mapLookup(ref m, 999) orelse ref zero
+    Swag.require(deref q == 0_u64)
 
-    mapAdd(&m, 42, 3)
-    let r = mapLookup(&m, 42) orelse &zero
-    Swag.require(r[] == 8_u64)
+    mapAdd(ref m, 42, 3)
+    let r = mapLookup(ref m, 42) orelse ref zero
+    Swag.require(deref r == 8_u64)
 
-    Swag.require(mapTotal(&m) == 8_u64)
-    mapFree(&m)
+    Swag.require(mapTotal(ref m) == 8_u64)
+    mapFree(ref m)
 }
 
 // Test typed variadic constructor
 #test
 {
     var m = mapFromValues(0_u64, 1, 10, 99, 999)
-    Swag.require(mapTotal(&m) == 5_u64)
+    Swag.require(mapTotal(ref m) == 5_u64)
     var zero: u64 = 0
-    Swag.require((mapLookup(&m, 0) orelse &zero)[] == 1_u64)
-    Swag.require((mapLookup(&m, 10) orelse &zero)[] == 1_u64)
-    mapFree(&m)
+    Swag.require(deref (mapLookup(ref m, 0) orelse ref zero) == 1_u64)
+    Swag.require(deref (mapLookup(ref m, 10) orelse ref zero) == 1_u64)
+    mapFree(ref m)
 }
 
 // Test closure-based iteration
 #test
 {
     var m = mapInit()
-    mapAdd(&m, 10, 2)
-    mapAdd(&m, 20, 3)
+    mapAdd(ref m, 10, 2)
+    mapAdd(ref m, 20, 3)
 
     var sum: u64 = 0
-    let pSum     = &sum
+    let pSum     = ref sum
     let cb:  StoneVisitor = func|pSum|(key: u64, count: u64)
     {
-        pSum[] += key * count
+        deref pSum += key * count
     }
-    forEachStone(&m, cb)
+    forEachStone(ref m, cb)
     Swag.require(sum == 80_u64)
-    mapFree(&m)
+    mapFree(ref m)
 }
 
 // Test single blink: 0 → 1
 #test
 {
     var a = mapInit()
-    mapAdd(&a, 0, 1)
+    mapAdd(ref a, 0, 1)
     var b = mapInit()
-    blinkOnce(&a, &b)
+    blinkOnce(ref a, ref b)
     var zero: u64 = 0
-    Swag.require((mapLookup(&b, 1) orelse &zero)[] == 1_u64)
-    Swag.require(mapTotal(&b) == 1_u64)
-    mapFree(&a)
-    mapFree(&b)
+    Swag.require(deref (mapLookup(ref b, 1) orelse ref zero) == 1_u64)
+    Swag.require(mapTotal(ref b) == 1_u64)
+    mapFree(ref a)
+    mapFree(ref b)
 }
 
 // Test single blink: even digits → split
 #test
 {
     var a = mapInit()
-    mapAdd(&a, 1234, 1)
-    Swag.require(mapTotal(&a) == 1_u64)
+    mapAdd(ref a, 1234, 1)
+    Swag.require(mapTotal(ref a) == 1_u64)
 
     var b = mapInit()
-    blinkOnce(&a, &b)
-    Swag.require(mapTotal(&b) == 2_u64)
+    blinkOnce(ref a, ref b)
+    Swag.require(mapTotal(ref b) == 2_u64)
 
     var zero: u64 = 0
-    let p12       = mapLookup(&b, 12)
-    let p34       = mapLookup(&b, 34)
+    let p12       = mapLookup(ref b, 12)
+    let p34       = mapLookup(ref b, 34)
     Swag.require(p12 != null)
     Swag.require(p34 != null)
-    Swag.require((p12 orelse &zero)[] == 1_u64)
-    Swag.require((p34 orelse &zero)[] == 1_u64)
-    mapFree(&a)
-    mapFree(&b)
+    Swag.require(deref (p12 orelse ref zero) == 1_u64)
+    Swag.require(deref (p34 orelse ref zero) == 1_u64)
+    mapFree(ref a)
+    mapFree(ref b)
 }
 
 // Test single blink: odd digits → multiply by 2024
 #test
 {
     var a = mapInit()
-    mapAdd(&a, 125, 1)
+    mapAdd(ref a, 125, 1)
     var b = mapInit()
-    blinkOnce(&a, &b)
+    blinkOnce(ref a, ref b)
     var zero: u64 = 0
-    Swag.require((mapLookup(&b, 253000) orelse &zero)[] == 1_u64)
-    mapFree(&a)
-    mapFree(&b)
+    Swag.require(deref (mapLookup(ref b, 253000) orelse ref zero) == 1_u64)
+    mapFree(ref a)
+    mapFree(ref b)
 }
 
 // Test sample input after 6 and 25 blinks
@@ -506,11 +506,11 @@ func solve(text: string)->BlinkResult
 #test
 {
     var m = mapInit()
-    mapAdd(&m, 1, 10)
-    mapAdd(&m, 2, 20)
-    Swag.require(mapTotal(&m) == 30_u64)
-    mapClear(&m)
-    Swag.require(mapIsEmpty(&m))
-    Swag.require(mapTotal(&m) == 0_u64)
-    mapFree(&m)
+    mapAdd(ref m, 1, 10)
+    mapAdd(ref m, 2, 20)
+    Swag.require(mapTotal(ref m) == 30_u64)
+    mapClear(ref m)
+    Swag.require(mapIsEmpty(ref m))
+    Swag.require(mapTotal(ref m) == 0_u64)
+    mapFree(ref m)
 }

@@ -13,7 +13,7 @@ enum SwitchWhereTag
 
 func countedGuard(calls: *s32, result: bool)->bool
 {
-    calls[] += 1
+    deref calls += 1
     return result
 }
 
@@ -26,7 +26,7 @@ func countedGuard(calls: *s32, result: bool)->bool
         let tag = index % 2 == 0 ? SwitchWhereTag.A : SwitchWhereTag.B
         switch tag
         {
-        case .C where countedGuard(&calls, true): hits += 1
+        case .C where countedGuard(ref calls, true): hits += 1
         default: break
         }
     }
@@ -50,22 +50,22 @@ func guardedValue(value: s32, calls: *s32)->s32
 #test
 {
     var calls = 0
-    Swag.require(guardedValue(3, &calls) == 0)
+    Swag.require(guardedValue(3, ref calls) == 0)
     Swag.require(calls == 0)
 
-    Swag.require(guardedValue(2, &calls) == 2)
+    Swag.require(guardedValue(2, ref calls) == 2)
     Swag.require(calls == 2)
 
     calls = 0
-    Swag.require(guardedValue(15, &calls) == 3)
+    Swag.require(guardedValue(15, ref calls) == 3)
     Swag.require(calls == 1)
 
     calls = 0
-    Swag.require(guardedValue(25, &calls) == 0)
+    Swag.require(guardedValue(25, ref calls) == 0)
     Swag.require(calls == 0)
 
     // A range that fails still leaves the values listed after it to test.
-    Swag.require(guardedValue(50, &calls) == 4)
+    Swag.require(guardedValue(50, ref calls) == 4)
     Swag.require(calls == 1)
 }
 
@@ -82,11 +82,11 @@ func guardedName(value: string, calls: *s32)->s32
 #test
 {
     var calls = 0
-    Swag.require(guardedName("drop", &calls) == 2)
-    Swag.require(guardedName("other", &calls) == 0)
+    Swag.require(guardedName("drop", ref calls) == 2)
+    Swag.require(guardedName("other", ref calls) == 0)
     Swag.require(calls == 0)
 
-    Swag.require(guardedName("keep", &calls) == 1)
+    Swag.require(guardedName("keep", ref calls) == 1)
     Swag.require(calls == 1)
 }
 
@@ -95,7 +95,7 @@ func guardedType(value: const any, calls: *s32)->s32
 {
     switch value
     {
-    case s32 as number where countedGuard(calls, number[] > 0): return 1
+    case s32 as number where countedGuard(calls, deref number > 0): return 1
     case string where countedGuard(calls, true): return 2
     default: return 0
     }
@@ -104,14 +104,14 @@ func guardedType(value: const any, calls: *s32)->s32
 #test
 {
     var calls = 0
-    Swag.require(guardedType(true, &calls) == 0)
+    Swag.require(guardedType(true, ref calls) == 0)
     Swag.require(calls == 0)
 
-    Swag.require(guardedType("text", &calls) == 2)
+    Swag.require(guardedType("text", ref calls) == 2)
     Swag.require(calls == 1)
 
     calls = 0
-    Swag.require(guardedType(-4_s32, &calls) == 0)
+    Swag.require(guardedType(-4_s32, ref calls) == 0)
     Swag.require(calls == 1)
 }
 
@@ -123,7 +123,7 @@ func guardedType(value: const any, calls: *s32)->s32
     {
         switch
         {
-        case index == 7 where countedGuard(&calls, true): hits += 1
+        case index == 7 where countedGuard(ref calls, true): hits += 1
         }
     }
 
@@ -131,7 +131,7 @@ func guardedType(value: const any, calls: *s32)->s32
     Swag.require(hits == 1)
 }
 
-func findName(value: *string?)->*string? => value
+func findName(value: maybe *string)->maybe *string => value
 
 #test
 {
@@ -140,10 +140,10 @@ func findName(value: *string?)->*string? => value
     var hits  = 0
     for index in 4
     {
-        let candidate = index == 2 ? &name : null
+        let candidate = index == 2 ? ref name : null
         switch
         {
-        case let found = findName(candidate) where countedGuard(&calls, found[] == "value"): hits += 1
+        case let found = findName(candidate) where countedGuard(ref calls, deref found == "value"): hits += 1
         }
     }
 
@@ -163,7 +163,7 @@ func findName(value: *string?)->*string? => value
         hits += 1
         fallthrough
 
-    case 2 where countedGuard(&calls, false):
+    case 2 where countedGuard(ref calls, false):
         hits += 10
     }
 
@@ -194,10 +194,10 @@ func fallthroughIntoType(value: const any, calls: *s32)->s32
 #test
 {
     var calls = 0
-    Swag.require(fallthroughIntoType(true, &calls) == 101)
+    Swag.require(fallthroughIntoType(true, ref calls) == 101)
     Swag.require(calls == 0)
 
-    Swag.require(fallthroughIntoType(5_s32, &calls) == 10)
+    Swag.require(fallthroughIntoType(5_s32, ref calls) == 10)
     Swag.require(calls == 1)
 }
 
@@ -213,7 +213,7 @@ func typedFallthroughAfterDefault(value: const any)->s32
     return 3
 }
 
-func bindingFallthroughAfterDefault(value: *s32?, advance: bool)->s32
+func bindingFallthroughAfterDefault(value: maybe *s32, advance: bool)->s32
 {
     switch
     {
@@ -226,7 +226,7 @@ func bindingFallthroughAfterDefault(value: *s32?, advance: bool)->s32
         {
             return 1
         }
-    case let item = value: return item[]
+    case let item = value: return deref item
     }
     return 3
 }
@@ -239,5 +239,5 @@ func bindingFallthroughAfterDefault(value: *s32?, advance: bool)->s32
     Swag.require(typedFallthroughAfterDefault(2) == 2)
     Swag.require(bindingFallthroughAfterDefault(null, false) == 1)
     Swag.require(bindingFallthroughAfterDefault(null, true) == 3)
-    Swag.require(bindingFallthroughAfterDefault(&value, true) == 5)
+    Swag.require(bindingFallthroughAfterDefault(ref value, true) == 5)
 }

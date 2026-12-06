@@ -9,7 +9,7 @@ internal struct VlcCode
     size: u8
 }
 
-internal func(Width: u32) compileVlc(codes: const [..]VlcCode)->[1 << Width]u8
+internal func compileVlc!{Width: u32}(codes: [..] const VlcCode)->[1 << Width]u8
 {
     var result: #returntype
     for code, symbol in codes
@@ -26,7 +26,7 @@ internal func(Width: u32) compileVlc(codes: const [..]VlcCode)->[1 << Width]u8
     return result
 }
 
-internal func(Width: u32, Tables: u32, Symbols: u32) compileVlcSet(codes: const [..][Symbols]VlcCode)->[Tables][1 << Width]u8
+internal func compileVlcSet!{Width: u32, Tables: u32, Symbols: u32}(codes: [..] const ([Symbols]VlcCode))->[Tables][1 << Width]u8
 {
     var result: #returntype
     for index in Tables
@@ -38,7 +38,7 @@ internal func(Width: u32, Tables: u32, Symbols: u32) compileVlcSet(codes: const 
 }
 
 #[Swag.Inline]
-internal func(Width: u32) readVlc(input: *BitInput, table: const [..]u8)->u32
+internal func readVlc!{Width: u32}(input: *BitInput, table: [..] const u8)->u32
 {
     let prefix = input.lookahead(Width)
     let entry  = table[prefix]
@@ -165,7 +165,7 @@ internal impl CoefficientModel
         .state = [0_s32, 0]
     }
 
-    mtd update(band: u32, context: const *PlaneHeader, count: [2] u32)
+    mtd update(band: u32, context: *const PlaneHeader, count: [2] u32)
     {
         const LumaWeights:       [3] u32      = [240, 12, 1]
         const SubsampledWeights: [2] [3] u32  = [[120, 37, 2], [120, 18, 1]]
@@ -224,7 +224,7 @@ internal impl DcContext
         .levels = [{table: 0, score: 0}, {table: 0, score: 0}]
     }
 
-    mtd decode(input: *BitInput, plane: const *PlaneHeader, output: *[16] s64, adapt: bool)
+    mtd decode(input: *BitInput, plane: *const PlaneHeader, output: *[16] s64, adapt: bool)
     {
         let joint   = plane.model == .Yuv420 or plane.model == .Yuv422 or plane.model == .Yuv444
         let pattern = joint ? readVlc!{5}(input, DcPatternLookup) : 0_u32
@@ -243,7 +243,7 @@ internal impl DcContext
 
             let bits  = .model.bits[group]
             let value = cast(s64, (cast(u64, magnitude) << bits) | (input.entropy(bits)))
-            output[][component] = value and (input.entropyFlag()) ? -value : value
+            (deref output)[component] = value and (input.entropyFlag()) ? -value : value
         }
 
         .model.update(0, plane, count)
@@ -254,7 +254,7 @@ internal impl DcContext
         }
     }
 
-    mtd encode(output: *BitOutput, plane: const *PlaneHeader, residual: const *[16]s64, adapt: bool)
+    mtd encode(output: *BitOutput, plane: *const PlaneHeader, residual: *const ([16]s64), adapt: bool)
     {
         let joint = plane.channels == 3
         var pattern:   u32
@@ -263,7 +263,7 @@ internal impl DcContext
         for component in plane.channels
         {
             let group = component ? 1 : 0
-            let value = cast(u32, Math.abs(residual[][component]))
+            let value = cast(u32, Math.abs((deref residual)[component]))
             magnitude[component] = value >> .model.bits[group]
             if magnitude[component]
             {
@@ -292,7 +292,7 @@ internal impl DcContext
             }
 
             let bits  = .model.bits[group]
-            let value = residual[][component]
+            let value = (deref residual)[component]
             let low   = cast(u32, Math.abs(value)) & ((1_u32 << bits) - 1)
             output.put(low, bits)
             if value

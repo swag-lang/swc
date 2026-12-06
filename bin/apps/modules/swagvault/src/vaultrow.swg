@@ -21,7 +21,7 @@ struct VaultRow
 
     path:            String     // Container file of the vault the row shows.
     header:          bool       // Whether the row heads the unfolded card and offers its modification menu.
-    modify:          *IconButton?
+    modify:          maybe *IconButton
     hovered:         bool
     focused:         bool
     expansion:       f32     // Animated space below the resting row.

@@ -16,7 +16,7 @@ public interface IHash32
 // cost of a table probe; this reads the buffer in 8 byte chunks, overlaps the
 // tail instead of stepping through it, and never reads outside the range.
 #[ConstExpr, Safety(.All, false)]
-public func hashBytes32(buffer: const [..] u8?)->u32
+public func hashBytes32(buffer: maybe [..] const u8)->u32
 {
     const Mix1  = 0x9E3779B97F4A7C15_u64
     const Mix2  = 0xC2B2AE3D27D4EB4F_u64
@@ -27,7 +27,7 @@ public func hashBytes32(buffer: const [..] u8?)->u32
 
     if length
     {
-        let data = cast(const [*] u8, unwrap buffer.buffer)
+        let data = cast([*] const u8, unwrap buffer.buffer)
         if length >= 8
         {
             let end    = data + (length & ~7_u64)
@@ -35,7 +35,7 @@ public func hashBytes32(buffer: const [..] u8?)->u32
             while true
             {
                 var chunk: u64
-                Memory.copy(cast([*] void, &chunk), cast(const [*] void, cursor), #sizeof(chunk))
+                Memory.copy(cast([*] void, ref chunk), cast([*] const void, cursor), #sizeof(chunk))
                 result ^= Math.littleEndianToNative(chunk)
                 result *= Mix2
                 result ^= result >> 29
@@ -50,7 +50,7 @@ public func hashBytes32(buffer: const [..] u8?)->u32
             if length & 7
             {
                 var chunk: u64
-                Memory.copy(cast([*] void, &chunk), cast(const [*] void, data + length - 8), #sizeof(chunk))
+                Memory.copy(cast([*] void, ref chunk), cast([*] const void, data + length - 8), #sizeof(chunk))
                 result ^= Math.littleEndianToNative(chunk)
                 result *= Mix2
             }
@@ -59,8 +59,8 @@ public func hashBytes32(buffer: const [..] u8?)->u32
         {
             var head: u32
             var tail: u32
-            Memory.copy(cast([*] void, &head), cast(const [*] void, data), #sizeof(head))
-            Memory.copy(cast([*] void, &tail), cast(const [*] void, data + length - 4), #sizeof(tail))
+            Memory.copy(cast([*] void, ref head), cast([*] const void, data), #sizeof(head))
+            Memory.copy(cast([*] void, ref tail), cast([*] const void, data + length - 4), #sizeof(tail))
             head   = Math.littleEndianToNative(head)
             tail   = Math.littleEndianToNative(tail)
             result ^= cast(u64, head) | (cast(u64, tail) << 32)
@@ -83,7 +83,7 @@ public func hashBytes32(buffer: const [..] u8?)->u32
 }
 
 #[ConstExpr, Inline, Safety(.All, false)]
-internal func(T) hashInteger32(value: T)->u32
+internal func hashInteger32!{T}(value: T)->u32
     where Reflection.isInteger(T)
 {
     #static if #sizeof(T) == 8
@@ -109,7 +109,7 @@ internal func(T) hashInteger32(value: T)->u32
 // its bytes and string fields by content, skipping dynamic identity slots. Integers use a
 // multiplicative hash, and other values hash their bits.
 #[ConstExpr, Inline, Safety(.All, false)]
-public func(T) hash32(value: T)->u32
+public func hash32!{T}(value: T)->u32
 {
     #static if Reflection.isString(T)
     {
@@ -125,19 +125,19 @@ public func(T) hash32(value: T)->u32
     }
     else if Reflection.hasDynamicStorage(T) or containsContentString(T)
     {
-        return cast(u32, hashDynamicStorage(T, cast(const [*] u8, &value)))
+        return cast(u32, hashDynamicStorage(T, cast([*] const u8, ref value)))
     }
     else if Reflection.isStruct(T) and #sizeof(T) == 8
     {
-        return cast(u32, murmur3(cast(const *u64, (&value))[]))
+        return cast(u32, murmur3(deref cast(*const u64, (ref value))))
     }
     else if Reflection.isStruct(T) and #sizeof(T) == 4
     {
-        return murmur3(cast(const *u32, (&value))[])
+        return murmur3(deref cast(*const u32, (ref value)))
     }
     else if Reflection.isStruct(T)
     {
-        return hashBytes32(Swag.makeSlice(cast(const [*] u8, &value), #sizeof(T)))
+        return hashBytes32(Swag.makeSlice(cast([*] const u8, ref value), #sizeof(T)))
     }
     else if Reflection.isFloat(T)
     {
@@ -170,6 +170,6 @@ public func(T) hash32(value: T)->u32
     }
     else
     {
-        return hashBytes32(Swag.makeSlice(cast(const [*] u8, &value), #sizeof(T)))
+        return hashBytes32(Swag.makeSlice(cast([*] const u8, ref value), #sizeof(T)))
     }
 }

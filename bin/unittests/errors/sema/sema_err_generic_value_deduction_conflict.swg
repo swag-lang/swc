@@ -1,6 +1,6 @@
 #global private
 
-func(const N: s32) genericZip(lhs: [N] s32, rhs: [N] s32) {}
+func genericZip!{N: s32}(lhs: [N] s32, rhs: [N] s32) {}
 
 #test
 {

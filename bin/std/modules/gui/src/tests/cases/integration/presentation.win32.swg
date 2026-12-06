@@ -37,7 +37,7 @@ using Core, Pixel, Win32, Ogl
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     var bounds: RECT
-    Swag.require(GetWindowRect(surface.win32Handle(), &bounds))
+    Swag.require(GetWindowRect(surface.win32Handle(), ref bounds))
     Swag.require(bounds.left == 60 and bounds.top == 50 and bounds.right == 480 and bounds.bottom == 330)
     surface.showNormalAt({75, 60, 399, 271})
     Swag.require(not surface.isDirty)
@@ -45,7 +45,7 @@ using Core, Pixel, Win32, Ogl
 
     // A failed submission schedules a complete repaint and leaves the previous frame visible.
     var inject = true
-    surface.wnd.view.hookOnEvent = func|&inject|(_, evt)->bool
+    surface.wnd.view.hookOnEvent = func|ref inject|(_, evt)->bool
     {
         if inject and evt is PaintEvent
         {

@@ -21,7 +21,7 @@ struct PropValidationResult
     public
     {
         state:   PropValidation = .None     // Validation severity.
-        message: string?     // Explanation shown with the row, or null for none.
+        message: maybe string     // Explanation shown with the row, or null for none.
     }
 }
 
@@ -81,7 +81,7 @@ internal impl Properties
             result  = .hostNtfy.validateItem(me, item)
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf
@@ -107,7 +107,7 @@ internal impl Properties
 
     // Assigns validation state directly for data not represented by a reflected struct field.
     #[Swag.Discardable]
-    mtd setItemValidation(item: *PropertiesItem, state: PropValidation, message: string? = null)->bool => .applyItemValidation(item, state, message)
+    mtd setItemValidation(item: *PropertiesItem, state: PropValidation, message: maybe string = null)->bool => .applyItemValidation(item, state, message)
 
     // Draws the dot that leads a row's validation message, and the critical ring around the editor of a failure.
     //
@@ -161,7 +161,7 @@ internal impl Properties
     }
 
     // Returns the first window of `parent` that takes the keyboard — the editor of a row — or `null`.
-    mtd valueEditor(parent: *Wnd)->*Wnd?
+    mtd valueEditor(parent: *Wnd)->maybe *Wnd
     {
         for child in parent.children
         {
@@ -284,7 +284,7 @@ private impl Properties
 {
     // Apply a validation state + message to an item: create/show/hide its message bar.
     // Returns true when the bar's presence or text changed (a relayout is then needed).
-    mtd applyItemValidation(item: *PropertiesItem, state: PropValidation, message: string?)->bool
+    mtd applyItemValidation(item: *PropertiesItem, state: PropValidation, message: maybe string)->bool
     {
         if item.validation == state and item.validationMsg == message
         {

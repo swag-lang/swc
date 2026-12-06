@@ -11,12 +11,12 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "epub"
         .staticName   = "EPUB"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Epub)
-        .create       = &createViewer
+        .create       = ref createViewer
         .smokeFixture = "viewer.epub"
-        .thumbnail    = &loadThumbnail
+        .thumbnail    = ref loadThumbnail
         .addSelectors(".epub")
     }
 
@@ -117,7 +117,7 @@ impl Panel
         var data: MediaInfoData
         let count = .book.chapters.count
         data.addFigure(.Sections, count == 1 ? String.from(texts().ui_OneChapter) : Format.toString(texts().ui_Chapters, count))
-        let metadata = &.book.metadata
+        let metadata = ref .book.metadata
         data.add(.Document, group: true)
         if not metadata.title.isEmpty()
         {
@@ -158,7 +158,7 @@ struct Panel
     load:            Viewer.BackgroundLoad!{Book}
     services:        Viewer.HostServices
     chapter:         u64 = Swag.U64.Max
-    view:            *HtmlView?
+    view:            maybe *HtmlView
     contents:        Array!{NavigationEntry}
     zoomPercent:     u32 = 100
     readingColumn:   ReadingColumn = .Comfortable
@@ -192,7 +192,7 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(&.book)
+        let failure = .load.finish(ref .book)
         if not failure.isEmpty()
         {
             .services.failed(me, failure)
@@ -305,7 +305,7 @@ private impl Panel
             return
         }
 
-        let entry = &.contents[index]
+        let entry = ref .contents[index]
         .showChapter(entry.chapter, entry.fragment)
     }
 
@@ -313,7 +313,7 @@ private impl Panel
     // not hold the UI while every chapter is read. Offsets stay in source XHTML for HtmlView.
     internal mtd collectSearchMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
     {
-        if not progress[]
+        if not deref progress
         {
             .searchSkipped = false
         }
@@ -321,7 +321,7 @@ private impl Panel
         let parsed = parseSearchQuery(query)
         if not parsed.text.count
         {
-            progress[] = .book.chapters.count
+            deref progress = .book.chapters.count
             return true
         }
 
@@ -336,7 +336,7 @@ private impl Panel
 
         if parsed.chapterOnly
         {
-            progress[] = .book.chapters.count
+            deref progress = .book.chapters.count
             if .chapter >= .book.chapters.count
             {
                 return true
@@ -346,15 +346,15 @@ private impl Panel
             return true
         }
 
-        if progress[] >= .book.chapters.count
+        if deref progress >= .book.chapters.count
         {
             return true
         }
 
-        let index = progress[]
-        progress[] += 1
+        let index = deref progress
+        deref progress += 1
         .collectChapterMatches(index, parsed.text, matchOptions, matches)
-        return progress[] >= .book.chapters.count
+        return deref progress >= .book.chapters.count
     }
 
     mtd collectChapterMatches(index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
@@ -700,7 +700,7 @@ private impl Panel
         }
     }
 
-    mtd handleHistoryKey(evt: const *KeyEvent)->bool
+    mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
@@ -835,9 +835,9 @@ private impl Panel
 
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(&texts().ui_Preparing)
+        result.status.setLocalizedText(ref texts().ui_Preparing)
 
-        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
+        result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
         {
             if result.edges.claim(evt)
@@ -883,7 +883,7 @@ func createViewer(host: Viewer.Host)
     view.outline             = DocumentOutline.create(host)
     view.outline.sigSelected += func|view|(_, target) { view.selectContents(target) }
     view.outline.follow      = func|view|() { view.followReading() }
-    view.load.start(host.fileName(), &Book.load, view)
+    view.load.start(host.fileName(), ref Book.load, view)
     with var search: Viewer.SearchApi
     {
         .collectMatches = func|view|(query, options, progress, matches)->bool

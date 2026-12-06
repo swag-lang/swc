@@ -35,7 +35,7 @@ func localArray(index: u32)->u64
 func redirected(first, second: *Table, index: u32)->u64
 {
     var table = first
-    let saved = cast([*] u64, &table.wide[0])
+    let saved = cast([*] u64, ref table.wide[0])
     table = second
     return saved[index] + table.wide[index]
 }
@@ -44,12 +44,12 @@ func redirected(first, second: *Table, index: u32)->u64
 func acrossJoin(first, second: *Table, index: u32, redirect: bool)->u64
 {
     var selected = first
-    let saved    = &selected.wide[0]
+    let saved    = ref selected.wide[0]
     if redirect
     {
         selected = second
     }
-    saved[] += selected.wide[index]
+    deref saved += selected.wide[index]
     return first.wide[0]
 }
 
@@ -60,7 +60,7 @@ func acrossJoin(first, second: *Table, index: u32, redirect: bool)->u64
     {
         let value = cast(u64, i) * 13
         table.wide[i] = 100 + i
-        Swag.require(update(&table, i, value) == 100 + i + value * 2 + cast #bit (u8, value))
+        Swag.require(update(ref table, i, value) == 100 + i + value * 2 + cast #bit (u8, value))
         Swag.require(table.bytes[i] == cast #bit (u8, value))
         Swag.require(table.words[i] == cast(s32, value))
         Swag.require(table.wide[i] == 100 + i + value)
@@ -70,10 +70,10 @@ func acrossJoin(first, second: *Table, index: u32, redirect: bool)->u64
     for i in 32
     {
         other.wide[i] = i * 2
-        Swag.require(redirected(&table, &other, i) == table.wide[i] + i * 2)
+        Swag.require(redirected(ref table, ref other, i) == table.wide[i] + i * 2)
         let before    = table.wide[0]
         let increment = table.wide[i]
-        Swag.require(acrossJoin(&table, &other, i, false) == before + increment)
-        Swag.require(acrossJoin(&table, &other, i, true) == before + increment + other.wide[i])
+        Swag.require(acrossJoin(ref table, ref other, i, false) == before + increment)
+        Swag.require(acrossJoin(ref table, ref other, i, true) == before + increment + other.wide[i])
     }
 }

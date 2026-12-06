@@ -10,7 +10,7 @@ struct Missing {}
 #test
 {
     var value: Missing
-    discard cast(IFoo, &value)     // swc-expected-error {{sema_err_fallible_cast_requires_handler}}
+    discard cast(IFoo, ref value)     // swc-expected-error {{sema_err_fallible_cast_requires_handler}}
 }
 
 struct Present {}
@@ -23,14 +23,14 @@ impl IFoo for Present
 #test
 {
     var value = Present{}
-    let pointer: const *Present = &value
-    discard catch (cast(IFoo?, pointer)     // swc-expected-error {{sema_err_cannot_cast_const}}
+    let pointer: *const Present = ref value
+    discard catch (cast(maybe IFoo, pointer)     // swc-expected-error {{sema_err_cannot_cast_const}}
                    )
 }
 
 #test
 {
     var value = Present{}
-    let pointer: const *Present = &value
+    let pointer: *const Present = ref value
     discard cast(IFoo, pointer)     // swc-expected-error {{sema_err_cannot_cast_const}}
 }

@@ -33,7 +33,7 @@ enum ReflectedState: u8
     let base = #typeof(ReflectedPoint)
     Swag.require(base.kind == .Struct)
 
-    let type   = assume cast(const *Swag.TypeInfoStruct, base)
+    let type   = assume cast(*const Swag.TypeInfoStruct, base)
     let fields = unwrap type.fields
 
     Swag.require(type.structName == "ReflectedPoint")
@@ -62,7 +62,7 @@ typed reflection helper before reading it in general-purpose code.
     let base = #typeof(ReflectedState)
     Swag.require(base.kind == .Enum)
 
-    let type   = assume cast(const *Swag.TypeInfoEnum, base)
+    let type   = assume cast(*const Swag.TypeInfoEnum, base)
     let values = unwrap type.values
 
     Swag.require(type.rawType == u8)

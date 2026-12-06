@@ -21,88 +21,88 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
     switch #complete format
     {
     case .Gray8:
-        vk[] = 9
+        deref vk = 9
 
     case .GrayAlpha8:
-        vk[] = 16
-        channelIds[][1] = 15
+        deref vk = 16
+        (deref channelIds)[1] = 15
 
     case .Gray16:
-        vk[]       = 70
-        typeSize[] = 2
+        deref vk       = 70
+        deref typeSize = 2
 
     case .GrayAlpha16:
-        vk[]            = 77
-        typeSize[]      = 2
-        channelIds[][1] = 15
+        deref vk            = 77
+        deref typeSize      = 2
+        (deref channelIds)[1] = 15
 
     case .GrayF16:
-        vk[]       = 76
-        typeSize[] = 2
-        floating[] = true
+        deref vk       = 76
+        deref typeSize = 2
+        deref floating = true
 
     case .GrayAlphaF16:
-        vk[]            = 83
-        typeSize[]      = 2
-        floating[]      = true
-        channelIds[][1] = 15
+        deref vk            = 83
+        deref typeSize      = 2
+        deref floating      = true
+        (deref channelIds)[1] = 15
 
     case .GrayF32:
-        vk[]       = 100
-        typeSize[] = 4
-        floating[] = true
+        deref vk       = 100
+        deref typeSize = 4
+        deref floating = true
 
     case .GrayAlphaF32:
-        vk[]            = 103
-        typeSize[]      = 4
-        floating[]      = true
-        channelIds[][1] = 15
+        deref vk            = 103
+        deref typeSize      = 4
+        deref floating      = true
+        (deref channelIds)[1] = 15
 
     case .RGB8:
-        vk[] = 23
+        deref vk = 23
 
     case .BGR8:
-        vk[]         = 30
-        channelIds[] = [2, 1, 0, 15]
+        deref vk         = 30
+        deref channelIds = [2, 1, 0, 15]
 
     case .RGBA8:
-        vk[] = 37
-        channelIds[][3] = 15
+        deref vk = 37
+        (deref channelIds)[3] = 15
 
     case .BGRA8:
-        vk[]         = 44
-        channelIds[] = [2, 1, 0, 15]
+        deref vk         = 44
+        deref channelIds = [2, 1, 0, 15]
 
     case .RGB16:
-        vk[]       = 84
-        typeSize[] = 2
+        deref vk       = 84
+        deref typeSize = 2
 
     case .RGBA16:
-        vk[]            = 91
-        typeSize[]      = 2
-        channelIds[][3] = 15
+        deref vk            = 91
+        deref typeSize      = 2
+        (deref channelIds)[3] = 15
 
     case .RGBF16:
-        vk[]       = 90
-        typeSize[] = 2
-        floating[] = true
+        deref vk       = 90
+        deref typeSize = 2
+        deref floating = true
 
     case .RGBAF16:
-        vk[]            = 97
-        typeSize[]      = 2
-        floating[]      = true
-        channelIds[][3] = 15
+        deref vk            = 97
+        deref typeSize      = 2
+        deref floating      = true
+        (deref channelIds)[3] = 15
 
     case .RGBF32:
-        vk[]       = 106
-        typeSize[] = 4
-        floating[] = true
+        deref vk       = 106
+        deref typeSize = 4
+        deref floating = true
 
     case .RGBAF32:
-        vk[]            = 109
-        typeSize[]      = 4
-        floating[]      = true
-        channelIds[][3] = 15
+        deref vk            = 109
+        deref typeSize      = 4
+        deref floating      = true
+        (deref channelIds)[3] = 15
 
     case .Yuv420, .Yuv422, .Yuv444:
         unreachable
@@ -127,7 +127,7 @@ func writeDfd(target: [*] u32, image: Image, typeSize: u32, channelIds: *[4] u8,
     for channel in channels
     {
         let sample      = target + 7 + channel * 4
-        let channelType = channelIds[][channel] | (floating ? 0x80 : 0)
+        let channelType = (deref channelIds)[channel] | (floating ? 0x80 : 0)
         sample[0] = channel * bits | ((bits - 1) << 16) | (cast(u32, channelType) << 24)
         sample[2] = lower
         sample[3] = upper
@@ -138,7 +138,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"KTX2 - Khronos Texture", ".ktx2"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
     {
         if not image.isValid() or not image.pixelFormat.isPacked()
         {
@@ -149,7 +149,7 @@ internal impl IImageEncoder for Encoder
         var typeSize = 1_u32
         var channelIds: [4] u8 = [0, 1, 2, 3]
         var floating:   bool
-        formatInfo(image.pixelFormat, &vk, &typeSize, &channelIds, &floating)
+        formatInfo(image.pixelFormat, ref vk, ref typeSize, ref channelIds, ref floating)
         let dfdLength  = 28_u64 + cast(u64, image.pixelFormat.channels()) * 16
         let dfdOffset  = HeaderSize + 24
         let alignment  = cast(u64, try Math.lcm(4, image.bytesPerPixel))
@@ -172,7 +172,7 @@ internal impl IImageEncoder for Encoder
         writeU64(level, dataOffset)
         writeU64(level + 2, image.byteCount)
         writeU64(level + 4, image.byteCount)
-        writeDfd(header + dfdOffset / 4, image, typeSize, &channelIds, floating)
+        writeDfd(header + dfdOffset / 4, image, typeSize, ref channelIds, floating)
 
         #static if Core.BIG_ENDIAN
         {

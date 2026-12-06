@@ -10,7 +10,7 @@ A by-value capture is a plain byte copy into the closure: the closure never runs
 'opPostCopy' on the way in and never drops the captured value. Only simple types
 (without 'opDrop', 'opPostCopy', or 'opPostMove', and not marked '#[Swag.NoCopy]')
 can therefore be captured by value; other types must be captured by address
-with '&'.
+with 'ref'.
 
 The copy is read-only unless the capture is written 'var'. Because the copy is
 storage of the closure's own, the capture list states its mutability rather than
@@ -68,15 +68,15 @@ clear callback-local name.
 /**
 # Capturing Variables by Address
 
-Use '&' to capture the variable's address; otherwise, capture is by value. An
-'&' capture aliases the outer variable: reads and writes in the closure body
+Use 'ref' to capture the variable's address; otherwise, capture is by value. A
+'ref' capture aliases the outer variable: reads and writes in the closure body
 reach the original storage.
 */
 #test
 {
     var a = 125
 
-    let fct: func||() = func|&a|() { a += 1 }
+    let fct: func||() = func|ref a|() { a += 1 }
 
     fct()
     Swag.require(a == 126)
@@ -88,14 +88,14 @@ reach the original storage.
 /**
 # Aliased Address Capture
 
-The '&' form can also be used with an alias when the captured expression is
+The 'ref' form can also be used with an alias when the captured expression is
 addressable.
 */
 #test
 {
     var a = 125
 
-    let fct: func||()->s32 = func|&current = a|()->s32
+    let fct: func||()->s32 = func|ref current = a|()->s32
     {
         current += 1
         return current
@@ -112,7 +112,7 @@ A closure variable can also hold a regular lambda (no captures).
 */
 #test
 {
-    var fct: (func||(s32, s32)->s32)?
+    var fct: maybe func||(s32, s32)->s32
 
     fct = func(x, y) => x + y
     Swag.require(fct(1, 2) == 3)
@@ -127,7 +127,7 @@ and are plain data (POD).
 #test
 {
     var x = [1, 2, 3]
-    var fct: (func||(s32)->s32)?
+    var fct: maybe func||(s32)->s32
     fct = func|x|(toAdd)
     {
         var res = 0
@@ -174,14 +174,14 @@ closure. The source is untouched, whether it was declared 'let' or 'var'.
 /**
 Without 'var' the copy is read-only, so a capture that is only read says so, and
 a closure that keeps state announces it at the capture list instead of at its
-first assignment. Use '&' instead of 'var' to write the outer variable itself.
+first assignment. Use 'ref' instead of 'var' to write the outer variable itself.
 */
 #test
 {
     var counter = 0
 
     let readOnly: func||()->s32 = func|counter|()->s32 { return counter }
-    let writable: func||()      = func|&counter|() { counter += 1 }
+    let writable: func||()      = func|ref counter|() { counter += 1 }
 
     writable()
     Swag.require(counter == 1)

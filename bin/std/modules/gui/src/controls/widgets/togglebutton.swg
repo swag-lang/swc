@@ -40,9 +40,9 @@ impl IWnd for ToggleButton
         let colors = .themeColors()
         let rects  = .themeRects()
 
-        var subRectBk:     *ThemeImageRect?
-        var subRectBorder: *ThemeImageRect?
-        var subRectMark:   *ThemeImageRect?
+        var subRectBk:     maybe *ThemeImageRect
+        var subRectBorder: maybe *ThemeImageRect
+        var subRectMark:   maybe *ThemeImageRect
         var colorBk:       Color
         var colorBorder:   Color
         var colorMark:     Color
@@ -70,9 +70,9 @@ impl IWnd for ToggleButton
             colorMark   = .checked ? colors.btnToggle_OnMark : colors.btnToggle_OffMark
         }
 
-        subRectBk     = &rects.btnToggle_Bk
-        subRectBorder = &rects.btnToggle_Border
-        subRectMark   = &rects.btnToggle_Mark
+        subRectBk     = ref rects.btnToggle_Bk
+        subRectBorder = ref rects.btnToggle_Border
+        subRectMark   = ref rects.btnToggle_Mark
 
         .aniBk.apply(me, colorBk)
         .aniBorder.apply(me, colorBorder)
@@ -129,7 +129,7 @@ impl ToggleButton
 {
     // Creates a toggle button with an optional command identifier.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*ToggleButton
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ToggleButton
     {
         Swag.assert(parent != null)
         var pos = position

@@ -77,13 +77,13 @@ impl ViewerReadingState
     {
         if wnd is ScrollWnd as scroll
         {
-            .scrolls.add(ViewerScrollState{path[], scroll.scrollPosition()})
+            .scrolls.add(ViewerScrollState{deref path, scroll.scrollPosition()})
         }
 
         for child, index in wnd.children
         {
             path.add(cast(u32, index))
-            .captureScrolls(child[], path)
+            .captureScrolls(deref child, path)
             discard path.popBack()
         }
     }
@@ -98,7 +98,7 @@ impl ViewerReadingState
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
         var path: Array!{u32}
-        .captureScrolls(unwrap session.view, &path)
+        .captureScrolls(unwrap session.view, ref path)
         switch session.view
         {
         case Viewers.PlainText.Panel as view:
@@ -160,7 +160,7 @@ impl ViewerReadingState
         }
     }
 
-    mtd captureSearchSettings(window: const *ViewerWindow)
+    mtd captureSearchSettings(window: *const ViewerWindow)
     {
         .hasSearchSettings = true
         .searchMatchCase   = window.searchMatchCaseOption

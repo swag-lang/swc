@@ -87,13 +87,13 @@ struct Decoder
     rbsp:          Array!{u8}             // Unescape scratch, reused across NAL units.
     preparedRbsp:  Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
 
-    sps: *Sps?     // Active sequence set of the current picture.
-    pps: *Pps?     // Active picture set of the current picture.
+    sps: maybe *Sps     // Active sequence set of the current picture.
+    pps: maybe *Pps     // Active picture set of the current picture.
 
     pool:      Array!{*Frame}     // Every allocated frame, owned by the decoder.
     shortRefs: Array!{*Frame}     // Short-term references, most recent first.
     longRefs:  Array!{*Frame}     // Long-term references, ascending index.
-    current:   *Frame?            // Picture being decoded.
+    current:   maybe *Frame            // Picture being decoded.
 
     // Per-macroblock state of the current picture.
     mbInfo:  Array!{MbInfo}
@@ -185,7 +185,7 @@ impl Decoder
 {
     // Parses an ISO-BMFF `avcC` decoder configuration: NAL length size plus the initial
     // sequence and picture parameter sets.
-    mtd configure(record: const [..] u8) fail
+    mtd configure(record: [..] const u8) fail
     {
         if record.count < 7
         {
@@ -220,7 +220,7 @@ impl Decoder
     }
 
     // Reads one length-prefixed parameter set of the configuration record.
-    private mtd configureSet(record: const [..] u8, offset: u64)->u64 fail
+    private mtd configureSet(record: [..] const u8, offset: u64)->u64 fail
     {
         if offset + 2 > record.count
         {
@@ -251,7 +251,7 @@ impl Decoder
     // Returns a frame to the pool once the container no longer displays it.
     mtd releaseFrame(frame: *Frame)
     {
-        Atomic.exchange(&frame.heldByCaller, 0)
+        Atomic.exchange(ref frame.heldByCaller, 0)
     }
 
     // Flushes prediction state before decoding from a container sync sample.
@@ -322,7 +322,7 @@ impl Decoder
     //
     // The returned frame stays valid until it is both released with [[releaseFrame]] and no
     // longer referenced by the stream itself.
-    mtd decodeAccessUnit(sample: const [..] u8)->*Frame? fail
+    mtd decodeAccessUnit(sample: [..] const u8)->maybe *Frame fail
     {
         .frameThreaded = false
         if not try .parseAccessUnit(sample, false)
@@ -340,7 +340,7 @@ impl Decoder
 
     // Publishes a picture's prediction state before its entropy data is decoded. This is the
     // setup boundary that lets the next frame thread start while this picture's slices decode.
-    mtd prepareAccessUnit(sample: const [..] u8)->bool fail
+    mtd prepareAccessUnit(sample: [..] const u8)->bool fail
     {
         .frameThreaded = true
         .inlineRecon   = false
@@ -427,7 +427,7 @@ impl Decoder
         var firstMb = 0_u32
         for index in 1_u64 until .pictureSlices.count
         {
-            let slice = &.pictureSlices[index]
+            let slice = ref .pictureSlices[index]
             let start = slice.header.firstMb
             if slice.pps != .pps or start <= firstMb or start >= mbCount or start % mbWidth != 0
             {
@@ -441,7 +441,7 @@ impl Decoder
     }
 
     // Completes entropy parsing and the picture work started by [[prepareAccessUnit]].
-    mtd decodePreparedAccessUnit()->*Frame? fail
+    mtd decodePreparedAccessUnit()->maybe *Frame fail
     {
         if .preparedData
         {
@@ -454,7 +454,7 @@ impl Decoder
             var needsParseWait  = false
             if .inlineRecon and .pictureSlices.count == 1
             {
-                let slice = &.pictureSlices[0]
+                let slice = ref .pictureSlices[0]
                 if slice.header.type == SliceTypeB
                 {
                     try .awaitReferenceProgress(false)
@@ -464,7 +464,7 @@ impl Decoder
             }
             else
             {
-                for &slice in .pictureSlices where slice.header.type == SliceTypeB
+                for ref slice in .pictureSlices where slice.header.type == SliceTypeB
                 {
                     needsParseWait = true
                     break
@@ -478,10 +478,10 @@ impl Decoder
                 let activeSps = .sps
                 let activePps = .pps
                 let ordered   = .inlineRecon
-                for &slice, index in .pictureSlices
+                for ref slice, index in .pictureSlices
                 {
                     .pps = slice.pps
-                    .sps = &.spsSet[.pps!.spsId]
+                    .sps = ref .spsSet[.pps!.spsId]
 
                     var endMb = 0_u32
                     if ordered
@@ -554,7 +554,7 @@ impl Decoder
     // Entropy parsing only reads reference metadata. Keeping reconstruction for
     // [[finishAccessUnit]] lets a second decoder lane parse the following picture while this
     // lane reconstructs, filters, and pads the current one.
-    mtd parseAccessUnit(sample: const [..] u8, deferReconstruction: bool)->bool fail
+    mtd parseAccessUnit(sample: [..] const u8, deferReconstruction: bool)->bool fail
     {
         .current       = null
         .markingParsed = false
@@ -618,7 +618,7 @@ impl Decoder
             // decoder, and the last row was published by [[completeInlinePicture]].
             let published = .current
             .inlineRecon = false
-            Atomic.exchange(&published.heldByCaller, 1)
+            Atomic.exchange(ref published.heldByCaller, 1)
             .current = null
             return published
         }
@@ -643,7 +643,7 @@ impl Decoder
 
         let first = .pictureSlices[0].header
         var seen  = 0_u32
-        for &slice in .pictureSlices
+        for ref slice in .pictureSlices
         {
             let plane = 1_u32 << slice.header.colourPlaneId
             if slice.header.noPriorOutput != first.noPriorOutput or
@@ -674,13 +674,13 @@ impl Decoder
             defer frame.selectLumaPlane(0)
 
             .clearPictureMacroblocks()
-            for &slice in .pictureSlices where slice.header.colourPlaneId == cast(u8, plane)
+            for ref slice in .pictureSlices where slice.header.colourPlaneId == cast(u8, plane)
             {
                 try slice.decodeData()
             }
 
             try .validatePicture()
-            for &mb in .parsedMbs
+            for ref mb in .parsedMbs
             {
                 try .pictureSlices[mb.sliceIndex].reconstructMb(mb)
             }
@@ -703,7 +703,7 @@ impl Decoder
         result.extendEdges()
 
         result.publishProgress(result.progressComplete())
-        Atomic.exchange(&result.heldByCaller, 1)
+        Atomic.exchange(ref result.heldByCaller, 1)
         .current = null
         return result
     }
@@ -712,7 +712,7 @@ impl Decoder
     private mtd holdPictureReferences()
     {
         Swag.assert(not .referencesHeld)
-        for &slice in .pictureSlices
+        for ref slice in .pictureSlices
         {
             for list in 2_u64
             {
@@ -721,7 +721,7 @@ impl Decoder
                     let frame = slice.refs[list, index].frame
                     if frame
                     {
-                        Atomic.add(&frame.reconstructionHolds, 1)
+                        Atomic.add(ref frame.reconstructionHolds, 1)
                     }
                 }
             }
@@ -738,7 +738,7 @@ impl Decoder
             return
         }
 
-        for &slice in .pictureSlices
+        for ref slice in .pictureSlices
         {
             for list in 2_u64
             {
@@ -747,7 +747,7 @@ impl Decoder
                     let frame = slice.refs[list, index].frame
                     if frame
                     {
-                        Atomic.add(&frame.reconstructionHolds, ~0_u32)
+                        Atomic.add(ref frame.reconstructionHolds, ~0_u32)
                     }
                 }
             }
@@ -759,7 +759,7 @@ impl Decoder
     // Waits for the metadata or pixels borrowed by this picture's reference lists.
     private mtd awaitReferenceProgress(decoded: bool) fail
     {
-        for &slice in .pictureSlices
+        for ref slice in .pictureSlices
         {
             for list in 2_u64
             {
@@ -796,7 +796,7 @@ impl Decoder
 
     // Counts coded-picture NAL units that can be prepared together. If a parameter set follows
     // a slice, parse each slice immediately to keep its parameter-set pointers valid.
-    private mtd const countPreparedSlices(sample: const [..] u8)->u32
+    private mtd const countPreparedSlices(sample: [..] const u8)->u32
     {
         var count  = 0_u32
         var offset = 0_u64
@@ -836,9 +836,9 @@ impl Decoder
     }
 
     // Returns the first stored sequence parameter set, which carries the stream geometry.
-    mtd const firstSps()->*Sps?
+    mtd const firstSps()->maybe *Sps
     {
-        for &stored in .spsSet where stored.valid
+        for ref stored in .spsSet where stored.valid
         {
             return stored
         }
@@ -850,7 +850,7 @@ impl Decoder
     // its carried order state only for reference pictures, so a non-reference picture cannot
     // affect either prediction or the order of a later target. Other POC types keep the
     // conservative path because their frame-number state also advances on non-reference input.
-    mtd const canSkipWhileSeeking(sample: const [..] u8)->bool
+    mtd const canSkipWhileSeeking(sample: [..] const u8)->bool
     {
         let configured = .firstSps()
         if not configured or configured.pocType != 0 or .nalLengthSize == 0
@@ -897,7 +897,7 @@ impl Decoder
     }
 
     // Dispatches one NAL unit.
-    private mtd handleNal(nal: const [..] u8, prepareOnly: bool = false) fail
+    private mtd handleNal(nal: [..] const u8, prepareOnly: bool = false) fail
     {
         let header = nal[0]
         if header & 0x80
@@ -911,7 +911,7 @@ impl Decoder
         switch nalType
         {
         case 1, 5:
-            unescapeRbsp(&.rbsp, nal[1 until nal.count])
+            unescapeRbsp(ref .rbsp, nal[1 until nal.count])
             try .decodeSliceNal(refIdc, nalType == 5, not prepareOnly)
 
         case 7, 8:
@@ -960,7 +960,7 @@ impl Decoder
 
             .isRefPicture = refIdc != 0
             .isIdrPicture = isIdr
-            let poc = .computePoc(&slice.header)
+            let poc = .computePoc(ref slice.header)
             try .startPicture(slice.header.frameNum, poc)
         }
 
@@ -989,14 +989,14 @@ impl Decoder
                 .preparedRbsp.resize(index + 1)
             }
 
-            Core.swap(&.rbsp, &.preparedRbsp[index])
+            Core.swap(ref .rbsp, ref .preparedRbsp[index])
         }
     }
 
     // Reads a parameter set from either a container packet or an Annex B index scan.
-    mtd readParameterSet(nal: const [..] u8, readVuiTiming = false) fail
+    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false) fail
     {
-        unescapeRbsp(&.rbsp, nal[1 until nal.count])
+        unescapeRbsp(ref .rbsp, nal[1 until nal.count])
         if (nal[0] & 31) == 7
         {
             try .parseSpsNal(readVuiTiming)
@@ -1059,7 +1059,7 @@ impl Decoder
         }
 
         var parsed: Pps
-        try parsed.parse(.rbsp.toSlice(), &.spsSet[spsId])
+        try parsed.parse(.rbsp.toSlice(), ref .spsSet[spsId])
         if .ppsSet.count <= id
         {
             .ppsSet.resize(id + 1)
@@ -1071,9 +1071,9 @@ impl Decoder
     // Allocates or reuses a frame for the picture that starts decoding.
     mtd startPicture(frameNum: u32, poc: s32) fail
     {
-        var found: *Frame?
-        for candidate in .pool where Atomic.get(&candidate.heldByCaller) == 0 and
-                                     Atomic.get(&candidate.reconstructionHolds) == 0 and
+        var found: maybe *Frame
+        for candidate in .pool where Atomic.get(ref candidate.heldByCaller) == 0 and
+                                     Atomic.get(ref candidate.reconstructionHolds) == 0 and
                                      not candidate.isReference()
         {
             found = candidate
@@ -1156,7 +1156,7 @@ impl Decoder
         .parsedExtraJobs.clear()
 
         // A stale slice id would make a mb from the previous picture look like a neighbor.
-        for &info in .mbInfo
+        for ref info in .mbInfo
         {
             info.sliceId = 0
         }

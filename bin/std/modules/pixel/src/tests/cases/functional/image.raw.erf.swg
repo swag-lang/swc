@@ -11,7 +11,7 @@ func writeEpsonEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeBigEndian(value)
 }
 
-func makeEpsonFixture(jpeg: const [..] u8, withRgb: bool, invalidPreview = false)->Array!{u8}
+func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false)->Array!{u8}
 {
     const Make = "SEIKO EPSON CORP.\0"
     let count     = withRgb ? 11_u16 : 3_u16
@@ -24,43 +24,43 @@ func makeEpsonFixture(jpeg: const [..] u8, withRgb: bool, invalidPreview = false
     let jpegBytes = cast(u32, jpeg.count)
 
     var result: #returntype
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.writeBigEndian(0x4D4D_u16)
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(count)
     if withRgb
     {
-        writeEpsonEntry(&writer, 256, 4, 1, 1)
-        writeEpsonEntry(&writer, 257, 4, 1, 1)
-        writeEpsonEntry(&writer, 258, 3, 3, bits)
-        writeEpsonEntry(&writer, 259, 3, 1, 1 << 16)
-        writeEpsonEntry(&writer, 262, 3, 1, 2 << 16)
+        writeEpsonEntry(ref writer, 256, 4, 1, 1)
+        writeEpsonEntry(ref writer, 257, 4, 1, 1)
+        writeEpsonEntry(ref writer, 258, 3, 3, bits)
+        writeEpsonEntry(ref writer, 259, 3, 1, 1 << 16)
+        writeEpsonEntry(ref writer, 262, 3, 1, 2 << 16)
     }
 
-    writeEpsonEntry(&writer, 271, 2, Make.count, make)
+    writeEpsonEntry(ref writer, 271, 2, Make.count, make)
     if withRgb
     {
-        writeEpsonEntry(&writer, 273, 4, 1, rgb)
+        writeEpsonEntry(ref writer, 273, 4, 1, rgb)
     }
 
-    writeEpsonEntry(&writer, 274, 3, 1, 6 << 16)
+    writeEpsonEntry(ref writer, 274, 3, 1, 6 << 16)
     if withRgb
     {
-        writeEpsonEntry(&writer, 277, 3, 1, 3 << 16)
-        writeEpsonEntry(&writer, 279, 4, 1, 3)
+        writeEpsonEntry(ref writer, 277, 3, 1, 3 << 16)
+        writeEpsonEntry(ref writer, 279, 4, 1, 3)
     }
 
-    writeEpsonEntry(&writer, 34665, 4, 1, exif)
+    writeEpsonEntry(ref writer, 34665, 4, 1, exif)
     writer.writeBigEndian(0_u32)
-    writer.writeBytes(cast(const [..] u8, Make))
+    writer.writeBytes(cast([..] const u8, Make))
     writer.writeBigEndian(1_u16)
-    writeEpsonEntry(&writer, 0x927C, 7, 26, note)
+    writeEpsonEntry(ref writer, 0x927C, 7, 26, note)
     writer.writeBigEndian(0_u32)
     const Header: [8] u8 = ['E', 'P', 'S', 'O', 'N', 0, 1, 0]
     writer.writeBytes(Header)
     writer.writeBigEndian(1_u16)
-    writeEpsonEntry(&writer, 0x0280, 1, jpegBytes, invalidPreview ? preview + 1 : preview)
+    writeEpsonEntry(ref writer, 0x0280, 1, jpegBytes, invalidPreview ? preview + 1 : preview)
     writer.writeBigEndian(0_u32)
     if withRgb
     {
@@ -111,6 +111,6 @@ func makeEpsonFixture(jpeg: const [..] u8, withRgb: bool, invalidPreview = false
 
     let noRgb = makeEpsonFixture(jpeg.toSlice(), withRgb: false, invalidPreview: true)
     var outcome: Swag.Error
-    discard catch Image.decode("malformed.erf", noRgb.toSlice()) as outcome
+    discard catch Image.decode("malformed.erf", noRgb.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

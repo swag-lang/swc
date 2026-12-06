@@ -2,28 +2,28 @@
 using Swag
 
 #[Swag.Macro]
-func pushAllocatorMacro(allocator: IAllocator?, stmt: #code)
+func pushAllocatorMacro(allocator: maybe IAllocator, stmt: #code)
 {
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = allocator
     Swag.setContext(cxt)
 
     #inject(stmt)
 }
 
-func allocatorObject(allocator: IAllocator?)->*void?
+func allocatorObject(allocator: maybe IAllocator)->maybe *void
 {
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
     return runtimeItf.obj
 }
 
-func allocatorITable(allocator: IAllocator?)->const *void?
+func allocatorITable(allocator: maybe IAllocator)->maybe *const void
 {
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
-    return cast(const *void?, runtimeItf.itable)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
+    return cast(maybe *const void, runtimeItf.itable)
 }
 
 func pushAllocatorWithNull()->bool

@@ -68,7 +68,7 @@ struct AntinodeGrid
 {
     width:  u32
     height: u32
-    cells:  [*] u8?
+    cells:  maybe [*] u8
 }
 
 struct ResonanceReport
@@ -107,7 +107,7 @@ func initAntinodeGrid(width, height: u32)->AntinodeGrid
     result.width  = width
     result.height = height
     let size = cast(u64, width) * cast(u64, height)
-    result.cells = cast([*] u8?, testAlloc(size))
+    result.cells = cast(maybe [*] u8, testAlloc(size))
     Swag.assert(result.cells != null)
     let cells = result.cells
     for index in width * height
@@ -168,7 +168,7 @@ func countMarked(grid: AntinodeGrid)->u32
 
 func parseAntennaMap(result: *AntennaMap, text: string)
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
 
     var width: u32
     while width < bytes.count and not isLineBreak(bytes[width])
@@ -198,7 +198,7 @@ func parseAntennaMap(result: *AntennaMap, text: string)
         {
             let freq = cast(u32, ch)
             Swag.assert(freq < MaxFrequencies)
-            let group = &result.groups[freq]
+            let group = ref result.groups[freq]
             Swag.assert(group.count < MaxAntennasPerFreq)
             group.positions[group.count] = {x: cast(s32, x), y: cast(s32, y)}
             group.count += 1
@@ -253,7 +253,7 @@ func computeSimpleAntinodes(grid: *AntinodeGrid, map: AntennaMap)
             continue
         }
 
-        let group = &map.groups[freq]
+        let group = ref map.groups[freq]
         for a in group.count
         {
             for b in group.count
@@ -284,7 +284,7 @@ func computeHarmonicAntinodes(grid: *AntinodeGrid, map: AntennaMap)
             continue
         }
 
-        let group = &map.groups[freq]
+        let group = ref map.groups[freq]
         for a in group.count
         {
             for b in group.count
@@ -319,7 +319,7 @@ func computeHarmonicAntinodes(grid: *AntinodeGrid, map: AntennaMap)
 func analyzeResonance(text: string)->ResonanceReport
 {
     var map: AntennaMap
-    parseAntennaMap(&map, text)
+    parseAntennaMap(ref map, text)
 
     var grid = initAntinodeGrid(map.width, map.height)
     defer freeAntinodeGrid(grid)
@@ -327,16 +327,16 @@ func analyzeResonance(text: string)->ResonanceReport
     var result: ResonanceReport
     result.width          = map.width
     result.height         = map.height
-    result.antennaCount   = countAntennas(&map)
-    result.frequencyCount = countFrequencies(&map)
+    result.antennaCount   = countAntennas(ref map)
+    result.frequencyCount = countFrequencies(ref map)
 
-    computeSimpleAntinodes(&grid, &map)
-    result.simpleAntinodes = countMarked(&grid)
+    computeSimpleAntinodes(ref grid, ref map)
+    result.simpleAntinodes = countMarked(ref grid)
 
-    clearGrid(&grid)
+    clearGrid(ref grid)
 
-    computeHarmonicAntinodes(&grid, &map)
-    result.harmonicAntinodes = countMarked(&grid)
+    computeHarmonicAntinodes(ref grid, ref map)
+    result.harmonicAntinodes = countMarked(ref grid)
 
     return result
 }

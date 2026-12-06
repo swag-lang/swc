@@ -78,7 +78,7 @@ impl Drop
     mtd marble(other: Drop)
     {
         let otherr = other.r * other.r
-        for &v in .lp.flattenedPolygon().points
+        for ref v in .lp.flattenedPolygon().points
         {
             let p = v - other.center
             let distanceSquared = p.lengthSquared()
@@ -88,7 +88,7 @@ impl Drop
             }
 
             let root = sqrt(1 + otherr / distanceSquared)
-            v[] = (p * root) + other.center
+            deref v = (p * root) + other.center
         }
 
         .lp.recomputeFlattenedPolygon()
@@ -96,7 +96,7 @@ impl Drop
 
     mtd show(painter: *Painter)
     {
-        painter.fillPath(&.lp, .col)
+        painter.fillPath(ref .lp, .col)
     }
 }
 
@@ -164,7 +164,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
                 let last = drops.back()
                 for other in drops where other != last
                 {
-                    other.marble(last[])
+                    other.marble(deref last)
                 }
             }
         }
@@ -194,5 +194,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(880, 720, title: "Ink", canSize: false, hook: &onEvent)
+    try runExample(880, 720, title: "Ink", canSize: false, hook: ref onEvent)
 }

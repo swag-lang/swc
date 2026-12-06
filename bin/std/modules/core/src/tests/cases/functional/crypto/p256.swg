@@ -114,28 +114,28 @@ func p256HexBytes(text: string)->Array!{u8}
     var zeroScalar: [Crypto.P256ScalarSize] u8
     var output:     [Crypto.P256PublicKeySize] u8
     var error:      Swag.Error
-    discard catch Crypto.p256PublicKey(zeroScalar, output) as error
+    discard catch Crypto.p256PublicKey(zeroScalar, output) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     let scalarOrder = p256HexBytes("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
-    discard catch Crypto.p256PublicKey(scalarOrder.toSlice(), output) as error
+    discard catch Crypto.p256PublicKey(scalarOrder.toSlice(), output) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     var generator: [Crypto.P256PublicKeySize] u8
     generator[0] = 4
     let coordinates = p256HexBytes("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
-    Swag.memcpy(&generator[1], &coordinates[0], coordinates.count)
+    Swag.memcpy(ref generator[1], ref coordinates[0], coordinates.count)
     generator[64] ^= 1
     var shared: [Crypto.P256ScalarSize] u8
     var one:    [Crypto.P256ScalarSize] u8
     one[31] = 1
-    discard catch Crypto.p256Ecdh(one, generator, shared) as error
+    discard catch Crypto.p256Ecdh(one, generator, shared) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     generator[64] ^= 1
     let fieldModulus = p256HexBytes("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff")
-    Swag.memcpy(&generator[1], &fieldModulus[0], fieldModulus.count)
-    discard catch Crypto.p256Ecdh(one, generator, shared) as error
+    Swag.memcpy(ref generator[1], ref fieldModulus[0], fieldModulus.count)
+    discard catch Crypto.p256Ecdh(one, generator, shared) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 

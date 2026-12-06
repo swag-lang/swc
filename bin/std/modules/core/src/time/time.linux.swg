@@ -5,7 +5,7 @@
 public func monotonicTicks()->u64
 {
     var value: Linux.timespec
-    if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, &value) != 0
+    if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, ref value) != 0
     {
         Swag.panic("cannot read the monotonic clock", #curlocation)
     }

@@ -8,7 +8,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -21,7 +21,7 @@ using Swag, Core
     main.freezeSelection(true)
     host.finishAnimations()
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(&image, "status.frozen.ink")
+    Pixel.Testing.assertImageGolden(ref image, "status.frozen.ink")
 }
 
 // A persistent capture-key failure reads beside Capture in Papier, with its details on request.
@@ -29,7 +29,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -42,7 +42,7 @@ using Swag, Core
     main.taskStrip.showUnavailableShortcuts(true)
     host.finishAnimations()
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(&image, "status.shortcuts.paper")
+    Pixel.Testing.assertImageGolden(ref image, "status.shortcuts.paper")
 }
 
 // The unavailable keys and the recovery note fit the anchored detail menu in Encre.
@@ -50,7 +50,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -64,9 +64,9 @@ using Swag, Core
     main.taskStrip.showUnavailableShortcuts(true)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, main, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, main, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -74,8 +74,8 @@ using Swag, Core
         Swag.require(host.capturedPopupMenu() != null)
         host.finishAnimations()
         var image = host.render(main)
-        Pixel.Testing.assertImageGolden(&image, "status.shortcuts.detail.ink")
-        captured[] = true
+        Pixel.Testing.assertImageGolden(ref image, "status.shortcuts.detail.ink")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 

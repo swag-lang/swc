@@ -3,14 +3,14 @@
 /**
 # Generic Functions
 
-Generic parameters appear between 'func' and the function name. 'var T'
-declares a type parameter; 'const N: s32' declares a compile-time value
-parameter.
+Generic parameters are listed in braces after '!', right after the function name,
+with the same delimiter an explicit instantiation uses. A bare 'T' declares a type
+parameter; 'N: s32' declares a compile-time value parameter.
 
 The compiler normally deduces type parameters from call arguments:
 */
 
-func(var T) genericTwice(value: T)->T
+func genericTwice!{T}(value: T)->T
 {
     return value + value
 }
@@ -20,18 +20,18 @@ func(var T) genericTwice(value: T)->T
     Swag.require(genericTwice(21_s32) == 42)
     Swag.require(genericTwice(1.5_f32) == 3.0_f32)
 
-    // An apostrophe supplies generic arguments explicitly.
+    // '!{...}' supplies generic arguments explicitly.
     Swag.require(genericTwice!{s64}(12) == 24)
 }
 
 /**
 # Multiple and Explicit Arguments
 
-Use parentheses after the apostrophe when a specialization has more than one
-generic argument.
+List every explicit argument inside the braces after '!', separated by commas, when
+a specialization has more than one generic argument.
 */
 
-func(var Key, var Value) genericSelect(key: Key, value: Value)->Value
+func genericSelect!{Key, Value}(key: Key, value: Value)->Value
 {
     discard key
     return value
@@ -50,7 +50,7 @@ A generic default is used when deduction and explicit arguments do not provide
 that parameter.
 */
 
-func(var T = s32) genericZero()->T
+func genericZero!{T = s32}()->T
 {
     return 0
 }
@@ -69,7 +69,7 @@ Value parameters can shape types and declarations. They are constants inside
 the specialization.
 */
 
-func(var T, const Count: s32) genericRepeat(value: T)->[Count] T
+func genericRepeat!{T, Count: s32}(value: T)->[Count] T
     where Count >= 0
 {
     var result: [Count] T
@@ -89,10 +89,8 @@ func(var T, const Count: s32) genericRepeat(value: T)->[Count] T
 }
 
 /**
-When the role is unambiguous, Swag also accepts the shorter forms 'T' for a
-type parameter and 'N: s32' for a value parameter. Both spellings mean the same
-thing; this reference uses the explicit 'var' and 'const' forms wherever it
-states a contract, and the short form in introductory examples.
+The role of a parameter comes from its spelling alone: 'T' is a type parameter and
+'N: s32' a value parameter. A 'var' or 'const' marker before the name is rejected.
 
 # Specialization Aliases
 

@@ -15,7 +15,7 @@ using Swag, Core, Audio, Pixel
                                                 {48_000, 2, .Full},
                                                 {48_000, 1, .Full},
                                                 {48_000, 2, .Voice}]
-    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 1920, 1080, 90_000, Swag.makeSlice(&configs[0], configs.count), keyInterval: 120)
+    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 1920, 1080, 90_000, Swag.makeSlice(ref configs[0], configs.count), keyInterval: 120)
     let pacer    = expect FramePacer.create(expect FrameRate.create(60, 1), 48_000, 90_000)
     var mono:   [1_024] s16
     var stereo: [2 * 1_024] s16
@@ -33,13 +33,13 @@ using Swag, Core, Audio, Pixel
     var audioBlocks = 0_u64
     for frame in 60_u64
     {
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
         while audioBlocks < 47 and audioBlocks * 1_024 < (frame + 1) * 800
         {
-            expect recorder.addAudioFrames(Swag.makeSlice(&mono[0], mono.count), 0)
-            expect recorder.addAudioFrames(Swag.makeSlice(&stereo[0], stereo.count), 1)
-            expect recorder.addAudioFrames(Swag.makeSlice(&mono[0], mono.count), 2)
-            expect recorder.addAudioFrames(Swag.makeSlice(&stereo[0], stereo.count), 3)
+            expect recorder.addAudioFrames(Swag.makeSlice(ref mono[0], mono.count), 0)
+            expect recorder.addAudioFrames(Swag.makeSlice(ref stereo[0], stereo.count), 1)
+            expect recorder.addAudioFrames(Swag.makeSlice(ref mono[0], mono.count), 2)
+            expect recorder.addAudioFrames(Swag.makeSlice(ref stereo[0], stereo.count), 3)
             audioBlocks += 1
         }
     }

@@ -15,12 +15,12 @@ using Swag, Core, Core.Errors
         0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x0E, 0x01]
     Swag.require((expect Raw.nikonCaptureOrientation(capture, 1)) == 8)
     var error: Swag.Error
-    discard catch Raw.nikonCaptureOrientation(capture[until capture.count - 1], 1) as error
+    discard catch Raw.nikonCaptureOrientation(capture[until capture.count - 1], 1) into error
     Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.nikonCaptureOrientation(capture, 6) as error
+    discard catch Raw.nikonCaptureOrientation(capture, 6) into error
     Swag.require(error.value() is UnsupportedFormatError)
     capture[44] = 1
-    discard catch Raw.nikonCaptureOrientation(capture, 1) as error
+    discard catch Raw.nikonCaptureOrientation(capture, 1) into error
     Swag.require(error.value() is UnsupportedFormatError)
     capture[44] = 0
     capture[67] = 0

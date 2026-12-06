@@ -7,7 +7,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -33,14 +33,14 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
         g_Main = null
     }
 
-    var panel = testOpenResidentPanel(&host, main, .AtPointer)
+    var panel = testOpenResidentPanel(ref host, main, .AtPointer)
     Swag.require(main.residentPanel == panel)
     for id in [ActionGlobal.ShowLibrary, ActionGlobal.ShowEditor, ActionCapture.Area, ActionCapture.FullScreen,
                ActionCapture.ActiveWnd, ActionCapture.RecordVideo, ResidentPanel.MoreCaptures,
@@ -86,7 +86,7 @@ using Swag, Core, Gui, Pixel
     // previous one off the screen.
     testAddMonitorAt(main, {1440, 0, 1440, 900})
     let previous = panel
-    panel = testOpenResidentPanel(&host, main, .AtPointer)
+    panel = testOpenResidentPanel(ref host, main, .AtPointer)
     Swag.require(main.residentPanel == panel and panel != previous)
     Swag.require(not testPanelOffers(panel, ActionCapture.screenId(1)))
     Swag.require(not testPanelOffers(panel, ActionCapture.recordScreenId(1)))
@@ -101,7 +101,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -131,7 +131,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -143,7 +143,7 @@ using Swag, Core, Gui, Pixel
     {
         expect host.app.setLanguage(language.tag)
         main.captureOptions.delay = 7
-        let panel   = testOpenResidentPanel(&host, main, .Centered)
+        let panel   = testOpenResidentPanel(ref host, main, .Centered)
         let surface = unwrap panel.surface
         surface.show()
         let choices = assume cast(*StackLayoutCtrl, panel.menu.children[1])
@@ -186,7 +186,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -194,7 +194,7 @@ using Swag, Core, Gui, Pixel
     }
 
     testAddMonitorAt(main, {1440, 0, 1440, 900})
-    let panel   = testOpenResidentPanel(&host, main, .Centered)
+    let panel   = testOpenResidentPanel(ref host, main, .Centered)
     let choices = unwrap panel.pictureChoices
     let surface = unwrap panel.surface
     surface.show()
@@ -216,7 +216,7 @@ using Swag, Core, Gui, Pixel
         let entry = unwrap item
         if selecting and not entry.disabled and not entry.separator and not entry.label
         {
-            panel.sendEvent(&down)
+            panel.sendEvent(ref down)
             selecting = not destinationHeading
         }
 
@@ -227,7 +227,7 @@ using Swag, Core, Gui, Pixel
     }
 
     var left = KeyEvent{kind: .Pressed, key: .Left}
-    panel.sendEvent(&left)
+    panel.sendEvent(ref left)
     Swag.require(left.accepted and editor.isChecked and not clipboard.isChecked and not annotate.isChecked)
     Swag.require(main.captureOptions.pictureDestination == .Editor)
 
@@ -251,7 +251,7 @@ using Swag, Core, Gui, Pixel
     }
 
     var escape = KeyEvent{kind: .Pressed, key: .Escape}
-    panel.sendEvent(&escape)
+    panel.sendEvent(ref escape)
     Swag.require(escape.accepted and testPanelOffers(panel, ActionCapture.Area))
     Swag.require(main.captureOptions.pictureDestination == .Editor and main.residentPanel == panel)
     panel.close()
@@ -261,7 +261,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -270,11 +270,11 @@ using Swag, Core, Gui, Pixel
 
     for placement in [ResidentPanelPlacement.Centered, ResidentPanelPlacement.AtPointer]
     {
-        let panel = testOpenResidentPanel(&host, main, placement)
+        let panel = testOpenResidentPanel(ref host, main, placement)
         var down  = KeyEvent{kind: .Pressed, key: .Down}
         for item in panel.menu.items where item and not item.disabled and not item.label and not item.separator
         {
-            panel.sendEvent(&down)
+            panel.sendEvent(ref down)
             if item.id == ResidentPanel.MoreCaptures
             {
                 break
@@ -282,13 +282,13 @@ using Swag, Core, Gui, Pixel
         }
 
         var enter = KeyEvent{kind: .Pressed, key: .Return}
-        panel.sendEvent(&enter)
+        panel.sendEvent(ref enter)
         Swag.require(enter.accepted and testPanelOffers(panel, ActionCapture.LastArea))
 
         var escape = KeyEvent{kind: .Pressed, key: .Escape}
-        panel.sendEvent(&escape)
+        panel.sendEvent(ref escape)
         Swag.require(escape.accepted and testPanelOffers(panel, ActionCapture.Area))
-        panel.sendEvent(&escape)
+        panel.sendEvent(ref escape)
         Swag.require(escape.accepted)
         if placement == .Centered
         {
@@ -306,7 +306,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main     = testSetupSurfaceMain(&host)
+    let main     = testSetupSurfaceMain(ref host)
     let recorder = Memory.new!{Recorder}()
     defer
     {
@@ -320,7 +320,7 @@ using Swag, Core, Gui, Pixel
     g_Recorder    = recorder
     for placement in [ResidentPanelPlacement.Centered, ResidentPanelPlacement.AtPointer]
     {
-        let panel = testOpenResidentPanel(&host, main, placement)
+        let panel = testOpenResidentPanel(ref host, main, placement)
         Swag.require(testPanelOffers(panel, ActionCapture.RecordVideo))
         Swag.require(testPanelOffers(panel, ActionCapture.CancelRecording))
         Swag.require(testPanelOffers(panel, ActionGlobal.ShowEditor))
@@ -335,7 +335,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -346,7 +346,7 @@ using Swag, Core, Gui, Pixel
     surface.hide()
     Swag.require(surface.isHidden)
 
-    var panel = testOpenResidentPanel(&host, main, .Centered)
+    var panel = testOpenResidentPanel(ref host, main, .Centered)
     panel.choose(ActionGlobal.ShowEditor)
     host.pump()
     Swag.require(main.residentPanel == null)
@@ -354,7 +354,7 @@ using Swag, Core, Gui, Pixel
 
     // Leaving without a choice changes nothing.
     surface.hide()
-    panel = testOpenResidentPanel(&host, main, .AtPointer)
+    panel = testOpenResidentPanel(ref host, main, .AtPointer)
     panel.choose(null)
     host.pump()
     Swag.require(main.residentPanel == null and surface.isHidden)
@@ -364,7 +364,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -376,14 +376,14 @@ using Swag, Core, Gui, Pixel
     host.setReducedMotion(false)
 
     var shows: u64
-    main.hookOnEvent = func|main, count = &shows|(_, evt)->bool
+    main.hookOnEvent = func|main, count = ref shows|(_, evt)->bool
     {
         if evt is StateEvent as state where state.kind == .Show
         {
             Swag.require(main.libraryMode and main.libWnd.isLocallyVisible())
             Swag.require(not main.editArea.isLocallyVisible())
             Swag.require(main.libWnd.presentationOffset == Math.Point{})
-            count[] += 1
+            deref count += 1
         }
 
         return false

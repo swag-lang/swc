@@ -11,7 +11,7 @@
 struct Wrapped
 {
     length: u64
-    ptr:    const *u8?
+    ptr:    maybe *const u8
 }
 
 impl Wrapped
@@ -24,7 +24,7 @@ impl Wrapped
     }
 }
 
-func totalLength(values: const [..] Wrapped)->u64
+func totalLength(values: [..] const Wrapped)->u64
 {
     var total: u64
     for v in values
@@ -37,7 +37,7 @@ func totalLength(values: const [..] Wrapped)->u64
 // Answers what a wrong total should write, which is nothing at all when the total is right.
 // The comparison is ordinary code rather than an assertion alone, so the call still runs in a
 // configuration that drops assertions.
-func totalLengthReport(values: const [..] Wrapped, expected: u64)->string
+func totalLengthReport(values: [..] const Wrapped, expected: u64)->string
 {
     let total = totalLength(values)
     Swag.assert(total == expected)
@@ -68,7 +68,7 @@ func totalLengthReport(values: const [..] Wrapped, expected: u64)->string
 // All-literal aggregate initializing a slice binding.
 #test
 {
-    let values: const [..] Wrapped = ["a", "bc", "def"]
+    let values: [..] const Wrapped = ["a", "bc", "def"]
     Swag.require(totalLength(values) == 6)
 }
 
@@ -83,11 +83,11 @@ func totalLengthReport(values: const [..] Wrapped, expected: u64)->string
 // Elements built through 'opSet' point at real payloads, not at stale constants.
 #test
 {
-    func firstByte(values: const [..] Wrapped)->u8
+    func firstByte(values: [..] const Wrapped)->u8
     {
         Swag.assert(values.count == 2)
         Swag.assert(values[1].length == 1)
-        return values[0].ptr![]
+        return deref unwrap values[0].ptr
     }
 
     Swag.require(firstByte(["qr", "s"]) == 'q')

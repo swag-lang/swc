@@ -44,7 +44,7 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
 {
     var host: Testing.HeadlessHost
     host.setup(900, 500)
-    let view = HtmlView.createText(&host.root, readingPositionText())
+    let view = HtmlView.createText(ref host.root, readingPositionText())
     view.resize(900, 500)
     view.scroll.setScrollPos(0, 950)
     let passage = view.readingPosition()
@@ -69,7 +69,7 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
 {
     var host: Testing.HeadlessHost
     host.setup(700, 400)
-    let view = HtmlView.createText(&host.root, readingPositionText())
+    let view = HtmlView.createText(ref host.root, readingPositionText())
     view.resize(700, 400)
     let top = view.readingPosition()
     Swag.require(top.isValid() and top.atStart)
@@ -77,7 +77,7 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
     let before = view.scroll.scrollPosition()
     Swag.require(not view.restoreReadingPosition({}) and view.scroll.scrollPosition() == before)
     Swag.require(view.restoreReadingPosition(top) and view.scroll.scrollPosition().y == 0)
-    let empty = HtmlView.createText(&host.root, "<html><body></body></html>")
+    let empty = HtmlView.createText(ref host.root, "<html><body></body></html>")
     empty.resize(700, 400)
     Swag.require(not empty.readingPosition().isValid())
 }
@@ -94,13 +94,13 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
     source += "</body></html>"
     var host: Testing.HeadlessHost
     host.setup(760, 450)
-    let first = HtmlView.createText(&host.root, source)
+    let first = HtmlView.createText(ref host.root, source)
     first.resize(760, 450)
     first.scroll.setScrollPos(0, 1600)
     let passage = first.readingPosition()
     Swag.require(passage.isValid())
     first.destroy()
-    let second = HtmlView.createText(&host.root, source)
+    let second = HtmlView.createText(ref host.root, source)
     second.resize(580, 450)
     Swag.require(second.restoreReadingPosition(passage))
     assertReadingPassage(second, passage)
@@ -111,7 +111,7 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
 {
     var host: Testing.HeadlessHost
     host.setup(700, 400)
-    let view = HtmlView.createText(&host.root, "<html><body><div style='height:1000px'></div><p>Below the visible area.</p></body></html>")
+    let view = HtmlView.createText(ref host.root, "<html><body><div style='height:1000px'></div><p>Below the visible area.</p></body></html>")
     view.resize(700, 400)
     view.scroll.setScrollPos(0, 200)
     Swag.require(not view.readingPosition().isValid())
@@ -122,7 +122,7 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
 {
     var host: Testing.HeadlessHost
     host.setup(700, 400)
-    let view = HtmlView.createText(&host.root, "<html><body><header style='position:fixed;top:0'><p>Fixed navigation</p></header><div style='height:180px;overflow:auto'><p>Independent panel</p><div style='height:900px'></div></div><div style='height:1000px'></div></body></html>")
+    let view = HtmlView.createText(ref host.root, "<html><body><header style='position:fixed;top:0'><p>Fixed navigation</p></header><div style='height:180px;overflow:auto'><p>Independent panel</p><div style='height:900px'></div></div><div style='height:1000px'></div></body></html>")
     view.resize(700, 400)
     Swag.require(not view.readingPosition().isValid())
 }
@@ -134,7 +134,7 @@ func assertReadingPassage(view: *HtmlView, position: HtmlReadingPosition)
     var host: Testing.HeadlessHost
     host.setup(900, 500)
     let source: string = "<html><body><h1 id='top'>Top</h1><p>Words.</p><h2 id=\"later\">Later</h2><p>More words.</p></body></html>"
-    let view = HtmlView.createText(&host.root, source)
+    let view = HtmlView.createText(ref host.root, source)
     view.resize(900, 500)
     Swag.require(view.fragmentOffset("top") == Utf8.indexOf(source, "<h1"))
     Swag.require(view.fragmentOffset("later") == Utf8.indexOf(source, "<h2"))

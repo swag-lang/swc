@@ -23,9 +23,9 @@ using Core
         app.runFrame()
     }
 
-    var pending: *FileDlg?
+    var pending: maybe *FileDlg
     var action:  u32
-    app.sigFrame += func|&pending, &action|(_)
+    app.sigFrame += func|ref pending, ref action|(_)
     {
         if not pending
         {

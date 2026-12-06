@@ -7,5 +7,5 @@ struct LateInteger
 
 struct LateNullable
 {
-    late value: *s32?     // swc-expected-error {{sema_err_late_bad_type}}
+    late value: maybe *s32     // swc-expected-error {{sema_err_late_bad_type}}
 }

@@ -16,7 +16,7 @@ impl BorrowEscapeOwner
     #[Swag.Implicit, Swag.Inline]
     mtd const opCast()->string
     {
-        return Swag.makeString(&.buffer[0], .length)
+        return Swag.makeString(ref .buffer[0], .length)
     }
 }
 
@@ -52,7 +52,7 @@ impl BorrowEscapeInlineWriter for BorrowEscapeInlineWriterImpl
     }
 }
 
-var borrowEscapeInlineStoredText: string?
+var borrowEscapeInlineStoredText: maybe string
 
 struct BorrowEscapeInlineStoringWriter {}
 
@@ -201,7 +201,7 @@ func borrowEscapeAnyLocalOnly(param: *BorrowEscapePayload)->any
     value.text = "x"
     let boxed: any = value
     Swag.assert(boxed.buffer != null)
-    return param[]
+    return deref param
 }
 
 // A scalar local boxed into 'any' is referenced through storage in this frame,
@@ -212,7 +212,7 @@ func borrowEscapeAnyScalarReturn()->any
     return value     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-var borrowEscapeGlobalAny: any?
+var borrowEscapeGlobalAny: maybe any
 
 func borrowEscapeAnyScalarGlobal()
 {
@@ -255,10 +255,10 @@ func borrowEscapeAnyPointerParam(param: *s32)->any
 // Dereferencing the same parameter boxes caller-owned storage and stays valid.
 func borrowEscapeAnyPointerPointee(param: *s32)->any
 {
-    return param[]
+    return deref param
 }
 
-var borrowEscapeGlobalPointer: *s32?
+var borrowEscapeGlobalPointer: maybe *s32
 
 // A global pointer variable provides stable storage for the boxed pointer value.
 func borrowEscapeAnyGlobalPointer()->any
@@ -270,7 +270,7 @@ func borrowEscapeAnyGlobalPointer()->any
 // dangles exactly like borrowing a local.
 func borrowEscapeByValueParamAddress(v: s32)->*s32
 {
-    return &v     // swc-expected-error {{sanity_err_borrow_escape}}
+    return ref v     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func borrowEscapeByValueParamCast(o: BorrowEscapeOwner)->string
@@ -282,11 +282,11 @@ func borrowEscapeByValueParamCast(o: BorrowEscapeOwner)->string
 // within the same frame.
 func borrowEscapeInnerScope()->s32
 {
-    var p: *s32?
+    var p: maybe *s32
     scope
     {
         var v: s32 = 42     // swc-expected-note {{sema_note_borrow_source_declared_here}}
-        p = &v     // swc-expected-error {{sanity_err_borrow_scope_escape}}
+        p = ref v     // swc-expected-error {{sanity_err_borrow_scope_escape}}
     }
     return 0
 }
@@ -295,15 +295,15 @@ func borrowEscapeInnerScope()->s32
 func borrowEscapeSameScope()->s32
 {
     var v: s32 = 42
-    var p      = &v
-    return p[]
+    var p      = ref v
+    return deref p
 }
 
 // Flow joins: clearing the borrow on only one path does not erase it.
-func borrowEscapeConditionalClear(cond: bool)->*s32?
+func borrowEscapeConditionalClear(cond: bool)->maybe *s32
 {
     var v: s32
-    var p: *s32? = &v
+    var p: maybe *s32 = ref v
     if cond
     {
         p = null
@@ -312,31 +312,31 @@ func borrowEscapeConditionalClear(cond: bool)->*s32?
 }
 
 // A borrow created in only one branch survives the join.
-func borrowEscapeConditionalBorrow(cond: bool)->*s32?
+func borrowEscapeConditionalBorrow(cond: bool)->maybe *s32
 {
     var v: s32
-    var p: *s32?
+    var p: maybe *s32
     if cond
     {
-        p = &v
+        p = ref v
     }
     return p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // An unconditional clear does erase the borrow.
-func borrowEscapeUnconditionalClear()->*s32?
+func borrowEscapeUnconditionalClear()->maybe *s32
 {
     var v: s32
-    var p: *s32? = &v
+    var p: maybe *s32 = ref v
     p = null
     return p
 }
 
 // Clearing on both branches erases it too.
-func borrowEscapeBothBranchesClear(cond: bool)->*s32?
+func borrowEscapeBothBranchesClear(cond: bool)->maybe *s32
 {
     var v: s32
-    var p: *s32? = &v
+    var p: maybe *s32 = ref v
     if cond
     {
         p = null
@@ -349,13 +349,13 @@ func borrowEscapeBothBranchesClear(cond: bool)->*s32?
 }
 
 // A borrow created inside a loop body survives the loop.
-func borrowEscapeLoopBorrow()->*s32?
+func borrowEscapeLoopBorrow()->maybe *s32
 {
     var v: s32
-    var p: *s32?
+    var p: maybe *s32
     for i in 4
     {
-        p = &v
+        p = ref v
     }
     return p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -443,9 +443,9 @@ func borrowEscapeElementRead()->string
 
 // Reading a carrier member through a borrowing pointer copies the member value:
 // the copy does not alias the borrowed storage (Swag.Interface.obj pattern).
-func borrowEscapeMemberRead(itf: Swag.Interface)->*void?
+func borrowEscapeMemberRead(itf: Swag.Interface)->maybe *void
 {
-    let p = &itf
+    let p = ref itf
     return p.obj
 }
 
@@ -461,29 +461,29 @@ func borrowEscapeMakeArray()->[4] u16
 
 func borrowEscapeMaterializedTemp()->u16
 {
-    let view = cast(const [..] u16, borrowEscapeMakeArray())
+    let view = cast([..] const u16, borrowEscapeMakeArray())
     return view[0]
 }
 
 // ... but that storage still dies with the frame: returning it or storing it in a
 // global is an escape.
-func borrowEscapeMaterializedReturn()->const [..] u16
+func borrowEscapeMaterializedReturn()->[..] const u16
 {
     // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
-    return cast(const [..] u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
+    return cast([..] const u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
-func borrowEscapeMaterializedTracked()->const [..] u16
+func borrowEscapeMaterializedTracked()->[..] const u16
 {
-    let view = cast(const [..] u16, borrowEscapeMakeArray())
+    let view = cast([..] const u16, borrowEscapeMakeArray())
     return view     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
-var borrowEscapeGlobalSlice: const [..] u16?
+var borrowEscapeGlobalSlice: maybe [..] const u16
 
 func borrowEscapeMaterializedGlobal()
 {
-    borrowEscapeGlobalSlice = cast(const [..] u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
+    borrowEscapeGlobalSlice = cast([..] const u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
 // An array rvalue used as a slice is materialized for the current frame. Keeping
@@ -491,19 +491,19 @@ func borrowEscapeMaterializedGlobal()
 // struct would make the field outlive the materialized storage.
 struct BorrowEscapeSliceField
 {
-    values: const [..] u16?
+    values: maybe [..] const u16
 }
 
 func borrowEscapeMaterializedLocalField()->u16
 {
     var holder: BorrowEscapeSliceField
-    holder.values = cast(const [..] u16, borrowEscapeMakeArray())
+    holder.values = cast([..] const u16, borrowEscapeMakeArray())
     return holder.values[0]
 }
 
 func borrowEscapeMaterializedLocalFieldInitializer()->u16
 {
-    let holder = BorrowEscapeSliceField{values: cast(const [..] u16, borrowEscapeMakeArray())}
+    let holder = BorrowEscapeSliceField{values: cast([..] const u16, borrowEscapeMakeArray())}
     let values = unwrap holder.values
     return values[0]
 }
@@ -511,19 +511,19 @@ func borrowEscapeMaterializedLocalFieldInitializer()->u16
 func borrowEscapeMaterializedReturnedField()->BorrowEscapeSliceField
 {
     var holder: BorrowEscapeSliceField
-    holder.values = cast(const [..] u16, borrowEscapeMakeArray())
+    holder.values = cast([..] const u16, borrowEscapeMakeArray())
     return holder     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
 func borrowEscapeMaterializedReturnedFieldInitializer()->BorrowEscapeSliceField
 {
-    return BorrowEscapeSliceField{values: cast(const [..] u16, borrowEscapeMakeArray())}     // swc-expected-error {{sanity_err_borrow_materialized}}
+    return BorrowEscapeSliceField{values: cast([..] const u16, borrowEscapeMakeArray())}     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
 func borrowEscapeMaterializedCopiedField()->BorrowEscapeSliceField
 {
     var source: BorrowEscapeSliceField
-    source.values = cast(const [..] u16, borrowEscapeMakeArray())
+    source.values = cast([..] const u16, borrowEscapeMakeArray())
     let copy = source
     return copy     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
@@ -535,7 +535,7 @@ func borrowEscapeMaterializedFieldJoin(cond: bool)->BorrowEscapeSliceField
     var holder: BorrowEscapeSliceField
     if cond
     {
-        holder.values = cast(const [..] u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
+        holder.values = cast([..] const u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
     }
     else
     {
@@ -547,7 +547,7 @@ func borrowEscapeMaterializedFieldJoin(cond: bool)->BorrowEscapeSliceField
 func borrowEscapeMaterializedFieldClearedOnAllPaths(cond: bool)->BorrowEscapeSliceField
 {
     var holder: BorrowEscapeSliceField
-    holder.values = cast(const [..] u16, borrowEscapeMakeArray())
+    holder.values = cast([..] const u16, borrowEscapeMakeArray())
     if cond
     {
         holder.values = borrowEscapeGlobalSlice
@@ -567,7 +567,7 @@ struct BorrowEscapeNestedSliceField
 func borrowEscapeMaterializedNestedReturnedField()->BorrowEscapeNestedSliceField
 {
     var holder: BorrowEscapeNestedSliceField
-    holder.inner.values = cast(const [..] u16, borrowEscapeMakeArray())
+    holder.inner.values = cast([..] const u16, borrowEscapeMakeArray())
     return holder     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
@@ -575,7 +575,7 @@ var borrowEscapeGlobalSliceField: BorrowEscapeSliceField
 
 func borrowEscapeMaterializedGlobalField()
 {
-    borrowEscapeGlobalSliceField.values = cast(const [..] u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
+    borrowEscapeGlobalSliceField.values = cast([..] const u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
 }
 
 // Boxing an rvalue into a returned 'any' leaks the frame-local box.
@@ -586,13 +586,13 @@ func borrowEscapeMaterializedAnyReturn()->any
 
 // Casting a scalar value to a pointer reinterprets the value: it does not
 // borrow the variable storage and must not warn.
-var borrowEscapeScalarSink: *void?
+var borrowEscapeScalarSink: maybe *void
 
-func borrowEscapeScalarCast()->*void?
+func borrowEscapeScalarCast()->maybe *void
 {
     var idx: u64 = 42
-    borrowEscapeScalarSink = cast(*void?, idx)
-    return cast(*void?, idx)
+    borrowEscapeScalarSink = cast(maybe *void, idx)
+    return cast(maybe *void, idx)
 }
 
 // '#run' return payloads pointing into the local stack frame are persisted
@@ -615,8 +615,8 @@ alias BorrowEscapeVisitor = func||()->s32
 func borrowEscapeClosureLocal()->s32
 {
     var total: s32 = 7
-    let pTotal     = &total
-    let cb:    BorrowEscapeVisitor = func|pTotal|()->s32 { return pTotal[] }
+    let pTotal     = ref total
+    let cb:    BorrowEscapeVisitor = func|pTotal|()->s32 { return deref pTotal }
     return cb()
 }
 
@@ -624,15 +624,15 @@ func borrowEscapeClosureLocal()->s32
 func borrowEscapeClosureReturn()->BorrowEscapeVisitor
 {
     var total: s32 = 7
-    let pTotal     = &total
-    return func|pTotal|()->s32 { return pTotal[] }     // swc-expected-error {{sanity_err_borrow_escape}}
+    let pTotal     = ref total
+    return func|pTotal|()->s32 { return deref pTotal }     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Capturing by reference borrows the source storage itself.
 func borrowEscapeClosureByRef()->BorrowEscapeVisitor
 {
     var total: s32 = 7
-    return func|&total|()->s32 { return total }     // swc-expected-error {{sanity_err_borrow_escape}}
+    return func|ref total|()->s32 { return total }     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Storing borrowed data through a pointer that itself borrows a local writes into
@@ -649,7 +649,7 @@ func borrowEscapeThroughLocalPointer()->u64
     owner.length    = 1
 
     var holder: BorrowEscapeSelfRef
-    let pHolder = &holder
+    let pHolder = ref holder
     pHolder.text = owner
     return pHolder.text.count
 }
@@ -662,7 +662,7 @@ func borrowEscapeThroughLocalPointerAlias()->u64
     owner.length    = 1
 
     var holder: BorrowEscapeSelfRef
-    let pHolder  = &holder
+    let pHolder  = ref holder
     let ptrAlias = pHolder
     ptrAlias.text = owner
     return ptrAlias.text.count
@@ -692,7 +692,7 @@ func borrowEscapeThroughParamPointer(node: *BorrowEscapeNode)
     var owner: BorrowEscapeOwner
     owner.buffer[0] = 'x'_u8
     owner.length    = 1
-    node.text       = Swag.makeString(&owner.buffer[0], owner.length)     // swc-expected-error {{sanity_err_borrow_escape}}
+    node.text       = Swag.makeString(ref owner.buffer[0], owner.length)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Aliasing a parameter pointer must preserve its caller-visible pointee.
@@ -718,7 +718,7 @@ func borrowEscapeInlineCaller()->u64
     var data: [4] u8
     data[1] = 42
     let p = borrowEscapeInlineOffset(data.buffer)
-    return cast(u64, p[])
+    return cast(u64, deref p)
 }
 
 // The borrow rules are part of the language: '#[Swag.Sanity(.Lifecycle, false)]' governs
@@ -728,7 +728,7 @@ func borrowEscapeInlineCaller()->u64
 func borrowEscapeSanityOff()->*s32
 {
     var v: s32
-    return &v     // swc-expected-error {{sanity_err_borrow_escape}}
+    return ref v     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 #[Swag.Sanity(.Lifecycle, false)]
@@ -754,16 +754,16 @@ func borrowEscapePassthrough(p: *s32)->*s32
 func borrowEscapeThroughCall()->*s32
 {
     var v: s32
-    return borrowEscapePassthrough(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapePassthrough(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-var borrowEscapeGlobalPtr: *s32?
+var borrowEscapeGlobalPtr: maybe *s32
 
 // Same through a global destination.
 func borrowEscapeThroughCallGlobal()
 {
     var v: s32
-    borrowEscapeGlobalPtr = borrowEscapePassthrough(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    borrowEscapeGlobalPtr = borrowEscapePassthrough(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Caller-owned data flows through the same callee untouched.
@@ -776,7 +776,7 @@ var borrowEscapeGlobalInt: s32
 
 func borrowEscapeThroughCallGlobalSource()->*s32
 {
-    return borrowEscapePassthrough(&borrowEscapeGlobalInt)
+    return borrowEscapePassthrough(ref borrowEscapeGlobalInt)
 }
 
 // Carrier summary: identity on a string borrows its parameter.
@@ -797,13 +797,13 @@ func borrowEscapeThroughCallCarrier()->string
 #[Swag.NoInline]
 func borrowEscapeReadOnly(p: *s32)->s32
 {
-    return p[]
+    return deref p
 }
 
 func borrowEscapeThroughCallValue()->s32
 {
     var v: s32 = 7
-    return borrowEscapeReadOnly(&v)
+    return borrowEscapeReadOnly(ref v)
 }
 
 // Mutual recursion stays legal (no stalled sema dependency) and the summary of the
@@ -831,7 +831,7 @@ func borrowEscapeMutualB(p: *s32, n: s32)->*s32
 func borrowEscapeMutualCall()->*s32
 {
     var v: s32
-    return borrowEscapeMutualA(&v, 3)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeMutualA(ref v, 3)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // ---------------------------------------------------------------------------
@@ -854,19 +854,19 @@ func borrowEscapeWrapTwice(p: *s32)->*s32
 func borrowEscapeThroughWrapper()->*s32
 {
     var v: s32
-    return borrowEscapeWrapOnce(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeWrapOnce(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func borrowEscapeThroughWrapperChain()->*s32
 {
     var v: s32
-    return borrowEscapeWrapTwice(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeWrapTwice(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func borrowEscapeThroughWrapperGlobal()
 {
     var v: s32
-    borrowEscapeGlobalPtr = borrowEscapeWrapTwice(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    borrowEscapeGlobalPtr = borrowEscapeWrapTwice(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A wrapper whose callee returns caller-independent data borrows nothing: the chain
@@ -874,7 +874,7 @@ func borrowEscapeThroughWrapperGlobal()
 #[Swag.NoInline]
 func borrowEscapeGlobalSource(_: *s32)->*s32
 {
-    return &borrowEscapeGlobalInt
+    return ref borrowEscapeGlobalInt
 }
 
 #[Swag.NoInline]
@@ -886,7 +886,7 @@ func borrowEscapeWrapGlobalSource(p: *s32)->*s32
 func borrowEscapeThroughNonBorrowingWrapper()->*s32
 {
     var v: s32
-    return borrowEscapeWrapGlobalSource(&v)
+    return borrowEscapeWrapGlobalSource(ref v)
 }
 
 // Carrier chain: the string identity summary flows through its wrapper.
@@ -920,7 +920,7 @@ func borrowEscapeCycleB(p: *s32)->*s32
 func borrowEscapeThroughCycle()->*s32
 {
     var v: s32
-    return borrowEscapeCycleA(&v)
+    return borrowEscapeCycleA(ref v)
 }
 
 // Only one side of the cycle returns its parameter directly; the other side gets the
@@ -944,7 +944,7 @@ func borrowEscapeSeededB(p: *s32, n: s32)->*s32
 func borrowEscapeThroughSeededCycle()->*s32
 {
     var v: s32
-    return borrowEscapeSeededB(&v, 3)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeSeededB(ref v, 3)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // ---------------------------------------------------------------------------
@@ -955,14 +955,14 @@ func borrowEscapeThroughSeededCycle()->*s32
 func borrowEscapeChainedReturn()->*s32
 {
     var v: s32
-    let p = borrowEscapePassthrough(&v)
+    let p = borrowEscapePassthrough(ref v)
     return p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func borrowEscapeChainedGlobal()
 {
     var v: s32
-    let p = borrowEscapePassthrough(&v)
+    let p = borrowEscapePassthrough(ref v)
     borrowEscapeGlobalPtr = p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -970,7 +970,7 @@ func borrowEscapeChainedGlobal()
 func borrowEscapeChainedCopy()->*s32
 {
     var v: s32
-    let p = borrowEscapePassthrough(&v)
+    let p = borrowEscapePassthrough(ref v)
     let q = p
     return q     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -998,7 +998,7 @@ func borrowEscapeDiagnosticStage3(p: *s32)->*s32
 func borrowEscapeDiagnosticChain()->*s32
 {
     var v: s32     // swc-expected-note {{sema_note_borrow_source_declared_here}}
-    let p = borrowEscapeDiagnosticStage1(&v)
+    let p = borrowEscapeDiagnosticStage1(ref v)
     let q = borrowEscapeDiagnosticStage2(p)
     let r = borrowEscapeDiagnosticStage3(q)
     return r     // swc-expected-error {{sanity_err_borrow_escape}}
@@ -1008,7 +1008,7 @@ func borrowEscapeDiagnosticChain()->*s32
 func borrowEscapeChainedReadOnly()->*s32
 {
     var v: s32
-    let p = borrowEscapeWrapGlobalSource(&v)
+    let p = borrowEscapeWrapGlobalSource(ref v)
     return p
 }
 
@@ -1016,15 +1016,15 @@ func borrowEscapeChainedReadOnly()->*s32
 func borrowEscapeChainedLocalOnly()->s32
 {
     var v: s32 = 7
-    let p      = borrowEscapePassthrough(&v)
-    return p[]
+    let p      = borrowEscapePassthrough(ref v)
+    return deref p
 }
 
 // Clearing the local erases the deferred borrow.
-func borrowEscapeChainedCleared()->*s32?
+func borrowEscapeChainedCleared()->maybe *s32
 {
     var v: s32
-    var p: *s32? = borrowEscapePassthrough(&v)
+    var p: maybe *s32 = borrowEscapePassthrough(ref v)
     p = null
     return p
 }
@@ -1040,7 +1040,7 @@ func borrowEscapeChainedWrapper(p: *s32)->*s32
 func borrowEscapeThroughChainedWrapper()->*s32
 {
     var v: s32
-    return borrowEscapeChainedWrapper(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeChainedWrapper(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // ---------------------------------------------------------------------------
@@ -1048,7 +1048,7 @@ func borrowEscapeThroughChainedWrapper()->*s32
 // makes any borrowed argument escape, whatever happens to the call result.
 // ---------------------------------------------------------------------------
 
-var borrowEscapeGlobalStash: *s32?
+var borrowEscapeGlobalStash: maybe *s32
 
 #[Swag.NoInline]
 func borrowEscapeStash(p: *s32)
@@ -1059,7 +1059,7 @@ func borrowEscapeStash(p: *s32)
 func borrowEscapeStashLocal()
 {
     var v: s32
-    borrowEscapeStash(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    borrowEscapeStash(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Caller-owned data can be stashed freely.
@@ -1070,7 +1070,7 @@ func borrowEscapeStashParam(q: *s32)
 
 func borrowEscapeStashGlobalSource()
 {
-    borrowEscapeStash(&borrowEscapeGlobalInt)
+    borrowEscapeStash(ref borrowEscapeGlobalInt)
 }
 
 // The stores summary chains through forwarding wrappers.
@@ -1083,14 +1083,14 @@ func borrowEscapeStashForward(p: *s32)
 func borrowEscapeStashForwardLocal()
 {
     var v: s32
-    borrowEscapeStashForward(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    borrowEscapeStashForward(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A callee that only reads its parameter leaves call sites silent.
 func borrowEscapeStashReadOnlyLocal()->s32
 {
     var v: s32 = 3
-    return borrowEscapeReadOnly(&v)
+    return borrowEscapeReadOnly(ref v)
 }
 
 // ---------------------------------------------------------------------------
@@ -1104,7 +1104,7 @@ struct BorrowEscapeSelf
 
 func borrowEscapeSelfPtr(s: *BorrowEscapeSelf)->*s32
 {
-    return &s.x
+    return ref s.x
 }
 
 impl BorrowEscapeSelf
@@ -1136,10 +1136,10 @@ func borrowEscapeMethodChainGlobal()->*s32
 
 func borrowEscapeMaterializedScope()->u16
 {
-    var view: const [..] u16?
+    var view: maybe [..] const u16
     scope
     {
-        view = cast(const [..] u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
+        view = cast([..] const u16, borrowEscapeMakeArray())     // swc-expected-error {{sanity_err_borrow_materialized}}
     }
     return 0
 }
@@ -1152,7 +1152,7 @@ func borrowEscapeMaterializedScope()->u16
 
 struct BorrowEscapeOwned
 {
-    buffer: [*] u8?
+    buffer: maybe [*] u8
     length: u64
 }
 
@@ -1199,13 +1199,13 @@ func borrowEscapeOwnedChained()->string
 // feeds the summary, so call sites are judged against what was really passed.
 func borrowEscapeOwnedParamView(str: *BorrowEscapeOwned)->string
 {
-    return str[]
+    return deref str
 }
 
 func borrowEscapeOwnedThroughParam()->string
 {
     var str: BorrowEscapeOwned
-    return borrowEscapeOwnedParamView(&str)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeOwnedParamView(ref str)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 var borrowEscapeGlobalOwned: BorrowEscapeOwned
@@ -1295,14 +1295,14 @@ func borrowEscapeRetvalLocal()->BorrowEscapeBox
 func borrowEscapeChainedArgStash()
 {
     var v: s32
-    let p = borrowEscapePassthrough(&v)
+    let p = borrowEscapePassthrough(ref v)
     borrowEscapeStash(p)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func borrowEscapeChainedArgReturn()->*s32
 {
     var v: s32
-    let p = borrowEscapePassthrough(&v)
+    let p = borrowEscapePassthrough(ref v)
     return borrowEscapePassthrough(p)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -1310,7 +1310,7 @@ func borrowEscapeChainedArgReturn()->*s32
 func borrowEscapeChainedArgRebind()->*s32
 {
     var v: s32
-    let p = borrowEscapePassthrough(&v)
+    let p = borrowEscapePassthrough(ref v)
     let q = borrowEscapePassthrough(p)
     return q     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -1319,7 +1319,7 @@ func borrowEscapeChainedArgRebind()->*s32
 func borrowEscapeChainedArgReadOnly()
 {
     var v: s32
-    let p = borrowEscapeWrapGlobalSource(&v)
+    let p = borrowEscapeWrapGlobalSource(ref v)
     borrowEscapeStash(p)
 }
 
@@ -1327,20 +1327,20 @@ func borrowEscapeChainedArgReadOnly()
 func borrowEscapeChainedArgHarmless()->s32
 {
     var v: s32 = 4
-    let p      = borrowEscapePassthrough(&v)
+    let p      = borrowEscapePassthrough(ref v)
     return borrowEscapeReadOnly(p)
 }
 
 // ---------------------------------------------------------------------------
 // Stores-into-parameter pairs: a callee that stores one argument into storage
-// reachable from another ('container.add(&item)') escapes when the container
+// reachable from another ('container.add(ref item)') escapes when the container
 // provably outlives the stored borrow - a GLOBAL container, or a local container
 // declared in a SHALLOWER scope than the borrowed source.
 // ---------------------------------------------------------------------------
 
 struct BorrowEscapeContainer
 {
-    slot: *s32?
+    slot: maybe *s32
 }
 
 impl BorrowEscapeContainer
@@ -1356,7 +1356,7 @@ var borrowEscapeGlobalContainer: BorrowEscapeContainer
 func borrowEscapePairGlobal()
 {
     var v: s32
-    borrowEscapeGlobalContainer.add(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+    borrowEscapeGlobalContainer.add(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A local container lives as long as the borrow: silent.
@@ -1364,14 +1364,14 @@ func borrowEscapePairLocal()->s32
 {
     var v: s32 = 5
     var c: BorrowEscapeContainer
-    c.add(&v)
-    return c.slot![]
+    c.add(ref v)
+    return deref unwrap c.slot
 }
 
 // Caller-owned data can be stored into a global container.
 func borrowEscapePairGlobalSource()
 {
-    borrowEscapeGlobalContainer.add(&borrowEscapeGlobalInt)
+    borrowEscapeGlobalContainer.add(ref borrowEscapeGlobalInt)
 }
 
 #[Swag.NoInline]
@@ -1383,7 +1383,7 @@ func borrowEscapePairForward(container: *BorrowEscapeContainer, item: *s32)
 func borrowEscapePairForwardGlobal()
 {
     var local: s32
-    borrowEscapePairForward(&borrowEscapeGlobalContainer, &local)     // swc-expected-error {{sanity_err_borrow_escape}}
+    borrowEscapePairForward(ref borrowEscapeGlobalContainer, ref local)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A local container declared OUTSIDE the block the borrow is born in is still
@@ -1396,7 +1396,7 @@ func borrowEscapePairOuterScope()
     for 3
     {
         var v: s32
-        c.add(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+        c.add(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
 }
 
@@ -1430,13 +1430,13 @@ func borrowEscapePairTemporary()
 
 struct BorrowEscapeSlot
 {
-    item: *s32?
+    item: maybe *s32
 }
 
 struct BorrowEscapeHeapBox
 {
-    slots:  [*] BorrowEscapeSlot?
-    parent: *s32?     // a back-reference, NOT a payload this box owns
+    slots:  maybe [*] BorrowEscapeSlot
+    parent: maybe *s32     // a back-reference, NOT a payload this box owns
 }
 
 impl BorrowEscapeHeapBox
@@ -1481,7 +1481,7 @@ func borrowEscapeHeapDirect()
     for 3
     {
         var v: s32
-        box.addDirect(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+        box.addDirect(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
 }
 
@@ -1491,7 +1491,7 @@ func borrowEscapeHeapThroughLocal()
     for 3
     {
         var v: s32
-        box.addThroughLocal(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+        box.addThroughLocal(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
 }
 
@@ -1501,7 +1501,7 @@ func borrowEscapeHeapThroughAccessor()
     for 3
     {
         var v: s32
-        box.addThroughAccessor(&v)     // swc-expected-error {{sanity_err_borrow_escape}}
+        box.addThroughAccessor(ref v)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
 }
 
@@ -1510,12 +1510,12 @@ func borrowEscapeHeapSameScope()
 {
     var v:   s32
     var box: BorrowEscapeHeapBox
-    box.addDirect(&v)
+    box.addDirect(ref v)
 }
 
 // A single-object pointer inside an owning value is a reference to something that
 // value does not own: reading it borrows nothing.
-func borrowEscapeHeapBackRef()->*s32?
+func borrowEscapeHeapBackRef()->maybe *s32
 {
     var box: BorrowEscapeHeapBox
     return box.parent
@@ -1564,19 +1564,19 @@ func borrowEscapeHeapParamPayloadByValueStatic()->[*] BorrowEscapeSlot
 
 // A by-value owner read for a plain value borrows nothing: no summary, no report.
 #[Swag.NoInline]
-func borrowEscapeHeapParamCount(box: BorrowEscapeHeapBox)->*s32?
+func borrowEscapeHeapParamCount(box: BorrowEscapeHeapBox)->maybe *s32
 {
     return box.parent
 }
 
-func borrowEscapeHeapParamCountByValue()->*s32?
+func borrowEscapeHeapParamCountByValue()->maybe *s32
 {
     var box: BorrowEscapeHeapBox
     return borrowEscapeHeapParamCount(box)
 }
 
 // The result kept local never escapes.
-func borrowEscapeHeapParamPayloadLocalOnly()->*s32?
+func borrowEscapeHeapParamPayloadLocalOnly()->maybe *s32
 {
     var box: BorrowEscapeHeapBox
     let table = borrowEscapeHeapParamPayload(box)
@@ -1594,7 +1594,7 @@ func borrowEscapeHeapParamPayloadPtr(box: *BorrowEscapeHeapBox)->[*] BorrowEscap
 func borrowEscapeHeapParamPayloadCallSite()->[*] BorrowEscapeSlot
 {
     var box: BorrowEscapeHeapBox
-    return borrowEscapeHeapParamPayloadPtr(&box)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapeHeapParamPayloadPtr(ref box)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A global box outlives the frame, so its payload never dangles.
@@ -1606,10 +1606,10 @@ func borrowEscapeHeapGlobalPayload()->[*] BorrowEscapeSlot
 }
 
 // '!' only asserts non-nullness: it must not hide where the storage came from.
-func borrowEscapeNotNullTransparent()->*s32?
+func borrowEscapeNotNullTransparent()->maybe *s32
 {
     var local: s32
-    var p:     *s32? = &local
+    var p:     maybe *s32 = ref local
     return unwrap p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -1634,46 +1634,46 @@ func borrowEscapePairResult(first, second: *s32)->BorrowEscapePairResult
 func borrowEscapePairResultSecondLocal()->BorrowEscapePairResult
 {
     var local: s32
-    return borrowEscapePairResult(&borrowEscapeGlobalInt, &local)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapePairResult(ref borrowEscapeGlobalInt, ref local)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func borrowEscapePairResultFirstLocal()->BorrowEscapePairResult
 {
     var local: s32
-    return borrowEscapePairResult(&local, &borrowEscapeGlobalInt)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return borrowEscapePairResult(ref local, ref borrowEscapeGlobalInt)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Field-sensitive local state: copying a pointer field preserves the pointee borrow,
 // while assigning or reading a sibling field must not overwrite or inherit it.
 struct BorrowEscapeFieldState
 {
-    local:  *s32?
-    shared: *s32?
+    local:  maybe *s32
+    shared: maybe *s32
 }
 
-func borrowEscapeFieldLocal()->*s32?
+func borrowEscapeFieldLocal()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state.local  = &local
-    state.shared = &borrowEscapeGlobalInt
+    state.local  = ref local
+    state.shared = ref borrowEscapeGlobalInt
     return state.local     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeFieldGlobal()->*s32?
+func borrowEscapeFieldGlobal()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state.local  = &local
-    state.shared = &borrowEscapeGlobalInt
+    state.local  = ref local
+    state.shared = ref borrowEscapeGlobalInt
     return state.shared
 }
 
-func borrowEscapeFieldClear()->*s32?
+func borrowEscapeFieldClear()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state.local = &local
+    state.local = ref local
     state.local = null
     return state.local
 }
@@ -1682,15 +1682,15 @@ func borrowEscapeWholeAggregateWithBorrow()->BorrowEscapeFieldState
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state.local = &local
+    state.local = ref local
     return state     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeFieldDeferred()->*s32?
+func borrowEscapeFieldDeferred()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state.local = borrowEscapePassthrough(&local)
+    state.local = borrowEscapePassthrough(ref local)
     return state.local     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -1700,11 +1700,11 @@ func borrowEscapeDeferredJoin(cond: bool)->*s32
     var p:     *s32
     if cond
     {
-        p = borrowEscapeWrapGlobalSource(&local)
+        p = borrowEscapeWrapGlobalSource(ref local)
     }
     else
     {
-        p = borrowEscapePassthrough(&local)
+        p = borrowEscapePassthrough(ref local)
     }
     return p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -1714,34 +1714,34 @@ struct BorrowEscapeNestedFieldState
     inner: BorrowEscapeFieldState
 }
 
-func borrowEscapeNestedField()->*s32?
+func borrowEscapeNestedField()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeNestedFieldState
-    state.inner.local  = &local
-    state.inner.shared = &borrowEscapeGlobalInt
+    state.inner.local  = ref local
+    state.inner.shared = ref borrowEscapeGlobalInt
     return state.inner.local     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeNestedSibling()->*s32?
+func borrowEscapeNestedSibling()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeNestedFieldState
-    state.inner.local  = &local
-    state.inner.shared = &borrowEscapeGlobalInt
+    state.inner.local  = ref local
+    state.inner.shared = ref borrowEscapeGlobalInt
     return state.inner.shared
 }
 
 func borrowEscapeDeepDeferredChain()->*s32
 {
     var local: s32
-    let p1 = borrowEscapePassthrough(&local)
+    let p1 = borrowEscapePassthrough(ref local)
     let p2 = borrowEscapePassthrough(p1)
     let p3 = borrowEscapePassthrough(p2)
     return borrowEscapePassthrough(p3)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-var borrowEscapeRetainedVisitor: BorrowEscapeVisitor?
+var borrowEscapeRetainedVisitor: maybe BorrowEscapeVisitor
 
 #[Swag.NoInline]
 func borrowEscapeRetainVisitor(visitor: BorrowEscapeVisitor)
@@ -1752,72 +1752,72 @@ func borrowEscapeRetainVisitor(visitor: BorrowEscapeVisitor)
 func borrowEscapeRetainedClosure()
 {
     var local:   s32
-    let pLocal = &local
-    let visitor: BorrowEscapeVisitor = func|pLocal|()->s32 { return pLocal[] }
+    let pLocal = ref local
+    let visitor: BorrowEscapeVisitor = func|pLocal|()->s32 { return deref pLocal }
     borrowEscapeRetainVisitor(visitor)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeArrayElement()->*s32?
+func borrowEscapeArrayElement()->maybe *s32
 {
     var local:  s32
-    var values: [2] (*s32?)
-    values[0] = &local
-    values[1] = &borrowEscapeGlobalInt
+    var values: [2] maybe *s32
+    values[0] = ref local
+    values[1] = ref borrowEscapeGlobalInt
     return values[0]     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeArraySibling()->*s32?
+func borrowEscapeArraySibling()->maybe *s32
 {
     var local:  s32
-    var values: [2] (*s32?)
-    values[0] = &local
-    values[1] = &borrowEscapeGlobalInt
+    var values: [2] maybe *s32
+    values[0] = ref local
+    values[1] = ref borrowEscapeGlobalInt
     return values[1]
 }
 
-func borrowEscapeArrayElementClear()->*s32?
+func borrowEscapeArrayElementClear()->maybe *s32
 {
     var local:  s32
-    var values: [2] (*s32?)
-    values[0] = &local
+    var values: [2] maybe *s32
+    values[0] = ref local
     values[0] = null
     return values[0]
 }
 
-func borrowEscapeArrayDynamic(index: u64)->*s32?
+func borrowEscapeArrayDynamic(index: u64)->maybe *s32
 {
     var local:  s32
-    var values: [2] (*s32?)
-    values[index] = &local
+    var values: [2] maybe *s32
+    values[index] = ref local
     return values[0]     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeAggregateAssignmentSibling()->*s32?
+func borrowEscapeAggregateAssignmentSibling()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state = BorrowEscapeFieldState{&local, &borrowEscapeGlobalInt}
+    state = BorrowEscapeFieldState{ref local, ref borrowEscapeGlobalInt}
     return state.shared
 }
 
-func borrowEscapeAggregateAssignmentLocal()->*s32?
+func borrowEscapeAggregateAssignmentLocal()->maybe *s32
 {
     var local: s32
     var state: BorrowEscapeFieldState
-    state = BorrowEscapeFieldState{&local, &borrowEscapeGlobalInt}
+    state = BorrowEscapeFieldState{ref local, ref borrowEscapeGlobalInt}
     return state.local     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func borrowEscapeAggregateInitializerSibling()->*s32?
+func borrowEscapeAggregateInitializerSibling()->maybe *s32
 {
     var local: s32
-    var state = BorrowEscapeFieldState{local: &local, shared: &borrowEscapeGlobalInt}
+    var state = BorrowEscapeFieldState{local: ref local, shared: ref borrowEscapeGlobalInt}
     return state.shared
 }
 
-func borrowEscapeAggregateInitializerLocal()->*s32?
+func borrowEscapeAggregateInitializerLocal()->maybe *s32
 {
     var local: s32
-    var state = BorrowEscapeFieldState{local: &local, shared: &borrowEscapeGlobalInt}
+    var state = BorrowEscapeFieldState{local: ref local, shared: ref borrowEscapeGlobalInt}
     return state.local     // swc-expected-error {{sanity_err_borrow_escape}}
 }

@@ -11,7 +11,7 @@ using Core, Pixel, Pdf
     var stream: String = content
     stream += clip
     stream += tail
-    let bytes    = singlePagePdf("", cast(const [..] u8, stream.toString()), cast(const [..] u8, ""), "[0 0 160 100]")
+    let bytes    = singlePagePdf("", cast([..] const u8, stream.toString()), cast([..] const u8, ""), "[0 0 160 100]")
     var source   = expect Document.decode(bytes.toSlice())
     let encoded  = expect source.encode()
     var restored = expect Document.decode(encoded.toSlice())
@@ -33,9 +33,9 @@ using Core, Pixel, Pdf
 {
     let red:     [12] u8 = [255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0]
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", red)
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", red)
     let content   = "q 15 20 m 98 15 l 74 75 l 20 57 l h W n 100 0 0 80 10 8 cm /Im0 Do Q"
-    let bytes     = singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes     = singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), objects.toSlice())
     var source    = expect Document.decode(bytes.toSlice())
     let page      = source.editPage(0)
     var transform = page.items[0].itemTransform()

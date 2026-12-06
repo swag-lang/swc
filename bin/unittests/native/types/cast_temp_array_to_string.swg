@@ -19,7 +19,7 @@ struct CastTempArrayToStringHolder
         }
 
     let text  = cast(string, holder.cb(false))
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     Swag.require(bytes.count == 5)
     Swag.require(text[0] == 'w'_u8)
     Swag.require(text[4] == 'd'_u8)

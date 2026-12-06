@@ -10,21 +10,21 @@ Pointers can address any type of data and are fundamental for efficient memory a
 */
 #test
 {
-    var ptr1: *u8?         // Pointer to a single 'u8' value
-    var ptr2: *(*u8?)?     // Pointer to another pointer to 'u8'
+    var ptr1: maybe *u8         // Pointer to a single 'u8' value
+    var ptr2: maybe *maybe *u8     // Pointer to another pointer to 'u8'
     Swag.require(ptr1 == null and ptr2 == null)
 }
 
 /**
 # Null Pointers
 
-Use `*T?` when a pointer may be `null`, meaning that it refers to no object.
+Use `maybe *T` when a pointer may be `null`, meaning that it refers to no object.
 A bare `*T` is non-null. The compiler requires a proof of presence before a
 nullable pointer can be dereferenced, as described below.
 */
 #test
 {
-    var ptr1: *u8?
+    var ptr1: maybe *u8
     Swag.require(ptr1 == null)     // Uninitialized pointers are null by default
 }
 
@@ -35,23 +35,23 @@ Nullable-capable types — single-value and block pointers, slices, `string`, `c
 `any`, and `typeinfo` — are non-null by default: a bare `*u8` or `string` cannot be
 initialized with `null` and has no implicit default. A struct field of such a type must
 therefore be supplied by an aggregate initializer unless it declares an explicit non-null
-default. Add the `?` suffix — `*u8?`, `string?`, `[..] u8?` — when null is part of
+default. Put `maybe` before the type — `maybe *u8`, `maybe string`, `maybe [..] u8` — when null is part of
 the intended contract.
 
 Because these types answer a condition by testing their first pointer-sized word against
-null, only a nullable value (for example `*u8?`) asks a real question there. A bare `*u8`, `[*] u8`, slice,
+null, only a nullable value (for example `maybe *u8`) asks a real question there. A bare `*u8`, `[*] u8`, slice,
 `string`, `cstring`, `func` value, `interface` or `typeinfo` in a condition is a constant
 that can only be true, and every boolean context rejects it. A slice and a string test
 their data pointer, never their count, so an empty one is still present: emptiness is
 `x.count == 0`.
 
-A `T?` value cannot flow into a bare (non-null) slot directly, and it cannot be
+A `maybe T` value cannot flow into a bare (non-null) slot directly, and it cannot be
 dereferenced, indexed, member-accessed or called while it is still nullable: every use
 site needs a proof. Flow narrowing provides it implicitly (a dominating null test such
 as `if p == null { return }`, `if p { ... }`, `Swag.assert(p != null)`, or the left side of
 `and`/`or`), `unwrap` and asserted accesses with `!` assert it explicitly (a safety check
 panics at runtime if the value is still null), and `?.` skips the access when it is null.
-Comparisons between `T?` and bare values of the same type are always allowed.
+Comparisons between `maybe T` and bare values of the same type are always allowed.
 Every declared value begins with its type's safe default; the compiler may elide
 that initialization only after proving that it cannot be observed.
 
@@ -68,10 +68,10 @@ otherwise the value cannot be moved from safely.
 
     var value           = 42_u8
     var values          = [1, 2, 3]
-    let ptr:   *u8      = &value
+    let ptr:   *u8      = ref value
     let text:  string   = "value"
     let slice: [..] s32 = values
-    let holder          = NonNullPointerHolder{ptr: &value}
+    let holder          = NonNullPointerHolder{ptr: ref value}
 
     #assert(#typeof(ptr) == *u8)
     #assert(#typeof(text) == string)
@@ -82,7 +82,7 @@ otherwise the value cannot be moved from safely.
 /**
 # Use-Site Nullability, `unwrap`, `?.` and `!`
 
-Dereferencing a value whose type is still `T?` is a compile-time error: the flow
+Dereferencing a value whose type is still `maybe T` is a compile-time error: the flow
 must prove the value non-null first. The sanctioned routes are a dominating null test
 (flow narrowing), the `?.` guarded access, and the explicit `unwrap` or `!` assertion.
 
@@ -92,7 +92,7 @@ enclosing block. It reads as a precondition rather than as a per-use assertion, 
 suits a value that is guaranteed non-null for a whole function body. Like every other
 narrowing proof, it is dropped as soon as the path is reassigned.
 
-`unwrap p` extracts a present value: its type changes from `T?` to `T`, and a null
+`unwrap p` extracts a present value: its type changes from `maybe T` to `T`, and a null
 value panics under `Swag.SafetyWhat.Expect`. Use it to initialize, return, or pass a
 non-null value: `let value = unwrap p`, `return unwrap p`, `consume(unwrap p)`.
 Like other prefix expressions, it binds tighter than binary operators and less tightly
@@ -100,9 +100,9 @@ than accesses: `unwrap nodes[index]` extracts the indexed value, while `(unwrap 
 accesses the extracted pointer. The operand is evaluated once.
 
 For a direct access, `!` asserts presence and `?.` skips the rest of the chain on null.
-The postfix `!` needs a following member access, index, dereference, or call:
-`p!.count`, `buffer![i]`, `p![]`, `handler!()`. A terminal `p!`, including inside an
-argument list, is rejected; write `unwrap p` there. Both assertion forms use the same
+The postfix `!` needs a following member access, index, or call:
+`p!.count`, `buffer![i]`, `deref unwrap p`, `handler!()`. A terminal `p!`, including inside an
+argument list, is rejected; write `unwrap p` there, as in `deref unwrap p`. Both assertion forms use the same
 safety policy. What follows an asserted access keeps its plain type: `node!.count`
 is an `s64` and needs no fallback.
 
@@ -156,7 +156,7 @@ struct AssertProofDoc
 // The proof a '!' records inside an assertion argument does not depend on the assertion
 // running: with '.Assert' off the guard is gone, the proof is not, and 'p.count' still compiles.
 #[Swag.Safety(.Assert, false)]
-func readProvenCount(p: *AssertProofDoc?)->s64
+func readProvenCount(p: maybe *AssertProofDoc)->s64
 {
     Swag.assert(p!.count >= 0)
     return p.count
@@ -166,21 +166,21 @@ func readProvenCount(p: *AssertProofDoc?)->s64
 {
     var proven: AssertProofDoc
     proven.count = 2
-    Swag.require(readProvenCount(&proven) == 2)
+    Swag.require(readProvenCount(ref proven) == 2)
 
     struct OptChainRefDoc
     {
         count: s64
-        next:  *OptChainRefDoc?
+        next:  maybe *OptChainRefDoc
     }
 
     var first:  OptChainRefDoc
     var second: OptChainRefDoc
     first.count  = 2
-    first.next   = &second
+    first.next   = ref second
     second.count = 7
 
-    var p: *OptChainRefDoc? = &first
+    var p: maybe *OptChainRefDoc = ref first
 
     // Narrowing: the null test dominates the dereference.
     if p != null
@@ -214,11 +214,11 @@ func readProvenCount(p: *AssertProofDoc?)->s64
     // Every path assigns a present value, so the value is proven after the 'if'.
     if second.count > 0
     {
-        p = &first
+        p = ref first
     }
     else
     {
-        p = &second
+        p = ref second
     }
 
     Swag.require(p.count == 2)
@@ -229,7 +229,7 @@ func readProvenCount(p: *AssertProofDoc?)->s64
 
 A non-null `*T` needs no ceremony at the use site. A member access written on the
 pointer reads the pointed-to object directly, and a method call binds the pointed-to
-object as its receiver. The postfix `[]` opens the **whole value**: reading it out in
+object as its receiver. `deref` opens the **whole value**: reading it out in
 one expression, or replacing it in one assignment. Field for field, the code looks the
 same whether a binding holds the object or its address, which is what makes `*T` the
 everyday indirection.
@@ -250,7 +250,7 @@ impl ReachDoc
 #test
 {
     var value = ReachDoc{1, 2}
-    let ptr   = &value
+    let ptr   = ref value
 
     // Members are reached directly through the pointer.
     Swag.require(ptr.x == 1)
@@ -261,10 +261,10 @@ impl ReachDoc
     ptr.shift(10)
     Swag.require(value.x == 11)
 
-    // '[]' reads or replaces the whole pointed value.
-    let copy = ptr[]
+    // 'deref' reads or replaces the whole pointed value.
+    let copy = deref ptr
     Swag.require(copy.y == 20)
-    ptr[] = ReachDoc{7, 8}
+    deref ptr = ReachDoc{7, 8}
     Swag.require(value.x == 7)
 }
 
@@ -274,7 +274,7 @@ impl ReachDoc
 Indexing reaches through a pointer the same way: when a `*T` points to a value with
 index operators, indexing the pointer indexes the pointed-to container. And a
 container hands out the address of one of its elements through the `opIndexPtr`
-hook: `&c[i]` is a plain non-null pointer into the container's storage, and
+hook: `ref c[i]` is a plain non-null pointer into the container's storage, and
 `c[i].field = x` or `c[i] += 1` writes the element in place. The operator
 overloading chapter describes when each index hook is selected.
 */
@@ -287,7 +287,7 @@ impl ElemBoxDoc
 {
     mtd opIndexPtr(index: u64)->*s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
@@ -301,13 +301,13 @@ impl ElemBoxDoc
     Swag.require(box.values[0] == 42)
 
     // The element address escapes as a plain pointer and stays writable.
-    let p = &box[1]
+    let p = ref box[1]
     #assert(#typeof(p) == *s32)
-    p[] = 7
+    deref p = 7
     Swag.require(box.values[1] == 7)
 
     // Indexing through a pointer to the container reaches the same hooks.
-    let boxPtr = &box
+    let boxPtr = ref box
     boxPtr[2] = 5
     Swag.require(box.values[2] == 5)
 }
@@ -315,9 +315,9 @@ impl ElemBoxDoc
 /**
 # Pointers to Nullable Slots
 
-Taking an address never invents a proof. The address of a `T?` slot is a non-null
+Taking an address never invents a proof. The address of a `maybe T` slot is a non-null
 pointer TO that slot, and the slot's own nullability waits inside: reading the slot
-with `[]` hands back the nullable value, and every use of that value needs the same
+with `deref` hands back the nullable value, and every use of that value needs the same
 proof it would need on the slot itself.
 */
 struct SlotTargetDoc
@@ -325,7 +325,7 @@ struct SlotTargetDoc
     count: s64
 }
 
-alias DocSlot = *SlotTargetDoc?
+alias DocSlot = maybe *SlotTargetDoc
 
 struct SlotBoxDoc
 {
@@ -335,25 +335,25 @@ struct SlotBoxDoc
 impl SlotBoxDoc
 {
     // What a container's 'opIndexPtr' hands back: the address of a slot that can be null.
-    mtd slotPtr()->*DocSlot => &.slot
+    mtd slotPtr()->*DocSlot => ref .slot
 }
 
 #test
 {
     var target: SlotTargetDoc
     target.count = 3
-    var box = SlotBoxDoc{slot: &target}
+    var box = SlotBoxDoc{slot: ref target}
 
-    // The address itself is non-null; the slot's nullability waits behind one '[]'.
+    // The address itself is non-null; the slot's nullability waits behind one 'deref'.
     let bound = box.slotPtr()
     #assert(#typeof(bound) == #type *DocSlot)
 
     // The slot's value is still nullable: prove it, or assert it with '!'.
-    let slot = bound[]
+    let slot = deref bound
     Swag.require(slot!.count == 3)
 
     // Writing through the address updates the slot itself.
-    bound[] = null
+    deref bound = null
     Swag.require(box.slot == null)
 }
 
@@ -362,7 +362,7 @@ impl SlotBoxDoc
 
 The `late` keyword declares a **non-null** field or **global variable** whose storage
 starts unset (zero/null) and receives its value during setup — an initialization function,
-a constructor, the first stage of `main`. It replaces a nullable `T? = null` +
+a constructor, the first stage of `main`. It replaces a nullable `maybe T = null` +
 `!`-at-every-use pattern for values that are guaranteed to be set before first use but
 cannot be initialized at their declaration.
 
@@ -370,7 +370,7 @@ The exposed type is non-null, so uses need no `!`; every read is guarded (a runt
 null panic when still unset). `late` needs a nullable-capable type (pointer, slice, `string`,
 `cstring`, interface, function): it uses the null bit pattern as the 'unset' sentinel. A normal
 `slot != null` comparison inspects that sentinel without reading the value. If absence is an
-ordinary state that code carries beyond construction, declare the field as `T?` instead. A local or
+ordinary state that code carries beyond construction, declare the field as `maybe T` instead. A local or
 parameter uses definite assignment instead.
 */
 struct LateDocResource
@@ -385,7 +385,7 @@ late var g_lateDocResource: *LateDocResource     // non-null type, set later
 func setupLateDocResource()
 {
     g_lateDocStorage.weight = 5
-    g_lateDocResource       = &g_lateDocStorage
+    g_lateDocResource       = ref g_lateDocStorage
 }
 
 #test
@@ -402,63 +402,64 @@ func setupLateDocResource()
 /**
 # Taking the Address of a Variable
 
-The `&` operator returns the **address** of a variable, producing a pointer to it.
+The `ref` operator returns the **address** of a variable, producing a pointer to it.
 This allows you to access or modify a variable indirectly via its memory address.
 */
 #test
 {
     var value = 1
-    let ptr   = &value
+    let ptr   = ref value
     Swag.require(#nameof(#typeof(ptr)) == "*s32")     // The pointer type matches the variable's type
 }
 
 /**
 # Dereferencing a Pointer
 
-To access the value stored at a pointer's address, write `[]` after the pointer:
-empty brackets open the pointed storage as a read/write place. Being postfix, the
-dereference composes left-to-right with member and index access, so a chain stays
-readable without parentheses.
+To access the value stored at a pointer's address, write `deref` before the pointer:
+it opens the pointed storage as a read/write place. `deref` is a prefix operator like
+`-` or `not`, so it applies to the whole member and index chain that follows it:
+`deref a.b` is `deref (a.b)`. To reach a member or an index of the pointed value,
+parenthesize the dereference.
 */
 #test
 {
     var value = 42
-    let ptr   = &value
-    Swag.require(ptr[] == 42)     // Reads the value stored at the pointer
-    ptr[] = 7     // Replaces the whole pointed value
+    let ptr   = ref value
+    Swag.require(deref ptr == 42)     // Reads the value stored at the pointer
+    deref ptr = 7     // Replaces the whole pointed value
     Swag.require(value == 7)
 
-    // Being postfix, it chains without parentheses.
+    // To index the pointed value, parenthesize the dereference.
     var grid: [2, 3] s32
-    let gp = &grid
-    gp[][1, 2] = 5
+    let gp = ref grid
+    (deref gp)[1, 2] = 5
     Swag.require(grid[1, 2] == 5)
 }
 
 /**
 # Reinterpreting the Pointed Storage
 
-Cast the pointer, then dereference it: `(cast(*T, expr))[]` reads or writes the
+Cast the pointer, then dereference it: `deref (cast(*T, expr))` reads or writes the
 same storage through a pointer to `T`. This changes the view of the bytes;
-it does not perform a numeric conversion. Use `const *T` for a read-only view.
+it does not perform a numeric conversion. Use `*const T` for a read-only view.
 The caller is responsible for providing storage large enough for the requested type.
 */
 #test
 {
     var f = 1.0_f32
-    let p = &f
-    Swag.require(cast(const *u32, p)[] == 0x3F80_0000)     // The float's bit pattern, not a conversion
+    let p = ref f
+    Swag.require(deref cast(*const u32, p) == 0x3F80_0000)     // The float's bit pattern, not a conversion
 
     var value = 0_s32
-    let vp    = &value
-    cast(*u32, vp)[] = 0xFFFF_FFFF     // Writes through the reinterpreted place
+    let vp    = ref value
+    deref cast(*u32, vp) = 0xFFFF_FFFF     // Writes through the reinterpreted place
     Swag.require(value == -1)
 }
 
 /**
 `*T` points to **one** value. To walk a buffer with another element type, cast to
 a block pointer: `(cast([*] T, p))[i]`. When the element count is known, a pointer to
-an array provides a fixed shape: `(cast(*[4] u32, p))[][1]` names its second word.
+an array provides a fixed shape: `(deref (cast(*[4] u32, p)))[1]` names its second word.
 */
 #test
 {
@@ -475,37 +476,39 @@ an array provides a fixed shape: `(cast(*[4] u32, p))[][1]` names its second wor
 
     // Or name a fixed array shape.
     let p = bytes.buffer
-    Swag.require(cast(const *[4] u32, p)[][1] == 0x0706_0504)
+    Swag.require((deref cast(*const ([4] u32), p))[1] == 0x0706_0504)
 }
 
 /**
 # Pointers to Const Data
 
-`const` qualifies the **pointed-to data**, never the pointer itself. Written just before
-a `*`, it makes whatever that `*` points to read-only, so `const *u8` is a pointer to a
-read-only `u8` and assigning through `[]` is rejected. The pointer variable stays free
-to point somewhere else; `let` is what makes a pointer itself immutable.
+`const` qualifies the **pointed-to data**, never the pointer itself, and it is written directly
+before the type it makes read-only: `*const u8` is a pointer to a read-only `u8`, and assigning
+through `deref` is rejected. The pointer variable stays free to point somewhere else; `let` is what
+makes a pointer itself immutable. `const` in front of the `*` itself, as in `const *u8`, is
+rejected: it would read as a read-only pointer, which the language does not offer.
 */
 #test
 {
     let str = "string"
-    let ptr: const *u8 = str.buffer
-    Swag.require(ptr[] == 's')     // Reading through the pointer is fine,
-    // but assigning to 'ptr[]' would be rejected
+    let ptr: *const u8 = str.buffer
+    Swag.require(deref ptr == 's')     // Reading through the pointer is fine,
+    // but assigning to 'deref ptr' would be rejected
 }
 
 /**
 # Combining `const` with Pointers
 
-Every `*` in a type carries its own `const`, so read-only access is chosen level by
-level. Read the type from left to right: each `const` applies to the pointee of the `*`
-that follows it, exactly one level down.
+Every `*` in a type carries its own `const`, so read-only access is chosen level by level.
+Read the type from left to right: each `const` applies to the pointee of the `*` it follows,
+exactly one level down. When that pointee is itself a `*` or a `[`, write it in parentheses,
+as in `*const (*u8)`, so that `const` never sits directly before a sigil.
 */
 #test
 {
-    var ptr:  *(const *u8?)?           // The 'u8' is read-only, the inner pointer is writable
-    var ptr1: const *(const *u8?)?     // Both the inner pointer and the 'u8' are read-only
-    var ptr2: const *(*u8?)?           // The inner pointer is read-only, the 'u8' is writable
+    var ptr:  maybe *maybe *const u8           // The 'u8' is read-only, the inner pointer is writable
+    var ptr1: maybe *const maybe *const u8     // Both the inner pointer and the 'u8' are read-only
+    var ptr2: maybe *const maybe *u8           // The inner pointer is read-only, the 'u8' is writable
     Swag.require(ptr == null and ptr1 == null and ptr2 == null)
 }
 
@@ -521,7 +524,7 @@ allowing indexed access and pointer movement through memory.
 #[Swag.Sanity(Swag.SafetyWhat.All, false)]
 #test
 {
-    var ptr: [*] u8?     // Pointer to a block of 'u8' values
+    var ptr: maybe [*] u8     // Pointer to a block of 'u8' values
     ptr = ptr - 1        // Move the pointer back by one element
 }
 
@@ -534,7 +537,7 @@ single element. Cast it to a multi-value pointer when pointer arithmetic is inte
 #test
 {
     var arr: [4] s32
-    var ptr = cast([*] s32, &arr[1])
+    var ptr = cast([*] s32, ref arr[1])
 
     // The pointer is treated as a multi-value pointer
     ptr = ptr - 1
@@ -553,7 +556,7 @@ This is particularly useful when traversing arrays or buffers via pointers.
 #test
 {
     var arr = [1, 2, 3, 4]
-    let ptr = cast([*] s32, &arr[0])
+    let ptr = cast([*] s32, ref arr[0])
     Swag.require(#typeof(ptr) == [*] s32)
     let value1 = ptr[0]
     Swag.require(value1 == 1)
@@ -561,7 +564,7 @@ This is particularly useful when traversing arrays or buffers via pointers.
     let value2 = ptr[1]
     Swag.require(value2 == 2)
     #assert(#typeof(value2) == s32)
-    let value = ptr[]
+    let value = deref ptr
     Swag.require(value == 1)
     #assert(#typeof(value) == s32)
 }

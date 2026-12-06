@@ -10,17 +10,17 @@ using Swag, Core
     host.setup(640, 240)
 
     let source = String.from("[alpha](https://example.test/alpha)\n\nalpha")
-    let view   = Markdown.View.createText(&host.root, source.toString())
+    let view   = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 240)
     view.applyLayout()
     view.layoutDocument()
 
     Swag.require(view.findText("alpha"))
     var first: Math.Rectangle
-    Swag.require(view.searchMatchRect(&first))
+    Swag.require(view.searchMatchRect(ref first))
 
     let secondOffset = source.length - 5
     Swag.require(view.revealTextMatch(source.toString(), secondOffset, "alpha"))
     var second: Math.Rectangle
-    Swag.require(view.searchMatchRect(&second) and second.y > first.y)
+    Swag.require(view.searchMatchRect(ref second) and second.y > first.y)
 }

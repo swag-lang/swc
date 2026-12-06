@@ -55,7 +55,7 @@ impl AnnexBScanner
             fail InvalidFormatError{"Annex B stream has an empty network abstraction layer unit"}
         }
 
-        unit[]   = {.start, .payload, boundary.end - .payload}
+        deref unit   = {.start, .payload, boundary.end - .payload}
         .start   = boundary.end
         .payload = source.position()
         .hasNext = boundary.hasCode
@@ -112,22 +112,22 @@ impl AnnexBScanner
 }
 
 // Copies a stored Annex B access unit into the same packet representation as the containers.
-func packAnnexAccessUnit(bytes: const [..] u8, packet: *Array!{u8}) fail
+func packAnnexAccessUnit(bytes: [..] const u8, packet: *Array!{u8}) fail
 {
     var source = ByteSource.openMemory(bytes)
     var scanner: AnnexBScanner
-    try scanner.open(&source)
+    try scanner.open(ref source)
 
     packet.clear()
     var unit: AnnexBNal
-    while try scanner.next(&source, &unit)
+    while try scanner.next(ref source, ref unit)
     {
         appendAnnexNal(packet, bytes[unit.payload until unit.payload + unit.size])
     }
 }
 
 // Appends one unit to the same four-byte length framing used by container samples.
-func appendAnnexNal(packet: *Array!{u8}, bytes: const [..] u8)
+func appendAnnexNal(packet: *Array!{u8}, bytes: [..] const u8)
 {
     let size = bytes.count
     packet.add(cast(u8, size >> 24))

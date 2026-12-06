@@ -78,7 +78,7 @@ impl ImageList
         let revision = nextImageListRevision()
         if .texture.isValid()
         {
-            renderer.removeTexture(&.texture)
+            renderer.removeTexture(ref .texture)
         }
 
         Swag.init(me, 1)
@@ -91,7 +91,7 @@ impl ImageList
         let revision = .revision != 0 ? .revision : nextImageListRevision()
         if .texture.isValid()
         {
-            renderer.removeTexture(&.texture)
+            renderer.removeTexture(ref .texture)
         }
 
         .set(texture, frameWidth, frameHeight, frameCount)

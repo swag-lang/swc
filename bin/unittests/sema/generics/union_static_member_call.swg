@@ -1,6 +1,6 @@
 #global private
 
-union(T) ValueOrPtr
+union ValueOrPtr!{T}
 {
     value: T
     ptr:   *T

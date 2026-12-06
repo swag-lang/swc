@@ -7,12 +7,12 @@ using Swag
 // A comparator returns a negative value when its left operand has higher priority than its right
 // operand. Call [[PriorityQueue.initialize]] before the first operation to select the ordering
 // explicitly. Growth can invalidate every pointer borrowed from the queue.
-struct(T) PriorityQueue
+struct PriorityQueue!{T}
 {
     private
     {
         items:      Array!{T}
-        comparator: *void?
+        comparator: maybe *void
     }
 
     public readonly count: u64     // The number of elements in the queue.
@@ -21,7 +21,7 @@ struct(T) PriorityQueue
 impl PriorityQueue
 {
     // Creates an empty priority queue that uses `comparator` to order elements.
-    func create(comparator: func(const *T, const *T)->s32)->PriorityQueue
+    func create(comparator: func(*const T, *const T)->s32)->PriorityQueue
     {
         var result: #returntype
         result.initialize(comparator)
@@ -31,7 +31,7 @@ impl PriorityQueue
     // Selects the comparator used by subsequent operations.
     //
     // The queue must be empty so that no element was positioned by another ordering.
-    mtd initialize(comparator: func(const *T, const *T)->s32)
+    mtd initialize(comparator: func(*const T, *const T)->s32)
     {
         Swag.assert(comparator != null)
         Swag.assert(.isEmpty(), "priority queue is not empty")
@@ -67,7 +67,7 @@ impl PriorityQueue
     {
         if .comparator
         {
-            return cast(func(const *T, const *T)->s32, unwrap .comparator)(&left, &right)
+            return cast(func(*const T, *const T)->s32, unwrap .comparator)(ref left, ref right)
         }
 
         Swag.assert(false, "priority queue has not been initialized with a comparator")
@@ -102,16 +102,16 @@ impl PriorityQueue
     mtd peekPtr()->*T
     {
         Swag.assert(.count > 0, "priority queue is empty")
-        return &.items[0]
+        return ref .items[0]
     }
 
     // Borrows the highest-priority element for reading without copying it.
     //
     // Asserts if the queue is empty. Mutation of the queue can invalidate the pointer.
-    mtd const peekPtr()->const *T
+    mtd const peekPtr()->*const T
     {
         Swag.assert(.count > 0, "priority queue is empty")
-        return &.items[0]
+        return ref .items[0]
     }
 
     // Returns a copy of the highest-priority element and asserts if the queue is empty.

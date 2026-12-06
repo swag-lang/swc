@@ -29,7 +29,7 @@ struct RefTestFlagBuffer
 
 impl RefTestFlagBuffer
 {
-    mtd refAt(index: u64)->*RefTestFlags { return &me.values[index] }
+    mtd refAt(index: u64)->*RefTestFlags { return ref me.values[index] }
 }
 
 #[Swag.EnumFlags]
@@ -49,7 +49,7 @@ struct ImplicitRefTestFlagBuffer
 
 impl ImplicitRefTestFlagBuffer
 {
-    mtd refAt(index: u64)->*ImplicitRefTestFlags { return &me.values[index] }
+    mtd refAt(index: u64)->*ImplicitRefTestFlags { return ref me.values[index] }
 }
 
 func boxStrictTestFlags(value: StrictTestFlags)->bool
@@ -91,7 +91,7 @@ func invertStrictTestFlags(value: StrictTestFlags)->StrictTestFlags
     return ~value
 }
 
-func(T) pickGenericFlags(flags: T, value: T)->T
+func pickGenericFlags!{T}(flags: T, value: T)->T
 {
     return flags | value
 }
@@ -169,15 +169,15 @@ const RunStrictTestFlags: [2] StrictTestFlags = #run makeStrictTestFlagArray()
 {
     var values:   RefTestFlagBuffer
     let firstRef: *RefTestFlags = values.refAt(0)
-    firstRef[]       = RefTestFlags.A | RefTestFlags.B
+    deref firstRef       = RefTestFlags.A | RefTestFlags.B
     values.values[0] = RefTestFlags.A | RefTestFlags.B
     values.values[1] = RefTestFlags.B | RefTestFlags.C
 
-    values.refAt(0)[] &= ~RefTestFlags.A
+    deref values.refAt(0) &= ~RefTestFlags.A
     Swag.require(values.values[0] == RefTestFlags.B)
 
     let valueRef: *RefTestFlags = values.refAt(1)
-    valueRef[] |= RefTestFlags.D
+    deref valueRef |= RefTestFlags.D
     Swag.require(values.values[1] == (RefTestFlags.B | RefTestFlags.C | RefTestFlags.D))
 }
 
@@ -186,10 +186,10 @@ const RunStrictTestFlags: [2] StrictTestFlags = #run makeStrictTestFlagArray()
     var values: [2] RefTestFlags
 
     #[Swag.Mixin]
-    func refAt(index: u64)->*RefTestFlags => &values[index]
+    func refAt(index: u64)->*RefTestFlags => ref values[index]
 
     let firstRef: *RefTestFlags = refAt(0)
-    firstRef[] = RefTestFlags.A | RefTestFlags.B
+    deref firstRef = RefTestFlags.A | RefTestFlags.B
     Swag.require(values[0] == (RefTestFlags.A | RefTestFlags.B))
 }
 
@@ -203,23 +203,23 @@ const RunStrictTestFlags: [2] StrictTestFlags = #run makeStrictTestFlagArray()
     let horizontal = values.refAt(0)
     switch
     {
-    case horizontal[] & .East:
+    case deref horizontal & .East:
         tookEast = true
     }
 
     var tookSouth = false
-    if values.refAt(1)[] & .South
+    if deref values.refAt(1) & .South
     {
         tookSouth = true
     }
 
     var missingWest = false
-    if not (values.refAt(1)[] & .West)
+    if not (deref values.refAt(1) & .West)
     {
         missingWest = true
     }
 
-    values.refAt(0)[] &= ~.West
+    deref values.refAt(0) &= ~.West
 
     Swag.require(tookEast)
     Swag.require(tookSouth)

@@ -3,7 +3,7 @@
 
 using Core, Gui, Viewers
 
-func firstViewport(wnd: *Wnd)->*ScrollWnd?
+func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 {
     if wnd is ScrollWnd as scroll
     {
@@ -12,7 +12,7 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
 
     for child in wnd.children
     {
-        if let scroll = firstViewport(child[])
+        if let scroll = firstViewport(deref child)
         {
             return scroll
         }
@@ -44,10 +44,10 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
 
         var host: Testing.HeadlessHost
         host.setup(960, 680)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.openFile(fileName, remember: false)
-        completeQueuedViewerFile(&host, window)
-        discard host.render(&host.surfaceWnd)
+        completeQueuedViewerFile(ref host, window)
+        discard host.render(ref host.surfaceWnd)
         let original       = unwrap window.currentView
         let originalScroll = unwrap firstViewport(original)
         originalScroll.setScrollPos(0, 480)
@@ -55,7 +55,7 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
         Swag.require(saved.y == 480, fixture.extension)
 
         window.reloadCurrentFile()
-        completeViewerWindowClassification(&host, window)
+        completeViewerWindowClassification(ref host, window)
         var replacement = unwrap window.instances[window.activeChoiceIndex].view
         Swag.require(replacement != original)
         if fixture.extension == ".html"
@@ -64,7 +64,7 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
             Swag.require(window.instances[window.activeChoiceIndex].waitingForReading)
             let firstReplacement = replacement
             window.reloadCurrentFile()
-            completeViewerWindowClassification(&host, window)
+            completeViewerWindowClassification(ref host, window)
             replacement = unwrap window.instances[window.activeChoiceIndex].view
             Swag.require(replacement != firstReplacement)
         }
@@ -80,11 +80,11 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
             Swag.drainWork()
             host.pump()
             host.fireTimers()
-            discard host.render(&host.surfaceWnd)
+            discard host.render(ref host.surfaceWnd)
         }
 
         Swag.require(window.currentView == replacement and not window.readingCover.isLocallyVisible(), fixture.extension)
-        discard host.render(&host.surfaceWnd)
+        discard host.render(ref host.surfaceWnd)
         Swag.require(not window.readingState.restoring and scroll.scrollPosition() == saved,
                      Format.toString("%: restored %, expected %, restoring %", fixture.extension, scroll.scrollPosition(), saved, window.readingState.restoring))
     }
@@ -107,9 +107,9 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
 
         var host: Testing.HeadlessHost
         host.setup(960, 680)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.openFile(fileName, remember: false)
-        completeViewerWindowClassification(&host, window)
+        completeViewerWindowClassification(ref host, window)
         Swag.drainWork()
         if extension == ".txt"
         {
@@ -123,11 +123,11 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
         writeReloadFile(fileName, source)
         for 8 where window.pendingFile.isEmpty()
         {
-            pollFileWatch(&host, window)
+            pollFileWatch(ref host, window)
         }
 
         Swag.require(not window.pendingFile.isEmpty())
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         for 64 where window.readingState.restoring
         {
             host.fireTimer(window.fileWatchTimer)
@@ -144,11 +144,11 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
         expect File.move(fileName, replacement)
         for 8 where window.pendingFile.isEmpty()
         {
-            pollFileWatch(&host, window)
+            pollFileWatch(ref host, window)
         }
 
         Swag.require(not window.pendingFile.isEmpty())
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(window.fileWatch.current.size == 19)
     }
 }
@@ -168,9 +168,9 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     with let view = assume cast(*PdfDocument.Panel, window.currentView).pdfView
     {
         .setPageLayout(.Single)
@@ -187,11 +187,11 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
     Swag.require(view.pageCount() == 2)
     for 8 where window.pendingFile.isEmpty()
     {
-        pollFileWatch(&host, window)
+        pollFileWatch(ref host, window)
     }
 
     Swag.require(not window.pendingFile.isEmpty())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     for 64 where window.readingState.restoring
     {
         host.fireTimer(window.fileWatchTimer)
@@ -218,9 +218,9 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     host.setReducedMotion(false)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*Markdown.View, window.currentView)
     let originalScroll = assume cast(*ScrollWnd, view.children[0])
     originalScroll.setScrollPos(0, originalScroll.scrollableClientRect().height * 0.75)
@@ -241,11 +241,11 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
     writeReloadFile(fileName, source)
     for 8 where window.pendingFile.isEmpty()
     {
-        pollFileWatch(&host, window)
+        pollFileWatch(ref host, window)
     }
 
     Swag.require(not window.pendingFile.isEmpty())
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     for 128
     {
         host.fireTimers()
@@ -253,7 +253,7 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
         host.advanceAnimations(0.1)
         if window.readingCover.isLocallyVisible()
         {
-            discard host.render(&host.surfaceWnd)
+            discard host.render(ref host.surfaceWnd)
         }
     }
 
@@ -289,10 +289,10 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let fileName = Path.combine(testSourceRoot(#curlocation), "datas/title.png")
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     with let view = assume cast(*Picture.Panel, window.currentView).imageView
     {
         .setZoom(2)
@@ -303,7 +303,7 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
 
     let pan = view.panOffset
     window.reloadCurrentFile()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     host.fireTimer(window.fileWatchTimer)
     let replacement = assume cast(*Picture.Panel, window.currentView).imageView
     Swag.require(not replacement.isFitted and replacement.zoom == 2)
@@ -349,9 +349,9 @@ func firstViewport(wnd: *Wnd)->*ScrollWnd?
     let counted = unended.finish()
     Swag.require(counted.unended and not unix.finish().unended)
     var data: MediaInfoData
-    data.addTextStatistics(&counted)
+    data.addTextStatistics(ref counted)
     let alone = single.finish()
-    data.addTextStatistics(&alone)
+    data.addTextStatistics(ref alone)
     var lineEnds: Array!{String}
     for row in data.rows where row.field == .LineEnds
     {

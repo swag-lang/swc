@@ -11,10 +11,10 @@ using Core, Pixel, Gui, Viewers
         let fileName = scopeTestDataPath(name)
         var host: Testing.HeadlessHost
         host.setup(960, 540)
-        var session = openTestViewer(Picture.viewerPlugin(), &host.root, fileName)
+        var session = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName)
         let view    = assume cast(*Picture.Panel, session.view)
-        completeViewerBackgroundLoad(&host, &view.load)
-        let movie = &view.imageView.movie
+        completeViewerBackgroundLoad(ref host, ref view.load)
+        let movie = ref view.imageView.movie
         Swag.require(view.failureReason.isEmpty() and movie.isValid() and movie.frameCount > 1,
                      Format.toString("%: %", name, view.failureReason).toString())
         Swag.require(view.frameLabel.isLocallyVisible())
@@ -51,7 +51,7 @@ using Core, Pixel, Gui, Viewers
         Swag.require(movie.frameIndex == movie.frameCount - 1 and movie.frame.isValid())
         view.imageView.setFrameIndex(0)
         Swag.require(movie.frameIndex == 0 and movie.failureReason.isEmpty())
-        var information = InfoSheet.create(&host.root)
+        var information = InfoSheet.create(ref host.root)
         view.information.describe(information)
         Swag.require(Utf8.contains(information.text(), Format.toString("%", movie.frameCount).toString()))
     }
@@ -67,10 +67,10 @@ using Core, Pixel, Gui, Viewers
     var encoded = expect source.encode("selector-window.ktx2")
     encoded.makeLinear()
     var bytes      = unwrap encoded.toSlice()
-    let dataOffset = cast(const *u64, bytes.buffer + 80)[]
-    cast(*u32, bytes.buffer + 32)[] = 256
-    cast(*u64, bytes.buffer + 88)[] = 1024
-    cast(*u64, bytes.buffer + 96)[] = 1024
+    let dataOffset = deref cast(*const u64, bytes.buffer + 80)
+    deref cast(*u32, bytes.buffer + 32) = 256
+    deref cast(*u64, bytes.buffer + 88) = 1024
+    deref cast(*u64, bytes.buffer + 96) = 1024
     var array: ConcatBuffer
     array.addBytes(bytes[until dataOffset])
     for _ in range(0, 256)
@@ -84,10 +84,10 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(960, 540)
-    var session = openTestViewer(Picture.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Picture.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
-    let movie = &view.imageView.movie
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    let movie = ref view.imageView.movie
     Swag.require(movie.frameCount == 256 and view.itemSelector.items.count == 128)
 
     view.imageView.setFrameIndex(127)
@@ -170,10 +170,10 @@ using Core, Pixel, Gui, Viewers
     {
         var host: Testing.HeadlessHost
         host.setup(960, 540)
-        var session = openTestViewer(Picture.viewerPlugin(), &host.root, scopeTestDataPath(name))
+        var session = openTestViewer(Picture.viewerPlugin(), ref host.root, scopeTestDataPath(name))
         let view    = assume cast(*Picture.Panel, session.view)
-        completeViewerBackgroundLoad(&host, &view.load)
-        let movie = &view.imageView.movie
+        completeViewerBackgroundLoad(ref host, ref view.load)
+        let movie = ref view.imageView.movie
         view.imageView.setPaused(true)
         view.imageView.setFrameIndex(1)
         view.refreshFrame()
@@ -186,10 +186,10 @@ using Core, Pixel, Gui, Viewers
             let delay = Format.toString(Picture.texts().ui_FrameDelay, cast(u32, Math.round(movie.currentFrameDuration() * 1000)))
             Swag.require(view.itemText() == delay and shown == Format.toString("% · %", view.details, delay), shown.toString())
             var results: Lens.Results
-            var entries = Viewer.LensEntries.create(&results, "Image", host.theme)
-            view.describeLens(&entries)
+            var entries = Viewer.LensEntries.create(ref results, "Image", host.theme)
+            view.describeLens(ref entries)
             var frames = 0
-            for &entry in results.sections[0]!.entries where entry.title == appStrings().cmd_PreviousFrame or entry.title == appStrings().cmd_NextFrame
+            for ref entry in results.sections[0]!.entries where entry.title == appStrings().cmd_PreviousFrame or entry.title == appStrings().cmd_NextFrame
             {
                 frames += 1
             }

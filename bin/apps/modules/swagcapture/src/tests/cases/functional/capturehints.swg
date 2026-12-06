@@ -9,7 +9,7 @@ using Swag, Core, Gui
     for scale in [1_f32, 1.5, 2]
     {
         var host: Testing.HeadlessHost
-        let main = testSetupSurfaceMain(&host, dpiScale: scale)
+        let main = testSetupSurfaceMain(ref host, dpiScale: scale)
         defer
         {
             host.shutdown()
@@ -25,7 +25,7 @@ using Swag, Core, Gui
         g_DesktopX = cast(s32, -512 * scale)
         g_DesktopY = cast(s32, -160 * scale)
 
-        with let overlay = Wnd.create!{CaptureRectWnd}(&host.surfaceWnd, {0, 0, 1024, 640})
+        with let overlay = Wnd.create!{CaptureRectWnd}(ref host.surfaceWnd, {0, 0, 1024, 640})
         {
             .main = main
         }
@@ -39,9 +39,9 @@ using Swag, Core, Gui
             for monitor, index in main.monitors
             {
                 var point = monitor.physicalBounds.center()
-                host.surface.screenToSurface(&point)
+                host.surface.screenToSurface(ref point)
                 var move = MouseEvent{kind: .Move, surfacePos: point}
-                overlay.sendEvent(&move)
+                overlay.sendEvent(ref move)
                 overlay.applyLayout()
 
                 let room = index == 0 ? Math.Rectangle{0, 0, 512, 640} : Math.Rectangle{512, 160, 512, 480}
@@ -67,7 +67,7 @@ using Swag, Core, Gui
         for media in [CaptureMedia.Picture, .Animation, .Video]
         {
             g_CaptureMedia = media
-            overlay.sendEvent(&tab)
+            overlay.sendEvent(ref tab)
             Swag.require(g_CaptureMedia == media)
         }
 

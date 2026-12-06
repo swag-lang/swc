@@ -12,9 +12,9 @@ struct HtmlPainter
 {
     late layout:  *HtmlLayout
     late painter: *Painter
-    images:       *HtmlImageCache?
-    renderer:     IRenderer?
-    loadingWnd:   *Wnd?
+    images:       maybe *HtmlImageCache
+    renderer:     maybe IRenderer
+    loadingWnd:   maybe *Wnd
 
     visible: Math.Rectangle
     scrollY: f32
@@ -72,7 +72,7 @@ struct HtmlRegionScrollBar
 // Lines are ordered by their laid-out top edge. Keeping one neighbour on either side covers the
 // small visual escape of superscript and subscript runs while a code listing with hundreds of
 // thousands of items still visits only the few lines a viewport can show.
-func htmlLineItemRange(box: const *HtmlBox, top, bottom: f32)->{ first: u64, last: u64 }
+func htmlLineItemRange(box: *const HtmlBox, top, bottom: f32)->{ first: u64, last: u64 }
 {
     var result: #returntype
     if box.lines.isEmpty()
@@ -86,7 +86,7 @@ func htmlLineItemRange(box: const *HtmlBox, top, bottom: f32)->{ first: u64, las
     while low < high
     {
         let middle = low + (high - low) / 2
-        let line   = &box.lines[middle]
+        let line   = ref box.lines[middle]
         if line.top + line.height <= top
         {
             low = middle + 1
@@ -213,7 +213,7 @@ impl HtmlPainter
 
     // Fills the background through the alpha of a mask picture, centered and contained in the box
     // the way `mask: url(...) center/contain no-repeat` asks.
-    private mtd paintMaskedBackground(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32)
+    private mtd paintMaskedBackground(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
     {
         if not .images or not .renderer
         {
@@ -237,7 +237,7 @@ impl HtmlPainter
     }
 
     // Fills the background and strokes the borders of one box.
-    private mtd paintDecorations(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, skipBackground = false)
+    private mtd paintDecorations(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, skipBackground = false)
     {
         if style.masked and style.maskImage != HtmlNoNode and style.background.a and not skipBackground
         {
@@ -370,7 +370,7 @@ impl HtmlPainter
     // Resolves `polygon()` pairs against the painted border box. This covers the generated
     // documentation's cut cards, tags, and outline buttons while retaining the same percentage
     // and `calc()` rules as the rest of the style engine.
-    private mtd clipPolygon(rect: Math.Rectangle, style: const *HtmlComputedStyle)->Array!{Math.Vector2}
+    private mtd clipPolygon(rect: Math.Rectangle, style: *const HtmlComputedStyle)->Array!{Math.Vector2}
     {
         var result: #returntype
         let parsed = htmlFunctionArguments(.layout.pool.text(style.clipPath), "polygon")
@@ -397,11 +397,11 @@ impl HtmlPainter
             }
 
             context.basis = rect.width
-            let x  = htmlParseLength(&values, coordinates[0].toString(), context)
-            let px = x.length.resolve(&values, context)
+            let x  = htmlParseLength(ref values, coordinates[0].toString(), context)
+            let px = x.length.resolve(ref values, context)
             context.basis = rect.height
-            let y  = htmlParseLength(&values, coordinates[1].toString(), context)
-            let py = y.length.resolve(&values, context)
+            let y  = htmlParseLength(ref values, coordinates[1].toString(), context)
+            let py = y.length.resolve(ref values, context)
             if not x.matched or not y.matched
             {
                 result.clear()
@@ -417,7 +417,7 @@ impl HtmlPainter
     // Paints a clipped fill and, when the four border sides form one outline, traces that same
     // polygon. Different side colors are intentionally omitted: clipping each of those sides
     // needs polygon intersection rather than a misleading rectangular approximation.
-    private mtd paintClippedDecorations(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32)
+    private mtd paintClippedDecorations(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
     {
         var points = .clipPolygon(rect, style)
         if points.count < 3
@@ -430,7 +430,7 @@ impl HtmlPainter
             .painter.fillPolygon(points.toSlice(), Brush.createSolid(HtmlPainter.withAlpha(style.background, alpha)))
         }
 
-        let border = &style.borderTop
+        let border = ref style.borderTop
         if border.width <= 0 or border.style == .None or not border.color.a
         {
             return
@@ -458,12 +458,12 @@ impl HtmlPainter
         }
 
         path.close()
-        .painter.drawPath(&path, HtmlPainter.withAlpha(border.color, alpha), border.width)
+        .painter.drawPath(ref path, HtmlPainter.withAlpha(border.color, alpha), border.width)
     }
 
     // Reports whether one stroke can draw the whole border: every side present, and all four
     // agreeing on width and colour.
-    private func hasUniformBorder(style: const *HtmlComputedStyle)->bool
+    private func hasUniformBorder(style: *const HtmlComputedStyle)->bool
     {
         if style.borderTop.width <= 0 or style.borderTop.style == .None
         {
@@ -489,7 +489,7 @@ impl HtmlPainter
     }
 
     // Reports whether the four sides differ enough for the diagonal between them to be visible.
-    private func hasDistinctSides(style: const *HtmlComputedStyle)->bool
+    private func hasDistinctSides(style: *const HtmlComputedStyle)->bool
     {
         if style.borderTop.color != style.borderBottom.color
         {
@@ -583,7 +583,7 @@ impl HtmlPainter
     }
 
     // Draws the text decorations a run carries, in the color the document chose for them.
-    private mtd paintDecorationLines(item: const *HtmlInlineItem, style: const *HtmlComputedStyle, alpha: f32, x: f32, y: f32)
+    private mtd paintDecorationLines(item: *const HtmlInlineItem, style: *const HtmlComputedStyle, alpha: f32, x: f32, y: f32)
     {
         if style.textDecoration == .None
         {
@@ -650,7 +650,7 @@ impl HtmlPainter
         let range  = htmlLineItemRange(target, .visible.y - offset.y, .visible.bottom() - offset.y)
         for index in range.first until range.last
         {
-            let item = &target.items[index]
+            let item = ref target.items[index]
 
             // The edges of an inline element hold its padding and border: its background covers
             // them, so the chip around a `code` run reaches past the glyphs.
@@ -766,7 +766,7 @@ impl HtmlPainter
 
     // Paints a `linear-gradient()` over a box: the angle or side the function names, then its color
     // stops, each placed where it says or spread evenly between the stops around it.
-    private mtd paintGradient(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, radius: f32)
+    private mtd paintGradient(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, radius: f32)
     {
         let parsed = htmlFunctionArguments(.layout.pool.text(style.gradient), "linear-gradient")
         if not parsed.matched or parsed.arguments.count < 2 or rect.width <= 0 or rect.height <= 0
@@ -939,7 +939,7 @@ impl HtmlPainter
     // Strokes the borders of an inline element along one fragment: the top and bottom run the
     // whole way, the left one belongs to the fragment that opens the element and the right one to
     // the fragment that closes it.
-    private mtd paintInlineBorders(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, opens, closes: bool)
+    private mtd paintInlineBorders(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, opens, closes: bool)
     {
         // Only an inline element frames its fragments; a block's own text sits inside the box
         // that already drew its borders.
@@ -969,14 +969,14 @@ impl HtmlPainter
         }
     }
 
-    private mtd paintTextRun(text: string, style: const *HtmlComputedStyle, font: *Font, ink: Color, x, y: f32)
+    private mtd paintTextRun(text: string, style: *const HtmlComputedStyle, font: *Font, ink: Color, x, y: f32)
     {
         if style.letterSpacing != 0
         {
             // Extra tracking is a property of the shaped run, not of the draw call, so a run
             // that asks for it is shaped here rather than drawn straight.
             var shaped = Painter.shapeRun(text, font, DefaultTextTabSize, style.letterSpacing)
-            .painter.drawShapedRun(x, y, &shaped, font, Brush.createSolid(ink))
+            .painter.drawShapedRun(x, y, ref shaped, font, Brush.createSolid(ink))
         }
         else
         {
@@ -985,7 +985,7 @@ impl HtmlPainter
     }
 
     // Draws the longest UTF-8 prefix that leaves room for a visible truncation marker.
-    private mtd paintEllipsized(item: const *HtmlInlineItem, style: const *HtmlComputedStyle, font: *Font, ink: Color, x, y, room: f32)
+    private mtd paintEllipsized(item: *const HtmlInlineItem, style: *const HtmlComputedStyle, font: *Font, ink: Color, x, y, room: f32)
     {
         const Marker = "..."
         let markerWidth = .layout.measure(item.style, Marker)
@@ -1021,7 +1021,7 @@ impl HtmlPainter
     // Returns the horizontal span a source-offset range covers inside an item, measured with the
     // same font the item is drawn with. An item whose drawn text no longer maps one-to-one onto
     // its source range answers with its whole width.
-    private mtd coveredSpan(item: const *HtmlInlineItem, rangeStart, rangeEnd: u64, x: f32)->{ left: f32, width: f32 }
+    private mtd coveredSpan(item: *const HtmlInlineItem, rangeStart, rangeEnd: u64, x: f32)->{ left: f32, width: f32 }
     {
         var result: #returntype
         result.left  = x
@@ -1078,7 +1078,7 @@ impl HtmlPainter
                                                item.ascent + item.descent + padTop + padBottom}
                 if not found
                 {
-                    result[] = rect
+                    deref result = rect
                     found    = true
                     continue
                 }
@@ -1118,7 +1118,7 @@ impl HtmlPainter
     }
 
     // Paints the part of a text run the reader selected, behind the run itself.
-    private mtd paintSelectionHit(item: const *HtmlInlineItem, alpha: f32, x: f32, y: f32)
+    private mtd paintSelectionHit(item: *const HtmlInlineItem, alpha: f32, x: f32, y: f32)
     {
         let range = .selectionRangeInNode(item.node)
         if not range.has or range.end <= item.sourceStart or range.start >= item.sourceEnd
@@ -1132,7 +1132,7 @@ impl HtmlPainter
 
     // Marks the part of a text run covered by the current find result. Source offsets remain on
     // each inline item, so a match split by wrapping or inline markup still paints continuously.
-    private mtd paintSearchHit(item: const *HtmlInlineItem, alpha: f32, x: f32, y: f32)
+    private mtd paintSearchHit(item: *const HtmlInlineItem, alpha: f32, x: f32, y: f32)
     {
         if item.node != .searchNode or .searchEnd <= item.sourceStart or .searchStart >= item.sourceEnd
         {
@@ -1144,7 +1144,7 @@ impl HtmlPainter
     }
 
     // Fills the highlight band a marked part of a run sits on.
-    private mtd paintRunBand(item: const *HtmlInlineItem, left, width, alpha, y: f32)
+    private mtd paintRunBand(item: *const HtmlInlineItem, left, width, alpha, y: f32)
     {
         if width <= 0
         {
@@ -1759,7 +1759,7 @@ impl HtmlPainter
         let range  = htmlLineItemRange(target, point.y - inner.y, point.y - inner.y)
         for index in range.first until range.last
         {
-            let item = &target.items[index]
+            let item = ref target.items[index]
             if not item.visible
             {
                 continue
@@ -1926,7 +1926,7 @@ impl HtmlPainter
         result.distance = Swag.F32.Max
         if .layout.root != HtmlNoNode
         {
-            .textHitBox(.layout.root, point, Math.Point{0, -.scrollY}, &result)
+            .textHitBox(.layout.root, point, Math.Point{0, -.scrollY}, ref result)
         }
 
         return result
@@ -1961,7 +1961,7 @@ impl HtmlPainter
         let range  = htmlLineItemRange(target, point.y - inner.y, point.y - inner.y)
         for index in range.first until range.last
         {
-            let item = &target.items[index]
+            let item = ref target.items[index]
             if not item.visible
             {
                 continue
@@ -2029,7 +2029,7 @@ impl HtmlPainter
 
     // Returns the source offset nearest to a horizontal position inside a run, on the rune
     // boundary the midpoint rule selects.
-    private mtd offsetAtRun(item: const *HtmlInlineItem, localX: f32)->u64
+    private mtd offsetAtRun(item: *const HtmlInlineItem, localX: f32)->u64
     {
         let sourceLength = item.sourceEnd - item.sourceStart
         if sourceLength != item.textCount or not sourceLength
@@ -2068,7 +2068,7 @@ impl HtmlPainter
 
         var lastBox = HtmlNoNode
         var lastY   = 0.0_f32
-        .collectBox(.layout.root, result, &lastBox, &lastY)
+        .collectBox(.layout.root, result, ref lastBox, ref lastY)
     }
 
     private mtd collectBox(box: u32, result: *String, lastBox: *u32, lastY: *f32)
@@ -2076,7 +2076,7 @@ impl HtmlPainter
         let target = .layout.constBox(box)
         for index in target.items.count
         {
-            let item = &target.items[index]
+            let item = ref target.items[index]
             if item.kind == .Atomic
             {
                 if item.box != HtmlNoNode
@@ -2098,15 +2098,15 @@ impl HtmlPainter
                 continue
             }
 
-            if lastBox[] != HtmlNoNode
+            if deref lastBox != HtmlNoNode
             {
-                if lastBox[] != box
+                if deref lastBox != box
                 {
-                    result[] += "\n"
+                    deref result += "\n"
                 }
-                else if item.y != lastY[]
+                else if item.y != deref lastY
                 {
-                    result[] += " "
+                    deref result += " "
                 }
             }
 
@@ -2118,16 +2118,16 @@ impl HtmlPainter
                 let end   = Math.min(range.end, item.sourceEnd) - item.sourceStart
                 if start < end
                 {
-                    result[] += text[start until end]
+                    deref result += text[start until end]
                 }
             }
             else
             {
-                result[] += text
+                deref result += text
             }
 
-            lastBox[] = box
-            lastY[]   = item.y
+            deref lastBox = box
+            deref lastY   = item.y
         }
 
         for child in target.children

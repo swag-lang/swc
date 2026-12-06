@@ -26,7 +26,7 @@ private func widenChannel8(first, second, mask: Simd.U8x16)->Simd.U16x8
 }
 
 #[Swag.Inline]
-private func(const Pixels: u64) convertPixels(source: const [*] u8, target: [*] u8, groupBytes: u64, redMask, greenMask, blueMask: Simd.U8x16)->{cb: Simd.S16x8, cr: Simd.S16x8}
+private func convertPixels!{Pixels: u64}(source: [*] const u8, target: [*] u8, groupBytes: u64, redMask, greenMask, blueMask: Simd.U8x16)->{cb: Simd.S16x8, cr: Simd.S16x8}
 {
     let first = Simd.load(source)
     var redLanes, greenLanes, blueLanes: Simd.U16x8
@@ -64,7 +64,7 @@ private func(const Pixels: u64) convertPixels(source: const [*] u8, target: [*] 
 }
 
 #[Swag.Inline]
-private func(StepX: u64, StepY: u64) storeChroma8(target: [*] u8, samples: Simd.S16x8)
+private func storeChroma8!{StepX: u64, StepY: u64}(target: [*] u8, samples: Simd.S16x8)
 {
     #static if StepX == 1
     {
@@ -84,7 +84,7 @@ private func(StepX: u64, StepY: u64) storeChroma8(target: [*] u8, samples: Simd.
 }
 
 #[Swag.Inline]
-private func(StepX: u64, StepY: u64) storeChroma4(target: [*] u8, samples: Simd.S16x8)
+private func storeChroma4!{StepX: u64, StepY: u64}(target: [*] u8, samples: Simd.S16x8)
 {
     #static if StepX == 1
     {
@@ -99,7 +99,7 @@ private func(StepX: u64, StepY: u64) storeChroma4(target: [*] u8, samples: Simd.
     }
 }
 
-private func(StepX: u64, StepY: u64) convertPlaneRows(image: const *Image, width, height, chromaWidth, first, end: u64, luma, cb, cr: [*] u8)
+private func convertPlaneRows!{StepX: u64, StepY: u64}(image: *const Image, width, height, chromaWidth, first, end: u64, luma, cb, cr: [*] u8)
 {
     let redIndex  = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8 ? 0_u64 : 2_u64
     let blueIndex = 2 - redIndex
@@ -187,7 +187,7 @@ private func(StepX: u64, StepY: u64) convertPlaneRows(image: const *Image, width
     }
 }
 
-private func(StepX: u64, StepY: u64) convertPlanes(image: const *Image, width, height, chromaWidth, chromaHeight: u64, luma, cb, cr: [*] u8)
+private func convertPlanes!{StepX: u64, StepY: u64}(image: *const Image, width, height, chromaWidth, chromaHeight: u64, luma, cb, cr: [*] u8)
 {
     const MinParallelPixels = StepX == 1 ? 3840_u64 * 2160 : 1920_u64 * 1080
     let workers = width * height >= MinParallelPixels ? Swag.workerCount() : 1_u32
@@ -239,7 +239,7 @@ private func convertFourPacked411(source: Simd.U8x16, luma, cb, cr: [*] u8, pixe
     cr[0] = cast(u8, ((Swag.vecReduceAdd(v) + 2) >> 2))
 }
 
-private func convertPlaneRows411(image: const *Image, width, height, chromaWidth, firstRow, endRow: u64, luma, cb, cr: [*] u8)
+private func convertPlaneRows411(image: *const Image, width, height, chromaWidth, firstRow, endRow: u64, luma, cb, cr: [*] u8)
 {
     let redFirst  = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8
     let pixelSize = image.bytesPerPixel
@@ -264,15 +264,15 @@ private func convertPlaneRows411(image: const *Image, width, height, chromaWidth
         {
             // The final four RGB24 pixels have only twelve readable bytes.
             let end  = source + complete * groupSize
-            let low  = cast(const [*] u64, end)[0]
-            let high = cast(u64, cast(const [*] u32, end + 8)[0])
+            let low  = cast([*] const u64, end)[0]
+            let high = cast(u64, cast([*] const u32, end + 8)[0])
             let tail = cast #bit(Simd.U8x16, cast(Simd.U64x2, [low, high]))
             convertFourPacked411(tail, y + complete * 4, u + complete, v + complete, pixelMask)
         }
     }
 }
 
-private func convertPlanes411(image: const *Image, width, height, chromaWidth: u64, luma, cb, cr: [*] u8)
+private func convertPlanes411(image: *const Image, width, height, chromaWidth: u64, luma, cb, cr: [*] u8)
 {
     const MinParallelPixels = 1920_u64 * 1080
     let workers = width * height >= MinParallelPixels ? Swag.workerCount() : 1_u32
@@ -310,13 +310,13 @@ impl IEncoder for Encoder
 {
     mtd impl format()->StreamFormat => {"Y4M - YUV4MPEG2 video", ".y4m"}
 
-    mtd impl begin(sink: *ByteSink, info: StreamInfo, options: any?) fail
+    mtd impl begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
     {
         .info = info
         if options.buffer != null
         {
             Swag.assert(Swag.kindOf(options) == EncodeOptions)
-            .options = cast(const *EncodeOptions, unwrap options.buffer)[]
+            .options = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if (.options.chroma == .Yuv420 or .options.chroma == .Yuv422) and info.width & 1
@@ -390,10 +390,10 @@ impl IEncoder for Encoder
         let vPlane = uPlane + chromaSize
         switch .options.chroma
         {
-        case .Yuv411: convertPlanes411(&image, width, height, chromaWidth, yPlane, uPlane, vPlane)
-        case .Yuv420: convertPlanes!{2, 2}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
-        case .Yuv422: convertPlanes!{2, 1}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
-        case .Yuv444: convertPlanes!{1, 1}(&image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
+        case .Yuv411: convertPlanes411(ref image, width, height, chromaWidth, yPlane, uPlane, vPlane)
+        case .Yuv420: convertPlanes!{2, 2}(ref image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
+        case .Yuv422: convertPlanes!{2, 1}(ref image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
+        case .Yuv444: convertPlanes!{1, 1}(ref image, width, height, chromaWidth, chromaHeight, yPlane, uPlane, vPlane)
         }
 
         if not reserved

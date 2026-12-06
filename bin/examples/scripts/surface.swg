@@ -1,7 +1,7 @@
 // Gives standalone demos a caption above the drawing area.
 using Gui
 
-func runExample(width, height: s32, title: string, hook: HookEvent, canSize = true, init: (func(*Application))? = null) fail
+func runExample(width, height: s32, title: string, hook: HookEvent, canSize = true, init: maybe func(*Application) = null) fail
 {
     var app: Application
     var flags = SurfaceFlags.SmallCaption | .MinimizeButton | .CloseButton | .Border
@@ -16,7 +16,7 @@ func runExample(width, height: s32, title: string, hook: HookEvent, canSize = tr
     surface.setTitle(title)
     if init
     {
-        init(&app)
+        init(ref app)
     }
 
     surface.show()

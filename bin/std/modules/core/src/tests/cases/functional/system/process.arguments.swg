@@ -4,7 +4,7 @@
 func expectInvalidProcessArguments(info: Env.StartInfo)
 {
     var outcome: Swag.Error
-    discard catch Env.startProcess(info) as outcome
+    discard catch Env.startProcess(info) into outcome
 
     // The deliberately missing executable would produce a native lookup failure if the
     // invalid input reached the host. Validation must fail before any launch is attempted.
@@ -31,7 +31,7 @@ func expectInvalidProcessArguments(info: Env.StartInfo)
 
     var emptyNameEnvironment: Env.ProcessEnvironment
     emptyNameEnvironment.set("", "value")
-    expectInvalidProcessArguments({fileName: "/swag-missing-process", environment: &emptyNameEnvironment})
+    expectInvalidProcessArguments({fileName: "/swag-missing-process", environment: ref emptyNameEnvironment})
 }
 
 #[Swag.TestTag("process.arguments")]
@@ -39,8 +39,8 @@ func expectInvalidProcessArguments(info: Env.StartInfo)
 {
     var environment: Env.ProcessEnvironment
     environment.set("BAD=NAME", "value")
-    expectInvalidProcessArguments({fileName: "/swag-missing-process", environment: &environment})
+    expectInvalidProcessArguments({fileName: "/swag-missing-process", environment: ref environment})
     environment.clear()
     environment.set("GOOD_NAME", "embedded\0zero")
-    expectInvalidProcessArguments({fileName: "/swag-missing-process", environment: &environment})
+    expectInvalidProcessArguments({fileName: "/swag-missing-process", environment: ref environment})
 }

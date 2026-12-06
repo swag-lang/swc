@@ -27,18 +27,18 @@ func readGuardSleepStats(dataPath: string)->GuardSleepStats
 
     for line in lines
     {
-        discard timestamp.grep(line[])
+        discard timestamp.grep(deref line)
         currentMinute = expect StrConv.toS32(timestamp[5])
 
-        if shiftStart.grep(line[])
+        if shiftStart.grep(deref line)
         {
             currentGuard = expect StrConv.toS32(shiftStart[1])
         }
-        else if fallsAsleep.grep(line[])
+        else if fallsAsleep.grep(deref line)
         {
             sleepStart = currentMinute
         }
-        else if wakesUp.grep(line[])
+        else if wakesUp.grep(deref line)
         {
             while sleepStart < currentMinute
             {

@@ -57,7 +57,7 @@ internal struct ThemeImages
 {
     lock:           Swag.Mutex
     initialized:    bool
-    widgetsSource:  string?         // Static stock source, parsed only for an uncached scale.
+    widgetsSource:  maybe string         // Static stock source, parsed only for an uncached scale.
     widgets:        Svg.Drawing     // Vector widgets atlas, parsed once.
     widgetsRasters: HashTable!{s32, *Image}     // Raster image addresses stay stable as scales are added.
     icons:          IconAtlas       // Vector icon set, parsed once, with its own frames.
@@ -68,7 +68,7 @@ impl ThemeImages
     // Releases the theme-owned widget raster images.
     mtd opDrop()
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         for _, image in .widgetsRasters
         {
             Memory.delete(image)
@@ -125,13 +125,13 @@ internal func registerDefaultThemeResources(bundle: *Resources.Bundle)
 // The process-wide typeface cache is keyed by name. Include the override's digest so
 // distinct bundles and edits to the same file cannot reuse an older face. An override
 // that cannot be read or parsed falls back to the embedded face.
-private func themeTypeFace(res: const *Resources.Bundle, name: string)->*TypeFace fail
+private func themeTypeFace(res: *const Resources.Bundle, name: string)->*TypeFace fail
 {
     if res.isOverridden(name)
     {
         var loadErrOutcome: Swag.Error
         var bytes: #decltype(expect res.load(name))
-        catch { bytes = try res.load(name) } as loadErrOutcome
+        catch { bytes = try res.load(name) } into loadErrOutcome
         let loadErr = loadErrOutcome.value()
         if loadErr == null
         {
@@ -146,7 +146,7 @@ private func themeTypeFace(res: const *Resources.Bundle, name: string)->*TypeFac
         }
     }
 
-    for &entry in res.embedded where entry.name == name
+    for ref entry in res.embedded where entry.name == name
     {
         let bytes = unwrap entry.bytes
         if entry.zlibCompressed
@@ -160,9 +160,9 @@ private func themeTypeFace(res: const *Resources.Bundle, name: string)->*TypeFac
     fail Errors.FileNotFoundError{fileName: Errors.mkString(name)}
 }
 
-private func embeddedFontTypeFace(name: string, compressed: const [..] u8, uncompressedSize: u64)->*TypeFace fail
+private func embeddedFontTypeFace(name: string, compressed: [..] const u8, uncompressedSize: u64)->*TypeFace fail
 {
-    Sync.scopedLock(&g_EmbeddedFontFacesLock)
+    Sync.scopedLock(ref g_EmbeddedFontFacesLock)
     if let found = g_EmbeddedFontFaces.tryFind(name)
     {
         return found.value
@@ -230,7 +230,7 @@ func embeddedTypeFace(fixedPitch: bool, style: FontFamilyStyle)->*TypeFace fail
     return try embeddedFontTypeFace(ResFontRegularName, DefaultFontRegular, DefaultFontRegularSize)
 }
 
-private func systemCjkTypeFace()->*TypeFace? fail
+private func systemCjkTypeFace()->maybe *TypeFace fail
 {
     for name in CjkFontCandidates
     {
@@ -247,8 +247,8 @@ private func systemCjkTypeFace()->*TypeFace? fail
 
 private func defaultThemeImages()->*ThemeImages
 {
-    let cache = &g_DefaultThemeImages
-    Sync.scopedLock(&cache.lock)
+    let cache = ref g_DefaultThemeImages
+    Sync.scopedLock(ref cache.lock)
     if not cache.initialized
     {
         // The include payloads own their bytes for the process lifetime. Borrow them as strings
@@ -275,7 +275,7 @@ private func defaultThemeImages()->*ThemeImages
 // that cache across themes; disk overrides keep a cache owned by their theme.
 internal func themeWidgetsImage(cache: *ThemeImages, scale: f32)->*Image
 {
-    Sync.scopedLock(&cache.lock)
+    Sync.scopedLock(ref cache.lock)
 
     let key   = cast(s32, scale)
     let found = cache.widgetsRasters.tryFind(key)
@@ -284,13 +284,13 @@ internal func themeWidgetsImage(cache: *ThemeImages, scale: f32)->*Image
         return found.value
     }
 
-    if cache == &g_DefaultThemeImages
+    if cache == ref g_DefaultThemeImages
     {
         let bytes = themeWidgetRaster(key)
         if bytes
         {
             let image = Memory.new!{Image}()
-            image[] = decodeThemeRaster(bytes)
+            deref image = decodeThemeRaster(bytes)
             cache.widgetsRasters.add(key, image)
             return image
         }
@@ -314,26 +314,26 @@ internal func themeWidgetsImage(cache: *ThemeImages, scale: f32)->*Image
     }
 
     let image = Memory.new!{Image}()
-    image[] = cache.widgets.rasterize(w, h, ss)
+    deref image = cache.widgets.rasterize(w, h, ss)
     cache.widgetsRasters.add(key, image)
     return image
 }
 
 // A theme with disk art owns its parsed documents. Another bundle, or a later theme created
 // after a file changes, must not inherit a raster made from different bytes.
-private func themeDrawing(resources: const *Resources.Bundle, name: string, embedded: const [..] u8)->Svg.Drawing
+private func themeDrawing(resources: *const Resources.Bundle, name: string, embedded: [..] const u8)->Svg.Drawing
 {
     if resources.isOverridden(name)
     {
         var loadErrOutcome: Swag.Error
         var bytes: #decltype(expect resources.load(name))
-        catch { bytes = try resources.load(name) } as loadErrOutcome
+        catch { bytes = try resources.load(name) } into loadErrOutcome
         let loadErr = loadErrOutcome.value()
         if loadErr == null and not bytes.isEmpty()
         {
             var parseErrOutcome: Swag.Error
             var drawing:         #decltype(expect Svg.Drawing.parse(Swag.makeString(bytes.storage(), bytes.count)))
-            catch { drawing = try Svg.Drawing.parse(Swag.makeString(bytes.storage(), bytes.count)) } as parseErrOutcome
+            catch { drawing = try Svg.Drawing.parse(Swag.makeString(bytes.storage(), bytes.count)) } into parseErrOutcome
             let parseErr = parseErrOutcome.value()
             if parseErr == null
             {
@@ -372,7 +372,7 @@ struct ThemeResources
         fontDefaultFs: FontFamily     // Fixed-width font family at the default fixed font size of the metrics.
     }
 
-    cjkTypeFace:         *TypeFace?     // System face covering CJK text, or `null` when none was found.
+    cjkTypeFace:         maybe *TypeFace     // System face covering CJK text, or `null` when none was found.
     cjkTypeFaceResolved: bool           // Whether the system was already searched for that face.
 }
 
@@ -400,8 +400,8 @@ struct Theme
     // font the theme hands out therefore lives exactly as long as the renderer that will draw it.
     late fonts: *Pixel.FontCache
 
-    images:      *ThemeImages?
-    ownedImages: *ThemeImages?
+    images:      maybe *ThemeImages
+    ownedImages: maybe *ThemeImages
 }
 
 impl Theme
@@ -450,10 +450,10 @@ impl Theme
         var scratchRects   = .rects
 
         var tokens: File.TweakFile
-        tokens.registerFolder!{ThemePalette}(&palette)
-        tokens.registerFolder!{ThemeColors}(&scratchColors)
-        tokens.registerFolder!{ThemeMetrics}(&scratchMetrics)
-        tokens.registerFolder!{ThemeImageRects}(&scratchRects)
+        tokens.registerFolder!{ThemePalette}(ref palette)
+        tokens.registerFolder!{ThemeColors}(ref scratchColors)
+        tokens.registerFolder!{ThemeMetrics}(ref scratchMetrics)
+        tokens.registerFolder!{ThemeImageRects}(ref scratchRects)
         try tokens.parse(sheet)
 
         if palette != .palette
@@ -463,10 +463,10 @@ impl Theme
 
         var scratchPalette = .palette
         var parts: File.TweakFile
-        parts.registerFolder!{ThemePalette}(&scratchPalette)
-        parts.registerFolder!{ThemeColors}(&.colors)
-        parts.registerFolder!{ThemeMetrics}(&.metrics)
-        parts.registerFolder!{ThemeImageRects}(&.rects)
+        parts.registerFolder!{ThemePalette}(ref scratchPalette)
+        parts.registerFolder!{ThemeColors}(ref .colors)
+        parts.registerFolder!{ThemeMetrics}(ref .metrics)
+        parts.registerFolder!{ThemeImageRects}(ref .rects)
         try parts.parse(sheet)
     }
 
@@ -481,7 +481,7 @@ impl Theme
     }
 
     // Loads the theme sheet resource `name` from `resources` and applies it.
-    mtd loadSheet(resources: const *Resources.Bundle, name: string) fail
+    mtd loadSheet(resources: *const Resources.Bundle, name: string) fail
     {
         let bytes = try resources.load(name)
         try .applySheet(cast(string, bytes.toSlice()))
@@ -522,7 +522,7 @@ impl Theme
     // [[Gui.Theme.ensureAtlasScale]] cannot reuse a coarser atlas: building at 1 first would
     // throw that work away on every scaled display. Fonts and vector art resolve through
     // `resources`; an unreadable or malformed disk override falls back to its embedded source.
-    internal mtd setupDefault(renderer: IRenderer, resources: const *Resources.Bundle, dpiScale = 1.0_f32)
+    internal mtd setupDefault(renderer: IRenderer, resources: *const Resources.Bundle, dpiScale = 1.0_f32)
     {
         .initialized = true
         .fonts       = renderer.fontCache()
@@ -541,7 +541,7 @@ impl Theme
 
         .ensureAtlasScale(renderer, dpiScale)
 
-        .res.icons.setup(renderer, &.images.icons)
+        .res.icons.setup(renderer, ref .images.icons)
 
         .setupDefaultFonts(resources)
     }
@@ -564,7 +564,7 @@ impl Theme
         }
 
         let image    = themeWidgetsImage(.images orelse defaultThemeImages(), wanted)
-        let uploaded = renderer.addImage(image[])
+        let uploaded = renderer.addImage(deref image)
         if not uploaded.isValid()
         {
             return
@@ -572,7 +572,7 @@ impl Theme
 
         if .res.atlasScale > 0
         {
-            renderer.removeTexture(&.res.imgWidgets)
+            renderer.removeTexture(ref .res.imgWidgets)
         }
 
         .res.imgWidgets = uploaded
@@ -600,7 +600,7 @@ impl Theme
     //
     // Glyph metrics are rasterized on the CPU, so this works with either painter backend.
     // Idempotent.
-    private mtd setupDefaultFonts(resources: const *Resources.Bundle)
+    private mtd setupDefaultFonts(resources: *const Resources.Bundle)
     {
         with me.res
         {
@@ -721,7 +721,7 @@ impl Theme
             .res.cjkTypeFaceResolved = true
             var loadErrorOutcome: Swag.Error
             var face: #decltype(expect systemCjkTypeFace())
-            catch { face = try systemCjkTypeFace() } as loadErrorOutcome
+            catch { face = try systemCjkTypeFace() } into loadErrorOutcome
             let loadError = loadErrorOutcome.value()
             if loadError == null
             {

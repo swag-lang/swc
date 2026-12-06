@@ -33,7 +33,7 @@ private struct Chunk
 // let packed = try Compress.SnappyFrame.compress("hello, hello, hello")
 // let plain = try Compress.SnappyFrame.decompress(packed.toSlice(), maxOutputSize: 1024)
 // ```
-public func compress(buffer: const [..] u8)->Array!{u8} fail
+public func compress(buffer: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     result.add(StreamId)
@@ -45,7 +45,7 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
        allocator and
        Swag.kindOf(allocator) == allocatorType
     {
-        try compressBatches(&result, buffer, allocator)
+        try compressBatches(ref result, buffer, allocator)
     }
     else
     {
@@ -55,7 +55,7 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
             let count  = Math.min(ChunkBytes, buffer.count - offset)
             let block  = buffer[offset until offset + count]
             let packed = try Snappy.compress(block)
-            appendChunk(&result, block, packed.toSlice(), checksum(block))
+            appendChunk(ref result, block, packed.toSlice(), checksum(block))
             offset += count
         }
     }
@@ -63,7 +63,7 @@ public func compress(buffer: const [..] u8)->Array!{u8} fail
     return result
 }
 
-private func appendChunk(result: *Array!{u8}, plain, packed: const [..] u8, crc: u32)
+private func appendChunk(result: *Array!{u8}, plain, packed: [..] const u8, crc: u32)
 {
     let stored = packed.count >= plain.count
     let body   = stored ? plain : packed
@@ -73,7 +73,7 @@ private func appendChunk(result: *Array!{u8}, plain, packed: const [..] u8, crc:
     result.add(body)
 }
 
-private func compressBatches(result: *Array!{u8}, buffer: const [..] u8, allocator: Swag.IAllocator) fail
+private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator) fail
 {
     let chunks = (buffer.count - 1) / ChunkBytes + 1
     var first  = 0_u64
@@ -81,7 +81,7 @@ private func compressBatches(result: *Array!{u8}, buffer: const [..] u8, allocat
     {
         var output: [BatchSize] PackedChunk
         let count = Math.min(BatchSize, chunks - first)
-        try parallel for |&output, buffer, first, allocator| index in count
+        try parallel for |ref output, buffer, first, allocator| index in count
         {
             let offset = (first + index) * ChunkBytes
             let chunk  = buffer[offset until offset + Math.min(ChunkBytes, buffer.count - offset)]
@@ -111,10 +111,10 @@ private func compressBatches(result: *Array!{u8}, buffer: const [..] u8, allocat
 // decode concurrently. Malformed streams fail with [[Core.Errors.InvalidFormatError]].
 // Reserved unskippable chunks and output beyond the limit fail with
 // [[Core.Errors.UnsupportedFormatError]].
-public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fail
+public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fail
 {
     var result: #returntype
-    try decodeStream!{true}(&result, buffer, maxOutputSize)
+    try decodeStream!{true}(ref result, buffer, maxOutputSize)
     return result
 }
 
@@ -123,7 +123,7 @@ public func decompress(buffer: const [..] u8, maxOutputSize: u64)->Array!{u8} fa
 // The slices must be disjoint. Insufficient capacity fails with
 // [[Core.Errors.UnsupportedFormatError]]. The call can modify `output` before failing.
 // Successful calls preserve unused bytes. See [[Core.Compress.SnappyFrame.decompress]].
-public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
+public func decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
 {
     if lzBuffersOverlap(output, buffer)
     {
@@ -132,11 +132,11 @@ public func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
 
     var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
     defer result.buffer = null
-    try decodeStream!{false}(&result, buffer, output.count)
+    try decodeStream!{false}(ref result, buffer, output.count)
     return result.count
 }
 
-private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u8, limit: u64) fail
+private func decodeStream!{Owned: bool}(result: *Array!{u8}, buffer: [..] const u8, limit: u64) fail
 {
     if buffer.count < StreamId.count or not Slice.equals(buffer[until StreamId.count], StreamId)
     {
@@ -159,7 +159,7 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
             var size    = 0_u64
             while scanned < buffer.count and size < budget
             {
-                let chunk = try readChunk(buffer, &scanned)
+                let chunk = try readChunk(buffer, ref scanned)
                 if chunk.size > limit - size
                 {
                     fail UnsupportedFormatError{"Snappy output exceeds the configured limit"}
@@ -190,7 +190,7 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
         var count   = 0_u64
         while count < batchLimit and offset < buffer.count
         {
-            var chunk = try readChunk(buffer, &offset)
+            var chunk = try readChunk(buffer, ref offset)
             if not chunk.start
             {
                 break
@@ -221,7 +221,7 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
 
         if decoded >= 4 * ChunkBytes and count > 1
         {
-            try parallel for |&chunks, output, buffer| index in count
+            try parallel for |ref chunks, output, buffer| index in count
             {
                 try decodeChunk(output, buffer, chunks[index])
             }
@@ -238,26 +238,26 @@ private func(Owned: bool) decodeStream(result: *Array!{u8}, buffer: const [..] u
     }
 }
 
-private func readChunk(buffer: const [..] u8, offset: *u64)->Chunk fail
+private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
 {
-    while offset[] < buffer.count
+    while deref offset < buffer.count
     {
-        if buffer.count - offset[] < 4
+        if buffer.count - deref offset < 4
         {
             fail InvalidFormatError{"truncated Snappy chunk header"}
         }
 
-        let header = readLe32(buffer.buffer + offset[])
+        let header = readLe32(buffer.buffer + deref offset)
         let kind   = header & 255
         let size   = cast(u64, header >> 8)
-        let start  = offset[] + 4
+        let start  = deref offset + 4
         if size > buffer.count - start
         {
             fail InvalidFormatError{"truncated Snappy chunk"}
         }
 
         let end = start + size
-        offset[] = end
+        deref offset = end
 
         if kind >= 0x80
         {
@@ -301,7 +301,7 @@ private func readChunk(buffer: const [..] u8, offset: *u64)->Chunk fail
     return {}
 }
 
-private func decodeChunk(output: [..] u8, buffer: const [..] u8, chunk: Chunk) fail
+private func decodeChunk(output: [..] u8, buffer: [..] const u8, chunk: Chunk) fail
 {
     var plain  = output[chunk.position until chunk.position + chunk.size]
     let packed = buffer[chunk.start until chunk.end]
@@ -324,7 +324,7 @@ private func decodeChunk(output: [..] u8, buffer: const [..] u8, chunk: Chunk) f
 }
 
 #[Swag.Inline]
-private func checksum(bytes: const [..] u8)->u32
+private func checksum(bytes: [..] const u8)->u32
 {
     return Swag.ror(Hash.crc32c(bytes), 15) + #wrap 0xA282EAD8_u32
 }

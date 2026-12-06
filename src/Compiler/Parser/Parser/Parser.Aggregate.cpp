@@ -252,20 +252,29 @@ AstNodeRef Parser::parseStructDecl()
 template<AstNodeId ID>
 AstNodeRef Parser::parseAggregateDecl()
 {
-    auto [nodeRef, nodePtr] = ast_->makeNode<ID>(consume());
+    const TokenRef tokKeyword = ref();
+    auto [nodeRef, nodePtr]   = ast_->makeNode<ID>(consume());
 
-    if (is(TokenId::SymLeftParen))
-    {
-        nodePtr->spanGenericParamsRef = parseCompoundContent(AstNodeId::GenericParamList, TokenId::SymLeftParen);
-        if (nodePtr->spanGenericParamsRef.isInvalid())
-            skipTo({TokenId::SymLeftCurly});
-    }
-    else
-        nodePtr->spanGenericParamsRef.setInvalid();
+    // A generic list before the name is the previous spelling: read it, report it after the name.
+    TokenRef legacyOpenRef;
+    TokenRef legacyCloseRef;
+    nodePtr->spanGenericParamsRef = parseLegacyGenericParams(legacyOpenRef, legacyCloseRef);
+    if (legacyOpenRef.isValid() && nodePtr->spanGenericParamsRef.isInvalid())
+        skipTo({TokenId::SymLeftCurly});
 
     nodePtr->tokNameRef = expectAndConsume(TokenId::Identifier, DiagnosticId::parser_err_expected_token_fam_before);
     if (nodePtr->tokNameRef.isInvalid())
         skipTo({TokenId::SymLeftCurly});
+
+    if (isGenericParamListStart())
+    {
+        nodePtr->spanGenericParamsRef = parseGenericParamsAfterName();
+        if (nodePtr->spanGenericParamsRef.isInvalid())
+            skipTo({TokenId::SymLeftCurly});
+    }
+
+    if (legacyOpenRef.isValid())
+        reportLegacyGenericParams(tokKeyword, legacyOpenRef, legacyCloseRef, nodePtr->tokNameRef, {}, false);
 
     if constexpr (ID == AstNodeId::UnionDecl)
         nodePtr->nodeTagTypeRef = parseTaggedUnionTag();

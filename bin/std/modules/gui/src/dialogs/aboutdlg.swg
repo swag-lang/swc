@@ -28,8 +28,8 @@ public struct AboutDlg
         contentStack: *StackLayoutCtrl     // The one column the header, the message and the sections stand in.
     }
 
-    sectionsScroll: *ScrollWnd?           // Bounded column the added sections stand in.
-    sectionsStack:  *StackLayoutCtrl?     // Stack of headings and paragraphs inside that column.
+    sectionsScroll: maybe *ScrollWnd           // Bounded column the added sections stand in.
+    sectionsStack:  maybe *StackLayoutCtrl     // Stack of headings and paragraphs inside that column.
     fitsToContent:  bool                  // Whether the caller left the height to the content.
 
     sourceUrl: String     // Source page owned for the lifetime of an application about dialog.

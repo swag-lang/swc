@@ -130,11 +130,11 @@ func day6B()
         {
             if sx + dx < 0 or sx + dx >= w or sy + dy < 0 or sy + dy >= h
             {
-                arr.ptr2(sx, sy, w)[] = what
+                deref arr.ptr2(sx, sy, w) = what
                 return false
             }
 
-            if arr.ptr2(sx + dx, sy + dy, w)[] == '#'
+            if deref arr.ptr2(sx + dx, sy + dy, w) == '#'
             {
                 if dx == 0 and dy == -1
                 {
@@ -170,12 +170,12 @@ func day6B()
             {
                 what = 'O'
             }
-            else if r[] == what
+            else if deref r == what
             {
                 return true
             }
 
-            r[] = what
+            deref r = what
 
             sx += dx
             sy += dy
@@ -186,7 +186,7 @@ func day6B()
 
     // Time.Stopwatch.scopeMeasure()
 
-    discard test(&arr0, sx, sy, true)
+    discard test(ref arr0, sx, sy, true)
 
     var total = 0
     for v, index in arr0
@@ -199,7 +199,7 @@ func day6B()
         var arr1 = arr0
         arr1[index] = '#'
 
-        if test(&arr1, sx, sy, false)
+        if test(ref arr1, sx, sy, false)
         {
             total += 1
         }

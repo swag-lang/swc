@@ -68,7 +68,7 @@ struct BuyerList
 func parseBuyers(text: string)->BuyerList
 {
     var result: BuyerList
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos:    u32
     discard pos
     var inNum = false
@@ -226,8 +226,8 @@ func solve(text: string)->SolveResult
 {
     var buyers = parseBuyers(text)
     var result: SolveResult
-    result.part1 = solvePart1(&buyers, 2000)
-    let p2 = solvePart2(&buyers, 2000)
+    result.part1 = solvePart1(ref buyers, 2000)
+    let p2 = solvePart2(ref buyers, 2000)
     result.part2 = p2.bestBananas
     return result
 }
@@ -270,7 +270,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var buyers = parseBuyers(SamplePart1)
-    Swag.require(solvePart1(&buyers, 2000) == 37327623_u64)
+    Swag.require(solvePart1(ref buyers, 2000) == 37327623_u64)
 }
 
 // encodeSeq inline
@@ -307,7 +307,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var buyers = parseBuyers(SamplePart2)
-    let p2     = solvePart2(&buyers, 2000)
+    let p2     = solvePart2(ref buyers, 2000)
     Swag.require(p2.bestBananas == 23_u64)
 }
 
@@ -322,7 +322,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var sr: SolveResult
-    with &sr
+    with ref sr
     {
         .part1 = 111
         .part2 = 222
@@ -341,9 +341,9 @@ struct SliceBuf
 impl SliceBuf
 {
     #[Swag.Inline]
-    mtd asSlice()->const [..] u8
+    mtd asSlice()->[..] const u8
     {
-        return Swag.makeSlice(&me.data[0], cast(u64, me.len))
+        return Swag.makeSlice(ref me.data[0], cast(u64, me.len))
     }
 }
 

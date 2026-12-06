@@ -608,7 +608,6 @@ AstNodeRef Parser::parseGenerated(TaskContext& ctx, Ast& ast, SourceView& srcVie
     closureCaptureStopDepthBracket_ = 0xFFFFFFFFu;
     closureCaptureStopDepthCurly_   = 0xFFFFFFFFu;
     lastStatementRef_               = AstNodeRef::invalid();
-    catchErrTokRef_                 = TokenRef::invalid();
     blockHeaderDepthParen_          = 0xFFFFFFFFu;
     blockHeaderDepthBracket_        = 0xFFFFFFFFu;
     blockHeaderDepthCurly_          = 0xFFFFFFFFu;
@@ -1052,7 +1051,6 @@ void Parser::parse(TaskContext& ctx, Ast& ast)
     closureCaptureStopDepthBracket_ = 0xFFFFFFFFu;
     closureCaptureStopDepthCurly_   = 0xFFFFFFFFu;
     lastStatementRef_               = AstNodeRef::invalid();
-    catchErrTokRef_                 = TokenRef::invalid();
     blockHeaderDepthParen_          = 0xFFFFFFFFu;
     blockHeaderDepthBracket_        = 0xFFFFFFFFu;
     blockHeaderDepthCurly_          = 0xFFFFFFFFu;

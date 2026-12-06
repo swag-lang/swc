@@ -25,8 +25,8 @@ using Swag, Core, Audio, Pixel
     var audioBlock = 0_u64
     for frame in 120_u64
     {
-        expect nv12.convertFrom(&image)
-        expect writer.addPacket(expect video.encode(&nv12, frame * 1_500, 1_500))
+        expect nv12.convertFrom(ref image)
+        expect writer.addPacket(expect video.encode(ref nv12, frame * 1_500, 1_500))
         while audioBlock < 94 and audioBlock * 1_024 < (frame + 1) * 800
         {
             var samples: [2 * 1_024] s16
@@ -42,7 +42,7 @@ using Swag, Core, Audio, Pixel
             }
 
             var packet: Array!{u8}
-            expect audio.encode(Swag.makeSlice(&samples[0], samples.count), &packet)
+            expect audio.encode(Swag.makeSlice(ref samples[0], samples.count), ref packet)
             expect writer.addAudioPacket(EncodedPacket{packet.toSlice(), audioBlock * 1_024,
                                                        audioBlock * 1_024, 1_024, true})
             audioBlock += 1
@@ -58,7 +58,7 @@ using Swag, Core, Audio, Pixel
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 120 and reader.audioTrackCount() == 1)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 119)
+    expect reader.decodeFramePlanesInto(ref decoded, 119)
     Swag.require(Slice.equals(decoded.luma.toSlice(), nv12.luma()))
     let uv = nv12.chroma()
     for index in decoded.chromaB.count
@@ -125,14 +125,14 @@ using Swag, Core, Audio, Pixel
     {
         if frame % 2
         {
-            expect nv12.convertFrom(&moved)
+            expect nv12.convertFrom(ref moved)
         }
         else
         {
-            expect nv12.convertFrom(&first)
+            expect nv12.convertFrom(ref first)
         }
 
-        let packet = expect video.encode(&nv12, frame * 1_500, 1_500)
+        let packet = expect video.encode(ref nv12, frame * 1_500, 1_500)
         if frame > 0
         {
             Swag.require(packet.bytes.count < 250_000)
@@ -142,7 +142,7 @@ using Swag, Core, Audio, Pixel
         while audioBlock < 94 and audioBlock * 1_024 < (frame + 1) * 800
         {
             var encoded: Array!{u8}
-            expect audio.encode(Swag.makeSlice(&samples[0], samples.count), &encoded)
+            expect audio.encode(Swag.makeSlice(ref samples[0], samples.count), ref encoded)
             expect writer.addAudioPacket(EncodedPacket{encoded.toSlice(), audioBlock * 1_024,
                                                        audioBlock * 1_024, 1_024, true})
             audioBlock += 1
@@ -157,7 +157,7 @@ using Swag, Core, Audio, Pixel
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 120 and reader.audioTrackCount() == 1)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 119)
+    expect reader.decodeFramePlanesInto(ref decoded, 119)
     Swag.require(Slice.equals(decoded.luma.toSlice(), nv12.luma()))
     let uv = nv12.chroma()
     for index in decoded.chromaB.count

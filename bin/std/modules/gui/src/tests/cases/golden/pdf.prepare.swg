@@ -38,7 +38,7 @@ func heaviestPage(name: string)->{ reader: Reader, index: u64 }
     readyPg.prepare(Scale)
     let actual = expect readyPg.render({scale: Scale, maxDimension: 8192})
 
-    Pixel.Testing.assertImagesNear(&expected, &actual, "pdf.prepare.slides")
+    Pixel.Testing.assertImagesNear(ref expected, ref actual, "pdf.prepare.slides")
 }
 
 // A page prepared for a fine scale is prepared for every coarser one, so a reader who zoomed in
@@ -57,5 +57,5 @@ func heaviestPage(name: string)->{ reader: Reader, index: u64 }
 
     // The finer flattening is what both now draw, so the two agree to within the segment a curve
     // gains from it rather than exactly.
-    Pixel.Testing.assertImagesNear(&expected, &actual, "pdf.prepare.finer", {maxChannelDelta: 255, maxDifferentPixels: 4000})
+    Pixel.Testing.assertImagesNear(ref expected, ref actual, "pdf.prepare.finer", {maxChannelDelta: 255, maxDifferentPixels: 4000})
 }

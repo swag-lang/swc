@@ -233,7 +233,7 @@ namespace compiler302
     #test
     {
         let str = "ABCD"
-        let p: const [*] u8 = str.buffer
+        let p: [*] const u8 = str.buffer
         Swag.require(p[0] == cast(u8, 'A'_rune))
         Swag.require(p[1] == cast(u8, 'B'_rune))
         Swag.require(p[2] == cast(u8, 'C'_rune))

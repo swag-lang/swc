@@ -60,7 +60,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let popup = PopupListCtrl.create(&host.root)
+    let popup = PopupListCtrl.create(ref host.root)
     popup.itemHeight      = 30
     popup.separatorHeight = 8
     popup.maximumHeight   = 30
@@ -71,8 +71,8 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     popup.show(20, 20, 120)
     var atlasImage = Image.create(8, 8, .RGBA8)
     atlasImage.fill(Argb.Lime)
-    var atlas = ImageList.create(host.app.renderer.addImage(&atlasImage), 8, 8, 1)
-    let icon  = Icon.from(&atlas, 0, 16, 16)
+    var atlas = ImageList.create(host.app.renderer.addImage(ref atlasImage), 8, 8, 1)
+    let icon  = Icon.from(ref atlas, 0, 16, 16)
     popup.setItemIcon(0, icon)
     Swag.require(popup.items[0]!.icon == icon)
     popup.scrollWnd.setScrollPos(0, 33)
@@ -86,11 +86,11 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
 
     PopupVisibilityOpenCount  = 0
     PopupVisibilityCloseCount = 0
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.popupItemHeight    = 36
     combo.popupIconSize      = 32
     combo.maximumPopupHeight = 72
-    combo.sigPopupChanged    += &popupVisibilityChanged
+    combo.sigPopupChanged    += ref popupVisibilityChanged
     for index in 8
     {
         combo.addItem(Format.toString("Entry %", index))
@@ -115,9 +115,9 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     PopupVisibilityCloseSawDetached  = false
     PopupVisibilityCloseSawLivePopup = false
 
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.addItem("Before close")
-    combo.sigPopupChanged += &popupVisibilityReenterClose
+    combo.sigPopupChanged += ref popupVisibilityReenterClose
     host.click({100, 33})
     let closingPopup = combo.popup
     Swag.require(closingPopup != null)
@@ -140,8 +140,8 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     host.recordCommands()
     PopupHeadlessChangedCount = 0
 
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
-    combo.sigChanged += &popupHeadlessChanged
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
+    combo.sigChanged += ref popupHeadlessChanged
     combo.addItem("One")
     combo.addItem("Two", PopupHeadless_Item2)
     combo.addItem("Three")
@@ -168,7 +168,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 200)
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.addItem("One")
     combo.addItem("Two")
 
@@ -190,7 +190,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 200)
-    let popup = PopupListCtrl.create(&host.root)
+    let popup = PopupListCtrl.create(ref host.root)
     Swag.require(popup.itemHeight == 24)
     Swag.require(popup.iconSize == 16)
     popup.addItem("A")
@@ -217,7 +217,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 200)
-    let popup    = PopupListCtrl.create(&host.root)
+    let popup    = PopupListCtrl.create(ref host.root)
     let expected = "PopupList.Dynamic.Command.Identifier"
     var source   = Core.String.from(expected)
     let item     = popup.addItem("Entry", source.toString())
@@ -231,7 +231,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 240)
-    let popup = PopupListCtrl.create(&host.root)
+    let popup = PopupListCtrl.create(ref host.root)
     popup.maximumHeight = 90
     for index in 20
     {
@@ -262,7 +262,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
         var host: Testing.HeadlessHost
         host.setup(320, 240, scale)
 
-        let popup = PopupListCtrl.create(&host.root)
+        let popup = PopupListCtrl.create(ref host.root)
         popup.maximumHeight = 240
         for count in 8
         {
@@ -289,7 +289,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     var host: Testing.HeadlessHost
     host.setup(240, 200)
 
-    let popup = PopupListCtrl.create(&host.root)
+    let popup = PopupListCtrl.create(ref host.root)
     popup.addItem("A")
     popup.addItem("B")
     popup.setSelectedIndex(1)
@@ -301,7 +301,7 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     popup.destroy()
     host.pump()
 
-    let marked = PopupListCtrl.create(&host.root)
+    let marked = PopupListCtrl.create(ref host.root)
     marked.markSelectionOnly = true
     marked.addItem("A")
     marked.addItem("B")
@@ -329,9 +329,9 @@ func popupVisibilityReenterClose(wnd: *Wnd, popup: *PopupListCtrl, opened: bool)
     PopupListContentPaintCount = 0
     PopupListContentPaintFlags = .None
 
-    let popup = PopupListCtrl.create(&host.root)
+    let popup = PopupListCtrl.create(ref host.root)
     let item  = popup.addItem("")
-    item.contentPainter = &popupListContentPainter
+    item.contentPainter = ref popupListContentPainter
     popup.setSelectedIndex(0)
     popup.show(20, 20, 100)
     discard host.render()

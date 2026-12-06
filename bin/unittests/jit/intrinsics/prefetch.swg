@@ -11,8 +11,8 @@
             data[i] = cast(u8, i)
         }
 
-        Swag.prefetch(&data[0])
-        Swag.prefetch(&data[32])
+        Swag.prefetch(ref data[0])
+        Swag.prefetch(ref data[32])
         Swag.prefetch(data.buffer + data.count)
         Swag.prefetch(null)
 

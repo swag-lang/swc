@@ -116,7 +116,7 @@ struct LiteralSetTarget
 impl LiteralSetTarget
 {
     #[Swag.Implicit]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         #static switch suffix
         {
@@ -147,7 +147,7 @@ struct LiteralOverloadTarget
 impl LiteralOverloadTarget
 {
     #[Swag.Implicit]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         .tag = 10
 
@@ -171,7 +171,7 @@ impl LiteralOverloadTarget
     }
 
     #[Swag.Implicit]
-    mtd(suffix: string) opSetLiteral(value: f32)
+    mtd opSetLiteral!{suffix: string}(value: f32)
     {
         .tag = 20
 
@@ -246,8 +246,8 @@ func semaTest004()
 func semaTest005()
 {
     var target = SetTarget{}
-    let ptr    = &target
-    ptr[] = 99_s32
+    let ptr    = ref target
+    deref ptr = 99_s32
 }
 
 func semaTest006()

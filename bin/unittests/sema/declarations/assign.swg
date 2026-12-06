@@ -3,9 +3,9 @@
 func semaTest001()
 {
     var x:   s32
-    var ptr: [*] s32 = cast([*] s32, &x)
+    var ptr: [*] s32 = cast([*] s32, ref x)
     ptr += 1
-    var ptr1: const [*] s32 = cast(const [*] s32, &x)
+    var ptr1: [*] const s32 = cast([*] const s32, ref x)
     ptr1 += 1
 }
 
@@ -31,9 +31,9 @@ func semaTest004()
 func semaTest005()
 {
     var value:    s32
-    var valueRef: *s32 = &value
-    valueRef[] = 42
-    valueRef[] += 1
+    var valueRef: *s32 = ref value
+    deref valueRef = 42
+    deref valueRef += 1
 }
 
 struct AssignRefValue
@@ -45,7 +45,7 @@ struct AssignRefValue
 func semaTest007()
 {
     var value:    AssignRefValue
-    var valueRef: *AssignRefValue = &value
+    var valueRef: *AssignRefValue = ref value
     let other:    AssignRefValue  = AssignRefValue{x: 4, y: 5}
     valueRef = other
 }
@@ -53,7 +53,7 @@ func semaTest007()
 func semaTest009()
 {
     var x: s32
-    var p: [*] s32 = cast([*] s32, &x)
+    var p: [*] s32 = cast([*] s32, ref x)
     var i: s32
     p += i
     p = p + i

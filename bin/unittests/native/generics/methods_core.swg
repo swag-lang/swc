@@ -1,6 +1,6 @@
 #global private
 
-struct(T) Container
+struct Container!{T}
 {
     value: T
     count: s32
@@ -19,7 +19,7 @@ impl Container
     mtd isCountEqual(n: s32)->bool => .count == n
 }
 
-struct(T, N: s32) FixedStack
+struct FixedStack!{T, N: s32}
 {
     data: [N] T
     top:  s32
@@ -39,7 +39,7 @@ impl FixedStack
     mtd size()->s32 => .top
 }
 
-struct(T, N: s32) Grid
+struct Grid!{T, N: s32}
 {
     cells: [N * N] T
 }

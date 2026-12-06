@@ -25,7 +25,7 @@ internal impl Properties
     mtd instanceCount(item: *PropertiesItem)->u64 => Math.max(item.dataInstances.count, 1)
 
     // Field address in instance 'k'. Falls back to the single 'data' pointer.
-    mtd instanceAddr(item: *PropertiesItem, k: u64)->*u8?
+    mtd instanceAddr(item: *PropertiesItem, k: u64)->maybe *u8
     {
         if k < item.dataInstances.count
         {
@@ -41,7 +41,7 @@ internal impl Properties
     // True when the item (or an ancestor) is a dynamic array.
     mtd isUnderDynamicArray(item: *PropertiesItem)->bool
     {
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if isDynamicArrayType(scan.type)
@@ -70,7 +70,7 @@ internal impl Properties
             let s0 = cast(*String, item.dataInstances[0])
             for i in 1 until n
             {
-                if cast(const *String, item.dataInstances[i])[] != s0[]
+                if deref cast(*const String, item.dataInstances[i]) != deref s0
                 {
                     return true
                 }
@@ -110,7 +110,7 @@ internal impl Properties
         {
             for i in 1 until n
             {
-                cast(*String, item.dataInstances[i])[] = cast(const *String, item.dataInstances[0])[]
+                deref cast(*String, item.dataInstances[i]) = deref cast(*const String, item.dataInstances[0])
             }
 
             return
@@ -191,7 +191,7 @@ internal impl Properties
         let n = .instanceCount(item)
         for k in n
         {
-            cast(*f32, unwrap (cast([*] u8?, .instanceAddr(item, k)) + byteOffset))[] = val
+            deref cast(*f32, unwrap (cast(maybe [*] u8, .instanceAddr(item, k)) + byteOffset)) = val
         }
     }
 
@@ -250,10 +250,10 @@ private impl Properties
     {
         switch sz
         {
-        case 1: return cast(u64, cast(const *u8, addr)[])
-        case 2: return cast(u64, cast(const *u16, addr)[])
-        case 4: return cast(u64, cast(const *u32, addr)[])
-        case 8: return cast(const *u64, addr)[]
+        case 1: return cast(u64, deref cast(*const u8, addr))
+        case 2: return cast(u64, deref cast(*const u16, addr))
+        case 4: return cast(u64, deref cast(*const u32, addr))
+        case 8: return deref cast(*const u64, addr)
         }
 
         return 0
@@ -263,10 +263,10 @@ private impl Properties
     {
         switch sz
         {
-        case 1: cast(*u8, addr)[] = cast(u8, val)
-        case 2: cast(*u16, addr)[] = cast(u16, val)
-        case 4: cast(*u32, addr)[] = cast(u32, val)
-        case 8: cast(*u64, addr)[] = val
+        case 1: deref cast(*u8, addr) = cast(u8, val)
+        case 2: deref cast(*u16, addr) = cast(u16, val)
+        case 4: deref cast(*u32, addr) = cast(u32, val)
+        case 8: deref cast(*u64, addr) = val
         }
     }
 }
@@ -284,7 +284,7 @@ private impl Properties
         return item.type.sizeof
     }
 
-    func isDynamicArrayType(t: typeinfo?)->bool
+    func isDynamicArrayType(t: maybe typeinfo)->bool
     {
         if t is Swag.TypeInfoStruct as info
         {

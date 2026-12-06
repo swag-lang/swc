@@ -7,12 +7,12 @@ alias Sums        = #simd [4] u64
 alias Dot         = #simd [8] s32
 
 #[Swag.NoInline]
-func accumulate(bytes: const [*] u8, coefficients: const [*] s8,
+func accumulate(bytes: [*] const u8, coefficients: [*] const s8,
                 sums: [*] u64, pairs: [*] s16, dot: [*] s32)
 {
     const Ones = cast(Pairs, [1_s16, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
-    let value    = cast(const [*] RawBytes, bytes)[0]
-    let weights  = cast(const [*] SignedBytes, coefficients)[0]
+    let value    = cast([*] const RawBytes, bytes)[0]
+    let weights  = cast([*] const SignedBytes, coefficients)[0]
     var zero: RawBytes
     let products = Swag.vecMulAddPairsSat(value, weights)
     cast([*] Sums, sums)[0]   = Swag.vecSumAbsDiff(value, zero)
@@ -57,15 +57,15 @@ func accumulate(bytes: const [*] u8, coefficients: const [*] s8,
 }
 
 #[Swag.NoInline]
-func reduceUnsigned(source: const [*] u64)->u64
+func reduceUnsigned(source: [*] const u64)->u64
 {
-    return Swag.vecReduceAdd(cast(const [*] Sums, source)[0])
+    return Swag.vecReduceAdd(cast([*] const Sums, source)[0])
 }
 
 #[Swag.NoInline]
-func reduceSigned(source: const [*] s32)->s32
+func reduceSigned(source: [*] const s32)->s32
 {
-    return Swag.vecReduceAdd(cast(const [*] Dot, source)[0])
+    return Swag.vecReduceAdd(cast([*] const Dot, source)[0])
 }
 
 #test

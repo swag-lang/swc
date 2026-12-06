@@ -430,7 +430,7 @@ func testUndoFuzzSelect(capture: *Capture, rng: *Random.Generator, count: u32)
 
         if op == 0
         {
-            testUndoFuzzSelect(f.capture, &rng, rng.nextU32(1, 4))
+            testUndoFuzzSelect(f.capture, ref rng, rng.nextU32(1, 4))
             with let u = f.capture.newUndo(.OffsetSelection)
             {
                 .newPosX = rng.nextS32(-8, 9)
@@ -441,19 +441,19 @@ func testUndoFuzzSelect(capture: *Capture, rng: *Random.Generator, count: u32)
         }
         else if op == 1
         {
-            testUndoFuzzSelect(f.capture, &rng, 2)
+            testUndoFuzzSelect(f.capture, ref rng, 2)
             f.capture.pushUndo(f.capture.newUndo(alignKinds[rng.nextU32(0, 6)]))
         }
         else if op == 2
         {
-            testUndoFuzzSelect(f.capture, &rng, 1)
+            testUndoFuzzSelect(f.capture, ref rng, 1)
             f.capture.pushUndo(f.capture.newUndo(arrangeKinds[rng.nextU32(0, 4)]))
         }
         else if op == 3
         {
             if f.capture.forms.count > 4
             {
-                testUndoFuzzSelect(f.capture, &rng, 1)
+                testUndoFuzzSelect(f.capture, ref rng, 1)
                 f.capture.pushUndo(f.capture.newUndo(.DeleteSelection))
             }
         }
@@ -485,12 +485,12 @@ func testUndoFuzzSelect(capture: *Capture, rng: *Random.Generator, count: u32)
         }
         else if op == 5
         {
-            testUndoFuzzSelect(f.capture, &rng, rng.nextU32(1, 4))
+            testUndoFuzzSelect(f.capture, ref rng, rng.nextU32(1, 4))
             f.capture.pushUndo(f.capture.newUndo(.ResetRotation))
         }
         else if op == 6
         {
-            testUndoFuzzSelect(f.capture, &rng, rng.nextU32(1, 3))
+            testUndoFuzzSelect(f.capture, ref rng, rng.nextU32(1, 3))
             let angle = cast(f32, rng.nextS32(0, 360))
 
             with let u = f.capture.newUndo(.SetTypedValue)
@@ -581,7 +581,7 @@ func testUndoFuzzSelect(capture: *Capture, rng: *Random.Generator, count: u32)
     }
 
     Swag.require(not f.capture.canUndo())
-    testUndoFuzzAssertState(f.capture, &snapInitial)
+    testUndoFuzzAssertState(f.capture, ref snapInitial)
 
     while f.capture.canRedo()
     {
@@ -589,12 +589,12 @@ func testUndoFuzzSelect(capture: *Capture, rng: *Random.Generator, count: u32)
     }
 
     Swag.require(not f.capture.canRedo())
-    testUndoFuzzAssertState(f.capture, &snapFinal)
+    testUndoFuzzAssertState(f.capture, ref snapFinal)
 
     while f.capture.canUndo()
     {
         f.capture.undo()
     }
 
-    testUndoFuzzAssertState(f.capture, &snapInitial)
+    testUndoFuzzAssertState(f.capture, ref snapInitial)
 }

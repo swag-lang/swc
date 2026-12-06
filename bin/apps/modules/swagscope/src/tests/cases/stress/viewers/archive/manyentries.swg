@@ -28,18 +28,18 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    shipFrame(&host)
+    shipFrame(ref host)
     var registry = createViewerPluginRegistry()
-    let window   = ViewerWindow.create(&host.surfaceWnd, #move registry)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, #move registry)
     window.thumbnailMode = true
     window.resize(900, 600)
     window.openFile(file)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "archive")
     let view = assume cast(*Archive.Panel, window.currentView)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.archive.entries.count == 1_500 and view.entryLines.count == 1_500)
     Swag.require(view.list.lineCount() == 1_501)
-    var image = host.render(&host.surfaceWnd)
+    var image = host.render(ref host.surfaceWnd)
     Swag.require(image.isValid())
 }

@@ -1,6 +1,6 @@
 #global private
 
-struct CallbackOwner { callback: (func||()->bool)? }
+struct CallbackOwner { callback: maybe func||()->bool }
 
 #test
 {

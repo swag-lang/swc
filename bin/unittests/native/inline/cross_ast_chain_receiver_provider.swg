@@ -33,7 +33,7 @@ impl Cell
     }
 }
 
-public struct(T) Slab
+public struct Slab!{T}
 {
     public cells: [4] T
 }
@@ -43,6 +43,6 @@ impl Slab
     #[Swag.Inline]
     mtd opIndexPtr(i: u64)->*T
     {
-        return &.cells[i]
+        return ref .cells[i]
     }
 }

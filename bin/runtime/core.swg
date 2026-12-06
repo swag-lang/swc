@@ -17,13 +17,13 @@ func __concreteAlias(type1: typeinfo)->typeinfo
         return type1
     }
 
-    let typeAlias = cast(const *TypeInfoAlias, cast(const *void, type1))
+    let typeAlias = cast(*const TypeInfoAlias, cast(*const void, type1))
     return __concreteAlias(typeAlias.rawType)
 }
 
-func __typeCompatible(toType, fromType: typeinfo?)->bool => __runtimeTypeCast(toType, fromType) != null
+func __typeCompatible(toType, fromType: maybe typeinfo)->bool => __runtimeTypeCast(toType, fromType) != null
 
-func __borrowAnyValue(toType, fromType: typeinfo?, ptr: *void?)->*void?
+func __borrowAnyValue(toType, fromType: maybe typeinfo, ptr: maybe *void)->maybe *void
 {
     if toType == null or fromType == null or ptr == null
     {
@@ -61,14 +61,14 @@ func __borrowAnyValue(toType, fromType: typeinfo?, ptr: *void?)->*void?
 struct DynamicViewVisit
 {
     type:     typeinfo
-    address:  *void?
-    previous: const *DynamicViewVisit?
+    address:  maybe *void
+    previous: maybe *const DynamicViewVisit
 }
 
 #[Swag.Inline]
-func __findDynamicView(toType, fromType: typeinfo, ptr: *void?, view: *Interface?, readOnly: bool)->*void? => __findDynamicViewImpl(toType, fromType, ptr, view, readOnly, null)
+func __findDynamicView(toType, fromType: typeinfo, ptr: maybe *void, view: maybe *Interface, readOnly: bool)->maybe *void => __findDynamicViewImpl(toType, fromType, ptr, view, readOnly, null)
 
-func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: *void?, view: *Interface?, readOnly: bool, previous: const *DynamicViewVisit?)->*void?
+func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: maybe *void, view: maybe *Interface, readOnly: bool, previous: maybe *const DynamicViewVisit)->maybe *void
 {
     if Swag.typeCmp(toType, fromType, .Strict)
     {
@@ -80,7 +80,7 @@ func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: *void?, view: *Inter
         return null
     }
 
-    let fromStruct = cast(const *TypeInfoStruct, cast(const *void, fromType))
+    let fromStruct = cast(*const TypeInfoStruct, cast(*const void, fromType))
     if toType.kind == .Interface
     {
         // The object's metadata carries its own tables, including across modules.
@@ -91,7 +91,7 @@ func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: *void?, view: *Inter
             {
                 if view != null
                 {
-                    view.itable = cast(const [*] ([*] void?), table)
+                    view.itable = cast([*] const maybe [*] void, table)
                 }
 
                 return ptr
@@ -107,7 +107,7 @@ func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: *void?, view: *Inter
     var visit = previous
     while visit
     {
-        if visit.address == ptr and cast(const *void, visit.type) == cast(const *void, fromType)
+        if visit.address == ptr and cast(*const void, visit.type) == cast(*const void, fromType)
         {
             return null
         }
@@ -124,12 +124,12 @@ func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: *void?, view: *Inter
             continue
         }
 
-        var fieldPtr = cast(*void?, (cast([*] u8, ptr) + field.offset))
+        var fieldPtr = cast(maybe *void, (cast([*] u8, ptr) + field.offset))
         if fieldType.kind == .Pointer
         {
-            let pointerType = cast(const *TypeInfoPointer, cast(const *void, fieldType))
+            let pointerType = cast(*const TypeInfoPointer, cast(*const void, fieldType))
             fieldType = __concreteAlias(pointerType.pointedType)
-            fieldPtr  = cast(*(*void?), unwrap fieldPtr)[]
+            fieldPtr  = deref cast(*maybe *void, unwrap fieldPtr)
         }
 
         if fieldPtr == null
@@ -137,7 +137,7 @@ func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: *void?, view: *Inter
             continue
         }
 
-        if let found = __findDynamicViewImpl(toType, fieldType, fieldPtr, view, readOnly, &current)
+        if let found = __findDynamicViewImpl(toType, fieldType, fieldPtr, view, readOnly, ref current)
         {
             return found
         }
@@ -158,7 +158,7 @@ func __hasDynamicBase(toType, fromType: typeinfo)->bool
         return false
     }
 
-    let info = cast(const *TypeInfoStruct, cast(const *void, fromType))
+    let info = cast(*const TypeInfoStruct, cast(*const void, fromType))
     for field in info.usingFields
     {
         let fieldType = __concreteAlias(unwrap field.pointedType)
@@ -183,7 +183,7 @@ func __containsDynamicSubobject(toType, fromType: typeinfo, ptr, expected: *void
         return false
     }
 
-    let info = cast(const *TypeInfoStruct, cast(const *void, fromType))
+    let info = cast(*const TypeInfoStruct, cast(*const void, fromType))
     for field in info.usingFields
     {
         let fieldType = __concreteAlias(unwrap field.pointedType)
@@ -202,7 +202,7 @@ func __containsDynamicSubobject(toType, fromType: typeinfo, ptr, expected: *void
     return false
 }
 
-func __findDynamicOwner(toType, fromType: typeinfo, ptr: *void, sourceType: typeinfo, sourcePtr: *void)->*void?
+func __findDynamicOwner(toType, fromType: typeinfo, ptr: *void, sourceType: typeinfo, sourcePtr: *void)->maybe *void
 {
     if Swag.typeCmp(toType, fromType, .Strict) and __containsDynamicSubobject(sourceType, fromType, ptr, sourcePtr)
     {
@@ -214,7 +214,7 @@ func __findDynamicOwner(toType, fromType: typeinfo, ptr: *void, sourceType: type
         return null
     }
 
-    let info = cast(const *TypeInfoStruct, cast(const *void, fromType))
+    let info = cast(*const TypeInfoStruct, cast(*const void, fromType))
     for field in info.usingFields
     {
         let fieldType = __concreteAlias(unwrap field.pointedType)
@@ -234,13 +234,13 @@ func __findDynamicOwner(toType, fromType: typeinfo, ptr: *void, sourceType: type
 }
 
 #[Swag.Inline]
-func __dynamicCast(toType, fromType: typeinfo?, ptr: *void?, view: *Interface?, allowNullObject: bool, matchedNull: *bool?)->*void? => __dynamicCastImpl(toType, fromType, ptr, view, allowNullObject, matchedNull, false, false)
+func __dynamicCast(toType, fromType: maybe typeinfo, ptr: maybe *void, view: maybe *Interface, allowNullObject: bool, matchedNull: maybe *bool)->maybe *void => __dynamicCastImpl(toType, fromType, ptr, view, allowNullObject, matchedNull, false, false)
 
-func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interface?, allowNullObject: bool, matchedNull: *bool?, borrowValue, readOnly: bool)->*void?
+func __dynamicCastImpl(toType, fromType: maybe typeinfo, ptr: maybe *void, view: maybe *Interface, allowNullObject: bool, matchedNull: maybe *bool, borrowValue, readOnly: bool)->maybe *void
 {
     if matchedNull != null
     {
-        matchedNull[] = false
+        deref matchedNull = false
     }
 
     if view != null
@@ -266,7 +266,7 @@ func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interfac
     var targetType = requestedType
     if not borrowValue and requestedType.kind == .Pointer
     {
-        targetType = __concreteAlias(cast(const *TypeInfoPointer, cast(const *void, requestedType)).pointedType)
+        targetType = __concreteAlias(cast(*const TypeInfoPointer, cast(*const void, requestedType)).pointedType)
     }
 
     if borrowValue
@@ -293,7 +293,7 @@ func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interfac
        requestedType.kind == .Pointer and
        Swag.typeCmp(sourceType, #typeof(null), .Strict)
     {
-        matchedNull[] = true
+        deref matchedNull = true
         return null
     }
 
@@ -316,12 +316,12 @@ func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interfac
             return null
         }
 
-        let pointerType = cast(const *TypeInfoPointer, cast(const *void, sourceType))
+        let pointerType = cast(*const TypeInfoPointer, cast(*const void, sourceType))
         sourceType = __concreteAlias(pointerType.pointedType)
-        sourcePtr  = cast(*(*void?), sourcePtr)[]
+        sourcePtr  = deref cast(*maybe *void, sourcePtr)
         if sourcePtr == null and matchedNull != null
         {
-            matchedNull[] = Swag.typeCmp(targetType, sourceType, .Strict) or
+            deref matchedNull = Swag.typeCmp(targetType, sourceType, .Strict) or
                             __hasDynamicBase(targetType, sourceType) or
                             __hasDynamicBase(sourceType, targetType)
         }
@@ -354,7 +354,7 @@ func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interfac
             return null
         }
 
-        sourceType        = cast(const *TypeInfo, unwrap sourceView.itable[0])
+        sourceType        = cast(*const TypeInfo, unwrap sourceView.itable[0])
         sourcePtr         = sourceView.obj
         acceptsNullObject = true
     }
@@ -382,11 +382,11 @@ func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interfac
 
     if sourceType.kind == .Struct
     {
-        let structType = cast(const *TypeInfoStruct, cast(const *void, sourceType))
+        let structType = cast(*const TypeInfoStruct, cast(*const void, sourceType))
         if let slots = structType.dynamicSlots
         {
             let slotAddress = cast([*] u8, sourcePtr) + slots[0].offset
-            let descriptor  = cast(*const *DynamicStructInfo, cast(*void, slotAddress))[]
+            let descriptor  = deref cast(**const DynamicStructInfo, cast(*void, slotAddress))
             sourcePtr  = cast(*void, (slotAddress - descriptor.offset))
             sourceType = descriptor.type
         }
@@ -404,7 +404,7 @@ func __dynamicCastImpl(toType, fromType: typeinfo?, ptr: *void?, view: *Interfac
 
 // A descriptor's public fields describe a type; only the hidden self reference proves
 // that this descriptor was issued by the compiler. Copying the fields cannot forge it.
-func __isCompilerType(type: typeinfo?)->bool
+func __isCompilerType(type: maybe typeinfo)->bool
 {
     if type == null
     {
@@ -412,19 +412,19 @@ func __isCompilerType(type: typeinfo?)->bool
     }
 
     const identityOffset = #sizeof(TypeInfo) - #sizeof(*void)
-    let address  = cast(const [*] u8, cast(const *void, type)) + identityOffset
-    let identity = cast(const *const *DynamicStructInfo, address)[]
-    return cast(const *void?, identity.runtimeType) == cast(const *void, type)
+    let address  = cast([*] const u8, cast(*const void, type)) + identityOffset
+    let identity = deref cast(*const (*const DynamicStructInfo), address)
+    return cast(maybe *const void, identity.runtimeType) == cast(*const void, type)
 }
 
 struct RuntimeTypeCastVisit
 {
     type:     typeinfo
     target:   typeinfo
-    previous: const *RuntimeTypeCastVisit?
+    previous: maybe *const RuntimeTypeCastVisit
 }
 
-func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: const *RuntimeTypeCastVisit?, readOnly = false)->bool
+func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: maybe *const RuntimeTypeCastVisit, readOnly = false)->bool
 {
     let target = __concreteAlias(toType)
     let source = __concreteAlias(fromType)
@@ -450,7 +450,7 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: const *Runtim
     var visit = previous
     while visit
     {
-        if cast(const *void, visit.type) == cast(const *void, source) and cast(const *void, visit.target) == cast(const *void, target)
+        if cast(*const void, visit.type) == cast(*const void, source) and cast(*const void, visit.target) == cast(*const void, target)
         {
             return false
         }
@@ -461,10 +461,10 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: const *Runtim
     let current = RuntimeTypeCastVisit{source, target, previous}
     if source.kind == .Pointer
     {
-        let pointer = cast(const *TypeInfoPointer, cast(const *void, source))
+        let pointer = cast(*const TypeInfoPointer, cast(*const void, source))
         if target.kind == .Interface
         {
-            return __runtimeTypeCompatible(target, pointer.pointedType, &current, (target.flags & .Const) != 0)
+            return __runtimeTypeCompatible(target, pointer.pointedType, ref current, (target.flags & .Const) != 0)
         }
 
         if target.kind != .Pointer
@@ -472,13 +472,13 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: const *Runtim
             return false
         }
 
-        let targetPointer = cast(const *TypeInfoPointer, cast(const *void, target))
+        let targetPointer = cast(*const TypeInfoPointer, cast(*const void, target))
         if Swag.typeCmp(targetPointer.pointedType, pointer.pointedType, .Strict)
         {
             return true
         }
 
-        return __runtimeTypeCompatible(targetPointer.pointedType, pointer.pointedType, &current, (target.flags & .Const) != 0)
+        return __runtimeTypeCompatible(targetPointer.pointedType, pointer.pointedType, ref current, (target.flags & .Const) != 0)
     }
 
     if source.kind != .Struct
@@ -486,7 +486,7 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: const *Runtim
         return false
     }
 
-    let info = cast(const *TypeInfoStruct, cast(const *void, source))
+    let info = cast(*const TypeInfoStruct, cast(*const void, source))
     if target.kind == .Interface
     {
         for entry in info.interfaces where entry.value != null
@@ -508,10 +508,10 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: const *Runtim
 
         if fieldType.kind == .Pointer
         {
-            fieldType = cast(const *TypeInfoPointer, cast(const *void, fieldType)).pointedType
+            fieldType = cast(*const TypeInfoPointer, cast(*const void, fieldType)).pointedType
         }
 
-        if __runtimeTypeCompatible(target, fieldType, &current, readOnly or (target.flags & .Const) != 0)
+        if __runtimeTypeCompatible(target, fieldType, ref current, readOnly or (target.flags & .Const) != 0)
         {
             return true
         }
@@ -525,7 +525,7 @@ func __runtimeCopyIgnoresConst(target: typeinfo)->bool
     var valueType = target
     while valueType.kind == .Alias
     {
-        let aliasInfo = cast(const *TypeInfoAlias, cast(const *void, valueType))
+        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, valueType))
         valueType = aliasInfo.rawType
     }
 
@@ -536,7 +536,7 @@ func __runtimeCopyIgnoresConst(target: typeinfo)->bool
 
     if valueType.kind == .Native
     {
-        let native = cast(const *TypeInfoNative, cast(const *void, valueType))
+        let native = cast(*const TypeInfoNative, cast(*const void, valueType))
         return native.nativeKind == .S8 or
                native.nativeKind == .S16 or
                native.nativeKind == .S32 or
@@ -560,7 +560,7 @@ func __runtimeTypeIsPointer(type: typeinfo)->bool
     var valueType = type
     while valueType.kind == .Alias
     {
-        let aliasInfo = cast(const *TypeInfoAlias, cast(const *void, valueType))
+        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, valueType))
         valueType = aliasInfo.rawType
     }
 
@@ -572,7 +572,7 @@ func __runtimeCopiesValue(type: typeinfo)->bool
     var valueType = type
     while valueType.kind == .Alias
     {
-        let aliasInfo = cast(const *TypeInfoAlias, cast(const *void, valueType))
+        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, valueType))
         valueType = aliasInfo.rawType
     }
 
@@ -584,7 +584,7 @@ func __runtimeCopiesValue(type: typeinfo)->bool
            __runtimeCopyIgnoresConst(valueType)
 }
 
-func __runtimeTypeCast(toType, fromType: typeinfo?)->typeinfo?
+func __runtimeTypeCast(toType, fromType: maybe typeinfo)->maybe typeinfo
 {
     if not __isCompilerType(toType) or not __isCompilerType(fromType)
     {
@@ -620,7 +620,7 @@ func __runtimeTypeCast(toType, fromType: typeinfo?)->typeinfo?
 
 struct RuntimeValueCastStorage
 {
-    value: const any?
+    value: maybe const any
     view:  Interface
 }
 
@@ -628,24 +628,24 @@ struct RuntimeValueCastStorage
 
 struct RuntimeAnyHeader
 {
-    value: *void?
-    type:  typeinfo?
+    value: maybe *void
+    type:  maybe typeinfo
 }
 
 #assert(#sizeof(RuntimeAnyHeader) == #sizeof(any))
 
-func __runtimeValueCast(toType: typeinfo?, source: const *(any?), storage: *void, readOnly: bool)->bool
+func __runtimeValueCast(toType: maybe typeinfo, source: *const maybe any, storage: *void, readOnly: bool)->bool
 {
     let result = cast(*RuntimeValueCastStorage, storage)
     result.value       = null
     result.view.obj    = null
     result.view.itable = null
-    if not __isCompilerType(toType) or source[] == null
+    if not __isCompilerType(toType) or deref source == null
     {
         return false
     }
 
-    let sourceHeader = cast(const *RuntimeAnyHeader, cast(const *void, source))
+    let sourceHeader = cast(*const RuntimeAnyHeader, cast(*const void, source))
     if not __isCompilerType(sourceHeader.type)
     {
         return false
@@ -681,7 +681,7 @@ func __runtimeValueCast(toType: typeinfo?, source: const *(any?), storage: *void
 
     if Swag.typeCmp(target, sourceType, .Strict)
     {
-        result.value = source[]
+        result.value = deref source
         return true
     }
 
@@ -691,10 +691,10 @@ func __runtimeValueCast(toType: typeinfo?, source: const *(any?), storage: *void
         return false
     }
 
-    let view: *Interface? = target.kind == .Interface ? &result.view : null
+    let view: maybe *Interface = target.kind == .Interface ? ref result.view : null
 
     // The result's constness is carried by the cast expression; lookup only reads this address.
-    let sourceData = cast #unconst(*void?, cast(const *void?, source[].buffer))
+    let sourceData = cast #unconst(maybe *void, cast(maybe *const void, (deref source).buffer))
     let found      = __dynamicCastImpl(target, sourceType, sourceData, view, false, null, true, readOnly or copyReadOnly)
     if target.kind == .Interface
     {
@@ -704,7 +704,7 @@ func __runtimeValueCast(toType: typeinfo?, source: const *(any?), storage: *void
         }
 
         result.view.obj = found
-        result.value    = Swag.makeAny(&result.view, target)
+        result.value    = Swag.makeAny(ref result.view, target)
         return true
     }
 
@@ -717,7 +717,7 @@ func __runtimeValueCast(toType: typeinfo?, source: const *(any?), storage: *void
     return true
 }
 
-func typeCmp(typeA, typeB: typeinfo?, cmpFlags: TypeCmpFlags)->bool
+func typeCmp(typeA, typeB: maybe typeinfo, cmpFlags: TypeCmpFlags)->bool
 {
     if not typeA and not typeB
     {
@@ -738,7 +738,7 @@ func typeCmp(typeA, typeB: typeinfo?, cmpFlags: TypeCmpFlags)->bool
        type1.flags & .PointerRef and
        type1.flags & .Const
     {
-        let typePointer = cast(const *Swag.TypeInfoPointer, cast(const *void, type1))
+        let typePointer = cast(*const Swag.TypeInfoPointer, cast(*const void, type1))
         return Swag.typeCmp(typePointer.pointedType, type2, cmpFlags)
     }
 
@@ -758,8 +758,8 @@ func typeCmp(typeA, typeB: typeinfo?, cmpFlags: TypeCmpFlags)->bool
 
     if type1.kind == TypeInfoKind.Native
     {
-        let native1 = cast(const *TypeInfoNative, cast(const *void, type1))
-        let native2 = cast(const *TypeInfoNative, cast(const *void, type2))
+        let native1 = cast(*const TypeInfoNative, cast(*const void, type1))
+        let native2 = cast(*const TypeInfoNative, cast(*const void, type2))
         if native1.nativeKind != native2.nativeKind
         {
             return false
@@ -776,8 +776,8 @@ func typeCmp(typeA, typeB: typeinfo?, cmpFlags: TypeCmpFlags)->bool
     // Tuples and records compare their reflected layouts field by field.
     if type1.flags & (.Tuple | .Record)
     {
-        let type1S  = cast(const *TypeInfoStruct, cast(const *void, type1))
-        let type2S  = cast(const *TypeInfoStruct, cast(const *void, type2))
+        let type1S  = cast(*const TypeInfoStruct, cast(*const void, type1))
+        let type2S  = cast(*const TypeInfoStruct, cast(*const void, type2))
         let fields1 = type1S.fields
         let fields2 = type2S.fields
         if fields1.count != fields2.count
@@ -830,7 +830,7 @@ func typeCmp(typeA, typeB: typeinfo?, cmpFlags: TypeCmpFlags)->bool
 
 ////////////////////////////////////////////////////////////
 
-func tableOf(structType, itfType: typeinfo?)->const *void?
+func tableOf(structType, itfType: maybe typeinfo)->maybe *const void
 {
     if not structType or not itfType or itfType.kind != .Interface
     {
@@ -866,7 +866,7 @@ const __MAX_ARGUMENTS = 512
 var __argv: [__MAX_ARGUMENTS] string = ""
 var __argc = 0_u32
 
-func __convertArgcArgv(args: const [*] u8?)
+func __convertArgcArgv(args: maybe [*] const u8)
 {
     if args == null
     {
@@ -875,29 +875,29 @@ func __convertArgcArgv(args: const [*] u8?)
 
     var cmdLine = args
     __argc = 0
-    while cmdLine[]
+    while deref cmdLine
     {
-        while cmdLine[] == ' '
+        while deref cmdLine == ' '
         {
             cmdLine += 1
         }
 
-        if cmdLine[] == 0
+        if deref cmdLine == 0
         {
             break
         }
 
-        if cmdLine[] == '"'
+        if deref cmdLine == '"'
         {
             cmdLine += 1
             let start = cmdLine
-            while cmdLine[] and cmdLine[] != '"'
+            while deref cmdLine and deref cmdLine != '"'
             {
                 cmdLine += 1
             }
 
             __argv[__argc] = cast(string, Swag.makeSlice(start, cast(u64, (cmdLine - start))))
-            if cmdLine[]
+            if deref cmdLine
             {
                 cmdLine += 1
             }
@@ -905,7 +905,7 @@ func __convertArgcArgv(args: const [*] u8?)
         else
         {
             let start = cmdLine
-            while cmdLine[] and cmdLine[] != ' '
+            while deref cmdLine and deref cmdLine != ' '
             {
                 cmdLine += 1
             }
@@ -919,14 +919,14 @@ func __convertArgcArgv(args: const [*] u8?)
             return
         }
 
-        while cmdLine[] and cmdLine[] == ' '
+        while deref cmdLine and deref cmdLine == ' '
         {
             cmdLine += 1
         }
     }
 }
 
-func args()->const [..] string
+func args()->[..] const string
 {
     if Swag.processInfo().arguments
     {
@@ -938,13 +938,13 @@ func args()->const [..] string
         __convertArgcArgv((Swag.processInfo().args).buffer)
     }
 
-    return Swag.makeSlice(&__argv[0], cast(u64, __argc))
+    return Swag.makeSlice(ref __argv[0], cast(u64, __argc))
 }
 
 ////////////////////////////////////////////////////////////
 
 // Make a build configuration copy
-const __buildCfg = #run Swag.compiler().getBuildCfg()![]
+const __buildCfg = #run deref unwrap Swag.compiler().getBuildCfg()
 
 func runtimeFlags() => Swag.getContext().runtimeFlags
 func jit()->bool    => Swag.getContext().runtimeFlags & .FromCompiler ? true : false
@@ -967,7 +967,7 @@ func __runtimeAllocator()->IAllocator
                 allocator.setup()
             }
 
-            cxt.allocator        = Swag.makeInterface(allocator, #typeof(allocator[]), IAllocator)
+            cxt.allocator        = Swag.makeInterface(allocator, #typeof(deref allocator), IAllocator)
             cxt.defaultAllocator = cxt.allocator
         }
     }

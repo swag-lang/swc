@@ -38,7 +38,7 @@ using Swag, Core
     let bytes = loadFontBytes("arial.ttf")
     let font  = expect buildPostFormat2Font(bytes.toSlice(), 200, 258, 201, 259, ["OnlyOne"], true)
     var rejected: Swag.Error
-    discard catch Face.load(font.toSlice()) as rejected
+    discard catch Face.load(font.toSlice()) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -105,9 +105,9 @@ using Swag, Core
 {
     let bytes = loadFontBytes("arial.ttf")
     var font  = expect buildPostFormat3Font(bytes.toSlice())
-    truncatePostTable(&font, 11)
+    truncatePostTable(ref font, 11)
     var rejected: Swag.Error
-    discard catch Face.load(font.toSlice()) as rejected
+    discard catch Face.load(font.toSlice()) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -116,10 +116,10 @@ using Swag, Core
 {
     var table: Array!{u8}
     table.resize(44)
-    writeBigU16(&table, 32, 5)
+    writeBigU16(ref table, 32, 5)
     for index in 5
     {
-        writeBigU16(&table, 34 + index * 2, cast(u16, 258 + index))
+        writeBigU16(ref table, 34 + index * 2, cast(u16, 258 + index))
     }
 
     for index in 4
@@ -134,7 +134,7 @@ using Swag, Core
 
     var faceData: FaceImpl
     faceData.face.setGlyphCount(5)
-    expect parsePostGlyphNames(&faceData.postNames, faceData.face.glyphCount, table.toSlice(), 0x00020000)
+    expect parsePostGlyphNames(ref faceData.postNames, faceData.face.glyphCount, table.toSlice(), 0x00020000)
     for index in 4
     {
         let name = unwrap faceData.face.glyphName(cast(u32, index))
@@ -147,7 +147,7 @@ using Swag, Core
     truncated.face.setGlyphCount(5)
     table.removeBack()
     var rejected: Swag.Error
-    catch parsePostGlyphNames(&truncated.postNames, truncated.face.glyphCount, table.toSlice(), 0x00020000) as rejected
+    catch parsePostGlyphNames(ref truncated.postNames, truncated.face.glyphCount, table.toSlice(), 0x00020000) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -159,20 +159,20 @@ using Swag, Core
     var table:    Array!{u8}
     var expected: Array!{string}
     table.resize(34 + GlyphCount * 2)
-    writeBigU16(&table, 32, GlyphCount)
+    writeBigU16(ref table, 32, GlyphCount)
     for index in GlyphCount
     {
-        writeBigU16(&table, 34 + index * 2, cast(u16, 258 + index))
+        writeBigU16(ref table, 34 + index * 2, cast(u16, 258 + index))
         let name  = index == 8 ? Names[2] : (index == 61 ? Names[3] : Names[index % 2])
         let value = index + 1 == GlyphCount ? Names[4] : name
         expected.add(value)
         table.add(cast(u8, value.count))
-        table.add(cast(const [..] u8, value))
+        table.add(cast([..] const u8, value))
     }
 
     var faceData: FaceImpl
     faceData.face.setGlyphCount(GlyphCount)
-    expect parsePostGlyphNames(&faceData.postNames, GlyphCount, table.toSlice(), 0x00020000)
+    expect parsePostGlyphNames(ref faceData.postNames, GlyphCount, table.toSlice(), 0x00020000)
     for index in GlyphCount
     {
         Swag.require(faceData.face.glyphName(cast(u32, index)) == expected[index])
@@ -185,7 +185,7 @@ using Swag, Core
     truncated.face.setGlyphCount(GlyphCount)
     table.removeBack()
     var rejected: Swag.Error
-    catch parsePostGlyphNames(&truncated.postNames, GlyphCount, table.toSlice(), 0x00020000) as rejected
+    catch parsePostGlyphNames(ref truncated.postNames, GlyphCount, table.toSlice(), 0x00020000) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -197,7 +197,7 @@ using Swag, Core
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = &allocator
+    let allocationView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
     var source  = FontSource.copy(font.toSlice(), allocationView)

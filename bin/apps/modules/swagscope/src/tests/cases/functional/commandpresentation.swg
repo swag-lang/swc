@@ -8,14 +8,14 @@ using Core, Gui, Viewers
 {
     defer Sound.releaseEngine()
     let registry = createViewerPluginRegistry()
-    for &plugin in registry.plugins
+    for ref plugin in registry.plugins
     {
         var host: Testing.HeadlessHost
         let file   = scopeTestDataPath(plugin.smokeFixture)
-        let window = plugin.key == "archive" ? framedViewerWindow(&host, file, false) :
-                     picturedWindowAs(&host, file, plugin.key, false)
+        let window = plugin.key == "archive" ? framedViewerWindow(ref host, file, false) :
+                     picturedWindowAs(ref host, file, plugin.key, false)
         defer host.shutdown()
-        registerAppStrings(&host.app.resources)
+        registerAppStrings(ref host.app.resources)
         defer expect host.app.setLanguage(ReferenceLanguage)
         Swag.require(window.currentView != null or window.isExploring(), file)
         Swag.require(window.pluginIcon(plugin).isValid(), plugin.key)
@@ -23,7 +23,7 @@ using Core, Gui, Viewers
         var commands: u32
         for section in window.lens.results.sections where section and not section.inline
         {
-            for &entry in section.entries where (entry.id or entry.run) and entry.lead.isEmpty() and not entry.paint
+            for ref entry in section.entries where (entry.id or entry.run) and entry.lead.isEmpty() and not entry.paint
             {
                 Swag.require(entry.glyph.isValid(), entry.title)
                 commands += 1
@@ -36,7 +36,7 @@ using Core, Gui, Viewers
         var quit = ""
         for section in window.lens.results.sections where section
         {
-            for &entry in section.entries where entry.id == ViewerCommands.Quit
+            for ref entry in section.entries where entry.id == ViewerCommands.Quit
             {
                 quit = entry.title
             }
@@ -54,11 +54,11 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(640, 480)
     var unrelated        = Testing.lensResults("unrelated")
-    var unrelatedEntries = Viewer.LensEntries.create(&unrelated, "Text", host.theme)
+    var unrelatedEntries = Viewer.LensEntries.create(ref unrelated, "Text", host.theme)
     Swag.require(unrelatedEntries.add("Wrap", .Wrap, func() {}) == null)
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Text", host.theme)
-    let reset   = unwrap entries.addZoom(.Reset, 100, func|ran = &ran|() { ran[] = true })
+    var entries = Viewer.LensEntries.create(ref results, "Text", host.theme)
+    let reset   = unwrap entries.addZoom(.Reset, 100, func|ran = ref ran|() { deref ran = true })
     let upper   = unwrap entries.addZoom(.In, Viewer.MaxZoom, func() {})
     Swag.require(reset.glyph == host.theme.icon(.ActualSize, host.theme.metrics.menuPopup_IconSize))
     Swag.require(reset.checked and not reset.disabled and reset.detail.count != 0)
@@ -71,7 +71,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("comprehensive.txt"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), true)
     for id in [ViewerCommands.Forget, ViewerCommands.ClearHistory]
     {
         let state = window.sendComputeCommandStateEvent(id)

@@ -34,7 +34,7 @@ impl Volume
 
         scope
         {
-            Sync.scopedLock(&.ioLock)
+            Sync.scopedLock(ref .ioLock)
             #static if #hastag("vault.integration")
             {
                 let ioStarted = Time.monotonicMicroseconds()
@@ -42,12 +42,12 @@ impl Volume
 
             #static if #hastag("vault.integration")
             {
-                Atomic.add(&Integration.g_ReadWaitMicroseconds, ioStarted - waitStarted)
+                Atomic.add(ref Integration.g_ReadWaitMicroseconds, ioStarted - waitStarted)
             }
 
             #static if #hastag("vault.integration")
             {
-                Atomic.add(&Integration.g_ReadIoCount, 1)
+                Atomic.add(ref Integration.g_ReadIoCount, 1)
             }
 
             if not (try .file.readExactAt(DataOffset + physical * BlockRecordSize, records.toSlice()))
@@ -57,7 +57,7 @@ impl Volume
 
             #static if #hastag("vault.integration")
             {
-                Atomic.add(&Integration.g_ReadIoMicroseconds, Time.monotonicMicroseconds() - ioStarted)
+                Atomic.add(ref Integration.g_ReadIoMicroseconds, Time.monotonicMicroseconds() - ioStarted)
             }
         }
 
@@ -66,8 +66,8 @@ impl Volume
             let cryptoStarted = Time.monotonicMicroseconds()
         }
 
-        var batch = CryptoBatch{keys: &.keys, physical: physical, records: records.toSlice(), plain: destination}
-        parallel for |&batch| parIndex in cast(u64, count)
+        var batch = CryptoBatch{keys: ref .keys, physical: physical, records: records.toSlice(), plain: destination}
+        parallel for |ref batch| parIndex in cast(u64, count)
         {
             let jobIndex     = cast(u32, parIndex)
             let index        = cast(u64, jobIndex)
@@ -82,15 +82,15 @@ impl Volume
                                                  nonce,
                                                  ciphertext,
                                                  tag,
-                                                 batch.plain[plainOffset until plainOffset + BlockSize])
+                                                 batch.plain[plainOffset until plainOffset + BlockSize]) as e
             {
-                batch.keepFirstError(Swag.err)
+                batch.keepFirstError(e)
                 continue
             }
 
             if not opened
             {
-                Atomic.add(&batch.invalidTags, 1)
+                Atomic.add(ref batch.invalidTags, 1)
             }
         }
 
@@ -102,13 +102,13 @@ impl Volume
 
         #static if #hastag("vault.integration")
         {
-            Atomic.add(&Integration.g_ReadCryptoMicroseconds, Time.monotonicMicroseconds() - cryptoStarted)
+            Atomic.add(ref Integration.g_ReadCryptoMicroseconds, Time.monotonicMicroseconds() - cryptoStarted)
         }
     }
 
     // Encrypts consecutive data blocks in parallel, each under a fresh nonce, and writes them from
     // `physical`.
-    mtd writePhysicalRun(physical: u64, source: const [..] u8) fail
+    mtd writePhysicalRun(physical: u64, source: [..] const u8) fail
     {
         Swag.assert(source.count != 0 and source.count % BlockSize == 0)
         let count = source.count / BlockSize
@@ -119,8 +119,8 @@ impl Volume
         try Core.Crypto.randomBytes(records.toSlice())
 
         var plain = Swag.makeSlice(cast #unconst ([*] u8, source.buffer), source.count)
-        var batch = CryptoBatch{keys: &.keys, physical: physical, records: records.toSlice(), plain: plain}
-        parallel for |&batch| parIndex in cast(u64, count)
+        var batch = CryptoBatch{keys: ref .keys, physical: physical, records: records.toSlice(), plain: plain}
+        parallel for |ref batch| parIndex in cast(u64, count)
         {
             let jobIndex     = cast(u32, parIndex)
             let index        = cast(u64, jobIndex)
@@ -134,15 +134,15 @@ impl Volume
                                                            batch.plain[plainOffset until plainOffset + BlockSize],
                                                            Crypto.associatedData(DataKind, batch.physical + index),
                                                            ciphertext,
-                                                           tag)
+                                                           tag) as e
             {
-                batch.keepFirstError(Swag.err)
+                batch.keepFirstError(e)
             }
         }
 
         try batch.error.raise()
 
-        Sync.scopedLock(&.ioLock)
+        Sync.scopedLock(ref .ioLock)
         try .file.writeAllAt(DataOffset + physical * BlockRecordSize, records.toSlice())
     }
 
@@ -161,7 +161,7 @@ impl Volume
             let mappingEnd = mapping.logical + mapping.count
             if mappingEnd <= logical
             {
-                updated.add(mapping[])
+                updated.add(deref mapping)
                 continue
             }
 
@@ -173,7 +173,7 @@ impl Volume
                     inserted = true
                 }
 
-                updated.add(mapping[])
+                updated.add(deref mapping)
                 continue
             }
 
@@ -206,13 +206,13 @@ impl Volume
         node.blocks.clear()
         for mapping in updated
         {
-            node.appendMapping(mapping[])
+            node.appendMapping(deref mapping)
         }
     }
 
     // Writes one logical block of a node to a newly allocated block, and releases the allocation
     // when the write fails.
-    mtd writeBlock(nodeId, logical: u64, source: const [..] u8) fail
+    mtd writeBlock(nodeId, logical: u64, source: [..] const u8) fail
     {
         Swag.assert(source.count == BlockSize)
         let allocated = try .blocks.allocateRun(1)
@@ -235,7 +235,7 @@ impl Volume
     }
 
     // Writes whole logical blocks of a node in batches of newly allocated runs.
-    mtd writeFullBlocks(nodeId, logical: u64, source: const [..] u8) fail
+    mtd writeFullBlocks(nodeId, logical: u64, source: [..] const u8) fail
     {
         Swag.assert(source.count != 0 and source.count % BlockSize == 0)
         var doneBlocks = 0_u64
@@ -330,7 +330,7 @@ impl Volume
         let mapping = node.blocks[search.index]
         try .readPhysical(mapping.physical + logical - mapping.logical, block)
         let end = oldSize + Math.min(newSize - oldSize, BlockSize - oldSize % BlockSize)
-        Swag.memset(&block[oldSize % BlockSize], 0, end - oldSize)
+        Swag.memset(ref block[oldSize % BlockSize], 0, end - oldSize)
         try .writeBlock(nodeId, logical, block)
     }
 
@@ -433,7 +433,7 @@ impl Volume
 
             var block: [BlockSize] u8
             try .readBlock(node, logical, block)
-            Swag.memcpy(destination.buffer + done, &block[inBlock], chunk)
+            Swag.memcpy(destination.buffer + done, ref block[inBlock], chunk)
             Core.Crypto.secureClear(block)
             done += chunk
         }
@@ -443,7 +443,7 @@ impl Volume
 
     // Writes to a file at `offset`, or at its end; a constrained write stays within the current
     // size. Returns the bytes written.
-    mtd writeNode(nodeId: u64, offset: u64, source: const [..] u8, writeToEnd, constrained: bool)->u32 fail
+    mtd writeNode(nodeId: u64, offset: u64, source: [..] const u8, writeToEnd, constrained: bool)->u32 fail
     {
         try .requireWritable()
         let node = try .fileNode(nodeId)
@@ -514,7 +514,7 @@ impl Volume
                 try .readBlock(current, logical, block)
             }
 
-            Swag.memcpy(&block[inBlock], source.buffer + done, chunk)
+            Swag.memcpy(ref block[inBlock], source.buffer + done, chunk)
             try .writeBlock(nodeId, logical, block)
             Core.Crypto.secureClear(block)
             done += chunk

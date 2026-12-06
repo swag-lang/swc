@@ -96,12 +96,12 @@ impl MainWnd
             boundRects.add(f.boundRect())
         }
 
-        var params = {capture: capture, boundRects: boundRects.buffer, forms: &forms, argb: argb}
-        undo.newImg.visitPixels(&params)
+        var params = {capture: capture, boundRects: boundRects.buffer, forms: ref forms, argb: argb}
+        undo.newImg.visitPixels(ref params)
         {
             var p = cast(*#decltype(params), unwrap userData)
             let boundRects = unwrap p.boundRects
-            for f, idx in p.forms[]
+            for f, idx in deref p.forms
             {
                 var pt = Math.Point{cast(f32, x), cast(f32, p.capture.backImg.height) - y}
                 pt.x += p.capture.backImagePos.x
@@ -113,7 +113,7 @@ impl MainWnd
 
                 if f.isInside(pt)
                 {
-                    cast(*u32, pix)[] = p.argb
+                    deref cast(*u32, pix) = p.argb
                     break
                 }
             }
@@ -125,7 +125,7 @@ impl MainWnd
     // Fills every pixel selection with what surrounds it: each column blends from
     // the pixel above the selection to the pixel below. `masks`, when given,
     // receives the area each selection covers.
-    mtd pixSelSmartFill(serial: u64 = 0, masks: *Array!{Image}? = null)
+    mtd pixSelSmartFill(serial: u64 = 0, masks: maybe *Array!{Image} = null)
     {
         var forms = .getPixSels()
         if forms.isEmpty()
@@ -179,7 +179,7 @@ impl MainWnd
                     {
                         var pix32 = undo.newImg.pixels.buffer + x * undo.newImg.bytesPerPixel
                         pix32     += y1 * undo.newImg.width * undo.newImg.bytesPerPixel
-                        col1.argb = cast(const *u32, unwrap pix32)[]
+                        col1.argb = deref cast(*const u32, unwrap pix32)
                         break
                     }
 
@@ -196,7 +196,7 @@ impl MainWnd
                     {
                         var pix32 = undo.newImg.pixels.buffer + x * undo.newImg.bytesPerPixel
                         pix32     += y2 * undo.newImg.width * undo.newImg.bytesPerPixel
-                        col2.argb = cast(const *u32, unwrap pix32)[]
+                        col2.argb = deref cast(*const u32, unwrap pix32)
                         break
                     }
 
@@ -209,8 +209,8 @@ impl MainWnd
             infos.add(#move i)
         }
 
-        var params = {capture: capture, infos: infos.buffer, forms: &forms, masks: masks}
-        undo.newImg.visitPixels(&params)
+        var params = {capture: capture, infos: infos.buffer, forms: ref forms, masks: masks}
+        undo.newImg.visitPixels(ref params)
         {
             var p     = cast(*#decltype(params), unwrap userData)
             let infos = unwrap p.infos
@@ -220,7 +220,7 @@ impl MainWnd
             pt.x += p.capture.backImagePos.x
             pt.y += p.capture.backImagePos.y
 
-            for f, idx in p.forms[]
+            for f, idx in deref p.forms
             {
                 if not infos[idx].boundRect.contains(pt) or not f.isInside(pt)
                 {
@@ -242,14 +242,14 @@ impl MainWnd
                         {
                             var pix1 = pmask.pixels.storage() + xx * pmask.bytesPerPixel
                             pix1 += yy * pmask.width * pmask.bytesPerPixel
-                            cast(*u32, pix1)[] = 0xFFFFFFFF
+                            deref cast(*u32, pix1) = 0xFFFFFFFF
                         }
                     }
 
                     var fVert = (y - column.y1) / cast(f32, column.y2 - column.y1)
                     fVert = Math.clamp(fVert, 0, 1)
                     let col = Color.lerp(column.col1, column.col2, fVert)
-                    cast(*u32, pix)[] = col.argb
+                    deref cast(*u32, pix) = col.argb
                 }
 
                 break
@@ -301,7 +301,7 @@ impl MainWnd
         capture.pushUndo(undo, serial)
 
         var masks: Array!{Image}
-        .pixSelSmartFill(serial, &masks)
+        .pixSelSmartFill(serial, ref masks)
 
         for f, idx in undo.oldForms
         {

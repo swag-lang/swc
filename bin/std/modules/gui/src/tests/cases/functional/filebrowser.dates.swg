@@ -16,7 +16,7 @@ using Core, Pixel
 
     var host: Testing.HeadlessHost
     host.setup(720, 260)
-    let browser = FileBrowserCtrl.create(&host.root, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false}, {0, 0, 700, 240})
+    let browser = FileBrowserCtrl.create(ref host.root, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false}, {0, 0, 700, 240})
     browser.listCtrl.selectLine(0)
     for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0]
     {
@@ -38,8 +38,8 @@ using Core, Pixel
                 item.horzAlign = .Right
                 item.name.compute()
                 Swag.require(item.name.chunks.count > 0)
-                Painter.computeLayout(browser.listCtrl.cellTextRect(cast(u32, idx), 1), &item.name, format, scale)
-                for &chunk in item.name.chunks
+                Painter.computeLayout(browser.listCtrl.cellTextRect(cast(u32, idx), 1), ref item.name, format, scale)
+                for ref chunk in item.name.chunks
                 {
                     Swag.require(chunk.visible)
                     for glyph in chunk.shaped.glyphs

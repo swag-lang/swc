@@ -47,14 +47,14 @@ impl IAllocator for LibraryRejectAllocator
     let metrics = scroll.themeMetrics()
     var grip    = scroll.localToSurface(Math.Point{scroll.clientRect().right() - metrics.scrollBar_EdgeInset - metrics.scrollBar_HitSize + 2,
                                                    scroll.clientRect().height * 0.65})
-    scroll.surface!.surfaceToScreen(&grip)
+    scroll.surface!.surfaceToScreen(ref grip)
     f.gui.moveMouse(grip)
     f.gui.mouseDown(grip)
     Swag.require(f.gui.app.mouseCapture() == scroll and scroll.scrollPosition().y > 0)
     f.gui.mouseUp(grip)
 
     var edge = scroll.localToSurface(Math.Point{scroll.clientRect().right() - 1, scroll.clientRect().height * 0.65})
-    scroll.surface.surfaceToScreen(&edge)
+    scroll.surface.surfaceToScreen(ref edge)
     f.gui.moveMouse(edge)
     f.gui.mouseDown(edge)
     Swag.require(f.gui.app.mouseCapture() != scroll)
@@ -69,7 +69,7 @@ impl IAllocator for LibraryRejectAllocator
     defer f.shutdown()
     let view = f.setupLibraryWnd().view
 
-    func loadUntilStopped(thread: const *Thread)
+    func loadUntilStopped(thread: *const Thread)
     {
         while not thread.requestEnd.isRaised()
         {
@@ -77,7 +77,7 @@ impl IAllocator for LibraryRejectAllocator
         }
     }
 
-    expect view.thread.init(&loadUntilStopped)
+    expect view.thread.init(ref loadUntilStopped)
     expect view.thread.start()
     defer view.stopLoading()
     Swag.require(view.thread.isValid())
@@ -97,7 +97,7 @@ impl IAllocator for LibraryRejectAllocator
     let libWnd = cast(*Wnd, f.main.libWnd)
 
     var sizeEvt = Gui.Testing.commandState(ActionRecentSize.LibBig)
-    Swag.require(Gui.Testing.actionUpdate!{ActionRecentSize}(f.main, ActionRecentSize.LibBig, &sizeEvt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionRecentSize}(f.main, ActionRecentSize.LibBig, ref sizeEvt))
     Swag.require(not sizeEvt.checked)
     f.main.sendCommandEvent(ActionRecentSize.LibBig)
     Swag.require(f.main.libWnd.previewSize == .Big)
@@ -109,7 +109,7 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(f.main.libWnd.previewSize == .Small)
 
     var overlayEvt = Gui.Testing.commandState(ActionLibView.Ratings)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibView}(libWnd, ActionLibView.Ratings, &overlayEvt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibView}(libWnd, ActionLibView.Ratings, ref overlayEvt))
     Swag.require(overlayEvt.checked)
     actionExecuted = Gui.Testing.actionExecute!{ActionLibView}(libWnd, ActionLibView.Ratings)
     Swag.require(actionExecuted)
@@ -138,14 +138,14 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(f.main.bottomSize == .Big)
 
     var evt = Gui.Testing.commandState(ActionLibSort.Recent)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Recent, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Recent, ref evt))
     Swag.require(evt.checked)
 
     libWnd.sendCommandEvent(ActionLibSort.FileSize)
     Swag.require(f.main.libWnd.sortMethod == .FileSize)
 
     evt = Gui.Testing.commandState(ActionLibSort.Invert)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Invert, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Invert, ref evt))
     Swag.require(not evt.name.isEmpty())
     Swag.require(not evt.disabled)
 
@@ -154,11 +154,11 @@ impl IAllocator for LibraryRejectAllocator
 
     libWnd.sendCommandEvent(ActionLibSort.Similar)
     evt = Gui.Testing.commandState(ActionLibSort.Invert)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Invert, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Invert, ref evt))
     Swag.require(evt.disabled)
 
     evt = Gui.Testing.commandState(ActionLibFilter.LinkedImage)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibFilter}(libWnd, ActionLibFilter.LinkedImage, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibFilter}(libWnd, ActionLibFilter.LinkedImage, ref evt))
     Swag.require(evt.checked)
     libWnd.sendCommandEvent(ActionLibFilter.LinkedImage)
     Swag.require(not f.main.libWnd.showLinkedImage)
@@ -177,13 +177,13 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(f.main.libWnd.showLinkedImage)
 
     evt = Gui.Testing.commandState(ActionLibSel.Right)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(libWnd, ActionLibSel.Right, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(libWnd, ActionLibSel.Right, ref evt))
     Swag.require(evt.disabled)
 
     // With a capture in the grid, the arrows are ready before one is chosen.
     discard testAddLibraryItem(f.main.libWnd.view, "capture", 10, 1)
     evt = Gui.Testing.commandState(ActionLibSel.Right)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(libWnd, ActionLibSel.Right, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(libWnd, ActionLibSel.Right, ref evt))
     Swag.require(not evt.disabled)
 }
 
@@ -344,8 +344,8 @@ impl IAllocator for LibraryRejectAllocator
     {
         for p in paths
         {
-            discard catch File.delete(p[])
-            discard catch File.delete(Path.combine(Library.getTrashFolder(), Path.fileName(p[])))
+            discard catch File.delete(deref p)
+            discard catch File.delete(Path.combine(Library.getTrashFolder(), Path.fileName(deref p)))
         }
 
         g_Library.files.clear()
@@ -368,8 +368,8 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(g_Library.files.count == 0)
     for p in paths
     {
-        Swag.require(not File.exists(p[]))
-        Swag.require(File.exists(Path.combine(Library.getTrashFolder(), Path.fileName(p[]))))
+        Swag.require(not File.exists(deref p))
+        Swag.require(File.exists(Path.combine(Library.getTrashFolder(), Path.fileName(deref p))))
     }
 }
 
@@ -462,7 +462,7 @@ impl IAllocator for LibraryRejectAllocator
 
         for path in paths
         {
-            discard catch File.delete(path[])
+            discard catch File.delete(deref path)
         }
 
         g_Library.files.clear()
@@ -694,7 +694,7 @@ impl IAllocator for LibraryRejectAllocator
     f.main.libraryMode = true
     view.focusItem     = 0
     var deleteState = Gui.Testing.commandState(ActionFile.DeleteCapture)
-    Swag.require(Gui.Testing.actionUpdate!{ActionFile}(f.main, ActionFile.DeleteCapture, &deleteState))
+    Swag.require(Gui.Testing.actionUpdate!{ActionFile}(f.main, ActionFile.DeleteCapture, ref deleteState))
     Swag.require(deleteState.disabled)
 }
 
@@ -737,7 +737,7 @@ impl IAllocator for LibraryRejectAllocator
 
     let previousRoot = Library.getFolder()
     var invalidRootErrorOutcome: Swag.Error
-    discard catch g_Library.setFolder(capturePath) as invalidRootErrorOutcome
+    discard catch g_Library.setFolder(capturePath) into invalidRootErrorOutcome
     let invalidRootError = invalidRootErrorOutcome.value()
     Swag.require(invalidRootError != null)
     Swag.require(Library.getFolder() == previousRoot)
@@ -831,7 +831,7 @@ impl IAllocator for LibraryRejectAllocator
     let applicationsAllocator = lib.sidebarApplications.allocator
     let tagsAllocator         = lib.sidebarTags.allocator
     var rejectAllocator: LibraryRejectAllocator
-    let reject: IAllocator    = &rejectAllocator
+    let reject: IAllocator    = ref rejectAllocator
     lib.sidebarApplications.allocator = reject
     lib.sidebarTags.allocator         = reject
     defer
@@ -844,11 +844,11 @@ impl IAllocator for LibraryRejectAllocator
 
     // The applications are lens entries; choosing one narrows the library to it.
     var results: Lens.Results
-    lib.describeLens(&results)
-    var chromeEntry: *Lens.Entry?
+    lib.describeLens(ref results)
+    var chromeEntry: maybe *Lens.Entry
     for section in results.sections where section!.label == appStrings().act_Application
     {
-        for &entry in section.entries where entry.title == "Chrome"
+        for ref entry in section.entries where entry.title == "Chrome"
         {
             chromeEntry = entry
         }
@@ -862,7 +862,7 @@ impl IAllocator for LibraryRejectAllocator
 
     // The tags are chips: choosing one narrows the library to it and leaves the application.
     lib.setApplicationFilter("")
-    var workChip: *IconButton?
+    var workChip: maybe *IconButton
     for child in lib.tagChips.children
     {
         let chip = assume cast(*IconButton, child)
@@ -943,11 +943,11 @@ impl IAllocator for LibraryRejectAllocator
 
     lib.refreshAutomaticFilters()
     var results: Lens.Results
-    lib.describeLens(&results)
-    var chromeRun: (func||())?
+    lib.describeLens(ref results)
+    var chromeRun: maybe func||()
     for section in results.sections where section!.label == appStrings().act_Application
     {
-        for &entry in section.entries where entry.title == "Chrome"
+        for ref entry in section.entries where entry.title == "Chrome"
         {
             chromeRun = entry.run
         }
@@ -999,7 +999,7 @@ impl IAllocator for LibraryRejectAllocator
     discard testAddLibraryItem(lib.view, "second.scc", 10, 2)
 
     var none: Lens.Results
-    lib.describeLensRest(&none)
+    lib.describeLensRest(ref none)
     Swag.require(none.sections.count == 1)
     let filter = unwrap none.sections[0]
     Swag.require(filter.label == appStrings().ui_BarFilter and filter.inline)
@@ -1008,7 +1008,7 @@ impl IAllocator for LibraryRejectAllocator
     lib.view.selModel.select(0)
     lib.view.focusItem = 0
     var chosen: Lens.Results
-    lib.describeLensRest(&chosen)
+    lib.describeLensRest(ref chosen)
     Swag.require(chosen.sections.count == 3)
 
     let texts   = appStrings()
@@ -1213,7 +1213,7 @@ impl IAllocator for LibraryRejectAllocator
 func testLibraryKey(lib: *Wnd, id: WndId)
 {
     var state = Gui.Testing.commandState(id)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(lib, id, &state))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(lib, id, ref state))
     if not state.disabled
     {
         Swag.require(Gui.Testing.actionExecute!{ActionLibSel}(lib, id))
@@ -1272,11 +1272,11 @@ func testLibraryKey(lib: *Wnd, id: WndId)
     // An empty grid has nothing to walk, and Open needs a chosen capture.
     var state = Gui.Testing.commandState(ActionLibSel.Open)
     view.clearSelection()
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(wnd, ActionLibSel.Open, &state))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(wnd, ActionLibSel.Open, ref state))
     Swag.require(state.disabled)
     view.items.clear()
     state = Gui.Testing.commandState(ActionLibSel.Home)
-    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(wnd, ActionLibSel.Home, &state))
+    Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(wnd, ActionLibSel.Home, ref state))
     Swag.require(state.disabled)
 }
 
@@ -1344,7 +1344,7 @@ func testLibraryKey(lib: *Wnd, id: WndId)
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1374,14 +1374,14 @@ func testLibraryKey(lib: *Wnd, id: WndId)
     Swag.require(main.sendComputeCommandStateEvent(ActionImage.ResizeImage).disabled)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, view, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, view, checked = ref checked|(_)
     {
-        if checked[] or not host.capturedPopupMenu()
+        if deref checked or not host.capturedPopupMenu()
         {
             return
         }
 
-        checked[] = true
+        deref checked = true
         Swag.require(view.focusItem == 0 and view.selModel.isSelected(0) and view.selModel.isSelected(1))
         Swag.require(host.dismissPopupMenu())
     }

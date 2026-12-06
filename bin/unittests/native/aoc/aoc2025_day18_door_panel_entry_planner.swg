@@ -186,7 +186,7 @@ func buildPath(outPath: *PathBuffer, fromPos, toPos: KeyPos, directionalPad: boo
 
     path.buttons[path.count] = 'A'_u8
     path.count += 1
-    outPath[]  = path
+    deref outPath  = path
     return true
 }
 
@@ -219,7 +219,7 @@ func sequenceCost(path: PathBuffer, depth: u32)->u64
             var candidateB: PathBuffer
             var best    = Swag.U64.Max
 
-            if buildPath(&candidateA, fromPos, toPos, true, true)
+            if buildPath(ref candidateA, fromPos, toPos, true, true)
             {
                 let value = sequenceCost(candidateA, depth - 1)
                 if value < best
@@ -228,7 +228,7 @@ func sequenceCost(path: PathBuffer, depth: u32)->u64
                 }
             }
 
-            if buildPath(&candidateB, fromPos, toPos, true, false)
+            if buildPath(ref candidateB, fromPos, toPos, true, false)
             {
                 let value = sequenceCost(candidateB, depth - 1)
                 if value < best
@@ -249,7 +249,7 @@ func sequenceCost(path: PathBuffer, depth: u32)->u64
 
 func codeValue(code: string)->u64
 {
-    let bytes = cast(const [..] u8, code)
+    let bytes = cast([..] const u8, code)
     var value: u64
 
     for ch in bytes
@@ -266,7 +266,7 @@ func codeValue(code: string)->u64
 
 func codePressCount(code: string, depth: u32)->u64
 {
-    let bytes   = cast(const [..] u8, code)
+    let bytes   = cast([..] const u8, code)
     var total: u64
     var current = 'A'_u8
 
@@ -278,7 +278,7 @@ func codePressCount(code: string, depth: u32)->u64
         var candidateB: PathBuffer
         var best    = Swag.U64.Max
 
-        if buildPath(&candidateA, fromPos, toPos, false, true)
+        if buildPath(ref candidateA, fromPos, toPos, false, true)
         {
             let value = sequenceCost(candidateA, depth)
             if value < best
@@ -287,7 +287,7 @@ func codePressCount(code: string, depth: u32)->u64
             }
         }
 
-        if buildPath(&candidateB, fromPos, toPos, false, false)
+        if buildPath(ref candidateB, fromPos, toPos, false, false)
         {
             let value = sequenceCost(candidateB, depth)
             if value < best
@@ -303,7 +303,7 @@ func codePressCount(code: string, depth: u32)->u64
     return total
 }
 
-func complexitySum(codes: const [..] string, depth: u32)->u64
+func complexitySum(codes: [..] const string, depth: u32)->u64
 {
     var total: u64
 

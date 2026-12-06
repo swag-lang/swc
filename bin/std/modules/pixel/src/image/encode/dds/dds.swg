@@ -53,7 +53,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"DDS - DirectDraw Surface", ".dds"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
     {
         if not image.isValid()
         {

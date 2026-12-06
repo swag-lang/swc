@@ -205,14 +205,14 @@ struct PdfView
     // is on.
     prepareTask:    Swag.Task
     pageLock:       Swag.Mutex
-    preparingPage:  *PdfResidentPage?
+    preparingPage:  maybe *PdfResidentPage
     preparingScale: f32
     prepareReady:   u32     // Set by the worker when the page holds `preparingScale`; read atomically.
     prepareCancel:  u32     // Asks the worker to stop after the shape it is on; read atomically.
     preparing:      bool
 
     // Publishes what the workers finish. It runs only while one of them owes the view a page.
-    pollTimer: *Timer?
+    pollTimer: maybe *Timer
 }
 
 internal impl PdfView
@@ -381,7 +381,7 @@ internal impl PdfView
     // Returns the flattening the pages shown at the current scale are built for.
     mtd const flattenScale()->f32 => Painter.quantizeFlattenScale(.effectiveZoom() * .deviceScale())
 
-    mtd applyZoom(value: f32, anchor: const *Math.Point? = null)
+    mtd applyZoom(value: f32, anchor: maybe *const Math.Point = null)
     {
         // The document point under the pointer is what the reader is zooming around, and the
         // laid-out column is not a uniform scaling of itself — its gaps and margins do not grow —
@@ -390,7 +390,7 @@ internal impl PdfView
         var anchorPoint = Math.Point{}
         if anchor
         {
-            let hit = .documentPointAt(anchor[])
+            let hit = .documentPointAt(deref anchor)
             anchorPage  = hit.pageIndex
             anchorPoint = hit.point
         }
@@ -403,7 +403,7 @@ internal impl PdfView
         {
             let rect  = .pageRect(anchorPage)
             let scale = .effectiveZoom()
-            .scrollDocumentPointTo(Math.Point{rect.x + anchorPoint.x * scale, rect.y + anchorPoint.y * scale}, anchor[])
+            .scrollDocumentPointTo(Math.Point{rect.x + anchorPoint.x * scale, rect.y + anchorPoint.y * scale}, deref anchor)
         }
 
         .updateCurrentPage()
@@ -414,7 +414,7 @@ internal impl PdfView
     // Zooms to `target`, one step from the scale shown, unless the step heads past a limit the
     // pages already stand at. Any explicit zoom is clamped inside the limits, so a page fitted
     // beyond one would otherwise move the other way: a zoom in that shrinks it.
-    mtd stepZoom(target: f32, anchor: const *Math.Point? = null)
+    mtd stepZoom(target: f32, anchor: maybe *const Math.Point = null)
     {
         if target > .effectiveZoom() ? .canZoomIn() : .canZoomOut()
         {
@@ -464,7 +464,7 @@ internal impl PdfView
             // cannot be scrolled onto.
             var sizeErrorOutcome: Swag.Error
             var size: #decltype(expect .reader.pageSize(index))
-            catch { size = try .reader.pageSize(index) } as sizeErrorOutcome
+            catch { size = try .reader.pageSize(index) } into sizeErrorOutcome
             let sizeError = sizeErrorOutcome.value()
             if sizeError != null or
                size.x <= 0 or
@@ -488,7 +488,7 @@ internal impl PdfView
     mtd adoptDocument(reader: *Pdf.Reader)
     {
         .close()
-        swap(&.reader, reader)
+        swap(ref .reader, reader)
         .hasDocument = true
         .buildLayout()
         .cache.open(.reader.fileName(), .app().renderer)
@@ -536,7 +536,7 @@ internal impl PdfView
     }
 
     // Appends every non-overlapping match in one page's text, in text order.
-    func appendPageMatches(result: *Array!{PdfTextMatch}, source: string, pageIndex: u64, text: string, options: PdfTextSearchOptions, expression: *Parser.RegExp?)
+    func appendPageMatches(result: *Array!{PdfTextMatch}, source: string, pageIndex: u64, text: string, options: PdfTextSearchOptions, expression: maybe *Parser.RegExp)
     {
         if expression
         {
@@ -813,33 +813,33 @@ internal impl PdfView
 
         for index in entry.page.clipPaths.count
         {
-            if Atomic.get(&.prepareCancel) != 0
+            if Atomic.get(ref .prepareCancel) != 0
             {
                 return
             }
 
-            Sync.scopedLock(&.pageLock)
-            entry.page.prepareClipPath(index, scale, &preparer)
+            Sync.scopedLock(ref .pageLock)
+            entry.page.prepareClipPath(index, scale, ref preparer)
         }
 
         for index in entry.page.items.count
         {
-            if Atomic.get(&.prepareCancel) != 0
+            if Atomic.get(ref .prepareCancel) != 0
             {
                 return
             }
 
-            Sync.scopedLock(&.pageLock)
-            entry.page.prepareItem(index, scale, &preparer)
+            Sync.scopedLock(ref .pageLock)
+            entry.page.prepareItem(index, scale, ref preparer)
         }
 
-        Atomic.exchange(&.prepareReady, 1)
+        Atomic.exchange(ref .prepareReady, 1)
     }
 
     // Adopts a finished preparation, and reports whether a page moved to a finer flattening.
     mtd adoptPrepare()->bool
     {
-        if not .preparing or Atomic.get(&.prepareReady) == 0
+        if not .preparing or Atomic.get(ref .prepareReady) == 0
         {
             return false
         }
@@ -863,7 +863,7 @@ internal impl PdfView
     {
         if .preparing
         {
-            Atomic.exchange(&.prepareCancel, 1)
+            Atomic.exchange(ref .prepareCancel, 1)
             .prepareTask.wait()
             .preparing = false
         }
@@ -951,7 +951,7 @@ internal impl PdfView
             // keeps item clips axis-aligned.
             let pageToSurface = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
             let renderer      = painter.renderer()
-            let textures      = func|entry, renderer|(item: const *Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
+            let textures      = func|entry, renderer|(item: *const Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
             .pageLock.lock()
             var pageErrorOutcome: Swag.Error
             catch
@@ -963,9 +963,9 @@ internal impl PdfView
                 else
                 {
                     entry.tiles.clear()
-                    try Pdf.drawPageItems(painter, &entry.page, pageToSurface, devicePerPoint, flatten, &entry.fonts, "", textures)
+                    try Pdf.drawPageItems(painter, ref entry.page, pageToSurface, devicePerPoint, flatten, ref entry.fonts, "", textures)
                 }
-            } as pageErrorOutcome
+            } into pageErrorOutcome
             let pageError = pageErrorOutcome.value()
             .pageLock.unlock()
             painter.setTransform(base)
@@ -992,7 +992,7 @@ internal impl PdfView
         }
 
         var rects: Array!{Math.Rectangle}
-        entry.textIndex.rangeRects(range.start, range.end, &rects)
+        entry.textIndex.rangeRects(range.start, range.end, ref rects)
         var wash = .themeColors().edit_SelectedBk
         wash.a = cast(u8, (cast(u32, wash.a) * 140 / 255))
         for rect in rects
@@ -1091,7 +1091,7 @@ internal impl PdfView
 
         let range = .selectionOnPage(start.pageIndex, entry)
         var rects: Array!{Math.Rectangle}
-        entry.textIndex.rangeRects(range.start, range.end, &rects)
+        entry.textIndex.rangeRects(range.start, range.end, ref rects)
         if rects.isEmpty()
         {
             return
@@ -1164,7 +1164,7 @@ impl IWnd for PdfView
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         // An extraction stopped by a closed document can still report; only the current one counts.
-        if evt.task != &.documentText.task or
+        if evt.task != ref .documentText.task or
            evt.submission != .documentText.task.currentSubmission() or
            not .documentText.isComplete()
         {
@@ -1357,7 +1357,7 @@ internal impl IWnd for PdfCanvas
             if evt.modifiers == .Control
             {
                 let factor = evt.delta.y > 0 ? 1.12_f32 : 1.0_f32 / 1.12
-                owner.stepZoom(owner.effectiveZoom() * factor, &local)
+                owner.stepZoom(owner.effectiveZoom() * factor, ref local)
                 return
             }
 
@@ -1470,7 +1470,7 @@ impl PdfView
 
     // Creates an empty PDF viewer.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*PdfView
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*PdfView
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{PdfView}(parent, null, position, id)
@@ -1528,7 +1528,7 @@ impl PdfView
             fail Errors.InvalidFormatError{"PDF document contains no page"}
         }
 
-        .adoptDocument(&reader)
+        .adoptDocument(ref reader)
     }
 
     // Displays a prepared reader and its decoded first page by exchanging their ownership.
@@ -1557,8 +1557,8 @@ impl PdfView
         .stopPollTimer()
         .documentText.stop()
         .cache.close(.app().renderer)
-        Swag.drop(&.reader, 1)
-        Swag.init(&.reader, 1)
+        Swag.drop(ref .reader, 1)
+        Swag.init(ref .reader, 1)
         .pageSizes.clear()
         .pageStarts.clear()
         .widestPage  = 0
@@ -1956,17 +1956,17 @@ impl PdfView
         .ensureDocumentText()
         .documentText.wait()
         var page = 0_u64
-        discard .collectTextMatches(text, options, &page, &result)
+        discard .collectTextMatches(text, options, ref page, ref result)
         return result
     }
 
-    // Appends the matches of the pages extracted so far, from page `page[]` on, and reports whether the whole document was searched.
+    // Appends the matches of the pages extracted so far, from page `deref page` on, and reports whether the whole document was searched.
     //
     // The document's text is extracted on a worker, a page at a time, the first time a search
     // asks for it. This call never waits for a page: it searches the pages extracted since
-    // `page[]`, moves `page[]` past them, and answers false while pages remain, so a host polls
+    // `deref page`, moves `deref page` past them, and answers false while pages remain, so a host polls
     // it with the same query, options, page and array until it answers true. A new search starts
-    // with `page[]` at zero. Matches arrive in page order, then in text order within a page; an
+    // with `deref page` at zero. Matches arrive in page order, then in text order within a page; an
     // invalid regular expression ends the search with nothing appended.
     mtd collectTextMatches(text: string, options: PdfTextSearchOptions, page: *u64, result: *Array!{PdfTextMatch})->bool
     {
@@ -1983,10 +1983,10 @@ impl PdfView
 
         .ensureDocumentText()
         let ready = .documentText.readyCount()
-        while page[] < ready
+        while deref page < ready
         {
-            appendPageMatches(result, .documentText.pageText(page[]), page[], text, options, options.regularExpression ? &expression : null)
-            page[] += 1
+            appendPageMatches(result, .documentText.pageText(deref page), deref page, text, options, options.regularExpression ? ref expression : null)
+            deref page += 1
         }
 
         return .documentText.isComplete()
@@ -2034,7 +2034,7 @@ impl PdfView
         }
 
         var rects: Array!{Math.Rectangle}
-        entry.textIndex.rangeRects(match.byteOffset, match.byteOffset + match.byteLength, &rects)
+        entry.textIndex.rangeRects(match.byteOffset, match.byteOffset + match.byteLength, ref rects)
         if rects.isEmpty()
         {
             return false
@@ -2050,7 +2050,7 @@ impl PdfView
         let origin = .documentOrigin()
         let scale  = .effectiveZoom()
         let local  = Math.Rectangle{origin.x + page.x + bounds.x * scale, origin.y + page.y + bounds.y * scale, bounds.width * scale, bounds.height * scale}
-        result[] = .canvas.localToSurface(local)
+        deref result = .canvas.localToSurface(local)
         return not result.isEmpty()
     }
 

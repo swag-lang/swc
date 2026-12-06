@@ -35,9 +35,9 @@ func writeLarge(value: Large, target: *Large)->u8
     {
         var small: Small
         var other: Small
-        let observed = writeSmall(small, &other)
+        let observed = writeSmall(small, ref other)
         Swag.require(observed == 0 and other.bytes[95] == 7)
-        let caught = Swag.catchPanic(func|&small|() { discard writeSmall(small, &small) })
+        let caught = Swag.catchPanic(func|ref small|() { discard writeSmall(small, ref small) })
         Swag.require(caught.raised and small.bytes[95] == 0)
         small.bytes[95] = 13
         Swag.require(small.bytes[95] == 13)
@@ -55,9 +55,9 @@ func writeLarge(value: Large, target: *Large)->u8
     {
         var large: Large
         var other: Large
-        let observed = writeLarge(large, &other)
+        let observed = writeLarge(large, ref other)
         Swag.require(observed == 0 and other.bytes[2047] == 11)
-        let caught = Swag.catchPanic(func|&large|() { discard writeLarge(large, &large) })
+        let caught = Swag.catchPanic(func|ref large|() { discard writeLarge(large, ref large) })
         Swag.require(caught.raised and large.bytes[2047] == 0)
         large.bytes[2047] = 17
         Swag.require(large.bytes[2047] == 17)
@@ -92,10 +92,10 @@ func holdAcrossThreads(small: Small, large: Large, state: *SharedBorrow)->u64
     Swag.startWorkers()
     var state: SharedBorrow
     var task:  Swag.Task!{u64}
-    task.submit(func|&state|() => holdAcrossThreads(state.small, state.large, &state))
+    task.submit(func|ref state|() => holdAcrossThreads(state.small, state.large, ref state))
     state.ready.acquire()
-    let small = Swag.catchPanic(func|&state|() { state.small.bytes[95] = 7 })
-    let large = Swag.catchPanic(func|&state|() { state.large.bytes[2047] = 11 })
+    let small = Swag.catchPanic(func|ref state|() { state.small.bytes[95] = 7 })
+    let large = Swag.catchPanic(func|ref state|() { state.large.bytes[2047] = 11 })
     state.release.release()
     let result = expect task.take()
     Swag.require(small.raised and large.raised and result == 0)

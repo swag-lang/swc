@@ -5,9 +5,9 @@ using Core, Gui, Viewers
 
 func viewerRegistryFixturePath(name: string)->String => scopeTestDataPath(name, #curlocation)
 
-private func choicePlugin(registry: const *ViewerPluginRegistry, choice: const *ViewerPluginChoice)->const *Viewer.Plugin => &registry.plugins[choice.pluginIndex]
+private func choicePlugin(registry: *const ViewerPluginRegistry, choice: *const ViewerPluginChoice)->*const Viewer.Plugin => ref registry.plugins[choice.pluginIndex]
 
-private func choiceName(registry: const *ViewerPluginRegistry, choice: const *ViewerPluginChoice)->string => choicePlugin(registry, choice).displayName()
+private func choiceName(registry: *const ViewerPluginRegistry, choice: *const ViewerPluginChoice)->string => choicePlugin(registry, choice).displayName()
 
 private func createTestPlugin(host: Viewer.Host)
 {
@@ -20,7 +20,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     result.key          = key
     result.staticName   = "Custom"
     result.iconAtlas    = viewerIcons()
-    result.create       = &createTestPlugin
+    result.create       = ref createTestPlugin
     result.smokeFixture = "custom.plug"
     result.addSelectors(selector)
     return result
@@ -48,15 +48,15 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 
     let picture = registry.choices(binaryFile)
     Swag.require(picture.count == 3)
-    Swag.require(choiceName(&registry, &picture[0]) == "Image")
-    Swag.require(choiceName(&registry, &picture[1]) == "Binary")
-    Swag.require(choiceName(&registry, &picture[2]) == "Hexadecimal")
+    Swag.require(choiceName(ref registry, ref picture[0]) == "Image")
+    Swag.require(choiceName(ref registry, ref picture[1]) == "Binary")
+    Swag.require(choiceName(ref registry, ref picture[2]) == "Hexadecimal")
 
     let unknown = registry.choices(textFile)
     Swag.require(unknown.count == 3)
     Swag.require(unknown[0].key == PlainText.ViewerKey)
-    Swag.require(choiceName(&registry, &unknown[1]) == "Binary")
-    Swag.require(choiceName(&registry, &unknown[2]) == "Hexadecimal")
+    Swag.require(choiceName(ref registry, ref unknown[1]) == "Binary")
+    Swag.require(choiceName(ref registry, ref unknown[2]) == "Hexadecimal")
     Swag.require(registry.explicitlySupports("clip.gif"))
     Swag.require(not registry.explicitlySupports("clip.bin"))
 }
@@ -96,17 +96,17 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 
     let registry = createViewerPluginRegistry()
     var host: Testing.HeadlessHost
-    let window   = createFramedViewerWindow(&host, false)
+    let window   = createFramedViewerWindow(ref host, false)
     for plugin in registry.plugins where plugin.key != "archive"
     {
         let file = viewerRegistryFixturePath(plugin.smokeFixture)
         window.openFile(file, remember: false)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(window.choices.count != 0, plugin.key.toString())
         for choice, index in window.choices where choice.key == plugin.key
         {
             window.selectViewer(cast(u32, index))
-            completeQueuedViewerFile(&host, window)
+            completeQueuedViewerFile(ref host, window)
             break
         }
 
@@ -135,14 +135,14 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(registry.explicitlySupports(".gitignore"))
 
     let html = registry.choices("page.html")
-    Swag.require(choiceName(&registry, &html[0]) == "HTML" and choiceName(&registry, &html[1]) == "Code")
-    Swag.require(choiceName(&registry, &registry.choices("Makefile")[0]) == "Code")
-    Swag.require(choiceName(&registry, &registry.choices("Dockerfile")[0]) == "Code")
-    Swag.require(choiceName(&registry, &registry.choices("CMakeLists.txt")[0]) == "Code")
-    Swag.require(choiceName(&registry, &registry.choices(".gitignore")[0]) == "Code")
+    Swag.require(choiceName(ref registry, ref html[0]) == "HTML" and choiceName(ref registry, ref html[1]) == "Code")
+    Swag.require(choiceName(ref registry, ref registry.choices("Makefile")[0]) == "Code")
+    Swag.require(choiceName(ref registry, ref registry.choices("Dockerfile")[0]) == "Code")
+    Swag.require(choiceName(ref registry, ref registry.choices("CMakeLists.txt")[0]) == "Code")
+    Swag.require(choiceName(ref registry, ref registry.choices(".gitignore")[0]) == "Code")
 
     let tableChoices = registry.choices("data.csv")
-    Swag.require(choiceName(&registry, &tableChoices[0]) == "Table" and
+    Swag.require(choiceName(ref registry, ref tableChoices[0]) == "Table" and
                  tableChoices[1].key == "binary" and
                  tableChoices[2].key == "hex")
     Swag.require(registry.choices("family.ttf")[0].key == "font")
@@ -294,16 +294,16 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     }
 
     let movie = registry.choices("movie.mp4")
-    Swag.require(movie[0].key == "video" and ViewerIconValues[choicePlugin(&registry, &movie[0]).iconIndex] == .Video)
-    Swag.require(movie[1].key == "binary" and ViewerIconValues[choicePlugin(&registry, &movie[1]).iconIndex] == .Binary)
-    Swag.require(movie[2].key == "hex" and ViewerIconValues[choicePlugin(&registry, &movie[2]).iconIndex] == .Hex)
+    Swag.require(movie[0].key == "video" and ViewerIconValues[choicePlugin(ref registry, ref movie[0]).iconIndex] == .Video)
+    Swag.require(movie[1].key == "binary" and ViewerIconValues[choicePlugin(ref registry, ref movie[1]).iconIndex] == .Binary)
+    Swag.require(movie[2].key == "hex" and ViewerIconValues[choicePlugin(ref registry, ref movie[2]).iconIndex] == .Hex)
 
     let plain = Gui.Testing.tempFilePath("scope-keys-", ".txt")
     defer discard catch File.delete(plain)
     expect File.writeAllBytes(plain, "plain UTF-8 text")
     let readable = registry.choices(plain)
     Swag.require(readable[0].key == PlainText.ViewerKey)
-    Swag.require(ViewerIconValues[choicePlugin(&registry, &readable[0]).iconIndex] == .Text)
+    Swag.require(ViewerIconValues[choicePlugin(ref registry, ref readable[0]).iconIndex] == .Text)
 }
 
 // A descriptor unknown to the built-in registry participates in discovery and creation without
@@ -317,26 +317,26 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    var session = openTestViewer(choicePlugin(&registry, &choices[0])[], &host.root, "sample.plug")
+    var session = openTestViewer(deref choicePlugin(ref registry, ref choices[0]), ref host.root, "sample.plug")
     Swag.require(session.view != null and session.failureReason.isEmpty())
 
     var duplicate = testPlugin()
     var duplicateErrorOutcome: Swag.Error
-    discard catch registry.register(#move duplicate) as duplicateErrorOutcome
+    discard catch registry.register(#move duplicate) into duplicateErrorOutcome
     let duplicateError = duplicateErrorOutcome.value()
     Swag.require(duplicateError != null)
 
     var incompatible = testPlugin("future", ".future")
     incompatible.apiVersion = Viewer.ApiVersion + 1
     var versionErrorOutcome: Swag.Error
-    discard catch registry.register(#move incompatible) as versionErrorOutcome
+    discard catch registry.register(#move incompatible) into versionErrorOutcome
     let versionError = versionErrorOutcome.value()
     Swag.require(versionError != null)
 
     var emptySelector = testPlugin("empty")
     emptySelector.selectors.add("")
     var selectorErrorOutcome: Swag.Error
-    discard catch registry.register(#move emptySelector) as selectorErrorOutcome
+    discard catch registry.register(#move emptySelector) into selectorErrorOutcome
     let selectorError = selectorErrorOutcome.value()
     Swag.require(selectorError != null and registry.plugins.count == 26)
 }

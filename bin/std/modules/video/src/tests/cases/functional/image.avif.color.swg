@@ -37,7 +37,7 @@ using Swag, Core, Core.Errors, Pixel
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x167A8657)
 
         var limited: Swag.Error
-        discard catch Image.load(path, DecodeOptions{maxPixels: 4095}) as limited
+        discard catch Image.load(path, DecodeOptions{maxPixels: 4095}) into limited
         Swag.require(limited.value() is UnsupportedFormatError)
     }
 }

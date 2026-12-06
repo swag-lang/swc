@@ -6,7 +6,7 @@ using Swag
 //
 // It offers the interface of [[Core.Array]] without ever allocating. Adding past the capacity
 // asserts.
-struct(T, N: u64) StaticArray
+struct StaticArray!{T, N: u64}
 {
     public
     {
@@ -26,7 +26,7 @@ impl StaticArray
 
     // Returns a constant pointer to the first element.
     #[Inline]
-    mtd opData()->const *T => &.buffer[0]
+    mtd opData()->*const T => ref .buffer[0]
 
     // Converts the array to a mutable slice over its elements.
     #[Inline]
@@ -34,7 +34,7 @@ impl StaticArray
 
     // Converts the array to an immutable slice over its elements.
     #[Inline]
-    mtd const opCast()->const [..] T => .toSlice()
+    mtd const opCast()->[..] const T => .toSlice()
 
     // Returns a mutable slice over the elements from `lower` to `upper`, both included.
     #[Inline]
@@ -43,15 +43,15 @@ impl StaticArray
         Debug.safetyBoundCheck(lower <= upper, "lower bound greater than upper bound")
         Debug.safetyBoundCheck(lower < .count, "lower bound out of range")
         Debug.safetyBoundCheck(upper < .count, "upper bound out of range")
-        return Swag.makeSlice(&.buffer[lower], (upper + 1) - lower)
+        return Swag.makeSlice(ref .buffer[lower], (upper + 1) - lower)
     }
 
     // Returns the address of the element at `index`.
     #[Inline]
-    mtd const opIndexPtr(index: u64)->const *T
+    mtd const opIndexPtr(index: u64)->*const T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 
     // Returns the mutable address of the element at `index`.
@@ -59,7 +59,7 @@ impl StaticArray
     mtd opIndexPtr(index: u64)->*T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 
     // Assigns a copy of `value` to the element at `index`.
@@ -73,7 +73,7 @@ impl StaticArray
 
     // Applies a compound assignment such as `+=` or `-=` to the element at `index`.
     #[Inline]
-    mtd(op: Swag.Operator) opIndexAssign(index: u64, value: T)
+    mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: T)
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         #ast("buffer[index] ", op.symbol(), " value")
@@ -82,7 +82,7 @@ impl StaticArray
     // Replaces the content of the array with copies of the elements of `arr`.
     //
     // `arr` can borrow from this array. Asserts if it holds more than `N` elements.
-    mtd opSet(arr: const [..] T)
+    mtd opSet(arr: [..] const T)
         where Reflection.canCopy(T)
     {
         // Preserve an aliased source before clearing the destination.
@@ -91,7 +91,7 @@ impl StaticArray
         if countof
         {
             let dataof = arr.buffer
-            let buffer = cast([*] T, &.buffer[0])
+            let buffer = cast([*] T, ref .buffer[0])
             if dataof >= buffer and dataof < buffer + .count
             {
                 var copy: Array!{T}
@@ -129,14 +129,14 @@ impl StaticArray
     // Visiting by address binds `item` to a mutable pointer. Otherwise a struct element is bound
     // through a constant pointer and any other element by value.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         if not .count
         {
             return
         }
 
-        let buffer = cast([*] T, &.buffer[0])
+        let buffer = cast([*] T, ref .buffer[0])
 
         for visitIdx in .count
         {
@@ -147,7 +147,7 @@ impl StaticArray
             }
             else if Reflection.isStruct(T)
             {
-                #inject(stmt, item = cast(const *T, element), index = visitIdx)
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
             }
             else
             {
@@ -179,11 +179,11 @@ impl StaticArray
 
     // Returns a mutable slice over the elements.
     #[Inline]
-    mtd toSlice()->[..] T => Swag.makeSlice(&.buffer[0], .count)
+    mtd toSlice()->[..] T => Swag.makeSlice(ref .buffer[0], .count)
 
     // Returns an immutable slice over the elements.
     #[Inline]
-    mtd const toSlice()->const [..] T => Swag.makeSlice(&.buffer[0], .count)
+    mtd const toSlice()->[..] const T => Swag.makeSlice(ref .buffer[0], .count)
 
     // Sets the number of elements to `newCount`.
     //
@@ -199,13 +199,13 @@ impl StaticArray
         Swag.assert(newCount <= N, "size is too big")
         if newCount > .count
         {
-            let data = cast([*] T, &.buffer[0])
+            let data = cast([*] T, ref .buffer[0])
             Swag.init(data + .count, newCount - .count)
             .count = newCount
         }
         else
         {
-            let data         = cast([*] T, &.buffer[0])
+            let data         = cast([*] T, ref .buffer[0])
             let droppedCount = .count - newCount
             Swag.drop(data + newCount, droppedCount)
             Swag.init(data + newCount, droppedCount)
@@ -221,10 +221,10 @@ impl StaticArray
         {
             for index in oldCount
             {
-                Swag.drop(&.buffer[index])
+                Swag.drop(ref .buffer[index])
             }
 
-            Swag.init(&.buffer[0], oldCount)
+            Swag.init(ref .buffer[0], oldCount)
         }
 
         .count = 0
@@ -263,7 +263,7 @@ impl StaticArray
     {
         Swag.assert(.count + num <= N, "the array is full")
         .count += num
-        return cast([*] T, &.buffer[0]) + .count - num
+        return cast([*] T, ref .buffer[0]) + .count - num
     }
 
     // Appends `num` default-initialized elements and returns the address of the first one.
@@ -273,7 +273,7 @@ impl StaticArray
     {
         Swag.assert(.count + num <= N, "the array is full")
         .count += num
-        let res = cast([*] T, &.buffer[0]) + .count - num
+        let res = cast([*] T, ref .buffer[0]) + .count - num
         Swag.init(res, num)
         return res
     }
@@ -294,25 +294,25 @@ impl StaticArray
 
         // Shifting rewrites the storage `value` may live in, so take it out first.
         var staged: T = #fwd value
-        .insertSlot(index)[] = #relocate staged
+        deref .insertSlot(index) = #relocate staged
     }
 
     // Inserts a copy of a borrowed value, which may be an element of this array.
     //
     // The source is saved before shifting invalidates it. The pointer is not retained.
     // Asserts if the index exceeds the count or the array is full.
-    mtd insertBorrowedAt(index: u64, value: const *T)
+    mtd insertBorrowedAt(index: u64, value: *const T)
         where Reflection.canCopy(T)
     {
         Swag.assert(index <= .count, "index out of range")
         Swag.assert(.count != N, "the array is full")
         if index == .count
         {
-            return .add(value[])
+            return .add(deref value)
         }
 
-        var staged = value[]
-        .insertSlot(index)[] = #relocate staged
+        var staged = deref value
+        deref .insertSlot(index) = #relocate staged
     }
 
     private mtd insertSlot(index: u64)->*T
@@ -328,18 +328,18 @@ impl StaticArray
         }
         else
         {
-            Memory.copyOverlapping(&.buffer[index + 1],
-                                   &.buffer[index],
+            Memory.copyOverlapping(ref .buffer[index + 1],
+                                   ref .buffer[index],
                                    #sizeof(T) * (.count - 1 - index))
         }
 
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 
     // Inserts copies of the elements of `values` at `index`, shifting the following elements to the right.
     //
     // `values` can borrow from this array. Asserts if the array does not have enough capacity.
-    mtd insertAt(index: u64, values: const [..] T?)
+    mtd insertAt(index: u64, values: maybe [..] const T)
         where Reflection.canCopy(T)
     {
         var sliceCount = values.count
@@ -348,7 +348,7 @@ impl StaticArray
             return
         }
 
-        let buffer = cast([*] T, &.buffer[0])
+        let buffer = cast([*] T, ref .buffer[0])
         let dataof = values.buffer
         if dataof >= buffer and dataof < buffer + .count
         {
@@ -370,8 +370,8 @@ impl StaticArray
         }
         else
         {
-            Memory.copyOverlapping(&.buffer[index + sliceCount],
-                                   &.buffer[index],
+            Memory.copyOverlapping(ref .buffer[index + sliceCount],
+                                   ref .buffer[index],
                                    #sizeof(T) * (.count - sliceCount - index))
         }
 
@@ -385,7 +385,7 @@ impl StaticArray
         }
         else
         {
-            Memory.copy(&.buffer[index], values.buffer, #sizeof(T) * sliceCount)
+            Memory.copy(ref .buffer[index], values.buffer, #sizeof(T) * sliceCount)
 
             // A bitwise move leaves the source holding the same resources: reset it so that its
             // own drop releases nothing.
@@ -408,7 +408,7 @@ impl StaticArray
             return
         }
 
-        let buffer = cast([*] T, &.buffer[0])
+        let buffer = cast([*] T, ref .buffer[0])
         let dataof = values.buffer
         if dataof >= buffer and dataof < buffer + .count
         {
@@ -430,8 +430,8 @@ impl StaticArray
         }
         else
         {
-            Memory.copyOverlapping(&.buffer[index + values.count],
-                                   &.buffer[index],
+            Memory.copyOverlapping(ref .buffer[index + values.count],
+                                   ref .buffer[index],
                                    #sizeof(T) * (.count - sliceCount - index))
         }
 
@@ -444,7 +444,7 @@ impl StaticArray
         }
         else
         {
-            Memory.copy(&.buffer[index], values.buffer, #sizeof(T) * sliceCount)
+            Memory.copy(ref .buffer[index], values.buffer, #sizeof(T) * sliceCount)
 
             // A bitwise move leaves the source holding the same resources: reset it so that its
             // own drop releases nothing.
@@ -458,7 +458,7 @@ impl StaticArray
     // Appends copies of the elements of `values` to the end of the array.
     //
     // `values` can be null or borrow from this array. Asserts if the array does not have enough capacity.
-    mtd add(values: const [..] T?)
+    mtd add(values: maybe [..] const T)
         where Reflection.canCopy(T)
     {
         var sliceCount = values.count
@@ -467,7 +467,7 @@ impl StaticArray
             return
         }
 
-        let buffer = cast([*] T, &.buffer[0])
+        let buffer = cast([*] T, ref .buffer[0])
         let dataof = values.buffer
         if dataof >= buffer and dataof < buffer + .count
         {
@@ -483,16 +483,16 @@ impl StaticArray
         #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
         {
             let vals    = unwrap values
-            var destPtr = cast([*] T, &.buffer[oldCount])
+            var destPtr = cast([*] T, ref .buffer[oldCount])
             for index in sliceCount
             {
-                destPtr[] = #nodrop vals[index]
+                deref destPtr = #nodrop vals[index]
                 destPtr   += 1
             }
         }
         else
         {
-            Memory.copy(&.buffer[oldCount], values.buffer, sliceCount * #sizeof(T))
+            Memory.copy(ref .buffer[oldCount], values.buffer, sliceCount * #sizeof(T))
         }
     }
 
@@ -512,7 +512,7 @@ impl StaticArray
 
         #static if not (Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)) and not Reflection.hasDrop(T)
         {
-            let buffer = cast([*] T, &.buffer[0])
+            let buffer = cast([*] T, ref .buffer[0])
             Memory.copyOverlapping(buffer + index, buffer + index + num, shiftCount * #sizeof(T))
         }
         else
@@ -520,7 +520,7 @@ impl StaticArray
             // Drop the removed elements, then relocate the survivors into the freed slots.
             #static if Reflection.hasDrop(T)
             {
-                Swag.drop(&.buffer[index], num)
+                Swag.drop(ref .buffer[index], num)
             }
 
             for i in shiftCount
@@ -536,14 +536,14 @@ impl StaticArray
                    Reflection.hasPostMove(T) or
                    Reflection.hasDynamicStorage(T)
         {
-            Swag.init(&.buffer[.count], oldCount - .count)
+            Swag.init(ref .buffer[.count], oldCount - .count)
         }
     }
 
     // Removes the first element equal to `value` by moving the last element into its place.
     //
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
-    mtd(V) remove(value: V)
+    mtd remove!{V}(value: V)
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -564,11 +564,11 @@ impl StaticArray
         .count -= 1
         if index == .count
         {
-            Swag.drop(&.buffer[.count])
+            Swag.drop(ref .buffer[.count])
         }
         else
         {
-            Swag.drop(&.buffer[index])
+            Swag.drop(ref .buffer[index])
             .buffer[index] = #relocate .buffer[.count]
         }
 
@@ -577,7 +577,7 @@ impl StaticArray
                    Reflection.hasPostMove(T) or
                    Reflection.hasDynamicStorage(T)
         {
-            Swag.init(&.buffer[.count], oldCount - .count)
+            Swag.init(ref .buffer[.count], oldCount - .count)
         }
     }
 
@@ -599,7 +599,7 @@ impl StaticArray
         {
             for idx in numValues
             {
-                Swag.drop(&.buffer[index + idx])
+                Swag.drop(ref .buffer[index + idx])
             }
         }
 
@@ -610,7 +610,7 @@ impl StaticArray
                        Reflection.hasPostMove(T) or
                        Reflection.hasDynamicStorage(T)
             {
-                Swag.init(&.buffer[.count], oldCount - .count)
+                Swag.init(ref .buffer[.count], oldCount - .count)
             }
 
             return
@@ -627,8 +627,8 @@ impl StaticArray
         }
         else
         {
-            Memory.copyOverlapping(&.buffer[index],
-                                   &.buffer[index + numValues],
+            Memory.copyOverlapping(ref .buffer[index],
+                                   ref .buffer[index + numValues],
                                    #sizeof(T) * (.count - index))
         }
 
@@ -637,14 +637,14 @@ impl StaticArray
                    Reflection.hasPostMove(T) or
                    Reflection.hasDynamicStorage(T)
         {
-            Swag.init(&.buffer[.count], oldCount - .count)
+            Swag.init(ref .buffer[.count], oldCount - .count)
         }
     }
 
     // Removes the first element equal to `value`, preserving the order of the remaining elements.
     //
     // Does nothing when `value` is absent.
-    mtd(V) removeOrdered(value: V)
+    mtd removeOrdered!{V}(value: V)
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -656,7 +656,7 @@ impl StaticArray
     }
 
     // Returns whether the array contains an element equal to `value`.
-    mtd(V) const contains(value: V)->bool => Slice.findLinear(.toSlice(), value) != Swag.U64.Max
+    mtd const contains!{V}(value: V)->bool => Slice.findLinear(.toSlice(), value) != Swag.U64.Max
 
     // Sorts the elements in ascending order.
     //
@@ -700,17 +700,17 @@ impl StaticArray
     mtd frontPtr()->*T
     {
         Swag.assert(.count > 0, "array is empty")
-        return &.buffer[0]
+        return ref .buffer[0]
     }
 
     // Borrows the first element for reading without copying it.
     //
     // Asserts if the array is empty. Inserting, removing, or reordering elements can change which
     // element occupies the first slot.
-    mtd const frontPtr()->const *T
+    mtd const frontPtr()->*const T
     {
         Swag.assert(.count > 0, "array is empty")
-        return &.buffer[0]
+        return ref .buffer[0]
     }
 
     // Returns a copy of the last element.
@@ -729,17 +729,17 @@ impl StaticArray
     mtd backPtr()->*T
     {
         Swag.assert(.count > 0, "array is empty")
-        return &.buffer[.count - 1]
+        return ref .buffer[.count - 1]
     }
 
     // Borrows the last element for reading without copying it.
     //
     // Asserts if the array is empty. Inserting, removing, or reordering elements can change which
     // element occupies the last slot.
-    mtd const backPtr()->const *T
+    mtd const backPtr()->*const T
     {
         Swag.assert(.count > 0, "array is empty")
-        return &.buffer[.count - 1]
+        return ref .buffer[.count - 1]
     }
 
     // Removes the last element and returns it.
@@ -756,7 +756,7 @@ impl StaticArray
                    Reflection.hasPostMove(T) or
                    Reflection.hasDynamicStorage(T)
         {
-            Swag.init(&.buffer[backIndex], 1)
+            Swag.init(ref .buffer[backIndex], 1)
         }
 
         .count -= 1
@@ -770,13 +770,13 @@ impl StaticArray
     {
         Swag.assert(.count > 0, "array is empty")
         let backIndex = .count - 1
-        Swag.drop(&.buffer[backIndex])
+        Swag.drop(ref .buffer[backIndex])
         #static if Reflection.hasDrop(T) or
                    Reflection.hasPostCopy(T) or
                    Reflection.hasPostMove(T) or
                    Reflection.hasDynamicStorage(T)
         {
-            Swag.init(&.buffer[backIndex], 1)
+            Swag.init(ref .buffer[backIndex], 1)
         }
 
         .count -= 1

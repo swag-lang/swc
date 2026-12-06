@@ -16,7 +16,7 @@ struct HmacSha224
 impl HmacSha224
 {
     // Creates an initialized HMAC-SHA-224 sequence for `key`.
-    func create(key: const [..] u8)->HmacSha224
+    func create(key: [..] const u8)->HmacSha224
     {
         var result: #returntype
         result.reset(key)
@@ -24,7 +24,7 @@ impl HmacSha224
     }
 
     // Replaces any previous keyed state and starts a new sequence for `key`.
-    mtd reset(key: const [..] u8)
+    mtd reset(key: [..] const u8)
     {
         if .initialized
         {
@@ -35,12 +35,12 @@ impl HmacSha224
         if key.count > pad.count
         {
             var hashed = sha2HmacDigestBytes!{7}(Hash.Sha224.compute(key))
-            Swag.memcpy(&pad[0], &hashed[0], #sizeof(hashed))
+            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
             secureClear(hashed)
         }
         else if key.count
         {
-            Swag.memcpy(&pad[0], key.buffer, key.count)
+            Swag.memcpy(ref pad[0], key.buffer, key.count)
         }
 
         .inner.reset()
@@ -57,7 +57,7 @@ impl HmacSha224
     }
 
     // Includes `data` in the running authentication code.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.initialized, "HMAC-SHA-224 needs an initialized sequence")
         .inner.update(data)
@@ -93,7 +93,7 @@ impl HmacSha224
     }
 
     // Computes HMAC-SHA-224 for `data` in one operation.
-    func compute(key, data: const [..] u8)->HmacSha224Digest
+    func compute(key, data: [..] const u8)->HmacSha224Digest
     {
         var hmac = HmacSha224.create(key)
         hmac.update(data)

@@ -8,7 +8,7 @@ using Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false)
+    let main = testSetupEditorSurface(ref host, dark: false)
     defer
     {
         main.libWnd.requestClose()
@@ -32,7 +32,7 @@ using Core
     Swag.require(titles.contains(appStrings().act_DeleteCapture) and titles.contains(appStrings().act_Delete))
 
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(&image, "commands.delete.paper")
+    Pixel.Testing.assertImageGolden(ref image, "commands.delete.paper")
     main.lens.close()
 }
 
@@ -41,7 +41,7 @@ using Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -67,5 +67,5 @@ using Core
     }
 
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(&image, "commands.pixels.ink")
+    Pixel.Testing.assertImageGolden(ref image, "commands.pixels.ink")
 }

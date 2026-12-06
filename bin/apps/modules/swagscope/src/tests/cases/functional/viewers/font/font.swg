@@ -6,7 +6,7 @@ using Core, Pixel, Gui, TrueType, Viewers
 internal func fontFixturePath()->String     => scopeTestDataPath("viewer.arabic.ttf")
 internal func openTypeFixturePath()->String => scopeTestDataPath("font-fixture-cjk.otf")
 
-func containsCharacter(characters: const [..] rune, expected: rune)->bool
+func containsCharacter(characters: [..] const rune, expected: rune)->bool
 {
     for character in characters where character == expected
     {
@@ -29,9 +29,9 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     }
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.arabic.ttc"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.arabic.ttc"), false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
     Swag.require(view.faceCount == 2 and view.faceButton.isVisible() and view.faceButton.isEnabled())
     Swag.require(Utf8.contains(view.faceNames[0], "Regular") and Utf8.contains(view.faceNames[1], "Bold"))
@@ -74,9 +74,9 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
 
     let path   = scopeTestDataPath("viewer.arabic.partial.ttc")
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
     Swag.require(view.faceCount == 2 and view.faceNames.count == 2 and view.faceIndices.count == 2)
     Swag.require(view.faceIndices[0] == 0 and view.faceIndices[1] == 2)
@@ -113,9 +113,9 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     scope
     {
         var host: Testing.HeadlessHost
-        let first     = framedViewerWindow(&host, sourcePath, false)
+        let first     = framedViewerWindow(ref host, sourcePath, false)
         let firstView = assume cast(*Typeface.Panel, first.instances[first.activeChoiceIndex].view)
-        completeViewerBackgroundLoad(&host, &firstView.load)
+        completeViewerBackgroundLoad(ref host, ref firstView.load)
         expect firstView.selectFace(1)
         Swag.require(firstView.faceIndex == 1 and firstView.document.typeFace.isBold())
         saved = expect File.readAllText(storePath)
@@ -126,18 +126,18 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     scope
     {
         var host: Testing.HeadlessHost
-        let otherFile = framedViewerWindow(&host, copyPath, false)
+        let otherFile = framedViewerWindow(ref host, copyPath, false)
         let otherView = assume cast(*Typeface.Panel, otherFile.instances[otherFile.activeChoiceIndex].view)
-        completeViewerBackgroundLoad(&host, &otherView.load)
+        completeViewerBackgroundLoad(ref host, ref otherView.load)
         Swag.require(otherView.faceIndex == 0 and not otherView.document.typeFace.isBold())
     }
 
     scope
     {
         var host: Testing.HeadlessHost
-        let reopened     = framedViewerWindow(&host, sourcePath, false)
+        let reopened     = framedViewerWindow(ref host, sourcePath, false)
         let reopenedView = assume cast(*Typeface.Panel, reopened.instances[reopened.activeChoiceIndex].view)
-        completeViewerBackgroundLoad(&host, &reopenedView.load)
+        completeViewerBackgroundLoad(ref host, ref reopenedView.load)
         Swag.require(reopenedView.faceIndex == 1 and reopenedView.document.typeFace.isBold())
     }
 }
@@ -162,9 +162,9 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     Swag.require(not choices.isEmpty() and choices[0].key == "font")
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.document.hasCharacter('日'), view.details)
     Swag.require(not view.document.specimenMark.isEmpty() and view.document.specimenMark != "Aa")
     Swag.require(view.sampleEdit.text().count != 0 and view.sampleEdit.text() != Typeface.texts().ui_DefaultSample)
@@ -178,7 +178,7 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     var foundFont   = false
     var foundBinary = false
     var foundHex    = false
-    for &choice in choices
+    for ref choice in choices
     {
         foundFont   = foundFont or choice.key == "font"
         foundBinary = foundBinary or choice.key == "binary"
@@ -189,9 +189,9 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Typeface.viewerPlugin(), &host.root, path, commandParent: &host.root)
+    var result = openTestViewer(Typeface.viewerPlugin(), ref host.root, path, commandParent: ref host.root)
     let view   = assume cast(*Typeface.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(not view.failureReason.isEmpty())
 }
 
@@ -202,11 +202,11 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     let fixture = fontFixturePath()
-    var result  = openTestViewer(Typeface.viewerPlugin(), &host.root, fixture, commandParent: &host.root)
+    var result  = openTestViewer(Typeface.viewerPlugin(), ref host.root, fixture, commandParent: ref host.root)
     Swag.require(result.view != null and result.commands != null)
 
     let view = assume cast(*Typeface.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.pageLabel.arrowPosition == .None)
     Swag.require(view.document.face!.familyName == "Swag Scope Arabic Fixture" and view.details.isEmpty())
     Swag.require(view.document.hasCharacter('ع'))
@@ -238,10 +238,10 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    var result = openTestViewer(Typeface.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Typeface.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*Typeface.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(not view.failureReason.isEmpty())
 
     // A file that is no font has no specimen to redraw when the sample or the language changes.
@@ -264,17 +264,17 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
                  Typeface.queriedGlyphIndex("#4294967296") == Swag.U32.Max)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fontFixturePath(), false)
+    let window = framedViewerWindow(ref host, fontFixturePath(), false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
-    func lensRow(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)->*Lens.Entry?
+    func lensRow(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)->maybe *Lens.Entry
     {
         window.lens.open(query)
         host.finishAnimations()
         for section in window.lens.results.sections
         {
-            for &entry in section!.entries where Utf8.startsWith(entry.title.toSlice(), "Show U+")
+            for ref entry in section!.entries where Utf8.startsWith(entry.title.toSlice(), "Show U+")
             {
                 return entry
             }
@@ -287,7 +287,7 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     // The open information sheet follows the character the lens marks, as it follows a click.
     window.toggleInformation()
     host.finishAnimations()
-    let row = unwrap lensRow(&host, window, "U+0639")
+    let row = unwrap lensRow(ref host, window, "U+0639")
     Swag.require(row.title == Format.toString(Typeface.texts().ui_ShowCharacter, "U+0639 ع") and not row.disabled)
     row.run!()
     window.lens.close()
@@ -323,7 +323,7 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     let top = view.document.scroll.scrollPosition().y
     Swag.require(view.document.layout.gridTop < top + view.document.clientRect().height)
 
-    let none = unwrap lensRow(&host, window, "U+1F600")
+    let none = unwrap lensRow(ref host, window, "U+1F600")
     Swag.require(none.disabled and none.detail == Typeface.texts().ui_NotInFont)
     window.lens.close()
     host.finishAnimations()
@@ -339,10 +339,10 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     // the cmap when the lens query changes.
     window.lens.open(glyphName)
     host.finishAnimations()
-    var namedGlyph: *Lens.Entry?
+    var namedGlyph: maybe *Lens.Entry
     for section in window.lens.results.sections
     {
-        for &entry in section!.entries where Utf8.contains(entry.title.toSlice(), glyphName)
+        for ref entry in section!.entries where Utf8.contains(entry.title.toSlice(), glyphName)
         {
             namedGlyph = entry
         }
@@ -359,10 +359,10 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     let glyphQuery = Format.toString("#%", glyphIndex)
     window.lens.open(glyphQuery)
     host.finishAnimations()
-    var glyphRow: *Lens.Entry?
+    var glyphRow: maybe *Lens.Entry
     for section in window.lens.results.sections
     {
-        for &entry in section!.entries where Utf8.contains(entry.title.toSlice(), glyphQuery.toString())
+        for ref entry in section!.entries where Utf8.contains(entry.title.toSlice(), glyphQuery.toString())
         {
             glyphRow = entry
         }
@@ -379,10 +379,10 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     // Glyph zero exists as .notdef but has no Unicode character; an out-of-range ID is distinct.
     window.lens.open("#0")
     host.finishAnimations()
-    var missingCharacter: *Lens.Entry?
+    var missingCharacter: maybe *Lens.Entry
     for section in window.lens.results.sections
     {
-        for &entry in section!.entries where Utf8.contains(entry.title.toSlice(), "#0")
+        for ref entry in section!.entries where Utf8.contains(entry.title.toSlice(), "#0")
         {
             missingCharacter = entry
         }
@@ -396,10 +396,10 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     let absentQuery = Format.toString("#%", face.glyphCount)
     window.lens.open(absentQuery)
     host.finishAnimations()
-    var absentGlyph: *Lens.Entry?
+    var absentGlyph: maybe *Lens.Entry
     for section in window.lens.results.sections
     {
-        for &entry in section!.entries where Utf8.contains(entry.title.toSlice(), absentQuery.toString())
+        for ref entry in section!.entries where Utf8.contains(entry.title.toSlice(), absentQuery.toString())
         {
             absentGlyph = entry
         }
@@ -417,13 +417,13 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(760, 520)
-    var result = openTestViewer(Typeface.viewerPlugin(), &host.root, fontFixturePath(), commandParent: &host.root)
+    var result = openTestViewer(Typeface.viewerPlugin(), ref host.root, fontFixturePath(), commandParent: ref host.root)
     let view   = assume cast(*Typeface.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     let face = unwrap view.document.face
     Swag.require(not face.version.isEmpty() and not face.copyright.isEmpty())
 
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, Format.toString("Version\n%", face.version).toString()), text)
@@ -448,11 +448,11 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fontFixturePath(), false)
+    let window = framedViewerWindow(ref host, fontFixturePath(), false)
     let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
     let doc    = view.document
     doc.showCharacter('ع')
-    discard host.render(&host.surfaceWnd)
+    discard host.render(ref host.surfaceWnd)
     doc.shown = 0
 
     // The Arabic fixture cell is found back from a point inside it, as a click reads it.
@@ -469,16 +469,16 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     Swag.require(doc.cellAt(point) == index and doc.cellAt({doc.layout.gridLeft - 4, point.y}) == Swag.U64.Max)
 
     doc.shown = 'ع'
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "Unicode\nU+0639 · ع") and Utf8.contains(text, "Glyph index\n"), text)
 
     var results = Testing.lensResults("copy")
-    var entries = Viewer.LensEntries.create(&results, "Font", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Font", host.theme)
+    view.describeLens(ref entries)
     var found = false
-    for &entry in results.sections[0]!.entries where entry.title == Format.toString(Typeface.texts().ui_CopyCharacter, "ع")
+    for ref entry in results.sections[0]!.entries where entry.title == Format.toString(Typeface.texts().ui_CopyCharacter, "ع")
     {
         found = true
     }

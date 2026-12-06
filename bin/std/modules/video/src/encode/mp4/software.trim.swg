@@ -35,8 +35,8 @@ alias SoftwareFrameRenderer = func||(frameIndex: u64, image: *Image) fail
 // copying resumes at the next original IDR after the span ends.
 struct SoftwareTrimEdits
 {
-    public ranges: const [..] SoftwareRenderRange = []     // Edited source-frame intervals.
-    public render: SoftwareFrameRenderer?     // Required when at least one range is supplied.
+    public ranges: [..] const SoftwareRenderRange = []     // Edited source-frame intervals.
+    public render: maybe SoftwareFrameRenderer     // Required when at least one range is supplied.
 }
 
 private struct SoftwareTrimAudio
@@ -113,7 +113,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
     {
         let config = try source.audioTrack(index)
         configs.add({config.sampleRate, config.channelCount, config.decoderConfig})
-        let track = &audioPlan[index]
+        let track = ref audioPlan[index]
         if not track.endTime
         {
             continue
@@ -135,7 +135,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
 
         var available = track.endTime
         var edit: AudioPresentationRange
-        if try source.tryAudioPresentationRange(index, &edit)
+        if try source.tryAudioPresentationRange(index, ref edit)
         {
             let relativeStart = try clock.convertFrom(plan.sourceStart - plan.firstVideoTime, source.timescale())
             let relativeEnd   = try clock.convertFrom(plan.sourceEnd - plan.firstVideoTime, source.timescale())
@@ -212,7 +212,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
         var nv12:    Nv12Frame
         var videoIndex = 0_u64
         var encoding   = firstFrame < plan.firstCopiedFrame
-        while try source.nextPacket(&packet)
+        while try source.nextPacket(ref packet)
         {
             if packet.isVideo
             {
@@ -244,27 +244,27 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
 
                 if encoding
                 {
-                    try reader.decodeFrameInto(&picture, index)
+                    try reader.decodeFrameInto(ref picture, index)
                     if edited
                     {
                         let render = unwrap edits.render
-                        try render(index, &picture)
+                        try render(index, ref picture)
                     }
 
-                    try nv12.convertFrom(&picture)
-                    try writer.addPacket(try encoder.encode(&nv12, time, packet.info.duration))
+                    try nv12.convertFrom(ref picture)
+                    try writer.addPacket(try encoder.encode(ref nv12, time, packet.info.duration))
                     result.encodedVideoFrames += 1
                 }
                 else
                 {
-                    try source.readPayload(packet, &bytes)
+                    try source.readPayload(packet, ref bytes)
                     try writer.addPacket({bytes.toSlice(), time, time, packet.info.duration, packet.info.isKeyFrame})
                     result.copiedVideoFrames += 1
                 }
             }
             else
             {
-                let track = &audioPlan[packet.trackIndex]
+                let track = ref audioPlan[packet.trackIndex]
                 let time  = packet.info.decodeTime
                 if not track.presentation.sampleCount or
                    time < track.firstCopy or
@@ -273,7 +273,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
                     continue
                 }
 
-                try source.readPayload(packet, &bytes)
+                try source.readPayload(packet, ref bytes)
                 try writer.addAudioPacket({bytes.toSlice(), time - track.firstCopy, time - track.firstCopy,
                                            packet.info.duration, true},
                                           packet.trackIndex)
@@ -308,7 +308,7 @@ private impl SoftwareTrimPlan
         result.firstCopiedFrame = afterLastFrame
         var packet: FragmentedCursorPacket
         var index = 0_u64
-        while try source.nextPacket(&packet)
+        while try source.nextPacket(ref packet)
         {
             if packet.isVideo
             {
@@ -342,7 +342,7 @@ private impl SoftwareTrimPlan
             }
             else
             {
-                let track = &result.audio[packet.trackIndex]
+                let track = ref result.audio[packet.trackIndex]
                 if not track.endTime
                 {
                     track.firstTime = packet.info.decodeTime

@@ -33,13 +33,13 @@ using Core, Pdf
         case 2: properties += " /Decode [0 1 0 1 0 1]"
         }
 
-        addStreamObject(&objects, 5 + cast(u32, i), properties.toString(), compressed.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, i), properties.toString(), compressed.toSlice())
         resources.appendFormat(" /Im% % 0 R", i, 5 + i)
         content.appendFormat("q % 0 0 % % 0 cm /Im% Do Q ", Width, Height, Width * i, i)
     }
 
     resources += " >>"
-    let input    = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice(), "[0 0 384 32]")
+    let input    = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice(), "[0 0 384 32]")
     let document = expect Document.decode(input.toSlice())
     let saved    = expect document.encode()
     let reopened = expect Document.decode(saved.toSlice())

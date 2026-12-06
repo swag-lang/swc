@@ -49,32 +49,32 @@ func makeGposKernFixture()->Array!{u8}
     var table: #returntype
     table.resize(96)
 
-    writeBigU16(&table, 0, 1)      // GPOS version 1.0.
-    writeBigU16(&table, 6, 10)     // FeatureList offset.
-    writeBigU16(&table, 8, 26)     // LookupList offset.
+    writeBigU16(ref table, 0, 1)      // GPOS version 1.0.
+    writeBigU16(ref table, 6, 10)     // FeatureList offset.
+    writeBigU16(ref table, 8, 26)     // LookupList offset.
 
-    writeBigU16(&table, 10, 1)     // One feature record.
-    writeBigU32(&table, 12, TAG_KERN)
-    writeBigU16(&table, 16, 8)     // Feature table offset.
-    writeBigU16(&table, 18, 0)     // FeatureParams.
-    writeBigU16(&table, 20, 2)     // Two lookups, deliberately listed in reverse order.
-    writeBigU16(&table, 22, 1)
-    writeBigU16(&table, 24, 0)
+    writeBigU16(ref table, 10, 1)     // One feature record.
+    writeBigU32(ref table, 12, TAG_KERN)
+    writeBigU16(ref table, 16, 8)     // Feature table offset.
+    writeBigU16(ref table, 18, 0)     // FeatureParams.
+    writeBigU16(ref table, 20, 2)     // Two lookups, deliberately listed in reverse order.
+    writeBigU16(ref table, 22, 1)
+    writeBigU16(ref table, 24, 0)
 
-    writeBigU16(&table, 26, 2)     // Two lookups in LookupList order.
-    writeBigU16(&table, 28, 6)
-    writeBigU16(&table, 30, 38)
+    writeBigU16(ref table, 26, 2)     // Two lookups in LookupList order.
+    writeBigU16(ref table, 28, 6)
+    writeBigU16(ref table, 30, 38)
 
     for offset in [32, 64]
     {
-        writeBigU16(&table, offset + 0, GPOS_LOOKUP_PAIR)
-        writeBigU16(&table, offset + 2, 0)     // LookupFlags.
-        writeBigU16(&table, offset + 4, 1)     // One subtable.
-        writeBigU16(&table, offset + 6, 8)
+        writeBigU16(ref table, offset + 0, GPOS_LOOKUP_PAIR)
+        writeBigU16(ref table, offset + 2, 0)     // LookupFlags.
+        writeBigU16(ref table, offset + 4, 1)     // One subtable.
+        writeBigU16(ref table, offset + 6, 8)
     }
 
-    writePairPosition(&table, 40, -60)
-    writePairPosition(&table, 72, 10)
+    writePairPosition(ref table, 40, -60)
+    writePairPosition(ref table, 72, 10)
     return table
 }
 
@@ -85,20 +85,20 @@ func makeGposKernFixture()->Array!{u8}
     var faceData: FaceImpl
     faceData.fontData.add(table.toSlice())
     faceData.tables.add({tag: TAG_GPOS, offset: 0, length: cast(u32, table.count)})
-    expect parseGpos(&faceData)
+    expect parseGpos(ref faceData)
 
     Swag.require(faceData.gposPairLookups.count == 2)
     Swag.require(faceData.gposPairSubtables[0] < faceData.gposPairSubtables[1])
-    Swag.require(lookupGposKerning(&faceData, 1, 2) == -50)
+    Swag.require(lookupGposKerning(ref faceData, 1, 2) == -50)
 
     table = makeGposKernFixture()
-    writePairPosition(&table, 40, 30_000)
-    writePairPosition(&table, 72, 10_000)
+    writePairPosition(ref table, 40, 30_000)
+    writePairPosition(ref table, 72, 10_000)
     var clampedFace: FaceImpl
     clampedFace.fontData.add(table.toSlice())
     clampedFace.tables.add({tag: TAG_GPOS, offset: 0, length: cast(u32, table.count)})
-    expect parseGpos(&clampedFace)
-    Swag.require(lookupGposKerning(&clampedFace, 1, 2) == Swag.S16.Max)
+    expect parseGpos(ref clampedFace)
+    Swag.require(lookupGposKerning(ref clampedFace, 1, 2) == Swag.S16.Max)
 }
 
 // GPOS lookup selection covers every possible u16 index without linear searches.
@@ -106,13 +106,13 @@ func makeGposKernFixture()->Array!{u8}
 {
     var table: Array!{u8}
     table.resize(26)
-    writeBigU16(&table, 10, 1)     // One feature record.
-    writeBigU32(&table, 12, TAG_KERN)
-    writeBigU16(&table, 16, 8)     // Feature table offset.
-    writeBigU16(&table, 18, 0)     // FeatureParams.
-    writeBigU16(&table, 20, 2)     // Two lookup indices.
-    writeBigU16(&table, 22, 0)
-    writeBigU16(&table, 24, Swag.U16.Max)
+    writeBigU16(ref table, 10, 1)     // One feature record.
+    writeBigU32(ref table, 12, TAG_KERN)
+    writeBigU16(ref table, 16, 8)     // Feature table offset.
+    writeBigU16(ref table, 18, 0)     // FeatureParams.
+    writeBigU16(ref table, 20, 2)     // Two lookup indices.
+    writeBigU16(ref table, 22, 0)
+    writeBigU16(ref table, 24, Swag.U16.Max)
 
     let selected = expect collectKernLookups(table.toSlice(), 10)
     Swag.require(selected.count == GPOS_LOOKUP_BITMAP_WORDS)
@@ -126,8 +126,8 @@ func makeGposKernFixture()->Array!{u8}
 {
     var table: Array!{u8}
     table.resize(48)
-    writePairPosition(&table, 0, 0)
-    writePairPosition(&table, 24, -40)
+    writePairPosition(ref table, 0, 0)
+    writePairPosition(ref table, 24, -40)
 
     var faceData: FaceImpl
     faceData.gposTable = table.toSlice()
@@ -135,7 +135,7 @@ func makeGposKernFixture()->Array!{u8}
     faceData.gposPairSubtables.add(24)
     faceData.gposPairLookups.add({firstSubtable: 0, subtableCount: 2})
 
-    Swag.require(lookupGposKerning(&faceData, 1, 2) == 0)
+    Swag.require(lookupGposKerning(ref faceData, 1, 2) == 0)
 }
 
 // A zero class-matrix adjustment also matches and ends subtable selection.
@@ -143,8 +143,8 @@ func makeGposKernFixture()->Array!{u8}
 {
     var table: Array!{u8}
     table.resize(64)
-    writeZeroClassPairPosition(&table, 0)
-    writePairPosition(&table, 40, -40)
+    writeZeroClassPairPosition(ref table, 0)
+    writePairPosition(ref table, 40, -40)
 
     var faceData: FaceImpl
     faceData.gposTable = table.toSlice()
@@ -152,7 +152,7 @@ func makeGposKernFixture()->Array!{u8}
     faceData.gposPairSubtables.add(40)
     faceData.gposPairLookups.add({firstSubtable: 0, subtableCount: 2})
 
-    Swag.require(lookupGposKerning(&faceData, 1, 2) == 0)
+    Swag.require(lookupGposKerning(ref faceData, 1, 2) == 0)
 }
 
 // A format-0 kern subtable cannot read pair records beyond its declared length,
@@ -169,7 +169,7 @@ func makeGposKernFixture()->Array!{u8}
     var faceData: FaceImpl
     faceData.fontData.add(bytes.toSlice())
     faceData.tables.add({tag: TAG_KERN, offset: 0, length: cast(u32, bytes.count)})
-    expect parseKern(&faceData)
+    expect parseKern(ref faceData)
     Swag.require(not faceData.face.hasKerning())
 }
 
@@ -318,10 +318,10 @@ func makeGposKernFixture()->Array!{u8}
     var faceData: FaceImpl
     faceData.fontData.add(Bytes)
     faceData.tables.add({tag: TAG_KERN, offset: 0, length: Bytes.count})
-    expect parseKern(&faceData)
+    expect parseKern(ref faceData)
     Swag.require(faceData.face.hasKerning())
-    Swag.require(lookupLegacyKerning(&faceData, 0x0001_0001) == 4)
-    Swag.require(lookupLegacyKerning(&faceData, 0x0001_0002) == -2)
+    Swag.require(lookupLegacyKerning(ref faceData, 0x0001_0001) == 4)
+    Swag.require(lookupLegacyKerning(ref faceData, 0x0001_0002) == -2)
 }
 
 // Packed validation keeps key zero, tests group boundaries, and sees nonzero values in the group.
@@ -331,29 +331,29 @@ func makeGposKernFixture()->Array!{u8}
     const PairStart = 18_u64
     var bytes: Array!{u8}
     bytes.resize(PairStart + Pairs * 6)
-    writeBigU16(&bytes, 2, 1)
-    writeBigU16(&bytes, 6, 14 + Pairs * 6)
-    writeBigU16(&bytes, 8, 1)
-    writeBigU16(&bytes, 10, Pairs)
+    writeBigU16(ref bytes, 2, 1)
+    writeBigU16(ref bytes, 6, 14 + Pairs * 6)
+    writeBigU16(ref bytes, 8, 1)
+    writeBigU16(ref bytes, 10, Pairs)
     for index in Pairs
     {
-        writeBigU32(&bytes, PairStart + index * 6, cast(u32, index))
+        writeBigU32(ref bytes, PairStart + index * 6, cast(u32, index))
     }
 
-    writeBigU16(&bytes, PairStart + 4, 0xFFF0)
+    writeBigU16(ref bytes, PairStart + 4, 0xFFF0)
 
     for duplicate in 2
     {
         if duplicate
         {
-            writeBigU32(&bytes, PairStart + 4 * 6, 3)
-            writeBigU16(&bytes, PairStart + 4 * 6 + 4, 9)
+            writeBigU32(ref bytes, PairStart + 4 * 6, 3)
+            writeBigU16(ref bytes, PairStart + 4 * 6 + 4, 9)
         }
 
         var faceData: FaceImpl
         faceData.fontData.add(bytes.toSlice())
         faceData.tables.add({tag: TAG_KERN, length: cast(u32, bytes.count)})
-        expect parseKern(&faceData)
+        expect parseKern(ref faceData)
         if duplicate
         {
             Swag.require(faceData.kernData == null)

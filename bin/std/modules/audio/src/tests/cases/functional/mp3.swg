@@ -6,13 +6,13 @@ using Core, Core.Errors
 //
 // The packet table comes from the file reader, so this proves the two halves agree: a frame the
 // index closed at the wrong byte does not decode.
-private func mp3DecodeAll(sound: const *SoundFile)->Array!{s16} fail
+private func mp3DecodeAll(sound: *const SoundFile)->Array!{s16} fail
 {
     let file  = try File.readAllBytes(sound.sourcePath())
     let bytes = file.toSlice()
 
     var codec: Mp3.Codec
-    let itf:   IPacketCodec = &codec
+    let itf:   IPacketCodec = ref codec
     try itf.initialize(sound.decoderConfig.toSlice(), sound.sampleRateHz(), sound.numChannels())
 
     var block: Array!{u8}
@@ -25,7 +25,7 @@ private func mp3DecodeAll(sound: const *SoundFile)->Array!{s16} fail
         let written = try itf.decodePacket(block.storage(),
                                            block.count,
                                            bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
-        let samples = cast(const [*] s16, block.storage())
+        let samples = cast([*] const s16, block.storage())
         for sample in written / #sizeof(s16)
         {
             result.add(samples[sample])
@@ -59,7 +59,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 {
     const Truncated: [3] u8 = [0xFF, 0xFB, 0x90]
     var error: Swag.Error
-    discard catch Mp3.readHeader(Swag.makeSlice(&Truncated[0], Truncated.count)) as error
+    discard catch Mp3.readHeader(Swag.makeSlice(ref Truncated[0], Truncated.count)) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -73,29 +73,29 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     let encoded                     = file.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize]
     var actual:        Mp3.Codec
     var fresh:         Mp3.Codec
-    let actualDecoder: IPacketCodec = &actual
-    let freshDecoder:  IPacketCodec = &fresh
+    let actualDecoder: IPacketCodec = ref actual
+    let freshDecoder:  IPacketCodec = ref fresh
     expect actualDecoder.initialize(sound.decoderConfig.toSlice(), sound.sampleRateHz(), sound.numChannels())
     expect freshDecoder.initialize(sound.decoderConfig.toSlice(), sound.sampleRateHz(), sound.numChannels())
 
     var undersized: [2_303] s16
     var error:      Swag.Error
-    discard catch actualDecoder.decodePacket(cast([*] void, &undersized[0]),
+    discard catch actualDecoder.decodePacket(cast([*] void, ref undersized[0]),
                                              undersized.count * #sizeof(s16),
-                                             encoded) as error
+                                             encoded) into error
     Swag.require(error.value() is BadParameterError)
 
     var actualPcm: [2_304] s16
     var freshPcm:  [2_304] s16
-    let actualSize = expect actualDecoder.decodePacket(cast([*] void, &actualPcm[0]),
+    let actualSize = expect actualDecoder.decodePacket(cast([*] void, ref actualPcm[0]),
                                                        actualPcm.count * #sizeof(s16),
                                                        encoded)
-    let freshSize = expect freshDecoder.decodePacket(cast([*] void, &freshPcm[0]),
+    let freshSize = expect freshDecoder.decodePacket(cast([*] void, ref freshPcm[0]),
                                                      freshPcm.count * #sizeof(s16),
                                                      encoded)
     Swag.require(actualSize == freshSize and
-                 Slice.equals(Swag.makeSlice(&actualPcm[0], actualPcm.count),
-                              Swag.makeSlice(&freshPcm[0], freshPcm.count)))
+                 Slice.equals(Swag.makeSlice(ref actualPcm[0], actualPcm.count),
+                              Swag.makeSlice(ref freshPcm[0], freshPcm.count)))
 }
 
 // MPEG-1 side information cannot claim more than 288 spectral value pairs per granule.
@@ -122,7 +122,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 
     var broken = expect SoundFile.load(temporary.toString())
     var error: Swag.Error
-    discard catch mp3DecodeAll(&broken) as error
+    discard catch mp3DecodeAll(ref broken) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -132,7 +132,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 {
     var sound = expect SoundFile.load(audioGetTestDataPath("mp3-stereo-44100.mp3").toString())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(samples: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
         decoded.add(samples)
         return true
@@ -157,7 +157,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     defer destroyEngine()
 
     var sound = expect SoundFile.load(audioGetTestDataPath("mp3-stereo-44100.mp3").toString())
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     discard expect voice.play(.Loop)
     discard expect voice.updateNoSound()
@@ -176,12 +176,12 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     Swag.require(sound.sampleEncoding() == .Mp3)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
 
-    let decoded = expect mp3DecodeAll(&sound)
+    let decoded = expect mp3DecodeAll(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
 
     // The reader states the priming the encoder added; what a player hears starts after it.
     let skip     = sound.leadingTrim * cast(u64, channels)
-    let wantedAt = cast(const [*] s16, wanted.storage())
+    let wantedAt = cast([*] const s16, wanted.storage())
     let tail     = sound.trailingTrim * cast(u64, channels)
     Swag.require(decoded.count == (sound.sampleFrameCount() + sound.leadingTrim + sound.trailingTrim) * channels)
     Swag.require(decoded.count > skip)
@@ -289,7 +289,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     Swag.require(sound.sampleRateHz() == 11_025 and sound.numChannels() == 1)
     Swag.require(sound.sampleFrameCount() == 3_307)
     Swag.require(sound.leadingTrim == 1_105 and sound.trailingTrim == 196)
-    let decoded = expect mp3DecodeAll(&sound)
+    let decoded = expect mp3DecodeAll(ref sound)
     Swag.require(decoded.count == 4_608)
     mp3AssertCloseTo(Name, 11_025, 1)
 
@@ -378,7 +378,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     bytes.add("not an elementary stream")
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) as errOutcome
+    discard catch SoundFile.load(path.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -398,7 +398,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -422,7 +422,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary.toString()) as error
+    discard catch SoundFile.load(temporary.toString()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -446,7 +446,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary.toString()) as error
+    discard catch SoundFile.load(temporary.toString()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -454,7 +454,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Bytes: [7] u8 = [0xB4, 0x39, 0xC2, 0x67, 0x85, 0xFA, 0x01]
-    let payload = Swag.makeSlice(&Bytes[0], Bytes.count)
+    let payload = Swag.makeSlice(ref Bytes[0], Bytes.count)
     var reader  = Mp3.BitReader.create(payload)
     for start in [3_u64, 31, 5, 53, 57, 16]
     {
@@ -502,11 +502,11 @@ private func mp3ChunkTestSound(name: string)->SoundFile
     return expect SoundFile.openPacketStream(path.toString(), .Mp3, source.sampleRateHz(), source.numChannels(), frames, packets.toSlice(), source.decoderConfig.toSlice(), {leadingTrimFrames: 123, trailingTrimFrames: 76})
 }
 
-private func mp3SerialRange(sound: const *SoundFile, firstFrame, frameCount: u64)->{pcm: Array!{s16}, chunks: Array!{u64}}
+private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64)->{pcm: Array!{s16}, chunks: Array!{u64}}
 {
     let bytes    = expect File.readAllBytes(sound.sourcePath())
     var codec:   Mp3.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let channels = sound.numChannels()
     expect decoder.initialize(sound.decoderConfig.toSlice(), sound.sampleRateHz(), channels)
     let first = sound.leadingTrim + firstFrame
@@ -520,12 +520,12 @@ private func mp3SerialRange(sound: const *SoundFile, firstFrame, frameCount: u64
         if packet.byteSize
         {
             let payload = bytes.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize]
-            let written = expect decoder.decodePacket(&pcm[0], pcm.count * #sizeof(s16), payload)
+            let written = expect decoder.decodePacket(ref pcm[0], pcm.count * #sizeof(s16), payload)
             Swag.require(written == cast(u64, packet.sampleFrameCount) * channels * #sizeof(s16))
         }
         else
         {
-            Memory.clear(&pcm[0], pcm.count * #sizeof(s16))
+            Memory.clear(ref pcm[0], pcm.count * #sizeof(s16))
         }
 
         let next   = start + packet.sampleFrameCount
@@ -557,13 +557,13 @@ private func mp3SerialRange(sound: const *SoundFile, firstFrame, frameCount: u64
         let packet = expect sound.packet(0)
         let first  = 23_u64 * packet.sampleFrameCount + 39
         let count  = 147_u64 * packet.sampleFrameCount + 58
-        let wanted = mp3SerialRange(&sound, first, count)
+        let wanted = mp3SerialRange(ref sound, first, count)
         let caller = Env.Process.currentThreadId()
         for lanes in [2_u64, 4]
         {
             var actual: Array!{s16}
             var sizes:  Array!{u64}
-            expect Mp3.decodeChunks(&sound, first, count, lanes, func|&actual, &sizes, caller|(part)
+            expect Mp3.decodeChunks(ref sound, first, count, lanes, func|ref actual, ref sizes, caller|(part)
             {
                 Swag.require(Env.Process.currentThreadId() == caller)
                 actual.add(part)
@@ -575,7 +575,7 @@ private func mp3SerialRange(sound: const *SoundFile, firstFrame, frameCount: u64
         }
 
         var actual: Array!{s16}
-        expect sound.decodePcm16(first, count, func|&actual|(part)
+        expect sound.decodePcm16(first, count, func|ref actual|(part)
         {
             actual.add(part)
             return true
@@ -590,7 +590,7 @@ private func mp3SerialRange(sound: const *SoundFile, firstFrame, frameCount: u64
     var sound = mp3ChunkTestSound("mp3-stereo-44100.mp3")
     sound.packets[65].sourceOffset = 0
     var calls = 0_u64
-    expect Mp3.decodeChunks(&sound, 0, sound.sampleFrameCount(), 4, func|&calls|(_)
+    expect Mp3.decodeChunks(ref sound, 0, sound.sampleFrameCount(), 4, func|ref calls|(_)
     {
         calls += 1
         return false
@@ -599,23 +599,23 @@ private func mp3SerialRange(sound: const *SoundFile, firstFrame, frameCount: u64
 
     var error: Swag.Error
     calls = 0
-    catch Mp3.decodeChunks(&sound, 0, sound.sampleFrameCount(), 4, func|&calls|(_)
+    catch Mp3.decodeChunks(ref sound, 0, sound.sampleFrameCount(), 4, func|ref calls|(_)
     {
         calls += 1
         return true
-    }) as error
+    }) into error
     Swag.require(error.value() is InvalidFormatError and calls == 65)
     let latePacket = expect sound.packet(80)
     let afterError = sound.packetStarts[80] - sound.leadingTrim + latePacket.sampleFrameCount / 2
     calls = 0
-    catch Mp3.decodeChunks(&sound, afterError, sound.sampleFrameCount() - afterError, 4, func|&calls|(_)
+    catch Mp3.decodeChunks(ref sound, afterError, sound.sampleFrameCount() - afterError, 4, func|ref calls|(_)
     {
         calls += 1
         return true
-    }) as error
+    }) into error
     Swag.require(error.value() is InvalidFormatError and calls == 0)
 
-    expect sound.decodePcm16(sound.sampleFrameCount(), 0, func|&calls|(_)
+    expect sound.decodePcm16(sound.sampleFrameCount(), 0, func|ref calls|(_)
     {
         calls += 1
         return true

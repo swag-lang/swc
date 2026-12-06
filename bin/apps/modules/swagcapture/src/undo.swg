@@ -36,12 +36,12 @@ enum UndoKind
 
 // Editable text lives on FormText and (reusing it) FormCallout. The SetText undo
 // treats both uniformly through these helpers instead of special-casing each type.
-func formEditableText(f: IForm)->*String?
+func formEditableText(f: IForm)->maybe *String
 {
     switch f
     {
-    case FormText as b:    return &b.text
-    case FormCallout as b: return &b.text
+    case FormText as b:    return ref b.text
+    case FormCallout as b: return ref b.text
     }
 
     return null
@@ -57,23 +57,23 @@ func formEditableTextDirty(f: IForm)
 
 // Font name/style also live on both FormText and FormCallout; the SetFont/SetFontStyle
 // undos operate on either through these helpers.
-func formFontNamePtr(f: IForm)->*String?
+func formFontNamePtr(f: IForm)->maybe *String
 {
     switch f
     {
-    case FormText as b:    return &b.fontName
-    case FormCallout as b: return &b.fontName
+    case FormText as b:    return ref b.fontName
+    case FormCallout as b: return ref b.fontName
     }
 
     return null
 }
 
-func formFontStylePtr(f: IForm)->*FontFamilyStyle?
+func formFontStylePtr(f: IForm)->maybe *FontFamilyStyle
 {
     switch f
     {
-    case FormText as b:    return &b.fontStyle
-    case FormCallout as b: return &b.fontStyle
+    case FormText as b:    return ref b.fontStyle
+    case FormCallout as b: return ref b.fontStyle
     }
 
     return null
@@ -94,8 +94,8 @@ func formFontDirty(f: IForm)
 struct Undo
 {
     kind:     UndoKind
-    capture:  *Capture?
-    baseForm: IForm?
+    capture:  maybe *Capture
+    baseForm: maybe IForm
 
     selection: Array!{u64}
 
@@ -120,9 +120,9 @@ struct Undo
     maxP:      s32
     pointIdx:  u32
     valU32:    u32
-    valRef:    const *Swag.TypeValue?
-    mdlType:   typeinfo?
-    mdlValue:  *BaseForm?
+    valRef:    maybe *const Swag.TypeValue
+    mdlType:   maybe typeinfo
+    mdlValue:  maybe *BaseForm
     text:      String
     fontStyle: FontFamilyStyle
 
@@ -298,7 +298,7 @@ impl Undo
                     continue
                 }
 
-                .oldText.add(t[])
+                .oldText.add(deref t)
             }
 
         case .SetFont:
@@ -312,8 +312,8 @@ impl Undo
                     continue
                 }
 
-                .oldText.add(np[])
-                .oldU32.add(cast(u32, sp![]))
+                .oldText.add(deref np)
+                .oldU32.add(cast(u32, deref unwrap sp))
             }
 
         case .SetFontStyle:
@@ -326,7 +326,7 @@ impl Undo
                     continue
                 }
 
-                .oldU32.add(cast(u32, sp[]))
+                .oldU32.add(cast(u32, deref sp))
             }
 
         case .SetFormFromModel:
@@ -386,7 +386,7 @@ impl Undo
                 }
 
                 var val: u32
-                Reflection.readFieldValue(&val, .valRef, form)
+                Reflection.readFieldValue(ref val, .valRef, form)
                 .oldU32.add(val)
             }
 
@@ -555,7 +555,7 @@ impl Undo
                     continue
                 }
 
-                t[] = .text
+                deref t = .text
                 formEditableTextDirty(itf)
             }
 
@@ -569,8 +569,8 @@ impl Undo
                     continue
                 }
 
-                np[]  = .text
-                sp![] = .fontStyle
+                deref np  = .text
+                deref unwrap sp = .fontStyle
                 formFontDirty(itf)
             }
 
@@ -583,7 +583,7 @@ impl Undo
                     continue
                 }
 
-                sp[] = .fontStyle
+                deref sp = .fontStyle
                 formFontDirty(itf)
             }
 
@@ -612,7 +612,7 @@ impl Undo
                     continue
                 }
 
-                Reflection.writeFieldValue(form, .valRef, &.valU32)
+                Reflection.writeFieldValue(form, .valRef, ref .valU32)
             }
 
             capture.updateModelFromSelection()
@@ -860,7 +860,7 @@ impl Undo
                     continue
                 }
 
-                t[] = .oldText[idx]
+                deref t = .oldText[idx]
                 formEditableTextDirty(itf)
             }
 
@@ -874,8 +874,8 @@ impl Undo
                     continue
                 }
 
-                np[]  = .oldText[idx]
-                sp![] = enumFromStoredValue!{FontFamilyStyle}(cast(u64, .oldU32[idx]))
+                deref np  = .oldText[idx]
+                deref unwrap sp = enumFromStoredValue!{FontFamilyStyle}(cast(u64, .oldU32[idx]))
                 formFontDirty(itf)
             }
 
@@ -888,7 +888,7 @@ impl Undo
                     continue
                 }
 
-                sp[] = enumFromStoredValue!{FontFamilyStyle}(cast(u64, .oldU32[idx]))
+                deref sp = enumFromStoredValue!{FontFamilyStyle}(cast(u64, .oldU32[idx]))
                 formFontDirty(itf)
             }
 
@@ -915,7 +915,7 @@ impl Undo
                 }
 
                 var val = .oldU32[idx]
-                Reflection.writeFieldValue(form, .valRef, &val)
+                Reflection.writeFieldValue(form, .valRef, ref val)
             }
 
             capture.updateModelFromSelection()

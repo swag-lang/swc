@@ -21,19 +21,19 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     discard expect face.loadGlyph(glyphA, .Render)
     Swag.require(face.glyph.bitmap.width > 0)
     Swag.require(face.glyph.bitmap.rows > 0)
-    Swag.require(countBitmapCoverage(&face.glyph.bitmap) > 0)
+    Swag.require(countBitmapCoverage(ref face.glyph.bitmap) > 0)
 }
 
 #test
 {
     var err3Outcome: Swag.Error
-    catch checkFaceLoad(BrokenFontBytes) as err3Outcome
+    catch checkFaceLoad(BrokenFontBytes) into err3Outcome
     let err3 = err3Outcome.value()
     Swag.require(err3 != null)
 
     var empty:       Array!{u8}
     var err4Outcome: Swag.Error
-    catch checkFaceLoad(empty.toSlice()) as err4Outcome
+    catch checkFaceLoad(empty.toSlice()) into err4Outcome
     let err4 = err4Outcome.value()
     Swag.require(err4 != null)
 }
@@ -65,12 +65,12 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     Swag.require(face.size.metrics.yPpem == 24)
 
     var err8Outcome: Swag.Error
-    discard catch face.setPixelSize(0, 0) as err8Outcome
+    discard catch face.setPixelSize(0, 0) into err8Outcome
     let err8 = err8Outcome.value()
     Swag.require(err8 != null)
 
     var err9Outcome: Swag.Error
-    discard catch face.setPixelSize(Swag.U16.Max + 1, 16) as err9Outcome
+    discard catch face.setPixelSize(Swag.U16.Max + 1, 16) into err9Outcome
     let err9 = err9Outcome.value()
     Swag.require(err9 != null)
 
@@ -81,7 +81,7 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 #test
 {
     var faceData: FaceImpl
-    var face = &faceData.face
+    var face = ref faceData.face
     face.setHeader(16, 0, 0, 0, 0)
     face.setHorizontalMetrics(16000, -100, -15900, 16000)
     face.initializeRecords()
@@ -91,7 +91,7 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     Swag.require(face.size.metrics.ascender > 0)
 
     var oversizedSizeOutcome: Swag.Error
-    discard catch face.setPixelSize(65535, 65535) as oversizedSizeOutcome
+    discard catch face.setPixelSize(65535, 65535) into oversizedSizeOutcome
     Swag.require(oversizedSizeOutcome.value() != null)
     Swag.require(face.size.metrics.xPpem == 4095)
 }
@@ -99,11 +99,11 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 #test
 {
     var zeroUnitsData: FaceImpl
-    var zeroUnitsFace = &zeroUnitsData.face
+    var zeroUnitsFace = ref zeroUnitsData.face
     zeroUnitsFace.setHeader(0, 0, 0, 0, 0)
     zeroUnitsFace.initializeRecords()
     var zeroUnitsOutcome: Swag.Error
-    discard catch zeroUnitsFace.setPixelSize(16, 16) as zeroUnitsOutcome
+    discard catch zeroUnitsFace.setPixelSize(16, 16) into zeroUnitsOutcome
     Swag.require(zeroUnitsOutcome.value() != null and zeroUnitsFace.size.metrics.xPpem == 0)
 }
 
@@ -125,17 +125,17 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     let face = expect Face.loadFile(path)
     defer face.destroy()
     var badIndex: Swag.Error
-    discard catch Face.loadFile(path, 1) as badIndex
+    discard catch Face.loadFile(path, 1) into badIndex
     Swag.require(badIndex.value() != null)
 
     discard expect File.writeAllBytes(path, BrokenFontBytes)
     var badFile: Swag.Error
-    discard catch Face.loadFile(path) as badFile
+    discard catch Face.loadFile(path) into badFile
     Swag.require(badFile.value() != null)
 
     discard expect face.setPixelSize(0, 18)
     discard expect face.loadChar('A', .Render)
-    Swag.require(countBitmapCoverage(&face.glyph.bitmap) > 0)
+    Swag.require(countBitmapCoverage(ref face.glyph.bitmap) > 0)
 }
 
 // A face retains the allocator that owns its outer allocation. Destroying it after
@@ -154,8 +154,8 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     defer context.allocator = originalAllocator
 
     let bytes = loadFontBytes()
-    let allocatorA: IAllocator = &scratchA
-    let allocatorB: IAllocator = &scratchB
+    let allocatorA: IAllocator = ref scratchA
+    let allocatorB: IAllocator = ref scratchB
     context.allocator = allocatorA
 
     let face = expect Face.load(bytes.toSlice(), allocatorA)
@@ -179,8 +179,8 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     let context = Swag.getContext()
     let previousAllocator = context.allocator
     defer context.allocator = previousAllocator
-    let contextAllocatorView: IAllocator = &contextAllocator
-    let faceAllocatorView:    IAllocator = &faceAllocator
+    let contextAllocatorView: IAllocator = ref contextAllocator
+    let faceAllocatorView:    IAllocator = ref faceAllocator
     context.allocator = contextAllocatorView
 
     let faceBaseline      = faceAllocator.stats().countAlloc

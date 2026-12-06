@@ -46,7 +46,7 @@ impl Pattern
 
     // Nested inline: matchAt calls byteAt
     #[Swag.Inline]
-    mtd matchAt(design: const [..] u8, pos: u32)->bool
+    mtd matchAt(design: [..] const u8, pos: u32)->bool
     {
         if pos + me.len > design.count
         {
@@ -82,9 +82,9 @@ struct DesignList
 impl Design
 {
     #[Swag.Inline]
-    mtd asSlice()->const [..] u8
+    mtd asSlice()->[..] const u8
     {
-        return Swag.makeSlice(&me.bytes[0], cast(u64, me.len))
+        return Swag.makeSlice(ref me.bytes[0], cast(u64, me.len))
     }
 }
 
@@ -95,7 +95,7 @@ impl Design
 func parseInput(text: string)->{ patterns: PatternList, designs: DesignList }
 {
     var result: #returntype
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos:    u32
 
     // Parse patterns (comma-separated first line)
@@ -228,7 +228,7 @@ func parseInput(text: string)->{ patterns: PatternList, designs: DesignList }
 // DP: count ways to form a design from patterns
 // ---------------------------------------------------------------------------
 
-func countWays(design: const [..] u8, designLen: u32, pats: *PatternList)->u64
+func countWays(design: [..] const u8, designLen: u32, pats: *PatternList)->u64
 {
     // dp[i] = number of ways to form design[0..i]
     var dp: [MaxDesignLen + 1] u64
@@ -238,7 +238,7 @@ func countWays(design: const [..] u8, designLen: u32, pats: *PatternList)->u64
     {
         for p in pats.count
         {
-            let pat = &pats.items[p]
+            let pat = ref pats.items[p]
             if pat.len > i
             {
                 continue
@@ -271,9 +271,9 @@ func solve(text: string)->SolveResult
 
     for d in input.designs.count
     {
-        let des  = &input.designs.items[d]
+        let des  = ref input.designs.items[d]
         let sl   = des.asSlice()
-        let ways = countWays(sl, des.len, &input.patterns)
+        let ways = countWays(sl, des.len, ref input.patterns)
         if ways > 0
         {
             result.possible  += 1
@@ -330,7 +330,7 @@ func solve(text: string)->SolveResult
 
     var buf: [5] u8
     buf[0] = 'b'; buf[1] = 'r'; buf[2] = 'w'; buf[3] = 'r'; buf[4] = 'r'
-    let sl = Swag.makeSlice(&buf[0], 5_u64)
+    let sl = Swag.makeSlice(ref buf[0], 5_u64)
 
     Swag.require(pat.matchAt(sl, 0))
     Swag.require(not pat.matchAt(sl, 1))
@@ -345,11 +345,11 @@ func solve(text: string)->SolveResult
     pats.items[0].len      = 1
     pats.count             = 1
 
-    let pat = &pats.items[0]
+    let pat = ref pats.items[0]
 
     var buf: [1] u8
     buf[0] = 'a'
-    let sl = Swag.makeSlice(&buf[0], 1_u64)
+    let sl = Swag.makeSlice(ref buf[0], 1_u64)
 
     Swag.require(pat.len == 1_u32)
     Swag.require(pat.byteAt(0) == 'a')
@@ -379,8 +379,8 @@ func solve(text: string)->SolveResult
 
     var buf: [3] u8
     buf[0] = 'a'; buf[1] = 'a'; buf[2] = 'a'
-    let sl = Swag.makeSlice(&buf[0], 3_u64)
-    Swag.require(countWays(sl, 3, &pats) == 1_u64)
+    let sl = Swag.makeSlice(ref buf[0], 3_u64)
+    Swag.require(countWays(sl, 3, ref pats) == 1_u64)
 }
 
 // DP: two patterns, multiple ways
@@ -396,9 +396,9 @@ func solve(text: string)->SolveResult
 
     var buf: [3] u8
     buf[0] = 'a'; buf[1] = 'a'; buf[2] = 'a'
-    let sl = Swag.makeSlice(&buf[0], 3_u64)
+    let sl = Swag.makeSlice(ref buf[0], 3_u64)
     // "aaa" = a+a+a, a+aa, aa+a → 3 ways
-    Swag.require(countWays(sl, 3, &pats) == 3_u64)
+    Swag.require(countWays(sl, 3, ref pats) == 3_u64)
 }
 
 // DP: impossible design
@@ -411,8 +411,8 @@ func solve(text: string)->SolveResult
 
     var buf: [2] u8
     buf[0] = 'a'; buf[1] = 'b'
-    let sl = Swag.makeSlice(&buf[0], 2_u64)
-    Swag.require(countWays(sl, 2, &pats) == 0_u64)
+    let sl = Swag.makeSlice(ref buf[0], 2_u64)
+    Swag.require(countWays(sl, 2, ref pats) == 0_u64)
 }
 
 // Full sample: Part 1 = 6 possible designs
@@ -456,6 +456,6 @@ func solve(text: string)->SolveResult
 
     var buf: [2] u8
     buf[0] = 'a'; buf[1] = 'b'
-    let sl = Swag.makeSlice(&buf[0], 2_u64)
+    let sl = Swag.makeSlice(ref buf[0], 2_u64)
     Swag.require(not pat.matchAt(sl, 0))
 }

@@ -39,7 +39,7 @@ func appendAst(buffer: [*] u8, start: u64, text: string)->u64
 #[Swag.Compiler]
 func appendPatchFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
 {
-    let typeStruct = assume cast(const *Swag.TypeInfoStruct, type)
+    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
     var len        = start
 
     for field in typeStruct.fields
@@ -49,103 +49,103 @@ func appendPatchFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
         len = appendAst(buffer, len, ": bool\n")
         len = appendAst(buffer, len, field.name)
         len = appendAst(buffer, len, ": ")
-        len = appendAst(buffer, len, unwrap field.pointedType!.name)
         if field.pointedType == string
         {
-            len = appendAst(buffer, len, "?")
+            len = appendAst(buffer, len, "maybe ")
         }
+        len = appendAst(buffer, len, unwrap field.pointedType!.name)
         len = appendAst(buffer, len, "\n")
     }
 
     return len
 }
 
-struct(T) ApiPatch
+struct ApiPatch!{T}
 {
     #ast
     {
         var buffer: [4096] u8
-        var len = appendPatchFields(&buffer[0], 0, #typeof(T))
+        var len = appendPatchFields(ref buffer[0], 0, #typeof(T))
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
 }
 
-func(T) clearPatch(patch: *ApiPatch!{T})
-{
-    #ast
-    {
-        var buffer: [4096] u8
-        var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
-        for field in typeStruct.fields
-        {
-            len = appendAst(&buffer[0], len, "patch.has_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " = false\n")
-        }
-        if len == 0
-        {
-            return ""
-        }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
-    }
-}
-
-func(T) capturePatch(patch: *ApiPatch!{T}, value: T)
+func clearPatch!{T}(patch: *ApiPatch!{T})
 {
     #ast
     {
         var buffer: [4096] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "patch.has_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " = true\n")
-            len = appendAst(&buffer[0], len, "patch.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, " = value.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, "\n")
+            len = appendAst(ref buffer[0], len, "patch.has_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " = false\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
 }
 
-func(T) patchChangedCount(patch: ApiPatch!{T})->s32
+func capturePatch!{T}(patch: *ApiPatch!{T}, value: T)
+{
+    #ast
+    {
+        var buffer: [4096] u8
+        var len        = 0_u64
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
+        for field in typeStruct.fields
+        {
+            len = appendAst(ref buffer[0], len, "patch.has_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " = true\n")
+            len = appendAst(ref buffer[0], len, "patch.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, " = value.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, "\n")
+        }
+        if len == 0
+        {
+            return ""
+        }
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
+    }
+}
+
+func patchChangedCount!{T}(patch: ApiPatch!{T})->s32
 {
     var count: s32
     #ast
     {
         var buffer: [4096] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "if patch.has_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " {\n")
-            len = appendAst(&buffer[0], len, "    count += 1\n    }\n")
+            len = appendAst(ref buffer[0], len, "if patch.has_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " {\n")
+            len = appendAst(ref buffer[0], len, "    count += 1\n    }\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
     return count
 }
 
-func(T) patchChangedMask(patch: ApiPatch!{T})->u64
+func patchChangedMask!{T}(patch: ApiPatch!{T})->u64
 {
     var mask = 0_u64
     var bit  = 1_u64
@@ -153,54 +153,54 @@ func(T) patchChangedMask(patch: ApiPatch!{T})->u64
     {
         var buffer: [4096] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "if patch.has_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " {\n")
-            len = appendAst(&buffer[0], len, "    mask |= bit\n    }\n")
-            len = appendAst(&buffer[0], len, "bit <<= 1\n")
+            len = appendAst(ref buffer[0], len, "if patch.has_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " {\n")
+            len = appendAst(ref buffer[0], len, "    mask |= bit\n    }\n")
+            len = appendAst(ref buffer[0], len, "bit <<= 1\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
     return mask
 }
 
-func(T) applyPatch(patch: ApiPatch!{T}, base: T)->T
+func applyPatch!{T}(patch: ApiPatch!{T}, base: T)->T
 {
     var result = base
     #ast
     {
         var buffer: [4096] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "if patch.has_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " {\n")
-            len = appendAst(&buffer[0], len, "    result.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, " = ")
-            // A 'string?' field needs the assertion on the generated read.
+            len = appendAst(ref buffer[0], len, "if patch.has_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " {\n")
+            len = appendAst(ref buffer[0], len, "    result.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, " = ")
+            // A 'maybe string' field needs the assertion on the generated read.
             if field.pointedType == string
             {
-                len = appendAst(&buffer[0], len, "unwrap ")
+                len = appendAst(ref buffer[0], len, "unwrap ")
             }
-            len = appendAst(&buffer[0], len, "patch.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, "\n    }\n")
+            len = appendAst(ref buffer[0], len, "patch.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, "\n    }\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
     return result
 }
@@ -253,7 +253,7 @@ func(T) applyPatch(patch: ApiPatch!{T}, base: T)->T
         }
 
     var patch: ApiPatch!{TenantSettings}
-    capturePatch!{TenantSettings}(&patch, source)
+    capturePatch!{TenantSettings}(ref patch, source)
 
     let blank: TenantSettings =
         TenantSettings{
@@ -276,7 +276,7 @@ func(T) applyPatch(patch: ApiPatch!{T}, base: T)->T
     Swag.require(rebuilt.billingEmail == "finance@northwind.test")
     Swag.require(rebuilt.tier == .Enterprise)
 
-    clearPatch!{TenantSettings}(&patch)
+    clearPatch!{TenantSettings}(ref patch)
     Swag.require(patchChangedCount!{TenantSettings}(patch) == 0)
     Swag.require(patchChangedMask!{TenantSettings}(patch) == 0_u64)
 }

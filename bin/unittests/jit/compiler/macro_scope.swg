@@ -55,7 +55,7 @@ func nestedBlock(seed: s32, stmt: #code(value: s32))
 }
 
 #[Swag.Macro]
-func(T) genericAliasFold(values: [..] T, delta: T, sumPtr: *T, stmt: #code(value, out))
+func genericAliasFold!{T}(values: [..] T, delta: T, sumPtr: *T, stmt: #code(value, out))
 {
     for index in values.count
     {
@@ -81,7 +81,7 @@ impl MemberMacroWalker
     }
 
     #[Swag.Macro]
-    mtd visitWithData(userData: *s32? = null, scale: s32 = 1, stmt: #code(item: s32, out: *s32?))
+    mtd visitWithData(userData: maybe *s32 = null, scale: s32 = 1, stmt: #code(item: s32, out: maybe *s32))
     {
         let values = .values
         for index in values.count
@@ -94,7 +94,7 @@ impl MemberMacroWalker
 namespace QualifiedMacroScope
 {
     #[Swag.Macro]
-    public func(T) fold(values: [..] T, delta: T, sumPtr: *T, stmt: #code(item, out))
+    public func fold!{T}(values: [..] T, delta: T, sumPtr: *T, stmt: #code(item, out))
     {
         for index in values.count
         {
@@ -176,9 +176,9 @@ func runGenericAliasFold()->bool
 {
     let values = [1, 2, 3]
     var sum    = 0
-    genericAliasFold(values, 10, &sum)
+    genericAliasFold(values, 10, ref sum)
     {
-        out[] += value
+        deref out += value
     }
 
     return sum == 36
@@ -208,9 +208,9 @@ func runMemberMacroWithPositionalThenNamedArg()->bool
     walker.values[2] = 3
 
     var sum = 0
-    walker.visitWithData(&sum, scale: 2)
+    walker.visitWithData(ref sum, scale: 2)
     {
-        out![] += item
+        deref unwrap out += item
     }
 
     return sum == 12
@@ -220,9 +220,9 @@ func runQualifiedGenericMacro()->bool
 {
     let values = [1, 2, 3]
     var sum    = 0
-    QualifiedMacroScope.fold(values, 10, &sum)
+    QualifiedMacroScope.fold(values, 10, ref sum)
     {
-        out[] += item
+        deref out += item
     }
 
     return sum == 36

@@ -14,7 +14,7 @@ struct Clock
 
 impl Clock
 {
-    mtd presentationTime(data, prefix: const [..] u8, containerTime: s64)->s64 fail
+    mtd presentationTime(data, prefix: [..] const u8, containerTime: s64)->s64 fail
     {
         let length = data.count + prefix.count
         if not length
@@ -60,4 +60,4 @@ impl Clock
     }
 }
 
-private func packetByte(data, prefix: const [..] u8, at: u64)->u8 => at < prefix.count ? prefix[at] : data[at - prefix.count]
+private func packetByte(data, prefix: [..] const u8, at: u64)->u8 => at < prefix.count ? prefix[at] : data[at - prefix.count]

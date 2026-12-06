@@ -2,15 +2,15 @@
 
 func increment(value: *u32, amount: u32)
 {
-    value[] += amount
+    deref value += amount
 }
 
 #[Swag.NoInline]
-func functionAddress(action: func(*u32, u32))->const *void? => cast(const *void?, action)
+func functionAddress(action: func(*u32, u32))->maybe *const void => cast(maybe *const void, action)
 
 func invokeDeferred(value: *u32)
 {
-    let address = functionAddress(&increment)
+    let address = functionAddress(ref increment)
     Swag.assert(address != null)
     let action = cast(func(*u32, u32), address)
     action(value, 3)
@@ -24,6 +24,6 @@ func invokeDeferred(value: *u32)
 #test
 {
     var value = 0_u32
-    invokeDeferred(&value)
+    invokeDeferred(ref value)
     Swag.require(value == 10)
 }

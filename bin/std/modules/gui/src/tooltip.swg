@@ -25,9 +25,9 @@ public struct State
 {
     public sigLinkActivated: SigArray!{func||(*Wnd, string)}     // Emitted when the reader activates a link inside the visible tip.
 
-    pending:       *Request?      // Request still counting down.
-    current:       *FrameWnd?     // Tip on screen.
-    currentOwner:  *Wnd?          // Window the visible tip annotates.
+    pending:       maybe *Request      // Request still counting down.
+    current:       maybe *FrameWnd     // Tip on screen.
+    currentOwner:  maybe *Wnd          // Window the visible tip annotates.
     pointerInside: bool           // Whether the pointer is over the visible tip.
 }
 
@@ -116,7 +116,7 @@ impl State
     }
 
     // Reports whether `wnd` is the visible tip or part of it.
-    public mtd contains(wnd: *Wnd?)->bool
+    public mtd contains(wnd: maybe *Wnd)->bool
     {
         let current = .current
         if not current or not wnd
@@ -149,7 +149,7 @@ impl State
     //
     // `from` is only ever compared, never read: the window the pointer left may already be on its
     // way out by the time this runs.
-    mtd pointerMoved(from: *Wnd?, onto: *Wnd?)
+    mtd pointerMoved(from: maybe *Wnd, onto: maybe *Wnd)
     {
         if .contains(onto)
         {
@@ -189,7 +189,7 @@ impl State
     // with an ellipsis rather than grow, and it never scrolls — so a caller can hand it any length
     // knowing the reader is shown a box, not a viewport onto something longer. Keep a tip to what
     // fits: text the height cap truncates is text nobody reads.
-    public mtd show(owner: *Wnd, surfacePos: Math.Point, str: string?, delay: Time.Duration = 500_ms)
+    public mtd show(owner: *Wnd, surfacePos: Math.Point, str: maybe string, delay: Time.Duration = 500_ms)
     {
         .present(owner, surfacePos, str, false, delay)
     }
@@ -202,12 +202,12 @@ impl State
     // reports the activation through [[Gui.ToolTip.State.sigLinkActivated]]; one holding none is
     // passive and goes as soon as the pointer reaches it. Size and wrapping are those of
     // [[Gui.ToolTip.State.show]].
-    public mtd showMarkup(owner: *Wnd, surfacePos: Math.Point, markup: string?, delay: Time.Duration = 500_ms)
+    public mtd showMarkup(owner: *Wnd, surfacePos: Math.Point, markup: maybe string, delay: Time.Duration = 500_ms)
     {
         .present(owner, surfacePos, markup, true, delay)
     }
 
-    mtd present(owner: *Wnd, surfacePos: Math.Point, str: string?, isMarkup: bool, delay: Time.Duration)
+    mtd present(owner: *Wnd, surfacePos: Math.Point, str: maybe string, isMarkup: bool, delay: Time.Duration)
     {
         if str == null or str.count == 0
         {
@@ -305,7 +305,7 @@ impl State
 // Shows a tip for `owner`, in the application `owner` belongs to.
 //
 // `str` is literal text. See [[Gui.ToolTip.State.show]] for how large a tip may become.
-public func show(owner: *Wnd, surfacePos: Math.Point, str: string?, delay: Time.Duration = 500_ms)
+public func show(owner: *Wnd, surfacePos: Math.Point, str: maybe string, delay: Time.Duration = 500_ms)
 {
     owner.app().toolTip.show(owner, surfacePos, str, delay)
 }
@@ -313,7 +313,7 @@ public func show(owner: *Wnd, surfacePos: Math.Point, str: string?, delay: Time.
 // Shows a tip written in inline markup for `owner`, in the application `owner` belongs to.
 //
 // See [[Gui.ToolTip.State.showMarkup]] for what the sentence may contain.
-public func showMarkup(owner: *Wnd, surfacePos: Math.Point, markup: string?, delay: Time.Duration = 500_ms)
+public func showMarkup(owner: *Wnd, surfacePos: Math.Point, markup: maybe string, delay: Time.Duration = 500_ms)
 {
     owner.app().toolTip.showMarkup(owner, surfacePos, markup, delay)
 }

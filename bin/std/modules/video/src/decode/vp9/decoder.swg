@@ -9,12 +9,12 @@ using Core.Errors, Pixel
 struct DecodedPicture
 {
     info:    ReferencePicture
-    surface: const *PlanarFrame?
+    surface: maybe *const PlanarFrame
 }
 
 impl DecodedPicture
 {
-    mtd const frame()->const *PlanarFrame => unwrap .surface
+    mtd const frame()->*const PlanarFrame => unwrap .surface
 }
 
 struct Decoder
@@ -38,9 +38,9 @@ impl Decoder
     {
         .references = ReferenceSlots{}
         .resetFrameContexts()
-        for &frame in .frames
+        for ref frame in .frames
         {
-            frame[] = PlanarFrame{}
+            deref frame = PlanarFrame{}
         }
 
         .nextIndex = 0
@@ -54,10 +54,10 @@ impl Decoder
     //
     // The picture borrows decoder storage until the next submission or reset. Keep the
     // decoder in place while using the presentation.
-    mtd decodeFrame(bytes: const [..] u8)->const *DecodedPicture? fail
+    mtd decodeFrame(bytes: [..] const u8)->maybe *const DecodedPicture fail
     {
         var bits   = BitReader{bytes: bytes}
-        let header = try readFrameHeader(&bits)
+        let header = try readFrameHeader(ref bits)
         if header.profile != 0
         {
             fail UnsupportedFormatError{"VP9 picture decoder only supports profile 0"}
@@ -68,16 +68,16 @@ impl Decoder
             fail UnsupportedFormatError{"VP9 stationary inter decoding needs zero reference sign biases"}
         }
 
-        var info = try .references.resolve(&header, .nextIndex)
+        var info = try .references.resolve(ref header, .nextIndex)
         if header.kind == .ShowExisting
         {
-            return .present(&info)
+            return .present(ref info)
         }
 
         if header.kind == .Inter
         {
             let reference = .references.pictures[header.lastReference]
-            let frame     = &.frames[reference.surface]
+            let frame     = ref .frames[reference.surface]
             if info.width != reference.width or info.height != reference.height
             {
                 fail UnsupportedFormatError{"VP9 stationary inter decoding needs an unscaled reference"}
@@ -88,10 +88,12 @@ impl Decoder
                 fail UnsupportedFormatError{"VP9 stationary inter decoding needs unchanged color settings"}
             }
 
-            let layout   = try readInterFrameLayout(&bits, &header, info.width)
+            let layout   = try readInterFrameLayout(ref bits, ref header, info.width)
             let defaults = StationaryProbabilities{}
-            let previous = header.errorResilient ? &defaults : &.contexts[layout.tiles.frameContextIndex]
-            let probs    = try readStationaryPicture(bytes, &info, &layout.tiles, layout.highPrecisionMotion, previous)
+            let previous = header.errorResilient ? ref defaults : ref .contexts[layout.tiles.frameContextIndex]
+            let probs    = layout.switchableInterpolation ?
+                           (try readStationaryPicture!{true}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous)) :
+                           (try readStationaryPicture!{false}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous))
             if header.errorResilient
             {
                 .resetFrameContexts()
@@ -105,7 +107,7 @@ impl Decoder
         }
         else
         {
-            let layout = try readIntraFrameLayout(&bits, &header)
+            let layout = try readIntraFrameLayout(ref bits, ref header)
             if header.kind == .IntraOnly and
                not header.errorResilient and
                header.resetFrameContext != 3 and
@@ -115,7 +117,7 @@ impl Decoder
             }
 
             var skipUpdates: [3] u8
-            let frame = #move try decodeIntraPicture(bytes, &layout, &skipUpdates)
+            let frame = #move try decodeIntraPicture(bytes, ref layout, ref skipUpdates)
             if header.kind == .Key or header.errorResilient or header.resetFrameContext == 3
             {
                 .resetFrameContexts()
@@ -140,24 +142,24 @@ impl Decoder
             .frames[info.surface] = #move frame
         }
 
-        .references.refresh(header.refreshFrameFlags, &info)
+        .references.refresh(header.refreshFrameFlags, ref info)
         .nextIndex += 1
-        return header.showFrame ? .present(&info) : null
+        return header.showFrame ? .present(ref info) : null
     }
 
     private mtd resetFrameContexts()
     {
-        for &context in .contexts
+        for ref context in .contexts
         {
-            context[] = StationaryProbabilities{}
+            deref context = StationaryProbabilities{}
         }
     }
 
-    private mtd present(info: const *ReferencePicture)->const *DecodedPicture
+    private mtd present(info: *const ReferencePicture)->*const DecodedPicture
     {
-        .presentation.info    = info[]
-        .presentation.surface = &.frames[info.surface]
-        return &.presentation
+        .presentation.info    = deref info
+        .presentation.surface = ref .frames[info.surface]
+        return ref .presentation
     }
 
     private mtd const freeSurface()->u8

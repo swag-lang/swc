@@ -8,8 +8,8 @@ public struct ByteStream
 {
     internal
     {
-        readBuffer:  const [..] u8?     // Borrowed read-only bytes.
-        writeBuffer: *Array!{u8}?       // Borrowed writable destination.
+        readBuffer:  maybe [..] const u8     // Borrowed read-only bytes.
+        writeBuffer: maybe *Array!{u8}       // Borrowed writable destination.
         seek:        u64                // Current byte position.
         eof:         bool               // Whether a read advanced to the end.
     }
@@ -18,7 +18,7 @@ public struct ByteStream
 public impl ByteStream
 {
     // Creates a stream that reads the borrowed bytes of `readBuffer`.
-    func openRead(readBuffer: const [..] u8)->ByteStream
+    func openRead(readBuffer: [..] const u8)->ByteStream
     {
         var result: #returntype
         result.readBuffer = readBuffer
@@ -34,7 +34,7 @@ public impl ByteStream
     }
 
     // Returns the unread bytes from the current position to the end.
-    mtd remainingBytes()->const [..] u8 => Swag.makeSlice(.data() + .seek, .length() - .seek)
+    mtd remainingBytes()->[..] const u8 => Swag.makeSlice(.data() + .seek, .length() - .seek)
 
     // Returns the unread bytes as a borrowed string.
     mtd remainingString()->string => Swag.makeString(.data() + .seek, .length() - .seek)
@@ -43,21 +43,21 @@ public impl ByteStream
     mtd const length()->u64 => .writeBuffer ? .writeBuffer.count : (.readBuffer).count
 
     // Returns the start of the underlying buffer.
-    internal mtd data()->const [*] u8
+    internal mtd data()->[*] const u8
     {
         if .writeBuffer
         {
             return .writeBuffer.storage()
         }
 
-        return .readBuffer.buffer orelse cast(const [*] u8, cast(u64, 1))
+        return .readBuffer.buffer orelse cast([*] const u8, cast(u64, 1))
     }
 
     // Returns whether [[Core.ByteStream.advance]], [[Core.ByteStream.readU8]], or [[Core.ByteStream.setPosition]] reached the end of the buffer.
     mtd const isEof()->bool => .eof
 
     // Writes `val` as the host lays it out and advances past it.
-    mtd(T) writeNative(val: T)
+    mtd writeNative!{T}(val: T)
     {
         Swag.assert(.writeBuffer != null)
 
@@ -67,12 +67,12 @@ public impl ByteStream
             wb.grow(.seek + #sizeof(T))
         }
 
-        Memory.copy(wb.storage() + .seek, &val, #sizeof(T))
+        Memory.copy(wb.storage() + .seek, ref val, #sizeof(T))
         .seek    += #sizeof(T)
         wb.count = Math.max(wb.count, .seek)
     }
 
-    private mtd writeSegment(bytes: const [..] u8, sized: bool)
+    private mtd writeSegment(bytes: [..] const u8, sized: bool)
     {
         Swag.assert(.writeBuffer != null)
         let count  = bytes.count
@@ -111,7 +111,7 @@ public impl ByteStream
         if sized
         {
             let length = Math.nativeToLittleEndian(cast(u32, count))
-            Memory.copy(destination, &length, prefix)
+            Memory.copy(destination, ref length, prefix)
         }
 
         .seek    = end
@@ -121,13 +121,13 @@ public impl ByteStream
     // Writes the bytes of `slice` and advances past them.
     //
     // `slice` may borrow from the destination.
-    mtd writeBytes(slice: const [..] u8) => .writeSegment(slice, sized: false)
+    mtd writeBytes(slice: [..] const u8) => .writeSegment(slice, sized: false)
 
     // Reads a plain-data value of type `T` laid out as the host stores it, and advances past it.
     //
     // Fails with [[Core.Errors.BadParameterError]] for types that need ownership or relocation
     // hooks. Such values cannot be reconstructed by copying their bytes.
-    mtd(T) readNative()->T fail
+    mtd readNative!{T}()->T fail
     {
         #static if not Reflection.isPod(T)
         {
@@ -140,7 +140,7 @@ public impl ByteStream
         }
 
         var val: T
-        Memory.copy(&val, .data() + .seek, #sizeof(T))
+        Memory.copy(ref val, .data() + .seek, #sizeof(T))
         .seek += #sizeof(T)
         return val
     }
@@ -168,22 +168,22 @@ public impl ByteStream
     //
     // Use this instead of [[Core.ByteStream.writeNative]] for a persisted or transmitted format,
     // so the bytes do not depend on the architecture that produced them.
-    mtd(T) writeLittleEndian(value: T)
+    mtd writeLittleEndian!{T}(value: T)
     {
         .writeNative!{T}(Math.nativeToLittleEndian(value))
     }
 
     // Reads a little-endian value of type `T`.
-    mtd(T) readLittleEndian()->T fail => Math.littleEndianToNative(try .readNative!{T}())
+    mtd readLittleEndian!{T}()->T fail => Math.littleEndianToNative(try .readNative!{T}())
 
     // Writes a value of type `T` in big-endian byte order.
-    mtd(T) writeBigEndian(value: T)
+    mtd writeBigEndian!{T}(value: T)
     {
         .writeNative!{T}(Math.nativeToBigEndian(value))
     }
 
     // Reads a big-endian value of type `T`.
-    mtd(T) readBigEndian()->T fail => Math.bigEndianToNative(try .readNative!{T}())
+    mtd readBigEndian!{T}()->T fail => Math.bigEndianToNative(try .readNative!{T}())
 
     // Writes an unsigned value as a LEB128 varint.
     //
@@ -263,7 +263,7 @@ public impl ByteStream
             Swag.panic("sized string exceeds the 32-bit byte-count limit", #curlocation)
         }
 
-        .writeSegment(cast(const [..] u8, value), sized: true)
+        .writeSegment(cast([..] const u8, value), sized: true)
     }
 
     // Reads a string written by [[Core.ByteStream.writeSizedString]].
@@ -281,7 +281,7 @@ public impl ByteStream
 
         let source = .data() + .seek
         var length: u32
-        Memory.copy(&length, source, PrefixSize)
+        Memory.copy(ref length, source, PrefixSize)
         let count = cast(u64, Math.littleEndianToNative(length))
         .seek += PrefixSize
         if count > maxLength
@@ -324,7 +324,7 @@ public impl ByteStream
             return 0
         }
 
-        return (.data() + .seek)[]
+        return deref (.data() + .seek)
     }
 
     // Advances by `count` bytes, clamping at the end of the buffer.

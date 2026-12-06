@@ -4,7 +4,7 @@ using Swag, Core
 
 #test
 {
-    let image = renderCpu(&renderSvgParityScene)
+    let image = renderCpu(ref renderSvgParityScene)
     assertImage(image, RenderSvgWidth, RenderSvgHeight, .BGRA8)
 
     // Outside every shape, and inside the hole of the last path: transparent, and white.
@@ -14,9 +14,9 @@ using Swag, Core
 
     // Flat interiors: the rounded rect, the ring around the hole, and the stroke of the
     // path that has no fill at all.
-    assertSvgPixel(&image, 16, 16, Color.fromArgb(255_u8, 0x2E_u8, 0x86_u8, 0xDE_u8))
-    assertSvgPixel(&image, 14, 41, Color.fromArgb(255_u8, 0x06_u8, 0xD6_u8, 0xA0_u8))
-    assertSvgPixel(&image, 70, 8, Color.fromArgb(255_u8, 0xFF_u8, 0xD1_u8, 0x66_u8))
+    assertSvgPixel(ref image, 16, 16, Color.fromArgb(255_u8, 0x2E_u8, 0x86_u8, 0xDE_u8))
+    assertSvgPixel(ref image, 14, 41, Color.fromArgb(255_u8, 0x06_u8, 0xD6_u8, 0xA0_u8))
+    assertSvgPixel(ref image, 70, 8, Color.fromArgb(255_u8, 0xFF_u8, 0xD1_u8, 0x66_u8))
 
     // The half-transparent circle over the rounded rect resolves to a blend of the two,
     // opaque because the rect below it is.
@@ -34,23 +34,23 @@ using Swag, Core
 
     let pixels = actual.pixels.storage()
     pixels[2] = 4
-    Testing.assertImagesNear(&expected, &actual, "render.parity.tolerance.delta", {maxChannelDelta: 4})
+    Testing.assertImagesNear(ref expected, ref actual, "render.parity.tolerance.delta", {maxChannelDelta: 4})
 
     pixels[2] = 255
-    Testing.assertImagesNear(&expected, &actual, "render.parity.tolerance.outlier", {maxDifferentPixels: 1})
+    Testing.assertImagesNear(ref expected, ref actual, "render.parity.tolerance.outlier", {maxDifferentPixels: 1})
 }
 
 #test
 {
     var storage: Array!{u8}
-    let picture = makeRenderPlanarPicture(&storage)
-    let image   = renderCpu(&renderPlanarParityScene)
-    assertPlanarCornersUpright(&image, &picture)
+    let picture = makeRenderPlanarPicture(ref storage)
+    let image   = renderCpu(ref renderPlanarParityScene)
+    assertPlanarCornersUpright(ref image, ref picture)
 }
 
 #test
 {
-    let expected = renderCpu(&renderClipRegionParityScene)
+    let expected = renderCpu(ref renderClipRegionParityScene)
     let blue     = Color.fromArgb(Argb.DodgerBlue)
     let white    = Color.fromArgb(Argb.White)
     Swag.require(expected.pixelColor(144, 64) == blue)
@@ -58,12 +58,12 @@ using Swag, Core
     Swag.require(expected.pixelColor(96, 8) == white)
 
     // The circle's edge, where it runs diagonally, is a ramp rather than a staircase.
-    Swag.require(hasSoftEdge(&expected, 172, 36, blue))
+    Swag.require(hasSoftEdge(ref expected, 172, 36, blue))
 }
 
 #test
 {
-    let expected = renderCpu(&renderOpaqueBackdropParityScene)
+    let expected = renderCpu(ref renderOpaqueBackdropParityScene)
     for idx in ArtisticBlendModes.count
     {
         let x       = cast(s32, idx) * 12 + 6
@@ -78,11 +78,11 @@ using Swag, Core
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     let font   = makeRenderParityFont(renderer, 40, .Msdf)
     var target = renderer.createRenderTarget(RenderTextWidth, RenderTextHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var effect: TextEffect
     effect.outlineColor = Color.fromArgb(Argb.Zero)
@@ -92,16 +92,16 @@ using Swag, Core
     effect.glowPower    = 1.4
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.drawString(12, 82, "Outline + glow", font, Color.fromArgb(Argb.Zero), effect)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image = renderer.readRenderTarget(&target, 0, 0, RenderTextWidth, RenderTextHeight)
+    let image = renderer.readRenderTarget(ref target, 0, 0, RenderTextWidth, RenderTextHeight)
     var fractional: u32
     for y in image.height
     {

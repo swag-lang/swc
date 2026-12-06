@@ -4,10 +4,10 @@ using Swag
 // Moving cache entries leaves copied pointers valid, while pointers to their slots
 // still become stale. Opaque accessors must preserve that distinction.
 
-struct BorrowFieldEntry { value: *s32?; marker: s32 }
+struct BorrowFieldEntry { value: maybe *s32; marker: s32 }
 struct BorrowFieldCache
 {
-    data:     [*] BorrowFieldEntry?
+    data:     maybe [*] BorrowFieldEntry
     capacity: u64
 }
 impl BorrowFieldCache
@@ -19,7 +19,7 @@ impl BorrowFieldCache
             var request: AllocatorRequest
             request.address = .data
             request.size    = .capacity * #sizeof(BorrowFieldEntry)
-            Swag.getContext().allocator!.free(&request)
+            Swag.getContext().allocator!.free(ref request)
         }
     }
 
@@ -30,8 +30,8 @@ impl BorrowFieldCache
         request.address = .data
         request.oldSize = .capacity * #sizeof(BorrowFieldEntry)
         request.size    = count * #sizeof(BorrowFieldEntry)
-        Swag.getContext().allocator!.realloc(&request)
-        .data     = cast([*] BorrowFieldEntry?, request.address)
+        Swag.getContext().allocator!.realloc(ref request)
+        .data     = cast(maybe [*] BorrowFieldEntry, request.address)
         .capacity = count
     }
 
@@ -39,10 +39,10 @@ impl BorrowFieldCache
     mtd set(value: *s32) { .data![0].value = value; .data[0].marker = 7 }
 
     #[Swag.NoInline]
-    mtd entry()->*BorrowFieldEntry? => &.data![0]
+    mtd entry()->maybe *BorrowFieldEntry => ref .data![0]
 
     #[Swag.NoInline]
-    mtd get()->*s32?
+    mtd get()->maybe *s32
     {
         let found = .entry()
         if found
@@ -58,27 +58,27 @@ impl BorrowFieldCache
     var value = 33
     var cache: BorrowFieldCache
     cache.reserve(1)
-    cache.set(&value)
+    cache.set(ref value)
     let first = cache.get()
     cache.reserve(2)
-    Swag.require(first == &value and first![] == 33)
+    Swag.require(first == ref value and deref unwrap first == 33)
 }
 
 #[Swag.NoInline]
-func borrowFieldIdentity(value: *s32?)->*s32? => value
+func borrowFieldIdentity(value: maybe *s32)->maybe *s32 => value
 
 #test
 {
     var value = 41
     var cache: BorrowFieldCache
     cache.reserve(1)
-    cache.set(&value)
+    cache.set(ref value)
     let entry     = unwrap cache.entry()
     let copied    = entry.value
     let forwarded = borrowFieldIdentity(entry.value)
     cache.reserve(2)
-    Swag.require(copied == &value and forwarded == &value)
-    Swag.require(copied![] == 41 and forwarded![] == 41)
+    Swag.require(copied == ref value and forwarded == ref value)
+    Swag.require(deref unwrap copied == 41 and deref unwrap forwarded == 41)
 }
 
 // Copying a field must not change the original accessor snapshot shared by entry.
@@ -94,9 +94,9 @@ func borrowFieldRejectEntry(cache: *BorrowFieldCache)->s32
 func borrowFieldRejectForwardedSlot(cache: *BorrowFieldCache)->s32
 {
     let entry = unwrap cache.entry()
-    let slot  = borrowFieldIdentity(&entry.marker)
+    let slot  = borrowFieldIdentity(ref entry.marker)
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return slot![]
+    return deref unwrap slot
 }
 
 #[Swag.NoInline]
@@ -106,12 +106,12 @@ func borrowFieldCacheIdentity(cache: *BorrowFieldCache)->*BorrowFieldCache => ca
 func borrowFieldRejectForwardedOwner(cache: *BorrowFieldCache)->s32
 {
     let entry = unwrap borrowFieldCacheIdentity(cache).entry()
-    let slot  = borrowFieldIdentity(&entry.marker)
+    let slot  = borrowFieldIdentity(ref entry.marker)
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return slot![]
+    return deref unwrap slot
 }
 
-struct BorrowFieldView { data: [*] BorrowFieldEntry? }
+struct BorrowFieldView { data: maybe [*] BorrowFieldEntry }
 impl BorrowFieldCache
 {
     #[Swag.NoInline]
@@ -159,7 +159,7 @@ func borrowFieldRejectLocalViewField()->s32
 func borrowFieldRejectAliasedViewField(cache: *BorrowFieldCache)->s32
 {
     let view    = cache.view()
-    let viewPtr = &view
+    let viewPtr = ref view
     let data    = viewPtr.data
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
     return data![0].marker
@@ -193,31 +193,31 @@ func borrowFieldRejectCopyFirst(cache: *BorrowFieldCache, chooseSlot: bool)->s32
     var pointer = entry.value
     if chooseSlot
     {
-        pointer = &entry.marker
+        pointer = ref entry.marker
     }
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return pointer![]
+    return deref unwrap pointer
 }
 
 func borrowFieldRejectSlotFirst(cache: *BorrowFieldCache, chooseCopy: bool)->s32
 {
     let entry = unwrap cache.entry()
-    var pointer: *s32? = &entry.marker
+    var pointer: maybe *s32 = ref entry.marker
     if chooseCopy
     {
         pointer = entry.value
     }
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return pointer![]
+    return deref unwrap pointer
 }
 
 #[Swag.NoInline]
-func borrowFieldSelect(cache: *BorrowFieldCache, chooseSlot: bool)->*s32?
+func borrowFieldSelect(cache: *BorrowFieldCache, chooseSlot: bool)->maybe *s32
 {
     let entry = unwrap cache.entry()
     if chooseSlot
     {
-        return &entry.marker
+        return ref entry.marker
     }
     return entry.value
 }
@@ -226,15 +226,15 @@ func borrowFieldRejectSelectedSlot(cache: *BorrowFieldCache, chooseSlot: bool)->
 {
     let pointer = borrowFieldSelect(cache, chooseSlot)
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return pointer![]
+    return deref unwrap pointer
 }
 
 // The unknown copied field still carries its original conservative lifetime bound.
-func borrowFieldRejectEscapingLocal()->*s32?
+func borrowFieldRejectEscapingLocal()->maybe *s32
 {
     var value = 53
     var cache: BorrowFieldCache
     cache.reserve(1)
-    cache.set(&value)
+    cache.set(ref value)
     return borrowFieldIdentity(cache.get())     // swc-expected-error {{sanity_err_borrow_escape}}
 }

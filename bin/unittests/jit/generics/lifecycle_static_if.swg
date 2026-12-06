@@ -2,7 +2,7 @@
 
 var DropCount: s32
 
-struct(T) Gated
+struct Gated!{T}
 {
     value: s32
 }
@@ -28,7 +28,7 @@ impl Gated
     }
 }
 
-struct(T) Holder
+struct Holder!{T}
 {
     field: Gated!{T}
 }
@@ -46,11 +46,11 @@ struct MixedHolder
     #assert(not #defined(source.field.opPostCopy))
     let copied = source
     Swag.require(copied.field.value == 3)
-    Swag.postCopy(&source)
+    Swag.postCopy(ref source)
     Swag.require(source.field.value == 3)
-    Swag.postMove(&source)
+    Swag.postMove(ref source)
     Swag.require(source.field.value == 3)
-    Swag.drop(&source)
+    Swag.drop(ref source)
     Swag.require(DropCount == 0)
 }
 
@@ -61,11 +61,11 @@ struct MixedHolder
     #assert(#defined(source.field.opPostCopy))
     let copied = source
     Swag.require(copied.field.value == 13)
-    Swag.postCopy(&source)
+    Swag.postCopy(ref source)
     Swag.require(source.field.value == 13)
-    Swag.postMove(&source)
+    Swag.postMove(ref source)
     Swag.require(source.field.value == 113)
-    Swag.drop(&source)
+    Swag.drop(ref source)
     Swag.require(DropCount == 1)
 }
 

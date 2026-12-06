@@ -53,7 +53,7 @@ impl TcpStream
     //
     // Returns zero for an empty buffer; a write that makes no progress fails with
     // [[Net.NetworkError]].
-    mtd writeAll(bytes: const [..] u8)->u64 fail
+    mtd writeAll(bytes: [..] const u8)->u64 fail
     {
         var total = 0_u64
         while total < bytes.count

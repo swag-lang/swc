@@ -34,12 +34,12 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "html"
         .staticName   = "HTML"
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Html)
-        .create       = &createViewer
-        .probe        = &pluginProbe
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .probe        = ref pluginProbe
+        .thumbnail    = ref loadThumbnail
         .textual      = true
         .smokeFixture = "viewer.html"
         .addSelectors(".htm;.html;.shtml;.xht;.xhtml")
@@ -60,7 +60,7 @@ struct Panel
     }
 
     zoomPercent: u32 = 100
-    outline:     *DocumentOutline?
+    outline:     maybe *DocumentOutline
     services:    Viewer.HostServices
     shownFacts:  HtmlDocumentFacts     // What the information sheet was last told of the page's head.
     factsFinal:  bool     // Whether `shownFacts` was read from a page that had finished loading.

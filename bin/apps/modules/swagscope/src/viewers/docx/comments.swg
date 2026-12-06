@@ -61,7 +61,7 @@ private impl CommentReader
         }
 
         .finishParagraph()
-        for &comment in .catalog.comments where comment.id == .currentId
+        for ref comment in .catalog.comments where comment.id == .currentId
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
@@ -90,7 +90,7 @@ impl CommentCatalog
         var reader: CommentReader
         var sawRoot = false
 
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -113,7 +113,7 @@ impl CommentCatalog
 
                     let rawId = token.attribute("id") orelse ""
                     var idError: Swag.Error
-                    let id    = catch StrConv.toS32(rawId) as idError orelse -1
+                    let id    = catch StrConv.toS32(rawId) into idError orelse -1
                     if rawId.count == 0 or idError.value() != null or id < 0
                     {
                         fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -161,7 +161,7 @@ impl CommentCatalog
             }
             else if token.kind == .Text and reader.inComment and reader.inParagraph and reader.inText
             {
-                Package.appendHtmlEscaped(&reader.paragraph, token.text)
+                Package.appendHtmlEscaped(ref reader.paragraph, token.text)
             }
             else if token.kind == .End
             {
@@ -190,7 +190,7 @@ impl CommentCatalog
 
     mtd const lookup(id: string)->CommentResult
     {
-        for &comment in .comments where comment.id == id
+        for ref comment in .comments where comment.id == id
         {
             return CommentResult{comment.author, comment.html, true, comment.limited}
         }

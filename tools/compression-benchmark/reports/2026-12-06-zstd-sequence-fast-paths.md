@@ -54,6 +54,27 @@ level over five interleaved trials.
 These are encoding measurements over the same 12-file Silesia corpus. The cache uses four bytes per
 sequence only on the adaptive path; the predefined fast path does not populate it.
 
+## Reuse adaptive FSE tables
+
+Adaptive encoding now lazily allocates one scratch set of three FSE transition tables per frame and
+reuses it for later blocks. Each active symbol's reachable states are overwritten before use, so
+the frame bytes remain identical while avoiding repeated zero-initialization of about 30 KiB of
+transition arrays per block. The preset sequence tables are unchanged.
+
+All 12 Silesia inputs produced byte-identical frames at Balanced, Compact, and Best. Twenty
+interleaved Release encode trials per preset measured aggregate throughput over 210,806,959 source
+bytes:
+
+| Swag level | Baseline | Reused tables | Change (95% CI) |
+| --- | ---: | ---: | ---: |
+| Balanced | 340.8 MiB/s | 345.3 MiB/s | +1.41% [−0.29, +3.11] |
+| Compact | 235.0 MiB/s | 235.3 MiB/s | +0.22% [−1.67, +2.11] |
+| Best | 218.9 MiB/s | 223.3 MiB/s | +2.04% [+0.39, +3.69] |
+
+Candidate frames also decoded successfully for X-Ray, Dickens, Webster, and NCI at Compact and Best;
+all decoded outputs matched their inputs by SHA-256. The gain is established for Best; the other two
+levels are neutral within measurement error.
+
 ## Probes not retained
 
 Two other Swag-only candidates were removed after same-runner comparisons: a special LZ4 path for

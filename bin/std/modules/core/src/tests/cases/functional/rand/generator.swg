@@ -77,19 +77,19 @@ internal impl MaxRandomSource
     Swag.require(Math.isFinite(wide32) and wide32 >= -Swag.F32.Max and wide32 < Swag.F32.Max)
     Swag.require(Math.isFinite(wide64) and wide64 >= -Swag.F64.Max and wide64 < Swag.F64.Max)
 
-    let invalid32 = Swag.catchPanic(func|&generator|()
+    let invalid32 = Swag.catchPanic(func|ref generator|()
     {
         discard generator.nextF32(0_f32, Swag.F32.Inf)
     })
-    let nan32 = Swag.catchPanic(func|&generator|()
+    let nan32 = Swag.catchPanic(func|ref generator|()
     {
         discard generator.nextF32(0_f32, Swag.F32.NaN)
     })
-    let invalid64 = Swag.catchPanic(func|&generator|()
+    let invalid64 = Swag.catchPanic(func|ref generator|()
     {
         discard generator.nextF64(0_f64, Swag.F64.Inf)
     })
-    let nan64 = Swag.catchPanic(func|&generator|()
+    let nan64 = Swag.catchPanic(func|ref generator|()
     {
         discard generator.nextF64(0_f64, Swag.F64.NaN)
     })
@@ -102,12 +102,12 @@ internal impl MaxRandomSource
 #test
 {
     var generator: Random.Generator!{MaxRandomSource}
-    let invalidU32 = Swag.catchPanic(func|&generator|() { discard generator.nextU32(4, 4) })
-    let invalidU64 = Swag.catchPanic(func|&generator|() { discard generator.nextU64(5, 4) })
-    let invalidS32 = Swag.catchPanic(func|&generator|() { discard generator.nextS32(4, 3) })
-    let invalidS64 = Swag.catchPanic(func|&generator|() { discard generator.nextS64(5, 4) })
-    let invalidF32 = Swag.catchPanic(func|&generator|() { discard generator.nextF32(5, 4) })
-    let invalidF64 = Swag.catchPanic(func|&generator|() { discard generator.nextF64(5, 4) })
+    let invalidU32 = Swag.catchPanic(func|ref generator|() { discard generator.nextU32(4, 4) })
+    let invalidU64 = Swag.catchPanic(func|ref generator|() { discard generator.nextU64(5, 4) })
+    let invalidS32 = Swag.catchPanic(func|ref generator|() { discard generator.nextS32(4, 3) })
+    let invalidS64 = Swag.catchPanic(func|ref generator|() { discard generator.nextS64(5, 4) })
+    let invalidF32 = Swag.catchPanic(func|ref generator|() { discard generator.nextF32(5, 4) })
+    let invalidF64 = Swag.catchPanic(func|ref generator|() { discard generator.nextF64(5, 4) })
 
     Swag.require(invalidU32.raised)
     Swag.require(invalidU64.raised)

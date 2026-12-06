@@ -37,17 +37,17 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     for size in frame.count where size != Identifier.count
     {
         var truncated: Swag.Error
-        discard catch SnappyFrame.decompress(frame.toSlice()[until size], Text.count) as truncated
+        discard catch SnappyFrame.decompress(frame.toSlice()[until size], Text.count) into truncated
         Swag.require(truncated.value() is Errors.InvalidFormatError)
     }
 
     frame[Identifier.count + 4] ^= 1
     var checksum: Swag.Error
-    discard catch SnappyFrame.decompress(frame.toSlice(), Text.count) as checksum
+    discard catch SnappyFrame.decompress(frame.toSlice(), Text.count) into checksum
     Swag.require(checksum.value() is Errors.InvalidFormatError)
 
     var overlap: Swag.Error
-    discard catch SnappyFrame.decompressInto(frame.toSlice(), frame.toSlice()) as overlap
+    discard catch SnappyFrame.decompressInto(frame.toSlice(), frame.toSlice()) into overlap
     Swag.require(overlap.value() is Errors.BadParameterError)
 }
 
@@ -82,7 +82,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(4096, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: Swag.IAllocator = &scratch
+    let allocator: Swag.IAllocator = ref scratch
     Memory.withAllocator(allocator)
     {
         let single = expect SnappyFrame.compress(input.toSlice()[until input.count - 4])
@@ -100,12 +100,12 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     Swag.require(output[0] == 0x37 and output[output.count - 1] == 0xA7)
 
     var limited: Swag.Error
-    discard catch SnappyFrame.decompressInto(output.toSlice()[until input.count - 1], stream.toSlice()) as limited
+    discard catch SnappyFrame.decompressInto(output.toSlice()[until input.count - 1], stream.toSlice()) into limited
     Swag.require(limited.value() is Errors.UnsupportedFormatError)
 
     stream[Identifier.count + 4] ^= 1
     var corrupt: Swag.Error
-    discard catch SnappyFrame.decompress(stream.toSlice(), input.count) as corrupt
+    discard catch SnappyFrame.decompress(stream.toSlice(), input.count) into corrupt
     Swag.require(corrupt.value() is Errors.InvalidFormatError)
 }
 
@@ -116,7 +116,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     const Reserved: [?] u8 = [2, 0, 0, 0]
     frame.add(Reserved)
     var unsupported: Swag.Error
-    discard catch SnappyFrame.decompress(frame.toSlice(), 0) as unsupported
+    discard catch SnappyFrame.decompress(frame.toSlice(), 0) into unsupported
     Swag.require(unsupported.value() is Errors.UnsupportedFormatError)
 
     frame.resize(Identifier.count)
@@ -128,7 +128,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     prefix[1] = 0
     frame.add(packed.toSlice())
     var malformed: Swag.Error
-    discard catch SnappyFrame.decompress(frame.toSlice(), large.count) as malformed
+    discard catch SnappyFrame.decompress(frame.toSlice(), large.count) into malformed
     Swag.require(malformed.value() is Errors.InvalidFormatError)
 }
 
@@ -155,7 +155,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     for size, index in Lengths
     {
         let wire = expect SnappyFrame.compress(input[until size])
-        let crc  = Math.littleEndianToNative(cast(const [*] u32, wire.storage() + Identifier.count + 4)[0])
+        let crc  = Math.littleEndianToNative(cast([*] const u32, wire.storage() + Identifier.count + 4)[0])
         Swag.require(crc == Markers[index])
     }
 }
@@ -180,6 +180,6 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
 
     var limited: Swag.Error
-    discard catch SnappyFrame.decompress(packed.toSlice(), input.count - 1) as limited
+    discard catch SnappyFrame.decompress(packed.toSlice(), input.count - 1) into limited
     Swag.require(limited.value() is Errors.UnsupportedFormatError)
 }

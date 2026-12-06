@@ -129,11 +129,11 @@ namespace Integration
 
         resetReadTimes()
         timer.restart()
-        parallel for |&readWork| index in BenchmarkClipCount
+        parallel for |ref readWork| index in BenchmarkClipCount
         {
             if not (expect readClip(readWork.paths[index], index))
             {
-                Atomic.add(&readWork.failures, 1)
+                Atomic.add(ref readWork.failures, 1)
             }
         }
 
@@ -159,9 +159,9 @@ namespace Integration
 
     func runAccessBenchmarkAndExit()
     {
-        discard catch runAccessBenchmark()
+        discard catch runAccessBenchmark() as e
         {
-            Console.println("FAIL: ", errorMessage(Swag.err))
+            Console.println("FAIL: ", errorMessage(e))
             Env.exit(1)
         }
 

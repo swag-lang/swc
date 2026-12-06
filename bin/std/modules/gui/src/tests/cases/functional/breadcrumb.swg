@@ -12,7 +12,7 @@ var BreadcrumbPressedCount: u32
     var host: Testing.HeadlessHost
     host.setup(700, 80)
 
-    let row  = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 700, 40})
+    let row  = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 700, 40})
     let path = BreadcrumbCtrl.create(row, {0, 0, 0, 32})
     path.addItem("Root")
     host.pump()
@@ -46,7 +46,7 @@ var BreadcrumbPressedCount: u32
 {
     var host: Testing.HeadlessHost
     host.setup(700, 160)
-    let path = BreadcrumbCtrl.create(&host.root, {0, 0, 700, 34})
+    let path = BreadcrumbCtrl.create(ref host.root, {0, 0, 700, 34})
     path.fitToWidth = true
     path.addItem("Root")
     path.addItem("A long ancestor folder")
@@ -66,7 +66,7 @@ var BreadcrumbPressedCount: u32
 {
     var host: Testing.HeadlessHost
     host.setup(700, 160)
-    let path = BreadcrumbCtrl.create(&host.root, {0, 0, 260, 34})
+    let path = BreadcrumbCtrl.create(ref host.root, {0, 0, 260, 34})
     path.fitToWidth = true
     path.addItem("Root")
     path.addItem("A long ancestor folder")
@@ -87,9 +87,9 @@ var BreadcrumbPressedCount: u32
     Swag.require(path.items.back().arrowRect.right() <= 110)
 
     BreadcrumbPressedIndex = Swag.U64.Max
-    path.sigItemPressed    += &breadcrumbPressed
+    path.sigItemPressed    += ref breadcrumbPressed
     var opened: bool
-    host.app.sigFrame += func|host = &host, &opened|(_)
+    host.app.sigFrame += func|host = ref host, ref opened|(_)
     {
         if opened
         {
@@ -117,13 +117,13 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
 {
     var host: Testing.HeadlessHost
     host.setup(180, 60)
-    let scroll     = Wnd.create!{ScrollWnd}(&host.root, {0, 0, 180, 40})
+    let scroll     = Wnd.create!{ScrollWnd}(ref host.root, {0, 0, 180, 40})
     let breadcrumb = BreadcrumbCtrl.create(scroll)
     scroll.setView(breadcrumb)
     breadcrumb.addItem("A long ancestor folder")
     breadcrumb.addItem("Documents")
     breadcrumb.addItem("Current")
-    breadcrumb.sigItemPressed += &breadcrumbPressed
+    breadcrumb.sigItemPressed += ref breadcrumbPressed
     breadcrumb.layout()
     scroll.setScrollSize(breadcrumb.items.back().arrowRect.right(), 0)
     scroll.setScrollPos(scroll.scrollSize.x, 0)
@@ -139,7 +139,7 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
 {
     var host: Testing.HeadlessHost
     host.setup(400, 60)
-    let bc = BreadcrumbCtrl.create(&host.root, {0, 0, 400, 32})
+    let bc = BreadcrumbCtrl.create(ref host.root, {0, 0, 400, 32})
     bc.addItem("Home", bc.theme().icon(.OpenFile, 28), 1)
     bc.addItem("Docs", {}, 2)
     bc.addItem("Workspace", {}, 3, hasArrow: false)
@@ -172,10 +172,10 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
     BreadcrumbPressedCount = 0
     BreadcrumbPressedIndex = Swag.U64.Max
 
-    let bc = BreadcrumbCtrl.create(&host.root, {0, 0, 400, 32})
+    let bc = BreadcrumbCtrl.create(ref host.root, {0, 0, 400, 32})
     bc.addItem("Home", {}, 1)
     bc.addItem("Docs", {}, 2)
-    bc.sigItemPressed += &breadcrumbPressed
+    bc.sigItemPressed += ref breadcrumbPressed
     bc.layout()
 
     let r = bc.items[1].bodyRect
@@ -196,12 +196,12 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
     host.setup(400, 60)
     BreadcrumbPressedCount = 0
 
-    let bc = BreadcrumbCtrl.create(&host.root, {0, 0, 400, 32})
+    let bc = BreadcrumbCtrl.create(ref host.root, {0, 0, 400, 32})
     bc.addItem("Home")
     bc.addItem("Docs")
-    bc.sigItemPressed += &breadcrumbPressed
+    bc.sigItemPressed += ref breadcrumbPressed
     var emptyPresses: u32
-    bc.sigEmptyPressed += func|&emptyPresses|(_) { emptyPresses += 1 }
+    bc.sigEmptyPressed += func|ref emptyPresses|(_) { emptyPresses += 1 }
     bc.layout()
 
     host.click(Math.Point{bc.items.back().arrowRect.right() + 40, 16})
@@ -217,7 +217,7 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
 {
     var host: Testing.HeadlessHost
     host.setup(800, 160)
-    let path = BreadcrumbCtrl.create(&host.root, {20, 20, 760, 32})
+    let path = BreadcrumbCtrl.create(ref host.root, {20, 20, 760, 32})
     path.fitToWidth      = true
     path.maxVisibleItems = 3
     for name in ["C:/", "work", "project", "src", "tests", "datas"]

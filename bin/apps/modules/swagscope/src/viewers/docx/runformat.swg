@@ -27,7 +27,7 @@ struct RunFormat
 
 impl RunFormat
 {
-    mtd overlay(other: const *RunFormat)
+    mtd overlay(other: *const RunFormat)
     {
         if other.bold != .Inherit
         {
@@ -53,7 +53,7 @@ impl RunFormat
     }
 
     // Character toggles compose in styles; direct formatting sets their state.
-    mtd applyStyle(other: const *RunFormat)
+    mtd applyStyle(other: *const RunFormat)
     {
         if other.bold == .On
         {
@@ -78,7 +78,7 @@ impl RunFormat
         .copyDisplay(other)
     }
 
-    private mtd copyDisplay(other: const *RunFormat)
+    private mtd copyDisplay(other: *const RunFormat)
     {
         if other.underline != .Inherit
         {
@@ -108,7 +108,7 @@ impl RunFormat
         .limited = .limited or other.limited
     }
 
-    mtd read(token: const *Package.Token, theme: const *Package.OfficeTheme)
+    mtd read(token: *const Package.Token, theme: *const Package.OfficeTheme)
     {
         let value   = token.attribute("val") orelse ""
         let enabled = value != "0" and value != "false" and value != "off"
@@ -224,7 +224,7 @@ impl RunFormat
             let shade = token.attribute("themeShade")
             if themed and (tint or shade)
             {
-                func modifier(value: string?)->{valid: bool, value: u32}
+                func modifier(value: maybe string)->{valid: bool, value: u32}
                 {
                     var result: #returntype = {valid: true, value: 255}
                     if not value
@@ -349,55 +349,55 @@ impl RunFormat
         let css = .css()
         if not css.isEmpty()
         {
-            output[] += "<span style=\""
+            deref output += "<span style=\""
             Package.appendHtmlEscaped(output, css)
-            output[] += "\">"
+            deref output += "\">"
         }
 
         if .bold == .On
         {
-            output[] += "<b>"
+            deref output += "<b>"
         }
 
         if .italic == .On
         {
-            output[] += "<i>"
+            deref output += "<i>"
         }
 
         if .underline == .On
         {
-            output[] += "<u>"
+            deref output += "<u>"
         }
 
         if .strike == .On
         {
-            output[] += "<s>"
+            deref output += "<s>"
         }
 
-        output[] += content
+        deref output += content
         if .strike == .On
         {
-            output[] += "</s>"
+            deref output += "</s>"
         }
 
         if .underline == .On
         {
-            output[] += "</u>"
+            deref output += "</u>"
         }
 
         if .italic == .On
         {
-            output[] += "</i>"
+            deref output += "</i>"
         }
 
         if .bold == .On
         {
-            output[] += "</b>"
+            deref output += "</b>"
         }
 
         if not css.isEmpty()
         {
-            output[] += "</span>"
+            deref output += "</span>"
         }
     }
 }

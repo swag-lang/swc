@@ -9,8 +9,8 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 180)
-    let first = PushButton.create(&host.root, "First", {20, 20, 100, 24})
-    let last  = EditBox.create(&host.root, "", {20, 60, 100, 24})
+    let first = PushButton.create(ref host.root, "First", {20, 20, 100, 24})
+    let last  = EditBox.create(ref host.root, "", {20, 60, 100, 24})
 
     first.setFocus()
     Swag.require(first.hasFocus() and not first.hasVisibleFocus())
@@ -36,7 +36,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 180)
-    let first  = PushButton.create(&host.root, "First", {20, 20, 100, 24})
+    let first  = PushButton.create(ref host.root, "First", {20, 20, 100, 24})
     let other  = expect host.app.createSurface(330, 0, 180, 100)
     let field  = EditBox.create(other.view(), "", {12, 12, 100, 24})
     let button = PushButton.create(other.view(), "Next", {12, 48, 100, 24})
@@ -59,13 +59,13 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(400, 280)
-    let caller = PushButton.create(&host.root, "Caller", {20, 20, 100, 24})
+    let caller = PushButton.create(ref host.root, "Caller", {20, 20, 100, 24})
     host.keyPress(.Tab)
     Swag.require(caller.hasVisibleFocus())
 
-    let dialog = Dialog.create(&host.surface, 220, 140, title: "Dialog")
+    let dialog = Dialog.create(ref host.surface, 220, 140, title: "Dialog")
     let cancel = dialog.addButton("Cancel", Dialog.BtnCancel, true)
-    host.app.sigFrame += func|&host, cancel|(_)
+    host.app.sigFrame += func|ref host, cancel|(_)
     {
         Swag.require(cancel.hasFocus() and not cancel.hasVisibleFocus())
         host.keyPress(.Escape)
@@ -83,7 +83,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 180)
-    let first = EditBox.create(&host.root, "", {20, 20, 100, 24})
+    let first = EditBox.create(ref host.root, "", {20, 20, 100, 24})
     let other = expect host.app.createSurface(350, 0, 180, 100)
     let field = EditBox.create(other.view(), "", {12, 12, 100, 24})
     other.show()
@@ -91,9 +91,9 @@ using Core, Pixel
     first.setFocus()
     host.app.updateNativeFocus(other)
     Swag.require(host.app.keyboardTarget(other, seed: true) == other.view())
-    Swag.require(host.app.keyboardTarget(&host.surface, seed: true) == null)
+    Swag.require(host.app.keyboardTarget(ref host.surface, seed: true) == null)
     field.setFocus()
-    host.app.sendRuneEvent(.A, 'a', .None, &host.surface)
+    host.app.sendRuneEvent(.A, 'a', .None, ref host.surface)
     Swag.require(field.text() == "" and first.text() == "")
     host.app.sendRuneEvent(.B, 'b', .None, other)
     Swag.require(field.text() == "b" and not field.hasVisibleFocus())
@@ -106,10 +106,10 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(340, 180)
-    let first = EditBox.create(&host.root, "", {200, 80, 100, 24})
-    let panel = Wnd.create!{Wnd}(&host.root, {12, 56, 140, 100})
+    let first = EditBox.create(ref host.root, "", {200, 80, 100, 24})
+    let panel = Wnd.create!{Wnd}(ref host.root, {12, 56, 140, 100})
     let inner = PasswordEdit.create(panel, {4, 5, 120, 24})
-    let last  = PushButton.create(&host.root, "Finish", {12, 12, 100, 24})
+    let last  = PushButton.create(ref host.root, "Finish", {12, 12, 100, 24})
     first.tabIndex = 0
     panel.tabIndex = 1
     last.tabIndex  = 2
@@ -138,8 +138,8 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 160)
-    let first = PushButton.create(&host.root, "First", {20, 20, 100, 24})
-    let last  = PushButton.create(&host.root, "Last", {20, 20, 100, 24})
+    let first = PushButton.create(ref host.root, "First", {20, 20, 100, 24})
+    let last  = PushButton.create(ref host.root, "Last", {20, 20, 100, 24})
     first.bringToFront()
     Swag.require(FocusOrder.around(first).first() == cast(*Wnd, first))
     first.tabIndex = 3
@@ -157,9 +157,9 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(360, 180)
-    let first   = RadioButton.create(&host.root, "One", {20, 20, 100, 24})
-    let between = PushButton.create(&host.root, "Between", {20, 60, 100, 24})
-    let second  = RadioButton.create(&host.root, "Two", {20, 100, 100, 24})
+    let first   = RadioButton.create(ref host.root, "One", {20, 20, 100, 24})
+    let between = PushButton.create(ref host.root, "Between", {20, 60, 100, 24})
+    let second  = RadioButton.create(ref host.root, "Two", {20, 100, 100, 24})
     first.groupId  = "choice"
     second.groupId = "choice"
     second.setChecked(true)
@@ -189,12 +189,12 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let field  = EditBox.create(&host.root, "", {20, 20, 120, 24})
-    let button = PushButton.create(&host.root, "Detached", {20, 60, 100, 24})
+    let field  = EditBox.create(ref host.root, "", {20, 20, 120, 24})
+    let button = PushButton.create(ref host.root, "Detached", {20, 60, 100, 24})
     var presses: u32
-    button.sigPressed += func|presses = &presses|(_)
+    button.sigPressed += func|presses = ref presses|(_)
     {
-        presses[] += 1
+        deref presses += 1
     }
 
     host.surface.defaultButton = button
@@ -213,8 +213,8 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 180)
-    let first = PushButton.create(&host.root, "First", {20, 20, 100, 24})
-    let other = PushButton.create(&host.root, "Other", {20, 60, 100, 24})
+    let first = PushButton.create(ref host.root, "First", {20, 20, 100, 24})
+    let other = PushButton.create(ref host.root, "Other", {20, 60, 100, 24})
     first.setFocus()
     first.disable()
     Swag.require(other.hasFocus() and not other.hasVisibleFocus())
@@ -230,15 +230,15 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(400, 300)
-    let caller = PushButton.create(&host.root, "Caller", {20, 20, 100, 24})
+    let caller = PushButton.create(ref host.root, "Caller", {20, 20, 100, 24})
     host.keyPress(.Tab)
     Swag.require(caller.hasVisibleFocus())
 
-    let outer = Dialog.create(&host.surface, 240, 160, title: "Outer")
+    let outer = Dialog.create(ref host.surface, 240, 160, title: "Outer")
     outer.addButton("Other", Dialog.BtnNo)
     let cancel = outer.addButton("Cancel", Dialog.BtnCancel, true)
     var stage: u32
-    host.app.sigFrame += func|&host, outer, cancel, &stage|(_)
+    host.app.sigFrame += func|ref host, outer, cancel, ref stage|(_)
     {
         if stage == 1
         {
@@ -274,7 +274,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(200, 120)
-    let field   = EditBox.create(&host.root, "", {20, 20, 145, 32})
+    let field   = EditBox.create(ref host.root, "", {20, 20, 145, 32})
     let resting = host.renderSettled()
     field.setFocus()
     host.sendRune(.A, 'a')
@@ -303,7 +303,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(240, 150)
-    let frame = Wnd.create!{FrameWnd}(&host.root, {20, 20, 180, 108})
+    let frame = Wnd.create!{FrameWnd}(ref host.root, {20, 20, 180, 108})
     frame.setFrameForm(.Square)
     frame.setFrameFlags(.FocusBorder)
     let field = EditBox.create(frame, "", {24, 28, 100, 24})
@@ -332,9 +332,9 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 160)
-    let first  = EditBox.create(&host.root, "", {18, 18, 100, 24})
-    let vetoed = PushButton.create(&host.root, "Unavailable", {18, 52, 100, 24})
-    let last   = EditBox.create(&host.root, "", {18, 86, 100, 24})
+    let first  = EditBox.create(ref host.root, "", {18, 18, 100, 24})
+    let vetoed = PushButton.create(ref host.root, "Unavailable", {18, 52, 100, 24})
+    let last   = EditBox.create(ref host.root, "", {18, 86, 100, 24})
     vetoed.hookOnEvent = func(_, event)
     {
         if event is FocusEvent as focus where focus.kind == .CanGain
@@ -357,9 +357,9 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 160)
-    let first = EditBox.create(&host.root, "", {18, 18, 100, 24})
-    discard PushButton.create(&host.root, "Second", {18, 52, 100, 24})
-    discard PushButton.create(&host.root, "Third", {18, 86, 100, 24})
+    let first = EditBox.create(ref host.root, "", {18, 18, 100, 24})
+    discard PushButton.create(ref host.root, "Second", {18, 52, 100, 24})
+    discard PushButton.create(ref host.root, "Third", {18, 86, 100, 24})
     first.hookOnEvent = func(_, event)
     {
         if event is FocusEvent as focus where focus.kind == .CanLose
@@ -380,9 +380,9 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(340, 180)
-    let first = EditBox.create(&host.root, "", {18, 18, 100, 24})
-    let next  = PushButton.create(&host.root, "Next", {18, 56, 100, 24})
-    let blank = Wnd.create!{Wnd}(&host.root, {150, 20, 140, 100})
+    let first = EditBox.create(ref host.root, "", {18, 18, 100, 24})
+    let next  = PushButton.create(ref host.root, "Next", {18, 56, 100, 24})
+    let blank = Wnd.create!{Wnd}(ref host.root, {150, 20, 140, 100})
     host.keyPress(.Tab)
     Swag.require(first.hasVisibleFocus())
 
@@ -405,7 +405,7 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(400, 280)
-    let caller = EditBox.create(&host.root, "", {20, 20, 160, 26})
+    let caller = EditBox.create(ref host.root, "", {20, 20, 160, 26})
     caller.hookOnEvent = func(_, event)
     {
         if event is FocusEvent as focus where focus.kind == .CanLose
@@ -418,10 +418,10 @@ using Core, Pixel
 
     caller.setFocus()
 
-    let dialog = Dialog.create(&host.surface, 240, 150, title: "Modal")
+    let dialog = Dialog.create(ref host.surface, 240, 150, title: "Modal")
     let cancel = dialog.addButton("Cancel", Dialog.BtnCancel, true)
     var checked: bool
-    host.app.sigFrame += func|&host, caller, cancel, &checked|(_)
+    host.app.sigFrame += func|ref host, caller, cancel, ref checked|(_)
     {
         if checked
         {

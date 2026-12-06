@@ -162,9 +162,9 @@ Element iteration works with multi-dimensional arrays and visits each element in
 /**
 # Struct Elements Bind by Address
 A struct element is never copied into its binding: 'for v' binds the element's
-address as a read-only pointer ('const *T'), so member accesses reach the
+address as a read-only pointer ('*const T'), so member accesses reach the
 collection's storage directly and no per-element lifecycle (copy or drop) runs.
-Use '&' when the loop must write.
+Use 'ref' when the loop must write.
 */
 
 #test
@@ -179,7 +179,7 @@ Use '&' when the loop must write.
 
     for p in points
     {
-        #assert(#typeof(p) == #type const *Point)
+        #assert(#typeof(p) == #type *const Point)
         sum += p.x + p.y
     }
 
@@ -187,11 +187,11 @@ Use '&' when the loop must write.
 }
 
 /**
-# Modifying Elements with '&'
-Prefix the element name with '&' to bind the element's **mutable address**: the
-binding is a non-null pointer into the collection ('const *T' when the collection
+# Modifying Elements with 'ref'
+Prefix the element name with 'ref' to bind the element's **mutable address**: the
+binding is a non-null pointer into the collection ('*const T' when the collection
 itself is constant). Members of a struct element are reached directly through the
-binding; the whole element is read or written with '[]'.
+binding; the whole element is read or written with 'deref'.
 */
 
 #test
@@ -199,11 +199,11 @@ binding; the whole element is read or written with '[]'.
     var array: [2, 2] s32 = [[1, 2], [3, 4]]
     var result = 0
 
-    for &it in array
+    for ref it in array
     {
         #assert(#typeof(it) == *s32)
-        result += it[]
-        it[]   = 555
+        result += deref it
+        deref it   = 555
     }
 
     Swag.require(result == 1 + 2 + 3 + 4)
@@ -214,7 +214,7 @@ binding; the whole element is read or written with '[]'.
 }
 
 /**
-The same '&' binding replaces a struct element in one write.
+The same 'ref' binding replaces a struct element in one write.
 */
 
 #test
@@ -226,9 +226,9 @@ The same '&' binding replaces a struct element in one write.
 
     var points: [2] Point = [{1, 2}, {3, 4}]
 
-    for &p, index in points
+    for ref p, index in points
     {
-        p[] = Point{cast(s32, index), cast(s32, index)}
+        deref p = Point{cast(s32, index), cast(s32, index)}
     }
 
     Swag.require(points[0].x == 0 and points[0].y == 0)

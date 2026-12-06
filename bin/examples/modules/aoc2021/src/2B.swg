@@ -34,7 +34,7 @@ func day2B()
     var h, d, a: s64
     for l in lines
     {
-        let cmd = Tokenize.split(l[], ' '_u8)
+        let cmd = Tokenize.split(deref l, ' '_u8)
         let val = expect StrConv.toS32(cmd[1])
         switch cmd[0]
         {

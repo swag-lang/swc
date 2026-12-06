@@ -24,10 +24,10 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    host.root.hookOnEvent = &lensDynamicCommandState
+    host.root.hookOnEvent = ref lensDynamicCommandState
 
     LensDynamicCommandStorage = Core.String.from(LensDynamicCommandId)
-    let lens = Lens.View.create(&host.root)
+    let lens = Lens.View.create(ref host.root)
     lens.addCommand("Dynamic", LensDynamicCommandStorage.toString())
     LensDynamicCommandStorage[0] = 'X'
 
@@ -87,9 +87,9 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    host.root.hookOnEvent = &lensCommandState
+    host.root.hookOnEvent = ref lensCommandState
 
-    with let lens = Lens.View.create(&host.root)
+    with let lens = Lens.View.create(ref host.root)
     {
         .addCommand("File", LensOpen)
         .addCommand("File", LensSave, menuGroup: func()->string => "Export")
@@ -133,9 +133,9 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    host.root.hookOnEvent = &lensCommandState
+    host.root.hookOnEvent = ref lensCommandState
 
-    with let lens = Lens.View.create(&host.root)
+    with let lens = Lens.View.create(ref host.root)
     {
         .addCommand("File", LensOpen)
         .addCommand("File", LensSave, menuSection: 1)
@@ -153,9 +153,9 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    host.root.hookOnEvent = &lensCommandState
+    host.root.hookOnEvent = ref lensCommandState
 
-    with let lens = Lens.View.create(&host.root)
+    with let lens = Lens.View.create(ref host.root)
     {
         .addCommand("File", LensOpen)
         .addCommand("File", LensSave)
@@ -181,7 +181,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
 
     lens.open()
     Swag.require(lens.isOpen())
@@ -223,7 +223,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.open(">")
     Swag.require(lens.results.prefix == .Action)
     Swag.require(lens.results.sections.count == 2 and lens.results.sections[0]!.label == "File")
@@ -239,7 +239,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addRestSource(func(results) { results.addSection("Selection").addEntry("Duplicate") })
     lens.open()
     Swag.require(lens.results.sections.count == 1)
@@ -251,7 +251,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.setQuery("center")
     host.click(lensFooterActionPosition(lens))
     Swag.require(lens.query() == ">center" and lens.chosenEntry()!.id == LensTheme)
-    Swag.require(host.app.keyboardFocusWnd == &lens.input.wnd)
+    Swag.require(host.app.keyboardFocusWnd == ref lens.input.wnd)
 }
 
 // Enter closes the lens and posts the chosen command; Escape closes it and gives the keyboard back.
@@ -260,13 +260,13 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     var posted: Array!{String}
     var host:   Testing.HeadlessHost
     host.setup(800, 600)
-    let lens       = lensSetup(&host)
-    with let field = EditBox.create(&host.root, "", {20, 20, 200, 32})
+    let lens       = lensSetup(ref host)
+    with let field = EditBox.create(ref host.root, "", {20, 20, 200, 32})
     {
         .setFocus()
     }
 
-    host.root.hookOnEvent = func|posted = &posted|(wnd, evt)->bool
+    host.root.hookOnEvent = func|posted = ref posted|(wnd, evt)->bool
     {
         if lensCommandState(wnd, evt)
         {
@@ -285,16 +285,16 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 
     lens.open(">save")
     Swag.require(lens.chosenEntry()!.id == LensSave)
-    Swag.require(host.app.keyboardFocusWnd == &lens.input.wnd)
+    Swag.require(host.app.keyboardFocusWnd == ref lens.input.wnd)
     host.keyPress(.Return)
     Swag.require(not lens.isOpen())
     Swag.require(posted.count == 1 and posted[0] == LensSave)
-    Swag.require(host.app.keyboardFocusWnd == &field.wnd)
+    Swag.require(host.app.keyboardFocusWnd == ref field.wnd)
 
     lens.open()
     host.keyPress(.Escape)
     Swag.require(not lens.isOpen() and posted.count == 1)
-    Swag.require(host.app.keyboardFocusWnd == &field.wnd)
+    Swag.require(host.app.keyboardFocusWnd == ref field.wnd)
 }
 
 // A lens opened from neutral ground closes back to neutral ground. Hiding its focused input must
@@ -303,13 +303,13 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    discard PushButton.create(&host.root, "First action", {20, 20, 120, 32})
-    let lens = lensSetup(&host)
+    discard PushButton.create(ref host.root, "First action", {20, 20, 120, 32})
+    let lens = lensSetup(ref host)
 
     host.surface.clearFocus()
     Swag.require(host.app.keyboardFocusWnd == null)
     lens.open()
-    Swag.require(host.app.keyboardFocusWnd == &lens.input.wnd)
+    Swag.require(host.app.keyboardFocusWnd == ref lens.input.wnd)
     host.keyPress(.Escape)
     Swag.require(not lens.isOpen())
     Swag.require(host.app.keyboardFocusWnd == null)
@@ -342,7 +342,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.open("svae")
     Swag.require(lens.chosenEntry()!.id == LensSave)
     lens.setQuery("image save")
@@ -355,12 +355,12 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     var ran = 0
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
-    lens.addSource(.None, func|ran = &ran|(results)
+    let lens = lensSetup(ref host)
+    lens.addSource(.None, func|ran = ref ran|(results)
     {
         with let entry = results.addSection("Recent").addEntry("Panel capture")
         {
-            .run = func|ran|() { ran[] += 1 }
+            .run = func|ran|() { deref ran += 1 }
         }
     })
 
@@ -390,7 +390,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addCommands("Capture", [LensCapture])
     lens.addCommands("Tools", [LensArrow])
 
@@ -412,7 +412,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addRestSource(func(results)
     {
         let section = results.addSection("Selection")
@@ -451,12 +451,12 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     var chosen = Swag.U64.Max
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addRestSource(func(results)
     {
         results.addSection("Selection").addEntry("Duplicate")
     })
-    lens.addRestSource(func|chosen = &chosen|(results) { addViewAsSection(results, chosen) })
+    lens.addRestSource(func|chosen = ref chosen|(results) { addViewAsSection(results, chosen) })
 
     lens.open()
     Swag.require(lens.inlineChoices.count == 1)
@@ -489,7 +489,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(not lens.isOpen() and chosen == 3)
 
     // Typed into, the row starts on the segment the query answers best.
-    lens.addSource(.None, func|chosen = &chosen|(results) { addViewAsSection(results, chosen) })
+    lens.addSource(.None, func|chosen = ref chosen|(results) { addViewAsSection(results, chosen) })
     lens.open()
     lens.setQuery("binary")
     Swag.require(lens.chosenEntry()!.title == "Binary")
@@ -503,14 +503,14 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     host.setup(800, 600)
     defer host.shutdown()
 
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addRestSource(func(results) { results.addSection("Selection").addEntry("Duplicate") })
-    lens.addRestSource(func|chosen = &chosen|(results) { addViewAsSection(results, chosen) })
+    lens.addRestSource(func|chosen = ref chosen|(results) { addViewAsSection(results, chosen) })
     lens.open()
 
     let combo = lens.inlineChoices[0].combo
     var point = combo.localToSurface(Math.Point{combo.position.width - 20, combo.position.height * 0.5})
-    combo.surface!.surfaceToScreen(&point)
+    combo.surface!.surfaceToScreen(ref point)
     host.click(point)
 
     Swag.require(not lens.isOpen() and chosen == 3)
@@ -524,14 +524,14 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     host.setup(800, 600)
     defer host.shutdown()
 
-    let lens = lensSetup(&host)
-    lens.addSource(.None, func|chosen = &chosen|(results)
+    let lens = lensSetup(ref host)
+    lens.addSource(.None, func|chosen = ref chosen|(results)
     {
         let section = results.addSection("View As")
         section.inline = true
         with let entry = section.addEntry("Binary")
         {
-            .run = func|chosen|() { chosen[] = 3 }
+            .run = func|chosen|() { deref chosen = 3 }
         }
     })
     lens.open("binary")
@@ -539,7 +539,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(combo.items.count == 1 and combo.selectedIndex == 0)
 
     var point = combo.localToSurface(Math.Point{combo.position.width * 0.5, combo.position.height * 0.5})
-    combo.surface!.surfaceToScreen(&point)
+    combo.surface!.surfaceToScreen(ref point)
     host.click(point)
 
     Swag.require(not lens.isOpen() and chosen == 3)
@@ -554,11 +554,11 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     host.setup(800, 600)
     defer host.shutdown()
 
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addRestSource(func(results) { results.addSection("Selection").addEntry("Duplicate") })
-    lens.addRestSource(func|showChoices = &showChoices, chosen = &chosen|(results)
+    lens.addRestSource(func|showChoices = ref showChoices, chosen = ref chosen|(results)
     {
-        if showChoices[]
+        if deref showChoices
         {
             addViewAsSection(results, chosen)
         }
@@ -579,13 +579,13 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     var on = true
     var host:   Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
-    host.root.hookOnEvent = func|posted = &posted, on = &on|(wnd, evt)->bool
+    let lens = lensSetup(ref host)
+    host.root.hookOnEvent = func|posted = ref posted, on = ref on|(wnd, evt)->bool
     {
         if evt is CommandStateEvent as state where state.kind == .Compute and state.id == LensTheme
         {
             state.name    = "Center Theme"
-            state.checked = on[]
+            state.checked = deref on
             state.updatedFields.add(.Name | .Checked)
             state.accepted = true
             return true
@@ -601,7 +601,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
             posted.add(cmd.id)
             if cmd.id == LensTheme
             {
-                on[] = not on[]
+                deref on = not deref on
             }
 
             cmd.accepted = true
@@ -653,7 +653,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     lens.addCommand("Capture", LensCapture, func()->string => strings().lens_Files == "fichiers" ? "copie écran;image" : "screen grab;image")
     lens.open("screen grab")
@@ -672,7 +672,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addCommand("Capture", LensCapture, func()->string => "center disabld")
     lens.open("center disabled")
     Swag.require(lens.chosenEntry()!.id == LensCapture)
@@ -698,7 +698,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
         host.setup(width, 600)
         defer host.shutdown()
 
-        let lens = lensSetup(&host)
+        let lens = lensSetup(ref host)
         lens.addRestSource(func(results)
         {
             let section = results.addSection("Filter")

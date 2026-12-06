@@ -88,9 +88,9 @@ struct AllocatorPage
     // commits nothing; zero once its units are decommitted.
     committed: u32
 
-    ownerHeap: *AllocatorThreadHeap?
-    nextPage:  *AllocatorPage?
-    prevPage:  *AllocatorPage?
+    ownerHeap: maybe *AllocatorThreadHeap
+    nextPage:  maybe *AllocatorPage
+    prevPage:  maybe *AllocatorPage
 
     // The key is immutable until the page is reused. Remote frees read this
     // copy so the owner's writes to its free list do not invalidate it.
@@ -118,10 +118,10 @@ struct AllocatorPage
 struct AllocatorSegment
 {
     magic:     u64
-    allocator: *void?
+    allocator: maybe *void
 
-    nextSegment: *AllocatorSegment?
-    prevSegment: *AllocatorSegment?
+    nextSegment: maybe *AllocatorSegment
+    prevSegment: maybe *AllocatorSegment
 
     // Pages the segment can ever hand out, which is 64 for small pages and 8 for medium ones.
     usableMask: u64
@@ -154,7 +154,7 @@ struct AllocatorArena
     // The exact reservation. Nothing releases it: an arena lives for the whole process, which is
     // what makes recovering a page from any address safe at any time, and it costs address space
     // rather than memory. The base is kept because it is the only record of what was reserved.
-    reserveBase: [*] u8?
+    reserveBase: maybe [*] u8
 
     base:     u64     // First segment-aligned address.
     usedSize: u64     // Byte extent of initialized segments, relative to base.
@@ -165,7 +165,7 @@ private var g_AllocatorArenaCount: u32
 
 // The emptied segments waiting for reuse, under the arena mutex.
 var g_AllocatorArenaMutex:  MutexRW
-var g_AllocatorFreeSegment: *AllocatorSegment?
+var g_AllocatorFreeSegment: maybe *AllocatorSegment
 
 // Bytes of free pages left committed for reuse.
 //
@@ -174,7 +174,7 @@ var g_AllocatorFreeSegment: *AllocatorSegment?
 const AllocatorIdleMinBytes = 8_u64 * 1024 * 1024
 private var g_AllocatorIdleBytes: u64
 
-func allocatorIdleBytes()->u64 => atomicGet(&g_AllocatorIdleBytes)
+func allocatorIdleBytes()->u64 => atomicGet(ref g_AllocatorIdleBytes)
 
 // Committed bytes and the OS calls behind them, published for the allocator's statistics.
 var g_AllocatorCommittedBytes:  u64
@@ -206,11 +206,11 @@ func atomicAddU64(addr: *u64, delta: u64) { discard Swag.atomicAdd(addr, delta) 
 //
 // Every reservation the allocator makes passes through here, which is where a test makes the host
 // refuse one.
-func allocatorOsReserve(size: u64)->[*] u8?
+func allocatorOsReserve(size: u64)->maybe [*] u8
 {
     #static if #command == Swag.CompilerCommand.Test
     {
-        if allocatorInjectOsFailure(&g_AllocatorOsFailures.reserve)
+        if allocatorInjectOsFailure(ref g_AllocatorOsFailures.reserve)
         {
             return null
         }
@@ -219,7 +219,7 @@ func allocatorOsReserve(size: u64)->[*] u8?
     let address = __hostPageReserve(size)
     if address
     {
-        atomicAddU64(&g_AllocatorOsReserveCount, 1)
+        atomicAddU64(ref g_AllocatorOsReserveCount, 1)
     }
 
     return address
@@ -235,7 +235,7 @@ func allocatorOsCommit(address: u64, size: u64)->bool
 
     #static if #command == Swag.CompilerCommand.Test
     {
-        if allocatorInjectOsFailure(&g_AllocatorOsFailures.commit)
+        if allocatorInjectOsFailure(ref g_AllocatorOsFailures.commit)
         {
             return false
         }
@@ -246,8 +246,8 @@ func allocatorOsCommit(address: u64, size: u64)->bool
         return false
     }
 
-    atomicAddU64(&g_AllocatorCommittedBytes, size)
-    atomicAddU64(&g_AllocatorOsCommitCount, 1)
+    atomicAddU64(ref g_AllocatorCommittedBytes, size)
+    atomicAddU64(ref g_AllocatorOsCommitCount, 1)
     return true
 }
 
@@ -260,8 +260,8 @@ func allocatorOsDecommit(address: u64, size: u64)
 
     __hostPageDecommit(cast(*void, address), size)
 
-    atomicSubU64(&g_AllocatorCommittedBytes, size)
-    atomicAddU64(&g_AllocatorOsDecommitCount, 1)
+    atomicSubU64(ref g_AllocatorCommittedBytes, size)
+    atomicAddU64(ref g_AllocatorOsDecommitCount, 1)
 }
 
 #static if #hastag("Swag.AllocatorSafety")
@@ -274,7 +274,7 @@ func allocatorOsDecommit(address: u64, size: u64)
     #[Swag.Safety(.Overflow, false)]
     private func allocatorNextKey(seed: u64)->u64
     {
-        var value = seed ^ (Swag.atomicAdd(&g_AllocatorKeySeed, 0x9E37_79B9_7F4A_7C15_u64) + 0x9E37_79B9_7F4A_7C15_u64)
+        var value = seed ^ (Swag.atomicAdd(ref g_AllocatorKeySeed, 0x9E37_79B9_7F4A_7C15_u64) + 0x9E37_79B9_7F4A_7C15_u64)
         value ^= value >> 30
         value *= 0xBF58_476D_1CE4_E5B9_u64
         value ^= value >> 27
@@ -411,7 +411,7 @@ impl AllocatorPage
         defer .unlockRemote()
 
         var count = 0_u32
-        var scan  = atomicGet(&.remoteFree)
+        var scan  = atomicGet(ref .remoteFree)
         while scan != 0
         {
             count += 1
@@ -425,7 +425,7 @@ impl AllocatorPage
     mtd liveCount()->u32
     {
         let remote = .remoteCount()
-        let used   = atomicGet(&.used)
+        let used   = atomicGet(ref .used)
         return used > remote ? used - remote : 0
     }
 
@@ -462,7 +462,7 @@ impl AllocatorPage
 
     mtd lockRemote()
     {
-        while Swag.atomicCompareExchange(&.remoteLock, 0, 1) != 0 {}
+        while Swag.atomicCompareExchange(ref .remoteLock, 0, 1) != 0 {}
     }
 
     // Releases the lock and publishes the protected writes.
@@ -471,7 +471,7 @@ impl AllocatorPage
     // add a locked instruction without strengthening that handoff.
     mtd unlockRemote()
     {
-        Swag.atomicStore(&.remoteLock, 0)
+        Swag.atomicStore(ref .remoteLock, 0)
     }
 
     // Moves the blocks other threads freed onto the owner's free list.
@@ -483,20 +483,20 @@ impl AllocatorPage
     // its page, until that thread allocates, trims, or retires.
     mtd collectRemote()
     {
-        if atomicGet(&.remoteFree) == 0
+        if atomicGet(ref .remoteFree) == 0
         {
             return
         }
 
         .lockRemote()
-        var list = Swag.atomicExchange(&.remoteFree, 0)
+        var list = Swag.atomicExchange(ref .remoteFree, 0)
         .unlockRemote()
         var taken = 0_u32
 
         while list != 0
         {
             let next = .nextFree(list)
-            cast(*u64, list)[] = .encode(.freeList)
+            deref cast(*u64, list) = .encode(.freeList)
             .freeList = list
             list      = next
             taken     += 1
@@ -516,24 +516,24 @@ impl AllocatorPage
     mtd pushRemote(address: u64)
     {
         .markFree(address)
-        var head = atomicGet(&.remoteFree)
+        var head = atomicGet(ref .remoteFree)
         while true
         {
             #static if #hastag("Swag.AllocatorSafety")
             {
-                cast(*u64, address)[] = head ^ .remoteKey
+                deref cast(*u64, address) = head ^ .remoteKey
             }
             else
             {
-                cast(*u64, address)[] = head
+                deref cast(*u64, address) = head
             }
 
-            let seen = Swag.atomicCompareExchange(&.remoteFree, head, address)
+            let seen = Swag.atomicCompareExchange(ref .remoteFree, head, address)
             if seen == head
             {
                 // The exchange above is a full barrier, so this read pairs with the owner's
                 // 'parkFullPage', which marks the page before reading the remote list again.
-                if atomicGet(&.inFull) != 0
+                if atomicGet(ref .inFull) != 0
                 {
                     allocatorQueueRevisit(me)
                 }
@@ -563,7 +563,7 @@ impl AllocatorPage
             // of the lists.
             #static if #hastag("Swag.AllocatorSafety")
             {
-                cast(*u64, block)[] = 0
+                deref cast(*u64, block) = 0
             }
 
             return block
@@ -617,7 +617,7 @@ impl AllocatorPage
         .lockRemote()
         defer .unlockRemote()
 
-        var scan = atomicGet(&.remoteFree)
+        var scan = atomicGet(ref .remoteFree)
         while scan != 0
         {
             if scan == address
@@ -638,7 +638,7 @@ impl AllocatorPage
     #[Swag.Inline]
     mtd nextFree(block: u64)->u64
     {
-        let next = .decode(cast(const *u64, block)[])
+        let next = .decode(deref cast(*const u64, block))
         #static if #hastag("Swag.AllocatorSafety")
         {
             if next != 0 and not .isBlockAddress(next)
@@ -659,7 +659,7 @@ impl AllocatorPage
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd looksFree(address: u64)->bool
     {
-        let next = .decode(cast(const *u64, address)[])
+        let next = .decode(deref cast(*const u64, address))
         if next == 0
         {
             return true
@@ -680,7 +680,7 @@ impl AllocatorPage
         {
             if .blockSize >= 16
             {
-                cast(*u64, (address + 8))[] = ~.key
+                deref cast(*u64, (address + 8)) = ~.key
             }
         }
     }
@@ -690,7 +690,7 @@ impl AllocatorPage
     {
         #static if #hastag("Swag.AllocatorSafety")
         {
-            if .blockSize >= 16 and cast(const *u64, (block + 8))[] != ~.key
+            if .blockSize >= 16 and deref cast(*const u64, (block + 8)) != ~.key
             {
                 allocatorFreedBlockWritten()
             }
@@ -701,7 +701,7 @@ impl AllocatorPage
     mtd releaseBlock(address: u64)
     {
         .markFree(address)
-        cast(*u64, address)[] = .encode(.freeList)
+        deref cast(*u64, address) = .encode(.freeList)
         .freeList = address
         Swag.assert(.used > 0)
         .used -= 1
@@ -733,7 +733,7 @@ impl AllocatorSegment
     //
     // Several threads carve pages from the same segment, so the mask moves only through compare-exchange and
     // the loser simply retries.
-    mtd acquirePage(classIndex: u32, blockSize: u32)->*AllocatorPage?
+    mtd acquirePage(classIndex: u32, blockSize: u32)->maybe *AllocatorPage
     {
         var mask = .pageMask
         while true
@@ -746,7 +746,7 @@ impl AllocatorSegment
 
             let index = cast(u32, Swag.trailingZeros(free))
             let bit   = 1_u64 << index
-            let seen  = Swag.atomicCompareExchange(&.pageMask, mask, mask | bit)
+            let seen  = Swag.atomicCompareExchange(ref .pageMask, mask, mask | bit)
             if seen != mask
             {
                 mask = seen
@@ -755,11 +755,11 @@ impl AllocatorSegment
 
             // An idle page is still committed as far as it was; a fresh one commits its first unit
             // only, and a medium page commits the rest as its blocks need them.
-            let page  = &.pages[index]
+            let page  = ref .pages[index]
             let start = .pageCommitStart(index)
             if .takeIdleBit(bit)
             {
-                atomicSubU64(&g_AllocatorIdleBytes, cast(u64, page.committed))
+                atomicSubU64(ref g_AllocatorIdleBytes, cast(u64, page.committed))
             }
             else
             {
@@ -814,30 +814,30 @@ impl AllocatorSegment
     // while its units go away.
     mtd decommitIdlePages()
     {
-        var idle = atomicGet(&.idleMask)
+        var idle = atomicGet(ref .idleMask)
         while idle
         {
             let index = cast(u32, Swag.trailingZeros(idle))
             let bit   = 1_u64 << index
             idle &= ~bit
 
-            let mask = atomicGet(&.pageMask)
+            let mask = atomicGet(ref .pageMask)
             if mask & bit
             {
                 continue
             }
 
-            if Swag.atomicCompareExchange(&.pageMask, mask, mask | bit) != mask
+            if Swag.atomicCompareExchange(ref .pageMask, mask, mask | bit) != mask
             {
-                idle = atomicGet(&.idleMask)
+                idle = atomicGet(ref .idleMask)
                 continue
             }
 
             if .takeIdleBit(bit)
             {
-                let page = &.pages[index]
+                let page = ref .pages[index]
                 let size = cast(u64, page.committed)
-                atomicSubU64(&g_AllocatorIdleBytes, size)
+                atomicSubU64(ref g_AllocatorIdleBytes, size)
                 allocatorOsDecommit(.pageCommitStart(index), size)
                 page.committed = 0
             }
@@ -851,7 +851,7 @@ impl AllocatorSegment
         var mask = .idleMask
         while true
         {
-            let seen = Swag.atomicCompareExchange(&.idleMask, mask, mask | bit)
+            let seen = Swag.atomicCompareExchange(ref .idleMask, mask, mask | bit)
             if seen == mask
             {
                 return
@@ -867,7 +867,7 @@ impl AllocatorSegment
         var mask = .idleMask
         while mask & bit
         {
-            let seen = Swag.atomicCompareExchange(&.idleMask, mask, mask & ~bit)
+            let seen = Swag.atomicCompareExchange(ref .idleMask, mask, mask & ~bit)
             if seen == mask
             {
                 return true
@@ -884,7 +884,7 @@ impl AllocatorSegment
         var mask = .pageMask
         while true
         {
-            let seen = Swag.atomicCompareExchange(&.pageMask, mask, mask & ~bit)
+            let seen = Swag.atomicCompareExchange(ref .pageMask, mask, mask & ~bit)
             if seen == mask
             {
                 return
@@ -894,14 +894,14 @@ impl AllocatorSegment
         }
     }
 
-    mtd isEmpty()->bool => atomicGet(&.pageMask) == 0
+    mtd isEmpty()->bool => atomicGet(ref .pageMask) == 0
 }
 
 // Charges 'size' bytes to the idle budget, or reports that the budget has no room for them.
 func allocatorReserveIdle(size: u64)->bool
 {
-    let budget  = Swag.max(atomicGet(&g_AllocatorCommittedBytes) / 4_u64, AllocatorIdleMinBytes)
-    var current = atomicGet(&g_AllocatorIdleBytes)
+    let budget  = Swag.max(atomicGet(ref g_AllocatorCommittedBytes) / 4_u64, AllocatorIdleMinBytes)
+    var current = atomicGet(ref g_AllocatorIdleBytes)
     while true
     {
         if current + size > budget
@@ -909,7 +909,7 @@ func allocatorReserveIdle(size: u64)->bool
             return false
         }
 
-        let seen = Swag.atomicCompareExchange(&g_AllocatorIdleBytes, current, current + size)
+        let seen = Swag.atomicCompareExchange(ref g_AllocatorIdleBytes, current, current + size)
         if seen == current
         {
             return true
@@ -937,14 +937,14 @@ private func allocatorAddArena()->bool
         return false
     }
 
-    let arena = &g_AllocatorArenas[g_AllocatorArenaCount]
+    let arena = ref g_AllocatorArenas[g_AllocatorArenaCount]
     arena.reserveBase = reserved
     arena.base        = (cast(u64, reserved) + AllocatorSegmentSize - 1_u64) & ~(AllocatorSegmentSize - 1_u64)
     arena.usedSize    = 0
 
     // Publish the arena only once its bounds are readable, so a concurrent lookup never sees a
     // half-built entry.
-    discard Swag.atomicAdd(&g_AllocatorArenaCount, 1)
+    discard Swag.atomicAdd(ref g_AllocatorArenaCount, 1)
     return true
 }
 
@@ -964,12 +964,12 @@ private func allocatorArenaHasRoom(arena: *AllocatorArena)->bool
 }
 
 // Carves a fresh segment out of the reservations and commits its header.
-private func allocatorCreateSegment(unitShift: u32)->*AllocatorSegment?
+private func allocatorCreateSegment(unitShift: u32)->maybe *AllocatorSegment
 {
-    var chosen: *AllocatorArena?
+    var chosen: maybe *AllocatorArena
     for i in g_AllocatorArenaCount
     {
-        let arena = &g_AllocatorArenas[i]
+        let arena = ref g_AllocatorArenas[i]
         if allocatorArenaHasRoom(arena)
         {
             chosen = arena
@@ -984,7 +984,7 @@ private func allocatorCreateSegment(unitShift: u32)->*AllocatorSegment?
             return null
         }
 
-        chosen = &g_AllocatorArenas[g_AllocatorArenaCount - 1]
+        chosen = ref g_AllocatorArenas[g_AllocatorArenaCount - 1]
     }
 
     // Commit the page table before publishing the address range that contains it. A lookup only
@@ -1009,13 +1009,13 @@ private func allocatorCreateSegment(unitShift: u32)->*AllocatorSegment?
 }
 
 // Hands the caller a segment shaped for 'unitShift', reusing an emptied one when possible.
-func allocatorAcquireSegment(owner: *void, unitShift: u32)->*AllocatorSegment?
+func allocatorAcquireSegment(owner: *void, unitShift: u32)->maybe *AllocatorSegment
 {
     g_AllocatorArenaMutex.lock()
     defer g_AllocatorArenaMutex.unlock()
 
-    var prev: *AllocatorSegment?
-    var scan: *AllocatorSegment? = g_AllocatorFreeSegment
+    var prev: maybe *AllocatorSegment
+    var scan: maybe *AllocatorSegment = g_AllocatorFreeSegment
     while scan
     {
         let next = scan.nextSegment
@@ -1072,14 +1072,14 @@ func allocatorReleaseSegment(segment: *AllocatorSegment)
 //
 // An arena range test and shifts replace every per-block header the old layout needed.
 #[Swag.Inline, Swag.Safety(.Overflow, false)]
-func allocatorPageOf(address: u64)->*AllocatorPage?
+func allocatorPageOf(address: u64)->maybe *AllocatorPage
 {
     // Plain loads: the target is x86-64, where a store is visible to another core in program
     // order, and a caller that reached this address already synchronized with its producer.
     // An address below an arena wraps to a huge offset, so one comparison bounds both ends.
     // The first arena serves every program that stays under a gibibyte of small blocks, so it is
     // tested first without the loop.
-    let first = &g_AllocatorArenas[0]
+    let first = ref g_AllocatorArenas[0]
     if address - first.base < first.usedSize
     {
         return allocatorPageInSegment(address)
@@ -1090,12 +1090,12 @@ func allocatorPageOf(address: u64)->*AllocatorPage?
 
 // Keep the uncommon reservation scan out of the first arena's allocation and free paths.
 #[Swag.NoInline, Swag.Safety(.Overflow, false)]
-private func allocatorPageInOtherArenas(address: u64)->*AllocatorPage?
+private func allocatorPageInOtherArenas(address: u64)->maybe *AllocatorPage
 {
     var index = 1_u32
     while index < g_AllocatorArenaCount
     {
-        let arena = &g_AllocatorArenas[index]
+        let arena = ref g_AllocatorArenas[index]
         if address - arena.base < arena.usedSize
         {
             return allocatorPageInSegment(address)
@@ -1111,7 +1111,7 @@ private func allocatorPageInOtherArenas(address: u64)->*AllocatorPage?
 //
 // The segment's header remains committed for the arena's lifetime.
 #[Swag.Inline]
-func allocatorPageInSegment(address: u64)->*AllocatorPage?
+func allocatorPageInSegment(address: u64)->maybe *AllocatorPage
 {
     let segment = cast(*AllocatorSegment, (address & ~(AllocatorSegmentSize - 1)))
 
@@ -1126,7 +1126,7 @@ func allocatorPageInSegment(address: u64)->*AllocatorPage?
     }
 
     let unit = cast(u32, ((address >> AllocatorPageShift) & (AllocatorUnitsPerSegment - 1)))
-    return &segment.pages[unit >> segment.unitShift]
+    return ref segment.pages[unit >> segment.unitShift]
 }
 
 #[Swag.Inline]

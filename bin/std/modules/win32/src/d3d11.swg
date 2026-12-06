@@ -43,7 +43,7 @@ struct D3D11_MAPPED_SUBRESOURCE
 {
     public
     {
-        pData:      *void?
+        pData:      maybe *void
         RowPitch:   u32
         DepthPitch: u32
     }
@@ -76,10 +76,10 @@ struct ID3D11DeviceVtbl
     public
     {
         inherited:       [5] *void
-        CreateTexture2D: func(*ID3D11Device, const *D3D11_TEXTURE2D_DESC,
-                              const *void?, **ID3D11Texture2D?)->HRESULT
+        CreateTexture2D: func(*ID3D11Device, *const D3D11_TEXTURE2D_DESC,
+                              maybe *const void, maybe **ID3D11Texture2D)->HRESULT
         beforeContext:       [34] *void
-        GetImmediateContext: func(*ID3D11Device, **ID3D11DeviceContext?)
+        GetImmediateContext: func(*ID3D11Device, maybe **ID3D11DeviceContext)
     }
 }
 
@@ -94,7 +94,7 @@ struct ID3D11DeviceContextVtbl
         Unmap:      func(*ID3D11DeviceContext, *ID3D11Resource, u32)
         beforeCopy: [30] *void
         CopySubresourceRegion: func(*ID3D11DeviceContext, *ID3D11Resource, u32, u32, u32, u32,
-                                    *ID3D11Resource, u32, const *D3D11_BOX?)
+                                    *ID3D11Resource, u32, maybe *const D3D11_BOX)
         CopyResource: func(*ID3D11DeviceContext, *ID3D11Resource, *ID3D11Resource)
         beforeFlush:  [63] *void
         Flush:        func(*ID3D11DeviceContext)
@@ -111,5 +111,5 @@ struct ID3D11DeviceContextVtbl
 
 #[Foreign("d3d11", callconv: Swag.CallConv.C)]
 {
-    func D3D11CreateDevice(pAdapter: *void?, DriverType: u32, Software: HMODULE, Flags: u32, pFeatureLevels: const *u32?, FeatureLevels: u32, SDKVersion: u32, ppDevice: **ID3D11Device?, pFeatureLevel: *u32?, ppImmediateContext: **ID3D11DeviceContext?)->HRESULT
+    func D3D11CreateDevice(pAdapter: maybe *void, DriverType: u32, Software: HMODULE, Flags: u32, pFeatureLevels: maybe *const u32, FeatureLevels: u32, SDKVersion: u32, ppDevice: maybe **ID3D11Device, pFeatureLevel: maybe *u32, ppImmediateContext: maybe **ID3D11DeviceContext)->HRESULT
 }

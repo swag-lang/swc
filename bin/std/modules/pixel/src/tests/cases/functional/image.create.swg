@@ -7,10 +7,10 @@ using Swag, Core
 #test
 {
     let source             = Image.create(2, 2, .RGBA8)
-    let sourcePointer      = &source
+    let sourcePointer      = ref source
     let rejectedConversion = Swag.catchPanic(func|sourcePointer|()
     {
-        discard sourcePointer[].convertedTo(.Yuv420)
+        discard (deref sourcePointer).convertedTo(.Yuv420)
     })
     Swag.require(rejectedConversion.raised and source.isValid())
 
@@ -40,15 +40,15 @@ using Swag, Core
 {
     let tooShort: [3] u8 = [1, 2, 3]
     let tooLong:  [5] u8 = [1, 2, 3, 4, 5]
-    let shortPointer     = &tooShort
-    let longPointer      = &tooLong
+    let shortPointer     = ref tooShort
+    let longPointer      = ref tooLong
     let rejectedShort    = Swag.catchPanic(func|shortPointer|()
     {
-        discard Image.create(1, 1, .RGBA8, Swag.makeSlice(shortPointer[].buffer, 3))
+        discard Image.create(1, 1, .RGBA8, Swag.makeSlice((deref shortPointer).buffer, 3))
     })
     let rejectedLong = Swag.catchPanic(func|longPointer|()
     {
-        discard Image.create(1, 1, .RGBA8, Swag.makeSlice(longPointer[].buffer, 5))
+        discard Image.create(1, 1, .RGBA8, Swag.makeSlice((deref longPointer).buffer, 5))
     })
     Swag.require(rejectedShort.raised and rejectedLong.raised)
 }

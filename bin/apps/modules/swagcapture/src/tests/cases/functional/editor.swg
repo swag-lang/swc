@@ -134,14 +134,14 @@ using Swag, Core
     Swag.require(assume cast(*FormDraw, f.capture.forms[4]).points.count >= 2)
 
     f.main.mdlFormShape.subKind = .Highlight
-    f.main.mdlHighlight         = &f.main.mdlFormShape
+    f.main.mdlHighlight         = ref f.main.mdlFormShape
     f.main.editMode             = .Highlight
     f.dragImage({120, 130}, {170, 170})
     Swag.require(Swag.kindOf(f.capture.forms[5]) == FormShape)
     Swag.require(f.capture.forms[5].subKind == .Highlight)
 
     f.main.mdlFormShape.subKind = .None
-    f.main.mdlPixSel = &f.main.mdlFormShape
+    f.main.mdlPixSel = ref f.main.mdlFormShape
     f.main.editMode  = .PixSel
     f.dragImage({200, 130}, {250, 170})
     Swag.require(Swag.kindOf(f.capture.forms[6]) == FormShape)
@@ -574,17 +574,17 @@ using Swag, Core
     }
 
     let picture = f.editView.getCaptureRect()
-    moveTo(&f, Math.Point{picture.horzCenter(), picture.vertCenter()})
+    moveTo(ref f, Math.Point{picture.horzCenter(), picture.vertCenter()})
     Swag.require(not f.editView.showsCaptureHandles())
 
     // Just inside the right edge, and just outside the bottom one.
-    moveTo(&f, Math.Point{picture.right() - 6, picture.vertCenter()})
+    moveTo(ref f, Math.Point{picture.right() - 6, picture.vertCenter()})
     Swag.require(f.editView.showsCaptureHandles())
-    moveTo(&f, Math.Point{picture.horzCenter(), picture.bottom() + 10})
+    moveTo(ref f, Math.Point{picture.horzCenter(), picture.bottom() + 10})
     Swag.require(f.editView.showsCaptureHandles())
 
     // Back in its middle, they go again.
-    moveTo(&f, Math.Point{picture.horzCenter(), picture.vertCenter()})
+    moveTo(ref f, Math.Point{picture.horzCenter(), picture.vertCenter()})
     Swag.require(not f.editView.showsCaptureHandles())
 }
 

@@ -263,24 +263,24 @@ impl HtmlSelectorPart
     {
         if not .id.isEmpty()
         {
-            specificity[] += 1 << 20
+            deref specificity += 1 << 20
         }
 
-        specificity[] += cast(u32, .classes.count) << 10
-        specificity[] += cast(u32, .attributes.count) << 10
+        deref specificity += cast(u32, .classes.count) << 10
+        deref specificity += cast(u32, .attributes.count) << 10
         if .pseudo != .None
         {
-            specificity[] += 1 << 10
+            deref specificity += 1 << 10
         }
 
         if not .tag.isEmpty()
         {
-            specificity[] += 1
+            deref specificity += 1
         }
 
         if .pseudoElement != .None
         {
-            specificity[] += 1
+            deref specificity += 1
         }
     }
 }
@@ -326,7 +326,7 @@ impl HtmlStyleSheet
     }
 
     // Collects every rule that can apply to an element, in source order.
-    mtd const candidates(document: const *HtmlDocument, element: u32, output: *Array!{u32})
+    mtd const candidates(document: *const HtmlDocument, element: u32, output: *Array!{u32})
     {
         output.clear()
         let id = document.id(element)
@@ -341,7 +341,7 @@ impl HtmlStyleSheet
 
         for value in document.classes(element)
         {
-            let found = .classIndex.tryFind(document.text(value[]))
+            let found = .classIndex.tryFind(document.text(deref value))
             if found
             {
                 output.add(found.value.toSlice())
@@ -359,7 +359,7 @@ impl HtmlStyleSheet
     }
 
     // Reports whether one compound selector describes an element.
-    mtd const matchesPart(part: const *HtmlSelectorPart, element: u32, context: const *HtmlMatchContext)->bool
+    mtd const matchesPart(part: *const HtmlSelectorPart, element: u32, context: *const HtmlMatchContext)->bool
     {
         let document = context.document
         let node     = document.constNode(element)
@@ -393,7 +393,7 @@ impl HtmlStyleSheet
             return false
         }
 
-        for index in part.rejectCount where .matchesPart(&.subParts[part.rejectFirst + index], element, context)
+        for index in part.rejectCount where .matchesPart(ref .subParts[part.rejectFirst + index], element, context)
         {
             return false
         }
@@ -401,7 +401,7 @@ impl HtmlStyleSheet
         if part.acceptCount
         {
             var accepted: bool
-            for index in part.acceptCount where .matchesPart(&.subParts[part.acceptFirst + index], element, context)
+            for index in part.acceptCount where .matchesPart(ref .subParts[part.acceptFirst + index], element, context)
             {
                 accepted = true
                 break
@@ -416,7 +416,7 @@ impl HtmlStyleSheet
         return true
     }
 
-    private mtd const matchesAttribute(attribute: const *HtmlAttributeSelector, element: u32, document: const *HtmlDocument)->bool
+    private mtd const matchesAttribute(attribute: *const HtmlAttributeSelector, element: u32, document: *const HtmlDocument)->bool
     {
         if not document.hasAttribute(element, attribute.name.toString())
         {
@@ -458,7 +458,7 @@ impl HtmlStyleSheet
         }
     }
 
-    private mtd const matchesPseudo(part: const *HtmlSelectorPart, element: u32, context: const *HtmlMatchContext)->bool
+    private mtd const matchesPseudo(part: *const HtmlSelectorPart, element: u32, context: *const HtmlMatchContext)->bool
     {
         let document = context.document
         let pseudo   = part.pseudo
@@ -569,14 +569,14 @@ impl HtmlStyleSheet
     //
     // The chain is matched from its subject backwards, because that is the direction in which a
     // failing compound selector rejects the rule immediately.
-    mtd const matches(rule: const *HtmlRule, element: u32, context: const *HtmlMatchContext)->bool
+    mtd const matches(rule: *const HtmlRule, element: u32, context: *const HtmlMatchContext)->bool
     {
         if rule.media != HtmlNoNode and (rule.media >= context.mediaOn.count or not context.mediaOn[rule.media])
         {
             return false
         }
 
-        if not .matchesPart(&rule.parts[rule.parts.count - 1], element, context)
+        if not .matchesPart(ref rule.parts[rule.parts.count - 1], element, context)
         {
             return false
         }
@@ -589,7 +589,7 @@ impl HtmlStyleSheet
         return .matchesAncestors(rule, cast(u32, rule.parts.count) - 1, element, context)
     }
 
-    private mtd const matchesAncestors(rule: const *HtmlRule, partIndex: u32, element: u32, context: const *HtmlMatchContext)->bool
+    private mtd const matchesAncestors(rule: *const HtmlRule, partIndex: u32, element: u32, context: *const HtmlMatchContext)->bool
     {
         if not partIndex
         {
@@ -597,8 +597,8 @@ impl HtmlStyleSheet
         }
 
         let document = context.document
-        let part     = &rule.parts[partIndex]
-        let previous = &rule.parts[partIndex - 1]
+        let part     = ref rule.parts[partIndex]
+        let previous = ref rule.parts[partIndex - 1]
         switch part.combinator
         {
         case .Child:
@@ -702,7 +702,7 @@ impl HtmlStyleSheet
             if text[index] == '('
             {
                 var scan  = index
-                let inner = htmlReadBalanced(text, &scan)
+                let inner = htmlReadBalanced(text, ref scan)
                 if not HtmlStyleSheet.evaluateMediaFeature(inner, state)
                 {
                     matched = false
@@ -742,8 +742,8 @@ impl HtmlStyleSheet
         context.viewportHeight = state.viewportHeight
 
         var pool: HtmlValuePool
-        let length = htmlParseLength(&pool, value.toString(), context)
-        let pixels = length.matched ? length.length.resolve(&pool, context) : 0
+        let length = htmlParseLength(ref pool, value.toString(), context)
+        let pixels = length.matched ? length.length.resolve(ref pool, context) : 0
 
         switch name.toString()
         {
@@ -857,7 +857,7 @@ impl HtmlStyleSheet
             }
 
             var scan = brace
-            let body = htmlReadBalancedBrace(source, &scan)
+            let body = htmlReadBalancedBrace(source, ref scan)
             .addRules(source[index until brace], body, media)
             index = scan
         }
@@ -933,7 +933,7 @@ impl HtmlStyleSheet
         }
 
         var scan = brace
-        let body = htmlReadBalancedBrace(source, &scan)
+        let body = htmlReadBalancedBrace(source, ref scan)
         switch name.toString()
         {
         case "media":
@@ -979,9 +979,9 @@ impl HtmlStyleSheet
             rule.media = media
             rule.order = .order
             .order     += 1
-            for &part in rule.parts
+            for ref part in rule.parts
             {
-                part.addSpecificity(&rule.specificity)
+                part.addSpecificity(ref rule.specificity)
             }
 
             let index = cast(u32, .rules.count)
@@ -1087,7 +1087,7 @@ impl HtmlStyleSheet
                 continue
             }
 
-            let compound = .parseCompound(selector, &index)
+            let compound = .parseCompound(selector, ref index)
             if not compound.matched
             {
                 result.parts.clear()
@@ -1109,9 +1109,9 @@ impl HtmlStyleSheet
         var result: #returntype
         var read:   bool
 
-        while index[] < selector.count
+        while deref index < selector.count
         {
-            let character = selector[index[]]
+            let character = selector[deref index]
             if Latin1.isSpace(character) or character == '>' or character == '+' or character == '~'
             {
                 break
@@ -1120,21 +1120,21 @@ impl HtmlStyleSheet
             switch character
             {
             case '*':
-                index[] += 1
+                deref index += 1
                 read    = true
 
             case '#':
-                index[]        += 1
+                deref index        += 1
                 result.part.id = HtmlStyleSheet.readIdentifier(selector, index)
                 read           = true
 
             case '.':
-                index[] += 1
+                deref index += 1
                 result.part.classes.add(HtmlStyleSheet.readIdentifier(selector, index))
                 read = true
 
             case '[':
-                if not .readAttributeSelector(&result.part, selector, index)
+                if not .readAttributeSelector(ref result.part, selector, index)
                 {
                     return result
                 }
@@ -1142,7 +1142,7 @@ impl HtmlStyleSheet
                 read = true
 
             case ':':
-                if not .readPseudo(&result.part, selector, index)
+                if not .readPseudo(ref result.part, selector, index)
                 {
                     return result
                 }
@@ -1168,10 +1168,10 @@ impl HtmlStyleSheet
     private func readIdentifier(selector: string, index: *u64)->String
     {
         var result: #returntype
-        let start = index[]
-        while index[] < selector.count
+        let start = deref index
+        while deref index < selector.count
         {
-            let character = selector[index[]]
+            let character = selector[deref index]
             if not Latin1.isLetterOrDigit(character) and
                character != '-' and
                character != '_' and
@@ -1180,23 +1180,23 @@ impl HtmlStyleSheet
                 break
             }
 
-            index[] += 1
+            deref index += 1
         }
 
-        result = selector[start until index[]]
+        result = selector[start until deref index]
         return result
     }
 
     private mtd readAttributeSelector(part: *HtmlSelectorPart, selector: string, index: *u64)->bool
     {
-        let close = Utf8.indexOf(selector, ']'_rune, index[])
+        let close = Utf8.indexOf(selector, ']'_rune, deref index)
         if close == Swag.U64.Max
         {
             return false
         }
 
-        let body = Latin1.trim(selector[index[] + 1 until close])
-        index[] = close + 1
+        let body = Latin1.trim(selector[deref index + 1 until close])
+        deref index = close + 1
 
         var attribute: HtmlAttributeSelector
         var nameEnd = 0_u64
@@ -1263,21 +1263,21 @@ impl HtmlStyleSheet
 
     private mtd readPseudo(part: *HtmlSelectorPart, selector: string, index: *u64)->bool
     {
-        index[] += 1
+        deref index += 1
         var element = false
-        if index[] < selector.count and selector[index[]] == ':'
+        if deref index < selector.count and selector[deref index] == ':'
         {
             element = true
-            index[] += 1
+            deref index += 1
         }
 
         let name = HtmlStyleSheet.readIdentifier(selector, index).toLower()
         var argument: String
-        if index[] < selector.count and selector[index[]] == '('
+        if deref index < selector.count and selector[deref index] == '('
         {
-            var scan = index[]
-            argument = htmlReadBalanced(selector, &scan)
-            index[]  = scan
+            var scan = deref index
+            argument = htmlReadBalanced(selector, ref scan)
+            deref index  = scan
         }
 
         if element
@@ -1394,7 +1394,7 @@ impl HtmlStyleSheet
         for alternative in alternatives
         {
             var scan     = 0_u64
-            let compound = .parseCompound(alternative.toString(), &scan)
+            let compound = .parseCompound(alternative.toString(), ref scan)
             if not compound.matched
             {
                 continue
@@ -1514,7 +1514,7 @@ impl HtmlStyleSheet
 // the closing one.
 private func htmlReadBalancedBrace(source: string, scan: *u64)->string
 {
-    let start = scan[] + 1
+    let start = deref scan + 1
     var depth = 1_u32
     var index = start
     var quote = 0_u8
@@ -1546,6 +1546,6 @@ private func htmlReadBalancedBrace(source: string, scan: *u64)->string
         }
     }
 
-    scan[] = Math.min(index + 1, source.count)
+    deref scan = Math.min(index + 1, source.count)
     return source[start until Math.min(index, source.count)]
 }

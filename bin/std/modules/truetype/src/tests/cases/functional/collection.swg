@@ -19,16 +19,16 @@ using Swag, Core
 {
     var truncated: Array!{u8}
     truncated.resize(12)
-    writeBigU32(&truncated, 0, imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32))
+    writeBigU32(ref truncated, 0, imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32))
 
     var emptyOutcome: Swag.Error
-    discard catch Face.countFaces(truncated.toSlice()) as emptyOutcome
+    discard catch Face.countFaces(truncated.toSlice()) into emptyOutcome
     Swag.require(emptyOutcome.value() != null)
 
-    writeBigU32(&truncated, 8, 1)
+    writeBigU32(ref truncated, 8, 1)
 
     var truncatedOutcome: Swag.Error
-    discard catch Face.countFaces(truncated.toSlice()) as truncatedOutcome
+    discard catch Face.countFaces(truncated.toSlice()) into truncatedOutcome
     Swag.require(truncatedOutcome.value() != null)
 }
 
@@ -71,7 +71,7 @@ using Swag, Core
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = &allocator
+    let allocationView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
     var source   = FontSource.copy(bytes.toSlice(), allocationView)
@@ -81,7 +81,7 @@ using Swag, Core
     bytes.fill(0)
 
     var badIndex: Swag.Error
-    discard catch retained.loadFace(2) as badIndex
+    discard catch retained.loadFace(2) into badIndex
     Swag.require(badIndex.value() != null)
     let bold          = expect retained.loadFace(1)
     let firstBacking  = cast(*FaceImpl, cast(*void, regular))
@@ -106,7 +106,7 @@ using Swag, Core
 
     var empty:    FontSource
     var noSource: Swag.Error
-    discard catch empty.loadFace() as noSource
+    discard catch empty.loadFace() into noSource
     Swag.require(empty.bytes().count == 0 and noSource.value() != null)
 }
 
@@ -118,10 +118,10 @@ using Swag, Core
     var ready:   u32
     var tasks:   [2] Swag.Task!{bool}
     var workers: [2] Swag.Executor
-    for &task, index in tasks
+    for ref task, index in tasks
     {
         workers[index].start()
-        task.submit(func|source = &source, ready = &ready, index|()->bool
+        task.submit(func|source = ref source, ready = ref ready, index|()->bool
         {
             discard Atomic.add(ready, 1)
             while Atomic.get(ready) != 2
@@ -143,10 +143,10 @@ using Swag, Core
 
             return true
         },
-                    executor: &workers[index])
+                    executor: ref workers[index])
     }
 
-    for &task in tasks
+    for ref task in tasks
     {
         Swag.require(expect task.take())
     }
@@ -203,12 +203,12 @@ using Swag, Core
     var bytes    = loadFontBytes("arial.ttf")
     let original = expect Face.load(bytes.toSlice())
     defer original.destroy()
-    let record = parseTestTableRecord(&bytes, imageTag('D'_u32, 'S'_u32, 'I'_u32, 'G'_u32))
+    let record = parseTestTableRecord(ref bytes, imageTag('D'_u32, 'S'_u32, 'I'_u32, 'G'_u32))
     let offset = bytes.count
     bytes.resize(offset + MinFontCompactionSize)
-    writeBigU32(&bytes, record, imageTag('g'_u32, 'v'_u32, 'a'_u32, 'r'_u32))
-    writeBigU32(&bytes, record + 8, cast(u32, offset))
-    writeBigU32(&bytes, record + 12, cast(u32, MinFontCompactionSize))
+    writeBigU32(ref bytes, record, imageTag('g'_u32, 'v'_u32, 'a'_u32, 'r'_u32))
+    writeBigU32(ref bytes, record + 8, cast(u32, offset))
+    writeBigU32(ref bytes, record + 12, cast(u32, MinFontCompactionSize))
 
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-variable-%.ttf", Guid128.random().toString()))
     defer discard catch File.delete(path)
@@ -230,12 +230,12 @@ using Swag, Core
         Swag.require(Slice.equals(expect face.glyph.bitmap.row(row), expect original.glyph.bitmap.row(row)))
     }
 
-    writeBigU32(&bytes, record + 12, cast(u32, MinFontCompactionSize + 1))
+    writeBigU32(ref bytes, record + 12, cast(u32, MinFontCompactionSize + 1))
     discard expect File.writeAllBytes(path, bytes.toSlice())
     var invalidFile:   Swag.Error
     var invalidMemory: Swag.Error
-    discard catch Face.loadFile(path) as invalidFile
-    discard catch Face.load(bytes.toSlice()) as invalidMemory
+    discard catch Face.loadFile(path) into invalidFile
+    discard catch Face.load(bytes.toSlice()) into invalidMemory
     Swag.require(invalidFile.value() != null and invalidMemory.value() != null)
 }
 
@@ -243,15 +243,15 @@ using Swag, Core
 #test
 {
     var bytes     = buildFontCollection(["arial.ttf", "arialbd.ttf"])
-    let directory = cast(u64, readBigU32(&bytes, 12))
-    writeBigU32(&bytes, directory + 20, cast(u32, bytes.count) + 1)
+    let directory = cast(u64, readBigU32(ref bytes, 12))
+    writeBigU32(ref bytes, directory + 20, cast(u32, bytes.count) + 1)
 
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-collection-%.ttc", Guid128.random().toString()))
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
     var rejected: Swag.Error
-    discard catch Face.loadFile(path) as rejected
+    discard catch Face.loadFile(path) into rejected
     Swag.require(rejected.value() != null)
     let face = expect Face.loadFile(path, 1)
     defer face.destroy()
@@ -289,7 +289,7 @@ using Swag, Core
     Swag.require((expect Face.familyNameAt(bytes.toSlice(), 0)) == "Arial")
 
     var errBeyondOutcome: Swag.Error
-    discard catch Face.familyNameAt(bytes.toSlice(), 1) as errBeyondOutcome
+    discard catch Face.familyNameAt(bytes.toSlice(), 1) into errBeyondOutcome
     let errBeyond = errBeyondOutcome.value()
     Swag.require(errBeyond != null)
 }
@@ -299,7 +299,7 @@ using Swag, Core
 {
     let bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
     var errRangeOutcome: Swag.Error
-    catch checkFaceLoadAt(bytes.toSlice(), 2) as errRangeOutcome
+    catch checkFaceLoadAt(bytes.toSlice(), 2) into errRangeOutcome
     let errRange = errRangeOutcome.value()
     Swag.require(errRange != null)
 }
@@ -309,7 +309,7 @@ using Swag, Core
 {
     let bytes = loadFontBytes("arial.ttf")
     var errSingleOutcome: Swag.Error
-    catch checkFaceLoadAt(bytes.toSlice(), 1) as errSingleOutcome
+    catch checkFaceLoadAt(bytes.toSlice(), 1) into errSingleOutcome
     let errSingle = errSingleOutcome.value()
     Swag.require(errSingle != null)
 }
@@ -319,17 +319,17 @@ using Swag, Core
 #test
 {
     var errWoffOutcome: Swag.Error
-    catch checkFaceLoad(WoffBytes) as errWoffOutcome
+    catch checkFaceLoad(WoffBytes) into errWoffOutcome
     let errWoff = errWoffOutcome.value()
     Swag.require(errWoff != null)
 
     var errWoff2Outcome: Swag.Error
-    catch checkFaceLoad(Woff2Bytes) as errWoff2Outcome
+    catch checkFaceLoad(Woff2Bytes) into errWoff2Outcome
     let errWoff2 = errWoff2Outcome.value()
     Swag.require(errWoff2 != null)
 
     var errCountOutcome: Swag.Error
-    discard catch Face.countFaces(WoffBytes) as errCountOutcome
+    discard catch Face.countFaces(WoffBytes) into errCountOutcome
     let errCount = errCountOutcome.value()
     Swag.require(errCount != null)
 }
@@ -339,7 +339,7 @@ using Swag, Core
 #test
 {
     var errCffOutcome: Swag.Error
-    catch checkFaceLoad(OpenTypeCffBytes) as errCffOutcome
+    catch checkFaceLoad(OpenTypeCffBytes) into errCffOutcome
     let errCff = errCffOutcome.value()
     Swag.require(errCff != null)
 

@@ -13,7 +13,7 @@ func release(value: *Value)->u64
     request.address   = value
     request.size      = #sizeof(Value)
     request.callerLoc = #curlocation     // swc-expected-error {{safety_err_runtime}}
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
     return 1
 }
 
@@ -23,9 +23,9 @@ func release(value: *Value)->u64
     {
         var request: Swag.AllocatorRequest
         request.size = #sizeof(Value)
-        Swag.getContext().allocator!.alloc(&request)
+        Swag.getContext().allocator!.alloc(ref request)
         let value = cast(*Value, unwrap request.address)
-        value[] = Value{first: 42}
-        discard consume(value[], release(value))
+        deref value = Value{first: 42}
+        discard consume(deref value, release(value))
     }
 }

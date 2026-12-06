@@ -20,8 +20,8 @@ using Core
     }
 
     var error: Swag.Error
-    discard catch Jp2.decodeSubsampledComponents(encoded.toSlice(), 7, 6, 1) as error
+    discard catch Jp2.decodeSubsampledComponents(encoded.toSlice(), 7, 6, 1) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
-    discard catch Jp2.decodeSubsampledComponents(encoded.toSlice(), 8, 6, 2) as error
+    discard catch Jp2.decodeSubsampledComponents(encoded.toSlice(), 8, 6, 2) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

@@ -25,7 +25,7 @@ internal struct Decoder {}
 
 func padding(value: u32)->u64 => value == Swag.U32.Max ? 0_u64 : value
 
-func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
+func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
 {
     if bytes.count < GenericHeaderSize
     {
@@ -179,7 +179,7 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
             depth, packing, orientation, big, spanPixels}
 }
 
-func(Big: bool, CellBytes: u32, Depth: u32, Left: bool) decodeCells(layout: const *Layout, source: const [*] u8, target: [*] u8)
+func decodeCells!{Big: bool, CellBytes: u32, Depth: u32, Left: bool}(layout: *const Layout, source: [*] const u8, target: [*] u8)
 {
     const CellBits = CellBytes * 8
     const Slots    = CellBits / Depth
@@ -220,7 +220,7 @@ func(Big: bool, CellBytes: u32, Depth: u32, Left: bool) decodeCells(layout: cons
     }
 }
 
-func(Big: bool, Depth: u32) decodeWideCells(layout: const *Layout, source: const [*] u8, target: [*] u8)
+func decodeWideCells!{Big: bool, Depth: u32}(layout: *const Layout, source: [*] const u8, target: [*] u8)
 {
     if layout.packing == 5
     {
@@ -232,7 +232,7 @@ func(Big: bool, Depth: u32) decodeWideCells(layout: const *Layout, source: const
     }
 }
 
-func(Big: bool) decodeRow(layout: const *Layout, source: const [*] u8, target: [*] u8)
+func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: [*] u8)
 {
     let samples = layout.rowSamples
     let words   = cast([*] u16, target)
@@ -311,7 +311,7 @@ func(Big: bool) decodeRow(layout: const *Layout, source: const [*] u8, target: [
     }
 }
 
-func(Big: bool) decodePixels(layout: const *Layout, bytes: const [..] u8, image: *Image)
+func decodePixels!{Big: bool}(layout: *const Layout, bytes: [..] const u8, image: *Image)
 {
     let target        = image.pixels.storage()
     let source        = bytes.buffer + layout.offset
@@ -352,7 +352,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"Cineon - Kodak Cineon", ".cin"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout = try readLayout(buffer, options)
         if not options.decodePixels
@@ -365,11 +365,11 @@ internal impl IImageDecoder for Decoder
         var image = Image.create(layout.width, layout.height, layout.format)
         if layout.bigEndian
         {
-            decodePixels!{true}(&layout, buffer, &image)
+            decodePixels!{true}(ref layout, buffer, ref image)
         }
         else
         {
-            decodePixels!{false}(&layout, buffer, &image)
+            decodePixels!{false}(ref layout, buffer, ref image)
         }
 
         return #move image

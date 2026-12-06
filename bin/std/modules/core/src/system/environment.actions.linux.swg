@@ -15,7 +15,7 @@ private func launchDesktopAction(argument: string)->bool
     }
 
     var outcome: Swag.Error
-    discard catch startProcess(info) as outcome
+    discard catch startProcess(info) into outcome
     return outcome.value() == null
 }
 
@@ -28,7 +28,7 @@ private func launchDesktopAction(argument: string)->bool
 #[Swag.Discardable]
 func openFile(path: string)->bool
 {
-    if not Utf8.isValid(cast(const [..]u8, path))
+    if not Utf8.isValid(cast([..] const u8, path))
     {
         return false
     }
@@ -63,7 +63,7 @@ func openUrl(url: string)->bool
 #[Swag.Discardable]
 func showInFileExplorer(path: string)->bool
 {
-    if not Utf8.isValid(cast(const [..]u8, path))
+    if not Utf8.isValid(cast([..] const u8, path))
     {
         return false
     }

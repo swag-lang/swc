@@ -12,7 +12,7 @@ internal struct MathView
 
 internal impl MathView
 {
-    func create(owner: *View, parent: *Wnd, source: string)->*MathView?
+    func create(owner: *View, parent: *Wnd, source: string)->maybe *MathView
     {
         let expression = catch MathExpression.parse(source) { return null }
 
@@ -35,6 +35,6 @@ internal impl IWnd for MathView
     mtd impl onPaint(evt: *PaintEvent)
     {
         let rect = .clientRect()
-        evt.paintContext.painter.drawMathCenter(rect.horzCenter(), rect.vertCenter(), &.expression, .theme().createDefaultFont(.owner.documentStyle.mathFontSize), .themeColors().label_Text)
+        evt.paintContext.painter.drawMathCenter(rect.horzCenter(), rect.vertCenter(), ref .expression, .theme().createDefaultFont(.owner.documentStyle.mathFontSize), .themeColors().label_Text)
     }
 }

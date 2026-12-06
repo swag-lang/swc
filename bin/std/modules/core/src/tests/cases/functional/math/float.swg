@@ -90,12 +90,12 @@ using Swag
     Swag.require(Math.moveTowards(10_f64, 10_f64, -3_f64) == 10_f64)
 
     var velocity = 0_f32
-    let smoothed = Math.smoothDamp(0_f32, 10_f32, &velocity, 0.5_f32, 0.1_f32)
+    let smoothed = Math.smoothDamp(0_f32, 10_f32, ref velocity, 0.5_f32, 0.1_f32)
     Swag.require(smoothed > 0_f32 and smoothed < 10_f32)
     Swag.require(velocity > 0_f32)
 
     var velocity64 = 0_f64
-    let smoothed64 = Math.smoothDamp(0_f64, 10_f64, &velocity64, 0.5_f64, 0.1_f64)
+    let smoothed64 = Math.smoothDamp(0_f64, 10_f64, ref velocity64, 0.5_f64, 0.1_f64)
     Swag.require(smoothed64 > 0_f64 and smoothed64 < 10_f64)
     Swag.require(velocity64 > 0_f64)
 }
@@ -103,19 +103,19 @@ using Swag
 #test
 {
     var velocityUp32 = 1000_f32
-    let valueUp32    = Math.smoothDamp(0_f32, 10_f32, &velocityUp32, 0.5_f32, 1_f32)
+    let valueUp32    = Math.smoothDamp(0_f32, 10_f32, ref velocityUp32, 0.5_f32, 1_f32)
     Swag.require(valueUp32 == 10_f32 and velocityUp32 == 0_f32)
 
     var velocityDown32 = -1000_f32
-    let valueDown32    = Math.smoothDamp(10_f32, 0_f32, &velocityDown32, 0.5_f32, 1_f32)
+    let valueDown32    = Math.smoothDamp(10_f32, 0_f32, ref velocityDown32, 0.5_f32, 1_f32)
     Swag.require(valueDown32 == 0_f32 and velocityDown32 == 0_f32)
 
     var velocityUp64 = 1000_f64
-    let valueUp64    = Math.smoothDamp(0_f64, 10_f64, &velocityUp64, 0.5_f64, 1_f64)
+    let valueUp64    = Math.smoothDamp(0_f64, 10_f64, ref velocityUp64, 0.5_f64, 1_f64)
     Swag.require(valueUp64 == 10_f64 and velocityUp64 == 0_f64)
 
     var velocityDown64 = -1000_f64
-    let valueDown64    = Math.smoothDamp(10_f64, 0_f64, &velocityDown64, 0.5_f64, 1_f64)
+    let valueDown64    = Math.smoothDamp(10_f64, 0_f64, ref velocityDown64, 0.5_f64, 1_f64)
     Swag.require(valueDown64 == 0_f64 and velocityDown64 == 0_f64)
 }
 

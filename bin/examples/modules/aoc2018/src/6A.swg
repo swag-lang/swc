@@ -64,7 +64,7 @@ func day6A()
     var coords: Array!{{ x, y: s32 }}
     for l in lines
     {
-        let split = Tokenize.split(l[], ','_u8)
+        let split = Tokenize.split(deref l, ','_u8)
         let vx    = expect StrConv.toS32(Latin1.trim(split[0]))
         let vy    = expect StrConv.toS32(Latin1.trim(split[1]))
         coords.add({x: vx, y: vy})
@@ -99,7 +99,7 @@ func day6A()
                     borders[r.who - 1] -= border
                 }
 
-                r[] = Claim{d, cast(s32, who) + 1}
+                deref r = Claim{d, cast(s32, who) + 1}
 
                 count[who]   += 1
                 borders[who] += border

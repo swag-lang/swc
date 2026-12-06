@@ -6,14 +6,14 @@ using Swag, Core, Core.Errors
 func flacWriterPath(label: string)->String
     => Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-flac-%-%.flac", label, Guid128.random()))
 
-func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, sampleRate: u32)
+func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, sampleRate: u32)
 {
     let sound = expect SoundFile.load(path, preloadData: false)
     Swag.require(sound.sampleEncoding() == .Flac)
     Swag.require(sound.numChannels() == channels and sound.sampleRateHz() == sampleRate)
     Swag.require(sound.sampleFrameCount() == expected.count / channels)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -74,7 +74,7 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
         samples[2 * frame + 1] = cast #bit(s16, cast(u16, state >> 16))
     }
 
-    let pcm    = Swag.makeSlice(&samples[0], samples.count)
+    let pcm    = Swag.makeSlice(ref samples[0], samples.count)
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     expect writer.addFrames(pcm)
     expect writer.flush()
@@ -95,7 +95,7 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
         samples[index] = (index & 1) ? magnitude : -magnitude
     }
 
-    let pcm    = Swag.makeSlice(&samples[0], samples.count)
+    let pcm    = Swag.makeSlice(ref samples[0], samples.count)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     expect writer.addFrames(pcm)
     expect writer.end()
@@ -129,7 +129,7 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
         samples[index] = cast(s16, Math.sin(radians) * 20_000)
     }
 
-    let pcm    = Swag.makeSlice(&samples[0], samples.count)
+    let pcm    = Swag.makeSlice(ref samples[0], samples.count)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     expect writer.addFrames(pcm)
     expect writer.end()
@@ -153,7 +153,7 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
         samples[2 * index + 1] = index < Duplicated ? value : -value
     }
 
-    let pcm = Swag.makeSlice(&samples[0], samples.count)
+    let pcm = Swag.makeSlice(ref samples[0], samples.count)
     scope
     {
         var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
@@ -210,23 +210,23 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
     let path = flacWriterPath("invalid")
     defer discard catch File.delete(path)
     var rejected: Swag.Error
-    discard catch Flac.Writer.create(path.toString(), 0, 48_000) as rejected
+    discard catch Flac.Writer.create(path.toString(), 0, 48_000) into rejected
     Swag.require(rejected.value() is BadParameterError and not File.exists(path))
-    discard catch Flac.Writer.create(path.toString(), 9, 48_000) as rejected
+    discard catch Flac.Writer.create(path.toString(), 9, 48_000) into rejected
     Swag.require(rejected.value() is BadParameterError and not File.exists(path))
-    discard catch Flac.Writer.create(path.toString(), 1, 0x10_0000) as rejected
+    discard catch Flac.Writer.create(path.toString(), 1, 0x10_0000) into rejected
     Swag.require(rejected.value() is BadParameterError and not File.exists(path))
 
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     const Partial: [3] s16 = [Swag.S16.Min, 0, Swag.S16.Max]
-    discard catch writer.addFrames(Swag.makeSlice(&Partial[0], 3)) as rejected
+    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 3)) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 58)
-    expect writer.addFrames(Swag.makeSlice(&Partial[0], 2))
+    expect writer.addFrames(Swag.makeSlice(ref Partial[0], 2))
     expect writer.end()
-    discard catch writer.addFrames(Swag.makeSlice(&Partial[0], 2)) as rejected
+    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 2)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    assertFlacWriterSamples(path.toString(), Swag.makeSlice(&Partial[0], 2), 2, 48_000)
+    assertFlacWriterSamples(path.toString(), Swag.makeSlice(ref Partial[0], 2), 2, 48_000)
 }
 
 // STREAMINFO's 20-bit sample-rate field accepts and stores its largest representable value.
@@ -306,16 +306,16 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
     defer discard catch File.delete(single)
     var one = expect Flac.Writer.create(single.toString(), 1, 48_000)
     const Last: [1] s16 = [Swag.S16.Min]
-    expect one.addFrames(Swag.makeSlice(&Last[0], 1))
+    expect one.addFrames(Swag.makeSlice(ref Last[0], 1))
     expect one.end()
-    assertFlacWriterSamples(single.toString(), Swag.makeSlice(&Last[0], 1), 1, 48_000)
+    assertFlacWriterSamples(single.toString(), Swag.makeSlice(ref Last[0], 1), 1, 48_000)
 }
 
 // Short flushed prefixes keep legal STREAMINFO bounds and resume with their exact frame sizes.
 #test
 {
     const Samples: [19] s16 = [7, 15, 6, -4, 3, -5, 8, 9, -42, 7, 3, 4, 5, 8, 2, 10, 9, -8, 0]
-    let pcm = Swag.makeSlice(&Samples[0], Samples.count)
+    let pcm = Swag.makeSlice(ref Samples[0], Samples.count)
     for legacy in [false, true]
     {
         let path = flacWriterPath("short-prefix")
@@ -395,35 +395,35 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     const Samples: [4] s16 = [4, 5, 6, 7]
-    expect writer.addFrames(Swag.makeSlice(&Samples[0], Samples.count))
+    expect writer.addFrames(Swag.makeSlice(ref Samples[0], Samples.count))
     expect writer.end()
     let original = expect File.readAllBytes(path)
     var changed  = original
     changed[changed.count - 3] ^= 1
     discard expect File.writeAllBytes(path, changed.toSlice())
     var rejected: Swag.Error
-    discard catch Flac.Writer.resume(path.toString()) as rejected
+    discard catch Flac.Writer.resume(path.toString()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require((expect File.readAllBytes(path)).count == changed.count)
 
     changed     = original
     changed[50] = 0xFF
     discard expect File.writeAllBytes(path, changed.toSlice())
-    discard catch Flac.Writer.resume(path.toString()) as rejected
+    discard catch Flac.Writer.resume(path.toString()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require((expect File.info(path)).size == changed.count)
 
     changed     = original
     changed[26] ^= 1
     discard expect File.writeAllBytes(path, changed.toSlice())
-    discard catch Flac.Writer.resume(path.toString()) as rejected
+    discard catch Flac.Writer.resume(path.toString()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require((expect File.info(path)).size == changed.count)
 
     changed     = original
     changed[25] ^= 1
     discard expect File.writeAllBytes(path, changed.toSlice())
-    discard catch Flac.Writer.resume(path.toString()) as rejected
+    discard catch Flac.Writer.resume(path.toString()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require((expect File.info(path)).size == changed.count)
 }
@@ -435,23 +435,23 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     const Sample: [1] s16 = [7]
-    expect writer.addFrames(Swag.makeSlice(&Sample[0], Sample.count))
+    expect writer.addFrames(Swag.makeSlice(ref Sample[0], Sample.count))
     expect writer.end()
 
     var tail = expect ByteSink.openAppendFile(path.toString())
     var zeros: [65_536] u8
-    Memory.set(&zeros[0], 0, #sizeof(zeros))
+    Memory.set(ref zeros[0], 0, #sizeof(zeros))
     for 4
     {
-        expect tail.write(Swag.makeSlice(&zeros[0], zeros.count))
+        expect tail.write(Swag.makeSlice(ref zeros[0], zeros.count))
     }
 
     let checkpoint = Math.nativeToBigEndian(tail.position())
-    expect tail.patch(50, Swag.makeSlice(cast(const [*] u8, &checkpoint), #sizeof(checkpoint)))
+    expect tail.patch(50, Swag.makeSlice(cast([*] const u8, ref checkpoint), #sizeof(checkpoint)))
     expect tail.close()
 
     var rejected: Swag.Error
-    discard catch Flac.Writer.resume(path.toString()) as rejected
+    discard catch Flac.Writer.resume(path.toString()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require(Errors.message(rejected.value()) == "FLAC frame exceeds its maximum size before the next frame boundary")
 }
@@ -470,9 +470,9 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
     var resumed = expect Flac.Writer.resume(path.toString())
     Swag.require(resumed.sampleFrameCount() == 0 and resumed.writtenByteCount() == 58)
     const OneFrame: [2] s16 = [100, -100]
-    expect resumed.addFrames(Swag.makeSlice(&OneFrame[0], 2))
+    expect resumed.addFrames(Swag.makeSlice(ref OneFrame[0], 2))
     expect resumed.end()
-    assertFlacWriterSamples(path.toString(), Swag.makeSlice(&OneFrame[0], 2), 2, 48_000)
+    assertFlacWriterSamples(path.toString(), Swag.makeSlice(ref OneFrame[0], 2), 2, 48_000)
 }
 
 // A channel with common low zero bits uses its actual width and remains resumable.
@@ -507,7 +507,7 @@ func assertFlacWriterSamples(path: string, expected: const [..] s16, channels, s
     let mixed = expect SoundFile.load(path.toString(), preloadData: false)
     Swag.require((expect mixed.packet(1)).byteSize > 16_000)
     var decoded: Array!{s16}
-    expect mixed.decodePcm16(Frames, Frames, func|&decoded|(part)
+    expect mixed.decodePcm16(Frames, Frames, func|ref decoded|(part)
     {
         decoded.add(part)
         return true

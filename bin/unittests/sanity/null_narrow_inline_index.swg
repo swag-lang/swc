@@ -2,7 +2,7 @@
 
 struct NullNarrowInlineIndexItem
 {
-    buffer: [*] u8?
+    buffer: maybe [*] u8
 }
 
 struct NullNarrowInlineIndexHolder

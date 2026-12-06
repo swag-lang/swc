@@ -4,7 +4,7 @@ func drawBlobSurface(painter: *Pixel.Painter, rect: Math.Rectangle)
 {
     var blob = makeBlobPath(rect)
     blob.flatten(.Normal)
-    painter.fillPath(&blob, Color.fromArgb(42, Argb.MediumPurple))
+    painter.fillPath(ref blob, Color.fromArgb(42, Argb.MediumPurple))
 
     let flattened     = blob.flattenedPolygon()
     let outlineOffset = flattened.isClockwise ? 3.0 : -3.0
@@ -14,7 +14,7 @@ func drawBlobSurface(painter: *Pixel.Painter, rect: Math.Rectangle)
     pen.begCapStyle = .None
     pen.endCapStyle = .None
     pen.joinStyle   = .Round
-    painter.drawPath(&outline, pen, .Merge)
+    painter.drawPath(ref outline, pen, .Merge)
 }
 
 func drawAlphaRow(painter: *Pixel.Painter, rect: Math.Rectangle, alpha: u8, label: string)
@@ -40,7 +40,7 @@ func drawAlphaRow(painter: *Pixel.Painter, rect: Math.Rectangle, alpha: u8, labe
     pen.joinStyle                      = .Round
     pen.capBegScaleX, pen.capBegScaleY = 1.25
     pen.capEndScaleX, pen.capEndScaleY = 1.25
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
 }
 
 func drawTransparencyPage(painter: *Pixel.Painter)
@@ -71,7 +71,7 @@ func drawTransparencyPage(painter: *Pixel.Painter)
         pen.begCapStyle = .Round
         pen.endCapStyle = .Round
         pen.joinStyle   = .Round
-        painter.drawPath(&path, pen)
+        painter.drawPath(ref path, pen)
     }
 
     scope
@@ -83,7 +83,7 @@ func drawTransparencyPage(painter: *Pixel.Painter)
         pen.joinStyle    = .Bevel
         pen.capEndScaleX = 2.5
         pen.capEndScaleY = 2.4
-        painter.drawPath(&path, pen)
+        painter.drawPath(ref path, pen)
     }
 
     scope
@@ -97,7 +97,7 @@ func drawTransparencyPage(painter: *Pixel.Painter)
         pen.capBegScaleY = 2.3
         pen.capEndScaleX = 2.4
         pen.capEndScaleY = 2.2
-        painter.drawPath(&path, pen)
+        painter.drawPath(ref path, pen)
     }
 
     painter.popClippingRect()

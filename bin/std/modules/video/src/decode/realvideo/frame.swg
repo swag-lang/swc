@@ -40,7 +40,7 @@ impl Plane
     mtd at(x, y: s32)->[*] u8 => .pixels.storage() + cast(s64, ((y + 32) * .stride + x + 32))
 
     #[Swag.Inline]
-    mtd const referenceRow(y: s32)->const [*] u8
+    mtd const referenceRow(y: s32)->[*] const u8
     {
         let row = Math.clamp(y, 0, .height - 1)
         return .pixels.storage() + cast(s64, ((row + 32) * .stride + 32))
@@ -76,7 +76,7 @@ impl Frame
         target.resize(.planes[0].width, .planes[0].height)
         for channel in 3_u32
         {
-            let plane  = &.planes[channel]
+            let plane  = ref .planes[channel]
             let output = channel == 0 ? target.luma.storage() : (channel == 1 ? target.chromaB.storage() : target.chromaR.storage())
             for row in plane.height
             {

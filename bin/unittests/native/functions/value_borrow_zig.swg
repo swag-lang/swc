@@ -27,12 +27,12 @@ func innerSmall(state: *SmallState, thing: SmallThing)->u32
 #test
 {
     var state: State = State{thing: Thing{value: 10}}
-    let observed     = inner(&state, #copy state.thing)
+    let observed     = inner(ref state, #copy state.thing)
     Swag.require(observed == 20)
     Swag.require(state.thing.value == 0)
 
     var small: SmallState = SmallState{thing: SmallThing{value: 10}}
-    let smallObserved     = innerSmall(&small, small.thing)
+    let smallObserved     = innerSmall(ref small, small.thing)
     Swag.require(smallObserved == 20)
     Swag.require(small.thing.value == 0)
 }
@@ -64,9 +64,9 @@ impl Counted
 }
 
 #[Swag.NoInline]
-func observe(value: Counted, original: const *Counted)->u64
+func observe(value: Counted, original: *const Counted)->u64
 {
-    Swag.assert(&value != original)
+    Swag.assert(ref value != original)
     return value.value
 }
 
@@ -81,7 +81,7 @@ func source(value: *Counted)->*Counted
 {
     copyCount, dropCount, evaluationCount = 0
     var value: Counted = Counted{value: 10}
-    let observed       = observe(#copy source(&value)[], &value)
+    let observed       = observe(#copy deref source(ref value), ref value)
     Swag.require(observed == 11 and value.value == 10)
     Swag.require(copyCount == 1 and evaluationCount == 1)
     Swag.require(dropCount == 1)
@@ -91,8 +91,8 @@ func source(value: *Counted)->*Counted
 #[Swag.NoInline]
 func appendWithGrowth(data: *[*] Thing, item: Thing)
 {
-    data[]    = expect cast([*] Thing, testRealloc(data[], 2 * #sizeof(Thing)))
-    data[][1] = item
+    deref data    = expect cast([*] Thing, testRealloc(deref data, 2 * #sizeof(Thing)))
+    (deref data)[1] = item
 }
 
 #test
@@ -100,21 +100,21 @@ func appendWithGrowth(data: *[*] Thing, item: Thing)
     var data = expect cast([*] Thing, testAlloc(#sizeof(Thing)))
     defer testFree(data)
     data[0] = {value: 17}
-    appendWithGrowth(&data, #copy data[0])
+    appendWithGrowth(ref data, #copy data[0])
     Swag.require(data[0].value == 17 and data[1].value == 17)
 }
 
 #[Swag.NoInline]
 func replaceText(text: string, original: *string)->u64
 {
-    original[] = "changed"
+    deref original = "changed"
     return text.count
 }
 
 #test
 {
     var text     = "abc"
-    let observed = replaceText(#copy text, &text)
+    let observed = replaceText(#copy text, ref text)
     Swag.require(observed == 3 and text == "changed")
 }
 
@@ -134,9 +134,9 @@ func replaceText(text: string, original: *string)->u64
 }
 
 #[Swag.NoInline]
-func observeArray(values: [2] Counted, original: const *[2] Counted)->u64
+func observeArray(values: [2] Counted, original: *const ([2] Counted))->u64
 {
-    Swag.assert(&values != original)
+    Swag.assert(ref values != original)
     return values[0].value + values[1].value
 }
 
@@ -144,7 +144,7 @@ func observeArray(values: [2] Counted, original: const *[2] Counted)->u64
 {
     copyCount, dropCount = 0
     var values: [2] Counted = [Counted{value: 3}, Counted{value: 5}]
-    let observed = observeArray(#copy values, &values)
+    let observed = observeArray(#copy values, ref values)
     Swag.require(observed == 10)
     Swag.require(copyCount == 2 and dropCount == 2)
     Swag.require(values[0].value == 3 and values[1].value == 5)
@@ -153,7 +153,7 @@ func observeArray(values: [2] Counted, original: const *[2] Counted)->u64
 #[Swag.NoInline]
 func observeSelected(selectFirst: bool, first, second: *Counted)->u64
 {
-    return observe(selectFirst ? #copy first[] : #copy second[], selectFirst ? first : second)
+    return observe(selectFirst ? #copy deref first : #copy deref second, selectFirst ? first : second)
 }
 
 #test
@@ -161,21 +161,21 @@ func observeSelected(selectFirst: bool, first, second: *Counted)->u64
     copyCount, dropCount = 0
     var first:  Counted = Counted{value: 3}
     var second: Counted = Counted{value: 5}
-    let observed        = observeSelected(false, &first, &second)
+    let observed        = observeSelected(false, ref first, ref second)
     Swag.require(observed == 6)
     Swag.require(copyCount == 1)
     Swag.require(dropCount == 1)
-    let firstObserved = observeSelected(true, &first, &second)
+    let firstObserved = observeSelected(true, ref first, ref second)
     Swag.require(firstObserved == 4 and copyCount == 2 and dropCount == 2)
 }
 
 #[Swag.NoInline]
-func returnCopy(value: const *Counted)->Counted => #copy value[]
+func returnCopy(value: *const Counted)->Counted => #copy deref value
 
 #[Swag.Inline]
-func observeInlineCopy(value: const *Counted)->u64
+func observeInlineCopy(value: *const Counted)->u64
 {
-    return observe(#copy value[], value)
+    return observe(#copy deref value, value)
 }
 
 #test
@@ -184,11 +184,11 @@ func observeInlineCopy(value: const *Counted)->u64
     var value: Counted = Counted{value: 12}
     scope
     {
-        let snapshot = returnCopy(&value)
+        let snapshot = returnCopy(ref value)
         Swag.require(snapshot.value == 13 and copyCount == 1 and dropCount == 0)
     }
     Swag.require(dropCount == 1)
-    let observed = observeInlineCopy(&value)
+    let observed = observeInlineCopy(ref value)
     Swag.require(observed == 13 and copyCount == 2 and dropCount == 2)
 }
 
@@ -202,17 +202,17 @@ var initializedCopy: Thing = #run makeCopiedThing()
 }
 
 #[Swag.NoInline]
-func observeBeforeDeferredCleanup(value: const *Counted)->u64
+func observeBeforeDeferredCleanup(value: *const Counted)->u64
 {
     defer Swag.assert(dropCount == 1)
-    return observe(#copy value[], value)
+    return observe(#copy deref value, value)
 }
 
 #test
 {
     copyCount, dropCount = 0
     var value: Counted = Counted{value: 9}
-    let observed       = observeBeforeDeferredCleanup(&value)
+    let observed       = observeBeforeDeferredCleanup(ref value)
     Swag.require(observed == 10 and dropCount == 1)
 }
 
@@ -220,7 +220,7 @@ func observeBeforeDeferredCleanup(value: const *Counted)->u64
 func mutateBoxBesideValue(value: Thing, boxed: any)->u64
 {
     let target = assume cast(*u64, boxed)
-    target[] = 37
+    deref target = 37
     return value.value
 }
 

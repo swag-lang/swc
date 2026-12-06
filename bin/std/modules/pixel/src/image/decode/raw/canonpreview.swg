@@ -45,7 +45,7 @@ internal func hasCanonPreviewProfile(model: string)->bool
     return canonPreviewProfile(model).colorWords != 0
 }
 
-private func inspectCanonPreview(reader: *Reader, root: const *Directory, sensor: const *CanonSensorLayout, bits: u32)->DngSensorPreview fail
+private func inspectCanonPreview(reader: *Reader, root: *const Directory, sensor: *const CanonSensorLayout, bits: u32)->DngSensorPreview fail
 {
     let profile = canonPreviewProfile(try readTiffRawText(reader, root.model))
     if not profile.colorWords or bits != (profile.white ? 12_u32 : 14_u32)
@@ -54,7 +54,7 @@ private func inspectCanonPreview(reader: *Reader, root: const *Directory, sensor
     }
 
     let note     = try readCanonCr2Note(reader, root)
-    let fields   = try DngSensorIfd.open(&note, note.headerBytes)
+    let fields   = try DngSensorIfd.open(ref note, note.headerBytes)
     let geometry = try fields.field(0x00E0)
     if geometry.kind != 3 or geometry.count < 9
     {
@@ -141,18 +141,18 @@ private func inspectCanonPreview(reader: *Reader, root: const *Directory, sensor
     return #move result
 }
 
-internal func developCanonPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developCanonPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var reader        = Reader{bytes: bytes}
-    let root          = try readCanonSensorRoot(&reader)
-    let sensor        = try inspectCanonSensor(&reader, &root)
+    let root          = try readCanonSensorRoot(ref reader)
+    let sensor        = try inspectCanonSensor(ref reader, ref root)
     let data          = sensor.data
     let jpeg          = bytes[data.offset until data.offset + data.length]
-    let bits          = try inspectCanonLossless(jpeg, &sensor.slices)
-    var layout        = try inspectCanonPreview(&reader, &root, &sensor, bits)
+    let bits          = try inspectCanonLossless(jpeg, ref sensor.slices)
+    var layout        = try inspectCanonPreview(ref reader, ref root, ref sensor, bits)
     var headerOptions = options
     headerOptions.decodePixels = false
-    var image = try decodeDngSensorPreview([], &layout, headerOptions, rasterSide)
+    var image = try decodeDngSensorPreview([], ref layout, headerOptions, rasterSide)
     if options.decodePixels
     {
         let count = cast(u64, sensor.slices.width) * sensor.slices.height
@@ -163,10 +163,10 @@ internal func developCanonPreview(bytes: const [..] u8, options: DecodeOptions, 
 
         var words: Array!{u16}
         words.reserve(count)
-        discard try decodeCanonLossless(jpeg, &sensor.slices, words.storage())
-        let pixels = Swag.makeSlice(cast(const [*] u8, words.storage()), count * 2)
+        discard try decodeCanonLossless(jpeg, ref sensor.slices, words.storage())
+        let pixels = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
         layout.data.length = pixels.count
-        image = try decodeDngSensorPreview(pixels, &layout, options, rasterSide, progress)
+        image = try decodeDngSensorPreview(pixels, ref layout, options, rasterSide, progress)
     }
 
     return {image: #move image, orientation: sensor.orientation, encodedBytes: data.length, format: .Developed}

@@ -81,7 +81,7 @@ func makeOverlayPadded(first, second: u64, low, last: u32)->OverlayPadded
     Swag.require(value.first == 0x1122_3344_DEAD_BEEF)
     Swag.require(value.second == 0xAABB_CCDD_1122_3344)
     Swag.require(value.last == 9)
-    let bytes = cast(const [*] u8, &value)
+    let bytes = cast([*] const u8, ref value)
     for index in LastEnd until #sizeof(OverlayPadded)
     {
         Swag.require(bytes[index] == 0)

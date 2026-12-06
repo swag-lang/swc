@@ -71,15 +71,15 @@ impl ReceiverConstMethodOverload
     var s: S
     gOverloadFoo0Calls = 0
     gOverloadFoo1Last  = 0
-    S.foo(&s)
-    S.foo(&s, 10)
+    S.foo(ref s)
+    S.foo(ref s, 10)
     Swag.require(gOverloadFoo0Calls == 1)
     Swag.require(gOverloadFoo1Last == 10)
 }
 
 func preferFloatLiteral(x, y: f32)->f32 => x + y
 func preferFloatLiteral(x, y: f64)->f64 => x + y
-func(T) preferFloatLiteral(x, y: T)->T  => y
+func preferFloatLiteral!{T}(x, y: T)->T  => y
 
 #test
 {

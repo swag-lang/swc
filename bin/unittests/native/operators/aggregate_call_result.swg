@@ -6,19 +6,19 @@ struct Owner
 {
     value:  u64
     pad:    [3] u64
-    buffer: *u64?
+    buffer: maybe *u64
 }
 
 impl Owner
 {
     mtd opDrop()
     {
-        Swag.assert(.value == 42 and .buffer == &.value)
+        Swag.assert(.value == 42 and .buffer == ref .value)
         Drops += 1
     }
 
-    mtd opPostCopy() { .buffer = &.value }
-    mtd opPostMove() { .buffer = &.value }
+    mtd opPostCopy() { .buffer = ref .value }
+    mtd opPostMove() { .buffer = ref .value }
 }
 
 struct Settings
@@ -40,7 +40,7 @@ func makeOwner()->Owner
 {
     var result: #returntype
     result.value  = 42
-    result.buffer = &result.value
+    result.buffer = ref result.value
     return result
 }
 
@@ -55,7 +55,7 @@ func makeRequest()->Request => {source: makeOwner(), stage: makeOwner(), kind: 3
     scope
     {
         let settings = makeRequest().settings
-        Swag.require(settings.value.value == 42 and settings.value.buffer == &settings.value.value)
+        Swag.require(settings.value.value == 42 and settings.value.buffer == ref settings.value.value)
         Swag.require(settings.preset == 1 and settings.level == 2)
         Swag.require(Drops == 3)
     }

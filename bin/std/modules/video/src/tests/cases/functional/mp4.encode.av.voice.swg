@@ -20,7 +20,7 @@ using Swag, Core, Audio, Pixel
 
     let image = Image.create(32, 16, .RGB8, rgb.toSlice())
     var nv12: Nv12Frame
-    expect nv12.convertFrom(&image)
+    expect nv12.convertFrom(ref image)
 
     var video  = expect H264.Encoder.create(32, 16, keyInterval: 4)
     var audio  = expect Aac.Encoder.create(48_000, 1)
@@ -33,7 +33,7 @@ using Swag, Core, Audio, Pixel
                                                                                        audio.decoderConfig()})
     for index in 8_u64
     {
-        expect writer.addPacket(expect video.encode(&nv12, index * 3_000, 3_000))
+        expect writer.addPacket(expect video.encode(ref nv12, index * 3_000, 3_000))
     }
 
     var input: [12 * 1_024] s16
@@ -47,7 +47,7 @@ using Swag, Core, Audio, Pixel
     for block in 12_u64
     {
         var packet: Array!{u8}
-        expect audio.encode(Swag.makeSlice(&input[block * 1_024], 1_024), &packet)
+        expect audio.encode(Swag.makeSlice(ref input[block * 1_024], 1_024), ref packet)
         expect writer.addAudioPacket(EncodedPacket{packet.toSlice(), block * 1_024,
                                                    block * 1_024, 1_024, true})
     }
@@ -61,7 +61,7 @@ using Swag, Core, Audio, Pixel
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 8 and reader.audioTrackCount() == 1)
     var decodedFrame: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decodedFrame, 7)
+    expect reader.decodeFramePlanesInto(ref decodedFrame, 7)
     Swag.require(Slice.equals(decodedFrame.luma.toSlice(), nv12.luma()))
     let uv = nv12.chroma()
     for index in decodedFrame.chromaB.count
@@ -73,7 +73,7 @@ using Swag, Core, Audio, Pixel
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleEncoding() == .AacLc and sound.sampleFrameCount() == input.count)
     var pcm: Array!{s16}
-    expect sound.decodePcm16(func|pcm = &pcm|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|pcm = ref pcm|(part: [..] const s16)->bool
     {
         pcm.add(part)
         return true

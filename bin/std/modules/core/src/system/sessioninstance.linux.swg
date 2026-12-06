@@ -27,7 +27,7 @@ internal impl SessionInstance
         }
 
         var info: Linux.stat
-        if Linux.fstat(descriptor, &info) != 0
+        if Linux.fstat(descriptor, ref info) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }

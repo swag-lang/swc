@@ -5,7 +5,7 @@
 using Win32
 
 var g_CloseRequestCount: u32
-var g_CloseRequestOwner: *Env.Window?
+var g_CloseRequestOwner: maybe *Env.Window
 
 func recordCloseRequest(owner: *Env.Window)
 {
@@ -16,7 +16,7 @@ func recordCloseRequest(owner: *Env.Window)
 func moveAndCloseRequestedWindow(owner: *Env.Window)
 {
     recordCloseRequest(owner)
-    var moved = #move owner[]
+    var moved = #move deref owner
     expect moved.close()
 }
 
@@ -24,7 +24,7 @@ func moveAndCloseRequestedWindow(owner: *Env.Window)
 func drainCloseTestQuitMessages()
 {
     var message: MSG
-    while PeekMessageA(&message, null, WM_QUIT, WM_QUIT, PM_REMOVE) != 0 {}
+    while PeekMessageA(ref message, null, WM_QUIT, WM_QUIT, PM_REMOVE) != 0 {}
 }
 
 #[Swag.TestTag("integration.desktop")]
@@ -35,10 +35,10 @@ func drainCloseTestQuitMessages()
     g_CloseRequestCount = 0
     defer g_CloseRequestOwner = null
     var window = expect Env.createWindow({identifier: "swag-close-default", title: "Default close", width: 80, height: 60})
-    window.callbacks.onCloseRequest = &recordCloseRequest
+    window.callbacks.onCloseRequest = ref recordCloseRequest
     let handle = cast(HWND, window.nativeRenderHandle())
     discard SendMessageA(handle, WM_CLOSE, 0, 0)
-    Swag.require(g_CloseRequestCount == 1 and g_CloseRequestOwner == &window)
+    Swag.require(g_CloseRequestCount == 1 and g_CloseRequestOwner == ref window)
     let afterRequest = Env.processWindowMessages()
     Swag.require(window.isOpen() and not afterRequest)
     let afterConsumedQuit = Env.processWindowMessages()
@@ -57,7 +57,7 @@ func drainCloseTestQuitMessages()
     defer g_CloseRequestOwner = null
     var survivor = expect Env.createWindow({identifier: "swag-close-survivor", title: "Survivor", width: 80, height: 60, stopLoopOnClose: false})
     var window   = expect Env.createWindow({identifier: "swag-close-managed", title: "Managed close", width: 80, height: 60, stopLoopOnClose: false})
-    window.callbacks.onCloseRequest = &recordCloseRequest
+    window.callbacks.onCloseRequest = ref recordCloseRequest
     let handle = cast(HWND, window.nativeRenderHandle())
     discard SendMessageA(handle, WM_CLOSE, 0, 0)
     let afterRequest = Env.processWindowMessages()
@@ -86,7 +86,7 @@ func drainCloseTestQuitMessages()
     g_CloseRequestCount = 0
     defer g_CloseRequestOwner = null
     var window = expect Env.createWindow({identifier: "swag-close-moved-managed", title: "Moved managed close", width: 80, height: 60, stopLoopOnClose: false})
-    window.callbacks.onCloseRequest = &moveAndCloseRequestedWindow
+    window.callbacks.onCloseRequest = ref moveAndCloseRequestedWindow
     discard SendMessageA(cast(HWND, window.nativeRenderHandle()), WM_CLOSE, 0, 0)
     let running = Env.processWindowMessages()
     Swag.require(g_CloseRequestCount == 1 and not window.isOpen() and running)
@@ -100,7 +100,7 @@ func drainCloseTestQuitMessages()
     g_CloseRequestCount = 0
     defer g_CloseRequestOwner = null
     var window = expect Env.createWindow({identifier: "swag-close-moved-default", title: "Moved default close", width: 80, height: 60})
-    window.callbacks.onCloseRequest = &moveAndCloseRequestedWindow
+    window.callbacks.onCloseRequest = ref moveAndCloseRequestedWindow
     discard SendMessageA(cast(HWND, window.nativeRenderHandle()), WM_CLOSE, 0, 0)
     let running = Env.processWindowMessages()
     Swag.require(g_CloseRequestCount == 1 and not window.isOpen() and not running)

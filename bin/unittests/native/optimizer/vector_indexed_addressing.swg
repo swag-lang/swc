@@ -19,14 +19,14 @@ func fillPlane()
 
 // Six rows spaced by a runtime stride, summed lane by lane.
 #[Swag.Optimize(true)]
-func sumSixRows(line: const [*] u8, stride: u64)->#simd [16] u8
+func sumSixRows(line: [*] const u8, stride: u64)->#simd [16] u8
 {
-    let r0 = cast(const [*] #simd [16] u8, line)[0]
-    let r1 = cast(const [*] #simd [16] u8, (line + stride))[0]
-    let r2 = cast(const [*] #simd [16] u8, (line + 2 * stride))[0]
-    let r3 = cast(const [*] #simd [16] u8, (line + 3 * stride))[0]
-    let r4 = cast(const [*] #simd [16] u8, (line + 4 * stride))[0]
-    let r5 = cast(const [*] #simd [16] u8, (line + 5 * stride))[0]
+    let r0 = cast([*] const #simd [16] u8, line)[0]
+    let r1 = cast([*] const #simd [16] u8, (line + stride))[0]
+    let r2 = cast([*] const #simd [16] u8, (line + 2 * stride))[0]
+    let r3 = cast([*] const #simd [16] u8, (line + 3 * stride))[0]
+    let r4 = cast([*] const #simd [16] u8, (line + 4 * stride))[0]
+    let r5 = cast([*] const #simd [16] u8, (line + 5 * stride))[0]
     return r0 + r1 + r2 + r3 + r4 + r5
 }
 
@@ -43,7 +43,7 @@ func spreadRows(dst: [*] u8, stride: u64, value: #simd [16] u8, rows: u64)
 #test
 {
     fillPlane()
-    let base = cast(const [*] u8, &Plane[64])
+    let base = cast([*] const u8, ref Plane[64])
     let sums = cast([16] u8, sumSixRows(base, 64))
     for lane in 16
     {
@@ -56,7 +56,7 @@ func spreadRows(dst: [*] u8, stride: u64, value: #simd [16] u8, rows: u64)
     }
 
     let seed = cast(#simd [16] u8, [1_u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
-    spreadRows(&Out[0], 64, seed, 4)
+    spreadRows(ref Out[0], 64, seed, 4)
     for row in 4_u64
     {
         for lane in 16_u64

@@ -24,7 +24,7 @@ func expectSafetyEnabled()->bool
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.Expect ? true : false
     #assert(#safety(Swag.SafetyWhat.Expect) == expected)
 }
@@ -69,7 +69,7 @@ func expectSafetyEnabled()->bool
     #[Swag.Safety(.Expect, true)]
     func expectNullableFailurePanic()->bool
     {
-        let value: *s32? = null
+        let value: maybe *s32 = null
         let ptr = unwrap value     // swc-expected-error {{safety_err_runtime}}
         return ptr != null
     }
@@ -95,7 +95,7 @@ struct ExpectAccessNode
 
 var g_expectAccessNode = ExpectAccessNode{value: 42}
 
-func expectAccessNode(present: bool)->*ExpectAccessNode? => present ? &g_expectAccessNode : null
+func expectAccessNode(present: bool)->maybe *ExpectAccessNode => present ? ref g_expectAccessNode : null
 
 #test
 {
@@ -121,7 +121,7 @@ func expectAccessNode(present: bool)->*ExpectAccessNode? => present ? &g_expectA
 }
 
 // A cast over an asserted source is guarded by the assertion, not by the cast.
-func expectRawNode(present: bool)->*void? => present ? cast(*void, &g_expectAccessNode) : null
+func expectRawNode(present: bool)->maybe *void => present ? cast(*void, ref g_expectAccessNode) : null
 
 #test
 {

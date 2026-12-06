@@ -7,10 +7,10 @@ using Swag
 
 #test
 {
-    var intType:   typeinfo? = #type s32
-    var floatType: typeinfo? = #type f32
-    var arrayType: typeinfo? = #type const [2] u8
-    var funcType:  typeinfo? = #type func()->s32
+    var intType:   maybe typeinfo = #type s32
+    var floatType: maybe typeinfo = #type f32
+    var arrayType: maybe typeinfo = #type [2] const u8
+    var funcType:  maybe typeinfo = #type func()->s32
 
     var count = 0
     if intType

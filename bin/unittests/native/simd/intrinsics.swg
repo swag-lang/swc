@@ -174,11 +174,11 @@ func splatU8(value: u8)->#simd [16] u8 => Swag.vecSplat(value)
     Swag.require(wh[0] == 200 and wh[7] == 207)
 }
 
-func sumHighHalves(dst: [*] u16, src: const [*] u8, stride: u64, rows: u64)
+func sumHighHalves(dst: [*] u16, src: [*] const u8, stride: u64, rows: u64)
 {
     for row in rows
     {
-        let bytes = cast(const [*] #simd [16] u8, (src + row * stride))[0]
+        let bytes = cast([*] const #simd [16] u8, (src + row * stride))[0]
         let lo    = Swag.vecWidenLo(bytes)
         let hi    = Swag.vecWidenHi(bytes)
         cast([*] #simd [8] u16, (dst + row * 8))[0] = lo + hi
@@ -194,7 +194,7 @@ func sumHighHalves(dst: [*] u16, src: const [*] u8, stride: u64, rows: u64)
     {
         plane[i] = cast(u8, (i & 0xFF))
     }
-    sumHighHalves(&out[0], &plane[0], 64, 4)
+    sumHighHalves(ref out[0], ref plane[0], 64, 4)
     Swag.require(out[0] == 0 + 8 and out[7] == 7 + 15)
     Swag.require(out[8] == 64 + 72 and out[31] == (3 * 64 + 7) + (3 * 64 + 15))
 }
@@ -292,9 +292,9 @@ func sumHighHalves(dst: [*] u16, src: const [*] u8, stride: u64, rows: u64)
 func opaqueWords(value: #simd [8] u16)->#simd [8] u16 => value
 
 #[Swag.NoInline]
-func wideByteMask(source: const [*] u8)->u32
+func wideByteMask(source: [*] const u8)->u32
 {
-    return Swag.vecMask(cast(const [*] #simd [32] u8, source)[0])
+    return Swag.vecMask(cast([*] const #simd [32] u8, source)[0])
 }
 
 #test

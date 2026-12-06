@@ -82,41 +82,41 @@ func accumulateAround(r, other: *Reals, step: f64)->f64
 func narrowOverWide(p: *Pair, low: u32)->s64
 {
     p.a = 0x1122334455667788
-    let half = cast(*u32, &p.a)
-    half[] = low
+    let half = cast(*u32, ref p.a)
+    deref half = low
     return p.a
 }
 
 #test
 {
     var first, second: Pair
-    let overwritten = overwrite(&first, 7)
+    let overwritten = overwrite(ref first, 7)
     Swag.require(overwritten == 43 and first.a == 22 and first.b == 21)
 
     first.a  = 100
     second.a = 200
-    let apart = overwriteAroundRead(&first, &second, 5)
+    let apart = overwriteAroundRead(ref first, ref second, 5)
     Swag.require(apart == 200 and first.a == 15)
-    let together = overwriteAroundRead(&first, &first, 5)
+    let together = overwriteAroundRead(ref first, ref first, 5)
     Swag.require(together == 5 and first.a == 15)
 
-    let reloadedApart = reloadAroundWrite(&first, &second, 30)
+    let reloadedApart = reloadAroundWrite(ref first, ref second, 30)
     Swag.require(reloadedApart == 30 and second.a == 35)
-    let reloadedTogether = reloadAroundWrite(&first, &first, 30)
+    let reloadedTogether = reloadAroundWrite(ref first, ref first, 30)
     Swag.require(reloadedTogether == 35 and first.a == 35)
 
     var reals: Reals = Reals{1.0, 10.0}
-    let summed       = accumulate(&reals, 0.5)
+    let summed       = accumulate(ref reals, 0.5)
     Swag.require(summed == 13.0 and reals.x == 4.5 and reals.y == 8.5)
 
     var left:  Reals = Reals{1.0, 0.0}
     var right: Reals = Reals{3.0, 0.0}
-    let kept         = accumulateAround(&left, &right, 0.5)
+    let kept         = accumulateAround(ref left, ref right, 0.5)
     Swag.require(kept == 4.5 and right.x == 12.0)
     left.x = 1.0
-    let mixed = accumulateAround(&left, &left, 0.5)
+    let mixed = accumulateAround(ref left, ref left, 0.5)
     Swag.require(mixed == 10.0 and left.x == 10.0)
 
-    let narrowed = narrowOverWide(&first, 0xAABBCCDD)
+    let narrowed = narrowOverWide(ref first, 0xAABBCCDD)
     Swag.require(narrowed == 0x11223344AABBCCDD)
 }

@@ -6,12 +6,12 @@ using Core
 func renderFractionalSourceScene(renderer: IRenderer)->Image
 {
     var source = renderer.createRenderTarget(192, 192)
-    defer renderer.deleteRenderTarget(&source)
+    defer renderer.deleteRenderTarget(ref source)
     var target = renderer.createRenderTarget(2, 2)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&source)
+    painter.bindRenderTarget(ref source)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.setAntialiased(false)
@@ -20,7 +20,7 @@ func renderFractionalSourceScene(renderer: IRenderer)->Image
     painter.fillRect(Math.Rectangle{1, 0, 1, 1}, Argb.Blue)
     painter.fillRect(Math.Rectangle{0, 1, 1, 1}, Argb.Green)
     painter.unbindRenderTarget()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.setAntialiased(false)
@@ -28,8 +28,8 @@ func renderFractionalSourceScene(renderer: IRenderer)->Image
     painter.drawTexture({0, 0, 2, 2}, {0, 0, 1.5, 1.5}, source.colorBuffer)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, 2, 2)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, 2, 2)
 }
 
 func assertFractionalSourceScene(image: Image)
@@ -43,7 +43,7 @@ func assertFractionalSourceScene(image: Image)
 #test
 {
     var cpu: RenderCpu
-    assertFractionalSourceScene(renderFractionalSourceScene(&cpu))
+    assertFractionalSourceScene(renderFractionalSourceScene(ref cpu))
 }
 
 // The allocation need not be divisible by the resolve factor. Blocks start at the content origin.
@@ -63,12 +63,12 @@ func renderResolvePaddingScene(renderer: IRenderer, factor: s32)->Image
     }
 
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var target = renderer.createRenderTarget(40, 40)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.setAntialiased(false)
@@ -77,8 +77,8 @@ func renderResolvePaddingScene(renderer: IRenderer, factor: s32)->Image
     painter.setDefaultShader()
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, 40, 40)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, 40, 40)
 }
 
 func assertResolvePaddingScene(image: Image)
@@ -97,6 +97,6 @@ func assertResolvePaddingScene(image: Image)
     var cpu: RenderCpu
     for factor in [2, 3]
     {
-        assertResolvePaddingScene(renderResolvePaddingScene(&cpu, factor))
+        assertResolvePaddingScene(renderResolvePaddingScene(ref cpu, factor))
     }
 }

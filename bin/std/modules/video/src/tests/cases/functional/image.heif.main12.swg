@@ -7,7 +7,7 @@ const Main12Still = "edited-hevc-main12-still.heic"
 const Main12Grid  = "edited-hevc-main12-grid.heic"
 const Main12Alpha = "edited-hevc-main12-alpha.heic"
 
-func reducedMain12(reference: const [*] u8, sample: u64)->u8
+func reducedMain12(reference: [*] const u8, sample: u64)->u8
 {
     let low  = cast(u32, reference[2 * sample])
     let high = cast(u32, reference[2 * sample + 1])
@@ -52,7 +52,7 @@ func expectedMain12(width, height: s32, sourceWidth = 96_s32, sourceHeight = 64_
     }
 
     var expected: Image
-    frame.view().convertToRgb(&expected)
+    frame.view().convertToRgb(ref expected)
     return #move expected
 }
 
@@ -108,15 +108,15 @@ func expectedMain12(width, height: s32, sourceWidth = 96_s32, sourceHeight = 64_
     for transfer in [16_u8, 18]
     {
         bytes[Transfer + 1] = transfer
-        discard catch Image.decode(path, bytes.toSlice()) as error
+        discard catch Image.decode(path, bytes.toSlice()) into error
         Swag.require(error.value() is UnsupportedFormatError)
-        let details = cast(const *UnsupportedFormatError, unwrap error.value().buffer)
+        let details = cast(*const UnsupportedFormatError, unwrap error.value().buffer)
         Swag.require(details.message == "HEIF image uses an HDR transfer function")
     }
 
-    discard catch Image.load(videoFixturePath("edited-hevc-main12-hlg.heic")) as error
+    discard catch Image.load(videoFixturePath("edited-hevc-main12-hlg.heic")) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    let details = cast(const *UnsupportedFormatError, unwrap error.value().buffer)
+    let details = cast(*const UnsupportedFormatError, unwrap error.value().buffer)
     Swag.require(details.message == "HEIF image uses an HDR transfer function")
 }
 

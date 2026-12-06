@@ -22,13 +22,13 @@ func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
     }
 
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var target = renderer.createRenderTarget(192, 160)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
     var painter = Painter.create(renderer)
     painter.begin()
     painter.setContentScale(scale)
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Argb.Black)
@@ -53,8 +53,8 @@ func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
     painter.drawTexture({40, 60, 35, 16}, {1, 1, 6, 6}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, 192, 160)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, 192, 160)
 }
 
 // Reconstructs 4:2:0 chroma across a sharp color edge on an eight-pixel video frame.
@@ -93,22 +93,22 @@ func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
         width: cast(s32, Width),
         height: cast(s32, Height),
         matrix: .Bt709}
-    var texture = renderer.addImage(&picture)
-    defer renderer.removeTexture(&texture)
+    var texture = renderer.addImage(ref picture)
+    defer renderer.removeTexture(ref texture)
     var target = renderer.createRenderTarget(16, 16)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Argb.Black)
     painter.drawTexture({0, 0, cast(f32, Width) * scale, cast(f32, Height) * scale}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, 16, 16)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, 16, 16)
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
@@ -116,14 +116,14 @@ func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
 {
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 192, 160)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
     for scale in [1.0_f32, 1.25, 1.5, 2.0]
     {
@@ -135,18 +135,18 @@ func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
         glBindSampler(0, 0)
         let actual = renderSamplingScene(gpu, scale)
         var boundSampler: GLint
-        glGetIntegerv(GL_SAMPLER_BINDING, &boundSampler)
+        glGetIntegerv(GL_SAMPLER_BINDING, ref boundSampler)
         Swag.require(boundSampler != 0, "renderer did not restore its unit-0 sampler")
 
         // Interpolation and alpha blending round on both backends. The existing four-fetch
         // shader differs by up to three channel levels; no outlier pixels are allowed.
-        Testing.assertImagesNear(&expected, &actual, "sampling.ogl", {maxChannelDelta: 3})
+        Testing.assertImagesNear(ref expected, ref actual, "sampling.ogl", {maxChannelDelta: 3})
     }
 
     for scale in [1.0_f32, 2.0]
     {
         let planarExpected = renderPlanarSamplingScene(reference, scale)
         let planarActual   = renderPlanarSamplingScene(gpu, scale)
-        Testing.assertImagesNear(&planarExpected, &planarActual, "sampling.ogl.planar", {maxChannelDelta: 3})
+        Testing.assertImagesNear(ref planarExpected, ref planarActual, "sampling.ogl.planar", {maxChannelDelta: 3})
     }
 }

@@ -11,7 +11,7 @@ func parseDocument(source: string)->HtmlDocument
 {
     var result = HtmlDocument.create()
     var parser: HtmlParser
-    parser.start(&result)
+    parser.start(ref result)
     parser.feed(source)
     parser.finish()
     return result

@@ -162,7 +162,7 @@ func glyphNameRune(name: string)->rune
 private func parseNameHex(digits: string)->rune
 {
     var result = 0_u32
-    for c in cast(const [..] u8, digits)
+    for c in cast([..] const u8, digits)
     {
         var value = 0_u32
         if c >= '0' and c <= '9'

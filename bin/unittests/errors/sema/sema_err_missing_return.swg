@@ -77,7 +77,7 @@ func typedFallthroughMiss(value: const any)->s32     // swc-expected-error {{sem
     }
 }
 
-func bindingFallthroughMiss(value: *s32?, flag: bool)->s32     // swc-expected-error {{sema_err_missing_return}}
+func bindingFallthroughMiss(value: maybe *s32, flag: bool)->s32     // swc-expected-error {{sema_err_missing_return}}
 {
     switch
     {
@@ -90,7 +90,7 @@ func bindingFallthroughMiss(value: *s32?, flag: bool)->s32     // swc-expected-e
         {
             return 1
         }
-    case let item = value: return item[]
+    case let item = value: return deref item
     }
 }
 
@@ -157,7 +157,7 @@ func cStyleLoopExit(limit: s32)->s32     // swc-expected-error {{sema_err_missin
     }
 }
 
-func collectionLoopExit(values: const [..] s32)->s32     // swc-expected-error {{sema_err_missing_return}}
+func collectionLoopExit(values: [..] const s32)->s32     // swc-expected-error {{sema_err_missing_return}}
 {
     for value in values     // swc-expected-note {{sema_note_loop_finishes_continues}}
     {
@@ -298,12 +298,12 @@ func typedFallthroughWithTrueGuard(value: const any)->s32
     }
 }
 
-func bindingFallthroughWithTrueCase(value: *s32?)->s32
+func bindingFallthroughWithTrueCase(value: maybe *s32)->s32
 {
     switch
     {
     default:   fallthrough
-    case let item = value: return item[]
+    case let item = value: return deref item
     case true: return 2
     }
 }
@@ -393,7 +393,7 @@ func excludedScopedBreak()->s32
     }
 }
 
-func excludedGuardBreaks(values: const [..] s32)->s32
+func excludedGuardBreaks(values: [..] const s32)->s32
 {
     scope(Done)
     {
@@ -494,19 +494,19 @@ func attributedNestedFunction()->s32     // swc-expected-error {{sema_err_missin
     discard nested()
 }
 
-func switchNullableBindingWhereTrue(value: *s32?)->s32     // swc-expected-error {{sema_err_missing_return}}
+func switchNullableBindingWhereTrue(value: maybe *s32)->s32     // swc-expected-error {{sema_err_missing_return}}
 {
     switch
     {
     case let item = value where true:
-        return item[]
+        return deref item
     }
 }
 
-func ifNullableBindingWhereTrue(value: *s32?)->s32     // swc-expected-error {{sema_err_missing_return}}
+func ifNullableBindingWhereTrue(value: maybe *s32)->s32     // swc-expected-error {{sema_err_missing_return}}
 {
     if let item = value where true
     {
-        return item[]
+        return deref item
     }
 }

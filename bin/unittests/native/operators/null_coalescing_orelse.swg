@@ -17,24 +17,24 @@ func zeroFallbackF32(x: f32)->f32
     return x != 0.0_f32 ? x : 3.5_f32
 }
 
-func nullStringFallback(value: string?)->string
+func nullStringFallback(value: maybe string)->string
 {
     return value orelse "fallback"
 }
 
-func nullPointerFallback(ptr: *s32?)->s32
+func nullPointerFallback(ptr: maybe *s32)->s32
 {
-    let fallback = cast(*s32, &GNullOrelse)
+    let fallback = cast(*s32, ref GNullOrelse)
     let resolved = ptr orelse fallback
-    return resolved[]
+    return deref resolved
 }
 
 func nonNullPointerWins()->bool
 {
     var x: u8    = 0
     var y: u8    = 0
-    let ptr      = cast(*void, &x)
-    let fallback = cast(*void, &y)
+    let ptr      = cast(*void, ref x)
+    let fallback = cast(*void, ref y)
     let resolved = ptr orelse fallback
     return resolved == ptr and resolved != fallback
 }

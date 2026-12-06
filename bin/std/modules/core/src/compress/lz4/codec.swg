@@ -13,11 +13,11 @@ private alias Lz4FastestPresetMatchFinder = LzBlockMatchFinder!{32, true, 4096, 
 // [[Core.Errors.UnsupportedFormatError]]. Empty input produces a one-byte block.
 //
 // ```swag
-// let source = cast(const [..] u8, "hello, hello, hello")
+// let source = cast([..] const u8, "hello, hello, hello")
 // let packed = try Compress.Lz4.compress(source)
 // let output = try Compress.Lz4.decompress(packed.toSlice(), source.count)
 // ```
-func compress(buffer: const [..] u8)->Array!{u8} fail
+func compress(buffer: [..] const u8)->Array!{u8} fail
 {
     return try encode!{LzMatchFinder}(buffer)
 }
@@ -27,7 +27,7 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
 // For inputs of at least 16 KiB, a sample with no repeated words skips match indexing. This can
 // improve speed and produce larger output than [[Core.Compress.Lz4.compress]]. The block uses the
 // same format and decodes with [[Core.Compress.Lz4.decompress]].
-func compressFast(buffer: const [..] u8)->Array!{u8} fail
+func compressFast(buffer: [..] const u8)->Array!{u8} fail
 {
     return try compressFastWithFinder!{Lz4FastPresetMatchFinder}(buffer)
 }
@@ -38,17 +38,17 @@ func compressFast(buffer: const [..] u8)->Array!{u8} fail
 // match index capped at 4,096 entries with a sparser search than [[Core.Compress.Lz4.compressFast]].
 // This can produce larger output. The block follows the size limit and format of
 // [[Core.Compress.Lz4.compress]].
-func compressFastest(buffer: const [..] u8)->Array!{u8} fail
+func compressFastest(buffer: [..] const u8)->Array!{u8} fail
 {
     return try compressFastWithFinder!{Lz4FastestPresetMatchFinder}(buffer)
 }
 
-private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} fail
+private func compressFastWithFinder!{Finder}(buffer: [..] const u8)->Array!{u8} fail
 {
     if buffer.count >= 16 * 1024 and buffer.count <= 0x7E000000 and not hasRepeatedWordSample(buffer)
     {
         var result: Array!{u8}
-        writeSequence(&result, buffer, 0, 0)
+        writeSequence(ref result, buffer, 0, 0)
         return result
     }
 
@@ -60,12 +60,12 @@ private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} f
 // Uses more CPU time and up to 384 KiB for the match index to look for longer matches.
 // The block and its size limit follow [[Core.Compress.Lz4.compress]] and the result
 // decodes with [[Core.Compress.Lz4.decompress]].
-func compressCompact(buffer: const [..] u8)->Array!{u8} fail
+func compressCompact(buffer: [..] const u8)->Array!{u8} fail
 {
     return try encode!{ChainMatchFinder}(buffer)
 }
 
-internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+internal func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
 {
     if buffer.count > 0x7E000000
     {
@@ -90,12 +90,12 @@ internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
                 break
             }
 
-            writeSequence(&result, buffer[literalStart until match.at], match.distance, match.length - 4)
+            writeSequence(ref result, buffer[literalStart until match.at], match.distance, match.length - 4)
             literalStart = match.at + match.length
         }
     }
 
-    writeSequence(&result, buffer[literalStart to], 0, 0)
+    writeSequence(ref result, buffer[literalStart to], 0, 0)
     return result
 }
 
@@ -103,7 +103,7 @@ internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
 //
 // Use a trusted size or check it against an allocation limit before calling. A malformed
 // block or a decoded size mismatch fails with [[Core.Errors.InvalidFormatError]].
-func decompress(buffer: const [..] u8, outputSize: u64)->Array!{u8} fail
+func decompress(buffer: [..] const u8, outputSize: u64)->Array!{u8} fail
 {
     if not buffer.count or outputSize / 255 > buffer.count
     {
@@ -126,7 +126,7 @@ func decompress(buffer: const [..] u8, outputSize: u64)->Array!{u8} fail
 // Input and output must be disjoint. Overlap fails with [[Core.Errors.BadParameterError]].
 // A malformed block or size mismatch fails with [[Core.Errors.InvalidFormatError]] and can
 // leave a partially written output.
-func decompressInto(output: [..] u8, buffer: const [..] u8) fail
+func decompressInto(output: [..] u8, buffer: [..] const u8) fail
 {
     if lzBuffersOverlap(output, buffer)
     {
@@ -137,7 +137,7 @@ func decompressInto(output: [..] u8, buffer: const [..] u8) fail
 }
 
 // The prefix of 'output' holds history from preceding blocks in a linked frame.
-internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [..] u8, buffer: const [..] u8, history: u64, limited = false)->u64 fail
+internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: [..] u8, buffer: [..] const u8, history: u64, limited = false)->u64 fail
 {
     var offset      = 0_u64
     var written     = history
@@ -160,15 +160,15 @@ internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [
         {
             let matchOffset = offset + literalLength
             let matchStart  = written + literalLength
-            let distance    = cast(u64, Math.littleEndianToNative(cast(const [*] u16, buffer.buffer + matchOffset)[0]))
+            let distance    = cast(u64, Math.littleEndianToNative(cast([*] const u16, buffer.buffer + matchOffset)[0]))
             if distance >= 8 and distance <= matchStart
             {
                 let destination = output.buffer + matchStart
                 let from        = destination - distance
                 Math.Simd.store(output.buffer + written, Math.Simd.load(buffer.buffer + offset))
-                cast([*] u64, destination)[0]      = cast(const [*] u64, from)[0]
-                cast([*] u64, destination)[1]      = cast(const [*] u64, from)[1]
-                cast([*] u16, destination + 16)[0] = cast(const [*] u16, from + 16)[0]
+                cast([*] u64, destination)[0]      = cast([*] const u64, from)[0]
+                cast([*] u64, destination)[1]      = cast([*] const u64, from)[1]
+                cast([*] u16, destination + 16)[0] = cast([*] const u16, from + 16)[0]
                 offset                             = matchOffset + 2
                 written                            = matchStart + matchLength + 4
                 latestMatch                        = ExactSize ? 1 : matchStart + 1
@@ -178,7 +178,7 @@ internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [
 
         if literalLength == 15
         {
-            literalLength = try readExtendedLength(buffer, &offset)
+            literalLength = try readExtendedLength(buffer, ref offset)
         }
 
         if literalLength > buffer.count - offset or literalLength > output.count - written
@@ -221,7 +221,7 @@ internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [
             fail InvalidFormatError{"LZ4 block ends inside a match"}
         }
 
-        let distance = cast(u64, Math.littleEndianToNative(cast(const [*] u16, buffer.buffer + offset)[0]))
+        let distance = cast(u64, Math.littleEndianToNative(cast([*] const u16, buffer.buffer + offset)[0]))
         offset += 2
         if not distance or distance > written
         {
@@ -230,7 +230,7 @@ internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [
 
         if matchLength == 15
         {
-            matchLength = try readExtendedLength(buffer, &offset)
+            matchLength = try readExtendedLength(buffer, ref offset)
         }
 
         if matchLength > remaining - 4
@@ -252,7 +252,7 @@ internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [
 }
 
 #[Swag.Inline]
-private func writeSequence(result: *Array!{u8}, literals: const [..] u8, distance, matchLength: u64)
+private func writeSequence(result: *Array!{u8}, literals: [..] const u8, distance, matchLength: u64)
 {
     // The first extension byte covers lengths 15 through 269.
     let literalExtra = (literals.count + 240) / 255
@@ -296,13 +296,13 @@ private func writeLengthExtension(output: [*] u8, length, size: u64)
 }
 
 #[Swag.Inline]
-private func readExtendedLength(buffer: const [..] u8, offset: *u64)->u64 fail
+private func readExtendedLength(buffer: [..] const u8, offset: *u64)->u64 fail
 {
     var length = 15_u64
-    while offset[] < buffer.count
+    while deref offset < buffer.count
     {
-        let extra = buffer[offset[]]
-        offset[] += 1
+        let extra = buffer[deref offset]
+        deref offset += 1
         if length > Swag.U64.Max - extra
         {
             fail InvalidFormatError{"LZ4 length overflows 64 bits"}

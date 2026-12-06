@@ -6,7 +6,7 @@
 var g_Values: [12] f64
 
 #[Swag.NoInline]
-func gatherAndTouch(base: const [*] s32, index: u32)->s32
+func gatherAndTouch(base: [*] const s32, index: u32)->s32
 {
     // The store keeps the caller's loads of 'g_Values' on their side of the call.
     g_Values[0] = 0
@@ -16,7 +16,7 @@ func gatherAndTouch(base: const [*] s32, index: u32)->s32
 
 // Twelve floats live across the call fill every nonvolatile float register.
 #[Swag.NoInline]
-func sumAcrossGather(base: const [*] s32)->f64
+func sumAcrossGather(base: [*] const s32)->f64
 {
     let a0  = g_Values[0]
     let a1  = g_Values[1]

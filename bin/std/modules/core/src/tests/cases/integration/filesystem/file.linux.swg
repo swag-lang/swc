@@ -28,7 +28,7 @@
     for limit in [0_u64, Prefix.count]
     {
         var outcome: Swag.Error
-        discard catch File.readAllBytes(StatusPath, maxBytes: limit) as outcome
+        discard catch File.readAllBytes(StatusPath, maxBytes: limit) into outcome
         Swag.require(outcome.value() is Errors.OverflowError)
     }
 }
@@ -49,13 +49,13 @@
         let flags = Linux.fcntl(File.nativeFileDescriptor(stream.handle), Linux.F_GETFD)
         Swag.require(flags >= 0 and (flags & Linux.FD_CLOEXEC) != 0)
         var collision: Swag.Error
-        discard catch File.open(path, .CreateNew, .Write, .Zero) as collision
-        let collisionError = assume cast(const *Swag.SystemError, collision.value())
+        discard catch File.open(path, .CreateNew, .Write, .Zero) into collision
+        let collisionError = assume cast(*const Swag.SystemError, collision.value())
         Swag.require(collisionError.errorID == cast(u64, Linux.EEXIST))
         var nested: Swag.Error
-        discard catch File.openRead(Path.combine(path, "child")) as nested
+        discard catch File.openRead(Path.combine(path, "child")) into nested
         Swag.require(nested.value() is Errors.FileNotFoundError)
-        Swag.require((assume cast(const *Errors.FileNotFoundError, nested.value())).nativeErrorID == cast(u64, Linux.ENOTDIR))
+        Swag.require((assume cast(*const Errors.FileNotFoundError, nested.value())).nativeErrorID == cast(u64, Linux.ENOTDIR))
         let size = expect stream.size()
         Swag.require(size == 3)
     }
@@ -74,7 +74,7 @@
     for mode in [File.FileMode.Create, .Truncate]
     {
         var invalid: Swag.Error
-        discard catch File.open(path, mode, .Read, .Read) as invalid
+        discard catch File.open(path, mode, .Read, .Read) into invalid
         Swag.require(invalid.value() is Errors.BadParameterError)
     }
 
@@ -116,8 +116,8 @@
     expect Directory.create(path)
     defer expect Directory.delete(path)
     var failure: Swag.Error
-    discard catch File.openRead(path) as failure
-    let nativeError = assume cast(const *Swag.SystemError, failure.value())
+    discard catch File.openRead(path) into failure
+    let nativeError = assume cast(*const Swag.SystemError, failure.value())
     Swag.require(nativeError.errorID == cast(u64, Linux.EISDIR))
 }
 
@@ -133,9 +133,9 @@
     for mode in [File.FileMode.Open, .Truncate]
     {
         var missing: Swag.Error
-        discard catch File.open(path, mode, .ReadWrite, .Zero) as missing
+        discard catch File.open(path, mode, .ReadWrite, .Zero) into missing
         Swag.require(missing.value() is Errors.FileNotFoundError)
-        let missingError = assume cast(const *Errors.FileNotFoundError, missing.value())
+        let missingError = assume cast(*const Errors.FileNotFoundError, missing.value())
         Swag.require(missingError.nativeErrorID == cast(u64, Linux.ENOENT) and missingError.fileName == path.toString())
         Swag.require(not File.exists(path))
     }
@@ -186,27 +186,27 @@
     Swag.require(expect held.readExact(bytes) and cast(string, bytes) == "saved")
     held.close()
     var deniedRead: Swag.Error
-    discard catch File.openRead(file.toString()) as deniedRead
-    let readError = assume cast(const *Swag.SystemError, deniedRead.value())
+    discard catch File.openRead(file.toString()) into deniedRead
+    let readError = assume cast(*const Swag.SystemError, deniedRead.value())
     Swag.require(readError.errorID == cast(u64, Linux.EACCES) and File.exists(file.toString()))
 
     Swag.require(Linux.chmod(file.storage(), 0x100) == 0)     // Owner read only.
     var deniedWrite: Swag.Error
-    discard catch File.open(file.toString(), .Create, .Write, .Zero) as deniedWrite
-    let writeError = assume cast(const *Swag.SystemError, deniedWrite.value())
+    discard catch File.open(file.toString(), .Create, .Write, .Zero) into deniedWrite
+    let writeError = assume cast(*const Swag.SystemError, deniedWrite.value())
     Swag.require(writeError.errorID == cast(u64, Linux.EACCES))
     Swag.require(expect File.readAllText(file.toString()) == "saved")
 
     Swag.require(Linux.chmod(folder.storage(), 0x140) == 0)     // Owner read/search only.
     var deniedCreate: Swag.Error
-    discard catch File.open(Path.combine(folder, "new.txt").toString(), .CreateNew, .Write, .Zero) as deniedCreate
-    let createError = assume cast(const *Swag.SystemError, deniedCreate.value())
+    discard catch File.open(Path.combine(folder, "new.txt").toString(), .CreateNew, .Write, .Zero) into deniedCreate
+    let createError = assume cast(*const Swag.SystemError, deniedCreate.value())
     Swag.require(createError.errorID == cast(u64, Linux.EACCES))
     Swag.require(not File.exists(Path.combine(folder, "new.txt").toString()))
 
     Swag.require(Linux.chmod(folder.storage(), 0) == 0)
     var deniedTraverse: Swag.Error
-    discard catch File.openRead(child.toString()) as deniedTraverse
-    let traverseError = assume cast(const *Swag.SystemError, deniedTraverse.value())
+    discard catch File.openRead(child.toString()) into deniedTraverse
+    let traverseError = assume cast(*const Swag.SystemError, deniedTraverse.value())
     Swag.require(traverseError.errorID == cast(u64, Linux.EACCES))
 }

@@ -10,7 +10,7 @@ func resetDropHooks()
     DropTrace = 0
 }
 
-func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
+func helperFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null)
 {
     if not buffer
     {
@@ -22,10 +22,10 @@ func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
     req.address = buffer
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.free(&req)
+    talloc.free(ref req)
 }
 
-func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null)->[*] void?
+func helperRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null)->maybe [*] void
 {
     var req: AllocatorRequest
     req.address = buffer
@@ -33,11 +33,11 @@ func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAl
     req.oldSize = oldSize
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.realloc(&req)
+    talloc.realloc(ref req)
     return req.address
 }
 
-func memoryLikeFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func memoryLikeFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not buffer
     {
@@ -51,10 +51,10 @@ func memoryLikeFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null,
     req.hint      = hint
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.free(&req)
+    talloc.free(ref req)
 }
 
-func memoryLikeRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null, alignment: u16 = 0, hint: string? = null, loc = #callerlocation)->[*] void?
+func memoryLikeRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null, alignment: u16 = 0, hint: maybe string = null, loc = #callerlocation)->maybe [*] void
 {
     var req: AllocatorRequest
     req.callerLoc = loc
@@ -65,11 +65,11 @@ func memoryLikeRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator:
     req.alignment = alignment
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.realloc(&req)
+    talloc.realloc(ref req)
     return req.address
 }
 
-func encodeByteTrace(buffer: [*] u8?, count: u64)->u64
+func encodeByteTrace(buffer: maybe [*] u8, count: u64)->u64
 {
     var result: u64 = 0
     if buffer != null
@@ -82,7 +82,7 @@ func encodeByteTrace(buffer: [*] u8?, count: u64)->u64
     return result * 100 + count
 }
 
-func encodeTrackedTrace(buffer: [*] DropTracked?, count: u64)->u64
+func encodeTrackedTrace(buffer: maybe [*] DropTracked, count: u64)->u64
 {
     var result: u64 = 0
     if buffer != null
@@ -128,8 +128,8 @@ impl DropTracked
 
 struct DirectByteBuffer
 {
-    allocator: IAllocator?
-    buffer:    [*] u8?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] u8
     count:     u64
     capacity:  u64
 }
@@ -154,8 +154,8 @@ impl DirectByteBuffer
         req.size    = newCapacity
         req.oldSize = .capacity
         let talloc = unwrap .allocator
-        talloc.realloc(&req)
-        .buffer   = cast([*] u8?, req.address)
+        talloc.realloc(ref req)
+        .buffer   = cast(maybe [*] u8, req.address)
         .capacity = newCapacity
     }
 
@@ -191,7 +191,7 @@ impl DirectByteBuffer
         req.size    = .capacity
         req.address = .buffer
         let talloc = unwrap .allocator
-        talloc.free(&req)
+        talloc.free(ref req)
         .buffer = null
         .count, .capacity = 0
     }
@@ -199,8 +199,8 @@ impl DirectByteBuffer
 
 struct HelperByteBuffer
 {
-    allocator: IAllocator?
-    buffer:    [*] u8?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] u8
     count:     u64
     capacity:  u64
 }
@@ -220,7 +220,7 @@ impl HelperByteBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        .buffer   = cast([*] u8?, helperRealloc(.buffer, newCapacity, .capacity, .allocator))
+        .buffer   = cast(maybe [*] u8, helperRealloc(.buffer, newCapacity, .capacity, .allocator))
         .capacity = newCapacity
     }
 
@@ -259,8 +259,8 @@ impl HelperByteBuffer
 
 struct MemoryTrackedBuffer
 {
-    allocator: IAllocator?
-    buffer:    [*] DropTracked?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] DropTracked
     count:     u64
     capacity:  u64
 }
@@ -280,7 +280,7 @@ impl MemoryTrackedBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        .buffer   = cast([*] DropTracked?, memoryLikeRealloc(.buffer, newCapacity * #sizeof(DropTracked), .capacity * #sizeof(DropTracked), .allocator))
+        .buffer   = cast(maybe [*] DropTracked, memoryLikeRealloc(.buffer, newCapacity * #sizeof(DropTracked), .capacity * #sizeof(DropTracked), .allocator))
         .capacity = newCapacity
     }
 

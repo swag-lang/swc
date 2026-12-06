@@ -55,7 +55,7 @@ func vp8InverseDct4(decoder: *Vp8Decoder, y, x, coeffBase: s32)
         destination[3] = cast #bit(S32x4, interleaveHigh(high01, high23))
     }
 
-    let coefficients = cast(const [*] s16, &decoder.coeff[coeffBase])
+    let coefficients = cast([*] const s16, ref decoder.coeff[coeffBase])
     let top          = load(coefficients)
     let bottom       = load(coefficients + 8)
     var columns: [4] S32x4
@@ -68,7 +68,7 @@ func vp8InverseDct4(decoder: *Vp8Decoder, y, x, coeffBase: s32)
 
     // Read and write four bytes per row, including the chroma blocks at the right edge.
     const Stride = #sizeof(decoder.ybr[0]) / #sizeof(u32)
-    let output  = cast([*] u32, &decoder.ybr[y][x])
+    let output  = cast([*] u32, ref decoder.ybr[y][x])
     let predicted: [4] u32 = [output[0], output[Stride], output[2 * Stride], output[3 * Stride]]
     let pixels  = cast #bit(U8x16, predicted)
     let delta01 = packSigned(rows[0] >> 3, rows[1] >> 3)
@@ -92,8 +92,8 @@ func vp8InverseDct4Dc(decoder: *Vp8Decoder, y, x, coeffBase: s32)
     for j in 4
     {
         // Load exactly four bytes so the last chroma block can use the same path.
-        let row    = &decoder.ybr[y + j][x]
-        let bytes  = cast #bit(U8x16, splat(cast(const [*] u32, row)[0]))
+        let row    = ref decoder.ybr[y + j][x]
+        let bytes  = cast #bit(U8x16, splat(cast([*] const u32, row)[0]))
         let pixels = cast #bit(S16x8, widenLow(bytes))
         storeLow4(row, packUnsigned(pixels + delta, zero))
     }
@@ -131,7 +131,7 @@ func vp8InverseWht(decoder: *Vp8Decoder)
 }
 
 // Magnitudes above ten use a variable-length category suffix.
-private func vp8ReadCoefficientCategory(partition: *Vp8Partition, probabilities: const [*] u8)->s32
+private func vp8ReadCoefficientCategory(partition: *Vp8Partition, probabilities: [*] const u8)->s32
 {
     let high     = cast(s32, partition.readBit(probabilities[8]))
     let low      = cast(s32, partition.readBit(probabilities[9 + high]))
@@ -148,7 +148,7 @@ private func vp8ReadCoefficientCategory(partition: *Vp8Partition, probabilities:
 }
 
 // Returns the position past the last coded coefficient, with one as the coded-block minimum.
-private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, firstProbability: const [*] u8, coefficients: [*] s16, dcQuant, acQuant: u16, first: s32)->u8
+private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, firstProbability: [*] const u8, coefficients: [*] s16, dcQuant, acQuant: u16, first: s32)->u8
 {
     // Keep the arithmetic state in local scalars until the loop needs to
     // refill or decode the less frequent large-magnitude branch.
@@ -282,7 +282,7 @@ private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, fir
 
 func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 {
-    let partition = &decoder.otherParts[mbY & (decoder.otherPartCount - 1)]
+    let partition = ref decoder.otherParts[mbY & (decoder.otherPartCount - 1)]
     var rangeM1   = partition.rangeM1
     var bits      = partition.bits
     var bitCount  = partition.bitCount
@@ -298,7 +298,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
     #[Swag.Mixin]
     func parseBlock(planeIndex: s32, context: u8, dcQuant, acQuant: u16, skipFirst: bool, coeffBase: s32)->u8
     {
-        let tokenProbabilities = cast(const [*] u8, &decoder.tokenProb[planeIndex * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
+        let tokenProbabilities = cast([*] const u8, ref decoder.tokenProb[planeIndex * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
         let firstCoefficient   = skipFirst ? 1 : 0
         let firstProbability   = tokenProbabilities + VP8_BAND_OFFSETS[firstCoefficient] + (context * VP8_TOKEN_PROBS)
         if bitCount < 0
@@ -321,7 +321,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
         }
 
         savePartition()
-        let coefficients = cast([*] s16, &decoder.coeff[coeffBase])
+        let coefficients = cast([*] s16, ref decoder.coeff[coeffBase])
         let decoded      = vp8ParseResidualValues(partition, tokenProbabilities, firstProbability, coefficients, dcQuant, acQuant, firstCoefficient)
         rangeM1  = partition.rangeM1
         bits     = partition.bits
@@ -335,7 +335,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
     }
 
     var plane = VP8_PLANE_Y1
-    let quant = &decoder.quant[decoder.segment]
+    let quant = ref decoder.quant[decoder.segment]
 
     if decoder.usePredY16
     {
@@ -493,9 +493,9 @@ func vp8PrepareYbr(decoder: *Vp8Decoder, mbX, mbY: s32)
         decoder.ybr[0][7]   = mbX ? yData[yOffset - 1] : 0x81
         decoder.ybr[17][7]  = mbX ? cbData[cOffset - 1] : 0x81
         decoder.ybr[17][23] = mbX ? crData[cOffset - 1] : 0x81
-        Math.Simd.store(&decoder.ybr[0][8], Math.Simd.load(yData + yOffset))
-        cast([*] u64, &decoder.ybr[17][8])[0]  = cast(const [*] u64, cbData + cOffset)[0]
-        cast([*] u64, &decoder.ybr[17][24])[0] = cast(const [*] u64, crData + cOffset)[0]
+        Math.Simd.store(ref decoder.ybr[0][8], Math.Simd.load(yData + yOffset))
+        cast([*] u64, ref decoder.ybr[17][8])[0]  = cast([*] const u64, cbData + cOffset)[0]
+        cast([*] u64, ref decoder.ybr[17][24])[0] = cast([*] const u64, crData + cOffset)[0]
 
         for i in 4
         {
@@ -518,7 +518,7 @@ func vp8PrepareYbr(decoder: *Vp8Decoder, mbX, mbY: s32)
 func vp8ReconstructMacroblock(decoder: *Vp8Decoder, mbX, mbY: s32)
 {
     #[Swag.Inline]
-    func(CODED: bool) applyResidual(decoder: *Vp8Decoder, y, x, block: s32)
+    func applyResidual!{CODED: bool}(decoder: *Vp8Decoder, y, x, block: s32)
     {
         let mask = 1_u32 << block
         if decoder.nzAcMask & mask
@@ -595,7 +595,7 @@ func vp8DecodeMacroblockResidual(decoder: *Vp8Decoder, mbX, mbY: s32, skipped: b
     var skip = skipped
     if not skip
     {
-        Memory.clear(&decoder.coeff[0], #sizeof(decoder.coeff))
+        Memory.clear(ref decoder.coeff[0], #sizeof(decoder.coeff))
         skip = vp8ParseResiduals(decoder, mbX, mbY)
     }
     else
@@ -624,15 +624,15 @@ func vp8StoreMacroblock(decoder: *Vp8Decoder, mbX, storedRow: s32)
     var yOffset = (storedRow * decoder.yStride + mbX) * 16
     for row in 16
     {
-        Math.Simd.store(yData + yOffset, Math.Simd.load(&decoder.ybr[row + 1][8]))
+        Math.Simd.store(yData + yOffset, Math.Simd.load(ref decoder.ybr[row + 1][8]))
         yOffset += decoder.yStride
     }
 
     var cOffset = (storedRow * decoder.cStride + mbX) * 8
     for row in 8
     {
-        cast([*] u64, cbData + cOffset)[0] = cast(const [*] u64, &decoder.ybr[row + 18][8])[0]
-        cast([*] u64, crData + cOffset)[0] = cast(const [*] u64, &decoder.ybr[row + 18][24])[0]
+        cast([*] u64, cbData + cOffset)[0] = cast([*] const u64, ref decoder.ybr[row + 18][8])[0]
+        cast([*] u64, crData + cOffset)[0] = cast([*] const u64, ref decoder.ybr[row + 18][24])[0]
         cOffset += decoder.cStride
     }
 }
@@ -660,7 +660,7 @@ func vp8Reconstruct(decoder: *Vp8Decoder, mbX, mbY, storedRow: s32)->bool
 }
 
 // Reconstructs a macroblock row and records the strengths for its delayed loop filter.
-func(SAVE_SEGMENTS: bool) vp8DecodeMacroblockRow(decoder: *Vp8Decoder, row, storageRow: s32, segments: [*] u8? = null)
+func vp8DecodeMacroblockRow!{SAVE_SEGMENTS: bool}(decoder: *Vp8Decoder, row, storageRow: s32, segments: maybe [*] u8 = null)
 {
     decoder.leftMb = {}
     for column in decoder.mbWidth

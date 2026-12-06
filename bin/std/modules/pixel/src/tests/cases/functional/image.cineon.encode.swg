@@ -51,7 +51,7 @@ using Swag, Core, Core.Errors
                     Swag.require(decoded.width == 17 and
                                  decoded.height == 3 and
                                  decoded.pixelFormat == expectedFormat)
-                    let words = cast(const [*] u16, decoded.pixels.storage())
+                    let words = cast([*] const u16, decoded.pixels.storage())
                     for i in count
                     {
                         let code = (cast(u32, input[i]) * maximum + 32767) / 65535
@@ -94,7 +94,7 @@ using Swag, Core, Core.Errors
             continue
         }
 
-        let output  = cast(const [*] u16, decoded.pixels.storage())
+        let output  = cast([*] const u16, decoded.pixels.storage())
         let maximum = (1_u32 << depth) - 1
         for sample, i in source.pixels
         {
@@ -108,12 +108,12 @@ using Swag, Core, Core.Errors
 {
     let source = Image.create(2, 2, .Gray8)
     var error: Swag.Error
-    discard catch source.encodeToBytes("frame.cin", Cineon.EncodeOptions{bitDepth: 11}) as error
+    discard catch source.encodeToBytes("frame.cin", Cineon.EncodeOptions{bitDepth: 11}) into error
     Swag.require(error.value() is BadParameterError)
-    discard catch source.encodeToBytes("frame.cin", Dpx.EncodeOptions{}) as error
+    discard catch source.encodeToBytes("frame.cin", Dpx.EncodeOptions{}) into error
     Swag.require(error.value() is BadParameterError)
 
     let withAlpha = Image.create(2, 2, .RGBA16)
-    discard catch withAlpha.encodeToBytes("frame.cin") as error
+    discard catch withAlpha.encodeToBytes("frame.cin") into error
     Swag.require(error.value() is UnsupportedFormatError)
 }

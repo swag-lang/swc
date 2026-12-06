@@ -2,7 +2,7 @@
 
 // A lifecycle intrinsic needs the pointed-to struct's completed operator registrations.
 // swc-expected-error@(+1,+15) {{sema_err_cyclic_dependency}}
-func repair(value: *Item?)
+func repair(value: maybe *Item)
 {
     if value
     {

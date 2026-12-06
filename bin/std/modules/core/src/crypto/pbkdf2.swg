@@ -4,7 +4,7 @@
 using Core.Errors
 
 #[Swag.Inline]
-internal func(T) restoreHmacPrefix(hmac: *T, prefix: const *T)
+internal func restoreHmacPrefix!{T}(hmac: *T, prefix: *const T)
 {
     hmac.inner       = prefix.inner
     hmac.outer       = prefix.outer
@@ -12,7 +12,7 @@ internal func(T) restoreHmacPrefix(hmac: *T, prefix: const *T)
 }
 
 #[Swag.Inline]
-private func(DigestWords: u64, Accumulate: bool) pbkdf2Sha2Encode(words: const [*] u32, block, result: [*] u32)
+private func pbkdf2Sha2Encode!{DigestWords: u64, Accumulate: bool}(words: [*] const u32, block, result: [*] u32)
 {
     const VectorWords = 4
     let low = Math.nativeToBigEndian(Math.Simd.load(words))
@@ -46,7 +46,7 @@ private func(DigestWords: u64, Accumulate: bool) pbkdf2Sha2Encode(words: const [
 }
 
 #[Swag.Inline]
-private func(DigestWords: u64) pbkdf2Sha2PadHigh(digest: Math.Simd.U32x4)->Math.Simd.U32x4
+private func pbkdf2Sha2PadHigh!{DigestWords: u64}(digest: Math.Simd.U32x4)->Math.Simd.U32x4
 {
     #static if DigestWords == 8
     {
@@ -62,13 +62,13 @@ private func(DigestWords: u64) pbkdf2Sha2PadHigh(digest: Math.Simd.U32x4)->Math.
 
 // Keep the accumulator in the explicitly scrubbed scratch across compression.
 #[Swag.NoInline]
-private func accumulateSha2Digest(resultLow, resultHigh: *Math.Simd.U32x4, digestLow, digestHigh: const *Math.Simd.U32x4)
+private func accumulateSha2Digest(resultLow, resultHigh: *Math.Simd.U32x4, digestLow, digestHigh: *const Math.Simd.U32x4)
 {
-    resultLow[]  ^= digestLow[]
-    resultHigh[] ^= digestHigh[]
+    deref resultLow  ^= deref digestLow
+    deref resultHigh ^= deref digestHigh
 }
 
-private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[8] u32, first: const *[DigestSize] u8, result: *[DigestSize] u8, rounds: u32)
+private func repeatPbkdf2ShaInstructions!{DigestSize: u64}(inner, outer: *const ([8] u32), first: *const ([DigestSize] u8), result: *[DigestSize] u8, rounds: u32)
 {
     using Math
 
@@ -86,18 +86,18 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
         digestLow, digestHigh: Simd.U32x4
         resultLow, resultHigh: Simd.U32x4
     }
-    defer secureClear(Swag.makeSlice(&scratch, 1))
+    defer secureClear(Swag.makeSlice(ref scratch, 1))
 
-    let innerLow  = Simd.load(inner[].buffer)
-    let innerHigh = Simd.load(inner[].buffer + 4)
-    let outerLow  = Simd.load(outer[].buffer)
-    let outerHigh = Simd.load(outer[].buffer + 4)
+    let innerLow  = Simd.load((deref inner).buffer)
+    let innerHigh = Simd.load((deref inner).buffer + 4)
+    let outerLow  = Simd.load((deref outer).buffer)
+    let outerHigh = Simd.load((deref outer).buffer + 4)
     scratch.innerAbef = Simd.permute2(innerLow, innerHigh, Abef)
     scratch.innerCdgh = Simd.permute2(innerLow, innerHigh, Cdgh)
     scratch.outerAbef = Simd.permute2(outerLow, outerHigh, Abef)
     scratch.outerCdgh = Simd.permute2(outerLow, outerHigh, Cdgh)
 
-    let words = cast(const [*] u32, first[].buffer)
+    let words = cast([*] const u32, (deref first).buffer)
     scratch.digestLow = Math.byteSwap(Simd.load(words))
     #static if DigestWords == 8
     {
@@ -118,19 +118,19 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
         // The round output words already have SHA's native numeric order.
         var abef = scratch.innerAbef
         var cdgh = scratch.innerCdgh
-        Hash.Sha256.compressShaWords(&abef, &cdgh, scratch.digestLow, pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
+        Hash.Sha256.compressShaWords(ref abef, ref cdgh, scratch.digestLow, pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
         scratch.digestLow  = Simd.permute2(abef, cdgh, Abcd)
         scratch.digestHigh = Simd.permute2(abef, cdgh, Efgh)
 
         abef = scratch.outerAbef
         cdgh = scratch.outerCdgh
-        Hash.Sha256.compressShaWords(&abef, &cdgh, scratch.digestLow, pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
+        Hash.Sha256.compressShaWords(ref abef, ref cdgh, scratch.digestLow, pbkdf2Sha2PadHigh!{DigestWords}(scratch.digestHigh), Words2, Words3)
         scratch.digestLow  = Simd.permute2(abef, cdgh, Abcd)
         scratch.digestHigh = Simd.permute2(abef, cdgh, Efgh)
-        accumulateSha2Digest(&scratch.resultLow, &scratch.resultHigh, &scratch.digestLow, &scratch.digestHigh)
+        accumulateSha2Digest(ref scratch.resultLow, ref scratch.resultHigh, ref scratch.digestLow, ref scratch.digestHigh)
     }
 
-    let output = cast([*] u32, result[].buffer)
+    let output = cast([*] u32, (deref result).buffer)
     let high   = Math.byteSwap(scratch.resultHigh)
     Simd.store(output, Math.byteSwap(scratch.resultLow))
     #static if DigestWords == 8
@@ -146,7 +146,7 @@ private func(DigestSize: u64) repeatPbkdf2ShaInstructions(inner, outer: const *[
 }
 
 #[Swag.Inline]
-private func finishPbkdf2DigestPair(prefix: const *[2] Math.Simd.U32x4, compressed: const *[2][2] Math.Simd.U32x4, digest: *[2][2] Math.Simd.U32x4)
+private func finishPbkdf2DigestPair(prefix: *const ([2] Math.Simd.U32x4), compressed: *const ([2][2] Math.Simd.U32x4), digest: *[2][2] Math.Simd.U32x4)
 {
     using Math
 
@@ -154,26 +154,26 @@ private func finishPbkdf2DigestPair(prefix: const *[2] Math.Simd.U32x4, compress
     const Efgh: Simd.U32x4 = [1, 0, 5, 4]
     for index in 2
     {
-        let abef = compressed[][index][0] + prefix[][0]
-        let cdgh = compressed[][index][1] + prefix[][1]
-        digest[][index][0] = Simd.permute2(abef, cdgh, Abcd)
-        digest[][index][1] = Simd.permute2(abef, cdgh, Efgh)
+        let abef = (deref compressed)[index][0] + (deref prefix)[0]
+        let cdgh = (deref compressed)[index][1] + (deref prefix)[1]
+        (deref digest)[index][0] = Simd.permute2(abef, cdgh, Abcd)
+        (deref digest)[index][1] = Simd.permute2(abef, cdgh, Efgh)
     }
 }
 
 #[Swag.Inline]
-private func pbkdf2CompressDigestPair(prefix: const *[2] Math.Simd.U32x4, digest: *[2][2] Math.Simd.U32x4, third, fourth: Math.Simd.U32x4)
+private func pbkdf2CompressDigestPair(prefix: *const ([2] Math.Simd.U32x4), digest: *[2][2] Math.Simd.U32x4, third, fourth: Math.Simd.U32x4)
 {
     var compressed = Hash.Sha256.compressShaDigestPair(prefix, digest, third, fourth)
-    finishPbkdf2DigestPair(prefix, &compressed, digest)
-    let words = cast([*] u64, &compressed)
+    finishPbkdf2DigestPair(prefix, ref compressed, digest)
+    let words = cast([*] u64, ref compressed)
     for index in #sizeof(#typeof(compressed)) / #sizeof(u64)
     {
-        Swag.atomicStore(&words[index], 0)
+        Swag.atomicStore(ref words[index], 0)
     }
 }
 
-private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u32, first, second: *[DigestSize] u8, rounds: u32)
+private func repeatPbkdf2DigestPair!{DigestSize: u64}(inner, outer: *const ([8] u32), first, second: *[DigestSize] u8, rounds: u32)
 {
     using Math
 
@@ -190,17 +190,17 @@ private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u3
     }
     defer
     {
-        let words = cast([*] u64, &scratch)
+        let words = cast([*] u64, ref scratch)
         for index in #sizeof(#typeof(scratch)) / #sizeof(u64)
         {
-            Swag.atomicStore(&words[index], 0)
+            Swag.atomicStore(ref words[index], 0)
         }
     }
 
-    let innerLow  = Simd.load(inner[].buffer)
-    let innerHigh = Simd.load(inner[].buffer + 4)
-    let outerLow  = Simd.load(outer[].buffer)
-    let outerHigh = Simd.load(outer[].buffer + 4)
+    let innerLow  = Simd.load((deref inner).buffer)
+    let innerHigh = Simd.load((deref inner).buffer + 4)
+    let outerLow  = Simd.load((deref outer).buffer)
+    let outerHigh = Simd.load((deref outer).buffer + 4)
     scratch.inner[0] = Simd.permute2(innerLow, innerHigh, Abef)
     scratch.inner[1] = Simd.permute2(innerLow, innerHigh, Cdgh)
     scratch.outer[0] = Simd.permute2(outerLow, outerHigh, Abef)
@@ -209,7 +209,7 @@ private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u3
     let outputs = [first, second]
     for index in outputs.count
     {
-        let words = cast(const [*] u32, outputs[index][].buffer)
+        let words = cast([*] const u32, (deref outputs[index]).buffer)
         scratch.digest[index][0] = Math.byteSwap(Simd.load(words))
         #static if DigestWords == 8
         {
@@ -228,11 +228,11 @@ private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u3
     {
         scratch.digest[0][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[0][1])
         scratch.digest[1][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[1][1])
-        pbkdf2CompressDigestPair(&scratch.inner, &scratch.digest, Third, Fourth)
+        pbkdf2CompressDigestPair(ref scratch.inner, ref scratch.digest, Third, Fourth)
 
         scratch.digest[0][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[0][1])
         scratch.digest[1][1] = pbkdf2Sha2PadHigh!{DigestWords}(scratch.digest[1][1])
-        pbkdf2CompressDigestPair(&scratch.outer, &scratch.digest, Third, Fourth)
+        pbkdf2CompressDigestPair(ref scratch.outer, ref scratch.digest, Third, Fourth)
         for index in 2
         {
             scratch.sum[index][0] ^= scratch.digest[index][0]
@@ -242,7 +242,7 @@ private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u3
 
     for index in 2
     {
-        let output = cast([*] u32, outputs[index][].buffer)
+        let output = cast([*] u32, (deref outputs[index]).buffer)
         Simd.store(output, Math.byteSwap(scratch.sum[index][0]))
         let high = Math.byteSwap(scratch.sum[index][1])
         #static if DigestWords == 8
@@ -260,7 +260,7 @@ private func(DigestSize: u64) repeatPbkdf2DigestPair(inner, outer: const *[8] u3
 
 // Each inner and outer MAC after the first PBKDF2 iteration hashes one
 // digest after a precomputed key pad. The final block length is fixed.
-private func(DigestSize: u64) repeatPbkdf2Sha2(inner, outer: const *[8] u32, first: const *[DigestSize] u8, result: *[DigestSize] u8, rounds: u32)
+private func repeatPbkdf2Sha2!{DigestSize: u64}(inner, outer: *const ([8] u32), first: *const ([DigestSize] u8), result: *[DigestSize] u8, rounds: u32)
 {
     if Swag.hasCpuFeature(.Sha)
     {
@@ -274,28 +274,28 @@ private func(DigestSize: u64) repeatPbkdf2Sha2(inner, outer: const *[8] u32, fir
 
     var block: [ShaBlockSize] u8
     defer secureClear(block)
-    Swag.memcpy(block.buffer, first[].buffer, DigestSize)
+    Swag.memcpy(block.buffer, (deref first).buffer, DigestSize)
     block[DigestSize] = 0x80
     cast([*] u64, block.buffer)[7] = Math.nativeToBigEndian(FinalLength)
 
     var hash: Hash.Sha256
     defer secureClear(hash.state)
     let words  = cast([*] u32, block.buffer)
-    let output = cast([*] u32, result[].buffer)
+    let output = cast([*] u32, (deref result).buffer)
     for rounds
     {
-        hash.state = inner[]
+        hash.state = deref inner
         hash.transformBlocks(block, 1)
         pbkdf2Sha2Encode!{DigestWords, false}(hash.state.buffer, words, output)
 
-        hash.state = outer[]
+        hash.state = deref outer
         hash.transformBlocks(block, 1)
         pbkdf2Sha2Encode!{DigestWords, true}(hash.state.buffer, words, output)
     }
 }
 
 #[Swag.Inline]
-private func(DigestSize: u64, Accumulate: bool) pbkdf2Sha512Encode(words: const [*] u64, block, result: [*] u64)
+private func pbkdf2Sha512Encode!{DigestSize: u64, Accumulate: bool}(words: [*] const u64, block, result: [*] u64)
 {
     const PairCount = DigestSize / #sizeof(Math.Simd.U64x2)
     for pair in PairCount
@@ -311,19 +311,19 @@ private func(DigestSize: u64, Accumulate: bool) pbkdf2Sha512Encode(words: const 
 }
 
 // Both SHA-384 and SHA-512 fit their repeated HMAC digest in one final block.
-private func(DigestSize: u64) repeatPbkdf2Sha512(inner, outer: const *[8] u64, first: const *[DigestSize] u8, result: *[DigestSize] u8, rounds: u32)
+private func repeatPbkdf2Sha512!{DigestSize: u64}(inner, outer: *const ([8] u64), first: *const ([DigestSize] u8), result: *[DigestSize] u8, rounds: u32)
 {
     const FinalLength = (cast(u64, Hash.Sha512BlockSize) + DigestSize) * 8_u64
     var block: [Hash.Sha512BlockSize] u8
     defer secureClear(block)
-    Swag.memcpy(block.buffer, first[].buffer, DigestSize)
+    Swag.memcpy(block.buffer, (deref first).buffer, DigestSize)
     block[DigestSize] = 0x80
     cast([*] u64, block.buffer)[15] = Math.nativeToBigEndian(FinalLength)
 
     var hash: Hash.Sha512
     defer hash.clear()
     let words  = cast([*] u64, block.buffer)
-    let output = cast([*] u64, result[].buffer)
+    let output = cast([*] u64, (deref result).buffer)
     for rounds
     {
         let innerDigest = hash.compressHmacDigestBlock(inner, block)
@@ -333,7 +333,7 @@ private func(DigestSize: u64) repeatPbkdf2Sha512(inner, outer: const *[8] u64, f
     }
 }
 
-private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, iterations: u32, destination: [..] u8) fail
+private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8, iterations: u32, destination: [..] u8) fail
 {
     if not iterations
     {
@@ -361,15 +361,15 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
 
     let keyed = Hmac.create(password)
     var salted: Hmac
-    restoreHmacPrefix(&salted, &keyed)
+    restoreHmacPrefix(ref salted, ref keyed)
     salted.update(salt)
 
     #[Swag.Inline]
-    func startBlock(hmac: *Hmac, salted: const *Hmac, block: u64)
+    func startBlock(hmac: *Hmac, salted: *const Hmac, block: u64)
     {
         let suffix = Math.nativeToBigEndian(cast(u32, block))
         restoreHmacPrefix(hmac, salted)
-        hmac.update(Swag.makeSlice(cast(const [*] u8, &suffix), #sizeof(u32)))
+        hmac.update(Swag.makeSlice(cast([*] const u8, ref suffix), #sizeof(u32)))
     }
 
     var hmac: Hmac
@@ -381,28 +381,28 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
         {
             while nextBlock < blockCount
             {
-                startBlock(&hmac, &salted, nextBlock)
+                startBlock(ref hmac, ref salted, nextBlock)
                 var first = hmac.finalize()
-                startBlock(&hmac, &salted, nextBlock + 1)
+                startBlock(ref hmac, ref salted, nextBlock + 1)
                 var second = hmac.finalize()
                 defer
                 {
                     for index in DigestSize
                     {
-                        Swag.atomicStore(&first[index], 0)
-                        Swag.atomicStore(&second[index], 0)
+                        Swag.atomicStore(ref first[index], 0)
+                        Swag.atomicStore(ref second[index], 0)
                     }
                 }
 
                 #static if Hmac == HmacSha224
                 {
                     repeatPbkdf2DigestPair!{DigestSize}(keyed.inner.hmacPrefixState(),
-                                                        keyed.outer.hmacPrefixState(), &first, &second, iterations - 1)
+                                                        keyed.outer.hmacPrefixState(), ref first, ref second, iterations - 1)
                 }
                 else
                 {
-                    repeatPbkdf2DigestPair!{DigestSize}(&keyed.inner.state,
-                                                        &keyed.outer.state, &first, &second, iterations - 1)
+                    repeatPbkdf2DigestPair!{DigestSize}(ref keyed.inner.state,
+                                                        ref keyed.outer.state, ref first, ref second, iterations - 1)
                 }
 
                 let count = Math.min(destination.count - outputOffset - DigestSize, DigestSize)
@@ -416,22 +416,22 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
 
     for block in nextBlock to blockCount
     {
-        startBlock(&hmac, &salted, block)
+        startBlock(ref hmac, ref salted, block)
         var current = hmac.finalize()
         var result  = current
         if iterations > 1
         {
             #static if Hmac == HmacSha224
             {
-                repeatPbkdf2Sha2!{DigestSize}(keyed.inner.hmacPrefixState(), keyed.outer.hmacPrefixState(), &current, &result, iterations - 1)
+                repeatPbkdf2Sha2!{DigestSize}(keyed.inner.hmacPrefixState(), keyed.outer.hmacPrefixState(), ref current, ref result, iterations - 1)
             }
             else if Hmac == HmacSha256
             {
-                repeatPbkdf2Sha2!{DigestSize}(&keyed.inner.state, &keyed.outer.state, &current, &result, iterations - 1)
+                repeatPbkdf2Sha2!{DigestSize}(ref keyed.inner.state, ref keyed.outer.state, ref current, ref result, iterations - 1)
             }
             else
             {
-                repeatPbkdf2Sha512!{DigestSize}(keyed.inner.hmacPrefixState(), keyed.outer.hmacPrefixState(), &current, &result, iterations - 1)
+                repeatPbkdf2Sha512!{DigestSize}(keyed.inner.hmacPrefixState(), keyed.outer.hmacPrefixState(), ref current, ref result, iterations - 1)
             }
         }
 
@@ -448,7 +448,7 @@ private func(Hmac, DigestSize: u64) derivePbkdf2(password, salt: const [..] u8, 
 // `iterations` must be at least 1; zero fails with [[Core.Errors.BadParameterError]]. An empty
 // `destination` succeeds without writing. Intermediate digests are cleared before returning.
 // `password` may overlap `destination`; its original bytes are preserved for every output block.
-func pbkdf2HmacSha256(password, salt: const [..] u8, iterations: u32, destination: [..] u8) fail
+func pbkdf2HmacSha256(password, salt: [..] const u8, iterations: u32, destination: [..] u8) fail
 {
     try derivePbkdf2!{HmacSha256, #sizeof(HmacSha256Digest)}(password, salt, iterations, destination)
 }
@@ -457,7 +457,7 @@ func pbkdf2HmacSha256(password, salt: const [..] u8, iterations: u32, destinatio
 //
 // `iterations` must be at least 1; zero fails with [[Core.Errors.BadParameterError]]. An empty
 // `destination` succeeds without writing. Intermediate digests are cleared before returning.
-func pbkdf2HmacSha224(password, salt: const [..] u8, iterations: u32, destination: [..] u8) fail
+func pbkdf2HmacSha224(password, salt: [..] const u8, iterations: u32, destination: [..] u8) fail
 {
     try derivePbkdf2!{HmacSha224, #sizeof(HmacSha224Digest)}(password, salt, iterations, destination)
 }
@@ -466,7 +466,7 @@ func pbkdf2HmacSha224(password, salt: const [..] u8, iterations: u32, destinatio
 //
 // `iterations` must be at least 1; zero fails with [[Core.Errors.BadParameterError]]. An empty
 // `destination` succeeds without writing. Intermediate digests are cleared before returning.
-func pbkdf2HmacSha384(password, salt: const [..] u8, iterations: u32, destination: [..] u8) fail
+func pbkdf2HmacSha384(password, salt: [..] const u8, iterations: u32, destination: [..] u8) fail
 {
     try derivePbkdf2!{HmacSha384, #sizeof(HmacSha384Digest)}(password, salt, iterations, destination)
 }
@@ -475,7 +475,7 @@ func pbkdf2HmacSha384(password, salt: const [..] u8, iterations: u32, destinatio
 //
 // `iterations` must be at least 1; zero fails with [[Core.Errors.BadParameterError]]. An empty
 // `destination` succeeds without writing. Intermediate digests are cleared before returning.
-func pbkdf2HmacSha512(password, salt: const [..] u8, iterations: u32, destination: [..] u8) fail
+func pbkdf2HmacSha512(password, salt: [..] const u8, iterations: u32, destination: [..] u8) fail
 {
     try derivePbkdf2!{HmacSha512, #sizeof(HmacSha512Digest)}(password, salt, iterations, destination)
 }

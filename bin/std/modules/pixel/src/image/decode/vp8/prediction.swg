@@ -102,7 +102,7 @@ impl Prediction
             var left, aboveLeft: MotionBlock
             for column in state.mbWidth
             {
-                let above = &.above[column]
+                let above = ref .above[column]
                 let index = row * state.mbWidth + column
                 state.segment = state.segmentHeader.useSegment ? cast(s32, .segments[index]) : 0
                 if state.segmentHeader.updateMap
@@ -111,7 +111,7 @@ impl Prediction
                     .segments[index] = cast(u8, state.segment)
                 }
 
-                let partition = &state.firstPart
+                let partition = ref state.firstPart
                 let skipped   = state.useSkipProb and partition.readBit(state.skipProb)
                 var block: MotionBlock
                 if partition.readBit(header.probIntra)
@@ -123,11 +123,11 @@ impl Prediction
                     }
 
                     block = readMotion(partition,
-                                       &.probabilities.motion,
-                                       &header.signBias,
+                                       ref .probabilities.motion,
+                                       ref header.signBias,
                                        above,
-                                       &left,
-                                       &aboveLeft,
+                                       ref left,
+                                       ref aboveLeft,
                                        reference,
                                        row,
                                        column,
@@ -149,14 +149,14 @@ impl Prediction
                 }
                 else
                 {
-                    predictInter(state, &.pictures[.references[block.reference]], &block, column, row)
+                    predictInter(state, ref .pictures[.references[block.reference]], ref block, column, row)
                     addInterResidual(state)
                 }
 
                 Webp.vp8StoreMacroblock(state, column, row)
-                state.perMbFilterParams[index] = filterParameter(state, &block, noResidual)
-                aboveLeft = above[]
-                above[]   = block
+                state.perMbFilterParams[index] = filterParameter(state, ref block, noResidual)
+                aboveLeft = deref above
+                deref above   = block
                 left      = block
             }
 
@@ -196,7 +196,7 @@ impl Prediction
         }
 
         const TagSize = 3_u32
-        let partition = &state.firstPart
+        let partition = ref state.firstPart
         partition.init((unwrap state.source) + TagSize, state.header.firstPartSize)
         Webp.vp8ParseSegmentHeader(state)
         Webp.vp8ParseFilterHeader(state)
@@ -246,8 +246,8 @@ impl Prediction
 
     private mtd readIntraModes(state: *Webp.Vp8Decoder)
     {
-        let partition = &state.firstPart
-        let luma      = cast(const [*] u8, &.probabilities.luma[0])
+        let partition = ref state.firstPart
+        let luma      = cast([*] const u8, ref .probabilities.luma[0])
         state.usePredY16 = true
         state.predY16    = Webp.VP8_PRED_DC
         if partition.readBit(luma[0])
@@ -267,13 +267,13 @@ impl Prediction
                 {
                     for column in 4
                     {
-                        state.predY4[row][column] = Webp.vp8ReadPredY4(partition, &Intra4x4Probabilities[0])
+                        state.predY4[row][column] = Webp.vp8ReadPredY4(partition, ref Intra4x4Probabilities[0])
                     }
                 }
             }
         }
 
-        let chroma = cast(const [*] u8, &.probabilities.chroma[0])
+        let chroma = cast([*] const u8, ref .probabilities.chroma[0])
         state.predC8 = Webp.VP8_PRED_DC
         if partition.readBit(chroma[0])
         {
@@ -286,7 +286,7 @@ impl Prediction
     }
 }
 
-private func filterParameter(state: const *Webp.Vp8Decoder, block: const *MotionBlock, noResidual: bool)->Webp.Vp8FilterParam
+private func filterParameter(state: *const Webp.Vp8Decoder, block: *const MotionBlock, noResidual: bool)->Webp.Vp8FilterParam
 {
     var level = cast(s32, state.filterHeader.level)
     if state.segmentHeader.useSegment

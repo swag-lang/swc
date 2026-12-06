@@ -36,7 +36,7 @@ impl Zip
     // Readers of packaged documents look up many parts, so the search halves the entries in their
     // sorted order, which ignores case, down to the paths equal to `path` but for case. The first
     // of them stored with exactly its case is the one a scan in that order would find.
-    mtd const tryFindEntry(path: string)->const *ZipEntry?
+    mtd const tryFindEntry(path: string)->maybe *const ZipEntry
     {
         var first = 0_u64
         var last  = .entries.count
@@ -55,7 +55,7 @@ impl Zip
 
         for index in first until .entries.count
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if Text.compareNames(entry.path.toSlice(), path, {natural: false}) != 0
             {
                 break
@@ -91,7 +91,7 @@ impl Zip
     }
 
     // Decodes a stored name or comment: as UTF-8 when `utf8` is set and the bytes are valid, as CP437 otherwise.
-    func text(bytes: const [..] u8, utf8: bool)->String
+    func text(bytes: [..] const u8, utf8: bool)->String
     {
         if not bytes.count
         {
@@ -122,7 +122,7 @@ impl Zip
 
     // The offset of the end record in `bytes`, the tail of the file: the last record whose comment
     // ends exactly with the file. `U64.Max` when there is none.
-    func findEndRecord(bytes: const [..] u8)->u64 fail
+    func findEndRecord(bytes: [..] const u8)->u64 fail
     {
         for scan in reversed(bytes.count - 21)
         {
@@ -143,7 +143,7 @@ impl Zip
 
     // Decodes the central directory entry at `at`, and the length of its record. An entry whose
     // name cleans down to nothing comes back with an empty path, for the caller to skip.
-    func readDirectoryEntry(data: const [..] u8, at: u64)->{entry: ZipEntry, length: u64} fail
+    func readDirectoryEntry(data: [..] const u8, at: u64)->{entry: ZipEntry, length: u64} fail
     {
         var result: #returntype
         if at > data.count or 46 > data.count - at
@@ -167,7 +167,7 @@ impl Zip
 
         result.length = totalLength
 
-        let entry = &result.entry
+        let entry = ref result.entry
         with entry
         {
             .flags            = try readU16(data, at + 8)
@@ -183,7 +183,7 @@ impl Zip
 
         let nameBytes  = data[at + 46 until at + 46 + nameLength]
         let extraBytes = data[at + 46 + nameLength until at + 46 + nameLength + extraLength]
-        try applyZip64Extra(extraBytes, &entry.uncompressedSize, &entry.compressedSize, &entry.localOffset, &diskNumber)
+        try applyZip64Extra(extraBytes, ref entry.uncompressedSize, ref entry.compressedSize, ref entry.localOffset, ref diskNumber)
         if diskNumber
         {
             fail Errors.UnsupportedFormatError{texts().err_MultiDiskEntry}
@@ -219,7 +219,7 @@ impl Zip
             let bytes = first.bytes()
             if bytes[0] == 0x1F and bytes[1] == 0x8B
             {
-                return try loadGzip(&file, fileSize)
+                return try loadGzip(ref file, fileSize)
             }
         }
 
@@ -230,7 +230,7 @@ impl Zip
             let first = try file.map(0, TarBlockSize)
             if isTarHeader(first.bytes())
             {
-                return try loadTar(&file, fileSize)
+                return try loadTar(ref file, fileSize)
             }
         }
 
@@ -271,7 +271,7 @@ impl Zip
         }
 
         // Validate the directory bounds before mapping its entries.
-        let directory = try directoryLocation(&file, tailOffset, bytes, endAt)
+        let directory = try directoryLocation(ref file, tailOffset, bytes, endAt)
         if directory.count > EntryLimit
         {
             fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
@@ -320,7 +320,7 @@ impl Zip
 
     // Reads and validates one bounded archive entry in memory, enforcing its size, compression,
     // and CRC before anything is written for a preview.
-    func loadEntry(archiveFileName: string, entry: const *ZipEntry)->Array!{u8} fail
+    func loadEntry(archiveFileName: string, entry: *const ZipEntry)->Array!{u8} fail
     {
         if entry.isDirectory
         {
@@ -438,7 +438,7 @@ impl Zip
         {
             plain.reserve(entry.uncompressedSize)
             var inflater: Compress.Inflate
-            try inflater.decompress(&plain, packed.toSlice(), maxOutputSize: entry.uncompressedSize)
+            try inflater.decompress(ref plain, packed.toSlice(), maxOutputSize: entry.uncompressedSize)
         }
 
         if plain.count != entry.uncompressedSize
@@ -455,7 +455,7 @@ impl Zip
     }
 
     // Writes one validated archive entry to `destination`, where an embedded file viewer opens it.
-    func extractEntry(archiveFileName: string, entry: const *ZipEntry, destination: string) fail
+    func extractEntry(archiveFileName: string, entry: *const ZipEntry, destination: string) fail
     {
         let plain = try loadEntry(archiveFileName, entry)
         var ownsDestination = false
@@ -519,7 +519,7 @@ private impl Zip
     const FlagUtf8      = 1_u16 << 11
 
     // Confirms the ustar marker before treating a file as TAR.
-    func isTarHeader(bytes: const [..] u8)->bool
+    func isTarHeader(bytes: [..] const u8)->bool
     {
         if bytes.count < TarBlockSize
         {
@@ -534,7 +534,7 @@ private impl Zip
     }
 
     // Reads an octal TAR number, rejecting base-256 encodings and invalid digits.
-    func tarOctal(bytes: const [..] u8)->u64 fail
+    func tarOctal(bytes: [..] const u8)->u64 fail
     {
         var result = 0_u64
         var digits = false
@@ -567,7 +567,7 @@ private impl Zip
         return result
     }
 
-    func tarField(bytes: const [..] u8)->string
+    func tarField(bytes: [..] const u8)->string
     {
         var length = 0_u64
         while length < bytes.count and bytes[length] != 0
@@ -578,7 +578,7 @@ private impl Zip
         return cast(string, bytes[until length])
     }
 
-    func tarDecimal(bytes: const [..] u8)->u64 fail
+    func tarDecimal(bytes: [..] const u8)->u64 fail
     {
         if not bytes.count
         {
@@ -600,7 +600,7 @@ private impl Zip
     }
 
     // Reads bounded POSIX PAX records, retaining the path and size overrides used by this reader.
-    func tarPaxOverrides(bytes: const [..] u8)->TarOverrides fail
+    func tarPaxOverrides(bytes: [..] const u8)->TarOverrides fail
     {
         var result: #returntype
         var at = 0_u64
@@ -675,7 +675,7 @@ private impl Zip
     }
 
     // Reads one RFC 1952 member, including optional header fields and its CRC/size trailer.
-    func decodeGzip(bytes: const [..] u8)->GzipDocument fail
+    func decodeGzip(bytes: [..] const u8)->GzipDocument fail
     {
         if bytes.count < 18 or bytes[0] != 0x1F or bytes[1] != 0x8B or bytes[2] != 8
         {
@@ -756,7 +756,7 @@ private impl Zip
         }
 
         var inflater: Compress.Inflate
-        try inflater.decompress(&result.bytes, bytes[at until trailerAt], maxOutputSize: PreviewLimit)
+        try inflater.decompress(ref result.bytes, bytes[at until trailerAt], maxOutputSize: PreviewLimit)
         if Hash.Crc32.compute(result.bytes.toSlice()) != (try readU32(bytes, trailerAt))
         {
             fail Errors.InvalidFormatError{texts().err_GzipChecksum}
@@ -797,7 +797,7 @@ private impl Zip
         if decoded.bytes.count >= TarBlockSize and isTarHeader(decoded.bytes.toSlice())
         {
             var result = try loadTarBytes(decoded.bytes.toSlice())
-            for &entry in result.entries
+            for ref entry in result.entries
             {
                 entry.isGzip = true
             }
@@ -835,7 +835,7 @@ private impl Zip
     }
 
     // Validates one POSIX header checksum, treating its checksum field as eight spaces.
-    func validTarChecksum(header: const [..] u8)->bool fail
+    func validTarChecksum(header: [..] const u8)->bool fail
     {
         let expected = try tarOctal(header[148 until 156])
         var actual   = 0_u64
@@ -855,7 +855,7 @@ private impl Zip
     }
 
     // Parses a bounded ustar archive from either a mapped file or a validated GZIP payload.
-    func loadTarBytes(bytes: const [..] u8)->Zip fail
+    func loadTarBytes(bytes: [..] const u8)->Zip fail
     {
         let fileSize    = bytes.count
         var result:     #returntype
@@ -1052,7 +1052,7 @@ private impl Zip
         0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4, 0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
         0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0]
 
-    func readU16(bytes: const [..] u8, at: u64)->u16 fail
+    func readU16(bytes: [..] const u8, at: u64)->u16 fail
     {
         if at > bytes.count or 2 > bytes.count - at
         {
@@ -1062,7 +1062,7 @@ private impl Zip
         return Math.make16(bytes[at + 1], bytes[at])
     }
 
-    func readU32(bytes: const [..] u8, at: u64)->u32 fail
+    func readU32(bytes: [..] const u8, at: u64)->u32 fail
     {
         if at > bytes.count or 4 > bytes.count - at
         {
@@ -1072,7 +1072,7 @@ private impl Zip
         return Math.make32(bytes[at + 3], bytes[at + 2], bytes[at + 1], bytes[at])
     }
 
-    func readU64(bytes: const [..] u8, at: u64)->u64 fail
+    func readU64(bytes: [..] const u8, at: u64)->u64 fail
     {
         let low  = try readU32(bytes, at)
         let high = try readU32(bytes, at + 4)
@@ -1122,7 +1122,7 @@ private impl Zip
     }
 
     // Replaces each directory field saturated at its 16- or 32-bit maximum with its ZIP64 extra-field value.
-    func applyZip64Extra(extra: const [..] u8, plain, packed, local, disk: *u64) fail
+    func applyZip64Extra(extra: [..] const u8, plain, packed, local, disk: *u64) fail
     {
         var at = 0_u64
         while at + 4 <= extra.count
@@ -1139,47 +1139,47 @@ private impl Zip
             {
                 var valueAt = at
                 let end     = at + length
-                if plain[] == Value32Overflow
+                if deref plain == Value32Overflow
                 {
                     if valueAt + 8 > end
                     {
                         fail Errors.InvalidFormatError{texts().err_Zip64Uncompressed}
                     }
 
-                    plain[] = try readU64(extra, valueAt)
+                    deref plain = try readU64(extra, valueAt)
                     valueAt += 8
                 }
 
-                if packed[] == Value32Overflow
+                if deref packed == Value32Overflow
                 {
                     if valueAt + 8 > end
                     {
                         fail Errors.InvalidFormatError{texts().err_Zip64Compressed}
                     }
 
-                    packed[] = try readU64(extra, valueAt)
+                    deref packed = try readU64(extra, valueAt)
                     valueAt  += 8
                 }
 
-                if local[] == Value32Overflow
+                if deref local == Value32Overflow
                 {
                     if valueAt + 8 > end
                     {
                         fail Errors.InvalidFormatError{texts().err_Zip64Offset}
                     }
 
-                    local[] = try readU64(extra, valueAt)
+                    deref local = try readU64(extra, valueAt)
                     valueAt += 8
                 }
 
-                if disk[] == Value16Overflow
+                if deref disk == Value16Overflow
                 {
                     if valueAt + 4 > end
                     {
                         fail Errors.InvalidFormatError{texts().err_Zip64Disk}
                     }
 
-                    disk[] = cast(u64, try readU32(extra, valueAt))
+                    deref disk = cast(u64, try readU32(extra, valueAt))
                 }
 
                 return
@@ -1195,7 +1195,7 @@ private impl Zip
     // record inside it. A saturated field sends the lookup through the ZIP64 locator and end record.
     func directoryLocation(file: *File.MappedFile,
                            tailOffset: u64,
-                           tail: const [..] u8,
+                           tail: [..] const u8,
                            endAt: u64)->{ offset, size, count: u64 } fail
     {
         with var result: #returntype

@@ -3,7 +3,7 @@ using Swag
 
 namespace GenericMkSliceLazyCodegen
 {
-    func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
+    func helperFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null)
     {
         if not buffer
         {
@@ -15,10 +15,10 @@ namespace GenericMkSliceLazyCodegen
         req.address = buffer
 
         let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-        talloc.free(&req)
+        talloc.free(ref req)
     }
 
-    func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null)->[*] void?
+    func helperRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null)->maybe [*] void
     {
         var req: AllocatorRequest
         req.address = buffer
@@ -26,7 +26,7 @@ namespace GenericMkSliceLazyCodegen
         req.oldSize = oldSize
 
         let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-        talloc.realloc(&req)
+        talloc.realloc(ref req)
         return req.address
     }
 
@@ -43,10 +43,10 @@ namespace GenericMkSliceLazyCodegen
         third:  u32
     }
 
-    struct(T) BufferBox
+    struct BufferBox!{T}
     {
-        allocator: IAllocator?
-        buffer:    [*] T?
+        allocator: maybe IAllocator
+        buffer:    maybe [*] T
         count:     u64
         capacity:  u64
     }
@@ -60,7 +60,7 @@ namespace GenericMkSliceLazyCodegen
                 return
             }
 
-            .buffer   = cast([*] T?, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+            .buffer   = cast(maybe [*] T, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
             .capacity = newCapacity
         }
 
@@ -71,7 +71,7 @@ namespace GenericMkSliceLazyCodegen
         }
 
         #[Inline]
-        mtd const toSlice()->const [..] T
+        mtd const toSlice()->[..] const T
         {
             return Swag.makeSlice(.buffer, .count)
         }
@@ -83,7 +83,7 @@ namespace GenericMkSliceLazyCodegen
         }
 
         #[Inline]
-        mtd const opCast()->const [..] T
+        mtd const opCast()->[..] const T
         {
             return .toSlice()
         }
@@ -103,7 +103,7 @@ namespace GenericMkSliceLazyCodegen
         }
     }
 
-    struct(T) Box
+    struct Box!{T}
     {
         values: BufferBox!{T}
     }
@@ -136,7 +136,7 @@ namespace GenericMkSliceLazyCodegen
         }
     }
 
-    struct(T) Nested
+    struct Nested!{T}
     {
         box: Box!{T}
     }
@@ -151,7 +151,7 @@ namespace GenericMkSliceLazyCodegen
     }
 
     #[Swag.NoInline]
-    func(T, N: s32) directCount(items: [N] T)->u64
+    func directCount!{T, N: s32}(items: [N] T)->u64
     {
         var values: BufferBox!{T}
         values.reserve(cast(u64, N))
@@ -166,7 +166,7 @@ namespace GenericMkSliceLazyCodegen
     }
 
     #[Swag.NoInline]
-    func(T, N: s32) nestedCount(items: [N] T)->u64
+    func nestedCount!{T, N: s32}(items: [N] T)->u64
     {
         var nested: Nested!{T}
         nested.box.values.reserve(cast(u64, N))

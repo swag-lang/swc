@@ -57,7 +57,7 @@ struct DocumentOutline
         section:   *SectionLabel
     }
 
-    canvasOwner:  *Wnd?
+    canvasOwner:  maybe *Wnd
     canvasGround: Color
     rows:         Array!{*ListLine}
     rowTitles:    Array!{String}
@@ -69,7 +69,7 @@ struct DocumentOutline
     loaded:       bool
     marking:      bool                   // Whether the selection is being moved to follow the reading, not by the reader.
     reading:      u64 = Swag.U64.Max     // Target last given to `markReading`, marked again when the rows change.
-    follow:       (func||())?            // Marks the heading of what the document shows now; set by the reader of that document.
+    follow:       maybe func||()            // Marks the heading of what the document shows now; set by the reader of that document.
     headings:     Array!{DocumentHeading}
     sigSelected:  SigArray!{func||(*Wnd, u64)}
     sigPublished: SigArray!{func||(*DocumentOutline)}     // Emitted after the headings listed changed.
@@ -81,10 +81,10 @@ impl DocumentOutline
     func create(host: Viewer.Host)->*DocumentOutline
     {
         host.application().resources.addEmbedded(FrenchOutlineStringsName, FrenchOutlineStrings)
-        Gui.registerStrings!{DocumentOutlineStrings}(&g_DocumentOutlineStrings, "scope.outline")
+        Gui.registerStrings!{DocumentOutlineStrings}(ref g_DocumentOutlineStrings, "scope.outline")
         let theme = host.contentParent().theme()
         let side  = host.createSidePanel(276,
-                                         theme.icon(.Outline, themeActionIconSize(&theme.metrics)),
+                                         theme.icon(.Outline, themeActionIconSize(ref theme.metrics)),
                                          g_DocumentOutlineStrings.title,
                                          floatingSurface: false,
                                          placement: .Left)
@@ -125,7 +125,7 @@ impl DocumentOutline
         {
             .dockStyle = .Top
             .margin    = {0, 8, 0, 0}
-            .setIcon(theme.icon(.Search, themeRowIconSize(&theme.metrics)))
+            .setIcon(theme.icon(.Search, themeRowIconSize(ref theme.metrics)))
             .setPlaceholder(g_DocumentOutlineStrings.filter)
             .updateFlags(.ClearButton)
             .sigTextChanged += func|panel = result|(edit) { panel.setFilter(edit.text()) }
@@ -286,14 +286,14 @@ impl DocumentOutline
 
     // Shows `headings`, rebuilding the rows only when a title, level or offset differs from what is
     // listed, so republishing the same outline does not reset the list.
-    mtd publish(headings: const [..] DocumentHeading)
+    mtd publish(headings: [..] const DocumentHeading)
     {
         var changed = .headings.count != headings.count
         if not changed
         {
             for heading, index in headings
             {
-                let previous = &.headings[index]
+                let previous = ref .headings[index]
                 if heading.title != previous.title or
                    heading.level != previous.level or
                    heading.sourceOffset != previous.sourceOffset
@@ -578,7 +578,7 @@ impl DocumentOutline
             return
         }
 
-        .load.start(.markdownFile, &loadMarkdownHeadings, me)
+        .load.start(.markdownFile, ref loadMarkdownHeadings, me)
         .refresh()
     }
 
@@ -598,7 +598,7 @@ impl IWnd for DocumentOutline
         }
 
         var headings: Array!{DocumentHeading}
-        .failure = .load.finish(&headings)
+        .failure = .load.finish(ref headings)
         .loaded  = true
         .publish(headings.toSlice())
     }

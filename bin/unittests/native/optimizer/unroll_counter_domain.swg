@@ -64,14 +64,14 @@ func highSum()->u64
 #test
 {
     var values: [4] u64
-    highOffset(&values[0])
+    highOffset(ref values[0])
     for i in 4
     {
         Swag.require(values[i] == 1000000000 + i)
     }
 
     var words: [4] u32
-    unsigned32(&words[0])
+    unsigned32(ref words[0])
     for i in 4
     {
         Swag.require(words[i] == 0xFFFFFFFB + i)
@@ -81,14 +81,14 @@ func highSum()->u64
 #test
 {
     var wide: [3] u64
-    unsigned64(&wide[0])
+    unsigned64(ref wide[0])
     for i in 3
     {
         Swag.require(wide[i] == 0xFFFFFFFFFFFFFFF9 + 2 * cast(u64, i))
     }
 
     var signed: [3] s64
-    signed64(&signed[0])
+    signed64(ref signed[0])
     for i in 3
     {
         Swag.require(signed[i] == 0x7FFFFFFFFFFFFFF9 + 2 * cast(s64, i))
@@ -98,7 +98,7 @@ func highSum()->u64
 #test
 {
     var values: [4] s32
-    signed32(&values[0])
+    signed32(ref values[0])
     for i in 4
     {
         Swag.require(values[i] == -4 + 2 * cast(s32, i))

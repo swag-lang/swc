@@ -7,7 +7,7 @@ struct ContextProbe
     isolated:    bool
 }
 
-func probeContext(thread: const *Threading.Thread)
+func probeContext(thread: *const Threading.Thread)
 {
     let probe   = cast(*ContextProbe, unwrap thread.userParam)
     let context = Swag.getContext()
@@ -25,7 +25,7 @@ func checkThreadContext() fail
     let probe = Memory.new!{ContextProbe}()
     defer Memory.delete(probe)
     probe.parent = Swag.getContext()
-    expect thread.init(&probeContext, probe)
+    expect thread.init(ref probeContext, probe)
     expect thread.start()
     thread.wait()
     Swag.require(probe.isolated)
@@ -54,7 +54,7 @@ func forwardOnce(value: u64)->u64 fail
 
 func forwardTwice(value: u64)->u64 fail => try forwardOnce(try forwardOnce(value))
 
-func probeErrors(thread: const *Threading.Thread)
+func probeErrors(thread: *const Threading.Thread)
 {
     let probe   = cast(*ErrorProbe, unwrap thread.userParam)
     var correct = true
@@ -77,7 +77,7 @@ func probeErrors(thread: const *Threading.Thread)
     for i in 4
     {
         probes[i].raises = i % 2 == 0
-        expect threads[i].init(&probeErrors, &probes[i])
+        expect threads[i].init(ref probeErrors, ref probes[i])
     }
 
     for i in 4

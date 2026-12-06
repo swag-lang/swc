@@ -50,14 +50,14 @@ private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlo
 {
     var rejected: Swag.Error
     discard catch Subtitle.Track.decode("reversed.srt",
-                                        "1\n00:00:02,000 --> 00:00:01,000\nInvalid cue\n") as rejected
+                                        "1\n00:00:02,000 --> 00:00:01,000\nInvalid cue\n") into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     discard catch Subtitle.Track.decode("nonfinite.srt",
-                                        "1\nnan:00 --> 00:00:01\nInvalid cue\n") as rejected
+                                        "1\nnan:00 --> 00:00:01\nInvalid cue\n") into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
-    discard catch Subtitle.Track.decode("unknown.caption", "plain text") as rejected
+    discard catch Subtitle.Track.decode("unknown.caption", "plain text") into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -77,7 +77,7 @@ private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlo
     #assert(#typeof(track) == *Subtitle.Track)
     defer Subtitle.Track.destroy(track)
     var text: String
-    track.copyCueContent(0, &text)
+    track.copyCueContent(0, ref text)
     Swag.require(text == "First caption.")
 }
 

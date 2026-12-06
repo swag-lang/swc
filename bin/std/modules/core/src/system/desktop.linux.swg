@@ -6,18 +6,18 @@ internal struct Context
 {
     internal
     {
-        libraryXfixes:                           *void?
+        libraryXfixes:                           maybe *void
         cursorReady:                             bool
         cursorBalance:                           s64
         xcb_xfixes_hide_cursor_checked:          Linux.xcb_xfixes_hide_cursor_checked_fn
         xcb_xfixes_show_cursor_checked:          Linux.xcb_xfixes_show_cursor_checked_fn
         screenIndex:                             s32
-        libraryRandr:                            *void?
-        library:                                 *void?
-        connection:                              *void?
+        libraryRandr:                            maybe *void
+        library:                                 maybe *void
+        connection:                              maybe *void
         screen:                                  Linux.xcb_screen_t
         uiThread:                                u64
-        windows:                                 *WindowState?
+        windows:                                 maybe *WindowState
         stopRequested:                           bool
         xcb_connect:                             Linux.xcb_connect_fn
         xcb_disconnect:                          Linux.xcb_disconnect_fn
@@ -70,9 +70,9 @@ internal struct WindowState
 {
     internal
     {
-        next:            *WindowState?
-        owner:           *Env.Window?
-        context:         *Context?
+        next:            maybe *WindowState
+        owner:           maybe *Env.Window
+        context:         maybe *Context
         id:              u32
         drawable:        Env.XcbDrawable
         deleteAtom:      u32
@@ -82,11 +82,11 @@ internal struct WindowState
     }
 }
 
-private var g_Context:      *Context?
+private var g_Context:      maybe *Context
 private var g_ContextMutex: Swag.Mutex
 private var g_Stopping:     bool
 
-internal func(T) symbol(library: *void, name: string)->T fail
+internal func symbol!{T}(library: *void, name: string)->T fail
 {
     // All symbol names are zero-terminated literals at this private boundary.
     let address = Linux.dlsym(library, name.buffer)
@@ -179,7 +179,7 @@ internal func ensure()->*Context fail
     state.xcb_send_event_checked      = try symbol!{Linux.xcb_send_event_checked_fn}(library, "xcb_send_event_checked")
     state.xcb_set_input_focus_checked = try symbol!{Linux.xcb_set_input_focus_checked_fn}(library, "xcb_set_input_focus_checked")
     var screenIndex: s32
-    let connection = state.xcb_connect(null, &screenIndex)
+    let connection = state.xcb_connect(null, ref screenIndex)
     if not connection
     {
         fail Swag.SystemError{"cannot allocate an X11 connection"}
@@ -196,7 +196,7 @@ internal func ensure()->*Context fail
     var screens = state.xcb_setup_roots_iterator(setup)
     while screenIndex > 0 and screens.rem > 0
     {
-        state.xcb_screen_next(&screens)
+        state.xcb_screen_next(ref screens)
         screenIndex -= 1
     }
 
@@ -205,7 +205,7 @@ internal func ensure()->*Context fail
         fail Swag.SystemError{"X11 display has no selected screen"}
     }
 
-    state.screen     = screens.data[]
+    state.screen     = deref screens.data
     state.connection = connection
     g_Context        = state
     return state
@@ -229,7 +229,7 @@ internal func check(state: *Context, cookie: Linux.xcb_void_cookie_t) fail
 
 // XCB assigns extension-cache identities to library-owned descriptors. Keep an acquired
 // extension library loaded for the whole connection lifetime instead of reopening it per query.
-internal func randrLibrary(state: *Context)->*void?
+internal func randrLibrary(state: *Context)->maybe *void
 {
     g_ContextMutex.lock()
     defer g_ContextMutex.unlock()
@@ -271,10 +271,10 @@ internal func requireUiThread(state: *Context) fail
 
 internal func atom(state: *Context, name: string)->u32 fail
 {
-    var error: *Linux.xcb_generic_error_t?
+    var error: maybe *Linux.xcb_generic_error_t
     let reply = state.xcb_intern_atom_reply(unwrap state.connection,
                                             state.xcb_intern_atom(state.connection, 0, cast(u16, name.count), name.buffer),
-                                            &error)
+                                            ref error)
     defer if error
     {
         Linux.free(error)

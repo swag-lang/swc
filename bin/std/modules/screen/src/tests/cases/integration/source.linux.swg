@@ -76,7 +76,7 @@ private func sharedSegmentCount()->u64 fail
                  pointOptions.width == cast(s32, bounds.width) and
                  pointOptions.height == cast(s32, bounds.height))
     var image: Image
-    let fresh = expect source.grabInto(&image)
+    let fresh = expect source.grabInto(ref image)
     Swag.require(fresh)
     Swag.require(image.width == cast(s32, bounds.width) and
                  image.height == cast(s32, bounds.height) and
@@ -98,7 +98,7 @@ private func sharedSegmentCount()->u64 fail
     let options = source.captureOptions()
     Swag.require(options.width == width and options.height == height)
     var image: Image
-    let fresh = expect source.grabInto(&image)
+    let fresh = expect source.grabInto(ref image)
     Swag.require(fresh)
     Swag.require(image.width == width and image.height == height and image.pixelFormat == .BGRA8)
 }
@@ -110,7 +110,7 @@ private func sharedSegmentCount()->u64 fail
     var capture = expect X11Capture.create()
     let x       = cast(s32, capture.desktopWidth())
     var failure: Swag.Error
-    discard catch Source.open({x, 0, 1, 1, false}) as failure
+    discard catch Source.open({x, 0, 1, 1, false}) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
 }
 
@@ -127,7 +127,7 @@ private func sharedSegmentCount()->u64 fail
                  not options.includeCursor)
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
     var image      = Image.create(8, 8, .RGBA8)
-    let firstFresh = expect source.grabInto(&image)
+    let firstFresh = expect source.grabInto(ref image)
     Swag.require(firstFresh)
     let firstCaptureTime = source.lastFrameCaptureMicroseconds()
     Swag.require(firstCaptureTime > 0)
@@ -144,7 +144,7 @@ private func sharedSegmentCount()->u64 fail
                  firstMetrics.copiedPixels == 320 * 240)
 
     Memory.set(image.pixels.storage(), 0x5A, image.byteCount)
-    let repeatedFresh = expect source.grabInto(&image, copyUnchanged: false)
+    let repeatedFresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(not repeatedFresh, "identical X11 pixels should not be a fresh frame")
     for byte in image.pixels
     {
@@ -158,13 +158,13 @@ private func sharedSegmentCount()->u64 fail
                  repeatedMetrics.changeDetectionMicroseconds > 0)
 
     image = Image.create(8, 8, .RGBA8)
-    let replacementFresh = expect source.grabInto(&image, copyUnchanged: false)
+    let replacementFresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(not replacementFresh and image.width == 320 and image.height == 240,
                  "a replacement target should receive the cached X11 frame")
     Swag.require(Memory.compare(image.pixels.storage(), source.pictures[0].pixels.storage(), image.byteCount) == 0)
 
     Memory.set(image.pixels.storage(), 0xA5, image.byteCount)
-    let copiedFresh = expect source.grabInto(&image)
+    let copiedFresh = expect source.grabInto(ref image)
     Swag.require(not copiedFresh and
                  Memory.compare(image.pixels.storage(), source.pictures[0].pixels.storage(), image.byteCount) == 0,
                  "default unchanged grabs should copy the cached frame")
@@ -187,7 +187,7 @@ private func sharedSegmentCount()->u64 fail
     expect source.reopen()
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
     Swag.require(source.lastFramePresentationMicroseconds() == 0)
-    let secondFresh = expect source.grabInto(&image, copyUnchanged: false)
+    let secondFresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(secondFresh)
     Swag.require(source.lastFrameCaptureMicroseconds() >= firstCaptureTime)
     Swag.require(image.width == 320 and image.height == 240)
@@ -201,18 +201,18 @@ private func sharedSegmentCount()->u64 fail
 #test
 {
     var source   = expect Source.open({0, 0, 320, 240, true})
-    let capture  = &source.sources[0].capture
+    let capture  = ref source.sources[0].capture
     let original = expect pointerPosition(capture)
     defer warpPointer(capture, original.x, original.y)
 
     warpPointer(capture, 48, 48)
     var image: Image
-    Swag.require(expect source.grabInto(&image, copyUnchanged: false))
+    Swag.require(expect source.grabInto(ref image, copyUnchanged: false))
     var previous = Image.create(image.width, image.height, .BGRA8)
     Memory.copy(previous.pixels.storage(), image.pixels.storage(), image.byteCount)
 
     warpPointer(capture, 240, 180)
-    let fresh = expect source.grabInto(&image, copyUnchanged: false)
+    let fresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(fresh, "cursor-only movement should create a fresh X11 frame")
     Swag.require(Memory.compare(previous.pixels.storage(), image.pixels.storage(), image.byteCount) != 0,
                  "cursor-only movement should change the composed X11 image")
@@ -224,7 +224,7 @@ private func sharedSegmentCount()->u64 fail
 {
     var source = expect Source.open({0, 0, 64, 48, false})
     var image: Image
-    let fresh  = expect source.grabInto(&image)
+    let fresh  = expect source.grabInto(ref image)
     Swag.require(fresh)
     let captureTime = source.lastFrameCaptureMicroseconds()
     let native      = source.sources[0]
@@ -232,18 +232,18 @@ private func sharedSegmentCount()->u64 fail
     let originalX   = native.options.x
     native.options.x = cast(s32, native.capture.desktopWidth())
     var failure: Swag.Error
-    discard catch source.reopen() as failure
+    discard catch source.reopen() into failure
     Swag.require(failure.value() is Errors.BadParameterError)
     Swag.require(source.lastFrameCaptureMicroseconds() == captureTime and
                  native.capture.nativeConnection() == connection)
 
     native.options.x = originalX
-    let staleAfterFailure = expect source.grabInto(&image, copyUnchanged: false)
+    let staleAfterFailure = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(not staleAfterFailure and source.lastFrameCaptureMicroseconds() == captureTime,
                  "a failed reopen should preserve the cached Linux frame")
     expect source.reopen()
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
-    let freshAfterReopen = expect source.grabInto(&image)
+    let freshAfterReopen = expect source.grabInto(ref image)
     Swag.require(freshAfterReopen and source.lastFrameCaptureMicroseconds() >= captureTime)
 }
 
@@ -261,9 +261,9 @@ private func sharedSegmentCount()->u64 fail
         {
             var source = expect Source.open({0, 0, 64, 48, false})
             var image: Image
-            discard expect source.grabInto(&image)
+            discard expect source.grabInto(ref image)
             let storage = image.pixels.storage()
-            let capture = &source.sources[0].capture
+            let capture = ref source.sources[0].capture
             if capture.shmData
             {
                 usedSharedMemory = true
@@ -274,10 +274,10 @@ private func sharedSegmentCount()->u64 fail
             let socket         = fileDescriptor(unwrap capture.connection)
             Swag.require(socket >= 0 and Linux.shutdown(socket, 0) == 0)
             var failure: Swag.Error
-            discard catch source.grabInto(&image) as failure
+            discard catch source.grabInto(ref image) into failure
             Swag.require(failure.value() is Swag.SystemError)
             expect source.reopen()
-            discard expect source.grabInto(&image)
+            discard expect source.grabInto(ref image)
             Swag.require(image.pixels.storage() == storage)
         }
 

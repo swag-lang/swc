@@ -26,7 +26,7 @@ const O_CLOEXEC   = 0x80000_s32
 const O_PATH      = 0x200000_s32
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func openat(dirfd: s32, pathname: const [*] u8, flags: s32, args: ...)->s32
+func openat(dirfd: s32, pathname: [*] const u8, flags: s32, args: ...)->s32
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 func fcntl(fd: s32, cmd: s32, args: ...)->s32

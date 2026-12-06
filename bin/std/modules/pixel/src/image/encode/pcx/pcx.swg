@@ -23,7 +23,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"PCX - ZSoft Paintbrush", ".pcx"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var settings: EncodeOptions
         if options.buffer != null
@@ -33,7 +33,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"PCX encoder options must be Pcx.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, unwrap options.buffer)[]
+            settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         let grayscale = image.pixelFormat == .Gray8
@@ -101,7 +101,7 @@ internal impl IImageEncoder for Encoder
                 length += encodePlane(packet + length, planar + plane * stride, stride)
             }
 
-            result.addBytes(Swag.makeSlice(cast(const [*] u8, packet), length), contiguous: false)
+            result.addBytes(Swag.makeSlice(cast([*] const u8, packet), length), contiguous: false)
         }
 
         if grayscale and not settings.monochrome
@@ -148,7 +148,7 @@ private func writeGrayPalette(result: *ConcatBuffer)
     }
 }
 
-private func binarySamples(pixels: const [..] u8)->bool
+private func binarySamples(pixels: [..] const u8)->bool
 {
     var i: u64
     while pixels.count - i >= 16
@@ -173,7 +173,7 @@ private func binarySamples(pixels: const [..] u8)->bool
     return true
 }
 
-private func writeBinaryScanline(target: [*] u8, source: const [*] u8, width, stride: u64)
+private func writeBinaryScanline(target: [*] u8, source: [*] const u8, width, stride: u64)
 {
     Memory.clear(target, stride)
     var x: u64
@@ -215,14 +215,14 @@ private func makeMasks()->[3][3] Simd.U8x16
 private const ColorMasks = #run makeMasks()
 
 #[Swag.Inline]
-private func(Channel: u64) packPlane(first, second, third: Simd.U8x16)->Simd.U8x16
+private func packPlane!{Channel: u64}(first, second, third: Simd.U8x16)->Simd.U8x16
 {
     return Simd.shuffle(first, ColorMasks[Channel][0]) |
            Simd.shuffle(second, ColorMasks[Channel][1]) |
            Simd.shuffle(third, ColorMasks[Channel][2])
 }
 
-private func writeColorScanline(target: [*] u8, source: const [*] u8, width, stride: u64, blueFirst: bool)
+private func writeColorScanline(target: [*] u8, source: [*] const u8, width, stride: u64, blueFirst: bool)
 {
     let first = target + (blueFirst ? 2 * stride : 0)
     let green = target + stride
@@ -256,7 +256,7 @@ private func writeColorScanline(target: [*] u8, source: const [*] u8, width, str
     }
 }
 
-private func encodePlane(target: [*] u8, source: const [*] u8, count: u64)->u64
+private func encodePlane(target: [*] u8, source: [*] const u8, count: u64)->u64
 {
     var input, output: u64
     let marker = Simd.splat(RunMarker)

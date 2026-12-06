@@ -58,7 +58,7 @@ func day5B()
     {
         if moveMode
         {
-            if not expect r.match(#raw "move (\d+) from (\d+) to (\d+)", l[])
+            if not expect r.match(#raw "move (\d+) from (\d+) to (\d+)", deref l)
             {
                 continue
             }

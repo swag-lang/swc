@@ -73,7 +73,7 @@ struct Track
     internal
     {
         textStorage:         String
-        allocationAllocator: IAllocator?
+        allocationAllocator: maybe IAllocator
         discardedCues:       u64
     }
 }
@@ -268,7 +268,7 @@ private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64} fail
     return {startSeconds: start, endSeconds: end}
 }
 
-private func joinCueLines(result: *String, lines: const [..] string, first, last: u64)
+private func joinCueLines(result: *String, lines: [..] const string, first, last: u64)
 {
     result.clear()
     var joined: String
@@ -328,7 +328,7 @@ private func decodeSubRip(track: *Track, source: string) fail
         }
 
         var text: String
-        joinCueLines(&text, lines.toSlice(), timeAt + 1, blockEnd)
+        joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd)
         if text.length
         {
             track.addCue(times.startSeconds, times.endSeconds, text.toString())
@@ -405,7 +405,7 @@ private func decodeWebVtt(track: *Track, source: string) fail
         }
 
         var text: String
-        joinCueLines(&text, lines.toSlice(), timeAt + 1, blockEnd)
+        joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd)
         if text.length
         {
             track.addCue(times.startSeconds, times.endSeconds, text.toString())
@@ -527,7 +527,7 @@ private func decodeSubStationAlpha(track: *Track, source: string) fail
         }
 
         var text: String
-        stripSubtitleMarkup(&text, textField ? commaTail(event, textField - 1) : commaField(event, 0))
+        stripSubtitleMarkup(ref text, textField ? commaTail(event, textField - 1) : commaField(event, 0))
         if text.length
         {
             track.addCue(start, end, text.toString())
@@ -579,7 +579,7 @@ private func decodeLyric(track: *Track, source: string) fail
         }
 
         var text: String
-        stripSubtitleMarkup(&text, Latin1.trim(line))
+        stripSubtitleMarkup(ref text, Latin1.trim(line))
         if text.length
         {
             for start in times
@@ -666,7 +666,7 @@ private func decodeMicroDvd(track: *Track, source: string) fail
         var text = String.from(line[secondClose + 1 to])
         text.replace('|'_rune, "\n")
         var clean: String
-        stripSubtitleMarkup(&clean, text.toString())
+        stripSubtitleMarkup(ref clean, text.toString())
         if clean.length
         {
             track.addCue(cast(f64, first) / framesPerSecond, cast(f64, last) / framesPerSecond, clean.toString())
@@ -693,7 +693,7 @@ impl Track
     mtd const copyDisplayName(result: *String)
     {
         result.clear()
-        result[] += .name.toString()
+        deref result += .name.toString()
     }
 
     // Copies the language tag into caller-owned storage.
@@ -701,7 +701,7 @@ impl Track
     mtd const copyLanguageTag(result: *String)
     {
         result.clear()
-        result[] += .language.toString()
+        deref result += .language.toString()
     }
 
     // Returns the decoded source syntax.
@@ -723,7 +723,7 @@ impl Track
     }
 
     // Borrows one cue, or returns null when `index` is outside the track.
-    mtd const cue(index: u64)->const *Cue? => index < .cues.count ? &.cues[index] : null
+    mtd const cue(index: u64)->maybe *const Cue => index < .cues.count ? ref .cues[index] : null
 
     // Borrows one cue's text, or returns an empty view when `index` is outside the track.
     #[Swag.NoInline]
@@ -745,7 +745,7 @@ impl Track
         result.clear()
         if index < .cues.count
         {
-            result[] += .cueContent(index)
+            deref result += .cueContent(index)
         }
     }
 
@@ -759,14 +759,14 @@ impl Track
 
     // Borrows the UTF-8 bytes for one cue. The pointer remains valid while the track is alive.
     #[Swag.NoInline]
-    mtd const cueTextData(index: u64)->const [*] u8?
+    mtd const cueTextData(index: u64)->maybe [*] const u8
     {
         if index >= .cues.count
         {
             return null
         }
 
-        return cast(const [*] u8, .textStorage.storage()) + .cues[index].textOffset
+        return cast([*] const u8, .textStorage.storage()) + .cues[index].textOffset
     }
 
     // Returns the UTF-8 byte count for one cue, or zero outside the track.
@@ -775,7 +775,7 @@ impl Track
 
     // Borrows the display-name bytes. Use [[Video.Subtitle.Track.displayNameLength]] for the size.
     #[Swag.NoInline]
-    mtd const displayNameData()->const [*] u8? => .name.buffer
+    mtd const displayNameData()->maybe [*] const u8 => .name.buffer
 
     // Returns the display-name byte count.
     #[Swag.NoInline]
@@ -783,7 +783,7 @@ impl Track
 
     // Borrows the language-tag bytes. Use [[Video.Subtitle.Track.languageTagLength]] for the size.
     #[Swag.NoInline]
-    mtd const languageTagData()->const [*] u8? => .language.buffer
+    mtd const languageTagData()->maybe [*] const u8 => .language.buffer
 
     // Returns the language-tag byte count.
     #[Swag.NoInline]
@@ -836,7 +836,7 @@ impl Track
     func decode(fileName, source: string)->Track fail
     {
         var result: #returntype
-        try Track.decodeInto(&result, fileName, source)
+        try Track.decodeInto(ref result, fileName, source)
         return result
     }
 
@@ -885,7 +885,7 @@ impl Track
     func load(fileName: string)->Track fail
     {
         var result: #returntype
-        try Track.loadInto(&result, fileName)
+        try Track.loadInto(ref result, fileName)
         return result
     }
 
@@ -976,7 +976,7 @@ impl Track
     {
         let content = .format == .SubStationAlpha ? commaTail(text, 7) : text
         var clean: String
-        stripSubtitleMarkup(&clean, content)
+        stripSubtitleMarkup(ref clean, content)
         if not clean.isEmpty()
         {
             .addCue(startSeconds, endSeconds, clean.toString())
@@ -1005,7 +1005,7 @@ impl Track
     mtd const presentationAt(seconds: f64)->Presentation
     {
         var result: #returntype
-        result.nextChangeSeconds = .copyPresentationAt(seconds, &result.text)
+        result.nextChangeSeconds = .copyPresentationAt(seconds, ref result.text)
         return result
     }
 
@@ -1034,7 +1034,7 @@ impl Track
                 result.append('\n'_rune)
             }
 
-            result[]   += .cueContent(index)
+            deref result   += .cueContent(index)
             nextChange = Math.min(nextChange, cue.endSeconds)
         }
 

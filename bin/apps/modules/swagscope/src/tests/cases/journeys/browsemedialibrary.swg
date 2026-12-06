@@ -15,7 +15,7 @@ using Core, Gui, Pixel
     var app: Application
     app.setAppIcon(expect Image.decode(".png", AppIcon))
     app.setStatePath(Path.combine(library.root, "settings.scc"))
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(40, 40, 1100, 790, surfaceId: "scope-explorer-journey")
     surface.setTitle(ProductName)
     let window = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
@@ -33,7 +33,7 @@ using Core, Gui, Pixel
     Swag.require(not explorer.entries[explorer.shown[0]].movie.title.isEmpty())
     explorer.grid.select(0)
     window.toggleInformation()
-    let sheetReady = func|window, &selectedName|()->bool
+    let sheetReady = func|window, ref selectedName|()->bool
     {
         return window.infoSheet.isLocallyVisible() and
                Utf8.contains(window.infoSheet.text(), selectedName.toString())
@@ -54,7 +54,7 @@ using Core, Gui, Pixel
     {
         explorer.setArtworkSource(.Local)
         expect library.waitForLibrary(window, "local video frames", films)
-        for &entry in explorer.entries where entry.texture.isValid()
+        for ref entry in explorer.entries where entry.texture.isValid()
         {
             Swag.require(entry.texture.width > entry.texture.height)
         }
@@ -78,7 +78,7 @@ using Core, Gui, Pixel
 
     var selectedFile = String.from(explorer.entries[explorer.shown[0]].path)
     explorer.activate(explorer.shown[0])
-    let filmReady = func|window, &selectedFile|()->bool
+    let filmReady = func|window, ref selectedFile|()->bool
     {
         if window.currentFile != selectedFile or
            window.currentView == null or
@@ -87,7 +87,7 @@ using Core, Gui, Pixel
             return false
         }
 
-        let instance = &window.instances[window.activeChoiceIndex]
+        let instance = ref window.instances[window.activeChoiceIndex]
         Swag.require(instance.failureReason.isEmpty())
         return not instance.isLoading or not instance.isLoading()
     }

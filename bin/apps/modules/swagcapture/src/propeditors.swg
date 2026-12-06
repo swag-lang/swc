@@ -7,15 +7,15 @@ struct AlignEditor {}
 
 impl IPropertyEditor for AlignEditor
 {
-    mtd impl canEdit(type: typeinfo?)->bool => type == FormTextAlign
+    mtd impl canEdit(type: maybe typeinfo)->bool => type == FormTextAlign
 
-    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem
+    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem
     {
         let item  = list.addItem(value, data, parent)
         let align = cast(*FormTextAlign, unwrap data)
         let vert  = value.name == #nameof(FormText.alignVert)
 
-        var combo: *ComboBox?
+        var combo: maybe *ComboBox
         if list.kind == .Panel
         {
             if item.label != null
@@ -55,13 +55,13 @@ impl IPropertyEditor for AlignEditor
                 return
             }
 
-            align[] = Values[index]
+            deref align = Values[index]
             list.commitItemChange(item)
         }
 
         item.sigRefresh += func|align, combon|(_)
         {
-            for v, i in Values where align[] == v
+            for v, i in Values where deref align == v
             {
                 combon.setSelectedIndex(cast(u32, i), notify: false)
             }

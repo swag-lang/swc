@@ -239,7 +239,7 @@ impl SceneTabs
 
         width = Math.max(width - Gap, 0)
         var x = 0.0
-        for &item in .items
+        for ref item in .items
         {
             item.rect.x = x
             x += item.rect.width + Gap
@@ -308,7 +308,7 @@ impl SceneTabs
         var path, location: String
         if scene.views.count == 1 and not scene.views[0].path.isEmpty()
         {
-            let view = &scene.views[0]
+            let view = ref scene.views[0]
             path     = view.path
             location = path
             let document  = view.document
@@ -525,9 +525,9 @@ impl ViewerWorkspace
                 if mouse.kind == .Released and control.mouseCapture() == control
                 {
                     // Let the button release its capture without activating the old action.
-                    var leave = mouse[]
+                    var leave = deref mouse
                     leave.kind = .Leave
-                    control.sendEvent(&leave)
+                    control.sendEvent(ref leave)
                 }
             }
 
@@ -607,7 +607,7 @@ impl ViewerWorkspace
         }
     }
 
-    mtd cellRect(scene: const *ViewerScene, index: u64)->Math.Rectangle
+    mtd cellRect(scene: *const ViewerScene, index: u64)->Math.Rectangle
     {
         let top  = .gridBody().y
         let body = .clientRect()
@@ -624,7 +624,7 @@ impl ViewerWorkspace
         return rect
     }
 
-    mtd dropRect(scene: const *ViewerScene, index: u64)->Math.Rectangle
+    mtd dropRect(scene: *const ViewerScene, index: u64)->Math.Rectangle
     {
         var rect    = .cellRect(scene, index)
         let compare = .comparison
@@ -664,7 +664,7 @@ impl ViewerWorkspace
         return rect
     }
 
-    mtd paintDropHighlight(painter: *Painter, scene: const *ViewerScene)
+    mtd paintDropHighlight(painter: *Painter, scene: *const ViewerScene)
     {
         let index = .dropView
         if index == Swag.U64.Max
@@ -720,7 +720,7 @@ impl ViewerWorkspace
 
     // The seams belong to the ground between cells, including vacant ones. The shared
     // title strip and any panels that open over the workspace keep their own ground.
-    mtd paintGridDividers(painter: *Painter, scene: const *ViewerScene)
+    mtd paintGridDividers(painter: *Painter, scene: *const ViewerScene)
     {
         let grid = scene.dimensions()
         let cols = cast(u64, grid.x)
@@ -967,7 +967,7 @@ impl ViewerWorkspace
         }
     }
 
-    mtd documentAtPointer(position: Math.Point)->*ViewerWindow?
+    mtd documentAtPointer(position: Math.Point)->maybe *ViewerWindow
     {
         let scene = .scene()
         if scene
@@ -985,7 +985,7 @@ impl ViewerWorkspace
         return null
     }
 
-    mtd updateHoveredDocument(document: *ViewerWindow?)
+    mtd updateHoveredDocument(document: maybe *ViewerWindow)
     {
         if document == .hoveredDocument
         {
@@ -1000,7 +1000,7 @@ impl ViewerWorkspace
         }
     }
 
-    mtd isHoveredDocument(document: *ViewerWindow?)->bool => .hoveredDocument == document
+    mtd isHoveredDocument(document: maybe *ViewerWindow)->bool => .hoveredDocument == document
 
     private mtd maximizedWorkBottom()->f32
     {
@@ -1032,7 +1032,7 @@ impl ViewerWorkspace
                 discard .app().animator.leave(.maxHint)
             }
 
-            .stopTimer(&.maxHintTimer)
+            .stopTimer(ref .maxHintTimer)
             return
         }
 
@@ -1051,7 +1051,7 @@ impl ViewerWorkspace
         .layoutMaximizedHint()
         hint.bringToFront()
         discard .app().animator.arrive(hint)
-        .stopTimer(&.maxHintTimer)
+        .stopTimer(ref .maxHintTimer)
         .maxHintTimer = .addTimer(ViewerWindow.ViewerBarLinger)
     }
 
@@ -1067,7 +1067,7 @@ impl ViewerWorkspace
         .primary.dropHighlight.hide()
     }
 
-    mtd vacantCellAt(scene: const *ViewerScene, point: Math.Point)->u64
+    mtd vacantCellAt(scene: *const ViewerScene, point: Math.Point)->u64
     {
         if (.isTiled() or scene.views.isEmpty()) and not .comparisonVisible()
         {
@@ -1174,7 +1174,7 @@ impl ViewerWorkspace
         return true
     }
 
-    private mtd fillGrid(paths: const [..] String, start: u64)->bool
+    private mtd fillGrid(paths: [..] const String, start: u64)->bool
     {
         let scene = .scene()
         if not scene or

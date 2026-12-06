@@ -11,20 +11,20 @@ private const DitherP: [16] u8 = [64, 80, 32, 96, 48, 80, 64, 48, 80, 64, 80, 48
 private const DitherQ: [16] u8 = [64, 48, 96, 32, 80, 48, 48, 64, 64, 64, 80, 48, 32, 96, 48, 64]
 
 #[Swag.Inline]
-private func loadEdgeRow(source: const [*] u8)->Simd.S16x8
+private func loadEdgeRow(source: [*] const u8)->Simd.S16x8
 {
-    let low = cast(u64, cast(const [*] u32, source)[0])
+    let low = cast(u64, cast([*] const u32, source)[0])
     return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(low))))
 }
 
 #[Swag.Inline]
-private func loadLowEdge8(source: const [*] u8)->Simd.U8x16
+private func loadLowEdge8(source: [*] const u8)->Simd.U8x16
 {
-    return cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, source)[0]))
+    return cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, source)[0]))
 }
 
 #[Swag.Inline]
-private func(Vertical: bool, Column: u64) loadEdgeSamples(source: const [*] u8, stride: s32, left, right: Simd.U8x16)->Simd.S16x8
+private func loadEdgeSamples!{Vertical: bool, Column: u64}(source: [*] const u8, stride: s32, left, right: Simd.U8x16)->Simd.S16x8
 {
     #static if Vertical
     {
@@ -51,7 +51,7 @@ private func storeEdgeRows(destination: [*] u8, stride: s32, a, b, c, d: Simd.S1
 }
 
 // Work on the four independent sample positions along the edge.
-private func(Vertical: bool) filterPackedEdge(source: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge: bool)
+private func filterPackedEdge!{Vertical: bool}(source: [*] u8, stride, dither, limitQ, limitP, alpha, beta, beta2: s32, chroma, edge: bool)
 {
     var left, right: Simd.U8x16
     #static if Vertical
@@ -102,8 +102,8 @@ private func(Vertical: bool) filterPackedEdge(source: [*] u8, stride, dither, li
             // Both the weighted samples and rounding fit in signed 16-bit lanes.
             let p3      = loadEdgeSamples!{Vertical, 0}(source, stride, left, right)
             let q3      = loadEdgeSamples!{Vertical, 7}(source, stride, left, right)
-            let ditherP = loadEdgeRow(&DitherP[dither])
-            let ditherQ = loadEdgeRow(&DitherQ[dither])
+            let ditherP = loadEdgeRow(ref DitherP[dither])
+            let ditherQ = loadEdgeRow(ref DitherQ[dither])
             let limit   = Simd.splat(cast(s16, (((limitP + limitQ) >> 1) + 3)))
             let clamp   = flags != zero
             let centre  = 26 * (p0 + q0)
@@ -240,7 +240,7 @@ func filterFrame(frame: *Frame)
     {
         for column in frame.columns
         {
-            let block = &frame.blocks[row * frame.columns + column]
+            let block = ref frame.blocks[row * frame.columns + column]
             if block.kind <= Intra16 or block.kind == Mixed16
             {
                 block.cbp     |= 65535
@@ -274,7 +274,7 @@ func filterFrame(frame: *Frame)
                 clips[i]  = FilterClip[(strong[i] ? 64 : 32) + quant]
                 if available[i]
                 {
-                    let block = &frame.blocks[neighbours[i]]
+                    let block = ref frame.blocks[neighbours[i]]
                     cbp[i]       = block.cbp & 65535
                     masks[i]     = block.deblock
                     chroma[i][0] = (block.cbp >> 16) & 15
@@ -307,7 +307,7 @@ func filterFrame(frame: *Frame)
                     let bit         = cast(u32, (y * 4 + x))
                     let currentClip = (all & (1 << bit)) != 0 ? clips[0] : 0
                     let dither      = y > 0 ? y * 4 + x : x * 4
-                    let plane       = &frame.planes[0]
+                    let plane       = ref frame.planes[0]
                     let dst         = plane.at(cast(s32, column) * 16 + x * 4, cast(s32, row) * 16 + y * 4)
                     if (horizontalMask & (16 << bit)) != 0
                     {
@@ -352,7 +352,7 @@ func filterFrame(frame: *Frame)
                     hm &= ~(3_u32 << 4)
                 }
 
-                let plane = &frame.planes[channel + 1]
+                let plane = ref frame.planes[channel + 1]
                 for y in 2_s32
                 {
                     for x in 2_s32

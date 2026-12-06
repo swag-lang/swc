@@ -71,7 +71,7 @@ impl SlideTheme
         var token: Package.Token
         var color: String
         var inColor = false
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start and
                (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))
@@ -154,7 +154,7 @@ impl SlideTheme
         var scan = Package.Scanner.create(source)
         var token:     Package.Token
         var textStyle: string = ""
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {

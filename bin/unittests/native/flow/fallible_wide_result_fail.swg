@@ -44,7 +44,7 @@ func makeBig(ok: bool)->Big fail
 #test
 {
     var errOutcome: Swag.Error
-    let v   = catch makeSmall(false) as errOutcome orelse Small{}
+    let v   = catch makeSmall(false) into errOutcome orelse Small{}
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(v.a == 0)
@@ -53,7 +53,7 @@ func makeBig(ok: bool)->Big fail
 #test
 {
     var errOutcome: Swag.Error
-    let v   = catch makeBig(false) as errOutcome orelse Big{}
+    let v   = catch makeBig(false) into errOutcome orelse Big{}
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(v.data[0] == 0)
@@ -63,7 +63,7 @@ func makeBig(ok: bool)->Big fail
 #test
 {
     var errOutcome: Swag.Error
-    let v   = catch makeBig(true) as errOutcome orelse Big{}
+    let v   = catch makeBig(true) into errOutcome orelse Big{}
     let err = errOutcome.value()
     Swag.require(err == null)
     Swag.require(v.data[0] == 1)

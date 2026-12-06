@@ -19,7 +19,7 @@ struct AutoScopeRequest
 #test
 {
     var requestStorage: AutoScopeRequest
-    let request = &requestStorage
+    let request = ref requestStorage
     request.mode = .Realloc
     if request.mode == .Realloc {}
     Swag.require(request.mode == .Realloc)

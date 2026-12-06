@@ -28,8 +28,8 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     host.notify(.ThemeChanged)
     window.applyLayout()
 
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, Format.toString("%.%", name, dark ? "encre" : "papier"))
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, Format.toString("%.%", name, dark ? "encre" : "papier"))
 }
 
 // What the list looks like, against `vault.list`: a title, one vault mounted on its own ground
@@ -39,9 +39,9 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     fillPictureList(window)
-    assertSurfaceGolden(&host, window, true, "list")
+    assertSurfaceGolden(ref host, window, true, "list")
 }
 
 // The pointer on a locked vault raises its row and names what choosing it does, against
@@ -50,12 +50,12 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     fillPictureList(window)
     window.applyLayout()
     host.moveMouse(window.list.rows[1].surfaceRect().center())
     Swag.require(window.list.rows[1].hovered)
-    assertSurfaceGolden(&host, window, false, "list.hover")
+    assertSurfaceGolden(ref host, window, false, "list.hover")
 }
 
 // The window without a vault, as privacy mode leaves it at every start, against `vault.home.paper`.
@@ -63,8 +63,8 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
-    assertSurfaceGolden(&host, window, false, "home")
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
+    assertSurfaceGolden(ref host, window, false, "home")
 }
 
 // The Encre home while a file is dragged over it, with the Voltage target around the content.
@@ -72,17 +72,17 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     host.theme.setDark()
     host.notify(.ThemeChanged)
     window.applyLayout()
 
     var point = window.surfaceRect().center()
-    window.surface!.surfaceToScreen(&point)
+    window.surface!.surfaceToScreen(ref point)
     Swag.require(host.dragFilesOver(point, ["/vaults/private"]) == DropEffect.Copy)
     Swag.require(window.dropHighlight.isLocallyVisible())
     Swag.require(not window.dropHighlight.prompt.isLocallyVisible())
-    assertSurfaceGolden(&host, window, true, "drop")
+    assertSurfaceGolden(ref host, window, true, "drop")
     host.cancelDrag()
 }
 
@@ -91,10 +91,10 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     fillPictureList(window)
     window.chooseVault("/vault.bin")
-    assertSurfaceGolden(&host, window, false, "unlock")
+    assertSurfaceGolden(ref host, window, false, "unlock")
 }
 
 // The French explanation of a failed mount stays readable at minimum window width.
@@ -103,7 +103,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer host.shutdown()
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -116,7 +116,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     // Finishing the mount refreshes the host's destinations. Use the same one on every platform.
     useTestDestination(window)
     window.list.arrange()
-    assertSurfaceGolden(&host, window, true, "mount.failure")
+    assertSurfaceGolden(ref host, window, true, "mount.failure")
 }
 
 // A failed mount uses the error as the title and puts the native code under the explanation.
@@ -125,7 +125,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25)
+    let window = testSetupMainWindow(ref host, 1.25)
     defer host.shutdown()
     host.theme.setLight()
     host.notify(.ThemeChanged)
@@ -133,9 +133,9 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     host.notify(.LanguageChanged)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -149,8 +149,8 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
                 let detail = unwrap dialog.detailLabel
                 Swag.require(detail.text() == Format.toString(texts.msg_ErrorCode, 5))
                 let image = host.renderSurface(surface)
-                Pixel.Testing.assertImageGolden(&image, "mount.error.dialog.papier")
-                captured[] = true
+                Pixel.Testing.assertImageGolden(ref image, "mount.error.dialog.papier")
+                deref captured = true
                 dialog.closeWithResult(Dialog.BtnOk)
                 return
             }
@@ -167,7 +167,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer host.shutdown()
 
     host.theme.setDark()
@@ -181,18 +181,18 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     host.settleAnimations(window)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         let menu = unwrap host.capturedPopupMenu()
         Swag.require(menu.items.count == 3)
-        let image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "unlock.modify.encre")
-        captured[] = true
+        let image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "unlock.modify.encre")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -206,7 +206,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     defer host.shutdown()
 
     host.theme.setLight()
@@ -219,9 +219,9 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     host.settleAnimations(window)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -229,9 +229,9 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
         let menu = unwrap host.capturedPopupMenu()
         Swag.require(menu.items.count == 11)
         Swag.require(menu.items[1]!.separator and menu.items[4]!.separator and menu.items[8]!.separator)
-        let image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "list.context.papier")
-        captured[] = true
+        let image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "list.context.papier")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -244,13 +244,13 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     window.showPage(.Create, animate: false)
     window.createPath.setText("/home/vault/Documents/papiers.bin")
 
     // The room left on a volume belongs to the machine, so the picture states it.
     window.createPage.showFreeSpace(212_u64 * 1024 * 1024 * 1024, "/")
-    assertSurfaceGolden(&host, window, true, "create")
+    assertSurfaceGolden(ref host, window, true, "create")
 }
 
 // The randomisation of a new container, against `vault.progress`.
@@ -258,11 +258,11 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     window.progressPage.begin("/home/vault/papiers.bin", .Randomizing)
     window.progressPage.setProgress(0.62, 159 * 1024 * 1024, 256 * 1024 * 1024, 12)
     window.showPage(.Progress, animate: false)
-    assertSurfaceGolden(&host, window, false, "progress")
+    assertSurfaceGolden(ref host, window, false, "progress")
 }
 
 // The privacy page, against `vault.options`.
@@ -270,10 +270,10 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     window.optionsPage.driverAction?.hide()
     window.showPage(.Options, animate: false)
-    assertSurfaceGolden(&host, window, true, "options")
+    assertSurfaceGolden(ref host, window, true, "options")
 }
 
 // File actions stay first above the chosen vault, including French at a non-default scale.
@@ -282,7 +282,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25)
+    let window = testSetupMainWindow(ref host, 1.25)
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
@@ -292,8 +292,8 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     window.openVault("/vaults/example")
     window.lens.open()
     Swag.require(window.lens.chosenEntry()!.id == VaultCommands.NewVault)
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "surface.lens.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "surface.lens.paper")
 }
 
 // The timeout menu floats above the actual privacy form, with its neighbouring controls visible.
@@ -301,24 +301,24 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     window.optionsPage.driverAction?.hide()
     window.showPage(.Options, animate: false)
     window.unmountOnIdle.toggle()
     window.applyLayout()
     host.finishAnimations()
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.capturedPopupMenu() != null)
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "options.timeout.menu")
-        captured[] = true
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "options.timeout.menu")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -331,7 +331,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
 
     var options: FormDlgOptions
     options.title = appStrings().dlg_TitleChangeKeyFiles
@@ -349,7 +349,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     Swag.require(field.files.lineCount() == 10)
 
     let image = host.renderSurface(unwrap dialog.surface)
-    Pixel.Testing.assertImageGolden(&image, "keyfiles.encre")
+    Pixel.Testing.assertImageGolden(ref image, "keyfiles.encre")
 }
 
 // A resize with custom capacity shows the capacity option, value and unit in reading order.
@@ -358,7 +358,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25)
+    let window = testSetupMainWindow(ref host, 1.25)
     defer host.shutdown()
     host.theme.setLight()
     host.notify(.ThemeChanged)
@@ -373,7 +373,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     dialog.fitHeightToContent(dialog.form.measure({dialog.form.position.width, 0}).preferred.y)
     dialog.applyLayout()
     let image = host.renderSurface(unwrap dialog.surface)
-    Pixel.Testing.assertImageGolden(&image, "resize.papier")
+    Pixel.Testing.assertImageGolden(ref image, "resize.papier")
 }
 
 // The longest vault form keeps its warning, access fields, and actions visible together.
@@ -382,7 +382,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25)
+    let window = testSetupMainWindow(ref host, 1.25)
     defer host.shutdown()
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -395,7 +395,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
     Swag.require(fields.keyFiles.empty.isLocallyVisible())
     Swag.require(fields.keyFiles.remove.position.right() <= fields.keyFiles.actions.clientRect().right() + 0.5)
     let image = host.renderSurface(unwrap dialog.surface)
-    Pixel.Testing.assertImageGolden(&image, "hidden.create.encre")
+    Pixel.Testing.assertImageGolden(ref image, "hidden.create.encre")
 }
 
 // Mount keeps the chosen key files visible in the unfolded card instead of opening another form.
@@ -403,7 +403,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: PictureWidth, height: PictureHeight)
+    let window = testSetupMainWindow(ref host, width: PictureWidth, height: PictureHeight)
     fillPictureList(window)
     window.chooseVault("/vault.bin")
     let titleX = window.list.title.position.x
@@ -414,6 +414,6 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 
     window.list.refresh()
     window.list.card.toggleKeyFiles()
-    assertSurfaceGolden(&host, window, true, "unlock.keys")
+    assertSurfaceGolden(ref host, window, true, "unlock.keys")
     Swag.require(window.list.title.position.x == titleX)
 }

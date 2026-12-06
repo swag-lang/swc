@@ -26,7 +26,7 @@ func checkSoftwareAacTail(rate: u32, channels: u16) fail
     let pacer    = try FramePacer.create(try FrameRate.create(30, 1), rate, 90_000)
     for frame in 4_u64
     {
-        try recorder.addFrame(&image, try pacer.slotAt(frame))
+        try recorder.addFrame(ref image, try pacer.slotAt(frame))
     }
 
     var source: Array!{s16}
@@ -62,7 +62,7 @@ func checkSoftwareAacTail(rate: u32, channels: u16) fail
     Swag.require(sound.sampleFrameCount() == Frames)
     Swag.require(Math.abs(sound.timelineStartSeconds()) < 0.000001)
     var decoded: Array!{s16}
-    try sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    try sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -93,7 +93,7 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
     let image    = videoGrayImage(16, 16, 96)
     var recorder = try Mp4.SoftwareRecording.create(path, 16, 16, 90_000, rate, 1)
     let pacer    = try FramePacer.create(try FrameRate.create(30, 1), rate, 90_000)
-    try recorder.addFrame(&image, try pacer.slotAt(0))
+    try recorder.addFrame(ref image, try pacer.slotAt(0))
     var samples: Array!{s16}
     samples.resize(frames)
     try recorder.addAudioFrames(samples.toSlice())
@@ -105,7 +105,7 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
         var prefix = try Reader.open(snapshot)
         Swag.require(prefix.frameCount() == 1)
         var picture: PlanarFrame
-        try prefix.decodeFramePlanesInto(&picture, 0)
+        try prefix.decodeFramePlanesInto(ref picture, 0)
         Swag.require(picture.width == 16 and picture.height == 16)
     }
 
@@ -114,7 +114,7 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
     let sound  = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleFrameCount() == frames)
     var decoded: Array!{s16}
-    try sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    try sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -149,12 +149,12 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
     let path = videoTempPath("mp4-software-two-aac-tails", "mp4")
     defer discard catch File.delete(path)
     let configs: [2] Mp4.SoftwareAudioConfig = [{48_000, 1}, {48_000, 2}]
-    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(&configs[0], configs.count))
+    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref configs[0], configs.count))
     let image    = videoGrayImage(16, 16, 96)
     let pacer    = expect FramePacer.create(expect FrameRate.create(30, 1), 48_000, 90_000)
     for frame in 3_u64
     {
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
     }
 
     var mic:    [2_501] s16
@@ -170,8 +170,8 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
         system[frame * 2 + 1] = cast(s16, frame % 53)
     }
 
-    expect recorder.addAudioFrames(Swag.makeSlice(&mic[0], mic.count), 0)
-    expect recorder.addAudioFrames(Swag.makeSlice(&system[0], system.count), 1)
+    expect recorder.addAudioFrames(Swag.makeSlice(ref mic[0], mic.count), 0)
+    expect recorder.addAudioFrames(Swag.makeSlice(ref system[0], system.count), 1)
     expect recorder.end()
     var reader = expect Reader.open(path)
     Swag.require(reader.audioTrackCount() == 2)
@@ -182,7 +182,7 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
         let sound = unwrap reader.audioTrack(cast(u32, index))
         Swag.require(sound.sampleFrameCount() == Expected[index])
         var decoded: Array!{s16}
-        expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+        expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
         {
             decoded.add(part)
             return true
@@ -199,9 +199,9 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
     let image    = videoGrayImage(16, 16, 90)
     var recorder = expect Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 1)
     let pacer    = expect FramePacer.create(expect FrameRate.create(30, 1), 48_000, 90_000)
-    expect recorder.addFrame(&image, expect pacer.slotAt(0))
+    expect recorder.addFrame(ref image, expect pacer.slotAt(0))
     var source: [2_501] s16
-    expect recorder.addAudioFrames(Swag.makeSlice(&source[0], source.count))
+    expect recorder.addAudioFrames(Swag.makeSlice(ref source[0], source.count))
     expect recorder.end()
     scope
     {
@@ -222,13 +222,13 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
 
     var video = expect H264.Encoder.create(16, 16)
     var nv12: Nv12Frame
-    expect nv12.convertFrom(&image)
+    expect nv12.convertFrom(ref image)
     let videoTime = resumed.videoEndTime()
-    expect resumed.addPacket(expect video.encode(&nv12, videoTime, 3_000))
+    expect resumed.addPacket(expect video.encode(ref nv12, videoTime, 3_000))
     var audio = expect Aac.StreamEncoder.create(48_000, 1)
     var silence: [1_024] s16
     var packet:  Array!{u8}
-    Swag.require(expect audio.push(Swag.makeSlice(&silence[0], silence.count), &packet) == 1_024)
+    Swag.require(expect audio.push(Swag.makeSlice(ref silence[0], silence.count), ref packet) == 1_024)
     expect resumed.addAudioPacket(EncodedPacket{packet.toSlice(), 4_096, 4_096, 1_024, true})
     expect resumed.end()
     scope
@@ -237,14 +237,14 @@ func checkSoftwareAacBoundary(rate: u32, frames: u64) fail
         Swag.require(extended.frameCount() == 2)
         Swag.require((unwrap extended.audioTrack(0)).sampleFrameCount() == 4_096)
         var decodedFrame: PlanarFrame
-        expect extended.decodeFramePlanesInto(&decodedFrame, 1)
+        expect extended.decodeFramePlanesInto(ref decodedFrame, 1)
         Swag.require(decodedFrame.width == 16 and decodedFrame.height == 16)
     }
 
     // A caller that knows the revised audible length may publish a fresh exact edit.
     var republisher = expect Mp4.FragmentedWriter.resume(path)
     const Revised: [1] u64 = [3_500]
-    expect republisher.setPresentationEdits(1_920, Swag.makeSlice(&Revised[0], 1))
+    expect republisher.setPresentationEdits(1_920, Swag.makeSlice(ref Revised[0], 1))
     expect republisher.end()
     var revised = expect Reader.open(path)
     Swag.require((unwrap revised.audioTrack(0)).sampleFrameCount() == 3_500)

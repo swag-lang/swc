@@ -2,14 +2,14 @@
 
 using Core, Pdf
 
-private func checkTiffPrediction(bits, colors: u8, filtered, expected: const [..] u8)
+private func checkTiffPrediction(bits, colors: u8, filtered, expected: [..] const u8)
 {
     let dictionary = Format.toString("<< /Predictor 2 /Columns 5 /Colors % /BitsPerComponent % >>", colors, bits)
-    var parser     = PdfParser{bytes: cast(const [..] u8, dictionary.toString())}
+    var parser     = PdfParser{bytes: cast([..] const u8, dictionary.toString())}
     let parameters = expect parser.parseValue()
     var samples: Array!{u8} = filtered
     let storage    = samples.storage()
-    expect parser.applyPredictor(&samples, parameters)
+    expect parser.applyPredictor(ref samples, parameters)
     Swag.require(samples.storage() == storage)
     Swag.require(Slice.equals(samples.toSlice(), expected))
 }
@@ -36,12 +36,12 @@ private func checkTiffPrediction(bits, colors: u8, filtered, expected: const [..
 // A DecodeParms dictionary with no active predictor keeps the inflate result as is.
 #test
 {
-    var parser     = PdfParser{bytes: cast(const [..] u8, "<< /Columns 3 >>")}
+    var parser     = PdfParser{bytes: cast([..] const u8, "<< /Columns 3 >>")}
     let parameters = expect parser.parseValue()
     const Samples: [3] u8 = [29, 55, 246]
     var samples: Array!{u8} = Samples
     let storage = samples.storage()
-    expect parser.applyPredictor(&samples, parameters)
+    expect parser.applyPredictor(ref samples, parameters)
     Swag.require(samples.storage() == storage)
     Swag.require(Slice.equals(samples.toSlice(), Samples))
 }

@@ -60,7 +60,7 @@ impl OfficeTheme
         var inScheme      = false
         var selected      = Swag.U64.Max
         var font:  string = ""
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {

@@ -48,7 +48,7 @@ func scale(counter: *Counter, factor: u32) { discard counter, factor }
 {
     var counter: Counter
     var wide = 1_u64
-    scale(&counter, wide)     // swc-expected-error {{argument 2 for call to 'scale' has type 'u64', but parameter 'factor' needs 'u32'}}
+    scale(ref counter, wide)     // swc-expected-error {{argument 2 for call to 'scale' has type 'u64', but parameter 'factor' needs 'u32'}}
 }
 
 #test
@@ -104,7 +104,7 @@ impl CandidateArgumentCounter
     var counter: CandidateArgumentCounter
     // The explicit receiver in a qualified call is an ordinary written argument.
     // swc-expected-note@+1 {{parameter 'values' cannot accept argument 2: cannot cast}}
-    CandidateArgumentCounter.take(&counter, [1_u32, 2])     // swc-expected-error {{sema_err_no_overload_match}}
+    CandidateArgumentCounter.take(ref counter, [1_u32, 2])     // swc-expected-error {{sema_err_no_overload_match}}
 }
 
 #test

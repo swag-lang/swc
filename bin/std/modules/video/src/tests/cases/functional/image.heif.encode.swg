@@ -3,7 +3,7 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-func checkEncodedHeif(image: const *Image, options: Jpg.EncodeOptions)
+func checkEncodedHeif(image: *const Image, options: Jpg.EncodeOptions)
 {
     let wrapped   = expect image.encodeToBytes("image.heif", options)
     let jpeg      = expect image.encodeToBytes("image.jpg", options)
@@ -11,7 +11,7 @@ func checkEncodedHeif(image: const *Image, options: Jpg.EncodeOptions)
     let container = expect Heif.openContainer(bytes)
     let item      = expect container.requireItem(container.primary)
     var scratch: Array!{u8}
-    let payload   = expect container.itemBytes(item, &scratch)
+    let payload   = expect container.itemBytes(item, ref scratch)
     Swag.require(item.kind == Heif.JpegId and Slice.equals(payload, jpeg.toSlice()))
 
     let probe     = expect Image.decode("image.heif", bytes, DecodeOptions{decodePixels: false})
@@ -41,12 +41,12 @@ func checkEncodedHeif(image: const *Image, options: Jpg.EncodeOptions)
         }
     }
 
-    checkEncodedHeif(&color, Jpg.EncodeOptions{quality: 84, chroma: .Yuv420})
-    checkEncodedHeif(&color, Jpg.EncodeOptions{quality: 91, progressive: true})
+    checkEncodedHeif(ref color, Jpg.EncodeOptions{quality: 84, chroma: .Yuv420})
+    checkEncodedHeif(ref color, Jpg.EncodeOptions{quality: 91, progressive: true})
 
     var gray = Image.create(15, 11, .Gray8)
     gray.fill(Color.fromRgb(91, 91, 91))
-    checkEncodedHeif(&gray, Jpg.EncodeOptions{progressive: true})
+    checkEncodedHeif(ref gray, Jpg.EncodeOptions{progressive: true})
 }
 
 #test
@@ -55,10 +55,10 @@ func checkEncodedHeif(image: const *Image, options: Jpg.EncodeOptions)
     Heif.registerImageDecoder()
     var image = Image.create(15, 9, .RGBA8)
     image.fill(Color.fromRgb(29, 111, 195))
-    checkEncodedHeif(&image, {})
+    checkEncodedHeif(ref image, {})
 
     image.pixels[3] = 128
     var rejected: Swag.Error
-    discard catch image.encodeToBytes("image.heif") as rejected
+    discard catch image.encodeToBytes("image.heif") into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }

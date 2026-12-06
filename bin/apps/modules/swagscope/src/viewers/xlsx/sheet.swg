@@ -170,7 +170,7 @@ impl Sheet
         return first
     }
 
-    mtd const cellAt(address: Address)->const *Cell?
+    mtd const cellAt(address: Address)->maybe *const Cell
     {
         let row = .findRow(address.row)
         if row >= .rows.count or .rows[row].index != address.row
@@ -178,7 +178,7 @@ impl Sheet
             return null
         }
 
-        for &cell in .rows[row].cells where cell.column == address.column
+        for ref cell in .rows[row].cells where cell.column == address.column
         {
             return cell
         }
@@ -193,12 +193,12 @@ impl Sheet
         if .omittedFormats
         {
             html += "<p><small>"
-            Package.appendHtmlEscaped(&html, texts().ui_FormatNotice)
+            Package.appendHtmlEscaped(ref html, texts().ui_FormatNotice)
             html += "</small></p>"
         }
 
         html += "<h2>"
-        Package.appendHtmlEscaped(&html, .name)
+        Package.appendHtmlEscaped(ref html, .name)
         html += "</h2><table><tr><th></th>"
         for column, index in .columns where includeHidden or not column.hidden
         {
@@ -231,7 +231,7 @@ impl Sheet
                 }
 
                 html += cell.numeric ? "<td style=\"text-align:right;padding-right:8px\">" : "<td>"
-                Package.appendHtmlEscaped(&html, cell.text)
+                Package.appendHtmlEscaped(ref html, cell.text)
                 html += "</td>"
             }
 

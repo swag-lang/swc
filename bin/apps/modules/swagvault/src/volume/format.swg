@@ -107,8 +107,8 @@ struct HeaderCandidate
 func readHeaderPrefix(reader: *ByteStream)->u64 fail
 {
     var magic: [#sizeof(HeaderMagic)] u8
-    try reader.readBytes(&magic[0], #sizeof(magic))
-    if Swag.memcmp(&magic[0], &HeaderMagic[0], #sizeof(magic)) != 0
+    try reader.readBytes(ref magic[0], #sizeof(magic))
+    if Swag.memcmp(ref magic[0], ref HeaderMagic[0], #sizeof(magic)) != 0
     {
         fail volumeError(.Corrupted)
     }
@@ -123,8 +123,8 @@ func readHeaderPrefix(reader: *ByteStream)->u64 fail
 }
 
 // Returns the checkpoint counter of a decrypted header slot, see [[readHeaderPrefix]].
-func parseHeaderSequence(plain: const [..] u8)->u64 fail
+func parseHeaderSequence(plain: [..] const u8)->u64 fail
 {
     var reader = ByteStream.openRead(plain)
-    return try readHeaderPrefix(&reader)
+    return try readHeaderPrefix(ref reader)
 }

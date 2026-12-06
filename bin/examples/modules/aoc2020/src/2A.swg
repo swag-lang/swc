@@ -33,7 +33,7 @@ func day2A()
     var total: u32
     for l in lines
     {
-        discard r.match(l[])
+        discard r.match(deref l)
 
         let minimumOccurrences = expect StrConv.toS32(r.getCapture(1))
         let maximumOccurrences = expect StrConv.toS32(r.getCapture(2))

@@ -31,14 +31,14 @@ struct PathBar
     location:    String
     editing:     bool
     returnFocus: bool
-    internal externalEditor: *EditBox?     // Shared full-width editor when embedded inside a path field.
+    internal externalEditor: maybe *EditBox     // Shared full-width editor when embedded inside a path field.
 }
 
 impl PathBar
 {
     // Creates a path bar without a location; call [[Gui.PathBar.setPath]] to populate it.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null)->*PathBar
+    func create(parent: *Wnd, id: maybe WndId = null)->*PathBar
     {
         with let result = Wnd.create!{PathBar}(parent, id)
         {
@@ -121,7 +121,7 @@ impl PathBar
         .setText(path)
         .breadcrumb.clear()
         var normalized = String.from(path)
-        Path.normalize(&normalized)
+        Path.normalize(ref normalized)
         var ancestors: Array!{String}
         var current = normalized.toString()
         while current.count

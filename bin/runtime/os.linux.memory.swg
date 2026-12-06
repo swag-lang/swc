@@ -22,22 +22,22 @@ namespace __LinuxRT
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
         func getpid()->s32
-        func open(path: const [*] u8, flags: s32, args: ...)->s32
-        func openat(directory: s32, path: const [*] u8, flags: s32, args: ...)->s32
+        func open(path: [*] const u8, flags: s32, args: ...)->s32
+        func openat(directory: s32, path: [*] const u8, flags: s32, args: ...)->s32
         func close(descriptor: s32)->s32
         func flock(descriptor: s32, operation: s32)->s32
-        func opendir(path: const [*] u8)->*void?
+        func opendir(path: [*] const u8)->maybe *void
         func closedir(directory: *void)->s32
         func dirfd(directory: *void)->s32
-        func readdir(directory: *void)->*DirectoryEntry?
-        func readlinkat(directory: s32, path: const [*] u8, buffer: [*] u8, capacity: u64)->s64
-        func memfd_create(name: const [*] u8, flags: u32)->s32
+        func readdir(directory: *void)->maybe *DirectoryEntry
+        func readlinkat(directory: s32, path: [*] const u8, buffer: [*] u8, capacity: u64)->s64
+        func memfd_create(name: [*] const u8, flags: u32)->s32
         func ftruncate(descriptor: s32, length: s64)->s32
         func lseek(descriptor: s32, offset: s64, origin: s32)->s64
-        func mmap(address: *void?, length: u64, protection: s32, flags: s32, descriptor: s32, offset: s64)->*void?
-        func mprotect(address: *void?, length: u64, protection: s32)->s32
-        func madvise(address: *void?, length: u64, advice: s32)->s32
-        func munmap(address: *void?, length: u64)->s32
+        func mmap(address: maybe *void, length: u64, protection: s32, flags: s32, descriptor: s32, offset: s64)->maybe *void
+        func mprotect(address: maybe *void, length: u64, protection: s32)->s32
+        func madvise(address: maybe *void, length: u64, advice: s32)->s32
+        func munmap(address: maybe *void, length: u64)->s32
     }
 }
 
@@ -46,7 +46,7 @@ namespace __LinuxRT
 // process directory share its inode lock, serializing first publication across threads and
 // independently loaded runtimes. CLOEXEC prevents the anchor crossing an exec boundary.
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostProcessStorage(key: u32, size: u32)->*void?
+func __hostProcessStorage(key: u32, size: u32)->maybe *void
 {
     using __LinuxRT
     if size == 0
@@ -63,7 +63,7 @@ func __hostProcessStorage(key: u32, size: u32)->*void?
     defer discard close(lock)
     while flock(lock, LockExclusive) != 0
     {
-        if __errno_location()[] != Interrupted
+        if deref __errno_location() != Interrupted
         {
             return null
         }
@@ -72,7 +72,7 @@ func __hostProcessStorage(key: u32, size: u32)->*void?
     const Prefix = "Swag.Rt."
     const Digits = "0123456789abcdef"
     var name: [26] u8
-    Swag.memcpy(&name[0], Prefix.buffer, Prefix.count)
+    Swag.memcpy(ref name[0], Prefix.buffer, Prefix.count)
     let processId = cast(u32, getpid())
     for index in 8_u32
     {
@@ -85,9 +85,9 @@ func __hostProcessStorage(key: u32, size: u32)->*void?
     const LinkPrefix = "/memfd:"
     const LinkSuffix = " (deleted)"
     var wanted: [48] u8
-    Swag.memcpy(&wanted[0], LinkPrefix.buffer, LinkPrefix.count)
-    Swag.memcpy(&wanted[LinkPrefix.count], &name[0], 25)
-    Swag.memcpy(&wanted[LinkPrefix.count + 25], LinkSuffix.buffer, LinkSuffix.count)
+    Swag.memcpy(ref wanted[0], LinkPrefix.buffer, LinkPrefix.count)
+    Swag.memcpy(ref wanted[LinkPrefix.count], ref name[0], 25)
+    Swag.memcpy(ref wanted[LinkPrefix.count + 25], LinkSuffix.buffer, LinkSuffix.count)
     const WantedLength = LinkPrefix.count + 25 + LinkSuffix.count
 
     let directory = opendir("/proc/self/fd".buffer)
@@ -107,13 +107,13 @@ func __hostProcessStorage(key: u32, size: u32)->*void?
         }
 
         var target: [64] u8
-        let length = readlinkat(directoryId, &entry.name[0], &target[0], target.count)
-        if length != cast(s64, WantedLength) or Swag.memcmp(&target[0], &wanted[0], WantedLength) != 0
+        let length = readlinkat(directoryId, ref entry.name[0], ref target[0], target.count)
+        if length != cast(s64, WantedLength) or Swag.memcmp(ref target[0], ref wanted[0], WantedLength) != 0
         {
             continue
         }
 
-        let descriptor = openat(directoryId, &entry.name[0], 2 | CloseOnExec)
+        let descriptor = openat(directoryId, ref entry.name[0], 2 | CloseOnExec)
         if descriptor < 0
         {
             return null
@@ -129,7 +129,7 @@ func __hostProcessStorage(key: u32, size: u32)->*void?
         return cast(s64, view) == -1 ? null : view
     }
 
-    let descriptor = memfd_create(&name[0], 1)
+    let descriptor = memfd_create(ref name[0], 1)
     if descriptor < 0
     {
         return null
@@ -167,15 +167,15 @@ func __hostProcessSingleton(key: u32, candidate: *void)->*void
 
 private struct LinuxPageReservation
 {
-    next: *LinuxPageReservation?
+    next: maybe *LinuxPageReservation
     size: u64
     firstPageCommitted: bool
 }
 
 private struct LinuxPageRegistry
 {
-    lock:      *void?
-    first:     *LinuxPageReservation?
+    lock:      maybe *void
+    first:     maybe *LinuxPageReservation
     processId: s32
 }
 
@@ -183,10 +183,10 @@ private const LinuxPageRegistryKey = 4_u32
 private var linuxPageRegistryCache: u64
 
 #[Swag.Safety(.ValueBorrow, false)]
-private func __linuxPageRegistry()->*LinuxPageRegistry?
+private func __linuxPageRegistry()->maybe *LinuxPageRegistry
 {
     let processId = __LinuxRT.getpid()
-    let known     = Swag.atomicLoad(&linuxPageRegistryCache)
+    let known     = Swag.atomicLoad(ref linuxPageRegistryCache)
     if known and cast(*LinuxPageRegistry, known).processId == processId
     {
         return cast(*LinuxPageRegistry, known)
@@ -199,7 +199,7 @@ private func __linuxPageRegistry()->*LinuxPageRegistry?
     }
 
     cast(*LinuxPageRegistry, registry).processId = processId
-    let previous = Swag.atomicCompareExchange(&linuxPageRegistryCache, known, cast(u64, registry))
+    let previous = Swag.atomicCompareExchange(ref linuxPageRegistryCache, known, cast(u64, registry))
     if previous != known
     {
         discard __LinuxRT.munmap(registry, #sizeof(LinuxPageRegistry))
@@ -219,7 +219,7 @@ private func __linuxPageRegistry()->*LinuxPageRegistry?
 // One hidden metadata page precedes each reservation. The registry retains allocation identity
 // when Linux splits or merges VMAs, so an electric allocation never probes an inaccessible page.
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostPageReserve(size: u64)->[*] u8?
+func __hostPageReserve(size: u64)->maybe [*] u8
 {
     using __LinuxRT
     if size == 0 or
@@ -250,15 +250,15 @@ func __hostPageReserve(size: u64)->[*] u8?
 
     let record = cast(*LinuxPageReservation, unwrap mapping)
     record.size = size
-    __linuxLockProcessWide(&registry.lock)
+    __linuxLockProcessWide(ref registry.lock)
     record.next    = registry.first
     registry.first = record
-    __linuxUnlockProcessWide(&registry.lock)
+    __linuxUnlockProcessWide(ref registry.lock)
     return cast([*] u8, cast(u64, mapping) + AllocatorHostCommitGranularity)
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-private func __linuxSetPageCommitted(address: *void?, size: u64, committed: bool)
+private func __linuxSetPageCommitted(address: maybe *void, size: u64, committed: bool)
 {
     let registry = __linuxPageRegistry()
     if not registry
@@ -266,8 +266,8 @@ private func __linuxSetPageCommitted(address: *void?, size: u64, committed: bool
         return
     }
 
-    __linuxLockProcessWide(&registry.lock)
-    defer __linuxUnlockProcessWide(&(unwrap registry).lock)
+    __linuxLockProcessWide(ref registry.lock)
+    defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
     var record = registry.first
     while record
     {
@@ -282,7 +282,7 @@ private func __linuxSetPageCommitted(address: *void?, size: u64, committed: bool
     }
 }
 
-func __hostPageCommit(address: *void?, size: u64)->bool
+func __hostPageCommit(address: maybe *void, size: u64)->bool
 {
     if __LinuxRT.mprotect(address, size, __LinuxRT.ProtectReadWrite) != 0
     {
@@ -293,14 +293,14 @@ func __hostPageCommit(address: *void?, size: u64)->bool
     return true
 }
 
-func __hostPageDecommit(address: *void?, size: u64)
+func __hostPageDecommit(address: maybe *void, size: u64)
 {
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
         if address
         {
             let location = #curlocation
-            Swag.__valueBorrowWrite(address, size, &location)
+            Swag.__valueBorrowWrite(address, size, ref location)
         }
     }
 
@@ -311,7 +311,7 @@ func __hostPageDecommit(address: *void?, size: u64)
     }
 }
 
-func __hostPageRelease(address: *void?, size: u64)
+func __hostPageRelease(address: maybe *void, size: u64)
 {
     if not address
     {
@@ -321,13 +321,13 @@ func __hostPageRelease(address: *void?, size: u64)
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
         let location = #curlocation
-        Swag.__valueBorrowWrite(address, size, &location)
+        Swag.__valueBorrowWrite(address, size, ref location)
     }
 
     __linuxReleaseReservation(address, size)
 }
 
-func allocatorHostPageRelease(address: *void?, reservedSize, committedSize: u64)
+func allocatorHostPageRelease(address: maybe *void, reservedSize, committedSize: u64)
 {
     if not address
     {
@@ -337,7 +337,7 @@ func allocatorHostPageRelease(address: *void?, reservedSize, committedSize: u64)
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
         let location = #curlocation
-        Swag.__valueBorrowWrite(address, committedSize, &location)
+        Swag.__valueBorrowWrite(address, committedSize, ref location)
     }
 
     __linuxReleaseReservation(address, reservedSize)
@@ -352,12 +352,12 @@ private func __linuxReleaseReservation(address: *void, size: u64)
         return
     }
 
-    __linuxLockProcessWide(&registry.lock)
-    defer __linuxUnlockProcessWide(&(unwrap registry).lock)
-    var link = &registry.first
-    while link[]
+    __linuxLockProcessWide(ref registry.lock)
+    defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
+    var link = ref registry.first
+    while deref link
     {
-        let record = unwrap link[]
+        let record = unwrap deref link
         if cast(u64, record) + AllocatorHostCommitGranularity == cast(u64, address)
         {
             if record.size != size
@@ -368,13 +368,13 @@ private func __linuxReleaseReservation(address: *void, size: u64)
             let next = record.next
             if __LinuxRT.munmap(record, size + AllocatorHostCommitGranularity) == 0
             {
-                link[] = next
+                deref link = next
             }
 
             return
         }
 
-        link = &record.next
+        link = ref record.next
     }
 }
 
@@ -387,8 +387,8 @@ func __hostPageAllocationBase(address: u64)->u64
         return 0
     }
 
-    __linuxLockProcessWide(&registry.lock)
-    defer __linuxUnlockProcessWide(&(unwrap registry).lock)
+    __linuxLockProcessWide(ref registry.lock)
+    defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
     var record = registry.first
     while record
     {

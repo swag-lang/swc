@@ -268,7 +268,7 @@ private func reportMachCommands(image: *BinaryImage, report: *Report, imageAt, a
         report.beginGroup(machCommandName(command), "", "", offset: scan, length: size)
         report.hexField(scan, 4, "cmd", cast(u64, command), machCommandName(command))
         report.sizeField(scan + 4, 4, "cmdsize", size)
-        reportMachCommandBody(image, report, imageAt, scan, size, command, wide, &libraries)
+        reportMachCommandBody(image, report, imageAt, scan, size, command, wide, ref libraries)
         report.endGroup()
         scan += size
     }

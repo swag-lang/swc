@@ -11,7 +11,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(document.rows.count == 1 and document.rows[0].cells[1] == "22")
 
     var truncated: Swag.Error
-    discard catch Table.parseDocument("city,value\nParis,\"22", ','_u8) as truncated
+    discard catch Table.parseDocument("city,value\nParis,\"22", ','_u8) into truncated
     Swag.require(truncated.value() != null)
 }
 
@@ -33,7 +33,7 @@ using Core, Pixel, Gui, Viewers
     let file     = scopeTestDataPath("viewer.field-observations.csv")
     let registry = createViewerPluginRegistry()
     var renderer = expect ThumbnailRenderer.create()
-    let image    = expect renderThumbnail(&registry, &renderer, file)
+    let image    = expect renderThumbnail(ref registry, ref renderer, file)
 
     Swag.require(image.isValid() and Math.max(image.width, image.height) <= 256)
     Swag.require(image.width > image.height)
@@ -85,7 +85,7 @@ using Core, Pixel, Gui, Viewers
 // values across the whole in-memory table instead of silently treating them as empty quantities.
 #test
 {
-    Table.registerTexts(&g_App)
+    Table.registerTexts(ref g_App)
     var source: String = "measurement\n"
     for index in 128
     {
@@ -97,7 +97,7 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = Table.Panel.createDocument(&host.root, #move document)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
     Swag.require(view.kinds.count == 1 and view.kinds[0] == .Integer)
     view.profileColumns()
     Swag.require(Utf8.contains(view.profileText(0), Format.toString(Table.texts().ui_Inconsistent, 1).toString()))
@@ -115,19 +115,19 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     var value: f64
-    Swag.require(Table.quantityOf("-3.25", &value) and value == -3.25)
-    Swag.require(Table.quantityOf("1,5", &value) and value == 1.5)
-    Swag.require(Table.quantityOf("1,234", &value) and value == 1234)
-    Swag.require(Table.quantityOf("1,234.5", &value) and value == 1234.5)
-    Swag.require(Table.quantityOf("12 %", &value) and value == 12)
-    Swag.require(not Table.quantityOf("-", &value) and not Table.quantityOf("1.2.3", &value))
-    Swag.require(not Table.quantityOf("1,12,345", &value) and
-                 not Table.quantityOf("1,234.5,678", &value))
+    Swag.require(Table.quantityOf("-3.25", ref value) and value == -3.25)
+    Swag.require(Table.quantityOf("1,5", ref value) and value == 1.5)
+    Swag.require(Table.quantityOf("1,234", ref value) and value == 1234)
+    Swag.require(Table.quantityOf("1,234.5", ref value) and value == 1234.5)
+    Swag.require(Table.quantityOf("12 %", ref value) and value == 12)
+    Swag.require(not Table.quantityOf("-", ref value) and not Table.quantityOf("1.2.3", ref value))
+    Swag.require(not Table.quantityOf("1,12,345", ref value) and
+                 not Table.quantityOf("1,234.5,678", ref value))
 }
 
 #test
 {
-    Table.registerTexts(&g_App)
+    Table.registerTexts(ref g_App)
 
     const Source = "name;note;value\r\nalpha;\"two; parts\";1\r\nbeta;\"two\"\" quotes\";2\r\ngamma;\"two\r\nlines\";3\r\n"
     let delimiter = Table.detectDelimiter("sample.csv", Source)
@@ -148,7 +148,7 @@ using Core, Pixel, Gui, Viewers
 
 #test
 {
-    Table.registerTexts(&g_App)
+    Table.registerTexts(ref g_App)
 
     let document = expect Table.parseDocument(";second\n1;2;3\n", ';')
     Swag.require(document.columns.count == 3 and document.rows.count == 1)
@@ -157,7 +157,7 @@ using Core, Pixel, Gui, Viewers
                  document.columns[2] == "Column 3")
 
     var quoteErrorOutcome: Swag.Error
-    discard catch Table.parseDocument("name,value\n\"unfinished", ',') as quoteErrorOutcome
+    discard catch Table.parseDocument("name,value\n\"unfinished", ',') into quoteErrorOutcome
     let quoteError = quoteErrorOutcome.value()
     Swag.require(quoteError != null)
 }
@@ -171,7 +171,7 @@ using Core, Pixel, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(760, 480)
 
-    var result = openTestViewer(Table.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Table.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and
                  result.commands == null and
                  result.collectMatches != null and
@@ -179,13 +179,13 @@ using Core, Pixel, Gui, Viewers
                  result.searchBounds != null and
                  result.clearSearch != null)
     let view = assume cast(*Table.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.list.isVirtual and view.list.lineCount() == 3 and view.list.header.items.count == 3)
     var line: ListLine
-    view.fillLine(&line, 1)
+    view.fillLine(ref line, 1)
     Swag.require(line.itemAt(0).name.text == "Reykjavik" and line.itemAt(2).name.text == "rain")
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(result.collectMatches, "humid", &matches)
+    collectViewerMatches(result.collectMatches, "humid", ref matches)
     let revealed = matches.count == 1 and result.revealMatch(matches[0], "humid")
     Swag.require(revealed)
     Swag.require(view.searchRow == 2 and
@@ -193,12 +193,12 @@ using Core, Pixel, Gui, Viewers
                  view.searchOffset == 0 and
                  view.searchLength == 5)
     var bounds: Math.Rectangle
-    Swag.require(result.searchBounds(matches[0], &bounds) and not bounds.isEmpty())
+    Swag.require(result.searchBounds(matches[0], ref bounds) and not bounds.isEmpty())
     view.searchOffset = Swag.U64.Max
     view.searchLength = 1
-    Swag.require(not result.searchBounds(matches[0], &bounds))
+    Swag.require(not result.searchBounds(matches[0], ref bounds))
     result.clearSearch()
-    Swag.require(not result.searchBounds(matches[0], &bounds))
+    Swag.require(not result.searchBounds(matches[0], ref bounds))
 }
 
 // A header click sorts the rows without moving them in the document: quantities as numbers, words
@@ -211,16 +211,16 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(760, 480)
-    var result = openTestViewer(Table.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Table.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.collectMatches != null and result.revealMatch != null)
     let view = assume cast(*Table.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.numeric[1] and not view.numeric[0])
 
     view.sortBy(1)
     Swag.require(view.order[0] == 3 and view.order[1] == 2 and view.order[2] == 0 and view.order[3] == 1)
     var line: ListLine
-    view.fillLine(&line, 0)
+    view.fillLine(ref line, 0)
     Swag.require(line.itemAt(0).name.text == "File1")
 
     view.sortBy(1)
@@ -231,7 +231,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.columnText(0) == "File1\nfile2\nfile9\nfile10" and view.columnText(1) == "-4.5\n35\n\n1 200", view.columnText(0))
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(result.collectMatches, "file10", &matches)
+    collectViewerMatches(result.collectMatches, "file10", ref matches)
     Swag.require(matches.count == 1 and result.revealMatch(matches[0], "file10"))
     Swag.require(view.list.focusIndex == view.lineOfRow(0) and view.lineOfRow(0) == 3)
 
@@ -243,9 +243,9 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.selectionText() == "file2\t35\nfile9\t\n")
 
     var quantity: f64
-    Swag.require(Table.quantityOf("1,5", &quantity) and quantity == 1.5)
-    Swag.require(Table.quantityOf("1,234.5", &quantity) and quantity == 1234.5)
-    Swag.require(Table.quantityOf("12 %", &quantity) and quantity == 12)
+    Swag.require(Table.quantityOf("1,5", ref quantity) and quantity == 1.5)
+    Swag.require(Table.quantityOf("1,234.5", ref quantity) and quantity == 1234.5)
+    Swag.require(Table.quantityOf("12 %", ref quantity) and quantity == 12)
 }
 
 // Year-first dates sort by their calendar fields even when the source mixes separators. A
@@ -258,7 +258,7 @@ using Core, Pixel, Gui, Viewers
     var document = expect Table.parseDocument("day\n2026/02/04\n2025-12-31\n2026-01-02T09:00:00Z\n2026-01-02T08:00:00Z\n2026-01-02T08:00:00Z\n", ',')
     var host: Testing.HeadlessHost
     host.setup(760, 480)
-    let view = Table.Panel.createDocument(&host.root, #move document)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
     view.sortBy(0)
     Swag.require(view.kinds[0] == .Date)
     Swag.require(not view.numeric[0], "date column was marked numeric")
@@ -276,7 +276,7 @@ using Core, Pixel, Gui, Viewers
                  view.order[4] == 1)
 
     var plainDates = expect Table.parseDocument("day\n2026-02-04\n2025-12-31\n", ',')
-    let plainView  = Table.Panel.createDocument(&host.root, #move plainDates)
+    let plainView  = Table.Panel.createDocument(ref host.root, #move plainDates)
     Swag.require(plainView.kinds[0] == .Date and not plainView.numeric[0])
     plainView.sortBy(0)
     Swag.require(plainView.order[0] == 1 and plainView.order[1] == 0)
@@ -286,7 +286,7 @@ using Core, Pixel, Gui, Viewers
 // as an enormous quantity or a valid calendar date.
 #test
 {
-    Table.registerTexts(&g_App)
+    Table.registerTexts(ref g_App)
     var source: String = "day\n"
     for 128
     {
@@ -297,7 +297,7 @@ using Core, Pixel, Gui, Viewers
     var document = expect Table.parseDocument(source.toString(), ',')
     var host: Testing.HeadlessHost
     host.setup(760, 480)
-    let view = Table.Panel.createDocument(&host.root, #move document)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
     Swag.require(view.kinds[0] == .Date)
     view.sortBy(0)
     Swag.require(view.order[view.order.count - 1] == 128)
@@ -344,7 +344,7 @@ using Core, Pixel, Gui, Viewers
     view.document.rows.add(#move row)
 
     var line: ListLine
-    view.fillLine(&line, 0)
+    view.fillLine(ref line, 0)
     let displayed = line.itemAt(0).name.text.toString()
     Swag.require(displayed.count <= Table.CellPreviewBytes)
 }
@@ -358,11 +358,11 @@ using Core, Pixel, Gui, Viewers
     host.setup(640, 360)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    Table.registerTexts(&host.app)
+    Table.registerTexts(ref host.app)
     var document = expect Table.parseDocument(";Column 2\nfirst;second;third\n", ';')
-    let view     = Table.Panel.createDocument(&host.root, #move document)
-    view.userData = &details
-    view.services.reportDetails = func(wnd, value) { cast(*String, unwrap wnd.userData)[] = value }
+    let view     = Table.Panel.createDocument(ref host.root, #move document)
+    view.userData = ref details
+    view.services.reportDetails = func(wnd, value) { deref cast(*String, unwrap wnd.userData) = value }
     view.list.selectLine(0)
     let list       = view.list
     let oldHeading = String.from(view.list.header.items[0]!.name.text)
@@ -397,7 +397,7 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllText(fileName, source)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     let view   = assume cast(*Table.Panel, window.instances[window.activeChoiceIndex].view)
     view.sortBy(1)
 
@@ -427,7 +427,7 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllText(fileName, "name,note\nplain,été\n\"two\nlines\",\"say \"\"hi\"\"\"\n")
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true)
+    let window = framedViewerWindow(ref host, fileName, true)
     let view   = assume cast(*Table.Panel, window.instances[window.activeChoiceIndex].view)
     view.revealLine(1)
     Swag.require(view.selectionText() == "\"two\nlines\"\t\"say \"\"hi\"\"\"\n")
@@ -437,10 +437,10 @@ using Core, Pixel, Gui, Viewers
     picture.clear()
     Clipboard.addImage(picture)
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Table", host.theme)
+    var entries = Viewer.LensEntries.create(ref results, "Table", host.theme)
     view.revealLine(0)
-    view.describeLens(&entries)
-    for &entry in results.sections[0]!.entries where entry.title == Table.texts().ui_CopyRowsNames
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == Table.texts().ui_CopyRowsNames
     {
         entry.run!()
     }
@@ -458,10 +458,10 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Table.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Table.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Table.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
-    let sheet = InfoSheet.create(&host.root)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "Columns\nname\ntext\nprice\ndecimal · 1.50 to 2.25 · mean 1.88 · 1 empty"), text)
@@ -482,7 +482,7 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllText(fileName, "name,count,price\na,1,2.50\nb,2,1 000.25\nc,3,\n")
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     let view   = assume cast(*Table.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), "Σ count 6"))
 
@@ -506,7 +506,7 @@ using Core, Pixel, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(1200, 500)
     var document = expect Table.parseDocument("Name,Category,Measure,Sample\nNorth,Survey,120,May\n", ',')
-    let view     = Table.Panel.createDocument(&host.root, #move document)
+    let view     = Table.Panel.createDocument(ref host.root, #move document)
     let columns  = view.list.header.contentWidth()
     view.resize(columns + 2 * Table.PageMargin + 40, 420)
     Swag.require(view.padding.x == Table.PageMargin and view.padding.z == Table.PageMargin)

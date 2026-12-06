@@ -10,7 +10,7 @@ using Core, Pixel, Gui, Viewers
     let file = scopeTestDataPath("viewer.page.html")
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, true, 900, 600)
+    let window = framedViewerWindow(ref host, file, true, 900, 600)
     Swag.require(window.choices[window.activeChoiceIndex].key == "html")
     window.sendCommandEvent(ViewerCommands.Outline)
     let outline = assume cast(*DocumentOutline, window.currentSidePanelHost!.children[0].children[0])
@@ -22,5 +22,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(outline.surfaceRect().right() <= window.surfaceRect().right())
 
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.html.filtered-outline.paper")
+    assertScopeImageGolden(ref image, "viewer.html.filtered-outline.paper")
 }

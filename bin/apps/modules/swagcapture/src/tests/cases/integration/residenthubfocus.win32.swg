@@ -28,7 +28,7 @@ using Core, Gui, Pixel, Win32
 
     Swag.require(peerWindow != null, "the owned external window did not appear")
     var peerProcessId: Win32.DWORD
-    discard Win32.GetWindowThreadProcessId(peerWindow, &peerProcessId)
+    discard Win32.GetWindowThreadProcessId(peerWindow, ref peerProcessId)
     Swag.require(peerProcessId == peer.processId, "the external window belongs to another process")
 
     journey.main.showHub()

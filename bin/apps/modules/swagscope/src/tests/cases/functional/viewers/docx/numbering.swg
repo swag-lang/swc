@@ -83,7 +83,7 @@ using Core, Viewers
 #test
 {
     var error: Swag.Error
-    discard catch Docx.NumberingCatalog.parse("<numbering><abstractNum abstractNumId=\"1\"><lvl ilvl=\"9\"/></abstractNum></numbering>") as error
+    discard catch Docx.NumberingCatalog.parse("<numbering><abstractNum abstractNumId=\"1\"><lvl ilvl=\"9\"/></abstractNum></numbering>") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -94,6 +94,6 @@ using Core, Viewers
     discard catch Docx.NumberingCatalog.parse("""<numbering>
         <abstractNum abstractNumId="1"><lvl ilvl="0"><numFmt val="decimal"/></lvl></abstractNum>
         <abstractNum abstractNumId="1"><lvl ilvl="0"><numFmt val="bullet"/></lvl></abstractNum>
-    </numbering>""") as error
+    </numbering>""") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }

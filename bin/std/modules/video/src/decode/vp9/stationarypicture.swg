@@ -8,28 +8,29 @@ using Core.Errors, Core.Math
 
 struct StationaryProbabilities
 {
-    skip:      [3] u8       = [192, 128, 64]
-    intra:     u8           = 9
-    last:      [2] u8       = [142, 238]
-    motion:    [3, 3] u8    = [[2, 173, 34], [7, 145, 85], [7, 166, 63]]
-    partition: [4, 4, 3] u8 = [
+    skip:          [3] u8       = [192, 128, 64]
+    intra:         u8           = 9
+    last:          [2] u8       = [142, 238]
+    motion:        [3, 3] u8    = [[2, 173, 34], [7, 145, 85], [7, 166, 63]]
+    interpolation: [4, 2] u8    = [[235, 162], [36, 255], [34, 3], [149, 144]]
+    partition:     [4, 4, 3] u8 = [
         [[199, 122, 141], [147, 63, 159], [148, 133, 118], [121, 104, 114]],
         [[174, 73, 87], [92, 41, 83], [82, 99, 50], [53, 39, 39]],
         [[177, 58, 59], [68, 26, 63], [52, 79, 25], [17, 14, 12]],
         [[222, 34, 30], [72, 16, 44], [58, 32, 12], [10, 7, 6]]]
 }
 
-private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
+private func readStationaryProbabilities!{Switchable: bool}(bytes: [..] const u8, lossless, highPrecisionMotion: bool, previous: *const StationaryProbabilities)->StationaryProbabilities fail
 {
-    // With no transform-mode field, two zero bytes cover all absent update flags.
+    // Two zero bytes cover every lossless update flag, including switchable interpolation.
     if lossless and bytes.count == 2 and not (bytes[0] | bytes[1])
     {
-        return previous[]
+        return deref previous
     }
 
     var reader  = try startRangeReader(bytes)
-    let updates = try readInitialProbabilityUpdates(&reader, lossless)
-    var result  = previous[]
+    let updates = try readInitialProbabilityUpdates(ref reader, lossless)
+    var result  = deref previous
     for context in 3_u32
     {
         result.skip[context] = applyProbabilityUpdate(result.skip[context], updates.skip[context])
@@ -39,7 +40,7 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
     {
         for node in 3_u32
         {
-            let update = try readProbabilityUpdate(&reader)
+            let update = try readProbabilityUpdate(ref reader)
             if context < 3
             {
                 result.motion[context, node] = applyProbabilityUpdate(result.motion[context, node], update)
@@ -47,17 +48,28 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
         }
     }
 
+    #static if Switchable
+    {
+        for context in 4_u32
+        {
+            for node in 2_u32
+            {
+                result.interpolation[context, node] = applyProbabilityUpdate(result.interpolation[context, node], try readProbabilityUpdate(ref reader))
+            }
+        }
+    }
+
     // Every accepted neighbor is inter-coded, so the intra/inter context is zero.
-    result.intra = applyProbabilityUpdate(result.intra, try readProbabilityUpdate(&reader))
+    result.intra = applyProbabilityUpdate(result.intra, try readProbabilityUpdate(ref reader))
     for 3_u32
     {
-        discard try readProbabilityUpdate(&reader)
+        discard try readProbabilityUpdate(ref reader)
     }
 
     // With only single LAST references, the first decision uses context 2 or 4.
     for context in 5_u32
     {
-        let update = try readProbabilityUpdate(&reader)
+        let update = try readProbabilityUpdate(ref reader)
         if context == 2
         {
             result.last[0] = applyProbabilityUpdate(result.last[0], update)
@@ -67,13 +79,13 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
             result.last[1] = applyProbabilityUpdate(result.last[1], update)
         }
 
-        discard try readProbabilityUpdate(&reader)
+        discard try readProbabilityUpdate(ref reader)
     }
 
     // Intra prediction modes are absent in the tile but their probability updates are coded.
     for 4 * 9
     {
-        discard try readProbabilityUpdate(&reader)
+        discard try readProbabilityUpdate(ref reader)
     }
 
     for level in 4_u32
@@ -82,7 +94,7 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
         {
             for node in 3_u32
             {
-                let update = try readProbabilityUpdate(&reader)
+                let update = try readProbabilityUpdate(ref reader)
                 result.partition[level, context, node] = applyProbabilityUpdate(result.partition[level, context, node], update)
             }
         }
@@ -101,25 +113,122 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
     return result
 }
 
-private const MaxCells   = 512_u32     // 4096 samples at eight samples per cell.
-private const ZeroMotion = 0x80_u8
-private const SpanMask   = 7_u8
+private const MaxCells           = 512_u32     // 4096 samples at eight samples per cell.
+private const ZeroMotion         = 0x80_u8
+private const SpanMask           = 7_u8
+private const InterpolationShift = 4_u32
+
+private struct StationaryCounts
+{
+    skip:          [3] u32
+    motion:        [3, 3] u32
+    interpolation: [4, 3] u32
+    partition:     [4, 4, 4] u32
+}
+
+private func mergeModeProbability(previous: u8, zeros, ones: u32)->u8
+{
+    let count = zeros + ones
+    if not count
+    {
+        return previous
+    }
+
+    // At most four decisions per 8x8 cell in a 4096x4096 picture fit this numerator.
+    let observed = max(1_u32, min(255_u32, ((zeros << 8) + count / 2) / count))
+    let factor   = 128 * min(count, 20_u32) / 20
+    return cast(u8, (cast(u32, previous) * (256 - factor) + observed * factor + 128) >> 8)
+}
+
+private func adaptStationaryProbabilities!{Switchable: bool}(previous: *const StationaryProbabilities,
+                                                             counts: *const StationaryCounts)->StationaryProbabilities
+{
+    var probs = deref previous
+    for context in 3_u32
+    {
+        probs.skip[context] = mergeModeProbability(probs.skip[context], 0, counts.skip[context])
+
+        let zero    = counts.motion[context, 0]
+        let nearest = counts.motion[context, 1]
+        let near    = counts.motion[context, 2]
+        probs.motion[context, 0] = mergeModeProbability(probs.motion[context, 0], zero, nearest + near)
+        probs.motion[context, 1] = mergeModeProbability(probs.motion[context, 1], nearest, near)
+        probs.motion[context, 2] = mergeModeProbability(probs.motion[context, 2], near, 0)
+    }
+
+    // Every accepted skip block is inter and chooses the first LAST branch.
+    let neighbors = counts.skip[1] + counts.skip[2]
+    probs.intra   = mergeModeProbability(probs.intra, 0, counts.skip[0] + neighbors)
+    probs.last[0] = mergeModeProbability(probs.last[0], counts.skip[0], 0)
+    probs.last[1] = mergeModeProbability(probs.last[1], neighbors, 0)
+
+    for level in 4_u32
+    {
+        for context in 4_u32
+        {
+            let none       = counts.partition[level, context, 0]
+            let horizontal = counts.partition[level, context, 1]
+            let vertical   = counts.partition[level, context, 2]
+            let split      = counts.partition[level, context, 3]
+            probs.partition[level, context, 0] = mergeModeProbability(probs.partition[level, context, 0], none, horizontal + vertical + split)
+            probs.partition[level, context, 1] = mergeModeProbability(probs.partition[level, context, 1], horizontal, vertical + split)
+            probs.partition[level, context, 2] = mergeModeProbability(probs.partition[level, context, 2], vertical, split)
+        }
+    }
+
+    #static if Switchable
+    {
+        for context in 4_u32
+        {
+            let regular = counts.interpolation[context, 0]
+            let smooth  = counts.interpolation[context, 1]
+            let sharp   = counts.interpolation[context, 2]
+            probs.interpolation[context, 0] = mergeModeProbability(probs.interpolation[context, 0], regular, smooth + sharp)
+            probs.interpolation[context, 1] = mergeModeProbability(probs.interpolation[context, 1], smooth, sharp)
+        }
+    }
+
+    return probs
+}
 
 private struct StationaryTile
 {
-    reader:  RangeReader
-    probs:   StationaryProbabilities
-    above:   [MaxCells] u8     // Logarithmic block span and whether its final mode was ZEROMV.
-    left:    [MaxCells] u8
-    columns: u32
-    rows:    u32
+    reader:      RangeReader
+    counts:      maybe *StationaryCounts
+    probs:       StationaryProbabilities
+    above:       [MaxCells] u8     // Block span, interpolation filter and final ZEROMV flag.
+    left:        [MaxCells] u8
+    firstColumn: u32
+    columns:     u32
+    rows:        u32
 }
 
 impl StationaryTile
 {
-    private mtd readBlock(column, row, log2Width, log2Height: u32) fail
+    private mtd readInterpolation!{Adapt: bool}(column, row: u32, hasLeft: bool)->u8 fail
     {
-        let neighborCount = cast(u32, column != 0) + cast(u32, row != 0)
+        var context = hasLeft ? (.left[row] >> InterpolationShift) & 3 : 3_u8
+        if row
+        {
+            let above = (.above[column] >> InterpolationShift) & 3
+            context = not hasLeft or above == context ? above : 3_u8
+        }
+
+        let filter = (try .reader.read(.probs.interpolation[context, 0])) ?
+                     1_u8 + cast(u8, try .reader.read(.probs.interpolation[context, 1])) : 0_u8
+        #static if Adapt
+        {
+            let counts = unwrap .counts
+            counts.interpolation[context, filter] += 1
+        }
+
+        return filter << InterpolationShift
+    }
+
+    private mtd readBlock!{Switchable: bool, Adapt: bool}(column, row, log2Width, log2Height: u32) fail
+    {
+        let hasLeft       = column != .firstColumn
+        let neighborCount = cast(u32, hasLeft) + cast(u32, row != 0)
         if not (try .reader.read(.probs.skip[neighborCount])) or not (try .reader.read(.probs.intra))
         {
             fail UnsupportedFormatError{"VP9 stationary inter decoding needs skipped inter blocks"}
@@ -130,40 +239,86 @@ impl StationaryTile
             fail UnsupportedFormatError{"VP9 stationary inter decoding needs single LAST references"}
         }
 
+        #static if Adapt
+        {
+            let counts = unwrap .counts
+            counts.skip[neighborCount] += 1
+        }
+
         // The two mode neighbors sit at the edge centers for 32x32 and 64x64 squares.
         let offset    = log2Width == log2Height and log2Width >= 5 ? (1_u32 << (log2Width - 4)) - 1 : 0_u32
         let aboveZero = row != 0 and column + offset < .columns and (.above[column + offset] & ZeroMotion) != 0
-        let leftZero  = column != 0 and row + offset < .rows and (.left[row + offset] & ZeroMotion) != 0
+        let leftZero  = hasLeft and row + offset < .rows and (.left[row + offset] & ZeroMotion) != 0
         let context   = 2 - cast(u32, aboveZero) - cast(u32, leftZero)
         let subblocks = 1_u32 << (cast(u32, log2Width == 2) + cast(u32, log2Height == 2))
-        var zero: u8
+        var interpolation, zero: u8
+        #static if Switchable
+        {
+            // A sub-8x8 block signals one filter before its multiple motion modes.
+            if subblocks > 1
+            {
+                interpolation = try .readInterpolation!{Adapt}(column, row, hasLeft)
+            }
+        }
+
         for subblocks
         {
             // NEARESTMV and NEARMV can only draw candidates from validated spatial or temporal
             // neighbors. Every inter motion vector in those pictures is zero.
-            zero = try .reader.read(.probs.motion[context, 0]) ? 0_u8 : ZeroMotion
-            if not zero and
-               try .reader.read(.probs.motion[context, 1]) and
-               try .reader.read(.probs.motion[context, 2])
+            let nonzeroMode = try .reader.read(.probs.motion[context, 0])
+            let nonNearest  = nonzeroMode and try .reader.read(.probs.motion[context, 1])
+            if nonNearest and try .reader.read(.probs.motion[context, 2])
             {
                 fail UnsupportedFormatError{"VP9 stationary inter decoding needs predicted or zero motion"}
             }
+
+            #static if Adapt
+            {
+                let counts = unwrap .counts
+                let mode   = cast(u32, nonzeroMode) + cast(u32, nonNearest)
+                counts.motion[context, mode] += 1
+            }
+
+            zero = nonzeroMode ? 0_u8 : ZeroMotion
         }
 
+        #static if Switchable
+        {
+            if subblocks == 1
+            {
+                interpolation = try .readInterpolation!{Adapt}(column, row, hasLeft)
+            }
+        }
+
+        // All three filters reproduce the source sample at zero motion on an unscaled reference.
         let columns = min(.columns - column, 1_u32 << max(0, cast(s32, log2Width) - 3))
         let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
         for x in column until column + columns
         {
-            .above[x] = cast(u8, log2Width) | zero
+            .above[x] = cast(u8, log2Width) | interpolation | zero
         }
 
         for y in row until row + rows
         {
-            .left[y] = cast(u8, log2Height) | zero
+            .left[y] = cast(u8, log2Height) | interpolation | zero
         }
     }
 
-    mtd readPartition(column, row, log2Size: u32) fail
+    mtd readTile!{Switchable: bool, Adapt: bool}(firstColumn, endColumn, firstRow, endRow: u32) fail
+    {
+        .firstColumn = firstColumn * 8
+
+        // Every left context is ignored on the first column. Above state continues between tile rows.
+        for row in firstRow until endRow
+        {
+            for column in firstColumn until endColumn
+            {
+                try .readPartition!{Switchable, Adapt}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            }
+        }
+    }
+
+    private mtd readPartition!{Switchable: bool, Adapt: bool}(column, row, log2Size: u32) fail
     {
         if column >= .columns or row >= .rows
         {
@@ -175,34 +330,41 @@ impl StationaryTile
         let right         = column + half < .columns
         let lower         = row + half < .rows
         let above         = row != 0 and (.above[column] & SpanMask) < log2Size
-        let left          = column != 0 and (.left[row] & SpanMask) < log2Size
+        let left          = column != .firstColumn and (.left[row] & SpanMask) < log2Size
         let context       = cast(u32, above) + 2 * cast(u32, left)
-        let probabilities = cast(const [*] u8, &.probs.partition[level, context, 0])
-        let partition     = try readBlockPartition(&.reader, probabilities, right, lower)
+        let probabilities = cast([*] const u8, ref .probs.partition[level, context, 0])
+        let partition     = try readBlockPartition(ref .reader, probabilities, right, lower)
+        #static if Adapt
+        {
+            // Implicit edge splits count as full partition symbols.
+            let counts = unwrap .counts
+            counts.partition[level, context, cast(u32, partition)] += 1
+        }
+
         if partition == .Split and half
         {
-            try .readPartition(column, row, log2Size - 1)
-            try .readPartition(column + half, row, log2Size - 1)
-            try .readPartition(column, row + half, log2Size - 1)
-            try .readPartition(column + half, row + half, log2Size - 1)
+            try .readPartition!{Switchable, Adapt}(column, row, log2Size - 1)
+            try .readPartition!{Switchable, Adapt}(column + half, row, log2Size - 1)
+            try .readPartition!{Switchable, Adapt}(column, row + half, log2Size - 1)
+            try .readPartition!{Switchable, Adapt}(column + half, row + half, log2Size - 1)
             return
         }
 
         let width  = log2Size - cast(u32, partition == .Vertical or partition == .Split)
         let height = log2Size - cast(u32, partition == .Horizontal or partition == .Split)
-        try .readBlock(column, row, width, height)
+        try .readBlock!{Switchable, Adapt}(column, row, width, height)
         if half and partition == .Horizontal and lower
         {
-            try .readBlock(column, row + half, width, height)
+            try .readBlock!{Switchable, Adapt}(column, row + half, width, height)
         }
         else if half and partition == .Vertical and right
         {
-            try .readBlock(column + half, row, width, height)
+            try .readBlock!{Switchable, Adapt}(column + half, row, width, height)
         }
     }
 }
 
-func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, layout: const *KeyFrameLayout, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
+private func readStationaryTiles!{Switchable: bool, Adapt: bool}(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion: bool, previous: *const StationaryProbabilities, counts: maybe *StationaryCounts)->StationaryProbabilities fail
 {
     let columns = (info.width + 7) / 8
     let rows    = (info.height + 7) / 8
@@ -211,29 +373,49 @@ func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, 
         fail UnsupportedFormatError{"VP9 stationary inter picture exceeds 4096 samples per dimension"}
     }
 
-    if layout.loopFilter.level or
-       layout.segmentation.enabled or
-       layout.tileColumns != 1 or
-       layout.tileRows != 1
+    if layout.loopFilter.level or layout.segmentation.enabled
     {
-        fail UnsupportedFormatError{"VP9 stationary inter decoding needs one tile without loop filtering or segmentation"}
+        fail UnsupportedFormatError{"VP9 stationary inter decoding needs loop filtering and segmentation disabled"}
     }
 
-    if layout.refreshFrameContext and not layout.frameParallel
+    let end               = layout.compressedOffset + layout.compressedSize
+    let probs             = try readStationaryProbabilities!{Switchable}(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
+    var tile              = StationaryTile{reader: RangeReader{bytes: []}, counts: counts, probs: probs, columns: columns, rows: rows}
+    let superblockRows    = (rows + 7) / 8
+    let superblockColumns = (columns + 7) / 8
+    if layout.tileColumns == 1 and layout.tileRows == 1
     {
-        fail UnsupportedFormatError{"VP9 stationary inter decoding does not support backward entropy updates"}
+        tile.reader = try startRangeReader(bytes[end until bytes.count])
+        try tile.readTile!{Switchable, Adapt}(0, superblockColumns, 0, superblockRows)
+        return probs
     }
 
-    let end   = layout.compressedOffset + layout.compressedSize
-    let probs = try readStationaryProbabilities(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
-    var tile  = StationaryTile{reader: (try startRangeReader(bytes[end until bytes.count])), probs: probs, columns: columns, rows: rows}
-    for row in (rows + 7) / 8
+    var cursor = layout.tileCursor()
+    for tileRow in layout.tileRows
     {
-        for column in (columns + 7) / 8
+        let rowRange = tileSuperblockRange(cast(u32, tileRow), layout.tileRows, superblockRows)
+        for tileColumn in layout.tileColumns
         {
-            try tile.readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            let columnRange = tileSuperblockRange(cast(u32, tileColumn), layout.tileColumns, superblockColumns)
+            let span        = try cursor.next(bytes)
+            tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
+            try tile.readTile!{Switchable, Adapt}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
         }
     }
 
     return probs
+}
+
+func readStationaryPicture!{Switchable: bool}(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion: bool, previous: *const StationaryProbabilities)->StationaryProbabilities fail
+{
+    if layout.refreshFrameContext and not layout.frameParallel
+    {
+        var counts: StationaryCounts
+        discard try readStationaryTiles!{Switchable, true}(bytes, info, layout, highPrecisionMotion, previous, ref counts)
+
+        // Backward adaptation starts from the saved context, even when a forward update was used above.
+        return adaptStationaryProbabilities!{Switchable}(previous, ref counts)
+    }
+
+    return try readStationaryTiles!{Switchable, false}(bytes, info, layout, highPrecisionMotion, previous, null)
 }

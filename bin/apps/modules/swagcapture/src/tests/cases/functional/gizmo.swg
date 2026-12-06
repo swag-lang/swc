@@ -13,13 +13,13 @@ using Swag, Core
     var gizmo: GizmoPoints
     gizmo.hotAnchor = 1
     var leave = testMouse(.Leave)
-    Swag.require(gizmo.mouse(f.editView, {}, &leave))
+    Swag.require(gizmo.mouse(f.editView, {}, ref leave))
     Swag.require(gizmo.hotAnchor == Swag.U32.Max)
 
     gizmo.moving    = true
     gizmo.hotAnchor = 2
     leave           = testMouse(.Leave)
-    Swag.require(gizmo.mouse(f.editView, {}, &leave))
+    Swag.require(gizmo.mouse(f.editView, {}, ref leave))
     Swag.require(gizmo.hotAnchor == 2)
 }
 

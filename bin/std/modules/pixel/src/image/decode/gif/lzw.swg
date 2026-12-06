@@ -25,8 +25,8 @@ private
 
 private struct LzwBits
 {
-    cursor:    const [*] u8
-    blockEnd:  const [*] u8
+    cursor:    [*] const u8
+    blockEnd:  [*] const u8
     bits:      u64
     available: s32
 }
@@ -53,7 +53,7 @@ impl LzwBits
             // The sub-block scan already validated the byte ranges and terminator.
             if .blockEnd - .cursor >= 4
             {
-                .bits      |= cast(u64, cast(const [*] u32, .cursor)[0]) << .available
+                .bits      |= cast(u64, cast([*] const u32, .cursor)[0]) << .available
                 .cursor    += 4
                 .available += 32
             }
@@ -106,7 +106,7 @@ impl LzwBits
             return false
         }
 
-        .bits      |= cast(u64, cast(const [*] u32, .cursor)[0]) << .available
+        .bits      |= cast(u64, cast([*] const u32, .cursor)[0]) << .available
         .cursor    += 4
         .available += 32
         return true
@@ -115,10 +115,10 @@ impl LzwBits
 
 impl Decoder
 {
-    mtd(COPY_PREFIX: bool, FAST_LITERAL: bool) readImageData(indexed: const *IndexedFrame) fail
+    mtd readImageData!{COPY_PREFIX: bool, FAST_LITERAL: bool}(indexed: *const IndexedFrame) fail
     {
         let minKeySize = cast(s32, indexed.minKeySize)
-        let start      = cast(const [*] u8, unwrap indexed.data)
+        let start      = cast([*] const u8, unwrap indexed.data)
         var bits       = LzwBits{cursor: start, blockEnd: start}
 
         let frameSize = cast(u32, indexed.width) * indexed.height
@@ -314,10 +314,10 @@ impl Decoder
         return (cast(u64, payload) << 32) | (cast(u64, length) << 8) | suffix
     }
 
-    mtd readPackedImageData(indexed: const *IndexedFrame) fail
+    mtd readPackedImageData(indexed: *const IndexedFrame) fail
     {
         let minKeySize = cast(s32, indexed.minKeySize)
-        let start      = cast(const [*] u8, unwrap indexed.data)
+        let start      = cast([*] const u8, unwrap indexed.data)
         var bits       = LzwBits{cursor: start, blockEnd: start}
 
         let frameSize = cast(u32, indexed.width) * indexed.height
@@ -498,7 +498,7 @@ impl Decoder
         }
     }
 
-    mtd decodeIndices(indexed: const *IndexedFrame) fail
+    mtd decodeIndices(indexed: *const IndexedFrame) fail
     {
         switch indexed.lzwMode
         {

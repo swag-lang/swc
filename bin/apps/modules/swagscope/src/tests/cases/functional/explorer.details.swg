@@ -11,12 +11,12 @@ using Core, Gui, Pixel
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(Path.combine(testSourceRoot(#curlocation), "datas", "viewer.archive.zip"))
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(window.explorer != null)
     let explorer = window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     window.applyLayout()
 
     let header = explorer.archiveHeader
@@ -30,10 +30,10 @@ using Core, Gui, Pixel
     Swag.require(lastColumnRight == explorer.grid.clientRect().width - ExplorerGrid.CellInset)
 
     header.sigColumnClicked.call(cast(*Wnd, header), 2_u32)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(header.sortColumn == 2 and header.sortDirection == .Ascending)
     header.sigColumnClicked.call(cast(*Wnd, header), 2_u32)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(header.sortColumn == 2 and header.sortDirection == .Descending)
 
     explorer.setMode(.Names)

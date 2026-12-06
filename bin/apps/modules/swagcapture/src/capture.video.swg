@@ -137,7 +137,7 @@ impl Capture
                         fail InvalidFormatError{"the video frame could not be rendered"}
                     }
 
-                    image[] = #move edited
+                    deref image = #move edited
                 }
 
                 let playhead = .playhead
@@ -154,11 +154,11 @@ impl Capture
                 {
                     discard try Mp4.trimSoftwareRecording(source, temporary, first, after, edits: Mp4.SoftwareTrimEdits{ranges.toSlice(), renderer})
                     copied = true
-                }
+                } as e
                 {
-                    if not (Swag.err is UnsupportedFormatError)
+                    if not (e is UnsupportedFormatError)
                     {
-                        fail Swag.err
+                        fail e
                     }
                 }
 
@@ -218,7 +218,7 @@ impl Capture
                 fail InvalidFormatError{"the video frame could not be rendered"}
             }
 
-            var picture = &image
+            var picture = ref image
             if image.width != width or image.height != height
             {
                 if not padded.isValid()
@@ -234,7 +234,7 @@ impl Capture
                                 cast(u64, image.width) * 4)
                 }
 
-                picture = &padded
+                picture = ref padded
             }
 
             while remaining
@@ -256,7 +256,7 @@ impl Capture
         {
             let trackIndex = cast(u32, index)
             let sound      = unwrap input.audioTrack(trackIndex)
-            try exportVideoSound(&recording, sound, start, finish, trackIndex)
+            try exportVideoSound(ref recording, sound, start, finish, trackIndex)
         }
 
         try recording.end()
@@ -266,7 +266,7 @@ impl Capture
 
 // Streams only the kept sample range into one output AAC track, without retaining the sound in
 // memory. A source ending before the video span leaves silence to its end.
-private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: const *SoundFile, start, finish: u64, trackIndex: u32) fail
+private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: *const SoundFile, start, finish: u64, trackIndex: u32) fail
 {
     let rate        = cast(u64, sound.sampleRateHz())
     let channels    = cast(u64, sound.numChannels())
@@ -284,7 +284,7 @@ private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: const *S
         while remaining
         {
             let frames = Math.min(remaining, 1_024_u64)
-            try recording.addAudioFrames(Swag.makeSlice(&zeros[0], frames * channels), track)
+            try recording.addAudioFrames(Swag.makeSlice(ref zeros[0], frames * channels), track)
             remaining -= frames
         }
     }
@@ -293,16 +293,16 @@ private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: const *S
     if from < sound.sampleFrameCount() and written < wanted
     {
         let count  = Math.min(wanted - written, sound.sampleFrameCount() - from)
-        let append = func|recording, trackIndex, channels, written = &written,
-            failure = &failure|(part: const [..] s16)->bool
+        let append = func|recording, trackIndex, channels, written = ref written,
+            failure = ref failure|(part: [..] const s16)->bool
         {
-            catch recording.addAudioFrames(part, trackIndex)
+            catch recording.addAudioFrames(part, trackIndex) as e
             {
-                failure.capture(Swag.err)
+                failure.capture(e)
                 return false
             }
 
-            written[] += part.count / channels
+            deref written += part.count / channels
             return true
         }
 

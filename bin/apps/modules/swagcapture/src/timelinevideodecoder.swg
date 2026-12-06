@@ -44,7 +44,7 @@ impl TimelineVideoDecoder
         .wake.init()
         .released.init()
         .executor.start()
-        .task.submit(func|decoder = me|() { decoder.run() }, notifier, executor: &.executor)
+        .task.submit(func|decoder = me|() { decoder.run() }, notifier, executor: ref .executor)
     }
 
     // Ends the worker and releases what it waited on.
@@ -67,7 +67,7 @@ impl TimelineVideoDecoder
     // previous passage.
     mtd request(capture: *Capture, frame: u64)
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .generation += 1
         .path       = Capture.mediaPathOf(capture.file, .Video)
         .firstFrame = frame
@@ -93,7 +93,7 @@ impl TimelineVideoDecoder
             return
         }
 
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .generation += 1
         .active     = false
         .ready.clear()
@@ -103,7 +103,7 @@ impl TimelineVideoDecoder
     // Returns whether the decoder was last asked for the video at `path`.
     mtd isDecoding(path: string)->bool
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         return Path.equals(.path, path)
     }
 
@@ -117,7 +117,7 @@ impl TimelineVideoDecoder
 
         scope
         {
-            Sync.scopedLock(&.lock)
+            Sync.scopedLock(ref .lock)
             .releaseRequested = true
         }
 
@@ -128,14 +128,14 @@ impl TimelineVideoDecoder
     // Returns whether a picture could not be decoded since the last request.
     mtd hasFailed()->bool
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         return .failed
     }
 
     // Returns whether enough pictures are ready to cover a decode burst, so the clock can begin.
     mtd isBuffered()->bool
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         let remaining = .frameCount - .firstFrame
         return .ready.count >= Math.min(4_u64, remaining)
     }
@@ -147,7 +147,7 @@ impl TimelineVideoDecoder
         var shown: bool
         scope
         {
-            Sync.scopedLock(&.lock)
+            Sync.scopedLock(ref .lock)
             while .ready.count > 1 and .slots[.ready[1]].index <= target
             {
                 .free.add(.ready[0])
@@ -158,7 +158,7 @@ impl TimelineVideoDecoder
             {
                 let slot = .ready[0]
                 .ready.removeAtOrdered(0)
-                capture.presentPlaybackFrame(&.slots[slot].planes, .slots[slot].index)
+                capture.presentPlaybackFrame(ref .slots[slot].planes, .slots[slot].index)
                 .free.add(slot)
                 shown = true
             }
@@ -183,12 +183,12 @@ private impl TimelineVideoDecoder
         while not Swag.isCancelled()
         {
             .wake.wait()
-            while not Swag.isCancelled() and .decodeOne(&reader, &readerPath) {}
+            while not Swag.isCancelled() and .decodeOne(ref reader, ref readerPath) {}
 
             var releaseRequested: bool
             scope
             {
-                Sync.scopedLock(&.lock)
+                Sync.scopedLock(ref .lock)
                 releaseRequested = .releaseRequested
             }
 
@@ -200,7 +200,7 @@ private impl TimelineVideoDecoder
                 }
 
                 readerPath.clear()
-                Sync.scopedLock(&.lock)
+                Sync.scopedLock(ref .lock)
                 .releaseRequested = false
                 .released.signal()
             }
@@ -220,7 +220,7 @@ private impl TimelineVideoDecoder
         var reopen: bool
         scope
         {
-            Sync.scopedLock(&.lock)
+            Sync.scopedLock(ref .lock)
             if not .active or .failed or .free.isEmpty() or .nextFrame >= .frameCount
             {
                 return false
@@ -237,7 +237,7 @@ private impl TimelineVideoDecoder
             reopen = not reader.isOpen() or not Path.equals(readerPath.toString(), .path)
             if reopen
             {
-                readerPath[] = String.from(.path)
+                deref readerPath = String.from(.path)
             }
         }
 
@@ -251,16 +251,16 @@ private impl TimelineVideoDecoder
                     reader.close()
                 }
 
-                reader[] = try Video.Reader.open(readerPath.toString(), pictureOnly: true)
+                deref reader = try Video.Reader.open(readerPath.toString(), pictureOnly: true)
             }
 
-            try reader.decodeFramePlanesInto(&.slots[slot].planes, index)
+            try reader.decodeFramePlanesInto(ref .slots[slot].planes, index)
         }
         {
             failed = true
         }
 
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .busy = false
         if generation != .generation
         {

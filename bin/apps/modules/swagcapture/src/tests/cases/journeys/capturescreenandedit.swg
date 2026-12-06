@@ -21,7 +21,7 @@ using Core, Gui, Pixel
 
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("screen picture reopened", func|main, &path|()->bool
+    journey.waitFor("screen picture reopened", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and

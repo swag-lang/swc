@@ -20,7 +20,7 @@ using Core, Viewers
             <a:ln w="9525"><a:solidFill><a:srgbClr val="993366"/></a:solidFill></a:ln>
           </p:spPr></p:cxnSp>
         </p:spTree></p:sld>
-        """, &theme)
+        """, ref theme)
 
     Swag.require(not page.simplified and page.shapes.count == 2)
     Swag.require(page.shapes[0].connector and page.shapes[0].positioned)
@@ -41,7 +41,7 @@ using Core, Viewers
           <a:prstGeom prst="line"><a:avLst/></a:prstGeom>
           <a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>
         </p:spPr></p:cxnSp></p:spTree></p:sld>
-        """, &theme)
+        """, ref theme)
 
     Swag.require(not page.simplified and page.shapes[0].positioned)
     let html = page.canvasHtml(960, 720)

@@ -13,7 +13,7 @@ struct PacketIndex
     frameSizes: [8] u64
 }
 
-func indexPacket(bytes: const [..] u8)->PacketIndex fail
+func indexPacket(bytes: [..] const u8)->PacketIndex fail
 {
     if not bytes.count
     {

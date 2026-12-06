@@ -52,7 +52,7 @@ func characterPage(face: *Face, start: u32, pageSize = CharacterPageSize)->{char
 {
     var result: #returntype
     result.end = Math.max(start, FirstCharacter)
-    face.visitCharacters(result.end, func|pageSize, &result|(character: rune, glyphIndex: u32)->bool
+    face.visitCharacters(result.end, func|pageSize, ref result|(character: rune, glyphIndex: u32)->bool
     {
         discard glyphIndex
         if result.characters.count == pageSize
@@ -75,7 +75,7 @@ func buildCharacterIndex(face: *Face, pages: *Array!{u32}, glyphCharacters: *Arr
     glyphCharacters.clear()
     glyphCharacters.resize(face.glyphCount)
     var count = 0_u64
-    face.visitCharacters(FirstCharacter, func|pages, glyphCharacters, &count|(character: rune, glyphIndex: u32)->bool
+    face.visitCharacters(FirstCharacter, func|pages, glyphCharacters, ref count|(character: rune, glyphIndex: u32)->bool
     {
         if count % CharacterPageSize == 0
         {
@@ -170,7 +170,7 @@ struct DocumentView
     }
 
     fontSource: FontSource
-    face:       *Face?
+    face:       maybe *Face
 
     specimenGlyphs:  Array!{rune}
     specimenMark:    String
@@ -445,7 +445,7 @@ private impl DocumentView
                     break
                 }
 
-                let cell = &.cells[index]
+                let cell = ref .cells[index]
                 let box  = Math.Rectangle{.layout.gridLeft + cast(f32, column) * (CellWidth + CellGap), top, CellWidth, .layout.cellHeight}
                 painter.fillRoundRect(box, corner, corner, cell.character == .shown ? colors.listItem_SelectedBk : colors.wnd_Bk)
 
@@ -609,8 +609,8 @@ impl DocumentView
         .fontGlyph = .app().renderer.fontCache().createFont(typeFace, GlyphSize)
         .shown     = 0
         .pageIndex = 0
-        buildCharacterIndex(face, &.pageStarts, &.glyphCharacters)
-        buildGlyphNameIndex(face, &.glyphNames)
+        buildCharacterIndex(face, ref .pageStarts, ref .glyphCharacters)
+        buildGlyphNameIndex(face, ref .glyphNames)
 
         .loadPage(FirstCharacter)
         .scroll.setScrollPos(0, 0)

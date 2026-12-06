@@ -1,5 +1,5 @@
 // Keep the failed constraint in the exported API so its caller uses a different AST.
-public func(T) rejectWhere(value: T)->T
+public func rejectWhere!{T}(value: T)->T
     where
     {
         return false

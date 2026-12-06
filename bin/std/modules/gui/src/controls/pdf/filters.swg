@@ -39,7 +39,7 @@ func hexValue(c: u8)->u8
 }
 
 #[Swag.Inline]
-private func(const Spaced: bool) asciiHexNibbles(source: const [*] u8, result: *Math.Simd.U8x16)->bool
+private func asciiHexNibbles!{Spaced: bool}(source: [*] const u8, result: *Math.Simd.U8x16)->bool
 {
     using Math.Simd
     var bytes = load(source)
@@ -64,11 +64,11 @@ private func(const Spaced: bool) asciiHexNibbles(source: const [*] u8, result: *
         return false
     }
 
-    result[] = (decimal & numeric) | ((letters + splat(10_u8)) & alpha)
+    deref result = (decimal & numeric) | ((letters + splat(10_u8)) & alpha)
     return true
 }
 
-private func(const Spaced: bool) decodeAsciiHexPacked(data: const [..] u8)->Array!{u8} fail
+private func decodeAsciiHexPacked!{Spaced: bool}(data: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     var high = Swag.U8.Max
@@ -91,7 +91,7 @@ private func(const Spaced: bool) decodeAsciiHexPacked(data: const [..] u8)->Arra
         {
             using Math.Simd
             var digits: U8x16
-            if asciiHexNibbles!{Spaced}(data.buffer + pos, &digits)
+            if asciiHexNibbles!{Spaced}(data.buffer + pos, ref digits)
             {
                 const Pair = cast(S8x16, [16_s8, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1])
                 let bytes = mulAddPairs(digits, Pair)
@@ -137,7 +137,7 @@ private func(const Spaced: bool) decodeAsciiHexPacked(data: const [..] u8)->Arra
     return result
 }
 
-private func decodeAsciiHexScalar(data: const [..] u8)->Array!{u8} fail
+private func decodeAsciiHexScalar(data: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     var high = Swag.U8.Max
@@ -179,7 +179,7 @@ private func decodeAsciiHexScalar(data: const [..] u8)->Array!{u8} fail
     return result
 }
 
-internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
+internal func decodeAsciiHex(data: [..] const u8)->Array!{u8} fail
 {
     if data.count >= 64
     {
@@ -196,7 +196,7 @@ internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
             for group in 4
             {
                 let source = data.buffer + first + group * 16
-                if asciiHexNibbles!{false}(source, &digits)
+                if asciiHexNibbles!{false}(source, ref digits)
                 {
                     return try decodeAsciiHexPacked!{false}(data)
                 }
@@ -205,7 +205,7 @@ internal func decodeAsciiHex(data: const [..] u8)->Array!{u8} fail
             for group in 4
             {
                 let source = data.buffer + first + group * 16
-                if asciiHexNibbles!{true}(source, &digits)
+                if asciiHexNibbles!{true}(source, ref digits)
                 {
                     return try decodeAsciiHexPacked!{true}(data)
                 }
@@ -247,7 +247,7 @@ private func appendAscii85Groups(result: *Array!{u8}, digits: Math.Simd.U8x16) f
 }
 
 #[Swag.Inline]
-private func ascii85Digits(source: const [*] u8)->Math.Simd.U8x16
+private func ascii85Digits(source: [*] const u8)->Math.Simd.U8x16
 {
     return Math.Simd.load(source) - Math.Simd.splat('!'_u8)
 }
@@ -259,7 +259,7 @@ private func isAscii85Block(digits: Math.Simd.U8x16)->bool
     return (Swag.vecMask(outside) & 0x7FFF) == 0
 }
 
-private func(const Packed: bool) decodeAscii85Data(data: const [..] u8)->Array!{u8} fail
+private func decodeAscii85Data!{Packed: bool}(data: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     var group:  [5] u8
@@ -275,7 +275,7 @@ private func(const Packed: bool) decodeAscii85Data(data: const [..] u8)->Array!{
                 let digits = ascii85Digits(data.buffer + pos)
                 if isAscii85Block(digits)
                 {
-                    try appendAscii85Groups(&result, digits)
+                    try appendAscii85Groups(ref result, digits)
                     pos += 15
                     continue
                 }
@@ -376,7 +376,7 @@ private func(const Packed: bool) decodeAscii85Data(data: const [..] u8)->Array!{
     return result
 }
 
-internal func decodeAscii85(data: const [..] u8)->Array!{u8} fail
+internal func decodeAscii85(data: [..] const u8)->Array!{u8} fail
 {
     if data.count < 64
     {
@@ -395,7 +395,7 @@ internal func decodeAscii85(data: const [..] u8)->Array!{u8} fail
     return try decodeAscii85Data!{false}(data)
 }
 
-internal func decodeRunLength(data: const [..] u8)->Array!{u8} fail
+internal func decodeRunLength(data: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     var pos = 0_u64
@@ -452,7 +452,7 @@ private struct LzwDictionary
 // Decodes an LZWDecode stream.
 //
 // EarlyChange grows the code width one entry before the dictionary fills that width.
-internal func decodeLzw(data: const [..] u8, earlyChange = true)->Array!{u8} fail
+internal func decodeLzw(data: [..] const u8, earlyChange = true)->Array!{u8} fail
 {
     var result:     #returntype
     var dictionary: LzwDictionary

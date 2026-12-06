@@ -269,7 +269,7 @@ impl ViewerWindow
         let texts = appStrings()
         let typed:   String = results.query
         let query = typed.toString()
-        var section: *Lens.Section?
+        var section: maybe *Lens.Section
 
         // A query naming the choice brings every viewer. The label is the same for each of them,
         // so it is matched once.
@@ -287,10 +287,10 @@ impl ViewerWindow
             if explorer.listing.isArchive
             {
                 let choices = .index.choices(explorer.listing.path)
-                var viewers: *Lens.Section?
+                var viewers: maybe *Lens.Section
                 for choice, index in choices
                 {
-                    let plugin = &.index.plugins[choice.pluginIndex]
+                    let plugin = ref .index.plugins[choice.pluginIndex]
                     let name   = plugin.displayName()
                     var found  = Lens.match(results.folded, name)
                     if not found.matched and not viewAsAnswers
@@ -323,7 +323,7 @@ impl ViewerWindow
 
         for choice, index in .choices
         {
-            let plugin = &.index.plugins[choice.pluginIndex]
+            let plugin = ref .index.plugins[choice.pluginIndex]
             let name   = plugin.displayName()
             var found  = Lens.match(results.folded, name)
             if not found.matched and not viewAsAnswers
@@ -365,16 +365,16 @@ impl ViewerWindow
         return menu
     }
 
-    private mtd fillViewerChoicesMenu(menu: *MenuCtrl, choices: const [..] ViewerPluginChoice, active: string)
+    private mtd fillViewerChoicesMenu(menu: *MenuCtrl, choices: [..] const ViewerPluginChoice, active: string)
     {
-        for &choice, index in choices
+        for ref choice, index in choices
         {
             if index == 1
             {
                 menu.addSeparator()
             }
 
-            let plugin = &.index.plugins[choice.pluginIndex]
+            let plugin = ref .index.plugins[choice.pluginIndex]
             let name   = plugin.displayName()
             var label  = String.from(name)
             if index == 0
@@ -434,15 +434,15 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.view or not instance.lensSource
         {
             return
         }
 
-        let plugin  = &.index.plugins[.choices[.activeChoiceIndex].pluginIndex]
+        let plugin  = ref .index.plugins[.choices[.activeChoiceIndex].pluginIndex]
         var entries = Viewer.LensEntries.create(results, plugin.displayName(), .theme())
-        instance.lensSource(&entries)
+        instance.lensSource(ref entries)
     }
 
     // Answers the lens with the lines of the open document that hold the query, under "In This
@@ -587,7 +587,7 @@ impl ViewerWindow
         // Every line holding the query, without regard to case; the first few stand as rows. The
         // whole file is searched at once and each hit named by the line it falls in, the search
         // resuming at the next line, so a line counts once however often it holds the query.
-        var section: *Lens.Section?
+        var section: maybe *Lens.Section
         var found = 0_u32
         var line  = 0_u64
         var from  = 0_u64
@@ -650,7 +650,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.revealMatch
         {
             return
@@ -679,7 +679,7 @@ impl ViewerWindow
     // Returns the bytes of the open file the lens searches, read once per opening of the file and
     // at most `LensFileLimit` of them, and notes where each of their lines starts, so that a line
     // is reached by its number without counting the lines before it at every keystroke.
-    mtd lensFileBytes()->const *Array!{u8}
+    mtd lensFileBytes()->*const Array!{u8}
     {
         var encoding = Text.Encoding.Utf8
         switch .currentView
@@ -721,7 +721,7 @@ impl ViewerWindow
             }
         }
 
-        return &.lensBytes
+        return ref .lensBytes
     }
 
     // Lets the lens read the open file again on its next question, as a file opened again or
@@ -759,7 +759,7 @@ impl ViewerWindow
 
         .addFileSection(results, texts.lens_InFolder, .siblings.toSlice(), limit, remember: false)
 
-        var section: *Lens.Section?
+        var section: maybe *Lens.Section
         for one in .folderHistory
         {
             if section and section.entries.count >= limit
@@ -802,9 +802,9 @@ impl ViewerWindow
     }
 
     // Adds the files of `files` whose name answers the query of `results` as one section of the lens.
-    private mtd addFileSection(results: *Lens.Results, label: string, files: const [..] String, limit: u64, remember: bool)
+    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool)
     {
-        var section: *Lens.Section?
+        var section: maybe *Lens.Section
         for one in files
         {
             if section and section.entries.count >= limit
@@ -836,9 +836,9 @@ impl ViewerWindow
                 .detail     = Path.directoryName(file) orelse ""
                 .monoDetail = true
                 .run        = func|window = me, file, remember|() { window.openFile(file, remember) }
-                if me.index.namePlugin(file, &pluginIndex)
+                if me.index.namePlugin(file, ref pluginIndex)
                 {
-                    .glyph = me.pluginIcon(&me.index.plugins[pluginIndex], me.themeMetrics().menuPopup_IconSize)
+                    .glyph = me.pluginIcon(ref me.index.plugins[pluginIndex], me.themeMetrics().menuPopup_IconSize)
                 }
             }
         }
@@ -1452,7 +1452,7 @@ impl ViewerWindow
                 return false
             }
 
-            let instance = &.instances[.activeChoiceIndex]
+            let instance = ref .instances[.activeChoiceIndex]
             if not instance.view or
                instance.view != .currentView or
                .choices[.activeChoiceIndex].key != Viewers.PlainText.ViewerKey

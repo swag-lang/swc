@@ -36,12 +36,12 @@ using Swag, Core, Core.Errors
     third.fill(Color.fromArgb(61, 93, 93, 93))
     third.convertAlphaTo(.Premultiplied)
 
-    let frames = [&first, &second, &third]
+    let frames = [ref first, ref second, ref third]
     let times  = [17_u32, 113, 0x7FFF_FFFF]
     var writer = expect Mng.AnimationWriter.create(path, 19, 13, {loopCount: 7})
     for i in frames.count
     {
-        expect writer.addFrame(frames[i][], times[i])
+        expect writer.addFrame(deref frames[i], times[i])
     }
 
     expect writer.end()
@@ -55,7 +55,7 @@ using Swag, Core, Core.Errors
         let info = reader.info.frames[i]
         Swag.require(info.kind == .Animation and info.durationSeconds == cast(f64, times[i]) / 1000)
         let image    = expect reader.read(i)
-        var expected = frames[i][]
+        var expected = deref frames[i]
         if expected.alphaMode == .Premultiplied
         {
             expected.convertAlphaTo(.Straight)
@@ -85,24 +85,24 @@ using Swag, Core, Core.Errors
     defer discard catch File.delete(path)
 
     var error: Swag.Error
-    discard catch Mng.AnimationWriter.create(path, 3, 5, {loopCount: 0x7FFF_FFFF}) as error
+    discard catch Mng.AnimationWriter.create(path, 3, 5, {loopCount: 0x7FFF_FFFF}) into error
     Swag.require(error.value() is BadParameterError and not File.exists(path))
 
     var writer = expect Mng.AnimationWriter.create(path, 3, 5)
-    catch writer.end() as error
+    catch writer.end() into error
     Swag.require(error.value() is InvalidFormatError)
     var source = Image.create(3, 5, .RGB8)
     source.fill(Color.fromRgb(32, 64, 128))
-    catch writer.addFrame(source, 0) as error
+    catch writer.addFrame(source, 0) into error
     Swag.require(error.value() is BadParameterError)
     let wrongSize = Image.create(3, 4, .RGB8)
-    catch writer.addFrame(wrongSize, 25) as error
+    catch writer.addFrame(wrongSize, 25) into error
     Swag.require(error.value() is InvalidFormatError)
 
     expect writer.addFrame(source, 21)
     expect writer.addFrame(source, 32)
     expect writer.end()
-    catch writer.addFrame(source, 25) as error
+    catch writer.addFrame(source, 25) into error
     Swag.require(error.value() is BadParameterError)
 
     var reader = expect ImageReader.load(path)

@@ -23,7 +23,7 @@ struct ThumbnailSettings
 impl ThumbnailSettings
 {
     func capture(window: *ViewerWindow,
-                 entry: const *ExplorerEntry? = null,
+                 entry: maybe *const ExplorerEntry = null,
                  localArtworkOnly = false,
                  previewEpoch: u64 = 0)->String
     {
@@ -78,14 +78,14 @@ impl ThumbnailSettings
             return {}
         }
 
-        let payload = cast(const [..] u8, bytes)
+        let payload = cast([..] const u8, bytes)
         var settings: ThumbnailSettings
-        try Serialization.TagBin.decodeNamed(payload, &settings, ThumbnailSettings, thumbnailSettingsSchema())
+        try Serialization.TagBin.decodeNamed(payload, ref settings, ThumbnailSettings, thumbnailSettingsSchema())
         return settings
     }
 
     // A file can be replaced after the listing was populated and before its job starts.
-    mtd choiceMatches(file: const *File.FileInfo)->bool
+    mtd choiceMatches(file: *const File.FileInfo)->bool
     {
         return .choiceSize == file.size and
                .choiceCreationStamp == Hash.hash64(file.creationTime) and

@@ -17,7 +17,7 @@ using Swag, Core
 
     f.main.updateModel(shape)
     Swag.require(f.main.editMode == .Shape)
-    Swag.require(f.main.mdlHighlight.buffer == &f.main.mdlFormShape)
+    Swag.require(f.main.mdlHighlight.buffer == ref f.main.mdlFormShape)
     Swag.require(f.main.mdlFormShape.subKind == .Highlight)
 
     f.main.updateEditMode(shape)
@@ -34,7 +34,7 @@ using Swag, Core
     }
 
     f.main.updateModel(draw)
-    Swag.require(f.main.mdlPixSel.buffer == &f.main.mdlFormDraw)
+    Swag.require(f.main.mdlPixSel.buffer == ref f.main.mdlFormDraw)
     Swag.require(f.main.mdlFormDraw.subKind == .PixSel)
 
     f.main.updateEditMode(draw)

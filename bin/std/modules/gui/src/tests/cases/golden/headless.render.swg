@@ -15,10 +15,10 @@ using Swag, Core, Pixel
     Swag.require(background.width == 96 and background.height == 64)
     Swag.require(background.pixelFormat == .BGRA8)
 
-    let button  = PushButton.create(&host.root, "", {20, 16, 56, 32})
+    let button  = PushButton.create(ref host.root, "", {20, 16, 56, 32})
     let enabled = host.render()
     Swag.require(not Slice.equals(enabled.pixels.toSlice(), background.pixels.toSlice()))
-    Pixel.Testing.assertImageGolden(&enabled, "widget.cpu.pushbutton")
+    Pixel.Testing.assertImageGolden(ref enabled, "widget.cpu.pushbutton")
 
     button.disable()
     let disabled = host.render()

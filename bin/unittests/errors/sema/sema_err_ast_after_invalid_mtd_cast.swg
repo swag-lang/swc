@@ -9,7 +9,7 @@ struct AstAfterInvalidCastStringBuilder
 
 struct AstAfterInvalidCastString
 {
-    buffer: [*] u8?
+    buffer: maybe [*] u8
     length: u64
 }
 
@@ -26,14 +26,14 @@ impl AstAfterInvalidCastStringBuilder
 {
     mtd append(val: string)
     {
-        Swag.memcpy(&.buf[.len], val.buffer, cast(u64, val.count))
+        Swag.memcpy(ref .buf[.len], val.buffer, cast(u64, val.count))
         .len += cast(s32, val.count)
     }
 
     mtd toString()->AstAfterInvalidCastString
     {
         var result: AstAfterInvalidCastString
-        result.buffer = &.buf[0]
+        result.buffer = ref .buf[0]
         result.length = cast(u64, .len)
         return result
     }
@@ -41,9 +41,9 @@ impl AstAfterInvalidCastStringBuilder
 
 struct AstAfterInvalidCastDialog {}
 
-struct(T) AstAfterInvalidCastSignal
+struct AstAfterInvalidCastSignal!{T}
 {
-    arr: [..] T?
+    arr: maybe [..] T
 }
 
 impl AstAfterInvalidCastSignal
@@ -80,7 +80,7 @@ impl AstAfterInvalidCastSignal
 
 struct AstAfterInvalidCastOwner
 {
-    callback: (func||(*AstAfterInvalidCastDialog, string)->bool)?
+    callback: maybe func||(*AstAfterInvalidCastDialog, string)->bool
     signal:   AstAfterInvalidCastSignal!{func||(*AstAfterInvalidCastOwner)}
 }
 
@@ -93,7 +93,7 @@ struct AstAfterInvalidCastOwner
 
         mtd install()
     {
-        let captured: *AstAfterInvalidCastDialog? = null
+        let captured: maybe *AstAfterInvalidCastDialog = null
             .callback = mtd|captured|(dlg, id) { discard id; return captured == dlg }     // swc-expected-error {{sema_err_cannot_cast}}
         .signal.call(me)
     }

@@ -6,7 +6,7 @@ alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
 // The multiplicative hash wraps by design.
 #[Swag.Safety(.Overflow, false)]
-func hasRepeatedWordSample(buffer: const [..] u8)->bool
+func hasRepeatedWordSample(buffer: [..] const u8)->bool
 {
     const SampleCount = 512
     const TableSlots  = 1024
@@ -18,16 +18,16 @@ func hasRepeatedWordSample(buffer: const [..] u8)->bool
 
     let stride = buffer.count / SampleCount
     var seen: [TableSlots] u32
-    Memory.clear(&seen[0], #sizeof(seen))
+    Memory.clear(ref seen[0], #sizeof(seen))
     for sample in SampleCount
     {
         let at   = cast(u64, sample) * stride
-        let word = cast(const [*] u32, buffer.buffer + at)[0]
+        let word = cast([*] const u32, buffer.buffer + at)[0]
         var slot = (word * #wrap 0x9E3779B1_u32) >> (32 - 10)
         while seen[slot]
         {
             let previousAt = cast(u64, seen[slot] - 1) * stride
-            if cast(const [*] u32, buffer.buffer + previousAt)[0] == word
+            if cast([*] const u32, buffer.buffer + previousAt)[0] == word
             {
                 return true
             }
@@ -41,7 +41,7 @@ func hasRepeatedWordSample(buffer: const [..] u8)->bool
     return false
 }
 
-func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
+func hasRepeatedSparseWordSample(buffer: [..] const u8)->bool
 {
     const SampleRegions        = 16
     const SampleWordsPerRegion = 8
@@ -55,13 +55,13 @@ func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
 
     let regionStride = buffer.count / SampleRegions
     var seen: [TableSlots] u32
-    Memory.clear(&seen[0], #sizeof(seen))
+    Memory.clear(ref seen[0], #sizeof(seen))
     for sample in SampleCount
     {
         let region       = sample / SampleWordsPerRegion
         let wordInRegion = sample % SampleWordsPerRegion
         let at           = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
-        let word         = cast(const [*] u32, buffer.buffer + at)[0]
+        let word         = cast([*] const u32, buffer.buffer + at)[0]
         var slot         = (word * #wrap 0x9E3779B1_u32) >> (32 - 8)
         while seen[slot]
         {
@@ -70,7 +70,7 @@ func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
             let previousWordInRegion = previous % SampleWordsPerRegion
             let previousAt           = cast(u64, previousRegion) * regionStride +
                                        cast(u64, previousWordInRegion) * 4
-            if cast(const [*] u32, buffer.buffer + previousAt)[0] == word
+            if cast([*] const u32, buffer.buffer + previousAt)[0] == word
             {
                 return true
             }
@@ -84,7 +84,7 @@ func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
     return false
 }
 
-struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384, SkipShift: u32 = 5) LzBlockMatchFinder
+struct LzBlockMatchFinder!{PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384, SkipShift: u32 = 5}
 {
     positions: Array!{u32}
     shift:     u32
@@ -107,7 +107,7 @@ impl LzBlockMatchFinder
 
     // The block bounds every returned match field to 32 bits.
     #[Swag.Inline]
-    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
+    mtd find(source: [*] const u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
     {
         // A bounded block leaves high bits in each position for a hash tag.
         const PositionMask = cast(u32, (1_u64 << PositionBits) - 1)
@@ -117,7 +117,7 @@ impl LzBlockMatchFinder
         var misses    = 32_u64
         while at <= lastStart
         {
-            let word     = cast(const [*] u32, source + at)[0]
+            let word     = cast([*] const u32, source + at)[0]
             let slot     = .hash(word)
             let entry    = positions[slot]
             let previous = cast(u64, entry & PositionMask)
@@ -129,7 +129,7 @@ impl LzBlockMatchFinder
             let distance = at - #wrap previous
             if (entry & TagMask) == tag and
                distance <= Swag.U16.Max and
-               cast(const [*] u32, source + previous)[0] == word
+               cast([*] const u32, source + previous)[0] == word
             {
                 var matchBytes: u64
                 #static if UnrollMatchLength
@@ -144,7 +144,7 @@ impl LzBlockMatchFinder
                 let end = at + matchBytes
                 if end <= lastStart
                 {
-                    let preceding = cast(const [*] u32, source + end - 1)[0]
+                    let preceding = cast([*] const u32, source + end - 1)[0]
                     positions[.hash(preceding)] = (preceding & TagMask) | cast(u32, end - 1)
                 }
 
@@ -160,12 +160,12 @@ impl LzBlockMatchFinder
     }
 }
 
-func matchLength(current, previous: const [*] u8, limit: u64)->u64
+func matchLength(current, previous: [*] const u8, limit: u64)->u64
 {
     var length = 4_u64
     while limit - length >= 8
     {
-        let different = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
+        let different = cast([*] const u64, current + length)[0] ^ cast([*] const u64, previous + length)[0]
         if different
         {
             return length + (Math.trailingZeros(Math.littleEndianToNative(different)) >> 3)
@@ -183,18 +183,18 @@ func matchLength(current, previous: const [*] u8, limit: u64)->u64
 }
 
 #[Swag.Inline]
-func matchLengthUnrolled(current, previous: const [*] u8, limit: u64)->u64
+func matchLengthUnrolled(current, previous: [*] const u8, limit: u64)->u64
 {
     var length = 4_u64
     if limit - length >= 16
     {
-        let first = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
+        let first = cast([*] const u64, current + length)[0] ^ cast([*] const u64, previous + length)[0]
         if first
         {
             return length + (Math.trailingZeros(Math.littleEndianToNative(first)) >> 3)
         }
 
-        let second = cast(const [*] u64, current + length + 8)[0] ^ cast(const [*] u64, previous + length + 8)[0]
+        let second = cast([*] const u64, current + length + 8)[0] ^ cast([*] const u64, previous + length + 8)[0]
         if second
         {
             return length + 8 + (Math.trailingZeros(Math.littleEndianToNative(second)) >> 3)
@@ -216,7 +216,7 @@ func matchLengthUnrolled(current, previous: const [*] u8, limit: u64)->u64
 
     while limit - length >= 8
     {
-        let different = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
+        let different = cast([*] const u64, current + length)[0] ^ cast([*] const u64, previous + length)[0]
         if different
         {
             return length + (Math.trailingZeros(Math.littleEndianToNative(different)) >> 3)
@@ -257,7 +257,7 @@ const ShortMatchSteps = [16_u64, 15, 16, 15, 12, 14]
 
 // Copies a validated LZ back-reference, extending a repeated prefix when it overlaps the output.
 #[Swag.Inline]
-func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length: u64, history = 0_u64)
+func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, length: u64, history = 0_u64)
 {
     let from = output - distance
 
@@ -290,7 +290,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
         var copied = 0_u64
         while length - copied >= 8
         {
-            cast([*] u64, output + copied)[0] = cast(const [*] u64, from + copied)[0]
+            cast([*] u64, output + copied)[0] = cast([*] const u64, from + copied)[0]
             copied += 8
         }
 
@@ -298,7 +298,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
         // already been produced because the distance is at least a word.
         if copied < length
         {
-            cast([*] u64, output + length - 8)[0] = cast(const [*] u64, from + length - 8)[0]
+            cast([*] u64, output + length - 8)[0] = cast([*] const u64, from + length - 8)[0]
         }
 
         return
@@ -306,8 +306,8 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
 
     if distance >= 4 and length >= 4 and length <= 8
     {
-        cast([*] u32, output)[0] = cast(const [*] u32, from)[0]
-        cast([*] u32, output + length - 4)[0] = cast(const [*] u32, from + length - 4)[0]
+        cast([*] u32, output)[0] = cast([*] const u32, from)[0]
+        cast([*] u32, output + length - 4)[0] = cast([*] const u32, from + length - 4)[0]
         return
     }
 
@@ -321,7 +321,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
     {
         if distance < 8 and length >= 16 and history >= 8
         {
-            let seed    = cast(const [*] u64, output - 8)[0]
+            let seed    = cast([*] const u64, output - 8)[0]
             let bytes   = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
             let pattern = Math.Simd.shuffle(bytes, ShortMatchMasks[distance - 2])
             let step    = ShortMatchSteps[distance - 2]
@@ -351,7 +351,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
 }
 
 #[Swag.Inline]
-func lzBuffersOverlap(output: [..] u8, input: const [..] u8)->bool
+func lzBuffersOverlap(output: [..] u8, input: [..] const u8)->bool
 {
     return output.count != 0 and
            input.count != 0 and

@@ -55,12 +55,12 @@ internal struct SonySensorLayout
     uncompressed, classic, bigEndianWords, srf:  bool
 }
 
-internal func isSonyArw(reader: const *Reader, root: const *Directory)->bool fail
+internal func isSonyArw(reader: *const Reader, root: *const Directory)->bool fail
 {
     return not root.dngVersion and Utf8.startsWith(try readTiffRawText(reader, root.make), "SONY", .Latin1NoCase)
 }
 
-private func isSonyCfa(reader: const *Reader, directory: const *Directory)->bool fail
+private func isSonyCfa(reader: *const Reader, directory: *const Directory)->bool fail
 {
     if try reader.scalar(directory.photometric) != 32803 or try reader.scalar(directory.subfileType)
     {
@@ -71,7 +71,7 @@ private func isSonyCfa(reader: const *Reader, directory: const *Directory)->bool
     return compression == 32767 or compression == 7 or compression == 1
 }
 
-private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
+private func findSonyCfa(reader: *Reader, root: *const Directory)->u32 fail
 {
     if try isSonyCfa(reader, root)
     {
@@ -94,7 +94,7 @@ private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
         }
 
         let directory = try reader.readDirectory(address)
-        if try isSonyCfa(reader, &directory)
+        if try isSonyCfa(reader, ref directory)
         {
             if selected
             {
@@ -113,7 +113,7 @@ private func findSonyCfa(reader: *Reader, root: const *Directory)->u32 fail
     return selected
 }
 
-private func inspectSonySrfSensor(reader: const *Reader, root: const *Directory)->SonySensorLayout fail
+private func inspectSonySrfSensor(reader: *const Reader, root: *const Directory)->SonySensorLayout fail
 {
     let fields = try DngSensorIfd.open(reader, reader.read32(4))
     let depths = try fields.field(258)
@@ -128,13 +128,13 @@ private func inspectSonySrfSensor(reader: const *Reader, root: const *Directory)
         fail UnsupportedFormatError{"Sony SRF dimensions or word precision differ from the DSC-F828 profile"}
     }
 
-    let orientation = try reader.orientationOf(root[])
+    let orientation = try reader.orientationOf(deref root)
     return {data: {SonySrfOffset, SonySrfLength}, width: SonySrfWidth, height: SonySrfHeight,
             bits: 14, orientation: orientation ? orientation : 1, cfa: [3_u8, 0, 2, 1],
             srf: true, srfSeed: try readSonySrfKey(reader.bytes)}
 }
 
-internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySensorLayout fail
+internal func inspectSonySensor(reader: *Reader, root: *const Directory)->SonySensorLayout fail
 {
     if not reader.littleEndian or not try isSonyArw(reader, root)
     {
@@ -168,8 +168,8 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
         fail UnsupportedFormatError{"Sony ARW needs supported unsigned Bayer samples"}
     }
 
-    var result = SonySensorLayout{width, height, bits, directory, cfa: try readTiffBayerPattern(&fields)}
-    result.orientation = try reader.orientationOf(root[])
+    var result = SonySensorLayout{width, height, bits, directory, cfa: try readTiffBayerPattern(ref fields)}
+    result.orientation = try reader.orientationOf(deref root)
     if not result.orientation
     {
         let orientation = try fields.integer(274, 1)
@@ -180,7 +180,7 @@ internal func inspectSonySensor(reader: *Reader, root: const *Directory)->SonySe
     {
         let offsets = try fields.field(324)
         let lengths = try fields.field(325)
-        result.tiles = try readDngSensorTiles(reader, &fields, offsets, lengths, width, height, compression, bits)
+        result.tiles = try readDngSensorTiles(reader, ref fields, offsets, lengths, width, height, compression, bits)
         let tileWidth  = result.tiles.tileWidth
         let tileHeight = result.tiles.rows
         if (tileWidth | tileHeight) & 1 or width % tileWidth or height % tileHeight
@@ -260,11 +260,11 @@ private struct SonyCurve
     knots: [4] Math.Simd.U16x8
 }
 
-private func buildSonyCurve(bounds: const *[4] u32)->SonyCurve
+private func buildSonyCurve(bounds: *const ([4] u32))->SonyCurve
 {
     using Math.Simd
-    return {knots: [splat(cast(u16, bounds[][0])), splat(cast(u16, bounds[][1])),
-                    splat(cast(u16, bounds[][2])), splat(cast(u16, bounds[][3]))]}
+    return {knots: [splat(cast(u16, (deref bounds)[0])), splat(cast(u16, (deref bounds)[1])),
+                    splat(cast(u16, (deref bounds)[2])), splat(cast(u16, (deref bounds)[3]))]}
 }
 
 private func buildSonyInsertion()->[256] Math.Simd.U8x16
@@ -304,7 +304,7 @@ private struct SonyPacket
 }
 
 #[Swag.Inline]
-private func linearizeSonyValues(values: Math.Simd.U16x8, curve: const *SonyCurve)->Math.Simd.U16x8
+private func linearizeSonyValues(values: Math.Simd.U16x8, curve: *const SonyCurve)->Math.Simd.U16x8
 {
     using Math.Simd
 
@@ -315,7 +315,7 @@ private func linearizeSonyValues(values: Math.Simd.U16x8, curve: const *SonyCurv
 }
 
 #[Swag.Inline]
-private func unpackSonyPacket(packet: const [*] u8, curve: const *SonyCurve)->SonyPacket fail
+private func unpackSonyPacket(packet: [*] const u8, curve: *const SonyCurve)->SonyPacket fail
 {
     using Math.Simd
 
@@ -355,7 +355,7 @@ private func unpackSonyPacket(packet: const [*] u8, curve: const *SonyCurve)->So
 }
 
 #[Swag.Inline]
-private func unpackSonyRow(source: const [*] u8, target: [*] u16, width: u64, curve: const *SonyCurve) fail
+private func unpackSonyRow(source: [*] const u8, target: [*] u16, width: u64, curve: *const SonyCurve) fail
 {
     using Math.Simd
     for column in width / 32
@@ -370,9 +370,9 @@ private func unpackSonyRow(source: const [*] u8, target: [*] u16, width: u64, cu
     }
 }
 
-private func unpackSonyTileRange(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16, first, last: u32) fail
+private func unpackSonyTileRange(bytes: [..] const u8, layout: *const SonySensorLayout, target: [*] u16, first, last: u32) fail
 {
-    let tiles = &layout.tiles
+    let tiles = ref layout.tiles
     for index in first until last
     {
         let range    = tiles.ranges[index]
@@ -384,7 +384,7 @@ private func unpackSonyTileRange(bytes: const [..] u8, layout: const *SonySensor
     }
 }
 
-private func unpackSonyTiles(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
+private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayout, target: [*] u16) fail
 {
     const MinParallelSamples = 1_000_000_u64
     const MaxWorkers         = 4_u32
@@ -412,7 +412,7 @@ private func unpackSonyTiles(bytes: const [..] u8, layout: const *SonySensorLayo
     try tasks.join()
 }
 
-private func unpackSonyRows(source: const [*] u8, target: [*] u16, width: u64, curve: const *SonyCurve, first, last: u32) fail
+private func unpackSonyRows(source: [*] const u8, target: [*] u16, width: u64, curve: *const SonyCurve, first, last: u32) fail
 {
     for row in first until last
     {
@@ -426,7 +426,7 @@ private func unpackSonyRows(source: const [*] u8, target: [*] u16, width: u64, c
     }
 }
 
-internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLayout, target: [*] u16) fail
+internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLayout, target: [*] u16) fail
 {
     if layout.srf
     {
@@ -470,8 +470,8 @@ internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLa
 
     const MinParallelSamples = 8_000_000_u64
     const MaxWorkers         = 4_u32
-    let curve   = buildSonyCurve(&layout.curveBounds)
-    let profile = &curve
+    let curve   = buildSonyCurve(ref layout.curveBounds)
+    let profile = ref curve
     let source  = bytes.buffer + layout.data.offset
     let width   = cast(u64, layout.width)
     let height  = layout.height
@@ -500,9 +500,9 @@ internal func unpackSonySensor(bytes: const [..] u8, layout: const *SonySensorLa
 
 // Collect the central Bayer cells of the reduced raster directly from its packed rows.
 // A single raw row is reused, and rows outside those cells are never expanded.
-internal func unpackReducedSonySensor(bytes: const [..] u8, sensor: const *SonySensorLayout, crop: const *DngSensorPreview, step, width, height: u32, target: [*] u16) fail
+internal func unpackReducedSonySensor(bytes: [..] const u8, sensor: *const SonySensorLayout, crop: *const DngSensorPreview, step, width, height: u32, target: [*] u16) fail
 {
-    let curve = buildSonyCurve(&sensor.curveBounds)
+    let curve = buildSonyCurve(ref sensor.curveBounds)
     let first = bytes.buffer + sensor.data.offset
     let pitch = cast(u64, sensor.width)
     var scratch: Array!{u16}
@@ -525,7 +525,7 @@ internal func unpackReducedSonySensor(bytes: const [..] u8, sensor: const *SonyS
         for dy in 2_u32
         {
             let source = first + cast(u64, sourceY + dy) * pitch
-            try unpackSonyRow(source, samples, pitch, &curve)
+            try unpackSonyRow(source, samples, pitch, ref curve)
             var sourceX = firstX
             for width - 1
             {
@@ -543,12 +543,12 @@ internal func unpackReducedSonySensor(bytes: const [..] u8, sensor: const *SonyS
     }
 }
 
-internal func decodeSonySensor(bytes: const [..] u8, options: DecodeOptions)->SonySensor fail
+internal func decodeSonySensor(bytes: [..] const u8, options: DecodeOptions)->SonySensor fail
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
-    let layout = try inspectSonySensor(&reader, &root)
+    let layout = try inspectSonySensor(ref reader, ref root)
     let width  = cast(s32, layout.width)
     let height = cast(s32, layout.height)
     try options.checkImage(width, height, .Gray16)
@@ -558,7 +558,7 @@ internal func decodeSonySensor(bytes: const [..] u8, options: DecodeOptions)->So
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
         result.samples.count = count
-        try unpackSonySensor(bytes, &layout, result.samples.storage())
+        try unpackSonySensor(bytes, ref layout, result.samples.storage())
     }
 
     return #move result

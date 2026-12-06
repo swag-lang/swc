@@ -90,7 +90,7 @@ impl UnlockCard
         result.keyFileList.hide()
         result.keyFileList.sigPathsChanged += func|window|(field)
         {
-            field.copyPaths(&window.unlockKeyFiles)
+            field.copyPaths(ref window.unlockKeyFiles)
             window.list.card.setKeyFileCount(window.unlockKeyFiles.count)
             window.list.unfold(window.chosenLockedPath())
             window.refreshActions()
@@ -210,7 +210,7 @@ impl UnlockCard
     }
 
     // Stages the selected paths in the mount card and folds an empty editor after changing vaults.
-    mtd setKeyFiles(paths: const [..] String)
+    mtd setKeyFiles(paths: [..] const String)
     {
         .keyFileList.setPaths(paths)
         if paths.count == 0

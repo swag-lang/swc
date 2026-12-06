@@ -9,22 +9,22 @@ alias GLsizeiptr = s64
 {
     func glBeginQuery(target: GLenum, id: GLuint)
     func glBindBuffer(target: GLenum, buffer: GLuint)
-    func glBufferData(target: GLenum, size: GLsizeiptr, data: const *void?, usage: GLenum)
-    func glBufferSubData(target: GLenum, offset: GLintptr, size: GLsizeiptr, data: const *void?)
-    func glDeleteBuffers(n: GLsizei, buffers: const *GLuint?)
-    func glDeleteQueries(n: GLsizei, ids: const *GLuint?)
+    func glBufferData(target: GLenum, size: GLsizeiptr, data: maybe *const void, usage: GLenum)
+    func glBufferSubData(target: GLenum, offset: GLintptr, size: GLsizeiptr, data: maybe *const void)
+    func glDeleteBuffers(n: GLsizei, buffers: maybe *const GLuint)
+    func glDeleteQueries(n: GLsizei, ids: maybe *const GLuint)
     func glEndQuery(target: GLenum)
-    func glGenBuffers(n: GLsizei, buffers: *GLuint?)
-    func glGenQueries(n: GLsizei, ids: *GLuint?)
-    func glGetBufferParameteriv(target: GLenum, pname: GLenum, params: *GLint?)
-    func glGetBufferPointerv(target: GLenum, pname: GLenum, params: *(*void?)?)
-    func glGetBufferSubData(target: GLenum, offset: GLintptr, size: GLsizeiptr, data: *void?)
-    func glGetQueryObjectiv(id: GLuint, pname: GLenum, params: *GLint?)
-    func glGetQueryObjectuiv(id: GLuint, pname: GLenum, params: *GLuint?)
-    func glGetQueryiv(target: GLenum, pname: GLenum, params: *GLint?)
+    func glGenBuffers(n: GLsizei, buffers: maybe *GLuint)
+    func glGenQueries(n: GLsizei, ids: maybe *GLuint)
+    func glGetBufferParameteriv(target: GLenum, pname: GLenum, params: maybe *GLint)
+    func glGetBufferPointerv(target: GLenum, pname: GLenum, params: maybe *maybe *void)
+    func glGetBufferSubData(target: GLenum, offset: GLintptr, size: GLsizeiptr, data: maybe *void)
+    func glGetQueryObjectiv(id: GLuint, pname: GLenum, params: maybe *GLint)
+    func glGetQueryObjectuiv(id: GLuint, pname: GLenum, params: maybe *GLuint)
+    func glGetQueryiv(target: GLenum, pname: GLenum, params: maybe *GLint)
     func glIsBuffer(buffer: GLuint)->GLboolean
     func glIsQuery(id: GLuint)->GLboolean
-    func glMapBuffer(target: GLenum, access: GLenum)->*void?
+    func glMapBuffer(target: GLenum, access: GLenum)->maybe *void
     func glUnmapBuffer(target: GLenum)->GLboolean
 }
 

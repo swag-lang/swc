@@ -8,7 +8,7 @@ interface Renderer
 }
 
 struct Point { x: s32 }
-struct Painter { renderer: Renderer? }
+struct Painter { renderer: maybe Renderer }
 struct Backend { calls: s32 }
 
 impl Renderer for Backend
@@ -24,9 +24,9 @@ impl Renderer for Backend
 #test
 {
     var backend: Backend
-    let renderer = cast(Renderer, &backend)
+    let renderer = cast(Renderer, ref backend)
     var painter  = Painter{renderer}
-    Swag.require(renderer.render(&painter).x == 1)
+    Swag.require(renderer.render(ref painter).x == 1)
     Swag.require(backend.calls == 1)
 }
 
@@ -46,7 +46,7 @@ impl Shape for Square
 #test
 {
     var square: Square
-    let shape = cast(Shape, &square)
+    let shape = cast(Shape, ref square)
     Swag.require(shape.area() == 16)
     Swag.require(shape.width == 4)
 }

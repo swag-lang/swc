@@ -39,7 +39,7 @@ func depPropagateStep(ok: bool)->s32 fail
 
 #[Swag.Propagate]
 {
-    func(T) depPropagateGeneric(value: T, ok: bool)->T fail
+    func depPropagateGeneric!{T}(value: T, ok: bool)->T fail
     {
         discard depPropagateStep(ok)
         return value

@@ -38,7 +38,7 @@ private const MacStandardGlyphNames: [258] string = [
     "Gbreve", "gbreve", "Idotaccent", "Scedilla", "scedilla", "Cacute", "cacute", "Ccaron",
     "ccaron", "dcroat"]
 
-func packedPostGlyphName(names: const *GlyphNames, indices: const [..] u8, glyphIndex: u32)->string?
+func packedPostGlyphName(names: *const GlyphNames, indices: [..] const u8, glyphIndex: u32)->maybe string
 {
     let entry     = indices.buffer + cast(u64, glyphIndex) * 2
     let nameIndex = Math.make16(entry[0], entry[1])
@@ -54,10 +54,10 @@ func packedPostGlyphName(names: const *GlyphNames, indices: const [..] u8, glyph
         return null
     }
 
-    return cast(string?, Swag.makeSlice(names.postStrings.buffer + offset + 1, length))
+    return cast(maybe string, Swag.makeSlice(names.postStrings.buffer + offset + 1, length))
 }
 
-func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: const [..] u8, format: u32) fail
+func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] const u8, format: u32) fail
 {
     if format == 0x00010000
     {
@@ -66,7 +66,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: const [
             try fault(0x9B)
         }
 
-        names.entries.add(Swag.makeSlice(&MacStandardGlyphNames[0], glyphCount))
+        names.entries.add(Swag.makeSlice(ref MacStandardGlyphNames[0], glyphCount))
         return
     }
 

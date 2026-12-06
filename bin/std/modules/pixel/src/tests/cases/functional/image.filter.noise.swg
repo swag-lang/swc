@@ -28,11 +28,11 @@ func makeNoiseColor(noise: *Noise.FastNoise, x, y: s32, alpha: u8)->Color
 
     var img   = makeImage(2, 2, .BGRA8, pixels)
     var noise = makeFastNoise()
-    img.fillNoise(&noise)
+    img.fillNoise(ref noise)
     assertImage(img, 2, 2, .BGRA8)
 
-    assertPixel(img, 0, 1, makeNoiseColor(&noise, 0, 0, 40))
-    assertPixel(img, 1, 1, makeNoiseColor(&noise, 1, 0, 80))
-    assertPixel(img, 0, 0, makeNoiseColor(&noise, 0, 1, 120))
-    assertPixel(img, 1, 0, makeNoiseColor(&noise, 1, 1, 160))
+    assertPixel(img, 0, 1, makeNoiseColor(ref noise, 0, 0, 40))
+    assertPixel(img, 1, 1, makeNoiseColor(ref noise, 1, 0, 80))
+    assertPixel(img, 0, 0, makeNoiseColor(ref noise, 0, 1, 120))
+    assertPixel(img, 1, 0, makeNoiseColor(ref noise, 1, 1, 160))
 }

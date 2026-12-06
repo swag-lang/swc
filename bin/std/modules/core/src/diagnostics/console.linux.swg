@@ -89,10 +89,10 @@ public func prompt()->String
     var byte:   u8
     for
     {
-        let count = Linux.read(0, &byte, 1)
+        let count = Linux.read(0, ref byte, 1)
         if count == 1
         {
-            result += cast(string, Swag.makeSlice(&byte, 1))
+            result += cast(string, Swag.makeSlice(ref byte, 1))
             if byte == '\n'
             {
                 return result

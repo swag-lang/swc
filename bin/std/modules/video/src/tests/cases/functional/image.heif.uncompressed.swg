@@ -41,13 +41,13 @@ using Swag, Core, Core.Errors, Pixel
     Swag.require(configuration != U64.Max and bytes[configuration + 4] == 1)
     bytes[configuration + 4] = 3
     var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     bytes[configuration + 4] = 1
     let extent = Slice.findSubslice(bytes.toSlice(), "ispe")
     Swag.require(extent != U64.Max and bytes[extent + 11] == 9)
     bytes[extent + 11] = 10
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }

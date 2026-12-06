@@ -10,14 +10,14 @@ internal const FontStyleSample = "Aa"
 
 internal impl IPropertyEditor for FontStyleEditor
 {
-    mtd impl canEdit(type: typeinfo?)->bool => type == FontFamilyStyle
+    mtd impl canEdit(type: maybe typeinfo)->bool => type == FontFamilyStyle
 
-    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem
+    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem
     {
         let item  = list.addItem(value, data, parent)
-        let style = cast(*FontFamilyStyle?, data)
+        let style = cast(maybe *FontFamilyStyle, data)
 
-        var combo: *ComboBox?
+        var combo: maybe *ComboBox
         if list.kind == .Panel
         {
             if item.label != null
@@ -67,10 +67,10 @@ internal impl IPropertyEditor for FontStyleEditor
 
             switch index
             {
-            case 0: style[] = .Regular
-            case 1: style[] = .Bold
-            case 2: style[] = .Italic
-            case 3: style[] = .BoldItalic
+            case 0: deref style = .Regular
+            case 1: deref style = .Bold
+            case 2: deref style = .Italic
+            case 3: deref style = .BoldItalic
             }
 
             prop.commitItemChange(item)
@@ -80,7 +80,7 @@ internal impl IPropertyEditor for FontStyleEditor
         {
             if style
             {
-                combon.setSelectedIndex(cast(u32, style[]), notify: false)
+                combon.setSelectedIndex(cast(u32, deref style), notify: false)
             }
         }
 

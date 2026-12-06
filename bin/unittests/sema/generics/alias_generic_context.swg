@@ -1,6 +1,6 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
@@ -8,7 +8,7 @@ struct(T) Box
 alias GenericBoxAlias  = Box
 alias GenericBoxAlias2 = GenericBoxAlias
 
-func(U) functionLocalAliasBox()->bool
+func functionLocalAliasBox!{U}()->bool
 {
     struct Local
     {
@@ -19,7 +19,7 @@ func(U) functionLocalAliasBox()->bool
     return #typeof(data.item.value) == U
 }
 
-struct(U) WrapperAliasBox
+struct WrapperAliasBox!{U}
 {
     item: GenericBoxAlias2
 }

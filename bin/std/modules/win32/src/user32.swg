@@ -5,15 +5,15 @@ using Swag
 
 #[Swag.Strict]
 {
-    alias HWND     = const *void?
-    alias HMENU    = const *void?
-    alias HICON    = const *void?
-    alias HBITMAP  = const *void?
-    alias HCURSOR  = const *void?
-    alias HBRUSH   = const *void?
-    alias HDC      = const *void?
-    alias HMONITOR = const *void?
-    alias HDWP     = const *void?
+    alias HWND     = maybe *const void
+    alias HMENU    = maybe *const void
+    alias HICON    = maybe *const void
+    alias HBITMAP  = maybe *const void
+    alias HCURSOR  = maybe *const void
+    alias HBRUSH   = maybe *const void
+    alias HDC      = maybe *const void
+    alias HMONITOR = maybe *const void
+    alias HDWP     = maybe *const void
 }
 
 alias WPARAM   = u64
@@ -51,7 +51,7 @@ const MWMO_ALERTABLE      = 0x0002_u32
 const MWMO_INPUTAVAILABLE = 0x0004_u32
 
 alias UINT_PTR  = u64
-alias HRGN      = const *void?
+alias HRGN      = maybe *const void
 #[Swag.CallingConvention(.C)]
 alias TIMERPROC = func(HWND, UINT, UINT_PTR, DWORD)
 
@@ -306,7 +306,7 @@ struct WNDCLASSA
     public
     {
         style:         UINT
-        lpfnWndProc:   const *void?
+        lpfnWndProc:   maybe *const void
         cbClsExtra:    s32
         cbWndExtra:    s32
         hInstance:     HINSTANCE
@@ -323,7 +323,7 @@ struct WNDCLASSW
     public
     {
         style:         UINT
-        lpfnWndProc:   const *void?
+        lpfnWndProc:   maybe *const void
         cbClsExtra:    s32
         cbWndExtra:    s32
         hInstance:     HINSTANCE
@@ -864,14 +864,14 @@ struct UPDATELAYEREDWINDOWINFO
     {
         cbSize:   DWORD
         hdcDst:   HDC
-        pptDst:   const *POINT?
-        psize:    const *SIZE?
+        pptDst:   maybe *const POINT
+        psize:    maybe *const SIZE
         hdcSrc:   HDC
-        pptSrc:   const *POINT?
+        pptSrc:   maybe *const POINT
         crKey:    COLORREF
-        pblend:   const *BLENDFUNCTION?
+        pblend:   maybe *const BLENDFUNCTION
         dwFlags:  DWORD
-        prcDirty: const *RECT?
+        prcDirty: maybe *const RECT
     }
 }
 
@@ -1154,7 +1154,7 @@ const DI_COMPAT      = 0x0004
 const DI_DEFAULTSIZE = 0x0008
 const DI_NOMIRROR    = 0x0010
 
-alias DPI_AWARENESS_CONTEXT = *void?
+alias DPI_AWARENESS_CONTEXT = maybe *void
 const DPI_AWARENESS_CONTEXT_UNAWARE              = cast(DPI_AWARENESS_CONTEXT, cast #bit (u64, -1_s64))
 const DPI_AWARENESS_CONTEXT_SYSTEM_AWARE         = cast(DPI_AWARENESS_CONTEXT, cast #bit (u64, -2_s64))
 const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE    = cast(DPI_AWARENESS_CONTEXT, cast #bit (u64, -3_s64))
@@ -1198,11 +1198,11 @@ func GET_Y_LPARAM(lp: LPARAM)->s32
     func EndDeferWindowPos(hWinPosInfo: HDWP)->BOOL
 
     // Publishes a layered window's bounds and premultiplied bitmap together.
-    func UpdateLayeredWindow(hwnd: HWND, hdcDst: HDC, pptDst: const *POINT, psize: const *SIZE, hdcSrc: HDC, pptSrc: const *POINT, crKey: COLORREF, pblend: const *BLENDFUNCTION, dwFlags: DWORD)->BOOL
-    func UpdateLayeredWindowIndirect(hWnd: HWND, pULWInfo: const *UPDATELAYEREDWINDOWINFO)->BOOL
-    func SetTimer(hWnd: HWND, nIDEvent: UINT_PTR, uElapse: UINT, lpTimerFunc: TIMERPROC?)->UINT_PTR
+    func UpdateLayeredWindow(hwnd: HWND, hdcDst: HDC, pptDst: *const POINT, psize: *const SIZE, hdcSrc: HDC, pptSrc: *const POINT, crKey: COLORREF, pblend: *const BLENDFUNCTION, dwFlags: DWORD)->BOOL
+    func UpdateLayeredWindowIndirect(hWnd: HWND, pULWInfo: *const UPDATELAYEREDWINDOWINFO)->BOOL
+    func SetTimer(hWnd: HWND, nIDEvent: UINT_PTR, uElapse: UINT, lpTimerFunc: maybe TIMERPROC)->UINT_PTR
     func KillTimer(hWnd: HWND, uIDEvent: UINT_PTR)->BOOL
-    func ValidateRect(hWnd: HWND, lpRect: const *RECT?)->BOOL
+    func ValidateRect(hWnd: HWND, lpRect: maybe *const RECT)->BOOL
     func GetLastInputInfo(plii: *LASTINPUTINFO)->BOOL
     func GetWindowThreadProcessId(hWnd: HWND, lpdwProcessId: LPDWORD)->DWORD
     func GetAncestor(hWnd: HWND, gaFlags: UINT)->HWND
@@ -1225,7 +1225,7 @@ func GET_Y_LPARAM(lp: LPARAM)->s32
     func RegisterWindowMessageW(lpString: LPCWSTR)->UINT
     func SendMessageA(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRESULT
     func SendMessageW(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRESULT
-    func SendMessageTimeoutW(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, fuFlags: UINT, uTimeout: UINT, lpdwResult: *DWORD_PTR?)->LRESULT
+    func SendMessageTimeoutW(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, fuFlags: UINT, uTimeout: UINT, lpdwResult: maybe *DWORD_PTR)->LRESULT
 
     func GetWindowLongPtrA(hWnd: HWND, nIndex: s32)->LONG_PTR
     func GetWindowLongPtrW(hWnd: HWND, nIndex: s32)->LONG_PTR
@@ -1250,7 +1250,7 @@ func GET_Y_LPARAM(lp: LPARAM)->s32
 
     func MapVirtualKeyA(uCode: UINT, uMapType: UINT)->UINT
     func MapVirtualKeyW(uCode: UINT, uMapType: UINT)->UINT
-    func ToUnicode(wVirtKey, wScanCode: UINT, lpKeyState: const *BYTE, pwszBuff: LPWSTR, cchBuff: s32, wFlags: UINT)->s32
+    func ToUnicode(wVirtKey, wScanCode: UINT, lpKeyState: *const BYTE, pwszBuff: LPWSTR, cchBuff: s32, wFlags: UINT)->s32
 
     func OpenClipboard(hWndNewOwner: HWND)->BOOL
     func CloseClipboard()->BOOL
@@ -1277,7 +1277,7 @@ func GET_Y_LPARAM(lp: LPARAM)->s32
     func GetCursorInfo(pci: *CURSORINFO)->BOOL
     func DrawIconEx(hdc: HDC, xLeft, yTop: s32, hIcon: HICON, cxWidth, cyWidth: s32, istepIfAniCur: UINT, hbrFlickerFreeDraw: HBRUSH, diFlags: UINT)->BOOL
 
-    func FillRect(hDC: HDC, lprc: const *RECT, hbr: HBRUSH)->s32
+    func FillRect(hDC: HDC, lprc: *const RECT, hbr: HBRUSH)->s32
     func GetClientRect(hWnd: HWND, lpRect: *RECT)->BOOL
     func GetWindowRect(hWnd: HWND, lpRect: *RECT)->BOOL
     func GetWindowPlacement(hWnd: HWND, lpwndpl: *WINDOWPLACEMENT)->BOOL
@@ -1301,22 +1301,22 @@ func GET_Y_LPARAM(lp: LPARAM)->s32
     func SetActiveWindow(hWnd: HWND)->HWND
 
     func BeginPaint(hWnd: HWND, lpPaint: *PAINTSTRUCT)->HDC
-    func EndPaint(hWnd: HWND, lpPaint: const *PAINTSTRUCT)->BOOL
+    func EndPaint(hWnd: HWND, lpPaint: *const PAINTSTRUCT)->BOOL
     func ReleaseDC(hWnd: HWND, hDC: HDC)->s32
-    func InvalidateRect(hWnd: HWND, lpRect: const *RECT?, bErase: BOOL)->BOOL
+    func InvalidateRect(hWnd: HWND, lpRect: maybe *const RECT, bErase: BOOL)->BOOL
 
     func ScreenToClient(hWnd: HWND, lpPoint: *POINT)->BOOL
     func ClientToScreen(hWnd: HWND, lpPoint: *POINT)->BOOL
     func BringWindowToTop(hWnd: HWND)->BOOL
 
-    func TranslateMessage(lpMsg: const *MSG)->BOOL
-    func DispatchMessageA(lpMsg: const *MSG)->LRESULT
-    func DispatchMessageW(lpMsg: const *MSG)->LRESULT
+    func TranslateMessage(lpMsg: *const MSG)->BOOL
+    func DispatchMessageA(lpMsg: *const MSG)->LRESULT
+    func DispatchMessageW(lpMsg: *const MSG)->LRESULT
 
     func SetWindowLongPtrA(hWnd: HWND, nIndex: s32, dwNewLong: LONG_PTR)->LONG_PTR
     func SetWindowLongPtrW(hWnd: HWND, nIndex: s32, dwNewLong: LONG_PTR)->LONG_PTR
 
-    func EnumDisplayMonitors(hdc: HDC, lprcClip: *RECT?, lpfnEnum: MONITORENUMPROC, dwData: LPARAM)->BOOL
+    func EnumDisplayMonitors(hdc: HDC, lprcClip: maybe *RECT, lpfnEnum: MONITORENUMPROC, dwData: LPARAM)->BOOL
     func EnumWindows(lpEnumFunc: WNDENUMPROC, lParam: LPARAM)->BOOL
 }
 
@@ -1325,9 +1325,9 @@ internal namespace User32Priv
     #[Foreign("user32", callconv: Swag.CallConv.C)]
     {
         func SystemParametersInfoW(uiAction, uiParam: UINT, pvParam: LPVOID, fWinIni: UINT)->BOOL
-        func MsgWaitForMultipleObjectsEx(nCount: DWORD, pHandles: const *HANDLE?, dwMilliseconds, dwWakeMask, dwFlags: DWORD)->DWORD
-        func RegisterClassA(lpWndClass: const *WNDCLASSA)->ATOM
-        func RegisterClassW(lpWndClass: const *WNDCLASSW)->ATOM
+        func MsgWaitForMultipleObjectsEx(nCount: DWORD, pHandles: maybe *const HANDLE, dwMilliseconds, dwWakeMask, dwFlags: DWORD)->DWORD
+        func RegisterClassA(lpWndClass: *const WNDCLASSA)->ATOM
+        func RegisterClassW(lpWndClass: *const WNDCLASSW)->ATOM
 
         func UpdateWindow(hWnd: HWND)->BOOL
         func DestroyWindow(hWnd: HWND)->BOOL
@@ -1335,7 +1335,7 @@ internal namespace User32Priv
         func PostMessageW(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->BOOL
         func MoveWindow(hWnd: HWND, x, y, nWidth, nHeight: s32, bRepaint: BOOL)->BOOL
         func SetWindowPos(hWnd, hWndInsertAfter: HWND, x, y, cx, cy: s32, uFlags: UINT)->BOOL
-        func SetWindowPlacement(hWnd: HWND, lpwndpl: const *WINDOWPLACEMENT)->BOOL
+        func SetWindowPlacement(hWnd: HWND, lpwndpl: *const WINDOWPLACEMENT)->BOOL
 
         func SetLayeredWindowAttributes(hwnd: HWND, crKey: COLORREF, bAlpha: BYTE, dwFlags: DWORD)->BOOL
 
@@ -1367,7 +1367,7 @@ internal namespace User32Priv
 
     // Returns the native wait status; reports WAIT_FAILED as [[Swag.SystemError]].
     #[Discardable]
-    func MsgWaitForMultipleObjectsEx(nCount: DWORD, pHandles: const *HANDLE?, dwMilliseconds, dwWakeMask, dwFlags: DWORD)->DWORD fail
+    func MsgWaitForMultipleObjectsEx(nCount: DWORD, pHandles: maybe *const HANDLE, dwMilliseconds, dwWakeMask, dwFlags: DWORD)->DWORD fail
     {
         let result = User32Priv.MsgWaitForMultipleObjectsEx(nCount, pHandles, dwMilliseconds, dwWakeMask, dwFlags)
         if result == WAIT_FAILED
@@ -1411,7 +1411,7 @@ internal namespace User32Priv
     }
 
     #[Discardable]
-    func RegisterClassA(lpWndClass: const *WNDCLASSA)->ATOM fail
+    func RegisterClassA(lpWndClass: *const WNDCLASSA)->ATOM fail
     {
         let res = User32Priv.RegisterClassA(lpWndClass)
         if not res
@@ -1423,7 +1423,7 @@ internal namespace User32Priv
     }
 
     #[Discardable]
-    func RegisterClassW(lpWndClass: const *WNDCLASSW)->ATOM fail
+    func RegisterClassW(lpWndClass: *const WNDCLASSW)->ATOM fail
     {
         let res = User32Priv.RegisterClassW(lpWndClass)
         if not res

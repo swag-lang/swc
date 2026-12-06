@@ -33,8 +33,8 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
 {
     host.setup(width, 560)
     shipFrame(host)
-    registerAppStrings(&host.app.resources)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     headerFolder(window, mode)
@@ -47,7 +47,7 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerWindow(&host, 960, .Names)
+    let window   = headerWindow(ref host, 960, .Names)
     let explorer = unwrap window.explorer
     defer host.shutdown()
     explorer.setKindFilter(.Documents)
@@ -56,7 +56,7 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
     Swag.require(explorer.queryChip.isLocallyVisible() and explorer.kindChip.isLocallyVisible())
     Swag.require(explorer.shown.count == 2)
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "explorer.header.chips.encre")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.header.chips.encre")
 }
 
 // The same filters in a narrow cell: the path gives way while the chips and tools keep their place.
@@ -65,7 +65,7 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerWindow(&host, ViewerWindow.MinWidth, .Details)
+    let window   = headerWindow(ref host, ViewerWindow.MinWidth, .Details)
     let explorer = unwrap window.explorer
     defer host.shutdown()
     host.theme.setLight()
@@ -75,7 +75,7 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
     window.applyLayout()
     Swag.require(explorer.shown.count == 2)
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "explorer.header.chips.narrow.paper")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.header.chips.narrow.paper")
 }
 
 // With several files chosen the foot counts them and offers Open and Compare. Names, Papier.
@@ -83,12 +83,12 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     host.theme.setLight()
     host.notify(.ThemeChanged)
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let window = workspace.activeDocument()
     headerFolder(window, .Names)
     let explorer = unwrap window.explorer
@@ -99,6 +99,6 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
     explorer.list.selectLine(2)
     explorer.showMediaInfo()
     Swag.require(explorer.openLink.isLocallyVisible() and explorer.compareLink.isLocallyVisible())
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.header.foot.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.header.foot.paper")
 }

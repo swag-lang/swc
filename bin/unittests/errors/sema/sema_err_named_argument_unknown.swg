@@ -1,6 +1,6 @@
 #global private
 
-func(T) pair(first: T, second: T)->T => first + second
+func pair!{T}(first: T, second: T)->T => first + second
 
 #test { var r = pair(first: 1_s32, missing: 2) }     // swc-expected-error {{sema_err_named_argument_unknown}}
 #test { var r = (1_s32).pair(missing: 2) }           // swc-expected-error {{sema_err_named_argument_unknown}}

@@ -11,7 +11,7 @@ struct KeyCoefficientProbs
     values: [4, 2, 6, 6, 3] u8
 }
 
-func keyCoefficientProbs(updates: const *KeyProbabilityUpdates)->KeyCoefficientProbs
+func keyCoefficientProbs(updates: *const KeyProbabilityUpdates)->KeyCoefficientProbs
 {
     const Defaults = [KeyCoefficientDefaults4, KeyCoefficientDefaults8, KeyCoefficientDefaults16, KeyCoefficientDefaults32]
     var result: KeyCoefficientProbs
@@ -157,6 +157,27 @@ private const KeyScan16 = #run
     return result
 }
 
+// The inverse transform need only process rows represented by the scan prefix.
+private const KeyScan16Rows = #run
+{
+    var result: [3, 256] u8
+    for order in 3_u32
+    {
+        var rows: u8
+        for index in 256_u32
+        {
+            let position = KeyScan16[order, index, 0]
+            rows = max(rows, (position >> 4) + 1)
+            result[order, index] = rows
+        }
+    }
+
+    return result
+}
+
+#[Swag.Inline]
+func keyCoefficientRows16(scan, endOfBlock: u32)->u32 => KeyScan16Rows[scan, endOfBlock - 1]
+
 // The 32x32 DCT uses the default scan with 16-bit raster indices.
 private const KeyScan32 = #run
 {
@@ -259,7 +280,7 @@ private const KeyLargeCoefficientBands = #run
     return result
 }
 
-func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *KeyCoefficientProbs, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
+func readKeyCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const KeyCoefficientProbs, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
 {
     const Band4 = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5]
 
@@ -329,9 +350,9 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
     const Count     = Size * Size
     const EntrySize = Size == 32 ? 8_u32 : 3_u32
     const SizeIndex = Size == 4 ? 0_u32 : (Size == 8 ? 1_u32 : (Size == 16 ? 2_u32 : 3_u32))
-    let positions = Size == 4 ? cast(const [*] u8, Scan4.buffer) :
-                    (Size == 8 ? cast(const [*] u8, Scan8.buffer) :
-                    (Size == 16 ? cast(const [*] u8, KeyScan16.buffer) : cast(const [*] u8, KeyScan32.buffer)))
+    let positions = Size == 4 ? cast([*] const u8, Scan4.buffer) :
+                    (Size == 8 ? cast([*] const u8, Scan8.buffer) :
+                    (Size == 16 ? cast([*] const u8, KeyScan16.buffer) : cast([*] const u8, KeyScan32.buffer)))
     let scanTable = positions + scan * Count * EntrySize
     let bands     = Size == 4 ? Band4.buffer : KeyLargeCoefficientBands.buffer
     Swag.assert(initialContext <= 2)
@@ -344,7 +365,7 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
         var position, above, left: u32
         #static if Size == 32
         {
-            let entry = cast(const [*] u16, bytes)
+            let entry = cast([*] const u16, bytes)
             position  = entry[0]
             above     = entry[1]
             left      = entry[2]
@@ -376,7 +397,7 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
         let pivot     = probabilities.values[SizeIndex, plane, band, context, 2]
         if try reader.read(pivot)
         {
-            magnitude = try readCoefficientMagnitude(reader, pivot, &energy[position])
+            magnitude = try readCoefficientMagnitude(reader, pivot, ref energy[position])
         }
 
         coefficients[position] = (try reader.readHalf()) ? -magnitude : magnitude
@@ -389,30 +410,30 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
 #[Swag.Inline]
 private func inverseWalshPass4(rows: *[4] Simd.U32x4)
 {
-    let a          = cast #bit(Simd.S32x4, rows[][0])
-    let b          = cast #bit(Simd.S32x4, rows[][1])
-    let c          = cast #bit(Simd.S32x4, rows[][2])
-    let d          = cast #bit(Simd.S32x4, rows[][3])
+    let a          = cast #bit(Simd.S32x4, (deref rows)[0])
+    let b          = cast #bit(Simd.S32x4, (deref rows)[1])
+    let c          = cast #bit(Simd.S32x4, (deref rows)[2])
+    let d          = cast #bit(Simd.S32x4, (deref rows)[3])
     let sum        = a + b
     let difference = c - d
     let middle     = (sum - difference) >> 1
     let low        = middle - d
     let high       = middle - b
-    rows[][0] = cast #bit(Simd.U32x4, sum - low)
-    rows[][1] = cast #bit(Simd.U32x4, low)
-    rows[][2] = cast #bit(Simd.U32x4, high)
-    rows[][3] = cast #bit(Simd.U32x4, difference + high)
+    (deref rows)[0] = cast #bit(Simd.U32x4, sum - low)
+    (deref rows)[1] = cast #bit(Simd.U32x4, low)
+    (deref rows)[2] = cast #bit(Simd.U32x4, high)
+    (deref rows)[3] = cast #bit(Simd.U32x4, difference + high)
 }
 
 #[Swag.Inline]
-private func addPrediction4(residual: Simd.U32x4, pixels: const [*] u8)->Simd.S32x4
+private func addPrediction4(residual: Simd.U32x4, pixels: [*] const u8)->Simd.S32x4
 {
-    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, pixels)[0]))
+    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, pixels)[0]))
     let wide  = Simd.widenLow(Simd.widenLow(bytes))
     return cast #bit(Simd.S32x4, residual) + cast #bit(Simd.S32x4, wide)
 }
 
-func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, endOfBlock: u32)
+func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32, endOfBlock: u32)
 {
     // At quantizer zero the dequantization factor cancels the inverse transform's prescale.
     if endOfBlock == 1
@@ -437,10 +458,10 @@ func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32,
                 cast #bit(Simd.U32x4, Simd.load(coefficients + 8)), cast #bit(Simd.U32x4, Simd.load(coefficients + 12))]
 
     // The integer rounding makes the horizontal and vertical pass order significant.
-    Simd.transpose4x4(&rows)
-    inverseWalshPass4(&rows)
-    Simd.transpose4x4(&rows)
-    inverseWalshPass4(&rows)
+    Simd.transpose4x4(ref rows)
+    inverseWalshPass4(ref rows)
+    Simd.transpose4x4(ref rows)
+    inverseWalshPass4(ref rows)
 
     let line0 = addPrediction4(rows[0], dst)
     let line1 = addPrediction4(rows[1], dst + stride)

@@ -8,7 +8,7 @@ using Core
 {
     var cpu: RenderCpu
     var app: Application
-    app.setRenderer(&cpu)
+    app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(0, 0, 160, 96)
     surface.show()
@@ -16,7 +16,7 @@ using Core
     surface.paint()
 
     Swag.require(surface.isDisabled and not surface.isDirty)
-    let image = app.renderer.readRenderTarget(&surface.rt, 0, 0, 160, 96)
+    let image = app.renderer.readRenderTarget(ref surface.rt, 0, 0, 160, 96)
     Swag.require(image.isValid())
 }
 
@@ -25,7 +25,7 @@ using Core
 {
     var cpu: RenderCpu
     var app: Application
-    app.setRenderer(&cpu)
+    app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(40, 40, 320, 180)
     surface.show()
@@ -54,7 +54,7 @@ using Core
 {
     var cpu: RenderCpu
     var app: Application
-    app.setRenderer(&cpu)
+    app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(40, 40, 320, 180)
     Swag.require(surface.nativeRenderHandle() == null)
@@ -82,7 +82,7 @@ using Core
 {
     var cpu: RenderCpu
     var app: Application
-    app.setRenderer(&cpu)
+    app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(40, 40, 640, 400)
     Swag.require(surface.nativeRenderHandle() == null)

@@ -12,7 +12,7 @@ using Core, Gui, Pixel
     Swag.require(folder.count and Directory.exists(folder), "set SWAG_SCOPE_TEST_LIBRARY to an existing media folder")
     var app: Application
     app.setAppIcon(expect Image.decode(".png", AppIcon))
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(40, 40, 1193, 823, surfaceId: "scope-library-probe")
     let window  = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
     surface.show()
@@ -63,7 +63,7 @@ using Core, Gui, Pixel
             explorer.entries[explorer.shown[row]].texture.isValid()
         {
             visible += 1
-            let entry = &explorer.entries[explorer.shown[row]]
+            let entry = ref explorer.entries[explorer.shown[row]]
 
             // An online request may still display its local fallback. Generic icons and
             // previews of archive members need not have a cache entry under this file key.
@@ -93,7 +93,7 @@ using Core, Gui, Pixel
 
             for row in range.first until Math.min(range.end, explorer.shown.count)
             {
-                let entry = &explorer.entries[explorer.shown[row]]
+                let entry = ref explorer.entries[explorer.shown[row]]
                 Console.println("tile=", entry.name, " attempted=", entry.attempted, " texture=", entry.texture.isValid())
             }
         }

@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 struct RangeReader
 {
-    bytes:     const [..] u8
+    bytes:     [..] const u8
     code:      u64
     range:     u32 = 255
     extraBits: s32 = -8     // Available input beyond the high decision byte.
@@ -25,7 +25,7 @@ impl RangeReader
         if remaining >= 8
         {
             var word: u64
-            Memory.copy(&word, .bytes.buffer + .offset, 8)
+            Memory.copy(ref word, .bytes.buffer + .offset, 8)
 
             // Fewer than eight buffered bits can remain at refill. Fit seven whole bytes below them.
             let next = Math.bigEndianToNative(word) & 0xFFFFFFFFFFFFFF00_u64
@@ -38,7 +38,7 @@ impl RangeReader
         if remaining >= 4
         {
             var word: u32
-            Memory.copy(&word, .bytes.buffer + .offset, 4)
+            Memory.copy(ref word, .bytes.buffer + .offset, 4)
             .code      |= cast(u64, Math.bigEndianToNative(word)) << (24 - .extraBits)
             .offset    += 4
             .extraBits += 32
@@ -111,7 +111,7 @@ impl RangeReader
     }
 }
 
-func startRangeReader(bytes: const [..] u8)->RangeReader fail
+func startRangeReader(bytes: [..] const u8)->RangeReader fail
 {
     var reader = RangeReader{bytes: bytes}
     if try reader.read(128)

@@ -111,7 +111,7 @@ private func isBreakingSpace(c: rune)->bool => Unicode.isSpace(c) and c != ' '_
 private struct MarkupReader
 {
     late text: *String     // Receives the visible text.
-    spans:     *Array!{RichSpan}?     // Receives the style ranges, or null to keep the text only.
+    spans:     maybe *Array!{RichSpan}     // Receives the style ranges, or null to keep the text only.
 
     bold:      u32             // Open `<b>` elements.
     italic:    u32             // Open `<i>` elements.
@@ -175,7 +175,7 @@ private impl MarkupReader
 
     // Applies the element that opens `source` and returns its byte length, or zero when `source`
     // does not open with a known element and its first byte is literal text.
-    mtd element(source: const [..] u8)->u64
+    mtd element(source: [..] const u8)->u64
     {
         const HrefOpen  = "<a href=\""
         const HrefClose = "\">"
@@ -278,7 +278,7 @@ private impl MarkupReader
 
     // Appends the character the entity opening `source` stands for and returns the entity's byte
     // length, or zero when `source` does not open with a known entity.
-    mtd entity(source: const [..] u8)->u64
+    mtd entity(source: [..] const u8)->u64
     {
         switch
         {
@@ -321,18 +321,18 @@ private impl MarkupReader
             let source = Swag.makeSlice(scan, count)
 
             var eaten = 0_u64
-            if scan[] == '<'
+            if deref scan == '<'
             {
                 eaten = .element(source)
             }
-            else if scan[] == '&'
+            else if deref scan == '&'
             {
                 eaten = .entity(source)
             }
 
             if not eaten
             {
-                .text.append(scan[])
+                .text.append(deref scan)
                 eaten = 1
             }
 
@@ -397,7 +397,7 @@ impl RichString
     // title.set(fileName)
     // heading.set(sectionName, {bold: true})
     // ```
-    mtd set(text: string?, style: RichStyle = {})
+    mtd set(text: maybe string, style: RichStyle = {})
     {
         let value = text orelse ""
         if style.isPlain() and .spans.isEmpty() and .text == value
@@ -421,7 +421,7 @@ impl RichString
     // line.append(appName, {bold: true})
     // line.append(" is up to date.")
     // ```
-    mtd append(text: string?, style: RichStyle = {})
+    mtd append(text: maybe string, style: RichStyle = {})
     {
         let value = text orelse ""
         if not value.count
@@ -442,7 +442,7 @@ impl RichString
     //
     // `target` is what [[Pixel.RichString.urlTarget]] reports for the link; without one the link
     // text is its own target. The link is drawn in the link colors of the format, in `style`.
-    mtd appendLink(text: string, target: string? = null, style: RichStyle = {})
+    mtd appendLink(text: string, target: maybe string = null, style: RichStyle = {})
     {
         if not text.count
         {
@@ -481,18 +481,18 @@ impl RichString
     // label.setMarkup("Retry after <a>15 minutes</a>.")
     // title.setMarkup(Format.toString(texts.replaceTitle, RichString.escape(fileName)))
     // ```
-    mtd setMarkup(markup: string?)
+    mtd setMarkup(markup: maybe string)
     {
         .text.clear()
         .spans.clear()
         .dirty = true
 
-        var reader = MarkupReader{text: &.text, spans: &.spans}
+        var reader = MarkupReader{text: ref .text, spans: ref .spans}
         reader.read(markup orelse "")
     }
 
     // Returns a rich string holding the sentence `markup`, as [[Pixel.RichString.setMarkup]] reads it.
-    func fromMarkup(markup: string?)->RichString
+    func fromMarkup(markup: maybe string)->RichString
     {
         var result: #returntype
         result.setMarkup(markup)
@@ -503,7 +503,7 @@ impl RichString
     func plainText(markup: string)->String
     {
         var result: #returntype
-        var reader = MarkupReader{text: &result}
+        var reader = MarkupReader{text: ref result}
         reader.read(markup)
         return result
     }
@@ -515,7 +515,7 @@ impl RichString
     {
         var result: #returntype
         result.reserve(text.count)
-        for c in cast(const [..] u8, text)
+        for c in cast([..] const u8, text)
         {
             switch c
             {
@@ -532,14 +532,14 @@ impl RichString
     // Returns the visible link chunk containing `at`, or `null` when there is none or the layout is stale.
     //
     // `at` is expressed in the coordinates of the last layout.
-    mtd getUrlChunkAt(at: Math.Point)->*RichChunk?
+    mtd getUrlChunkAt(at: Math.Point)->maybe *RichChunk
     {
         if .dirty or not .hasUrl
         {
             return null
         }
 
-        for &c in .chunks where c.isUrl and c.visible
+        for ref c in .chunks where c.isUrl and c.visible
         {
             var r = c.boundRect
             r.offset(c.pos)
@@ -560,7 +560,7 @@ impl RichString
     {
         .compute()
         var result: #returntype
-        for &chunk in .chunks where chunk.isUrl and chunk.urlStart == start
+        for ref chunk in .chunks where chunk.isUrl and chunk.urlStart == start
         {
             result += chunk.slice
         }
@@ -574,7 +574,7 @@ impl RichString
     // offset returns empty.
     mtd urlTarget(start: u64)->String
     {
-        for &span in .spans where span.linkStart == start and not span.target.isEmpty()
+        for ref span in .spans where span.linkStart == start and not span.target.isEmpty()
         {
             return span.target
         }
@@ -583,7 +583,7 @@ impl RichString
     }
 
     // Adds the chunk covering the text bytes from `first` up to `last`, styled by `span`.
-    private mtd addChunk(first, last: u64, span: const *RichSpan?, space: bool = false, eol: bool = false)
+    private mtd addChunk(first, last: u64, span: maybe *const RichSpan, space: bool = false, eol: bool = false)
     {
         if last == first
         {
@@ -656,11 +656,11 @@ impl RichString
                 spanIndex += 1
             }
 
-            var span: const *RichSpan?
+            var span: maybe *const RichSpan
             var regionEnd = length
             if spanIndex < .spans.count
             {
-                let next = &.spans[spanIndex]
+                let next = ref .spans[spanIndex]
                 if next.start <= index
                 {
                     span      = next

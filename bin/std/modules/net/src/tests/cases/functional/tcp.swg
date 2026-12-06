@@ -12,7 +12,7 @@ using Core
 
     var buffer: [8] u8
     var error:  Swag.Error
-    discard catch server.read(buffer) as error
+    discard catch server.read(buffer) into error
     Swag.require(error.value() is NetworkError)
 }
 
@@ -35,7 +35,7 @@ using Core
     let emptyRead  = expect server.read(bytes[0 until 0])
     let emptyWrite = expect client.write(bytes[0 until 0])
     Swag.require(emptyRead == 0 and emptyWrite == 0)
-    let payload = cast(const [..] u8, "hello")
+    let payload = cast([..] const u8, "hello")
     var written = 0_u64
     while written < payload.count
     {
@@ -60,36 +60,36 @@ using Core
     Swag.require(end == 0 and not client.isOpen())
 
     var closedReadError: Swag.Error
-    discard catch client.read(bytes) as closedReadError
+    discard catch client.read(bytes) into closedReadError
     Swag.require(closedReadError.value() is Errors.BadParameterError)
 
     var closedWriteError: Swag.Error
-    discard catch client.write(payload) as closedWriteError
+    discard catch client.write(payload) into closedWriteError
     Swag.require(closedWriteError.value() is Errors.BadParameterError)
 
     var closedShutdownError: Swag.Error
-    discard catch client.shutdownWrite() as closedShutdownError
+    discard catch client.shutdownWrite() into closedShutdownError
     Swag.require(closedShutdownError.value() is Errors.BadParameterError)
 
     var closedNoDelayError: Swag.Error
-    discard catch client.setNoDelay(true) as closedNoDelayError
+    discard catch client.setNoDelay(true) into closedNoDelayError
     Swag.require(closedNoDelayError.value() is Errors.BadParameterError)
 
     var closedKeepAliveError: Swag.Error
-    discard catch client.setKeepAlive(true) as closedKeepAliveError
+    discard catch client.setKeepAlive(true) into closedKeepAliveError
     Swag.require(closedKeepAliveError.value() is Errors.BadParameterError)
 
     var closedReadTimeoutError: Swag.Error
-    discard catch client.setReadTimeout(1) as closedReadTimeoutError
+    discard catch client.setReadTimeout(1) into closedReadTimeoutError
     Swag.require(closedReadTimeoutError.value() is Errors.BadParameterError)
 
     var closedWriteTimeoutError: Swag.Error
-    discard catch client.setWriteTimeout(1) as closedWriteTimeoutError
+    discard catch client.setWriteTimeout(1) into closedWriteTimeoutError
     Swag.require(closedWriteTimeoutError.value() is Errors.BadParameterError)
 
     var unopened: TcpStream
     var unopenedReadError: Swag.Error
-    discard catch unopened.read(bytes) as unopenedReadError
+    discard catch unopened.read(bytes) into unopenedReadError
     Swag.require(unopenedReadError.value() is Errors.BadParameterError)
 }
 
@@ -99,7 +99,7 @@ using Core
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     var client   = expect TcpStream.connect(expect listener.localEndpoint())
     var server   = expect listener.accept()
-    let request  = cast(const [..] u8, "request")
+    let request  = cast([..] const u8, "request")
     Swag.require(expect client.write(request) == request.count)
     expect client.shutdownWrite()
 
@@ -117,7 +117,7 @@ using Core
     }
 
     Swag.require(received.toString() == "request")
-    let response = cast(const [..] u8, "response")
+    let response = cast([..] const u8, "response")
     Swag.require(expect server.write(response) == response.count)
     server.close()
 
@@ -141,13 +141,13 @@ using Core
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     var client   = expect TcpStream.connect(expect listener.localEndpoint())
     var server   = expect listener.accept()
-    let request  = cast(const [..] u8, "whole request")
+    let request  = cast([..] const u8, "whole request")
     Swag.require(expect client.writeAll(request) == request.count)
     var received: [13] u8
     Swag.require(expect server.readExact(received) == received.count)
     Swag.require(received == request)
 
-    let response = cast(const [..] u8, "whole response")
+    let response = cast([..] const u8, "whole response")
     Swag.require(expect server.writeAll(response) == response.count)
     var returned: [14] u8
     Swag.require(expect client.readExact(returned) == returned.count)
@@ -158,7 +158,7 @@ using Core
 
     server.close()
     var error: Swag.Error
-    discard catch client.readExact(received) as error
+    discard catch client.readExact(received) into error
     Swag.require(error.value() is NetworkError)
 }
 
@@ -170,19 +170,19 @@ using Core
     listener.close()
 
     var closedEndpointError: Swag.Error
-    discard catch listener.localEndpoint() as closedEndpointError
+    discard catch listener.localEndpoint() into closedEndpointError
     Swag.require(closedEndpointError.value() is Errors.BadParameterError)
 
     var closedAcceptError: Swag.Error
-    discard catch listener.accept() as closedAcceptError
+    discard catch listener.accept() into closedAcceptError
     Swag.require(closedAcceptError.value() is Errors.BadParameterError)
 
     var unopened: TcpListener
     var unopenedEndpointError: Swag.Error
-    discard catch unopened.localEndpoint() as unopenedEndpointError
+    discard catch unopened.localEndpoint() into unopenedEndpointError
     Swag.require(unopenedEndpointError.value() is Errors.BadParameterError)
 
     var outcome: Swag.Error
-    discard catch TcpStream.connect(endpoint) as outcome
+    discard catch TcpStream.connect(endpoint) into outcome
     Swag.require(outcome.value() != null)
 }

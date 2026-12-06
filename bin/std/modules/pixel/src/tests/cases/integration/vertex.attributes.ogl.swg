@@ -7,17 +7,17 @@ using Swag, Core, Ogl
 func renderSmallSubmissions(renderer: IRenderer)->Image
 {
     var target = renderer.createRenderTarget(64, 64)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var clear = Painter.create(renderer)
     clear.begin()
-    clear.bindRenderTarget(&target)
+    clear.bindRenderTarget(ref target)
     clear.setColorMaskFull()
     clear.setBlendingMode(.Copy)
     clear.clear(Argb.Black)
     clear.unbindRenderTarget()
     clear.end()
-    expect renderer.draw(&clear)
+    expect renderer.draw(ref clear)
 
     for row in 8
     {
@@ -29,17 +29,17 @@ func renderSmallSubmissions(renderer: IRenderer)->Image
                                        cast(u8, (row + column) * 15))
             var painter = Painter.create(renderer)
             painter.begin()
-            painter.bindRenderTarget(&target)
+            painter.bindRenderTarget(ref target)
             painter.setColorMaskFull()
             painter.setBlendingMode(.Copy)
             painter.fillRect({cast(f32, column * 8), cast(f32, row * 8), 8, 8}, color)
             painter.unbindRenderTarget()
             painter.end()
-            expect renderer.draw(&painter)
+            expect renderer.draw(ref painter)
         }
     }
 
-    return renderer.readRenderTarget(&target, 0, 0, 64, 64)
+    return renderer.readRenderTarget(ref target, 0, 0, 64, 64)
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
@@ -47,17 +47,17 @@ func renderSmallSubmissions(renderer: IRenderer)->Image
 {
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 64, 64)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var cpuRenderer: RenderCpu
-    let cpu:         IRenderer = &cpuRenderer
+    let cpu:         IRenderer = ref cpuRenderer
     cpu.init()
 
     let expected = renderSmallSubmissions(cpu)
     let actual   = renderSmallSubmissions(gpu)
-    Testing.assertImagesNear(&expected, &actual, "vertex.attributes.ogl", {maxChannelDelta: 0})
+    Testing.assertImagesNear(ref expected, ref actual, "vertex.attributes.ogl", {maxChannelDelta: 0})
 }

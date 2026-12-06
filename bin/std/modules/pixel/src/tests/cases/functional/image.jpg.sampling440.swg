@@ -5,7 +5,7 @@ using Swag, Core
 
 #test
 {
-    func samplesMatchWithinTwoCodes(actual, expected: const [..] u8)->bool
+    func samplesMatchWithinTwoCodes(actual, expected: [..] const u8)->bool
     {
         if actual.count != expected.count
         {

@@ -31,7 +31,7 @@ visible at the loop instead of hidden inside it.
 {
     var squares: [16] u64
 
-    parallel for |&squares| index in 16
+    parallel for |ref squares| index in 16
     {
         squares[index] = index * index
     }
@@ -43,7 +43,7 @@ visible at the loop instead of hidden inside it.
 /**
 # Capturing the Surrounding Scope
 
-'&name' captures the variable itself, so the body reads and writes the
+'ref name' captures the variable itself, so the body reads and writes the
 original storage; a bare name captures a copy of its value. Independent
 destinations -- one array element per index, one row per index -- need no
 synchronization, because no two iterations touch the same storage.
@@ -53,7 +53,7 @@ synchronization, because no two iterations touch the same storage.
     let factor = 3_u64
     var values: [8] u64
 
-    parallel for |&values, factor| index in 8
+    parallel for |ref values, factor| index in 8
     {
         values[index] = index * factor
     }
@@ -72,9 +72,9 @@ one they are.
 {
     var started = 0_u64
 
-    parallel for |&started| 8
+    parallel for |ref started| 8
     {
-        discard Swag.atomicAdd(&started, 1)
+        discard Swag.atomicAdd(ref started, 1)
     }
 
     Swag.require(started == 8)
@@ -91,12 +91,12 @@ runs no iteration at all.
 {
     var visited: [10] bool
 
-    parallel for |&visited| index in 2 until 5
+    parallel for |ref visited| index in 2 until 5
     {
         visited[index] = true
     }
 
-    parallel for |&visited| index in 7 to 8
+    parallel for |ref visited| index in 7 to 8
     {
         visited[index] = true
     }
@@ -120,7 +120,7 @@ Compute the answer into captured storage and act on it after the loop.
 {
     var found: [32] bool
 
-    parallel for |&found| index in 32
+    parallel for |ref found| index in 32
     {
         if index & 1
         {
@@ -169,7 +169,7 @@ struct ParallelInputError
 {
     var values:       [8] u64
     var errorOutcome: Swag.Error
-    catch parallel for |&values| index in 8
+    catch parallel for |ref values| index in 8
     {
         if index == 3
         {
@@ -177,13 +177,13 @@ struct ParallelInputError
         }
 
         values[index] = index + 1
-    } as errorOutcome
+    } into errorOutcome
 
     let error = errorOutcome.value()
     Swag.require(error != null and (error is ParallelInputError))
     Swag.require(values[3] == 0)
 
-    expect parallel for |&values| index in 8
+    expect parallel for |ref values| index in 8
     {
         values[index] = index + 1
     }
@@ -203,12 +203,12 @@ loop still runs every index and joins every partition.
 #test
 {
     var task: Swag.Task!{u64}
-    let self = &task
+    let self = ref task
     task.submit(func|self|()->u64
     {
         self.cancel()
         var skipped: Swag.AtomicValue!{u64}
-        parallel for |&skipped| 8
+        parallel for |ref skipped| 8
         {
             if Swag.isCancelled()
             {
@@ -233,7 +233,7 @@ An accumulator every index writes is shared storage, so it goes through
 {
     var total: Swag.AtomicValue!{u64}
 
-    parallel for |&total| index in 100
+    parallel for |ref total| index in 100
     {
         total.add(index)
     }

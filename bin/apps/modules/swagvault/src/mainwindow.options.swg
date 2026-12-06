@@ -15,8 +15,8 @@ impl MainWindow
         .startupVaults.clear()
         .startupQueue.clear()
         .startupWaiting.clear()
-        .stopTimer(&.startupTimer)
-        for &one in .mountedDrives.drives
+        .stopTimer(ref .startupTimer)
+        for ref one in .mountedDrives.drives
         {
             one.atStartup = false
         }
@@ -40,7 +40,7 @@ impl MainWindow
     // Both restored settings and interactive changes apply to every currently owned mount.
     mtd publishMountPrivacy()
     {
-        for &drive in .mountedDrives.drives where drive.volume
+        for ref drive in .mountedDrives.drives where drive.volume
         {
             drive.volume.setPrivateMode(.privacyMode)
         }
@@ -134,7 +134,7 @@ impl MainWindow
         while index
         {
             index -= 1
-            let entry = &.mountedDrives.drives[index]
+            let entry = ref .mountedDrives.drives[index]
             if not entry.needsPassword
             {
                 continue
@@ -156,12 +156,12 @@ impl MainWindow
             let mounted = entry.volume
             if mounted
             {
-                discard catch mounted.close()
+                discard catch mounted.close() as e
                 {
                     synchronizationStopped = true
-                    if not isBusyError(Swag.err)
+                    if not isBusyError(e)
                     {
-                        .statusDetail = {failure: describeFailure(Swag.err)}
+                        .statusDetail = {failure: describeFailure(e)}
                     }
                 }
 

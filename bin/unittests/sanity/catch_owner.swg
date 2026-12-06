@@ -5,18 +5,18 @@ func failBorrowedCapture() fail
     fail 7
 }
 
-func returnCatchView()->any?
+func returnCatchView()->maybe any
 {
     var errorOutcome: Swag.Error
-    catch failBorrowedCapture() as errorOutcome
+    catch failBorrowedCapture() into errorOutcome
     let error = errorOutcome.value()
     return error     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func returnCopiedCatchView()->any?
+func returnCopiedCatchView()->maybe any
 {
     var errorOutcome: Swag.Error
-    catch failBorrowedCapture() as errorOutcome
+    catch failBorrowedCapture() into errorOutcome
     let error = errorOutcome.value()
     let view  = error
     return view     // swc-expected-error {{sanity_err_borrow_escape}}
@@ -24,35 +24,35 @@ func returnCopiedCatchView()->any?
 
 func storeCatchViewInOuterScope()
 {
-    var view: any?
+    var view: maybe any
     scope
     {
         var errorOutcome: Swag.Error
-        catch failBorrowedCapture() as errorOutcome
+        catch failBorrowedCapture() into errorOutcome
         let error = errorOutcome.value()
         view = error     // swc-expected-error {{sanity_err_borrow_scope_escape}}
     }
 }
 
-func returnCatchPointer()->*s32?
+func returnCatchPointer()->maybe *s32
 {
-    catch failBorrowedCapture()
+    catch failBorrowedCapture() as e
     {
-        return (catch cast(*s32?, Swag.err) orelse null)     // swc-expected-error {{sanity_err_borrow_escape}}
+        return (catch cast(maybe *s32, e) orelse null)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
     return null
 }
 
 #[Swag.NoInline]
-func storeCatchView(destination: *(any?), value: any?)
+func storeCatchView(destination: *maybe any, value: maybe any)
 {
-    destination[] = value
+    deref destination = value
 }
 
-func storeCatchViewThroughParameter(destination: *(any?))
+func storeCatchViewThroughParameter(destination: *maybe any)
 {
     var errorOutcome: Swag.Error
-    catch failBorrowedCapture() as errorOutcome
+    catch failBorrowedCapture() into errorOutcome
     let error = errorOutcome.value()
     storeCatchView(destination, error)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -60,25 +60,25 @@ func storeCatchViewThroughParameter(destination: *(any?))
 // Forwarding two caller borrows remains valid; their relative lifetimes are checked
 // where the actual destination and source are known.
 #[Swag.NoInline]
-func forwardCatchView(destination: *(any?), value: any?)
+func forwardCatchView(destination: *maybe any, value: maybe any)
 {
     storeCatchView(destination, value)
 }
 
 func storeCatchViewInSameScope()
 {
-    var destination:  any?
+    var destination:  maybe any
     var errorOutcome: Swag.Error
-    catch failBorrowedCapture() as errorOutcome
+    catch failBorrowedCapture() into errorOutcome
     let error = errorOutcome.value()
-    forwardCatchView(&destination, error)
+    forwardCatchView(ref destination, error)
     Swag.assert(destination != null)
 }
 
-func storeCatchViewThroughForwarder(destination: *(any?))
+func storeCatchViewThroughForwarder(destination: *maybe any)
 {
     var errorOutcome: Swag.Error
-    catch failBorrowedCapture() as errorOutcome
+    catch failBorrowedCapture() into errorOutcome
     let error = errorOutcome.value()
     forwardCatchView(destination, error)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -86,7 +86,7 @@ func storeCatchViewThroughForwarder(destination: *(any?))
 struct CapturedText
 {
     bytes: [4] u8     = [65, 66, 67, 68]
-    text:  string?
+    text:  maybe string
     texts: [1] string = [""]
 }
 
@@ -94,7 +94,7 @@ impl CapturedText
 {
     mtd opPostCopy()
     {
-        .text     = Swag.makeString(&.bytes[0], 4)
+        .text     = Swag.makeString(ref .bytes[0], 4)
         .texts[0] = .text
     }
 }
@@ -104,38 +104,38 @@ func failBorrowedText() fail
     fail CapturedText{}
 }
 
-func returnCatchTextField()->string?
+func returnCatchTextField()->maybe string
 {
-    catch failBorrowedText()
+    catch failBorrowedText() as e
     {
-        let payload = assume cast(const *CapturedText, Swag.err)
+        let payload = assume cast(*const CapturedText, e)
         return payload.text     // swc-expected-error {{sanity_err_borrow_escape}}
     }
     return null
 }
 
-func returnCatchTextElement()->string?
+func returnCatchTextElement()->maybe string
 {
-    catch failBorrowedText()
+    catch failBorrowedText() as e
     {
-        let payload = assume cast(const *CapturedText, Swag.err)
+        let payload = assume cast(*const CapturedText, e)
         return payload.texts[0]     // swc-expected-error {{sanity_err_borrow_escape}}
     }
     return null
 }
 
 #[Swag.NoInline]
-func catchTextField(error: any)->string?
+func catchTextField(error: any)->maybe string
 {
-    let payload = assume cast(const *CapturedText, error)
+    let payload = assume cast(*const CapturedText, error)
     return payload.text
 }
 
-func returnCatchTextThroughAccessor()->string?
+func returnCatchTextThroughAccessor()->maybe string
 {
-    catch failBorrowedText()
+    catch failBorrowedText() as e
     {
-        return catchTextField(Swag.err)     // swc-expected-error {{sanity_err_borrow_escape}}
+        return catchTextField(e)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
     return null
 }
@@ -143,9 +143,9 @@ func returnCatchTextThroughAccessor()->string?
 // Reading scalar values and consuming views while the capture is alive are valid.
 func readCatchTextInScope()->u8
 {
-    catch failBorrowedText()
+    catch failBorrowedText() as e
     {
-        let payload = assume cast(const *CapturedText, Swag.err)
+        let payload = assume cast(*const CapturedText, e)
         let text    = payload.text
         Swag.assert(text != null)
         return payload.bytes[0]
@@ -163,44 +163,44 @@ struct IndependentText
 func returnIndependentText()->string
 {
     var value   = IndependentText{"permanent"}
-    let pointer = &value
+    let pointer = ref value
     return pointer.text
 }
 
 // Standard message accessors project any.buffer before reading their payload's text.
 #[Swag.NoInline]
-func catchTextBuffer(error: any)->string?
+func catchTextBuffer(error: any)->maybe string
 {
-    let payload = cast(const *CapturedText, error.buffer)
+    let payload = cast(*const CapturedText, error.buffer)
     return payload.text
 }
 
-func returnCatchTextThroughBuffer()->string?
+func returnCatchTextThroughBuffer()->maybe string
 {
-    catch failBorrowedText()
+    catch failBorrowedText() as e
     {
-        return catchTextBuffer(Swag.err)     // swc-expected-error {{sanity_err_borrow_escape}}
+        return catchTextBuffer(e)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
     return null
 }
 
 func readCatchTextBufferInScope()
 {
-    catch failBorrowedText() { Swag.assert(catchTextBuffer(Swag.err) == "ABCD") }
+    catch failBorrowedText() as e { Swag.assert(catchTextBuffer(e) == "ABCD") }
 }
 
 // Choosing a shorter ordinary origin at a branch join must not hide the alternative
 // whose carrier member still depends on the captured payload.
-func returnJoinedCatchText(ordinaryBranch: bool)->string?
+func returnJoinedCatchText(ordinaryBranch: bool)->maybe string
 {
-    catch failBorrowedText()
+    catch failBorrowedText() as e
     {
         var ordinary = CapturedText{}
         ordinary.text = "permanent"
-        var selected = assume cast(const *CapturedText, Swag.err)
+        var selected = assume cast(*const CapturedText, e)
         if ordinaryBranch
         {
-            selected = &ordinary
+            selected = ref ordinary
         }
         return selected.text     // swc-expected-error {{sanity_err_borrow_escape}}
     }
@@ -211,10 +211,10 @@ func returnIndependentJoinedText(secondBranch: bool)->string
 {
     var first    = IndependentText{"first permanent text"}
     var second   = IndependentText{"second permanent text"}
-    var selected = &first
+    var selected = ref first
     if secondBranch
     {
-        selected = &second
+        selected = ref second
     }
     return selected.text
 }

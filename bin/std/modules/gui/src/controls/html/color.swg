@@ -428,7 +428,7 @@ private func htmlColorFunctionParts(value: string, name, alternate: string)->{ p
 
     result.matched = true
     var flat: String
-    for &argument in call.arguments
+    for ref argument in call.arguments
     {
         if not flat.isEmpty()
         {

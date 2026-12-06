@@ -3,7 +3,7 @@
 
 using Core
 
-struct(Sample) SamplePalette
+struct SamplePalette!{Sample}
 {
     samples: [8] Sample
     count:   u32
@@ -13,7 +13,7 @@ alias Palette = SamplePalette!{u8}
 
 // A block with at most eight distinct luma values retains all of them. Otherwise
 // use the rounded means of the populated bins in the block's luma range.
-func(Depth: u32 = 8, Sample = u8) makePalette(block: const [*] Sample)->SamplePalette!{Sample}
+func makePalette!{Depth: u32 = 8, Sample = u8}(block: [*] const Sample)->SamplePalette!{Sample}
 {
     var histogram: [1 << Depth] u8
     var present:   [(1 << Depth) / 64] u64
@@ -81,7 +81,7 @@ func(Depth: u32 = 8, Sample = u8) makePalette(block: const [*] Sample)->SamplePa
 // Between each adjacent pair, values above the rounded-down midpoint belong
 // to the higher group. This preserves the lower sample on ties. The comparison
 // mask is 0xff per matching byte, so subtracting it increments that index.
-func mapPalette(palette: const *Palette, samples: const [*] u8, indexes: [*] u8)
+func mapPalette(palette: *const Palette, samples: [*] const u8, indexes: [*] u8)
 {
     let samples0 = Math.Simd.load(samples)
     let samples1 = Math.Simd.load(samples + 16)
@@ -104,7 +104,7 @@ func mapPalette(palette: const *Palette, samples: const [*] u8, indexes: [*] u8)
     Math.Simd.store(indexes + 48, choices3)
 }
 
-func(Depth: u32) mapGrayHighPalette(palette: const *SamplePalette!{u16}, samples: const [*] u16, indexes: [*] u8)
+func mapGrayHighPalette!{Depth: u32}(palette: *const SamplePalette!{u16}, samples: [*] const u16, indexes: [*] u8)
 {
     using Math.Simd
     var source, choices: [8] U16x8
@@ -132,13 +132,13 @@ func(Depth: u32) mapGrayHighPalette(palette: const *SamplePalette!{u16}, samples
 
 func bitWidth(value: u32)->u32 => 32 - Math.leadingZeros(value)
 
-struct(Sample) PaletteCache
+struct PaletteCache!{Sample}
 {
     samples: [16] Sample
     count:   u32
 }
 
-func(Sample) paletteCache(above, left: const *SamplePalette!{Sample})->PaletteCache!{Sample}
+func paletteCache!{Sample}(above, left: *const SamplePalette!{Sample})->PaletteCache!{Sample}
 {
     var result: PaletteCache!{Sample}
     const Missing = #sizeof(Sample) == 1 ? 256_u32 : 65536_u32
@@ -168,7 +168,7 @@ struct PaletteOrder
 
 // Index 8 represents a missing edge neighbour. Unused colours follow the
 // active palette when tied, so every smaller palette uses a prefix of each order.
-private func(Encode: bool) buildPaletteOrders()->[9][9][9] PaletteOrder
+private func buildPaletteOrders!{Encode: bool}()->[9][9][9] PaletteOrder
 {
     var table: [9][9][9] PaletteOrder
     for left in 9
@@ -244,13 +244,13 @@ private func rankPaletteNeighbors(left, above, corner: u64)->PaletteOrder
     return result
 }
 
-func paletteOrder(indexes: const [*] u8, stride, x, y: u32)->const *PaletteOrder
+func paletteOrder(indexes: [*] const u8, stride, x, y: u32)->*const PaletteOrder
 {
     let offset = y * stride + x
     let left   = x ? indexes[offset - 1] : 8
     let above  = y ? indexes[offset - stride] : 8
     let corner = x and y ? indexes[offset - stride - 1] : 8
-    return &PaletteOrders[left][above][corner]
+    return ref PaletteOrders[left][above][corner]
 }
 
 private struct MapPosition
@@ -298,7 +298,7 @@ impl SymbolWriter
         }
     }
 
-    mtd(Chroma: bool = false, Compact: bool = false, Sample = u8, Depth: u32 = 8) writePalette(palette, above, left: const *SamplePalette!{Sample})
+    mtd writePalette!{Chroma: bool = false, Compact: bool = false, Sample = u8, Depth: u32 = 8}(palette, above, left: *const SamplePalette!{Sample})
     {
         let cache = paletteCache(above, left)
         var cached:   [8] bool
@@ -379,20 +379,20 @@ impl SymbolWriter
         }
     }
 
-    mtd(Chroma: bool, Adaptive: bool) writePaletteMap(indexes: const [*] u8, count: u32, models: *[5] AdaptiveCdf)
+    mtd writePaletteMap!{Chroma: bool, Adaptive: bool}(indexes: [*] const u8, count: u32, models: *[5] AdaptiveCdf)
     {
         .writeUniform(indexes[0], count)
         for i in 63
         {
-            let at     = &FullPalettePositions[i]
-            let order  = &PaletteRanks[indexes[at.left]][indexes[at.above]][indexes[at.corner]]
+            let at     = ref FullPalettePositions[i]
+            let order  = ref PaletteRanks[indexes[at.left]][indexes[at.above]][indexes[at.corner]]
             let row    = Chroma ? PaletteChromaColorCdf[count - 2][order.context] : PaletteColorCdf[count - 2][order.context]
             let sample = indexes[at.target]
             let symbol = cast(u32, order.indexes[sample])
 
             #static if Adaptive
             {
-                .writeAdaptiveMap(symbol, &models[][order.context])
+                .writeAdaptiveMap(symbol, ref (deref models)[order.context])
             }
             else
             {

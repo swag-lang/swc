@@ -36,7 +36,7 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.code.tw
 private var g_Texts: Texts
 
 // Returns the visible strings of the source viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Registers this viewer's string table with the application.
 //
@@ -46,7 +46,7 @@ func registerTexts(app: *Application)
 {
     PlainText.registerTexts(app)
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.code")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.code")
 }
 
 #run

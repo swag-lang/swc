@@ -13,33 +13,33 @@ struct __SwagSym
 // Symbol sections stay mapped for the process lifetime because returned name and file views borrow them.
 struct SwagDebugImage
 {
-    next:    *SwagDebugImage?
+    next:    maybe *SwagDebugImage
     base:    *void
-    section: [*] u8?
+    section: maybe [*] u8
     size:    u64
     count:   u32
     valid:   bool
 }
 
-private var __dbgImages: *SwagDebugImage?
+private var __dbgImages: maybe *SwagDebugImage
 private var __dbgMutex:  MutexRW
 
-func __dbgU32(p: [*] u8, off: u64)->u32 => cast(const *u32, (&p[off]))[]
+func __dbgU32(p: [*] u8, off: u64)->u32 => deref cast(*const u32, (ref p[off]))
 
-func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targetSize: u64)->bool
+func __dbgDecodeLz4(source: [*] const u8, sourceSize: u64, target: [*] u8, targetSize: u64)->bool
 {
-    func readLength(source: const [*] u8, size: u64, cursor: *u64, length: *u64)->bool
+    func readLength(source: [*] const u8, size: u64, cursor: *u64, length: *u64)->bool
     {
-        if length[] != 15
+        if deref length != 15
         {
             return true
         }
 
-        while cursor[] < size
+        while deref cursor < size
         {
-            let extra = source[cursor[]]
-            cursor[] += 1
-            length[] += extra
+            let extra = source[deref cursor]
+            deref cursor += 1
+            deref length += extra
             if extra != 255
             {
                 return true
@@ -55,7 +55,7 @@ func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targe
         let token = source[input]
         input += 1_u64
         var literals = cast(u64, token >> 4)
-        if not readLength(source, sourceSize, &input, &literals) or
+        if not readLength(source, sourceSize, ref input, ref literals) or
            literals > sourceSize - input or
            literals > targetSize - output
         {
@@ -64,7 +64,7 @@ func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targe
 
         if literals
         {
-            Swag.memcpy(&target[output], &source[input], literals)
+            Swag.memcpy(ref target[output], ref source[input], literals)
         }
 
         input  += literals
@@ -84,7 +84,7 @@ func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targe
         var match = cast(u64, token & 15)
         if not distance or
            distance > output or
-           not readLength(source, sourceSize, &input, &match) or
+           not readLength(source, sourceSize, ref input, ref match) or
            match + 4_u64 > targetSize - output
         {
             return false
@@ -95,7 +95,7 @@ func __dbgDecodeLz4(source: const [*] u8, sourceSize: u64, target: [*] u8, targe
         // A match can repeat bytes produced by the same sequence.
         if distance >= match
         {
-            Swag.memcpy(&target[output], &target[output - distance], match)
+            Swag.memcpy(ref target[output], ref target[output - distance], match)
         }
         else
         {
@@ -125,24 +125,24 @@ impl SwagDebugTableBlock
 {
     mtd decode(section: [*] u8, target: [*] u8)->bool
     {
-        func readVarUInt(input: const [*] u8, limit: u64, cursor: *u64, value: *u32)->bool
+        func readVarUInt(input: [*] const u8, limit: u64, cursor: *u64, value: *u32)->bool
         {
-            value[] = 0
+            deref value = 0
             for index in 5
             {
-                if cursor[] == limit
+                if deref cursor == limit
                 {
                     return false
                 }
 
-                let byte = input[cursor[]]
-                cursor[] += 1
+                let byte = input[deref cursor]
+                deref cursor += 1
                 if index == 4 and byte > 15
                 {
                     return false
                 }
 
-                value[] |= cast(u32, byte & 127) << (index * 7)
+                deref value |= cast(u32, byte & 127) << (index * 7)
                 if byte < 128
                 {
                     return true
@@ -152,7 +152,7 @@ impl SwagDebugTableBlock
             return false
         }
 
-        let payload = &section[.payloadOffset]
+        let payload = ref section[.payloadOffset]
         if .format == 4
         {
             return __dbgDecodeLz4(payload, .payloadSize, target, .decodedSize)
@@ -166,7 +166,7 @@ impl SwagDebugTableBlock
         // The compact stream ends at the same address as the final table.
         // Expanding its rows forward leaves the string blob in its final position.
         var cursor = .decodedSize - .compactSize
-        if not __dbgDecodeLz4(payload, .payloadSize, &target[cursor], .compactSize)
+        if not __dbgDecodeLz4(payload, .payloadSize, ref target[cursor], .compactSize)
         {
             return false
         }
@@ -178,7 +178,7 @@ impl SwagDebugTableBlock
             for column in fields.count
             {
                 var encoded: u32
-                if not readVarUInt(target, stringsOffset, &cursor, &encoded)
+                if not readVarUInt(target, stringsOffset, ref cursor, ref encoded)
                 {
                     return false
                 }
@@ -200,7 +200,7 @@ impl SwagDebugTableBlock
                 return false
             }
 
-            Swag.memcpy(&target[offset], &fields[0], 20)
+            Swag.memcpy(ref target[offset], ref fields[0], 20)
         }
 
         if cursor != stringsOffset
@@ -209,7 +209,7 @@ impl SwagDebugTableBlock
         }
 
         let header: [4] u32 = [0x4244_5753, 1, cast(u32, .entryCount), cast(u32, stringsOffset)]
-        Swag.memcpy(target, &header[0], 16)
+        Swag.memcpy(target, ref header[0], 16)
         return true
     }
 }
@@ -284,7 +284,7 @@ func readDebugString(section: [*] u8, size: u64, stringsOffset, offset: u32, val
 {
     if not offset
     {
-        value[] = ""
+        deref value = ""
         return true
     }
 
@@ -305,7 +305,7 @@ func readDebugString(section: [*] u8, size: u64, stringsOffset, offset: u32, val
         return false
     }
 
-    value[] = Swag.makeString(&section[start], length)
+    deref value = Swag.makeString(ref section[start], length)
     return true
 }
 
@@ -349,7 +349,7 @@ func validateDebugSection(section: [*] u8, size: u64)->bool
     return true
 }
 
-private func __dbgImage(base: *void)->*SwagDebugImage?
+private func __dbgImage(base: *void)->maybe *SwagDebugImage
 {
     __dbgMutex.lock()
     defer __dbgMutex.unlock()
@@ -370,18 +370,18 @@ private func __dbgImage(base: *void)->*SwagDebugImage?
         return null
     }
 
-    image[]     = SwagDebugImage{next: __dbgImages, base: base}
+    deref image     = SwagDebugImage{next: __dbgImages, base: base}
     __dbgImages = image
 
     var encodedSize: u64
-    let encoded = __hostDebugSection(base, &encodedSize)
+    let encoded = __hostDebugSection(base, ref encodedSize)
     if not encoded
     {
         return image
     }
 
     var decodedSize: u64
-    let section = __hostDecodeDebugSection(encoded, encodedSize, &decodedSize)
+    let section = __hostDecodeDebugSection(encoded, encodedSize, ref decodedSize)
     if not section
     {
         return image
@@ -432,13 +432,13 @@ func symbolizeStackAddress(addr: *void)->__SwagSym
         if cast(u64, rva) >= start and cast(u64, rva) < cast(u64, start) + size
         {
             let stringsOffset = __dbgU32(sec, 12)
-            if not readDebugString(sec, image.size, stringsOffset, __dbgU32(sec, entry + 8), &result.name)
+            if not readDebugString(sec, image.size, stringsOffset, __dbgU32(sec, entry + 8), ref result.name)
             {
                 return __SwagSym{}
             }
 
             let fileOffset = __dbgU32(sec, entry + 12)
-            if fileOffset and not readDebugString(sec, image.size, stringsOffset, fileOffset, &result.file)
+            if fileOffset and not readDebugString(sec, image.size, stringsOffset, fileOffset, ref result.file)
             {
                 return __SwagSym{}
             }
@@ -461,7 +461,7 @@ func symbolizeStackAddress(addr: *void)->__SwagSym
 //
 // Native release artifacts may deliberately carry no such table. In that case an empty heading
 // says only that symbolization was unavailable, so the panic report leaves the whole section out.
-func __hasStackTraceSymbols(wh: const [..] (*void?))->bool
+func __hasStackTraceSymbols(wh: [..] const maybe *void)->bool
 {
     for address in wh where address and symbolizeStackAddress(address).found
     {
@@ -471,7 +471,7 @@ func __hasStackTraceSymbols(wh: const [..] (*void?))->bool
     return false
 }
 
-func __logStackTrace(wh: const [..] (*void?), startAfter: *Swag.SourceCodeLocation? = null, printNoLine = true)
+func __logStackTrace(wh: [..] const maybe *void, startAfter: maybe *Swag.SourceCodeLocation = null, printNoLine = true)
 {
     var hasStarted = false
 

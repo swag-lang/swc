@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-func decodeUncompressedCompactYuv10(encoded: const [..] u8, origin: u64, raster: const *Layout, budget: u64)->Image fail
+func decodeUncompressedCompactYuv10(encoded: [..] const u8, origin: u64, raster: *const Layout, budget: u64)->Image fail
 {
     let profile    = raster.uncompressed.compactYuv10
     let width      = cast(u64, raster.width)
@@ -29,7 +29,7 @@ func decodeUncompressedCompactYuv10(encoded: const [..] u8, origin: u64, raster:
     var input     = encoded
     if raster.uncompressed.compression.method
     {
-        try expandUncompressedPayload(&expanded, encoded, origin, &raster.uncompressed.compression, 1, byteCount)
+        try expandUncompressedPayload(ref expanded, encoded, origin, ref raster.uncompressed.compression, 1, byteCount)
         input = expanded.toSlice()
     }
 
@@ -57,19 +57,19 @@ func decodeUncompressedCompactYuv10(encoded: const [..] u8, origin: u64, raster:
     }
 
     // Place 10-bit code values on the same normalized scale as the explicit 16-bit layout.
-    var layout = raster[]
+    var layout = deref raster
     layout.uncompressed.littleEndian = not Core.BIG_ENDIAN
-    let bytes = Swag.makeSlice(cast(const [*] u8, y), 2 * planes.count)
+    let bytes = Swag.makeSlice(cast([*] const u8, y), 2 * planes.count)
     if subsampled
     {
-        return try convertUncompressedYuv16(bytes.buffer, &layout, 2 * width, 2 * chromaWidth, 2 * area, 2 * chromaArea, false)
+        return try convertUncompressedYuv16(bytes.buffer, ref layout, 2 * width, 2 * chromaWidth, 2 * area, 2 * chromaArea, false)
     }
 
     let tiling = UncompressedYuvTiles{width, height, bytes.count, 2 * width, 2 * area, true}
-    return try decodeUncompressedYuv444Words(bytes, &layout, &tiling)
+    return try decodeUncompressedYuv444Words(bytes, ref layout, ref tiling)
 }
 
-private func(Full: bool) unpackCompactYuv10Rows(profile: UncompressedYuv10, y, cb, cr: [*] u16, input: const [*] u8, width, chromaWidth, height, rowBytes: u64) fail
+private func unpackCompactYuv10Rows!{Full: bool}(profile: UncompressedYuv10, y, cb, cr: [*] u16, input: [*] const u8, width, chromaWidth, height, rowBytes: u64) fail
 {
     for row in height
     {
@@ -105,20 +105,20 @@ private func compactYuv10Lookup()->[2][1024] u16
 private const CompactYuv10Lookup = #run compactYuv10Lookup()
 
 #[Swag.Inline]
-private func(Full: bool) extendCompactYuv10(sample: u32)->u16
+private func extendCompactYuv10!{Full: bool}(sample: u32)->u16
 {
     return Full ? CompactYuv10Lookup[0, sample] : cast(u16, sample << 6)
 }
 
 #[Swag.Inline]
-private func(Full: bool) extendCompactChroma10(sample: u32)->u16
+private func extendCompactChroma10!{Full: bool}(sample: u32)->u16
 {
     return Full ? CompactYuv10Lookup[1, sample] : cast(u16, sample << 6)
 }
 
-private func(Full: bool) unpackUncompressedY210(y, cb, cr: [*] u16, bytes: const [*] u8, pairs: u64)
+private func unpackUncompressedY210!{Full: bool}(y, cb, cr: [*] u16, bytes: [*] const u8, pairs: u64)
 {
-    let words = cast(const [*] u16, bytes)
+    let words = cast([*] const u16, bytes)
     for i in pairs
     {
         let source = words + 4 * i
@@ -129,9 +129,9 @@ private func(Full: bool) unpackUncompressedY210(y, cb, cr: [*] u16, bytes: const
     }
 }
 
-private func(Full: bool) unpackUncompressedV410(y, cb, cr: [*] u16, bytes: const [*] u8, width: u64)
+private func unpackUncompressedV410!{Full: bool}(y, cb, cr: [*] u16, bytes: [*] const u8, width: u64)
 {
-    let words = cast(const [*] u32, bytes)
+    let words = cast([*] const u32, bytes)
     for i in width
     {
         let word = Math.littleEndianToNative(words[i])
@@ -141,9 +141,9 @@ private func(Full: bool) unpackUncompressedV410(y, cb, cr: [*] u16, bytes: const
     }
 }
 
-private func(Full: bool) unpackUncompressedV210(y, cb, cr: [*] u16, bytes: const [*] u8, pairs: u64)
+private func unpackUncompressedV210!{Full: bool}(y, cb, cr: [*] u16, bytes: [*] const u8, pairs: u64)
 {
-    let words = cast(const [*] u32, bytes)
+    let words = cast([*] const u32, bytes)
 
     // The stream stores three 10-bit fields per word. Six pixels occupy four words,
     // and the row's final pair or two pairs use only their required fields.

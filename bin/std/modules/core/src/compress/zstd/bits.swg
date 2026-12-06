@@ -3,7 +3,7 @@
 
 using Core.Errors
 
-func readLittle(source: const [*] u8, count: u32)->u64
+func readLittle(source: [*] const u8, count: u32)->u64
 {
     var value = 0_u64
     for index in count
@@ -16,7 +16,7 @@ func readLittle(source: const [*] u8, count: u32)->u64
 
 struct ForwardBits
 {
-    source:   const [..] u8?
+    source:   maybe [..] const u8
     position: u32
 }
 
@@ -46,7 +46,7 @@ impl ForwardBits
 
 struct ReverseBits
 {
-    source:    const [*] u8?
+    source:    maybe [*] const u8
     remaining: u32
     start:     u32
     word:      u64
@@ -54,7 +54,7 @@ struct ReverseBits
 
 impl ReverseBits
 {
-    mtd init(bytes: const [..] u8) fail
+    mtd init(bytes: [..] const u8) fail
     {
         if not bytes.count or not bytes[bytes.count - 1]
         {

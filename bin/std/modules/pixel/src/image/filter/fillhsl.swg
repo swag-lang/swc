@@ -34,9 +34,9 @@ public impl Image
         if not .hasStraightByteColors()
         {
             var context = {fillType: fillType, color: color, hsl: hsl}
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let params = cast(const *#decltype(context), unwrap userData)[]
+                let params = deref cast(*const #decltype(context), unwrap userData)
                 let fx     = x / cast(f32, image.width)
                 let fy     = y / cast(f32, image.height)
                 var result: PixelValue
@@ -82,7 +82,7 @@ public impl Image
                     result = PixelValue{fx, 1 - fy, params.color.b / 255.0, 1}
                 }
 
-                value[] = result
+                deref value = result
             }
 
             return
@@ -93,9 +93,9 @@ public impl Image
         switch #complete fillType
         {
         case .HueVert:
-            .visitPixels(&swapRB)
+            .visitPixels(ref swapRB)
             {
-                let swapRB  = cast(const *bool, unwrap userData)[]
+                let swapRB  = deref cast(*const bool, unwrap userData)
                 let factor0 = (image.height - y - 1) / cast(f32, image.height)
                 let col     = Color.fromHsl(factor0, 1, 0.5)
                 if swapRB
@@ -151,9 +151,9 @@ public impl Image
 
         case .SaturationVert:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let swapRB  = params.swapRB
                 let factor0 = y / cast(f32, image.height)
                 let col     = Color.fromHsl(params.hsl.h, factor0, 0.5)
@@ -210,9 +210,9 @@ public impl Image
 
         case .LightnessVert:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let swapRB  = params.swapRB
                 let factor0 = y / cast(f32, image.height)
                 let col     = Color.fromHsl(params.hsl.h, 1, factor0)
@@ -269,9 +269,9 @@ public impl Image
 
         case .HueSaturation:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let factor0 = x / cast(f32, image.width)
                 let factor1 = y / cast(f32, image.height)
                 let col     = Color.fromHsl(factor0, factor1, 0.5)
@@ -296,9 +296,9 @@ public impl Image
 
         case .HueLightness:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let factor0 = x / cast(f32, image.width)
                 let factor1 = y / cast(f32, image.height)
                 let col     = Color.fromHsl(factor0, 1, factor1)
@@ -323,9 +323,9 @@ public impl Image
 
         case .SaturationLightness:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let factor0 = x / cast(f32, image.width)
                 let factor1 = y / cast(f32, image.height)
                 var l       = 0.5 + ((1 - factor0) * 0.5)
@@ -352,9 +352,9 @@ public impl Image
 
         case .GreenBlue:
             var pms = {fixedRed: color.r / 255.0, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let factor0 = x / cast(f32, image.width)
                 let factor1 = 1 - (y / cast(f32, image.height))
                 let col     = Color.fromRgbF32(params.fixedRed, factor0, factor1)
@@ -379,9 +379,9 @@ public impl Image
 
         case .RedBlue:
             var pms = {fixedGreen: color.g / 255.0, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let factor0 = x / cast(f32, image.width)
                 let factor1 = 1 - (y / cast(f32, image.height))
                 let col     = Color.fromRgbF32(factor0, params.fixedGreen, factor1)
@@ -406,9 +406,9 @@ public impl Image
 
         case .RedGreen:
             var pms = {fixedBlue: color.b / 255.0, swapRB: swapRB}
-            .visitPixels(&pms)
+            .visitPixels(ref pms)
             {
-                let params  = cast(const *#decltype(pms), unwrap userData)[]
+                let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let factor0 = x / cast(f32, image.width)
                 let factor1 = 1 - (y / cast(f32, image.height))
                 let col     = Color.fromRgbF32(factor0, factor1, params.fixedBlue)

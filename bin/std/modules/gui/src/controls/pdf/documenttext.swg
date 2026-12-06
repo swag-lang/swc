@@ -27,7 +27,7 @@ impl DocumentText
 {
     // Starts extracting the `pageCount` pages of `fileName` on a worker; `owner`, when given,
     // receives a [[Gui.TaskEvent]] naming `task` once every page is published.
-    mtd start(fileName: string, pageCount: u64, owner: *Wnd? = null)
+    mtd start(fileName: string, pageCount: u64, owner: maybe *Wnd = null)
     {
         Swag.assert(not .started)
         .fileName = fileName
@@ -38,11 +38,11 @@ impl DocumentText
         .started = true
 
         let text = me
-        .task.submit(func|text|() { text.extract() }, owner ? owner.taskNotifier(&.task) : null)
+        .task.submit(func|text|() { text.extract() }, owner ? owner.taskNotifier(ref .task) : null)
     }
 
     // Returns how many pages, from the first, have their text published.
-    mtd readyCount()->u64 => cast(u64, Atomic.get(&.ready))
+    mtd readyCount()->u64 => cast(u64, Atomic.get(ref .ready))
 
     // Reports whether every page has its text published.
     mtd isComplete()->bool => .started and .readyCount() == .pages.count
@@ -78,7 +78,7 @@ impl DocumentText
             return
         }
 
-        Atomic.exchange(&.cancel, 1)
+        Atomic.exchange(ref .cancel, 1)
         .task.wait()
         .started = false
         .pages.clear()
@@ -100,7 +100,7 @@ impl DocumentText
     {
         var openErrorOutcome: Swag.Error
         var reader: #decltype(expect Reader.open(.fileName.toString()))
-        catch { reader = try Reader.open(.fileName.toString()) } as openErrorOutcome
+        catch { reader = try Reader.open(.fileName.toString()) } into openErrorOutcome
         let openError = openErrorOutcome.value()
         if openError != null
         {
@@ -114,14 +114,14 @@ impl DocumentText
             let count = Math.min(reader.pageCount(), .pages.count)
             for index in count
             {
-                if Atomic.get(&.cancel) != 0
+                if Atomic.get(ref .cancel) != 0
                 {
                     return
                 }
 
                 var pageErrorOutcome: Swag.Error
                 var text: #decltype(expect reader.loadPageText(index))
-                catch { text = try reader.loadPageText(index) } as pageErrorOutcome
+                catch { text = try reader.loadPageText(index) } into pageErrorOutcome
                 let pageError = pageErrorOutcome.value()
                 if pageError == null
                 {
@@ -132,10 +132,10 @@ impl DocumentText
                     .failed[index] = true
                 }
 
-                Atomic.exchange(&.ready, cast(u32, (index + 1)))
+                Atomic.exchange(ref .ready, cast(u32, (index + 1)))
             }
         }
 
-        Atomic.exchange(&.ready, cast(u32, .pages.count))
+        Atomic.exchange(ref .ready, cast(u32, .pages.count))
     }
 }

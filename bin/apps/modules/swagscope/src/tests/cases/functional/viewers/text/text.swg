@@ -16,9 +16,9 @@ func textViewerFixturePath()->String => Path.combine(scopeTestDataDirectory(), "
 
     var host: Testing.HeadlessHost
     host.setup(800, 520)
-    var result = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var result = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view   = assume cast(*PlainText.Panel, result.view)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.encoding == .Utf8)
     Swag.require(Utf8.contains(view.editor.text(), "Résumé de tournée"))
 
@@ -199,7 +199,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
     defer if view.lineNumbers
     {
@@ -213,7 +213,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     let near = lines.offsetOfLine(fileName, 30_000)
     Swag.require(Utf8.startsWith(source.toSlice()[near to], "Line 30000 of"))
     Swag.require(view.revealOffset(near, "Line 30000"))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.residentStart > 0 and view.currentLine() == 30_000)
     Swag.require(Utf8.contains(view.detailsText().toSlice(), Format.toString(PlainText.texts().ui_CurrentLine, 30_000).toSlice()))
 
@@ -222,7 +222,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     Swag.require(Utf8.startsWith(source.toSlice()[far to], "Line 110000 of"))
     view.lines.reset()
     Swag.require(view.revealOffset(far, "Line 110000"))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentLine() == 0)
     Swag.require(not Utf8.contains(view.detailsText().toSlice(), Format.toString(PlainText.texts().ui_CurrentLine, "").toSlice()))
 
@@ -239,9 +239,9 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session  = openTestViewer(PlainText.viewerPlugin(), &host.root, utf8File)
+    var session  = openTestViewer(PlainText.viewerPlugin(), ref host.root, utf8File)
     let utf8View = assume cast(*PlainText.Panel, session.view)
-    completeTextReads(&host, utf8View)
+    completeTextReads(ref host, utf8View)
     Swag.require(utf8View.encoding == .Utf8)
     Swag.require(utf8View.alignOffset(2) == 1)
     Swag.require(utf8View.offsetOfColumn(0, 3).offset == 3)
@@ -250,9 +250,9 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     defer discard catch File.delete(utf32File)
     discard expect File.writeAllBytes(utf32File, [0_u8, 0, 0xFE, 0xFF, 0, 0, 0, 'A'_u8, 0, 0, 0, 'B'_u8])
 
-    var utf32Session = openTestViewer(PlainText.viewerPlugin(), &host.root, utf32File)
+    var utf32Session = openTestViewer(PlainText.viewerPlugin(), ref host.root, utf32File)
     let utf32View    = assume cast(*PlainText.Panel, utf32Session.view)
-    completeTextReads(&host, utf32View)
+    completeTextReads(ref host, utf32View)
     Swag.require(utf32View.encoding == .Utf32Be)
     Swag.require(utf32View.alignOffset(7) == 4)
     let second = utf32View.offsetOfColumn(4, 2)
@@ -267,7 +267,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
     var host: Testing.HeadlessHost
     host.setup(800, 520)
-    var result = openTestViewer(PlainText.viewerPlugin(), &host.root, textViewerFixturePath(), commandParent: &host.root)
+    var result = openTestViewer(PlainText.viewerPlugin(), ref host.root, textViewerFixturePath(), commandParent: ref host.root)
     let view   = assume cast(*PlainText.Panel, result.view)
     Swag.require(not view.editor.flags.has(.LineNumbers))
 
@@ -281,7 +281,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 
     // The options show both switches in the state the panel is in.
     var options: OptionSheet.Page
-    view.describeOptions(&options)
+    view.describeOptions(ref options)
     Swag.require(options.rows[0].kind == .Toggle and options.rows[0].checked == view.wrapping)
     Swag.require(options.rows[1].label == PlainText.texts().ui_Numbers and options.rows[1].checked)
 
@@ -300,7 +300,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     view.setTabWidth(2)
     defer view.setTabWidth(4)
     Swag.require(view.editor.tabSize == 2 and view.editor.flags.has(.DrawBlanks))
-    var next = openTestViewer(PlainText.viewerPlugin(), &host.root, textViewerFixturePath(), commandParent: &host.root)
+    var next = openTestViewer(PlainText.viewerPlugin(), ref host.root, textViewerFixturePath(), commandParent: ref host.root)
     Swag.require(assume cast(*PlainText.Panel, next.view).editor.tabSize == 2)
     view.toggleWrap()
     Swag.require(view.editor.flags.has(.LineNumbers) and not view.editor.flags.has(.WordWrap))
@@ -316,7 +316,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     let fileName = textViewerFixturePath()
-    var result   = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: &host.root, infoParent: &host.root)
+    var result   = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: ref host.root)
     Swag.require(result.view != null and result.commands == null and result.info != null)
     Swag.require(result.revealMatch != null and
                  result.searchBounds != null and
@@ -327,31 +327,31 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     let view = assume cast(*PlainText.Panel, result.view)
     assertViewerInfoButton(view.zoomLabel)
     Swag.require(result.info.preferredSize.x == Viewer.InfoOptionsWidth + Viewer.ZoomSlotWidth)
-    finishTextStatistics(&host, view)
+    finishTextStatistics(ref host, view)
     let lineDetails = Format.toString(PlainText.texts().ui_Lines, view.statistics.lines)
     Swag.require(Utf8.contains(view.detailsText().toSlice(), lineDetails.toSlice()))
 
     var toggleWrap = KeyEvent{kind: .Pressed, key: .W, modifiers: .CtrlShift}
-    Swag.require(view.hookOnChildEvent!(view.editor, &toggleWrap) and not view.wrapping)
+    Swag.require(view.hookOnChildEvent!(view.editor, ref toggleWrap) and not view.wrapping)
 
     // Ctrl+W is not the wrap shortcut, whether the editor or the panel receives it.
     var closeChild = KeyEvent{kind: .Pressed, key: .W, modifiers: .Control}
-    Swag.require(not view.hookOnChildEvent(view.editor, &closeChild) and not view.wrapping)
+    Swag.require(not view.hookOnChildEvent(view.editor, ref closeChild) and not view.wrapping)
     var closePanel = KeyEvent{kind: .Pressed, key: .W, modifiers: .Control}
-    view.sendEvent(&closePanel)
+    view.sendEvent(ref closePanel)
     Swag.require(not closePanel.accepted and not view.wrapping)
     var panelWrap = KeyEvent{kind: .Pressed, key: .W, modifiers: .CtrlShift}
-    view.sendEvent(&panelWrap)
+    view.sendEvent(ref panelWrap)
     Swag.require(panelWrap.accepted and view.wrapping)
-    view.sendEvent(&panelWrap)
+    view.sendEvent(ref panelWrap)
     Swag.require(not view.wrapping)
 
     var zoomIn = KeyEvent{kind: .Pressed, key: .OemPlus, modifiers: .Control}
-    Swag.require(view.hookOnChildEvent(view.editor, &zoomIn) and view.zoomPercent == 125)
+    Swag.require(view.hookOnChildEvent(view.editor, ref zoomIn) and view.zoomPercent == 125)
     var resetZoom = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control}
-    Swag.require(view.hookOnChildEvent(view.editor, &resetZoom) and view.zoomPercent == 100)
+    Swag.require(view.hookOnChildEvent(view.editor, ref resetZoom) and view.zoomPercent == 100)
     view.applyEncoding(.Utf16Le)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let changedDetails = view.detailsText()
     Swag.require(Utf8.startsWith(changedDetails.toSlice(), "UTF-16 LE"))
     let columnReadout = Format.toString(PlainText.texts().ui_CurrentColumn, view.editor.cursorLogicalCharPos() + 1)
@@ -383,23 +383,23 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
     var host: Testing.HeadlessHost
     host.setup(800, 520)
-    var result = openTestViewer(PlainText.viewerPlugin(), &host.root, textViewerFixturePath(), commandParent: &host.root, infoParent: &host.root)
+    var result = openTestViewer(PlainText.viewerPlugin(), ref host.root, textViewerFixturePath(), commandParent: ref host.root, infoParent: ref host.root)
     let view   = assume cast(*PlainText.Panel, result.view)
 
     var empty: Lens.Results
-    var emptyEntries = Viewer.LensEntries.create(&empty, "Text", host.theme)
-    view.describeLens(&emptyEntries)
-    for &entry in empty.sections[0]!.entries
+    var emptyEntries = Viewer.LensEntries.create(ref empty, "Text", host.theme)
+    view.describeLens(ref emptyEntries)
+    for ref entry in empty.sections[0]!.entries
     {
         Swag.require(not Utf8.startsWith(entry.title, PlainText.texts().ui_Encoding), "an empty lens lists no encodings")
     }
 
     var asked        = Testing.lensResults("encoding")
-    var askedEntries = Viewer.LensEntries.create(&asked, "Text", host.theme)
-    view.describeLens(&askedEntries)
+    var askedEntries = Viewer.LensEntries.create(ref asked, "Text", host.theme)
+    view.describeLens(ref askedEntries)
     var encodings = 0
     var checked   = 0
-    for &entry in asked.sections[0]!.entries where Utf8.startsWith(entry.title, PlainText.texts().ui_Encoding)
+    for ref entry in asked.sections[0]!.entries where Utf8.startsWith(entry.title, PlainText.texts().ui_Encoding)
     {
         encodings += 1
         if entry.checked
@@ -426,7 +426,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     discard expect File.writeAllBytes(fileName, source)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, waitForText: false)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, waitForText: false)
 
     with let view = assume cast(*PlainText.Panel, session.view)
     {
@@ -437,8 +437,8 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     Swag.require(view.read.started and view.editor.text().isEmpty())
     view.applyEncoding(.Windows1252)
     view.applyEncoding(.Utf8)
-    completeTextReads(&host, view)
-    finishTextStatistics(&host, view)
+    completeTextReads(ref host, view)
+    finishTextStatistics(ref host, view)
     Swag.require(view.statistics.lines == 40_000)
     let previousText = String.from(view.editor.text())
 
@@ -452,10 +452,10 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     Swag.require(view.read.wasCancelled())
     discard host.render(view)
     Swag.require(view.editor.text() == previousText)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.encoding == .Windows1252 and view.read.encoding == .Windows1252)
     Swag.require(Utf8.startsWith(view.editor.text(), "Plain text stays responsive"))
-    finishTextStatistics(&host, view)
+    finishTextStatistics(ref host, view)
     Swag.require(view.statistics.lines == 40_000)
     Swag.require(view.bytesRead - view.residentStart <= 256 * 1024)
 
@@ -476,7 +476,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     discard expect File.writeAllBytes(fileName, "first\r\nsecond\r\nneedle")
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
     Swag.require(view.revealOffset(15, "needle"))
     Swag.require(not view.read.started and not view.pendingSeek)
@@ -492,7 +492,7 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
     Swag.require(view.bytesRead == view.fileSize)
 

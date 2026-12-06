@@ -80,7 +80,7 @@ impl Capture
     // outermost group is too. Called after a click/lasso builds a raw set.
     mtd expandGroups(sel: *Array!{u64})
     {
-        let ids = .outerGroupsOf(sel[])
+        let ids = .outerGroupsOf(deref sel)
         if ids.isEmpty()
         {
             return
@@ -100,7 +100,7 @@ impl Capture
 
     mtd expandSelectionToGroups()
     {
-        .expandGroups(&.selection)
+        .expandGroups(ref .selection)
     }
 
     // Grouping wraps two or more selected items into one new group; a single item has

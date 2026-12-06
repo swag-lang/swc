@@ -9,7 +9,7 @@ struct Icon
 {
     public
     {
-        imageList: *ImageList?     // Atlas the frame is drawn from, or `null` for an invalid icon.
+        imageList: maybe *ImageList     // Atlas the frame is drawn from, or `null` for an invalid icon.
         index:     s32             // Frame index inside the atlas.
         sizeX:     f32 = 24        // Logical draw width.
         sizeY:     f32 = 24        // Logical draw height.

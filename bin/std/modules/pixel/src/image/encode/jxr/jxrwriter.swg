@@ -91,7 +91,7 @@ private func makeQuantizer(index: u8)->WriteQuantizer
 }
 
 #[Swag.Inline]
-private func quantizeForWriting(value: s64, quantizer: const *WriteQuantizer, bias: u64)->s64
+private func quantizeForWriting(value: s64, quantizer: *const WriteQuantizer, bias: u64)->s64
 {
     let dividend = cast(u64, Math.abs(value)) + bias
 
@@ -102,11 +102,11 @@ private func quantizeForWriting(value: s64, quantizer: const *WriteQuantizer, bi
     return value < 0 ? -exact : exact
 }
 
-private func quantizeAcBlock(values: *[16]s64, quantizer: const *WriteQuantizer)
+private func quantizeAcBlock(values: *[16]s64, quantizer: *const WriteQuantizer)
 {
     for index in 1 until 16
     {
-        values[][index] = quantizeForWriting(values[][index], quantizer, quantizer.acBias)
+        (deref values)[index] = quantizeForWriting((deref values)[index], quantizer, quantizer.acBias)
     }
 }
 
@@ -166,9 +166,9 @@ private func reserveDirectoryValue(output: *ConcatBuffer, tag: u16)->ConcatBuffe
     return value
 }
 
-private func metadataStorage(payload: const [..]u8)->u32 => payload.count > 4 ? cast(u32, (payload.count + 1) & ~1_u64) : 0_u32
+private func metadataStorage(payload: [..] const u8)->u32 => payload.count > 4 ? cast(u32, (payload.count + 1) & ~1_u64) : 0_u32
 
-private func putMetadataEntry(output: *ConcatBuffer, tag, typeId: u16, payload: const [..]u8, offset: u32)
+private func putMetadataEntry(output: *ConcatBuffer, tag, typeId: u16, payload: [..] const u8, offset: u32)
 {
     if not payload.count
     {
@@ -188,7 +188,7 @@ private func putMetadataEntry(output: *ConcatBuffer, tag, typeId: u16, payload: 
     putDirectoryEntry(output, tag, typeId, cast(u32, payload.count), value)
 }
 
-private func putMetadataPayload(output: *ConcatBuffer, payload: const [..]u8)
+private func putMetadataPayload(output: *ConcatBuffer, payload: [..] const u8)
 {
     if payload.count > 4
     {
@@ -200,7 +200,7 @@ private func putMetadataPayload(output: *ConcatBuffer, payload: const [..]u8)
     }
 }
 
-private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, alpha, separateAlpha, associated: bool, depth: ComponentDepth, profile, xmp: const [..]u8)->DirectoryFields
+private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, alpha, separateAlpha, associated: bool, depth: ComponentDepth, profile, xmp: [..] const u8)->DirectoryFields
 {
     const DirectoryOffset  = 24_u32
     const Signature: [4]u8 = [0x49, 0x49, 0xBC, 1]
@@ -372,7 +372,7 @@ private func writeTileOffset(output: *BitOutput, offset: u32)
     }
 }
 
-private func(Input, Output) preparePackedInput(image: const *Image, depth: ComponentDepth)->Image
+private func preparePackedInput!{Input, Output}(image: *const Image, depth: ComponentDepth)->Image
 {
     const InputMaximum = #sizeof(Input) == 1 ? 255_u32 : 65535_u32
     const InputRound   = InputMaximum / 2
@@ -382,7 +382,7 @@ private func(Input, Output) preparePackedInput(image: const *Image, depth: Compo
     let scale        = depth == .Packed565 ? 1_u32 : 0_u32
     let greenMaximum = depth == .Packed565 ? 63_u32 : maximum
     let offset       = OutputBias - (greenMaximum + 1) / 2
-    let source       = cast(const [*]Input, image.pixels.storage())
+    let source       = cast([*] const Input, image.pixels.storage())
     let blueFirst    = image.pixelFormat == .BGR8
     var converted    = Image.create(image.width, image.height, InputFormat)
     let target       = cast([*]Output, converted.pixels.storage())
@@ -402,7 +402,7 @@ private func(Input, Output) preparePackedInput(image: const *Image, depth: Compo
     return #move converted
 }
 
-private func(Sample) prepareFixedInput(image: const *Image)->Image
+private func prepareFixedInput!{Sample}(image: *const Image)->Image
 {
     const Word         = Sample == u16
     const Bias         = 1_s64 << (#sizeof(Sample) * 8 - 1)
@@ -423,7 +423,7 @@ private func(Sample) prepareFixedInput(image: const *Image)->Image
     }
 
     var result = Image.create(image.width, image.height, format)
-    let source = cast(const [*]f32, image.pixels.storage())
+    let source = cast([*] const f32, image.pixels.storage())
     let output = cast([*]Sample, result.pixels.storage())
     for index in image.byteCount / 4
     {
@@ -447,10 +447,10 @@ private func rgbeComponent(value, scale: f32, exponent: u32)->u16
     return cast(u16, 32768 + sample)
 }
 
-private func prepareRgbeInput(image: const *Image)->Image
+private func prepareRgbeInput(image: *const Image)->Image
 {
     var result = Image.create(image.width, image.height, .RGB16)
-    let source = cast(const [*]f32, image.pixels.storage())
+    let source = cast([*] const f32, image.pixels.storage())
     let output = cast([*]u16, result.pixels.storage())
     for index in image.byteCount / 12
     {
@@ -500,7 +500,7 @@ private func reducedFloat(bits: u32)->s64
 }
 
 #[Swag.Inline]
-private func(Channel) inputSample(value: Channel)->s64
+private func inputSample!{Channel}(value: Channel)->s64
 {
     #static if Channel == s32
     {
@@ -525,7 +525,7 @@ private func(Channel) inputSample(value: Channel)->s64
 }
 
 #[Swag.Inline]
-private func(Channel) readColor(source: const [*]Channel, blueFirst: bool)->[3]s64
+private func readColor!{Channel}(source: [*] const Channel, blueFirst: bool)->[3]s64
 {
     let red   = inputSample!{Channel}(source[blueFirst ? 2 : 0])
     let green = inputSample!{Channel}(source[1])
@@ -535,12 +535,12 @@ private func(Channel) readColor(source: const [*]Channel, blueFirst: bool)->[3]s
     return [green + ((-u) >> 1), u, v]
 }
 
-private func(Model: ColorModel) finishWriteLowpass(lows: *LowMacroblock, quantizer: const *WriteQuantizer, keepLow: bool)
+private func finishWriteLowpass!{Model: ColorModel}(lows: *LowMacroblock, quantizer: *const WriteQuantizer, keepLow: bool)
 {
     const Color = Model != ColorModel.Gray
     for component in (Color ? 3 : 1)
     {
-        let coefficients = &lows.coefficients[component]
+        let coefficients = ref lows.coefficients[component]
         let rows         = blockRows(Model, component)
         let columns      = blockColumns(Model, component)
         let count        = rows * columns
@@ -548,11 +548,11 @@ private func(Model: ColorModel) finishWriteLowpass(lows: *LowMacroblock, quantiz
         {
             if keepLow
             {
-                coefficients[] = forward4x4(coefficients)
+                deref coefficients = forward4x4(coefficients)
             }
             else
             {
-                coefficients[][0] = forwardDc4x4(coefficients)
+                (deref coefficients)[0] = forwardDc4x4(coefficients)
             }
         }
         else
@@ -562,21 +562,21 @@ private func(Model: ColorModel) finishWriteLowpass(lows: *LowMacroblock, quantiz
 
         if quantizer.step > 1
         {
-            coefficients[][0] = quantizeForWriting(coefficients[][0], quantizer, quantizer.dcBias)
+            (deref coefficients)[0] = quantizeForWriting((deref coefficients)[0], quantizer, quantizer.dcBias)
             if keepLow
             {
                 for index in 1 until count
                 {
-                    coefficients[][index] = quantizeForWriting(coefficients[][index], quantizer, quantizer.acBias)
+                    (deref coefficients)[index] = quantizeForWriting((deref coefficients)[index], quantizer, quantizer.acBias)
                 }
             }
         }
 
-        lows.dc[component] = coefficients[][0]
+        lows.dc[component] = (deref coefficients)[0]
     }
 }
 
-private func(Channel, Color: bool, High: bool) transformMacroblock(image: const *Image, left, top: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, opacity: bool, quantizer: const *WriteQuantizer, keepLow: bool)
+private func transformMacroblock!{Channel, Color: bool, High: bool}(image: *const Image, left, top: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, opacity: bool, quantizer: *const WriteQuantizer, keepLow: bool)
 {
     let width           = cast(u64, image.width)
     let height          = cast(u64, image.height)
@@ -593,7 +593,7 @@ private func(Channel, Color: bool, High: bool) transformMacroblock(image: const 
             for y in 4
             {
                 let sourceY = Math.min(top + row * 4 + y, height - 1)
-                let source  = cast(const [*]Channel, data + (height - 1 - sourceY) * stride)
+                let source  = cast([*] const Channel, data + (height - 1 - sourceY) * stride)
                 for x in 4
                 {
                     let sourceX = Math.min(left + column * 4 + x, width - 1)
@@ -617,16 +617,16 @@ private func(Channel, Color: bool, High: bool) transformMacroblock(image: const 
             {
                 #static if High
                 {
-                    highs[][component][block] = forward4x4(&samples[component])
-                    lows.coefficients[component][block] = highs[][component][block][0]
+                    (deref highs)[component][block] = forward4x4(ref samples[component])
+                    lows.coefficients[component][block] = (deref highs)[component][block][0]
                     if quantizer.step > 1
                     {
-                        quantizeAcBlock(&highs[][component][block], quantizer)
+                        quantizeAcBlock(ref (deref highs)[component][block], quantizer)
                     }
                 }
                 else
                 {
-                    lows.coefficients[component][block] = forwardDc4x4(&samples[component])
+                    lows.coefficients[component][block] = forwardDc4x4(ref samples[component])
                 }
             }
         }
@@ -644,7 +644,7 @@ private func extendChroma(coordinate: s64, size: u64)->u64
 }
 
 #[Swag.Inline]
-private func reduceChroma(samples: const [*]s64, stride: u64)->s64
+private func reduceChroma(samples: [*] const s64, stride: u64)->s64
 {
     return (samples[0] + 4 * (samples[stride] + samples[stride * 3]) + 6 * samples[stride * 2] + samples[stride * 4] + 8) >> 4
 }
@@ -663,7 +663,7 @@ private func byteChannelShuffle(channel, block: u64)->Math.Simd.U8x16
 }
 
 #[Swag.Inline]
-private func(Channel: u64) separateByteChannel(first, second, third: Math.Simd.U8x16)->Math.Simd.U8x16
+private func separateByteChannel!{Channel: u64}(first, second, third: Math.Simd.U8x16)->Math.Simd.U8x16
 {
     using Math.Simd
     const First  = byteChannelShuffle(Channel, 0)
@@ -685,7 +685,7 @@ private func storeWideSamples(target: [*]s64, samples: Math.Simd.S16x8)
 }
 
 #[Swag.Inline]
-private func writeColorVectors(luma: [*]s64?, first, second: [*]s64, red, green, blue: Math.Simd.U16x8)
+private func writeColorVectors(luma: maybe [*]s64, first, second: [*]s64, red, green, blue: Math.Simd.U16x8)
 {
     using Math.Simd
     let r = cast #bit(S16x8, red)
@@ -701,14 +701,14 @@ private func writeColorVectors(luma: [*]s64?, first, second: [*]s64, red, green,
     }
 }
 
-private func(Channel) readChromaLine(source: const [*]Channel, luma: [*]s64?, line: *[2][19]s64, columns: const *[19]u64, blueFirst, contiguousRgb: bool)
+private func readChromaLine!{Channel}(source: [*] const Channel, luma: maybe [*]s64, line: *[2][19]s64, columns: *const ([19]u64), blueFirst, contiguousRgb: bool)
 {
     #static if Channel == u8
     {
         if contiguousRgb
         {
             using Math.Simd
-            let start  = source + columns[][2]
+            let start  = source + (deref columns)[2]
             let first  = load(start)
             let second = load(start + 16)
             let third  = load(start + 32)
@@ -718,13 +718,13 @@ private func(Channel) readChromaLine(source: const [*]Channel, luma: [*]s64?, li
             let red    = blueFirst ? high : low
             let blue   = blueFirst ? low : high
             let middle = luma ? luma + 8 : null
-            writeColorVectors(luma, line[][0].buffer + 2, line[][1].buffer + 2, widenLow(red), widenLow(green), widenLow(blue))
-            writeColorVectors(middle, line[][0].buffer + 10, line[][1].buffer + 10, widenHigh(red), widenHigh(green), widenHigh(blue))
+            writeColorVectors(luma, (deref line)[0].buffer + 2, (deref line)[1].buffer + 2, widenLow(red), widenLow(green), widenLow(blue))
+            writeColorVectors(middle, (deref line)[0].buffer + 10, (deref line)[1].buffer + 10, widenHigh(red), widenHigh(green), widenHigh(blue))
             for x in [0_u64, 1, 18]
             {
-                let color = readColor!{Channel}(source + columns[][x], blueFirst)
-                line[][0][x] = color[1]
-                line[][1][x] = color[2]
+                let color = readColor!{Channel}(source + (deref columns)[x], blueFirst)
+                (deref line)[0][x] = color[1]
+                (deref line)[1][x] = color[2]
             }
 
             return
@@ -735,20 +735,20 @@ private func(Channel) readChromaLine(source: const [*]Channel, luma: [*]s64?, li
         discard contiguousRgb
     }
 
-    for x in columns[].count
+    for x in (deref columns).count
     {
-        let color = readColor!{Channel}(source + columns[][x], blueFirst)
+        let color = readColor!{Channel}(source + (deref columns)[x], blueFirst)
         if luma and x >= 2 and x < 18
         {
             luma[x - 2] = color[0]
         }
 
-        line[][0][x] = color[1]
-        line[][1][x] = color[2]
+        (deref line)[0][x] = color[1]
+        (deref line)[1][x] = color[2]
     }
 }
 
-private func(Channel, Model: ColorModel) sampleChromaMacroblock(image: const *Image, left, top: u64, luma: [*]s64, target: [2][*]s64, lumaStride, chromaStride: u64)
+private func sampleChromaMacroblock!{Channel, Model: ColorModel}(image: *const Image, left, top: u64, luma: [*]s64, target: [2][*]s64, lumaStride, chromaStride: u64)
 {
     const Vertical = Model == ColorModel.Yuv420
     const RowCount = Vertical ? 19_u64 : 16_u64
@@ -774,10 +774,10 @@ private func(Channel, Model: ColorModel) sampleChromaMacroblock(image: const *Im
     for y in RowCount
     {
         let sourceY   = extendChroma(cast(s64, top + y) - cast(s64, Offset), height)
-        let source    = cast(const [*]Channel, data + (height - 1 - sourceY) * stride)
+        let source    = cast([*] const Channel, data + (height - 1 - sourceY) * stride)
         var line: [2][19]s64
         let targetRow = y >= Offset and y < Offset + 16 ? luma + (y - Offset) * lumaStride : null
-        readChromaLine!{Channel}(source, targetRow, &line, &columns, blueFirst, contiguousRgb)
+        readChromaLine!{Channel}(source, targetRow, ref line, ref columns, blueFirst, contiguousRgb)
 
         for component in 2
         {
@@ -812,7 +812,7 @@ private func(Channel, Model: ColorModel) sampleChromaMacroblock(image: const *Im
     }
 }
 
-private func(Channel, Model: ColorModel, High: bool) transformChromaMacroblock(image: const *Image, left, top: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, quantizer: const *WriteQuantizer, keepLow: bool)
+private func transformChromaMacroblock!{Channel, Model: ColorModel, High: bool}(image: *const Image, left, top: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, quantizer: *const WriteQuantizer, keepLow: bool)
 {
     const ChromaRows = Model == ColorModel.Yuv420 ? 8 : 16
     var luma:   [16][16]s64
@@ -840,9 +840,9 @@ private func(Channel, Model: ColorModel, High: bool) transformChromaMacroblock(i
                 let block = row * columns + col
                 #static if High
                 {
-                    let coefficients = &highs[][component][block]
-                    coefficients[] = forward4x4(&samples)
-                    lows.coefficients[component][block] = coefficients[][0]
+                    let coefficients = ref (deref highs)[component][block]
+                    deref coefficients = forward4x4(ref samples)
+                    lows.coefficients[component][block] = (deref coefficients)[0]
                     if quantizer.step > 1
                     {
                         quantizeAcBlock(coefficients, quantizer)
@@ -850,7 +850,7 @@ private func(Channel, Model: ColorModel, High: bool) transformChromaMacroblock(i
                 }
                 else
                 {
-                    lows.coefficients[component][block] = forwardDc4x4(&samples)
+                    lows.coefficients[component][block] = forwardDc4x4(ref samples)
                 }
             }
         }
@@ -865,7 +865,7 @@ private struct PrefilteredTile
     widths: [3]u64
 }
 
-private func(Channel, Model: ColorModel) prepareOverlap(image: const *Image, left, top, width, height: u64, overlap: u8, opacity, keepHigh: bool)->PrefilteredTile
+private func prepareOverlap!{Channel, Model: ColorModel}(image: *const Image, left, top, width, height: u64, overlap: u8, opacity, keepHigh: bool)->PrefilteredTile
 {
     const Color  = Model != ColorModel.Gray
     const Narrow = Model == ColorModel.Yuv420 or Model == ColorModel.Yuv422
@@ -914,7 +914,7 @@ private func(Channel, Model: ColorModel) prepareOverlap(image: const *Image, lef
         let pixels          = image.pixels.storage()
         for y in height
         {
-            let row = cast(const [*]Channel, pixels + (frameHeight - 1 - Math.min(top + y, frameHeight - 1)) * stride)
+            let row = cast([*] const Channel, pixels + (frameHeight - 1 - Math.min(top + y, frameHeight - 1)) * stride)
             for x in width
             {
                 let source = row + Math.min(left + x, frameWidth - 1) * samplesPerPixel
@@ -956,7 +956,7 @@ private func(Channel, Model: ColorModel) prepareOverlap(image: const *Image, lef
 
                 if keepHigh
                 {
-                    let coefficients = forward4x4(&samples)
+                    let coefficients = forward4x4(ref samples)
                     if filterLowpass
                     {
                         low[y * lowWidth + x] = coefficients[0]
@@ -970,7 +970,7 @@ private func(Channel, Model: ColorModel) prepareOverlap(image: const *Image, lef
                 }
                 else
                 {
-                    target[0] = forwardDc4x4(&samples)
+                    target[0] = forwardDc4x4(ref samples)
                     if filterLowpass
                     {
                         low[y * lowWidth + x] = target[0]
@@ -995,7 +995,7 @@ private func(Channel, Model: ColorModel) prepareOverlap(image: const *Image, lef
     return #move tile
 }
 
-private func(Model: ColorModel) loadPrefilteredMacroblock(tile: const *PrefilteredTile, x, y: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, quantizer: const *WriteQuantizer, keepLow, keepHigh: bool)
+private func loadPrefilteredMacroblock!{Model: ColorModel}(tile: *const PrefilteredTile, x, y: u64, lows: *LowMacroblock, highs: *[3][16][16]s64, quantizer: *const WriteQuantizer, keepLow, keepHigh: bool)
 {
     const Color = Model != ColorModel.Gray
     for component in (Color ? 3 : 1)
@@ -1018,10 +1018,10 @@ private func(Model: ColorModel) loadPrefilteredMacroblock(tile: const *Prefilter
                 lows.coefficients[component][block] = filterLowpass ? low[line * lowWidth + col] : source[0]
                 if keepHigh
                 {
-                    let coefficients = &highs[][component][block]
+                    let coefficients = ref (deref highs)[component][block]
                     for blockRow in 4
                     {
-                        Memory.copy(coefficients[].buffer + blockRow * 4, source + blockRow * width, 4 * #sizeof(s64))
+                        Memory.copy((deref coefficients).buffer + blockRow * 4, source + blockRow * width, 4 * #sizeof(s64))
                     }
 
                     if quantizer.step > 1
@@ -1036,7 +1036,7 @@ private func(Model: ColorModel) loadPrefilteredMacroblock(tile: const *Prefilter
     finishWriteLowpass!{Model}(lows, quantizer, keepLow)
 }
 
-private func(Model: ColorModel) subtractHighPrediction(highs: *[3][16][16]s64, prediction: HighPrediction, channels: u8)
+private func subtractHighPrediction!{Model: ColorModel}(highs: *[3][16][16]s64, prediction: HighPrediction, channels: u8)
 {
     if prediction == .None
     {
@@ -1047,7 +1047,7 @@ private func(Model: ColorModel) subtractHighPrediction(highs: *[3][16][16]s64, p
     let step       = horizontal ? 4 : 1
     for component in channels
     {
-        let blocks  = &highs[][component]
+        let blocks  = ref (deref highs)[component]
         let columns = blockColumns(Model, component)
         let count   = columns * blockRows(Model, component)
         let stride  = horizontal ? 1 : columns
@@ -1062,7 +1062,7 @@ private func(Model: ColorModel) subtractHighPrediction(highs: *[3][16][16]s64, p
             for axis in 1 until 4
             {
                 let coefficient = axis * step
-                blocks[][index][coefficient] -= blocks[][index - stride][coefficient]
+                (deref blocks)[index][coefficient] -= (deref blocks)[index - stride][coefficient]
             }
         }
     }
@@ -1101,11 +1101,11 @@ private struct TileWriter
 
 private impl TileWriter
 {
-    mtd(Channel, Model: ColorModel) start(image: const *Image, left, top, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer, overlap, trim: u8, bands: Subbands)
+    mtd start!{Channel, Model: ColorModel}(image: *const Image, left, top, columns, rows: u32, opacity: bool, quantizer: *const WriteQuantizer, overlap, trim: u8, bands: Subbands)
     {
         const Color = Model != ColorModel.Gray
         .plane     = {model: Model, channels: Color ? 3 : 1}
-        .quantizer = quantizer[]
+        .quantizer = deref quantizer
         .left      = left
         .top       = top
         .columns   = columns
@@ -1129,7 +1129,7 @@ private impl TileWriter
         }
     }
 
-    mtd(Channel, Model: ColorModel) encode(outputs: TileOutputs, image: const *Image, x, y: u32)
+    mtd encode!{Channel, Model: ColorModel}(outputs: TileOutputs, image: *const Image, x, y: u32)
     {
         const Color  = Model != ColorModel.Gray
         const Narrow = Model == ColorModel.Yuv420 or Model == ColorModel.Yuv422
@@ -1137,7 +1137,7 @@ private impl TileWriter
         var highs: [3][16][16]s64
         if .overlap
         {
-            loadPrefilteredMacroblock!{Model}(&.prefiltered, x, y, &block, &highs, &.quantizer, .keepLow, .keepHigh)
+            loadPrefilteredMacroblock!{Model}(ref .prefiltered, x, y, ref block, ref highs, ref .quantizer, .keepLow, .keepHigh)
         }
         else
         {
@@ -1145,34 +1145,34 @@ private impl TileWriter
             {
                 if .keepHigh
                 {
-                    transformChromaMacroblock!{Channel, Model, true}(image, (.left + x) * 16, (.top + y) * 16, &block, &highs, &.quantizer, .keepLow)
+                    transformChromaMacroblock!{Channel, Model, true}(image, (.left + x) * 16, (.top + y) * 16, ref block, ref highs, ref .quantizer, .keepLow)
                 }
                 else
                 {
-                    transformChromaMacroblock!{Channel, Model, false}(image, (.left + x) * 16, (.top + y) * 16, &block, &highs, &.quantizer, .keepLow)
+                    transformChromaMacroblock!{Channel, Model, false}(image, (.left + x) * 16, (.top + y) * 16, ref block, ref highs, ref .quantizer, .keepLow)
                 }
             }
             else
             {
                 if .keepHigh
                 {
-                    transformMacroblock!{Channel, Color, true}(image, (.left + x) * 16, (.top + y) * 16, &block, &highs, .opacity, &.quantizer, .keepLow)
+                    transformMacroblock!{Channel, Color, true}(image, (.left + x) * 16, (.top + y) * 16, ref block, ref highs, .opacity, ref .quantizer, .keepLow)
                 }
                 else
                 {
-                    transformMacroblock!{Channel, Color, false}(image, (.left + x) * 16, (.top + y) * 16, &block, &highs, .opacity, &.quantizer, .keepLow)
+                    transformMacroblock!{Channel, Color, false}(image, (.left + x) * 16, (.top + y) * 16, ref block, ref highs, .opacity, ref .quantizer, .keepLow)
                 }
             }
         }
 
-        let left   = x ? &.previous[x - 1] : &.edge
-        let above  = y ? &.previous[x] : &.edge
-        let choice = dcPredictor(&left.dc, &above.dc, &.diagonal.dc, .plane.model, x, y)
+        let left   = x ? ref .previous[x - 1] : ref .edge
+        let above  = y ? ref .previous[x] : ref .edge
+        let choice = dcPredictor(ref left.dc, ref above.dc, ref .diagonal.dc, .plane.model, x, y)
         var predicted: LowMacroblock
-        applyDcPrediction(&predicted.dc, &left.dc, &above.dc, choice, &.plane)
+        applyDcPrediction(ref predicted.dc, ref left.dc, ref above.dc, choice, ref .plane)
         if .keepLow
         {
-            predictLow(&predicted, left, above, choice, &.plane)
+            predictLow(ref predicted, left, above, choice, ref .plane)
             #static if Model == ColorModel.Yuv422
             {
                 if choice == .Above
@@ -1199,40 +1199,40 @@ private impl TileWriter
 
         let reset = (x & 15) == 0
         let adapt = reset or x + 1 == .columns
-        .dc.encode(outputs.dc, &.plane, &residual.dc, adapt)
+        .dc.encode(outputs.dc, ref .plane, ref residual.dc, adapt)
         if .keepLow
         {
-            .low.encode!{Model}(outputs.low, &.plane, &residual.coefficients, reset, adapt)
+            .low.encode!{Model}(outputs.low, ref .plane, ref residual.coefficients, reset, adapt)
         }
 
         if .keepHigh
         {
-            let direction = highPredictor(&block.coefficients, &.plane)
-            subtractHighPrediction!{Model}(&highs, direction, .plane.channels)
-            let leftMask  = x ? &.masks[x - 1] : null
-            let aboveMask = y ? &.masks[x] : null
+            let direction = highPredictor(ref block.coefficients, ref .plane)
+            subtractHighPrediction!{Model}(ref highs, direction, .plane.channels)
+            let leftMask  = x ? ref .masks[x - 1] : null
+            let aboveMask = y ? ref .masks[x] : null
             var current: [16]u32
-            .high.encode!{Model}(outputs.high, outputs.flex, &.plane, &highs, &current, leftMask, aboveMask, direction, .trim, reset, adapt)
+            .high.encode!{Model}(outputs.high, outputs.flex, ref .plane, ref highs, ref current, leftMask, aboveMask, direction, .trim, reset, adapt)
             .masks[x] = current
         }
 
         if y
         {
-            .diagonal = above[]
+            .diagonal = deref above
         }
 
         .previous[x] = block
     }
 }
 
-private func(Channel, Model: ColorModel) writeTile(outputs: TileOutputs, image: const *Image, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: const *WriteQuantizer, overlap, trim: u8, bands: Subbands, interleaved: bool)
+private func writeTile!{Channel, Model: ColorModel}(outputs: TileOutputs, image: *const Image, leftEdge, topEdge, columns, rows: u32, opacity: bool, quantizer: *const WriteQuantizer, overlap, trim: u8, bands: Subbands, interleaved: bool)
 {
     var color, alpha: TileWriter
     color.start!{Channel, Model}(image, leftEdge, topEdge, columns, rows, opacity, quantizer, overlap, trim, bands)
     if interleaved
     {
         let lossless = makeQuantizer(0)
-        alpha.start!{Channel, ColorModel.Gray}(image, leftEdge, topEdge, columns, rows, true, &lossless, overlap, 0, .All)
+        alpha.start!{Channel, ColorModel.Gray}(image, leftEdge, topEdge, columns, rows, true, ref lossless, overlap, 0, .All)
     }
 
     for y in rows
@@ -1250,7 +1250,7 @@ private func(Channel, Model: ColorModel) writeTile(outputs: TileOutputs, image: 
 
 private struct TileWriteWork
 {
-    image:          const *Image
+    image:          *const Image
     layout:         TileLayout
     packets:        [..]ConcatBuffer
     opacity:        bool
@@ -1263,7 +1263,7 @@ private struct TileWriteWork
     interleaved:    bool
 }
 
-private func(Channel, Model: ColorModel) writeTileLane(work: const *TileWriteWork, lane, lanes: u32)
+private func writeTileLane!{Channel, Model: ColorModel}(work: *const TileWriteWork, lane, lanes: u32)
 {
     let tiles = work.layout
     let count = tiles.across * tiles.down
@@ -1279,32 +1279,32 @@ private func(Channel, Model: ColorModel) writeTileLane(work: const *TileWriteWor
         let packet = index * work.packetsPerTile
         if work.packetsPerTile == 1
         {
-            var bits = BitOutput{&work.packets[packet]}
-            writeTileMarker(&bits, index, work.frequency ? 1_u32 : 0_u32, work.trim)
-            let outputs = TileOutputs{&bits, &bits, &bits, &bits}
-            writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, &work.quantizer, work.overlap, work.trim, work.subbands, work.interleaved)
+            var bits = BitOutput{ref work.packets[packet]}
+            writeTileMarker(ref bits, index, work.frequency ? 1_u32 : 0_u32, work.trim)
+            let outputs = TileOutputs{ref bits, ref bits, ref bits, ref bits}
+            writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, ref work.quantizer, work.overlap, work.trim, work.subbands, work.interleaved)
             bits.finish()
         }
         else
         {
-            var dc   = BitOutput{&work.packets[packet + 0]}
-            var low  = BitOutput{&work.packets[packet + 1]}
-            var high = BitOutput{&work.packets[packet + Math.min(2_u32, work.packetsPerTile - 1)]}
-            var flex = BitOutput{&work.packets[packet + work.packetsPerTile - 1]}
-            writeTileMarker(&dc, index, 1)
-            writeTileMarker(&low, index, 2)
+            var dc   = BitOutput{ref work.packets[packet + 0]}
+            var low  = BitOutput{ref work.packets[packet + 1]}
+            var high = BitOutput{ref work.packets[packet + Math.min(2_u32, work.packetsPerTile - 1)]}
+            var flex = BitOutput{ref work.packets[packet + work.packetsPerTile - 1]}
+            writeTileMarker(ref dc, index, 1)
+            writeTileMarker(ref low, index, 2)
             if work.packetsPerTile >= 3
             {
-                writeTileMarker(&high, index, 3)
+                writeTileMarker(ref high, index, 3)
             }
 
             if work.packetsPerTile == 4
             {
-                writeTileMarker(&flex, index, 4, work.trim)
+                writeTileMarker(ref flex, index, 4, work.trim)
             }
 
-            let outputs = TileOutputs{&dc, &low, &high, &flex}
-            writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, &work.quantizer, work.overlap, work.trim, work.subbands, work.interleaved)
+            let outputs = TileOutputs{ref dc, ref low, ref high, ref flex}
+            writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, ref work.quantizer, work.overlap, work.trim, work.subbands, work.interleaved)
             dc.finish()
             low.finish()
             if work.packetsPerTile >= 3
@@ -1322,7 +1322,7 @@ private func(Channel, Model: ColorModel) writeTileLane(work: const *TileWriteWor
     }
 }
 
-private func(Channel, Model: ColorModel) writeTilePackets(work: const *TileWriteWork)
+private func writeTilePackets!{Channel, Model: ColorModel}(work: *const TileWriteWork)
 {
     let allocator = Swag.getContext().allocator
     let defaultAllocator: typeinfo = Swag.Allocator
@@ -1349,20 +1349,20 @@ private func(Channel, Model: ColorModel) writeTilePackets(work: const *TileWrite
     writeTileLane!{Channel, Model}(work, 0, lanes)
 }
 
-private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, depth: ComponentDepth, opacity: bool, options: EncodeOptions)
+private func writeImageStream!{Channel, Model: ColorModel}(output: *ConcatBuffer, image: *const Image, tiles: TileLayout, depth: ComponentDepth, opacity: bool, options: EncodeOptions)
 {
     var bits         = BitOutput{output}
     let quantization = makeQuantizer(options.quantizer)
     let rgbOutput    = Model != ColorModel.Gray or (not opacity and image.pixelFormat.hasAlpha())
     let associated   = image.alphaMode == .Premultiplied and (opacity or options.interleavedAlpha)
-    writeStreamHeader(&bits, cast(u32, image.width), cast(u32, image.height), Model, depth, tiles, rgbOutput, associated, options)
+    writeStreamHeader(ref bits, cast(u32, image.width), cast(u32, image.height), Model, depth, tiles, rgbOutput, associated, options)
     let count = tiles.across * tiles.down
     if count == 1 and not options.frequency
     {
-        writeProfile(&bits)
-        writeTileMarker(&bits, 0, 0, options.trimFlexbits)
-        let outputs = TileOutputs{&bits, &bits, &bits, &bits}
-        writeTile!{Channel, Model}(outputs, image, 0, 0, tiles.columns, tiles.rows, opacity, &quantization, options.overlap, options.trimFlexbits, options.subbands, options.interleavedAlpha)
+        writeProfile(ref bits)
+        writeTileMarker(ref bits, 0, 0, options.trimFlexbits)
+        let outputs = TileOutputs{ref bits, ref bits, ref bits, ref bits}
+        writeTile!{Channel, Model}(outputs, image, 0, 0, tiles.columns, tiles.rows, opacity, ref quantization, options.overlap, options.trimFlexbits, options.subbands, options.interleavedAlpha)
         bits.finish()
         return
     }
@@ -1371,7 +1371,7 @@ private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer,
     var packets: Array!{ConcatBuffer}
     packets.resize(count * bands)
     let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization, options.overlap, bands, options.trimFlexbits, options.subbands, options.frequency, options.interleavedAlpha}
-    writeTilePackets!{Channel, Model}(&work)
+    writeTilePackets!{Channel, Model}(ref work)
 
     var positions: Array!{u32}
     positions.resize(packets.count)
@@ -1389,18 +1389,18 @@ private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer,
     bits.put(1, 16)     // Index entries are grouped by tile.
     for position in positions
     {
-        writeTileOffset(&bits, position)
+        writeTileOffset(ref bits, position)
     }
 
-    writeProfile(&bits)
+    writeProfile(ref bits)
     bits.finish()
 
     for band in bands
     {
         for tile in count
         {
-            let packet = &packets[tile * bands + band]
-            for &bucket in packet[] where bucket.count
+            let packet = ref packets[tile * bands + band]
+            for ref bucket in deref packet where bucket.count
             {
                 output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
             }
@@ -1410,7 +1410,7 @@ private func(Channel, Model: ColorModel) writeImageStream(output: *ConcatBuffer,
     }
 }
 
-private func(Channel) writeStreams(output: *ConcatBuffer, image: const *Image, tiles: TileLayout, depth: ComponentDepth, gray, alpha: bool, options: EncodeOptions)->u64
+private func writeStreams!{Channel}(output: *ConcatBuffer, image: *const Image, tiles: TileLayout, depth: ComponentDepth, gray, alpha: bool, options: EncodeOptions)->u64
 {
     if gray
     {
@@ -1447,7 +1447,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"JPEG XR - Windows Media Photo", ".jxr;.wdp;.hdp"}
 
-    mtd impl encode(buf: *ConcatBuffer, img: Image, opt: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, img: Image, opt: maybe any) fail
     {
         var settings: EncodeOptions
         if opt
@@ -1457,7 +1457,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"JPEG XR encoder options must be Jxr.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, opt.buffer)[]
+            settings = deref cast(*const EncodeOptions, opt.buffer)
         }
 
         if settings.overlap > 2
@@ -1582,8 +1582,8 @@ internal impl IImageEncoder for Encoder
             fail BadParameterError{"JPEG XR subsampled lowpass overlap requires two macroblock columns"}
         }
 
-        var profile, xmp: const [..]u8 = []
-        for &record in img.metadata where record.value.count
+        var profile, xmp: [..] const u8 = []
+        for ref record in img.metadata where record.value.count
         {
             if not profile.count and record.isTag("ICC")
             {
@@ -1612,7 +1612,7 @@ internal impl IImageEncoder for Encoder
             alphaPrepared = img.convertedAlphaTo(outputAlpha)
         }
 
-        let samples = convertAlpha ? &alphaPrepared : &img
+        let samples = convertAlpha ? ref alphaPrepared : ref img
         var prepared: Image
         if fixed
         {
@@ -1620,21 +1620,21 @@ internal impl IImageEncoder for Encoder
         }
         else if depth == .Rgbe
         {
-            prepared = prepareRgbeInput(&img)
+            prepared = prepareRgbeInput(ref img)
         }
         else if packed
         {
             if depth == .Packed101010
             {
-                prepared = wide ? preparePackedInput!{u16, u16}(&img, depth) : preparePackedInput!{u8, u16}(&img, depth)
+                prepared = wide ? preparePackedInput!{u16, u16}(ref img, depth) : preparePackedInput!{u8, u16}(ref img, depth)
             }
             else
             {
-                prepared = wide ? preparePackedInput!{u16, u8}(&img, depth) : preparePackedInput!{u8, u8}(&img, depth)
+                prepared = wide ? preparePackedInput!{u16, u8}(ref img, depth) : preparePackedInput!{u8, u8}(ref img, depth)
             }
         }
 
-        let source        = packed or fixed ? &prepared : samples
+        let source        = packed or fixed ? ref prepared : samples
         let begin         = buf.count()
         let separateAlpha = alpha and not settings.interleavedAlpha
         let fields        = writeFileHeader(buf, width, height, gray and not alpha, alpha, separateAlpha, source.alphaMode == .Premultiplied, depth, profile, xmp)

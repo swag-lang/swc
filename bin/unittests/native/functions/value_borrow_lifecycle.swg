@@ -3,7 +3,7 @@
 struct CopyCounter
 {
     value:  u64
-    target: *u64?
+    target: maybe *u64
 }
 
 impl CopyCounter
@@ -36,7 +36,7 @@ func copyLocal()->u64
     var value: CopyCounter = CopyCounter{value: 3}
     Swag.require(readWithCopy(value) == 7)
     Swag.require(value.value == 3)
-    Swag.require(invoke(value, &copyLocal) == 9)
+    Swag.require(invoke(value, ref copyLocal) == 9)
 }
 
 struct Destination
@@ -55,8 +55,8 @@ func updateDistinct(value: CopyCounter, destination: *Destination)->u64
 #test
 {
     var value:       CopyCounter = CopyCounter{value: 11}
-    var destination: Destination = Destination{target: &value}
-    let observed = updateDistinct(value, &destination)
+    var destination: Destination = Destination{target: ref value}
+    let observed = updateDistinct(value, ref destination)
     Swag.require(observed == 11)
     Swag.require(destination.value == 13)
 }

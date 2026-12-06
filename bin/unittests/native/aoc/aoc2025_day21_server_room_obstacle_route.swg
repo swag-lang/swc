@@ -26,7 +26,7 @@ func cellIndex(x, y, gridSize: u32)->u32
     return y * gridSize + x
 }
 
-func hasEscapeRoute(outSteps: *u32, drops: const [..] ByteDrop, gridSize, dropCount: u32)->bool
+func hasEscapeRoute(outSteps: *u32, drops: [..] const ByteDrop, gridSize, dropCount: u32)->bool
 {
     let totalCells = gridSize * gridSize
     Swag.assert(gridSize <= MaxGridSize)
@@ -67,7 +67,7 @@ func hasEscapeRoute(outSteps: *u32, drops: const [..] ByteDrop, gridSize, dropCo
 
         if current == endCell
         {
-            outSteps[] = distance[current]
+            deref outSteps = distance[current]
             return true
         }
 
@@ -127,19 +127,19 @@ func hasEscapeRoute(outSteps: *u32, drops: const [..] ByteDrop, gridSize, dropCo
     return false
 }
 
-func analyzeObstacleDrops(drops: const [..] ByteDrop, gridSize, initialDropCount: u32)->RouteReport
+func analyzeObstacleDrops(drops: [..] const ByteDrop, gridSize, initialDropCount: u32)->RouteReport
 {
     var result: RouteReport
     var steps:  u32
 
-    Swag.assert(hasEscapeRoute(&steps, drops, gridSize, initialDropCount))
+    Swag.assert(hasEscapeRoute(ref steps, drops, gridSize, initialDropCount))
     result.shortestSteps = steps
 
     let extraDrops = cast(u32, drops.count) - initialDropCount
     for index in extraDrops
     {
         let dropCount = initialDropCount + cast(u32, index) + 1
-        if not hasEscapeRoute(&steps, drops, gridSize, dropCount)
+        if not hasEscapeRoute(ref steps, drops, gridSize, dropCount)
         {
             let blocking = drops[dropCount - 1]
             result.firstBlockingX         = blocking.x

@@ -9,12 +9,12 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 80)
 
-    let stepper = Stepper.create(&host.root, {20, 20, 0, 0})
+    let stepper = Stepper.create(ref host.root, {20, 20, 0, 0})
     Swag.require(stepper.position.width == host.theme.metrics.stepper_Width)
     Swag.require(stepper.position.height == host.theme.metrics.editBox_Height)
 
     var changes: u32
-    stepper.sigChanged += func|changes = &changes|(_) { changes[] += 1 }
+    stepper.sigChanged += func|changes = ref changes|(_) { deref changes += 1 }
 
     stepper.setRange(0, 100)
     stepper.setValue(48)
@@ -39,7 +39,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 80)
 
-    let stepper = Stepper.create(&host.root, {20, 20, 120, 0})
+    let stepper = Stepper.create(ref host.root, {20, 20, 120, 0})
     stepper.setRange(0, 2)
     stepper.setValue(1)
     Swag.require(stepper.decreaseBtn.isEnabled() and stepper.increaseBtn.isEnabled())
@@ -62,7 +62,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 80)
 
-    let stepper = Stepper.create(&host.root, {20, 20, 120, 0})
+    let stepper = Stepper.create(ref host.root, {20, 20, 120, 0})
     stepper.setRange(-50, 50)
     host.focus(stepper)
 
@@ -88,7 +88,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 80)
 
-    let stepper = Stepper.create(&host.root, {20, 20, 120, 0})
+    let stepper = Stepper.create(ref host.root, {20, 20, 120, 0})
     stepper.setValue(Swag.S64.Max - 1)
     stepper.setStep(10)
     stepper.stepBy(1)
@@ -104,7 +104,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 80)
 
-    let stepper = Stepper.create(&host.root, {20, 20, 120, 0})
+    let stepper = Stepper.create(ref host.root, {20, 20, 120, 0})
     stepper.setRange(Swag.S64.Min, Swag.S64.Max)
     stepper.setStep(Swag.S64.Max)
 

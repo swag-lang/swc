@@ -13,7 +13,7 @@ func paintCaptureWindow(window: *Env.Window, pixel: u32)
     let clear      = expect X11Capture.symbol!{Linux.xcb_clear_area_checked_fn}(library, "xcb_clear_area_checked")
     let check      = expect X11Capture.symbol!{Linux.xcb_request_check_fn}(library, "xcb_request_check")
     let connection = unwrap drawable.connection
-    let changed    = check(connection, attributes(connection, drawable.window, 2, &pixel))
+    let changed    = check(connection, attributes(connection, drawable.window, 2, ref pixel))
     defer Linux.free(changed)
     Swag.require(changed == null)
     let cleared = check(connection, clear(connection, 0, drawable.window, 0, 0, 0, 0))
@@ -48,7 +48,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
         let change = expect X11Capture.symbol!{Linux.xcb_change_property_checked_fn}(library, "xcb_change_property_checked")
         let kind   = capture.atom("WINDOW", create: true)
         Swag.require(kind != 0)
-        request = change(connection, 0, capture.rootWindow(), property, kind, 32, 1, &window)
+        request = change(connection, 0, capture.rootWindow(), property, kind, 32, 1, ref window)
     }
     else
     {
@@ -71,8 +71,8 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     expect second.setPosition(90, 20)
     expect first.show()
     expect second.show()
-    paintCaptureWindow(&first, 0xFF0000)
-    paintCaptureWindow(&second, 0x0000FF)
+    paintCaptureWindow(ref first, 0xFF0000)
+    paintCaptureWindow(ref second, 0x0000FF)
     var capture = expect X11Capture.create()
     let actual  = expect capture.image(false, 10, 20, 112, 48)
     Swag.require(actual.width == 112 and actual.height == 48)
@@ -89,11 +89,11 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     let bounds = capture.windowRect(secondId)
     Swag.require(bounds.x == 90 and bounds.y == 20 and bounds.width == 32 and bounds.height == 32)
     var outcome: Swag.Error
-    discard catch capture.image(false, -1, 0, 8, 8) as outcome
+    discard catch capture.image(false, -1, 0, 8, 8) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch capture.image(false, 0, 0, 0, 8) as outcome
+    discard catch capture.image(false, 0, 0, 0, 8) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch capture.image(false, 0, 0, cast(s32, capture.desktopWidth()) + 1, 8) as outcome
+    discard catch capture.image(false, 0, 0, cast(s32, capture.desktopWidth()) + 1, 8) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
 }
 
@@ -103,7 +103,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var window = expect Env.createWindow({identifier: "capture-cursor", title: "Cursor capture fixture", width: 64, height: 64, stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintCaptureWindow(&window, 0xFF0000)
+    paintCaptureWindow(ref window, 0xFF0000)
     var capture    = expect X11Capture.create()
     let warp       = expect X11Capture.symbol!{Linux.xcb_warp_pointer_checked_fn}(unwrap capture.nativeLibrary(), "xcb_warp_pointer_checked")
     let check      = expect X11Capture.symbol!{Linux.xcb_request_check_fn}(unwrap capture.nativeLibrary(), "xcb_request_check")
@@ -114,11 +114,11 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     let plain  = expect capture.image(false, 10, 20, 64, 64)
     var source = expect ScreenFrameSource.create(true, 10, 20, 64, 64)
     var cursor: Image
-    expect source.grabInto(&cursor)
+    expect source.grabInto(ref cursor)
     discard expect capture.image(true, 10, 20, 64, 64)
     Swag.require(capture.cursorExtensionReady())
     var repeated: Image
-    expect source.grabInto(&repeated)
+    expect source.grabInto(ref repeated)
     Swag.require(Slice.equals(cursor.pixels.toSlice(), repeated.pixels.toSlice()))
     var changed = false
     for index in plain.pixels.count where plain.pixels[index] != cursor.pixels[index]
@@ -138,40 +138,40 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var window = expect Env.createWindow({identifier: "capture-source", title: "Frame source fixture", width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintCaptureWindow(&window, 0xFF0000)
+    paintCaptureWindow(ref window, 0xFF0000)
 
     var source = expect ScreenFrameSource.create(false, 10, 20, 64, 48)
     var image: Image
-    expect source.grabInto(&image)
+    expect source.grabInto(ref image)
     Swag.require(image.width == 64 and image.height == 48 and image.pixelFormat == .BGRA8)
     Swag.require(image.pixelColor(4, 5).argb == Argb.Red)
     let storage = image.pixels.storage()
 
-    paintCaptureWindow(&window, 0x0000FF)
-    expect source.grabInto(&image)
+    paintCaptureWindow(ref window, 0x0000FF)
+    expect source.grabInto(ref image)
     Swag.require(image.pixels.storage() == storage)
     Swag.require(image.pixelColor(4, 5).argb == Argb.Blue)
 
     source.x = -1
     var rejected: Swag.Error
-    discard catch source.grabInto(&image) as rejected
+    discard catch source.grabInto(ref image) into rejected
     Swag.require(rejected.value() is Errors.BadParameterError)
     Swag.require(image.pixels.storage() == storage and image.pixelColor(4, 5).argb == Argb.Blue)
     source.x = 10
     expect source.reopen()
-    expect source.grabInto(&image)
+    expect source.grabInto(ref image)
     Swag.require(image.pixels.storage() == storage and image.pixelColor(4, 5).argb == Argb.Blue)
     Swag.require(source.fresh)
 
     Memory.set(image.pixels.storage(), 0x5A, image.byteCount)
-    expect source.grabInto(&image, copyUnchanged: false)
+    expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(not source.fresh)
     for byte in image.pixels
     {
         Swag.require(byte == 0x5A, "an unchanged frame should leave a reusable target untouched")
     }
 
-    expect source.grabInto(&image)
+    expect source.grabInto(ref image)
     Swag.require(not source.fresh and image.pixelColor(4, 5).argb == Argb.Blue)
 }
 
@@ -199,7 +199,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var window = expect Env.createWindow({identifier: "capture-app-red", title: "Capture application fixture", width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintCaptureWindow(&window, 0xFF0000)
+    paintCaptureWindow(ref window, 0xFF0000)
 
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
@@ -247,7 +247,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var window = expect Env.createWindow({identifier: "capture-app-blue", title: "Capture monitor fixture", width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintCaptureWindow(&window, 0x0000FF)
+    paintCaptureWindow(ref window, 0x0000FF)
 
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
@@ -281,11 +281,11 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var window = expect Env.createWindow({identifier: "capture-active", title: "Active capture fixture", width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintCaptureWindow(&window, 0xFF0000)
+    paintCaptureWindow(ref window, 0xFF0000)
     let windowId = (expect window.xcbDrawable()).window
     var x11      = expect X11Capture.create()
-    setActiveCaptureWindow(&x11, windowId)
-    defer setActiveCaptureWindow(&x11, 0)
+    setActiveCaptureWindow(ref x11, windowId)
+    defer setActiveCaptureWindow(ref x11, 0)
 
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
@@ -319,12 +319,12 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
 
     // Earlier headless fixtures bind their renderer to this global application.
     // Reset it before creating a native surface and after retiring that surface.
-    Swag.drop(&g_App, 1)
-    Swag.init(&g_App, 1)
+    Swag.drop(ref g_App, 1)
+    Swag.init(ref g_App, 1)
     defer
     {
-        Swag.drop(&g_App, 1)
-        Swag.init(&g_App, 1)
+        Swag.drop(ref g_App, 1)
+        Swag.init(ref g_App, 1)
         g_Main = null
     }
 
@@ -335,7 +335,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     let stateFile = Gui.Testing.tempFilePath("capture-app-state-", ".scc")
     defer discard catch File.delete(stateFile)
     g_App.setStatePath(stateFile)
-    registerAppStrings(&g_App.resources)
+    registerAppStrings(ref g_App.resources)
     let surface = expect g_App.createSurface(100, 100, 1100, 700, surfaceId: "capture-linux-app-journey")
     let main    = MainWnd.create(surface.wnd)
     surface.show()
@@ -349,7 +349,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var window = expect Env.createWindow({identifier: "capture-gui-target", title: "Capture GUI fixture", width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintCaptureWindow(&window, 0xFF0000)
+    paintCaptureWindow(ref window, 0xFF0000)
 
     main.captureOptions.hideEditorBefore   = false
     main.captureOptions.captureCursor      = false
@@ -385,26 +385,26 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     // budget prevents a broken selector from leaving the test inside its modal loop.
     var areaDriven = false
     var areaFrames: u32
-    g_App.sigFrame += func|areaDriven = &areaDriven, areaFrames = &areaFrames|(_)
+    g_App.sigFrame += func|areaDriven = ref areaDriven, areaFrames = ref areaFrames|(_)
     {
-        areaFrames[] += 1
+        deref areaFrames += 1
         for candidate in g_App.surfaces
         {
             if candidate.view() is CaptureRectWnd as overlay
             {
                 var evt = Gui.MouseEvent{kind: .Pressed, button: .Left, surfacePos: {15, 25}}
-                overlay.sendEvent(&evt)
+                overlay.sendEvent(ref evt)
                 evt.kind       = .Move
                 evt.surfacePos = {48, 52}
-                overlay.sendEvent(&evt)
+                overlay.sendEvent(ref evt)
                 evt.kind = .Released
-                overlay.sendEvent(&evt)
-                areaDriven[] = true
+                overlay.sendEvent(ref evt)
+                deref areaDriven = true
                 return
             }
         }
 
-        if areaFrames[] > 100
+        if deref areaFrames > 100
         {
             g_Exit = true
         }
@@ -435,21 +435,21 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     // Cancelling the next overlay must return to the existing capture and release its surface.
     var cancelled = false
     var cancelFrames: u32
-    g_App.sigFrame += func|cancelled = &cancelled, cancelFrames = &cancelFrames|(_)
+    g_App.sigFrame += func|cancelled = ref cancelled, cancelFrames = ref cancelFrames|(_)
     {
-        cancelFrames[] += 1
+        deref cancelFrames += 1
         for candidate in g_App.surfaces
         {
             if candidate.view() is CaptureRectWnd as overlay
             {
                 var key = Gui.KeyEvent{kind: .Pressed, key: .Escape, modifiers: .None}
-                overlay.sendEvent(&key)
-                cancelled[] = true
+                overlay.sendEvent(ref key)
+                deref cancelled = true
                 return
             }
         }
 
-        if cancelFrames[] > 100
+        if deref cancelFrames > 100
         {
             g_Exit = true
         }

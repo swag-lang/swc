@@ -25,7 +25,7 @@ struct LateBox
         var b: LateBox
         if doSet
         {
-            b.item = &item
+            b.item = ref item
         }
         let p = b.item     // swc-expected-error {{safety_err_runtime}}
         return p.value
@@ -45,7 +45,7 @@ struct LateBox
     {
         var item = LateItem{value: 42}
         var b: LateBox
-        b.item = &item
+        b.item = ref item
         return b.item.value
     }
 
@@ -68,7 +68,7 @@ struct LateBox
         {
             return false
         }
-        b.item = &item
+        b.item = ref item
         return (b.item != null)
     }
 

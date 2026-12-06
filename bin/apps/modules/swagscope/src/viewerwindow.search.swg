@@ -10,7 +10,7 @@ impl ViewerWindow
         .navigateSearch(-1)
     }
 
-    mtd lineComparison()->*SceneComparison?
+    mtd lineComparison()->maybe *SceneComparison
     {
         let workspace = .workspace
         let compare   = workspace?.comparison
@@ -77,11 +77,11 @@ impl ViewerWindow
 
         if not .lineComparison() and .activeChoiceIndex < .instances.count
         {
-            let instance = &.instances[.activeChoiceIndex]
+            let instance = ref .instances[.activeChoiceIndex]
             if instance.view and instance.prepareSearch
             {
                 var plan: Viewer.SearchPlan
-                return instance.prepareSearch(edit.text(), &plan)
+                return instance.prepareSearch(edit.text(), ref plan)
             }
         }
 
@@ -113,10 +113,10 @@ impl ViewerWindow
         presentation.placeholder = appStrings().ui_Search
         if not .lineComparison() and .activeChoiceIndex < .instances.count
         {
-            let instance = &.instances[.activeChoiceIndex]
+            let instance = ref .instances[.activeChoiceIndex]
             if instance.view and instance.describeSearch
             {
-                instance.describeSearch(&presentation)
+                instance.describeSearch(ref presentation)
             }
         }
 
@@ -206,7 +206,7 @@ impl ViewerWindow
             .searchError.clear()
             if not .searchQuery.isEmpty() and .searchBox.isValid()
             {
-                comparison.collectMatches(.searchQuery, .searchOptions(), &.searchMatches)
+                comparison.collectMatches(.searchQuery, .searchOptions(), ref .searchMatches)
             }
 
             .finishSearch()
@@ -227,10 +227,10 @@ impl ViewerWindow
            not .searchFilterMode and
            requestedQuery.count
         {
-            let candidate = &.instances[.activeChoiceIndex]
+            let candidate = ref .instances[.activeChoiceIndex]
             if candidate.prepareSearch and candidate.view and not candidate.collectMatches
             {
-                preparedState   = candidate.prepareSearch(requestedQuery, &preparedPlan)
+                preparedState   = candidate.prepareSearch(requestedQuery, ref preparedPlan)
                 hasPreparedPlan = true
             }
         }
@@ -250,7 +250,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if .searchFilterMode and instance.filterSearch and instance.view
         {
             instance.filterSearch(.searchQuery, .searchOptions())
@@ -297,7 +297,7 @@ impl ViewerWindow
         if instance.prepareSearch and instance.view
         {
             var plan  = preparedPlan
-            let state = hasPreparedPlan ? preparedState : instance.prepareSearch(.searchQuery, &plan)
+            let state = hasPreparedPlan ? preparedState : instance.prepareSearch(.searchQuery, ref plan)
             if state != .Valid
             {
                 .searchComplete = true
@@ -316,7 +316,7 @@ impl ViewerWindow
 
         if instance.useSearchMatches and instance.view
         {
-            instance.useSearchMatches(&.searchMatches)
+            instance.useSearchMatches(ref .searchMatches)
         }
 
         .beginSearch()
@@ -330,16 +330,16 @@ impl ViewerWindow
     // of the document keeps being read behind it.
     private mtd collectViewerMatches()->bool
     {
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         var options  = .searchOptions()
         var expression: Parser.RegExp
         if options.regularExpression
         {
             catch expression.compile(.searchQuery, ignoreCase: not options.matchCase) { return true }
-            options.expression = &expression
+            options.expression = ref expression
         }
 
-        let complete = instance.collectMatches!(.searchQuery, options, &.searchProgress, &.searchMatches)
+        let complete = instance.collectMatches!(.searchQuery, options, ref .searchProgress, ref .searchMatches)
         if not complete and
            not .searchSelectLast and
            not .searchKeepPosition and
@@ -477,7 +477,7 @@ impl ViewerWindow
                                         appStrings().ui_NoMatch
             if not .searchCancelled and .activeChoiceIndex < .instances.count
             {
-                let instance = &.instances[.activeChoiceIndex]
+                let instance = ref .instances[.activeChoiceIndex]
                 if instance.view and instance.explainSearch
                 {
                     let reason = instance.explainSearch(.searchQuery)
@@ -517,7 +517,7 @@ impl ViewerWindow
             // A count over a document some of which could not be read says what it leaves out.
             if .activeChoiceIndex < .instances.count
             {
-                let instance = &.instances[.activeChoiceIndex]
+                let instance = ref .instances[.activeChoiceIndex]
                 if instance.view and instance.explainSearch
                 {
                     let reason = instance.explainSearch(.searchQuery)
@@ -566,7 +566,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.revealMatch or not instance.view
         {
             return
@@ -602,7 +602,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.view or not instance.searchBounds
         {
             .searchOverlay.hide()
@@ -610,7 +610,7 @@ impl ViewerWindow
         }
 
         var bounds: Math.Rectangle
-        if instance.searchBounds(.searchMatches[.searchIndex], &bounds)
+        if instance.searchBounds(.searchMatches[.searchIndex], ref bounds)
         {
             let viewport = instance.view.surfaceRect()
             bounds.intersect(viewport)
@@ -812,7 +812,7 @@ impl ViewerWindow
     // matches the viewer highlights.
     mtd stopSearch(clearPresentation = true)
     {
-        .stopTimer(&.searchTimer)
+        .stopTimer(ref .searchTimer)
 
         .searchStream.close()
         .searchCarry.clear()
@@ -824,7 +824,7 @@ impl ViewerWindow
 
         if clearPresentation and .activeChoiceIndex < .instances.count
         {
-            let instance = &.instances[.activeChoiceIndex]
+            let instance = ref .instances[.activeChoiceIndex]
             if instance.view and instance.useSearchMatches
             {
                 instance.useSearchMatches(null)
@@ -836,7 +836,7 @@ impl ViewerWindow
             }
         }
 
-        .stopTimer(&.searchBoundsTimer)
+        .stopTimer(ref .searchBoundsTimer)
 
         .searchOverlay.hide()
     }
@@ -959,7 +959,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
 
         // A regular expression may span an arbitrary number of chunks, and ^/$ refer to the
         // document rather than to an implementation buffer. Keep reading incrementally so the
@@ -985,15 +985,15 @@ impl ViewerWindow
         var candidates: Array!{Viewer.SearchMatch}
         if instance.collectFileMatches and instance.view
         {
-            instance.collectFileMatches(.searchCarry, .searchCarryBase, &candidates)
+            instance.collectFileMatches(.searchCarry, .searchCarryBase, ref candidates)
         }
         else if .searchEncoding != .Utf8
         {
-            Viewer.collectEncodedMatches(.searchCarry, .searchQuery, .searchEncoding, .searchOptions(), .searchCarryBase, &candidates)
+            Viewer.collectEncodedMatches(.searchCarry, .searchQuery, .searchEncoding, .searchOptions(), .searchCarryBase, ref candidates)
         }
         else
         {
-            Viewer.collectTextMatches(.searchCarry, .searchQuery, .searchOptions(), 0, 0, .searchCarryBase, &candidates)
+            Viewer.collectTextMatches(.searchCarry, .searchQuery, .searchOptions(), 0, 0, .searchCarryBase, ref candidates)
         }
 
         let absoluteProcessed = rangeOrigin + .searchProcessed

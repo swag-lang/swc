@@ -28,14 +28,14 @@ using Core, Win32, Ogl
         surface.showMinimized()
 
         var minimized: RECT
-        let readMinimized = GetWindowRect(surface.win32Handle(), &minimized)
+        let readMinimized = GetWindowRect(surface.win32Handle(), ref minimized)
         Swag.require(readMinimized)
         for 3
         {
             surface.invalidate()
             app.runFrame()
             var current: RECT
-            let readCurrent = GetWindowRect(surface.win32Handle(), &current)
+            let readCurrent = GetWindowRect(surface.win32Handle(), ref current)
             Swag.require(readCurrent)
             Swag.require(current.left == minimized.left and current.top == minimized.top)
             Swag.require(current.right == minimized.right and current.bottom == minimized.bottom)
@@ -59,7 +59,7 @@ struct PlacementObservation
     expected:           Math.Rectangle
     watchBounds:        bool
     intermediateBounds: u32
-    surface:            *Surface?
+    surface:            maybe *Surface
     calculationDepth:   u32
     preparedFrames:     u32
 }
@@ -70,7 +70,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     let observation = cast(*PlacementObservation, data)
     if msg == WM_NCCALCSIZE and wParam and observation.surface
     {
-        let params      = cast(const *NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
+        let params      = cast(*const NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
         let bounds      = params.rgrc[0]
         let old         = params.rgrc[2]
         let width       = bounds.right - bounds.left
@@ -103,7 +103,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     else if msg == WM_WINDOWPOSCHANGED and observation.watchBounds
     {
         var rect: RECT
-        Swag.require(GetWindowRect(hWnd, &rect))
+        Swag.require(GetWindowRect(hWnd, ref rect))
         if rect.left != cast(s32, observation.expected.x) or
            rect.top != cast(s32, observation.expected.y) or
            rect.right != cast(s32, observation.expected.right()) or
@@ -124,18 +124,18 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     let surface = expect app.createSurface(40, 40, 640, 400, surfaceId: "gui-placement-transaction-test")
     surface.show()
     var observation: PlacementObservation
-    Swag.require(SetWindowSubclass(surface.win32Handle(), &observePlacement, 1, cast(u64, &observation)))
-    defer discard RemoveWindowSubclass(surface.win32Handle(), &observePlacement, 1)
+    Swag.require(SetWindowSubclass(surface.win32Handle(), ref observePlacement, 1, cast(u64, ref observation)))
+    defer discard RemoveWindowSubclass(surface.win32Handle(), ref observePlacement, 1)
 
     var normal: WINDOWPLACEMENT
     normal.length = #sizeof(normal)
-    Swag.require(GetWindowPlacement(surface.win32Handle(), &normal))
+    Swag.require(GetWindowPlacement(surface.win32Handle(), ref normal))
     let bounds = surface.position
     surface.showMaximized()
     let maximizedBounds = surface.position
     var maximized: WINDOWPLACEMENT
     maximized.length = #sizeof(maximized)
-    Swag.require(GetWindowPlacement(surface.win32Handle(), &maximized))
+    Swag.require(GetWindowPlacement(surface.win32Handle(), ref maximized))
     Swag.require(maximized.showCmd == SW_SHOWMAXIMIZED)
     Swag.require(maximized.rcNormalPosition.left == normal.rcNormalPosition.left)
     Swag.require(maximized.rcNormalPosition.top == normal.rcNormalPosition.top)
@@ -167,7 +167,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(drawable and windowDC and drawable != windowDC)
 
     var processId: u32
-    let owner = GetWindowThreadProcessId(surface.win32Handle(), &processId)
+    let owner = GetWindowThreadProcessId(surface.win32Handle(), ref processId)
     Swag.require(owner == GetCurrentThreadId())
 
     for step in 4
@@ -189,11 +189,11 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     surface.show()
     let window      = surface.win32Handle()
     var observation = PlacementObservation{surface: surface}
-    Swag.require(SetWindowSubclass(window, &observePlacement, 1, cast(u64, &observation)))
-    defer discard RemoveWindowSubclass(window, &observePlacement, 1)
+    Swag.require(SetWindowSubclass(window, ref observePlacement, 1, cast(u64, ref observation)))
+    defer discard RemoveWindowSubclass(window, ref observePlacement, 1)
 
     var paints = 0
-    surface.wnd.view.hookOnEvent = func|&paints|(_, evt)->bool
+    surface.wnd.view.hookOnEvent = func|ref paints|(_, evt)->bool
     {
         if evt is PaintEvent
         {
@@ -207,7 +207,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     surface.showMaximized()
 
     var client: RECT
-    Swag.require(GetClientRect(window, &client))
+    Swag.require(GetClientRect(window, ref client))
     Swag.require(surface.isMaximized)
     Swag.require(surface.rc.width == client.right and surface.rc.height == client.bottom)
     Swag.require(observation.preparedFrames == 1)
@@ -215,7 +215,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     surface.showNormal()
-    Swag.require(GetClientRect(window, &client))
+    Swag.require(GetClientRect(window, ref client))
     Swag.require(not surface.isMaximized)
     Swag.require(surface.position == normal)
     Swag.require(surface.rc.width == client.right and surface.rc.height == client.bottom)
@@ -285,7 +285,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
         surface.showNormalAt(target)
 
         var client: RECT
-        Swag.require(GetClientRect(surface.win32Handle(), &client))
+        Swag.require(GetClientRect(surface.win32Handle(), ref client))
         let style = cast(u32, GetWindowLongPtrW(surface.win32Handle(), GWL_STYLE))
         Swag.require(not surface.isMaximized and not (style & WS_MAXIMIZE))
         Swag.require(IsWindowVisible(surface.win32Handle()))

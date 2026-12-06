@@ -27,7 +27,7 @@ try face.loadChar('S')
 try face.hintVertical()
 try face.renderGlyph()
 
-let bitmap = &face.glyph.bitmap
+let bitmap = ref face.glyph.bitmap
 ```
 
 [[TrueType.Face.hintVertical]], [[TrueType.Outline.translate]],

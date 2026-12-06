@@ -60,10 +60,10 @@ struct InPlaceEditWnd
         hintArea: *CaptureHints
     }
 
-    capture:          *Capture?
+    capture:          maybe *Capture
     copied:           bool
-    kindButton:       *IconButton?
-    linkButton:       *IconButton?
+    kindButton:       maybe *IconButton
+    linkButton:       maybe *IconButton
     late source:      *MainWnd     // The application window the capture was started from.
     late newMain:     *MainWnd
     editMode:         InPlaceEditMode = .Arrow
@@ -255,7 +255,7 @@ impl InPlaceEditWnd
 
             .sigPopupRequested += func|editor = me|(btn)
             {
-                let popover = ColorPopover.open(assume cast(*IconButton, btn), appStrings().ui_PropColor, editor.toolColor(), &editor.newMain.recentColors)
+                let popover = ColorPopover.open(assume cast(*IconButton, btn), appStrings().ui_PropColor, editor.toolColor(), ref editor.newMain.recentColors)
                 popover.sigColorChanged += func|editor, btn|(pop)
                 {
                     if editor.editMode == .Marker
@@ -316,7 +316,7 @@ impl InPlaceEditWnd
     {
         let texts   = appStrings()
         let metrics = .themeMetrics()
-        let options = &.source.captureOptions
+        let options = ref .source.captureOptions
 
         with let cursor = createRecordOption(.bar, .source.icon(.Select), texts.ui_AimCursor, options.captureCursor)
         {
@@ -443,7 +443,7 @@ impl InPlaceEditWnd
         chip.setChecked(shown)
 
         let capture = unwrap .capture
-        setCursorIn(&capture.backImg, shown)
+        setCursorIn(ref capture.backImg, shown)
         capture.backgroundChanged()
         .editWnd.editView.invalidate()
     }

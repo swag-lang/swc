@@ -25,6 +25,6 @@ using Swag, Core
     const Source = #stringof("<svg width='16' height='16'><style><![CDATA[ .rule { fill:red; }",
                              "</style><rect width='16' height='16'/></svg>")
     var error: Swag.Error
-    discard catch Svg.Drawing.parse(Source) as error
+    discard catch Svg.Drawing.parse(Source) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }

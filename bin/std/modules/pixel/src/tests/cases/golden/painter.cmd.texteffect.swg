@@ -19,12 +19,12 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Bitmap)
+    let font = makeEffectTestFont(ref cache, 16, .Bitmap)
 
     painter.begin()
     painter.drawString(10, 10, "AB", font, Color.fromArgb(Argb.Black), .Underline)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.underline")
+    Testing.assertGolden(ref painter, "texteffect.underline")
 }
 
 #[Swag.TestTag("golden")]
@@ -32,12 +32,12 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Bitmap)
+    let font = makeEffectTestFont(ref cache, 16, .Bitmap)
 
     painter.begin()
     painter.drawString(10, 10, "AB", font, Color.fromArgb(Argb.Black), .Strikeout)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.strikeout")
+    Testing.assertGolden(ref painter, "texteffect.strikeout")
 }
 
 // Zoom re-rasterizes a bitmap font at the effective pixel size, so the atlas holds
@@ -47,12 +47,12 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Bitmap)
+    let font = makeEffectTestFont(ref cache, 16, .Bitmap)
 
     painter.begin()
     painter.drawString(10, 10, "AB", font, Color.fromArgb(Argb.Black), .None, 2.0)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.zoom")
+    Testing.assertGolden(ref painter, "texteffect.zoom")
 }
 
 #[Swag.TestTag("golden")]
@@ -60,12 +60,12 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Bitmap)
+    let font = makeEffectTestFont(ref cache, 16, .Bitmap)
 
     painter.begin()
     painter.drawStringCenter(50, 50, "AB", font, Color.fromArgb(Argb.Black))
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.centered")
+    Testing.assertGolden(ref painter, "texteffect.centered")
 }
 
 // A tab advances the pen without emitting ink, so the batch keeps two glyphs but widens.
@@ -74,12 +74,12 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Bitmap)
+    let font = makeEffectTestFont(ref cache, 16, .Bitmap)
 
     painter.begin()
     painter.drawString(10, 10, "A\tB", font, Color.fromArgb(Argb.Black))
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.tab")
+    Testing.assertGolden(ref painter, "texteffect.tab")
 }
 
 // Every MSDF effect field must reach SetFontEffect. These goldens are the only place where the
@@ -89,7 +89,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Msdf)
+    let font = makeEffectTestFont(ref cache, 16, .Msdf)
     var effect:  TextEffect
     effect.outlineWidth = 0.2
     effect.outlineColor = Color.fromArgb(Argb.Blue)
@@ -97,7 +97,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
     painter.begin()
     painter.drawString(10, 10, "AB", font, Color.fromArgb(Argb.Black), effect)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.msdf.outline")
+    Testing.assertGolden(ref painter, "texteffect.msdf.outline")
 }
 
 #[Swag.TestTag("golden")]
@@ -105,7 +105,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Msdf)
+    let font = makeEffectTestFont(ref cache, 16, .Msdf)
     var effect:  TextEffect
     effect.glowColor  = Color.fromArgb(Argb.Yellow)
     effect.glowOuter  = 0.6
@@ -114,7 +114,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
     painter.begin()
     painter.drawString(10, 10, "AB", font, Color.fromArgb(Argb.Black), effect)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.msdf.glow")
+    Testing.assertGolden(ref painter, "texteffect.msdf.glow")
 }
 
 #[Swag.TestTag("golden")]
@@ -122,7 +122,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Msdf)
+    let font = makeEffectTestFont(ref cache, 16, .Msdf)
     var effect:  TextEffect
     effect.faceDilate = 0.15
     effect.softness   = 0.05
@@ -131,7 +131,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
     painter.begin()
     painter.drawString(10, 10, "AB", font, Color.fromArgb(Argb.Black), effect)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.msdf.face")
+    Testing.assertGolden(ref painter, "texteffect.msdf.face")
 }
 
 // Two runs sharing one effect must emit SetFontEffect once: the painter caches the last one, and
@@ -141,7 +141,7 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
 {
     var painter: Painter
     var cache:   FontCache
-    let font = makeEffectTestFont(&cache, 16, .Msdf)
+    let font = makeEffectTestFont(ref cache, 16, .Msdf)
     var effect:  TextEffect
     effect.outlineWidth = 0.2
 
@@ -149,5 +149,5 @@ private func makeEffectTestFont(cache: *FontCache, size: u32, mode: FontRenderMo
     painter.drawString(10, 10, "A", font, Color.fromArgb(Argb.Black), effect)
     painter.drawString(10, 40, "B", font, Color.fromArgb(Argb.Black), effect)
     painter.end()
-    Testing.assertGolden(&painter, "texteffect.msdf.cached")
+    Testing.assertGolden(ref painter, "texteffect.msdf.cached")
 }

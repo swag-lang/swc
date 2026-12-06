@@ -23,9 +23,9 @@ const RestoreStep = 0x8000_0000_u32
 // per program counter per byte would cost more than the step it is part of.
 struct Frame
 {
-    insts:     const [*] Inst            // The program.
-    byteSets:  const [*] ByteBitmap?     // The sets its 'ByteSet' instructions name.
-    hay:       const [..] u8             // The subject, whole, because the assertions read around a position.
+    insts:     [*] const Inst            // The program.
+    byteSets:  maybe [*] const ByteBitmap     // The sets its 'ByteSet' instructions name.
+    hay:       [..] const u8             // The subject, whole, because the assertions read around a position.
     limit:     u64                       // Offset the run may not read past.
     slotCount: u64                       // Capture slots per branch.
 
@@ -75,7 +75,7 @@ impl PikeVm
     // A whole-subject run only accepts a match that ends at 'limit'. It cannot be replaced by
     // running the ordinary way and comparing the end: the branch order would settle on a
     // shorter match and never try the longer branch that consumes everything.
-    mtd run(program: const *Program, hay: const [..] u8, start, limit: u64, anchored, wholeSubject: bool)->bool
+    mtd run(program: *const Program, hay: [..] const u8, start, limit: u64, anchored, wholeSubject: bool)->bool
     {
         .resize(program)
 
@@ -104,7 +104,7 @@ impl PikeVm
 
     // Gives every buffer the size the program needs. A list never holds more branches than the
     // program has instructions, since a program counter joins it at most once.
-    mtd resize(program: const *Program)
+    mtd resize(program: *const Program)
     {
         let instructionCount = program.insts.count
         let slotsPerBranch   = program.slotCount
@@ -131,7 +131,7 @@ impl PikeVm
 
 impl Frame
 {
-    mtd run(program: const *Program, start: u64, anchored, wholeSubject: bool, matchSlots: [*] u64)->bool
+    mtd run(program: *const Program, start: u64, anchored, wholeSubject: bool, matchSlots: [*] u64)->bool
     {
         // The generations are never reset between runs, so the marks of the previous one are
         // already stale and nothing has to be cleared here.

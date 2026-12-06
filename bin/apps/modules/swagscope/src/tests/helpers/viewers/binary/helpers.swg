@@ -29,7 +29,7 @@ func finishBinaryViewer(host: *Testing.HeadlessHost, view: *Binary.Panel)
 // Builds the binary viewer test surface after its background load completes.
 func binaryTestViewer(host: *Testing.HeadlessHost, fileName: string, width, height: f32)->*Binary.Panel
 {
-    var session = openTestViewer(Binary.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(Binary.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Binary.Panel, session.view)
     finishBinaryViewer(host, view)
     view.dockStyle = .Center

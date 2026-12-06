@@ -1,6 +1,6 @@
 #global private
 
-func(T) mixinTypeInfoValueArg()->bool
+func mixinTypeInfoValueArg!{T}()->bool
 {
     #[Swag.Mixin]
     func matches(typeField: typeinfo)->bool

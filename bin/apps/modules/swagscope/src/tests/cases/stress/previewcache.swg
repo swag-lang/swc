@@ -13,7 +13,7 @@ using Core, Gui, Pixel
     var app: Application
     app.setAppIcon(expect Image.decode(".png", AppIcon))
     app.setStatePath(Path.combine(library.root, "settings.scc"))
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(40, 40, 1100, 790, surfaceId: "scope-preview-cache-stress")
     let window  = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
     window.onlineMovies = false

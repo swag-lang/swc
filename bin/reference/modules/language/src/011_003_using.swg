@@ -41,8 +41,8 @@ for composition-like behavior, improving code readability and reducing nesting.
     value.y = 0
     value.z = 0
 
-    Swag.require(&value.x == &value.base.x)
-    Swag.require(&value.y == &value.base.y)
+    Swag.require(ref value.x == ref value.base.x)
+    Swag.require(ref value.y == ref value.base.y)
 
     // Automatic cast: Point3 can be treated as Point2.
     func set1(ptr: *Point2)
@@ -50,7 +50,7 @@ for composition-like behavior, improving code readability and reducing nesting.
         ptr.x, ptr.y = 1
     }
 
-    set1(&value)
+    set1(ref value)
 
     Swag.require(value.x == 1)
     Swag.require(value.y == 1)

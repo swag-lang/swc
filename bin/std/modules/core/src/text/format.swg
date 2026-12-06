@@ -54,7 +54,7 @@ func replaceString(dest: *String, fmt: string, values: ...)
 {
     var buf: ConcatBuffer
     buf.allocator = dest.allocator
-    append(&buf, fmt, values)
+    append(ref buf, fmt, values)
 
     dest.clear()
     dest.grow(buf.count() + 1)
@@ -87,7 +87,7 @@ func replaceString(dest: *String, fmt: string, values: ...)
 func toString(fmt: string, values: ...)->String
 {
     var buf: ConcatBuffer
-    append(&buf, fmt, values)
+    append(ref buf, fmt, values)
     return buf.toString()
 }
 
@@ -128,7 +128,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
         }
 
         // Optional string format, like '%{whatever}'
-        var formatOptions: const [..] u8?
+        var formatOptions: maybe [..] const u8
         if cursor < byteCount and bytes[cursor] == '{'_u8
         {
             cursor += 1
@@ -176,7 +176,7 @@ func append(buf: *ConcatBuffer, fmt: string, values: ...)
 
         // Convert the selected argument with this placeholder's options.
         Swag.assert(argumentIndex < argumentCount, "not enough 'format' parameters")
-        StrConv.convertAny(buf, values[argumentIndex], defaultFormat, cast(string?, formatOptions))
+        StrConv.convertAny(buf, values[argumentIndex], defaultFormat, cast(maybe string, formatOptions))
     }
 
     // Add the remaining text.
@@ -251,7 +251,7 @@ func toInterp(buf: *ConcatBuffer, exp: string)
 func toInterp(exp: string)->String
 {
     var #uniq0: ConcatBuffer
-    toInterp(&#uniq0, exp)
+    toInterp(ref #uniq0, exp)
     return #uniq0.moveToString()
 }
 

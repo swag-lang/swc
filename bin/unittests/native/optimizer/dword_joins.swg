@@ -7,7 +7,7 @@ using Swag
 // boolean widened on one path only is read as a byte after the join.
 
 #[Swag.Optimize(true), Swag.NoInline]
-func fnv(p: const [*] u8, n: u64)->u32
+func fnv(p: [*] const u8, n: u64)->u32
 {
     var h = 2166136261_u32
     for i in n
@@ -35,8 +35,8 @@ func isPow2(x: u64)->bool => x != 0 and (x & (x - 1)) == 0
 #test
 {
     var bytes: [5] u8 = [104, 101, 108, 108, 111]
-    Swag.require(fnv(&bytes[0], 5) == 0x4F9F2CAB)
-    Swag.require(fnv(&bytes[0], 0) == 2166136261)
+    Swag.require(fnv(ref bytes[0], 5) == 0x4F9F2CAB)
+    Swag.require(fnv(ref bytes[0], 0) == 2166136261)
     Swag.require(pick(0x100000005, false) == 5)
     Swag.require(pick(0x100000005, true) == 15)
     Swag.require(isPow2(1) and isPow2(0x8000000000000000))

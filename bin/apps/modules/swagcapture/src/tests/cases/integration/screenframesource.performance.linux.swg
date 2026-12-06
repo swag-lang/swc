@@ -13,7 +13,7 @@ private func paintCaptureWindow(window: *Env.Window, pixel: u32)
     let clear      = expect X11Capture.symbol!{Linux.xcb_clear_area_checked_fn}(library, "xcb_clear_area_checked")
     let check      = expect X11Capture.symbol!{Linux.xcb_request_check_fn}(library, "xcb_request_check")
     let connection = unwrap drawable.connection
-    let changed    = check(connection, attributes(connection, drawable.window, 2, &pixel))
+    let changed    = check(connection, attributes(connection, drawable.window, 2, ref pixel))
     defer Linux.free(changed)
     Swag.require(changed == null)
     let cleared = check(connection, clear(connection, 0, drawable.window, 0, 0, 0, 0))
@@ -30,10 +30,10 @@ private func paintCaptureWindow(window: *Env.Window, pixel: u32)
     let height  = Math.min(2160_s32, cast(s32, capture.desktopHeight()))
     var source  = expect ScreenFrameSource.create(false, 0, 0, width, height)
     var frame: Image
-    expect source.grabInto(&frame)
+    expect source.grabInto(ref frame)
     let storage = frame.pixels.storage()
 
-    expect source.grabInto(&frame)
+    expect source.grabInto(ref frame)
     Swag.require(frame.pixels.storage() == storage)
     Swag.require(frame.pixels[3] == 255)
 }
@@ -44,13 +44,13 @@ private func paintCaptureWindow(window: *Env.Window, pixel: u32)
 {
     var reference = expect ScreenFrameSource.create(false, 0, 0, 8, 4)
     var wide: Image
-    expect reference.grabInto(&wide)
+    expect reference.grabInto(ref wide)
     const Widths: [2] s32 = [2, 6]
     for width in Widths
     {
         var source = expect ScreenFrameSource.create(false, 0, 0, width, 4)
         var narrow: Image
-        expect source.grabInto(&narrow)
+        expect source.grabInto(ref narrow)
         for y in 4
         {
             for x in width
@@ -82,15 +82,15 @@ private func paintCaptureWindow(window: *Env.Window, pixel: u32)
     expect bottom.setPosition(width - 80, height - 60)
     expect top.show()
     expect bottom.show()
-    paintCaptureWindow(&top, 0xFF0000)
-    paintCaptureWindow(&bottom, 0x0000FF)
+    paintCaptureWindow(ref top, 0xFF0000)
+    paintCaptureWindow(ref bottom, 0x0000FF)
     var fallback = expect X11Capture.create()
     fallback.disableSharedMemory()
     var shared = expect X11Capture.create()
     var expected: Image
     var actual:   Image
-    discard expect fallback.imageInto(&expected, false, 0, 0, width, height)
-    discard expect shared.imageInto(&actual, false, 0, 0, width, height)
+    discard expect fallback.imageInto(ref expected, false, 0, 0, width, height)
+    discard expect shared.imageInto(ref actual, false, 0, 0, width, height)
     Swag.require(expected.byteCount == actual.byteCount)
     Swag.require(Memory.compare(expected.pixels.storage(), actual.pixels.storage(), expected.byteCount) == 0)
     Swag.require(actual.pixelColor(14, 16).argb == Argb.Red)
@@ -103,9 +103,9 @@ private func paintCaptureWindow(window: *Env.Window, pixel: u32)
 {
     var capture = expect X11Capture.create()
     var frame: Image
-    discard expect capture.imageInto(&frame, false, 0, 0, 32, 16)
+    discard expect capture.imageInto(ref frame, false, 0, 0, 32, 16)
     let firstSize = capture.sharedMemorySize()
-    discard expect capture.imageInto(&frame, false, 0, 0, 64, 32)
+    discard expect capture.imageInto(ref frame, false, 0, 0, 64, 32)
     Swag.require(frame.width == 64 and frame.height == 32)
     if capture.usesSharedMemory()
     {

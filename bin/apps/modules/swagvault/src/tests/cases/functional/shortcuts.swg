@@ -7,7 +7,7 @@ using Core, Gui
 func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: bool)
 {
     var stage: u32
-    host.app.sigFrame += func|host, &stage, save|(app)
+    host.app.sigFrame += func|host, ref stage, save|(app)
     {
         let root = app.surfaces.back().view()
         switch stage
@@ -58,17 +58,17 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
     scope
     {
         var host: Testing.HeadlessHost
-        let window = testSetupMainWindow(&host, width: 1024, height: 800)
+        let window = testSetupMainWindow(ref host, width: 1024, height: 800)
         host.app.setStatePath(path)
         host.clickWnd(window.list.options)
         Swag.require(window.page == .Options)
 
-        editVaultShortcuts(&host, window, save: false)
+        editVaultShortcuts(ref host, window, save: false)
         Swag.require(window.keyShortcut(.Control, .N) == VaultCommands.NewVault)
         Swag.require(window.keyShortcut(.Control, .O) == VaultCommands.OpenFile)
         Swag.require(not File.exists(path))
 
-        editVaultShortcuts(&host, window, save: true)
+        editVaultShortcuts(ref host, window, save: true)
         Swag.require(window.keyShortcut(.Control, .N) == null)
         Swag.require(window.keyShortcut(.Control, .O) == VaultCommands.NewVault)
         Swag.require(File.exists(path))
@@ -76,7 +76,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
 
     var reset: bool
     var host:  Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: 1024, height: 800)
+    let window = testSetupMainWindow(ref host, width: 1024, height: 800)
     host.app.setStatePath(path)
     expect host.app.loadState()
     window.showPage(.List, animate: false)
@@ -88,7 +88,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
     window.showPage(.List, animate: false)
     host.clickWnd(window.list.options)
     Swag.require(window.page == .Options)
-    host.app.sigFrame += func|host = &host, &reset|(app)
+    host.app.sigFrame += func|host = ref host, ref reset|(app)
     {
         if reset
         {
@@ -117,7 +117,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, width: 1024, height: 800)
+    let window = testSetupMainWindow(ref host, width: 1024, height: 800)
     window.lens.open(Gui.strings().shortcuts_Title)
     Swag.require(lensHasEntry(window, Gui.strings().shortcuts_Open))
     window.lens.close()
@@ -127,7 +127,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
     for remove in [true, false]
     {
         var edited: bool
-        host.app.sigFrame += func|host = &host, &edited, remove|(app)
+        host.app.sigFrame += func|host = ref host, ref edited, remove|(app)
         {
             if edited
             {

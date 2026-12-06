@@ -26,7 +26,7 @@ impl RuntimeSliceEdgeBox
         .sliceCalls += 1
         .lastLow    = low
         .lastUp     = up
-        return Swag.makeSlice(&.values[low], (up + 1) - low)
+        return Swag.makeSlice(ref .values[low], (up + 1) - low)
     }
 }
 
@@ -134,7 +134,7 @@ impl RuntimeConstSliceBox
     #[Swag.NoInline]
     mtd const opSlice(low, up: u64)->[..] s32
     {
-        return Swag.makeSlice(&.values[low], (up + 1) - low)
+        return Swag.makeSlice(ref .values[low], (up + 1) - low)
     }
 }
 

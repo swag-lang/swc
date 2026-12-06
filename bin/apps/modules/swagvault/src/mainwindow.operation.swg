@@ -48,19 +48,19 @@ impl MainWindow
         let path = .createPath.text()
         if path.count == 0
         {
-            .showError(&appStrings().msg_ChooseCreateFile)
+            .showError(ref appStrings().msg_ChooseCreateFile)
             return
         }
 
         if File.exists(path)
         {
-            .showError(&appStrings().msg_FileExists)
+            .showError(ref appStrings().msg_FileExists)
             return
         }
 
         if not Core.Crypto.constantTimeEqual(.createPassword.bytes(), .confirmPassword.bytes())
         {
-            .showError(&appStrings().msg_PasswordMismatch)
+            .showError(ref appStrings().msg_PasswordMismatch)
             return
         }
 
@@ -73,7 +73,7 @@ impl MainWindow
 
         if size.bytes < MinimumSize
         {
-            .showError(&appStrings().msg_SizeMinimum, number: MinimumSizeMiB)
+            .showError(ref appStrings().msg_SizeMinimum, number: MinimumSizeMiB)
             return
         }
 
@@ -137,7 +137,7 @@ impl MainWindow
 
         if not Core.Crypto.constantTimeEqual(fields.password.bytes(), fields.confirm.bytes())
         {
-            .showError(&appStrings().msg_PasswordMismatch)
+            .showError(ref appStrings().msg_PasswordMismatch)
             return
         }
 
@@ -159,7 +159,7 @@ impl MainWindow
         .operation.hiddenAccess.setInputs(fields.password.bytes(), fields.keyFiles.paths.toSlice())
         if not .operation.hiddenAccess.isProtected()
         {
-            .showError(&appStrings().msg_PasswordRequired)
+            .showError(ref appStrings().msg_PasswordRequired)
             return
         }
 
@@ -193,7 +193,7 @@ impl MainWindow
         .operation.hiddenAccess.setInputs(fields.password.bytes(), fields.keyFiles.paths.toSlice())
         if not .operation.hiddenAccess.isProtected()
         {
-            .showError(&appStrings().msg_PasswordRequired)
+            .showError(ref appStrings().msg_PasswordRequired)
             return false
         }
 
@@ -239,20 +239,20 @@ impl MainWindow
         let path = String.from(.chosenLockedPath())
         if path.isEmpty()
         {
-            .showError(&appStrings().msg_ChooseExisting)
+            .showError(ref appStrings().msg_ChooseExisting)
             return
         }
 
         if .isMounted(path)
         {
-            .showError(&appStrings().msg_AlreadyMounted)
+            .showError(ref appStrings().msg_AlreadyMounted)
             return
         }
 
         let mountPoint = .selectedMountPoint()
         if mountPoint.isEmpty()
         {
-            .showError(&appStrings().msg_NoDriveLetter)
+            .showError(ref appStrings().msg_NoDriveLetter)
             return
         }
 
@@ -352,7 +352,7 @@ impl MainWindow
 
         if .isMounted(.chosenPath)
         {
-            .showError(&appStrings().msg_UnmountFirst)
+            .showError(ref appStrings().msg_UnmountFirst)
             return false
         }
 
@@ -383,7 +383,7 @@ impl MainWindow
 
         if not Core.Crypto.constantTimeEqual(fields.replacement.bytes(), fields.confirm.bytes())
         {
-            .showError(&appStrings().msg_PasswordMismatch)
+            .showError(ref appStrings().msg_PasswordMismatch)
             return
         }
 
@@ -423,7 +423,7 @@ impl MainWindow
         .operation.path = .chosenPath
         .operation.access.setInputs(.mountPassword.bytes(), .unlockKeyFiles.toSlice())
         .operation.replacement.setInputs(.mountPassword.bytes(), files.paths.toSlice())
-        files.copyPaths(&.operation.resultKeyFiles)
+        files.copyPaths(ref .operation.resultKeyFiles)
         .mountPassword.clear()
         .operation.accessChange      = .KeyFiles
         .operation.leavesUnprotected = not .operation.replacement.isProtected()
@@ -442,7 +442,7 @@ impl MainWindow
         let path = String.from(.chosenPath)
         if not File.exists(path)
         {
-            .showError(&appStrings().msg_ChooseExisting)
+            .showError(ref appStrings().msg_ChooseExisting)
             return
         }
 
@@ -488,13 +488,13 @@ impl MainWindow
     {
         if .operation.kind == .InstallDriver
         {
-            catch installWinFspNative() as .operation.error
+            catch installWinFspNative() into .operation.error
             return
         }
 
         if .operation.kind == .CheckEmptyAccess
         {
-            var volume = catch Volume.open(.operation.path, "", readOnly: true) as .operation.error
+            var volume = catch Volume.open(.operation.path, "", readOnly: true) into .operation.error
             {
                 return
             }
@@ -510,11 +510,11 @@ impl MainWindow
             .operation.hiddenAccess.clear()
         }
 
-        let progress = &.operation.progress
+        let progress = ref .operation.progress
         var hiddenCredential: VaultCredential
         if .operation.createHidden or .operation.protectHidden
         {
-            hiddenCredential = catch .operation.hiddenAccess.derive(progress) as .operation.error
+            hiddenCredential = catch .operation.hiddenAccess.derive(progress) into .operation.error
             {
                 return
             }
@@ -523,7 +523,7 @@ impl MainWindow
         var current: VaultCredential
         if .operation.kind != .None and .operation.kind != .Unmount
         {
-            current = catch .operation.access.derive(progress) as .operation.error
+            current = catch .operation.access.derive(progress) into .operation.error
             {
                 return
             }
@@ -543,7 +543,7 @@ impl MainWindow
                                                        hiddenCredential.toSlice(),
                                                        .operation.size,
                                                        progress,
-                                                       .operation.outerReserve) as .operation.error
+                                                       .operation.outerReserve) into .operation.error
                 {
                     break
                 }
@@ -555,7 +555,7 @@ impl MainWindow
                 var volume = catch Volume.create(.operation.path,
                                                  current.toSlice(),
                                                  .operation.size,
-                                                 progress) as .operation.error
+                                                 progress) into .operation.error
                 {
                     break
                 }
@@ -569,7 +569,7 @@ impl MainWindow
                                        current.toSlice(),
                                        .operation.mount,
                                        .operation.readOnly,
-                                       hiddenCredential.toSlice()) as .operation.error
+                                       hiddenCredential.toSlice()) into .operation.error
             {
                 Memory.delete(mounted)
                 .operation.volume = null
@@ -582,26 +582,26 @@ impl MainWindow
             let mounted = .operation.volume
             if mounted
             {
-                discard catch mounted.close(.operation.forceUnmount) as .operation.error
+                discard catch mounted.close(.operation.forceUnmount) into .operation.error
             }
 
         case .Resize:
-            var volume = catch Volume.open(.operation.path, current.toSlice()) as .operation.error { break }
+            var volume = catch Volume.open(.operation.path, current.toSlice()) into .operation.error { break }
             if .operation.camouflageOnly
             {
-                discard catch volume.reapplyCamouflage(progress) as .operation.error
+                discard catch volume.reapplyCamouflage(progress) into .operation.error
             }
             else
             {
-                discard catch volume.resize(.operation.size, progress) as .operation.error
+                discard catch volume.resize(.operation.size, progress) into .operation.error
             }
 
             volume.close()
 
         case .ChangeAccess:
-            var replacement = catch .operation.replacement.derive(progress) as .operation.error { break }
-            var volume      = catch Volume.open(.operation.path, current.toSlice()) as .operation.error { break }
-            discard catch volume.changePassword(current.toSlice(), replacement.toSlice()) as .operation.error
+            var replacement = catch .operation.replacement.derive(progress) into .operation.error { break }
+            var volume      = catch Volume.open(.operation.path, current.toSlice()) into .operation.error { break }
+            discard catch volume.changePassword(current.toSlice(), replacement.toSlice()) into .operation.error
             volume.close()
         }
     }
@@ -670,9 +670,9 @@ impl MainWindow
     {
         .operation.task.wait()
         var operationErrorOutcome: Swag.Error
-        catch .operation.error.raise() as operationErrorOutcome
+        catch .operation.error.raise() into operationErrorOutcome
         let operationError = operationErrorOutcome.value()
-        .stopTimer(&.operation.timer)
+        .stopTimer(ref .operation.timer)
         if .operation.kind == .CheckEmptyAccess
         {
             .finishEmptyAccessCheck(operationError)
@@ -728,7 +728,7 @@ impl MainWindow
 
     // Reports how a creation ended. A new vault joins the list, unfolded and ready to mount; a
     // creation that stopped leads back to where it was asked for.
-    mtd finishCreate(operationError: any?)
+    mtd finishCreate(operationError: maybe any)
     {
         let hidden = .operation.createHidden
         if isCanceledError(operationError)
@@ -740,7 +740,7 @@ impl MainWindow
         }
         else if operationError != null
         {
-            .showError(&appStrings().msg_CreateFailed, operationError)
+            .showError(ref appStrings().msg_CreateFailed, operationError)
             .setStatus(.CreateStopped)
             .showPage(hidden ? .List : .Create)
         }
@@ -764,7 +764,7 @@ impl MainWindow
     }
 
     // Reports how a mount ended. A mount that finished after a security event is closed at once.
-    mtd finishMount(operationError: any?)
+    mtd finishMount(operationError: maybe any)
     {
         if operationError != null
         {
@@ -772,7 +772,7 @@ impl MainWindow
             // the reader with a stack of them before the window is even readable.
             if not .operation.fromStartup and not .operation.securityStopped
             {
-                .showError(&appStrings().msg_MountFailed, operationError, shortTitle: true)
+                .showError(ref appStrings().msg_MountFailed, operationError, shortTitle: true)
             }
 
             .setStatus(.operation.securityStopped ? .AutoUnmounted : .MountStopped)
@@ -826,7 +826,7 @@ impl MainWindow
     }
 
     // A rejected ordinary unmount retains the row; a detached drive can still report a commit failure.
-    mtd finishUnmount(operationError: any?)
+    mtd finishUnmount(operationError: maybe any)
     {
         let mounted  = .operation.volume
         let retained = mounted and mounted.handle != null
@@ -861,7 +861,7 @@ impl MainWindow
             {
                 .statusDrive = Format.toString("%", .mountedDrives.drives.count)
                 .setStatus(retained ? .UnmountStopped : .UnmountSyncStopped)
-                .showError(retained ? &appStrings().msg_UnmountFailed : &appStrings().msg_UnmountSyncStopped, operationError)
+                .showError(retained ? ref appStrings().msg_UnmountFailed : ref appStrings().msg_UnmountSyncStopped, operationError)
             }
         }
         else
@@ -874,7 +874,7 @@ impl MainWindow
     }
 
     // Reports how a resize or a camouflage refresh ended, back on the list.
-    mtd finishResize(operationError: any?)
+    mtd finishResize(operationError: maybe any)
     {
         if isCanceledError(operationError)
         {
@@ -882,7 +882,7 @@ impl MainWindow
         }
         else if operationError != null
         {
-            .showError(&appStrings().msg_ResizeFailed, operationError)
+            .showError(ref appStrings().msg_ResizeFailed, operationError)
             .setStatus(.ResizeStopped)
         }
         else if .operation.camouflageOnly
@@ -899,12 +899,12 @@ impl MainWindow
     }
 
     // Reports how a password or key-file change ended.
-    mtd finishAccessChange(operationError: any?)
+    mtd finishAccessChange(operationError: maybe any)
     {
         if operationError != null
         {
             let keyFiles = .operation.accessChange == .KeyFiles
-            .showError(keyFiles ? &appStrings().msg_KeyFilesFailed : &appStrings().msg_PasswordFailed, operationError)
+            .showError(keyFiles ? ref appStrings().msg_KeyFilesFailed : ref appStrings().msg_PasswordFailed, operationError)
             .setStatus(keyFiles ? .KeyFilesStopped : .PasswordStopped)
         }
         else
@@ -998,7 +998,7 @@ impl MainWindow
         .drive.clear()
 
         .mountDestinations = availableMountDestinations()
-        for &destination in .mountDestinations
+        for ref destination in .mountDestinations
         {
             .drive.addItem(destination.label)
         }
@@ -1012,7 +1012,7 @@ impl MainWindow
     // Selects `mountPoint` when that backend destination is still available.
     mtd selectMountPoint(mountPoint: string)->bool
     {
-        for &destination, index in .mountDestinations where destination.id == mountPoint
+        for ref destination, index in .mountDestinations where destination.id == mountPoint
         {
             .drive.setSelectedIndex(cast(u32, index), notify: false)
             return true
@@ -1028,7 +1028,7 @@ impl MainWindow
         // during this run. Serialization below remains the only path from this state to disk.
         with var options: FileDlgOptions
         {
-            .state             = &me.fileDlgState
+            .state             = ref me.fileDlgState
             .mode              = create ? .CreateFile : .SelectFile
             .title             = create ? appStrings().dlg_TitleCreate : appStrings().dlg_TitleOpen
             .confirmButtonText = create ? appStrings().dlg_BtnCreate : appStrings().dlg_BtnOpen
@@ -1054,7 +1054,7 @@ impl MainWindow
     // Returns the host-facing name for a backend destination identifier.
     mtd mountPointLabel(mountPoint: string)->String
     {
-        for &destination in .mountDestinations where destination.id == mountPoint
+        for ref destination in .mountDestinations where destination.id == mountPoint
         {
             return destination.label
         }

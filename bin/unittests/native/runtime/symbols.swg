@@ -22,7 +22,7 @@ func validDebugTable()->[64] u8
     writeDebugU32(bytes, 24, 36)
     writeDebugU32(bytes, 28, 41)
     writeDebugU32(bytes, 32, 12)
-    Swag.memcpy(&bytes[36], "name\0file.swg\0".buffer, 14)
+    Swag.memcpy(ref bytes[36], "name\0file.swg\0".buffer, 14)
     return bytes
 }
 
@@ -31,9 +31,9 @@ func symbolizationFixture()->u32 => 7
 #test
 {
     var invalid: Swag.AtomicValue!{u32}
-    parallel for |&invalid| 64
+    parallel for |ref invalid| 64
     {
-        let symbol = Swag.symbolizeStackAddress(cast(*void, &symbolizationFixture))
+        let symbol = Swag.symbolizeStackAddress(cast(*void, ref symbolizationFixture))
         if symbol.found and not symbol.name.count
         {
             invalid.add(1)
@@ -46,27 +46,27 @@ func symbolizationFixture()->u32 => 7
 #test
 {
     var bytes = validDebugTable()
-    Swag.require(Swag.validateDebugSection(&bytes[0], bytes.count))
+    Swag.require(Swag.validateDebugSection(ref bytes[0], bytes.count))
     var value = ""
-    Swag.require(Swag.readDebugString(&bytes[0], bytes.count, 36, 36, &value) and value == "name")
-    Swag.require(Swag.readDebugString(&bytes[0], bytes.count, 36, 0, &value) and value == "")
+    Swag.require(Swag.readDebugString(ref bytes[0], bytes.count, 36, 36, ref value) and value == "name")
+    Swag.require(Swag.readDebugString(ref bytes[0], bytes.count, 36, 0, ref value) and value == "")
 
     writeDebugU32(bytes, 8, Swag.U32.Max)
-    Swag.require(not Swag.validateDebugSection(&bytes[0], bytes.count))
+    Swag.require(not Swag.validateDebugSection(ref bytes[0], bytes.count))
 
     bytes = validDebugTable()
     writeDebugU32(bytes, 24, 20)
-    Swag.require(not Swag.validateDebugSection(&bytes[0], bytes.count))
+    Swag.require(not Swag.validateDebugSection(ref bytes[0], bytes.count))
 
     bytes = validDebugTable()
     writeDebugU32(bytes, 16, 0xFFFF_FFF0)
     writeDebugU32(bytes, 20, 0x30)
-    Swag.require(not Swag.validateDebugSection(&bytes[0], bytes.count))
+    Swag.require(not Swag.validateDebugSection(ref bytes[0], bytes.count))
 
     bytes = validDebugTable()
     writeDebugU32(bytes, 24, 63)
     bytes[63] = 'x'
-    Swag.require(not Swag.readDebugString(&bytes[0], bytes.count, 36, 63, &value))
+    Swag.require(not Swag.readDebugString(ref bytes[0], bytes.count, 36, 63, ref value))
 }
 
 #test
@@ -83,13 +83,13 @@ func symbolizationFixture()->u32 => 7
     writeDebugU32(packed, 12, payload.count)
     writeDebugU32(packed, 16, 25)
     writeDebugU32(packed, 20, 2)
-    Swag.memcpy(&packed[24], &payload[0], payload.count)
+    Swag.memcpy(ref packed[24], ref payload[0], payload.count)
 
     var decoded: [69] u8
-    let block = Swag.readCompressedDebugTable(&packed[0], packed.count)
+    let block = Swag.readCompressedDebugTable(ref packed[0], packed.count)
     Swag.require(block.decodedSize == decoded.count)
-    let success = block.decode(&packed[0], &decoded[0])
-    Swag.require(success and Swag.validateDebugSection(&decoded[0], decoded.count))
+    let success = block.decode(ref packed[0], ref decoded[0])
+    Swag.require(success and Swag.validateDebugSection(ref decoded[0], decoded.count))
     let startBytes: [4] u8 = [0, 0xFF, 0xFF, 0xFF]
     for byte, index in startBytes
     {
@@ -99,15 +99,15 @@ func symbolizationFixture()->u32 => 7
     Swag.require(decoded[32] == 12 and decoded[52] == 8)
 
     var name      = ""
-    let foundName = Swag.readDebugString(&decoded[0], decoded.count, 56, 65, &name)
+    let foundName = Swag.readDebugString(ref decoded[0], decoded.count, 56, 65, ref name)
     Swag.require(foundName and name == "two")
 
     // The final entry ends at the string blob. Stop reading continuation bytes at that boundary.
     packed[37] = 0x87
-    let malformed = block.decode(&packed[0], &decoded[0])
+    let malformed = block.decode(ref packed[0], ref decoded[0])
     Swag.require(not malformed)
 
     writeDebugU32(packed, 12, payload.count + 1)
-    let truncated = Swag.readCompressedDebugTable(&packed[0], packed.count)
+    let truncated = Swag.readCompressedDebugTable(ref packed[0], packed.count)
     Swag.require(not truncated.decodedSize)
 }

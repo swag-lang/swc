@@ -3,11 +3,11 @@
 // Macro receivers whose expression contains an INDEX through a user struct
 // (opIndexPtr lowering): the per-elided-use clone of the receiver expression
 // must re-lower the index when re-analyzed inside the macro expansion.
-// Mirrors tagbin.swg `for &sf in .shapes[shapeId].fields`.
-struct(T) Rack
+// Mirrors tagbin.swg `for ref sf in .shapes[shapeId].fields`.
+struct Rack!{T}
 {
     count:  u64
-    buffer: [*] T?
+    buffer: maybe [*] T
 }
 
 impl Rack
@@ -18,7 +18,7 @@ impl Rack
         .count  = items.count
     }
 
-    mtd const opIndexPtr(index: u64)->const *T
+    mtd const opIndexPtr(index: u64)->*const T
     {
         let buffer = unwrap .buffer
         return buffer + index
@@ -31,7 +31,7 @@ impl Rack
     }
 
     #[Swag.Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
     {
         if not .count
         {
@@ -99,9 +99,9 @@ impl Depot
 
     mtd scaleCrate(i, k: u64)
     {
-        for &v in .crates[i].inner
+        for ref v in .crates[i].inner
         {
-            v[] *= k
+            deref v *= k
         }
     }
 }

@@ -12,27 +12,27 @@ using Core
     var first  = expect context.takeSurface()
     var second = expect context.createPbufferSurface(24, 24)
     var texture: GLuint
-    glGenTextures(1, &texture)
+    glGenTextures(1, ref texture)
     glBindTexture(GL_TEXTURE_2D, texture)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
-    defer glDeleteTextures(1, &texture)
+    defer glDeleteTextures(1, ref texture)
     expect second.makeCurrent()
     Swag.require(glIsTexture(texture) != 0)
     first.destroy()
     glClearColor(0, 1, 0, 1)
     glClear(GL_COLOR_BUFFER_BIT)
     var pixel: u32
-    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFF00FF00 and glGetError() == GL_NO_ERROR)
     var independent = expect Platform.Egl.createOffscreenContext(8, 8)
     independent.destroy()
     expect second.makeCurrent()
-    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFF00FF00 and glGetError() == GL_NO_ERROR)
     var rejected: bool
     discard catch Platform.Egl.createOffscreenContext(0, 16) { rejected = true; }
     Swag.require(rejected)
-    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFF00FF00 and glGetError() == GL_NO_ERROR)
 }
 
@@ -51,13 +51,13 @@ private var g_OffscreenPixel: u32
         var workerContext = expect Platform.Egl.createOffscreenContext(8, 8)
         glClearColor(1, 0, 0, 1)
         glClear(GL_COLOR_BUFFER_BIT)
-        glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &g_OffscreenPixel)
+        glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref g_OffscreenPixel)
     })
     expect thread.start()
     thread.wait()
     Swag.require(g_OffscreenPixel == 0xFF0000FF)
     var pixel: u32
-    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFFFF0000 and glGetError() == GL_NO_ERROR)
 }
 
@@ -66,7 +66,7 @@ private var g_OffscreenPixel: u32
 #test
 {
     var window        = expect Env.createWindow({identifier: "egl-window-pbuffer", title: "EGL pbuffer", width: 16, height: 16})
-    var context       = expect Platform.Xcb.createContext(&window)
+    var context       = expect Platform.Xcb.createContext(ref window)
     var windowSurface = expect context.takeSurface()
     var offscreen     = expect context.createPbufferSurface(16, 16)
     expect offscreen.makeCurrent()
@@ -75,12 +75,12 @@ private var g_OffscreenPixel: u32
     glClearColor(1, 0, 1, 1)
     glClear(GL_COLOR_BUFFER_BIT)
     var pixel: u32
-    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFFFF00FF and glGetError() == GL_NO_ERROR)
     var otherDisplay = expect Platform.Egl.createOffscreenContext(8, 8)
     otherDisplay.destroy()
     expect offscreen.makeCurrent()
-    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFFFF00FF and glGetError() == GL_NO_ERROR)
 }
 
@@ -89,14 +89,14 @@ private var g_OffscreenPixel: u32
 #test
 {
     var firstWindow = expect Env.createWindow({identifier: "egl-connections", title: "EGL connections", width: 16, height: 16})
-    var first       = expect Platform.Xcb.createContext(&firstWindow)
+    var first       = expect Platform.Xcb.createContext(ref firstWindow)
     scope
     {
         let library = Linux.dlopen("libxcb.so.1".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
         Swag.require(library != null)
         defer discard Linux.dlclose(unwrap library)
 
-        func(T) symbol(library: *void, name: string)->T
+        func symbol!{T}(library: *void, name: string)->T
         {
             let address = Linux.dlsym(library, name.buffer)
             Swag.require(address != null)
@@ -128,6 +128,6 @@ private var g_OffscreenPixel: u32
     glClearColor(0, 0, 1, 1)
     glClear(GL_COLOR_BUFFER_BIT)
     var pixel: u32
-    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel)
+    glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
     Swag.require(pixel == 0xFFFF0000 and glGetError() == GL_NO_ERROR)
 }

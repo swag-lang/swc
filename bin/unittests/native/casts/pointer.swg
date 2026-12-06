@@ -3,21 +3,21 @@
 #test
 {
     var ax: s32  = 42
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
 
-    var y0 = cast(const *s32, x)
-    #assert(#typeof(y0) == const *s32)
+    var y0 = cast(*const s32, x)
+    #assert(#typeof(y0) == *const s32)
     var x1 = cast #unconst (*s32, y0)
     #assert(#typeof(x1) == *s32)
     Swag.require(y0 == x)
     Swag.require(x1 == x)
-    Swag.require(x1[] == 42)
+    Swag.require(deref x1 == 42)
 }
 
 #test
 {
     var ax: s32  = 7
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var b        = cast([*] s32, x)
 
     var v: *s32 = b
@@ -33,7 +33,7 @@
 #test
 {
     var ax: s32  = 9
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var b        = cast([*] s32, x)
 
     var v: *s32 = b
@@ -52,7 +52,7 @@
 #test
 {
     var ax: s32  = 1
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var y        = cast(*u8, x)
     #assert(#typeof(y) == *u8)
     Swag.require(y == cast(*u8, x))
@@ -61,7 +61,7 @@
 #test
 {
     var ax: s32        = 2
-    var x:  const *s32 = &ax
+    var x:  *const s32 = ref ax
     var y              = cast #unconst (*u8, x)
     #assert(#typeof(y) == *u8)
     Swag.require(y == cast #unconst (*u8, x))
@@ -70,7 +70,7 @@
 #test
 {
     var ax: s32 = 3
-    var x       = cast([*] s32, &ax)
+    var x       = cast([*] s32, ref ax)
     var y       = cast([*] u8, x)
     #assert(#typeof(y) == [*] u8)
     Swag.require(y == cast([*] u8, x))
@@ -79,7 +79,7 @@
 #test
 {
     var ax: s32  = 4
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var y        = cast([*] u8, x)
     #assert(#typeof(y) == [*] u8)
 
@@ -95,32 +95,32 @@
 #test
 {
     var ax: s32        = 5
-    var x:  const *s32 = &ax
-    var y              = cast(const *u8, x)
-    #assert(#typeof(y) == const *u8)
-    Swag.require(y == cast(const *u8, x))
+    var x:  *const s32 = ref ax
+    var y              = cast(*const u8, x)
+    #assert(#typeof(y) == *const u8)
+    Swag.require(y == cast(*const u8, x))
 }
 
 #test
 {
     var ax: s32        = 6
-    var x:  const *s32 = &ax
-    var y              = cast(const *void, x)
-    #assert(#typeof(y) == const *void)
-    Swag.require(y == cast(const *void, x))
+    var x:  *const s32 = ref ax
+    var y              = cast(*const void, x)
+    #assert(#typeof(y) == *const void)
+    Swag.require(y == cast(*const void, x))
 }
 
 #test
 {
     var ax: s32 = 8
-    var x       = cast(const [*] s32, &ax)
-    var y       = cast(const [*] u8, x)
-    #assert(#typeof(y) == const [*] u8)
-    Swag.require(y == cast(const [*] u8, x))
+    var x       = cast([*] const s32, ref ax)
+    var y       = cast([*] const u8, x)
+    #assert(#typeof(y) == [*] const u8)
+    Swag.require(y == cast([*] const u8, x))
 }
 
 #[Swag.Strict]
-alias StrictHandle = const *void?
+alias StrictHandle = maybe *const void
 
 struct PointerConstCastBox
 {
@@ -136,7 +136,7 @@ struct PointerConstCastBox
 #test
 {
     let text = "hello"
-    let ptr  = cast(const [*] u8, text)
+    let ptr  = cast([*] const u8, text)
     Swag.require(ptr == text.buffer)
     Swag.require(ptr[0] == 'h')
 }
@@ -144,8 +144,8 @@ struct PointerConstCastBox
 #test
 {
     const data: [2] u8 = [11_u8, 13_u8]
-    let ptr = cast(const [*] u8, data)
-    #assert(#typeof(ptr) == const [*] u8)
+    let ptr = cast([*] const u8, data)
+    #assert(#typeof(ptr) == [*] const u8)
     Swag.require(ptr[0] == 11_u8)
     Swag.require(ptr[1] == 13_u8)
 }
@@ -153,7 +153,7 @@ struct PointerConstCastBox
 #test
 {
     const value: PointerConstCastBox = PointerConstCastBox{value: 123}
-    let ptr = cast(const *PointerConstCastBox, value)
-    #assert(#typeof(ptr) == const *PointerConstCastBox)
+    let ptr = cast(*const PointerConstCastBox, value)
+    #assert(#typeof(ptr) == *const PointerConstCastBox)
     Swag.require(ptr.value == 123)
 }

@@ -28,7 +28,7 @@ enum OrfFixtureNote
     OmSystem
 }
 
-func makeOrfFixture(large, thumb: const [..] u8, variant: OrfFixtureNote, truncatedPreview = false)->Array!{u8}
+func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, truncatedPreview = false)->Array!{u8}
 {
     const ExifOffset = 38_u32
     const NoteOffset = 56_u32
@@ -39,20 +39,20 @@ func makeOrfFixture(large, thumb: const [..] u8, variant: OrfFixtureNote, trunca
     let noteLittleEndian = variant != .OmSystem
 
     var note: Array!{u8}
-    var writer = ByteStream.openWrite(&note)
+    var writer = ByteStream.openWrite(ref note)
     if legacy
     {
         const Header: [8] u8 = ['O', 'L', 'Y', 'M', 'P', 0, 1, 0]
         writer.writeBytes(Header)
         writer.writeLittleEndian(1_u16)
-        writeOrfEntry(&writer, 0x0100, 7, LegacySlot, NoteOffset + 26, true)
+        writeOrfEntry(ref writer, 0x0100, 7, LegacySlot, NoteOffset + 26, true)
         writer.writeLittleEndian(0_u32)
     }
     else
     {
         const OlympusHeader:  [12] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0, 'I', 'I', 3, 0]
         const OmSystemHeader: [16] u8 = ['O', 'M', ' ', 'S', 'Y', 'S', 'T', 'E', 'M', 0, 0, 0, 'M', 'M', 0, 4]
-        let header: const [..] u8 = noteLittleEndian ? OlympusHeader : OmSystemHeader
+        let header: [..] const u8 = noteLittleEndian ? OlympusHeader : OmSystemHeader
         let settingsOffset        = cast(u32, header.count) + 30
         let thumbOffset           = settingsOffset + 30
         let largeOffset           = thumbOffset + thumbBytes
@@ -66,8 +66,8 @@ func makeOrfFixture(large, thumb: const [..] u8, variant: OrfFixtureNote, trunca
             writer.writeBigEndian(2_u16)
         }
 
-        writeOrfEntry(&writer, 0x0100, 7, thumbBytes, thumbOffset, noteLittleEndian)
-        writeOrfEntry(&writer, 0x2020, 13, 1, settingsOffset, noteLittleEndian)
+        writeOrfEntry(ref writer, 0x0100, 7, thumbBytes, thumbOffset, noteLittleEndian)
+        writeOrfEntry(ref writer, 0x2020, 13, 1, settingsOffset, noteLittleEndian)
         writer.writeLittleEndian(0_u32)
         if noteLittleEndian
         {
@@ -79,24 +79,24 @@ func makeOrfFixture(large, thumb: const [..] u8, variant: OrfFixtureNote, trunca
         }
 
         let previewBytes = truncatedPreview ? largeBytes + 1 : largeBytes
-        writeOrfEntry(&writer, 0x0101, 4, 1, largeOffset, noteLittleEndian)
-        writeOrfEntry(&writer, 0x0102, 4, 1, previewBytes, noteLittleEndian)
+        writeOrfEntry(ref writer, 0x0101, 4, 1, largeOffset, noteLittleEndian)
+        writeOrfEntry(ref writer, 0x0102, 4, 1, previewBytes, noteLittleEndian)
         writer.writeLittleEndian(0_u32)
         writer.writeBytes(thumb)
         writer.writeBytes(large)
     }
 
     var result: #returntype
-    writer = ByteStream.openWrite(&result)
+    writer = ByteStream.openWrite(ref result)
     writer.writeLittleEndian(0x4949_u16)
     writer.writeLittleEndian(legacy ? 0x5352_u16 : 0x4F52_u16)
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(2_u16)
-    writeOrfEntry(&writer, 0x0112, 3, 1, 8, true)
-    writeOrfEntry(&writer, 0x8769, 4, 1, ExifOffset, true)
+    writeOrfEntry(ref writer, 0x0112, 3, 1, 8, true)
+    writeOrfEntry(ref writer, 0x8769, 4, 1, ExifOffset, true)
     writer.writeLittleEndian(0_u32)
     writer.writeLittleEndian(1_u16)
-    writeOrfEntry(&writer, 0x927C, 7, cast(u32, note.count), NoteOffset, true)
+    writeOrfEntry(ref writer, 0x927C, 7, cast(u32, note.count), NoteOffset, true)
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(note.toSlice())
     if legacy
@@ -144,6 +144,6 @@ func makeOrfFixture(large, thumb: const [..] u8, variant: OrfFixtureNote, trunca
 
     let malformed = makeOrfFixture(large.toSlice(), thumb.toSlice()[0 until 0], .Olympus, truncatedPreview: true)
     var outcome: Swag.Error
-    discard catch Image.decode("malformed.orf", malformed.toSlice()) as outcome
+    discard catch Image.decode("malformed.orf", malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

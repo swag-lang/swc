@@ -16,12 +16,12 @@ using Swag, Core, Pixel
     for icon, index in icons
     {
         let x = 8 + cast(f32, index) * 48
-        IconButton.create(&host.root, host.theme.icon(icon, 20), Math.Rectangle{x, 8, 40, 36})
-        IconButton.create(&host.root, host.theme.icon(icon, 16), Math.Rectangle{x, 52, 40, 36})
+        IconButton.create(ref host.root, host.theme.icon(icon, 20), Math.Rectangle{x, 8, 40, 36})
+        IconButton.create(ref host.root, host.theme.icon(icon, 16), Math.Rectangle{x, 52, 40, 36})
     }
 
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, "themeicons.reader-actions.paper")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "themeicons.reader-actions.paper")
 }
 
 // Pins the shared application glyphs at the two sizes where standard chrome uses them.
@@ -35,12 +35,12 @@ using Swag, Core, Pixel
     for icon, idx in icons
     {
         let x = 8 + cast(f32, idx) * 48
-        IconButton.create(&host.root, host.theme.icon(icon, 20), Math.Rectangle{x, 8, 40, 36})
-        IconButton.create(&host.root, host.theme.icon(icon, 16), Math.Rectangle{x, 52, 40, 36})
+        IconButton.create(ref host.root, host.theme.icon(icon, 20), Math.Rectangle{x, 8, 40, 36})
+        IconButton.create(ref host.root, host.theme.icon(icon, 16), Math.Rectangle{x, 52, 40, 36})
     }
 
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, "themeicons.application-actions")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "themeicons.application-actions")
 }
 
 // Generic document and media actions come from the same atlas in every application.
@@ -58,11 +58,11 @@ using Swag, Core, Pixel
     {
         let x = 8 + cast(f32, (idx % 5)) * 48
         let y = 8 + cast(f32, (idx / 5)) * 44
-        IconButton.create(&host.root, host.theme.icon(icon, 20), Math.Rectangle{x, y, 40, 36})
+        IconButton.create(ref host.root, host.theme.icon(icon, 20), Math.Rectangle{x, y, 40, 36})
     }
 
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, "themeicons.document-media-actions")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "themeicons.document-media-actions")
 }
 
 // The standard appearance action occupies the caption slot immediately before native controls
@@ -75,30 +75,30 @@ using Swag, Core, Pixel
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 
-    let button = AppearanceButton.create(&host.surface)
+    let button = AppearanceButton.create(ref host.surface)
     host.surfaceWnd.sendResizeEvent()
-    Swag.require(button.parent == &host.surfaceWnd)
+    Swag.require(button.parent == ref host.surfaceWnd)
     Swag.require(host.surfaceWnd.captionButtons.count == 1)
     Swag.require(button.position.right() < host.surfaceWnd.clientRect().right())
 
     var themeChanges, languageChanges, aboutRequests: u32
-    button.sigThemeChanged += func|count = &themeChanges|(_)
+    button.sigThemeChanged += func|count = ref themeChanges|(_)
     {
-        count[] += 1
+        deref count += 1
     }
 
-    button.sigLanguageChanged += func|count = &languageChanges|(appearance)
+    button.sigLanguageChanged += func|count = ref languageChanges|(appearance)
     {
         Swag.require(appearance.language == "fr")
-        count[] += 1
+        deref count += 1
     }
 
-    button.sigAboutRequested += func|count = &aboutRequests|(_)
+    button.sigAboutRequested += func|count = ref aboutRequests|(_)
     {
-        count[] += 1
+        deref count += 1
     }
 
     let encre  = ThemeColors.encrePalette().ground
@@ -131,29 +131,29 @@ using Swag, Core, Pixel
 
     // The first page names the palette and the language in force.
     var options: OptionSheet.Page
-    button.describeAppearance(&options)
+    button.describeAppearance(ref options)
     Swag.require(options.rows[0].value == strings().appearance_System)
     Swag.require(options.rows[2].kind == .Action and options.rows[2].closesSheet)
 
     // From the title bar the sheet joins its button and is drawn above the content of the window.
     var sheetChecked: bool
-    host.app.sigFrame += func|host = &host, button, checked = &sheetChecked|(_)
+    host.app.sigFrame += func|host = ref host, button, checked = ref sheetChecked|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if checked[] or not sheet
+        if deref checked or not sheet
         {
             return
         }
 
         host.finishAnimations()
-        Swag.require(sheet.parent == &host.surfaceWnd and not sheet.opensUp)
+        Swag.require(sheet.parent == ref host.surfaceWnd and not sheet.opensUp)
         Swag.require(Math.abs(sheet.localToSurface(Math.Point{0, sheet.body.y}).y - button.surfaceRect().bottom() - sheet.themeMetrics().menuPopup_AnchorGap) < 0.5)
         Swag.require(sheet.activateRow(strings().appearance_Theme))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appearancebutton.sheet.caption")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appearancebutton.sheet.caption")
         sheet.close()
-        checked[] = true
+        deref checked = true
     }
 
     host.clickWnd(button)
@@ -164,13 +164,13 @@ using Swag, Core, Pixel
     let sub   = MenuCtrl.createPopup(popup)
     sub.addItem("Swag", "Gui.Appearance.Test")
     popup.addPopup("Theme", sub)
-    Swag.require(popup.parent == &host.surfaceWnd)
-    Swag.require(sub.parent == &host.surfaceWnd)
+    Swag.require(popup.parent == ref host.surfaceWnd)
+    Swag.require(sub.parent == ref host.surfaceWnd)
 
     var popupChecked: bool
-    host.app.sigFrame += func|host = &host, button, popup, sub, checked = &popupChecked|(_)
+    host.app.sigFrame += func|host = ref host, button, popup, sub, checked = ref popupChecked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -181,10 +181,10 @@ using Swag, Core, Pixel
         let submenuOpened = host.openPopupSubMenu("Theme")
         Swag.require(submenuOpened)
         Swag.require(sub.surfaceRect().y < host.surfaceWnd.stripHeight())
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appearancebutton.popup.caption")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appearancebutton.popup.caption")
         sub.setEndModal(null)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal(button, autoDestroy: true)

@@ -84,7 +84,7 @@ private func sampleDocument()->Document
 {
     let source = sampleDocument()
     let bytes  = expect source.encode()
-    Swag.require(Slice.equals(bytes.toSlice()[bytes.count - 6 until bytes.count], cast(const [..] u8, "%%EOF\n")))
+    Swag.require(Slice.equals(bytes.toSlice()[bytes.count - 6 until bytes.count], cast([..] const u8, "%%EOF\n")))
     Swag.require(bytes.count > 400)
     Swag.require(cast(string, bytes.toSlice()[0 to 7]) == "%PDF-1.7")
 
@@ -174,7 +174,7 @@ private func sampleDocument()->Document
     defer discard catch File.delete(fileName)
 
     var file = expect File.openWrite(fileName)
-    expect Pdf.writeGeneratedDocument(&file, Count, func||(index)->Page fail
+    expect Pdf.writeGeneratedDocument(ref file, Count, func||(index)->Page fail
     {
         return Page.create(100 + cast(f32, index & 1), 120)
     })
@@ -252,7 +252,7 @@ private func sampleDocument()->Document
     let bytes = expect document.encode()
     let text  = String.from(cast(string, bytes.toSlice()))
 
-    func occurrences(text: const *String, term: string)->u64
+    func occurrences(text: *const String, term: string)->u64
     {
         var count, start: u64
         while true
@@ -268,8 +268,8 @@ private func sampleDocument()->Document
         }
     }
 
-    Swag.require(occurrences(&text, "/Subtype /Image") == 5)
-    Swag.require(occurrences(&text, " /SMask ") == 2)
+    Swag.require(occurrences(ref text, "/Subtype /Image") == 5)
+    Swag.require(occurrences(ref text, " /SMask ") == 2)
     let decoded = expect Document.decode(bytes.toSlice())
     for page in decoded.pages
     {
@@ -332,14 +332,14 @@ private func sampleDocument()->Document
     defer discard catch File.delete(fileName)
 
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 5 0 R >>")
-    addObject(&bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 6 0 R >>")
-    addStreamObject(&bytes, 5, "", cast(const [..] u8, "2 2 20 12 re f"))
-    addStreamObject(&bytes, 6, "/Filter /UnsupportedForStreamingTest", cast(const [..] u8, "deferred"))
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 5 0 R >>")
+    addObject(ref bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 6 0 R >>")
+    addStreamObject(ref bytes, 5, "", cast([..] const u8, "2 2 20 12 re f"))
+    addStreamObject(ref bytes, 6, "/Filter /UnsupportedForStreamingTest", cast([..] const u8, "deferred"))
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var reader = expect Reader.open(fileName)
@@ -354,16 +354,16 @@ private func sampleDocument()->Document
     Swag.require(transparent.pixelColor(0, 0).a == 0)
 
     var deferredErrorOutcome: Swag.Error
-    discard catch reader.loadPage(1) as deferredErrorOutcome
+    discard catch reader.loadPage(1) into deferredErrorOutcome
     let deferredError = deferredErrorOutcome.value()
     Swag.require(deferredError != null)
     var rangeErrorOutcome: Swag.Error
-    discard catch reader.loadPage(2) as rangeErrorOutcome
+    discard catch reader.loadPage(2) into rangeErrorOutcome
     let rangeError = rangeErrorOutcome.value()
     Swag.require(rangeError != null)
 
     var eagerErrorOutcome: Swag.Error
-    discard catch Document.load(fileName) as eagerErrorOutcome
+    discard catch Document.load(fileName) into eagerErrorOutcome
     let eagerError = eagerErrorOutcome.value()
     Swag.require(eagerError != null)
 }
@@ -371,13 +371,13 @@ private func sampleDocument()->Document
 #test
 {
     var errorOutcome: Swag.Error
-    discard catch Document.decode("not a PDF") as errorOutcome
+    discard catch Document.decode("not a PDF") into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null)
 
     var empty = Document.create()
     var emptyErrorOutcome: Swag.Error
-    discard catch empty.encode() as emptyErrorOutcome
+    discard catch empty.encode() into emptyErrorOutcome
     let emptyError = emptyErrorOutcome.value()
     Swag.require(emptyError != null)
 }
@@ -403,15 +403,15 @@ private func sampleDocument()->Document
 {
     const compressed: [9] u8 = [0x78, 0x9C, 0xE3, 0x04, 0x00, 0x00, 0x0A, 0x00, 0x0A]
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 4 0 R >>")
-    bytes.add(cast(const [..] u8, "4 0 obj\n<< /Length 5 0 R /Filter /FlateDecode >>\nstream\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 4 0 R >>")
+    bytes.add(cast([..] const u8, "4 0 obj\n<< /Length 5 0 R /Filter /FlateDecode >>\nstream\n"))
     bytes.add(compressed)
-    bytes.add(cast(const [..] u8, "endstream\nendobj\n"))
-    addObject(&bytes, 5, "9")
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "endstream\nendobj\n"))
+    addObject(ref bytes, 5, "9")
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
 
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(document.pages.count == 1)
@@ -423,12 +423,12 @@ private func sampleDocument()->Document
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [10 20 110 70] /Resources << >> /Contents 4 0 R >>")
-    addStreamObject(&bytes, 4, "", cast(const [..] u8, "10 20 5 5 re f"))
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [10 20 110 70] /Resources << >> /Contents 4 0 R >>")
+    addStreamObject(ref bytes, 4, "", cast([..] const u8, "10 20 5 5 re f"))
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
 
     let document = expect Document.decode(bytes.toSlice())
     let page     = document.pages[0]
@@ -444,14 +444,14 @@ private func sampleDocument()->Document
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [-50 -50 100 200] /Resources << >> /Contents 4 0 R >>")
-    addStreamObject(&bytes, 4, "", cast(const [..] u8, ""))
-    addObject(&bytes, 5, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [300 300 400 400] /Resources << >> /Contents 6 0 R >>")
-    addStreamObject(&bytes, 6, "", cast(const [..] u8, ""))
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [-50 -50 100 200] /Resources << >> /Contents 4 0 R >>")
+    addStreamObject(ref bytes, 4, "", cast([..] const u8, ""))
+    addObject(ref bytes, 5, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [300 300 400 400] /Resources << >> /Contents 6 0 R >>")
+    addStreamObject(ref bytes, 6, "", cast([..] const u8, ""))
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
 
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(document.pages[0].width == 100 and document.pages[0].height == 100)
@@ -463,8 +463,8 @@ private func sampleDocument()->Document
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "Content-Type: application/pdf; some mail preamble\n\n"))
-    bytes.add(singlePagePdf("", cast(const [..] u8, "0 0 5 5 re f"), "").toSlice())
+    bytes.add(cast([..] const u8, "Content-Type: application/pdf; some mail preamble\n\n"))
+    bytes.add(singlePagePdf("", cast([..] const u8, "0 0 5 5 re f"), "").toSlice())
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(document.pages.count == 1)
     discard onlyItem(document.pages[0], .Path)
@@ -512,7 +512,7 @@ private func sampleDocument()->Document
 }
 
 // Writes `bytes` to a temporary file and returns its path.
-private func writeTemporaryPdf(tag: string, bytes: const [..] u8)->String fail
+private func writeTemporaryPdf(tag: string, bytes: [..] const u8)->String fail
 {
     let directory = Env.getSpecialDirectory(.Temp)
     var result: #returntype = Path.combine(directory.toString(), Format.toString("gui_pdf_%_%.pdf", tag, Guid64.random()).toString())
@@ -534,7 +534,7 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
 
     func append(bytes: *Array!{u8}, text: string)
     {
-        bytes.add(cast(const [..] u8, text))
+        bytes.add(cast([..] const u8, text))
     }
 
     func appendObject(bytes: *Array!{u8}, offsets: [..] u64, number: u64, body: string)
@@ -554,29 +554,29 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
         return result
     }
 
-    append(&result, "%PDF-1.4\n")
-    appendObject(&result, offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    appendObject(&result, offsets, 2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-    appendObject(&result, offsets, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>")
-    appendObject(&result, offsets, 4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    appendObject(&result, offsets, 5, contentObject(word).toString())
+    append(ref result, "%PDF-1.4\n")
+    appendObject(ref result, offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    appendObject(ref result, offsets, 2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    appendObject(ref result, offsets, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>")
+    appendObject(ref result, offsets, 4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    appendObject(ref result, offsets, 5, contentObject(word).toString())
 
     let firstXref = result.count
-    append(&result, "xref\n0 6\n0000000000 65535 f \n")
+    append(ref result, "xref\n0 6\n0000000000 65535 f \n")
     for number in 1 to 5
     {
-        append(&result, Format.toString("%{010} 00000 n \n", offsets[number]).toString())
+        append(ref result, Format.toString("%{010} 00000 n \n", offsets[number]).toString())
     }
 
-    append(&result, Format.toString("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%\n%%EOF\n", firstXref).toString())
+    append(ref result, Format.toString("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%\n%%EOF\n", firstXref).toString())
 
     // The update: object five again, then a section naming only it.
-    appendObject(&result, offsets, 5, contentObject(updated).toString())
+    appendObject(ref result, offsets, 5, contentObject(updated).toString())
     let secondXref = result.count
-    append(&result, "xref\n5 1\n")
+    append(ref result, "xref\n5 1\n")
     let row = looseXrefRow ? "%\t0\tn\r\n" : "%{010} 00000 n \n"
-    append(&result, Format.toString(row, offsets[5]).toString())
-    append(&result, Format.toString("trailer\n<< /Size 6 /Root 1 0 R /Prev % >>\nstartxref\n%\n%%EOF\n", firstXref, secondXref).toString())
+    append(ref result, Format.toString(row, offsets[5]).toString())
+    append(ref result, Format.toString("trailer\n<< /Size 6 /Root 1 0 R /Prev % >>\nstartxref\n%\n%%EOF\n", firstXref, secondXref).toString())
     return result
 }
 
@@ -640,7 +640,7 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
         Swag.require(reader.parser.objects.tryFind(5) == null)
         Swag.require(reader.metadata().producer.isEmpty())
         var page = expect reader.loadPage(0)
-        Swag.require(pageText(&page) == "second")
+        Swag.require(pageText(ref page) == "second")
     }
 }
 
@@ -653,10 +653,10 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
 #test
 {
     let content  = "q 20 20 60 40 re W n 30 30 m 70 30 l 70 50 l 30 50 l h f Q q 20 20 20 20 re W n 10 10 m 90 10 l 90 60 l h f Q"
-    let document = expect Document.decode(singlePagePdf("", cast(const [..] u8, content), cast(const [..] u8, ""), "[0 0 200 100]").toSlice())
+    let document = expect Document.decode(singlePagePdf("", cast([..] const u8, content), cast([..] const u8, ""), "[0 0 200 100]").toSlice())
     let page     = document.pages[0]
 
-    var paths: Array!{const *Pdf.Item}
+    var paths: Array!{*const Pdf.Item}
     for item in page.items where item.kind == .Path
     {
         paths.add(item)
@@ -679,11 +679,11 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
     defer discard catch File.delete(fileName)
 
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [1 << /S /r >> 3 << /S /D /P (A-) >> 5 << /S /A /St 27 >> 6 << /P (Cover) >>] >> >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 7 /Kids [3 0 R 3 0 R 3 0 R 3 0 R 3 0 R 3 0 R 3 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> >>")
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [1 << /S /r >> 3 << /S /D /P (A-) >> 5 << /S /A /St 27 >> 6 << /P (Cover) >>] >> >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 7 /Kids [3 0 R 3 0 R 3 0 R 3 0 R 3 0 R 3 0 R 3 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> >>")
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var reader = expect Reader.open(fileName)

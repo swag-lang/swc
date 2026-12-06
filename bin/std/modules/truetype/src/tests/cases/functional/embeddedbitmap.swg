@@ -14,7 +14,7 @@ enum FixtureBitmap
     UnsupportedDepth
 }
 
-func replaceBitmapTable(font: *Array!{u8}, oldTag, newTag: u32, data: const [..] u8)
+func replaceBitmapTable(font: *Array!{u8}, oldTag, newTag: u32, data: [..] const u8)
 {
     for index in readBigU16(font, 4)
     {
@@ -47,36 +47,36 @@ func buildEmbeddedBitmapFont(indexFormat: u16, fixture = FixtureBitmap.Ink, glyp
 
     var locations: Array!{u8}
     locations.resize(64 + indexSize)
-    writeBigU32(&locations, 0, 0x00020000)
-    writeBigU32(&locations, 4, 1)      // One bitmap size record.
-    writeBigU32(&locations, 8, 56)     // Index array offset.
-    writeBigU32(&locations, 12, 8 + indexSize)
-    writeBigU32(&locations, 16, 1)     // One index header.
-    writeBigU16(&locations, 48, glyphIndex)
-    writeBigU16(&locations, 50, glyphIndex)
+    writeBigU32(ref locations, 0, 0x00020000)
+    writeBigU32(ref locations, 4, 1)      // One bitmap size record.
+    writeBigU32(ref locations, 8, 56)     // Index array offset.
+    writeBigU32(ref locations, 12, 8 + indexSize)
+    writeBigU32(ref locations, 16, 1)     // One index header.
+    writeBigU16(ref locations, 48, glyphIndex)
+    writeBigU16(ref locations, 50, glyphIndex)
     locations[52] = 11     // Horizontal pixels per em.
     locations[53] = 12     // Vertical pixels per em.
     locations[54] = fixture == .UnsupportedDepth ? 2 : 1
     locations[55] = 1     // Horizontal bitmap metrics.
-    writeBigU16(&locations, 56, glyphIndex)
-    writeBigU16(&locations, 58, glyphIndex)
-    writeBigU32(&locations, 60, fixture == .InvalidIndexOffset ? Swag.U32.Max : 8)
-    writeBigU16(&locations, 64, indexFormat)
-    writeBigU16(&locations, 66, variableLength ? 7 : 5)
-    writeBigU32(&locations, 68, fixture == .InvalidImageOffset ? Swag.U32.Max : 4)
+    writeBigU16(ref locations, 56, glyphIndex)
+    writeBigU16(ref locations, 58, glyphIndex)
+    writeBigU32(ref locations, 60, fixture == .InvalidIndexOffset ? Swag.U32.Max : 8)
+    writeBigU16(ref locations, 64, indexFormat)
+    writeBigU16(ref locations, 66, variableLength ? 7 : 5)
+    writeBigU32(ref locations, 68, fixture == .InvalidImageOffset ? Swag.U32.Max : 4)
 
     var images: Array!{u8}
     images.resize(4)
-    writeBigU32(&images, 0, 0x00020000)
+    writeBigU32(ref images, 0, 0x00020000)
     if variableLength
     {
-        writeBigU32(&locations, 72, fixture == .ReversedImageOffsets ? 12 : 0)
-        writeBigU32(&locations, 76, 10)
+        writeBigU32(ref locations, 72, fixture == .ReversedImageOffsets ? 12 : 0)
+        writeBigU32(ref locations, 76, 10)
         images.add(metrics)
     }
     else
     {
-        writeBigU32(&locations, 72, 2)
+        writeBigU32(ref locations, 72, 2)
         for metric, index in metrics
         {
             locations[76 + index] = metric
@@ -92,8 +92,8 @@ func buildEmbeddedBitmapFont(indexFormat: u16, fixture = FixtureBitmap.Ink, glyp
     }
 
     var font = loadFontBytes("arial.ttf")
-    replaceBitmapTable(&font, imageTag('f'_u32, 'p'_u32, 'g'_u32, 'm'_u32), imageTag('E'_u32, 'B'_u32, 'L'_u32, 'C'_u32), locations.toSlice())
-    replaceBitmapTable(&font, imageTag('p'_u32, 'r'_u32, 'e'_u32, 'p'_u32), imageTag('E'_u32, 'B'_u32, 'D'_u32, 'T'_u32), images.toSlice())
+    replaceBitmapTable(ref font, imageTag('f'_u32, 'p'_u32, 'g'_u32, 'm'_u32), imageTag('E'_u32, 'B'_u32, 'L'_u32, 'C'_u32), locations.toSlice())
+    replaceBitmapTable(ref font, imageTag('p'_u32, 'r'_u32, 'e'_u32, 'p'_u32), imageTag('E'_u32, 'B'_u32, 'D'_u32, 'T'_u32), images.toSlice())
     return font
 }
 
@@ -101,7 +101,7 @@ func checkBitmapGlyph(face: *Face)
 {
     Swag.require(face.glyph.index == 3 and face.glyph.outline.pointCount == 0)
     Swag.require(face.glyph.bitmapLeft == -2 and face.glyph.bitmapTop == 3)
-    let bitmap = &face.glyph.bitmap
+    let bitmap = ref face.glyph.bitmap
     Swag.require(bitmap.width == 3 and bitmap.rows == 3 and bitmap.pitch == 3)
     Swag.require(bitmap.pixelMode == .Gray)
     let expected: [9] u8 = [255, 0, 255, 0, 255, 255, 0, 255, 255]
@@ -189,8 +189,8 @@ func checkBitmapGlyph(face: *Face)
     defer face.destroy()
     expect face.setPixelSize(11, 12)
     expect face.loadChar('A', .Render)
-    let bitmap    = &face.glyph.bitmap
-    let reference = &baseline.glyph.bitmap
+    let bitmap    = ref face.glyph.bitmap
+    let reference = ref baseline.glyph.bitmap
     Swag.require(face.glyph.outline.pointCount > 0 and bitmap.width > 0)
     Swag.require(bitmap.width == reference.width and bitmap.rows == reference.rows)
     Swag.require(face.glyph.bitmapLeft == baseline.glyph.bitmapLeft and face.glyph.bitmapTop == baseline.glyph.bitmapTop)

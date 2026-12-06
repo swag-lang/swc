@@ -66,10 +66,10 @@ private const EncodeOffsets = cast(Simd.U8x16, [
     256 + '+' - 62, 256 + '/' - 63, 0, 0])
 
 // Encodes bytes as standard base64 text, with `=` padding and no line breaks.
-func encode(bytes: const [..] u8)->String
+func encode(bytes: [..] const u8)->String
 {
     #[Swag.Inline]
-    func encodeBlock(input: const [*] u8)->Simd.U8x16
+    func encodeBlock(input: [*] const u8)->Simd.U8x16
     {
         // Duplicate the middle byte of each triple to expose two overlapping 16-bit words.
         // The high and low halves of the products shift the four sextets into byte lanes.
@@ -164,7 +164,7 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
     }
 
     #[Swag.Inline]
-    func decodeBlock(input: const [*] u8)->{ decoded: Simd.U8x16, valid: bool }
+    func decodeBlock(input: [*] const u8)->{ decoded: Simd.U8x16, valid: bool }
     {
         let bytes   = Simd.load(input)
         let high    = cast #bit(Simd.U8x16, cast #bit(Simd.U16x8, bytes) >> 4) & 15

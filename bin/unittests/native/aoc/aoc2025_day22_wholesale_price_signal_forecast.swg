@@ -46,7 +46,7 @@ func sequenceIndex(change0, change1, change2, change3: s32)->u32
     return result
 }
 
-func analyzeForecast(initialSecrets: const [..] u32)->MarketForecast
+func analyzeForecast(initialSecrets: [..] const u32)->MarketForecast
 {
     var result: MarketForecast
 

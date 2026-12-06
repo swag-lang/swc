@@ -10,7 +10,7 @@ const MinCapacity = 8_u64
 
 struct DynString
 {
-    data:     [*] u8?
+    data:     maybe [*] u8
     count:    u64
     capacity: u64
 }
@@ -39,16 +39,16 @@ func reserve(s: *DynString, want: u64)
 
     if s.data
     {
-        s.data = cast([*] u8?, testRealloc(s.data, newCap))
+        s.data = cast(maybe [*] u8, testRealloc(s.data, newCap))
     }
     else
     {
-        s.data = cast([*] u8?, testAlloc(newCap))
+        s.data = cast(maybe [*] u8, testAlloc(newCap))
     }
     s.capacity = newCap
 }
 
-func storeBytes(s: *DynString, src: const [*] u8, len: u64)
+func storeBytes(s: *DynString, src: [*] const u8, len: u64)
 {
     reserve(s, len)
     let data = unwrap s.data
@@ -59,7 +59,7 @@ func storeBytes(s: *DynString, src: const [*] u8, len: u64)
     s.count = len
 }
 
-func appendBytes(s: *DynString, src: const [*] u8?, len: u64)
+func appendBytes(s: *DynString, src: maybe [*] const u8, len: u64)
 {
     if len == 0
     {
@@ -133,7 +133,7 @@ impl DynString
         {
             return
         }
-        storeBytes(me, cast(const [*] u8, text.buffer), len)
+        storeBytes(me, cast([*] const u8, text.buffer), len)
     }
 
     // Read a byte: `let c = s[i]`
@@ -152,18 +152,18 @@ impl DynString
     }
 
     // Append: `s += "world"`
-    mtd(op: Swag.Operator) opAssign(text: string)
+    mtd opAssign!{op: Swag.Operator}(text: string)
         where op == .AddAssign
     {
         let len = cast(u64, text.count)
         if len > 0
         {
-            appendBytes(me, cast(const [*] u8, text.buffer), len)
+            appendBytes(me, cast([*] const u8, text.buffer), len)
         }
     }
 
     // Append: `s += other`
-    mtd(op: Swag.Operator) opAssign(other: DynString)
+    mtd opAssign!{op: Swag.Operator}(other: DynString)
         where op == .AddAssign
     {
         if other.count > 0

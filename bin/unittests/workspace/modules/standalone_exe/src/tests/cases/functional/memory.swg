@@ -23,14 +23,14 @@ impl Swag.IAllocator for RequestRecorder
 {
     mtd impl alloc(request: *Swag.AllocatorRequest)
     {
-        .last           = request[]
+        .last           = deref request
         .allocations    += 1
-        request.address = &.storage
+        request.address = ref .storage
     }
 
     mtd impl free(request: *Swag.AllocatorRequest)
     {
-        .last  = request[]
+        .last  = deref request
         .frees += 1
         request.address = null
     }
@@ -45,13 +45,13 @@ impl Swag.IAllocator for RequestRecorder
     var contextRecorder:  RequestRecorder
     var explicitRecorder: RequestRecorder
     let previous = Swag.getContext()
-    var context  = previous[]
-    context.allocator = &contextRecorder
-    Swag.setContext(&context)
+    var context  = deref previous
+    context.allocator = ref contextRecorder
+    Swag.setContext(ref context)
     defer Swag.setContext(previous)
 
     let fromContext = Memory.alloc(17, alignment: 16, hint: "context allocation")
-    Swag.require(fromContext == cast([*] void, &contextRecorder.storage))
+    Swag.require(fromContext == cast([*] void, ref contextRecorder.storage))
     Swag.require(contextRecorder.allocations == 1)
     Swag.require(contextRecorder.last.size == 17)
     Swag.require(contextRecorder.last.alignment == 16)
@@ -60,9 +60,9 @@ impl Swag.IAllocator for RequestRecorder
     Swag.require(contextRecorder.last.oldSize == 0)
     Swag.require(contextRecorder.last.callerLoc.fileName == #curlocation.fileName)
 
-    let explicit: Swag.IAllocator = &explicitRecorder
+    let explicit: Swag.IAllocator = ref explicitRecorder
     let fromExplicit = Memory.alloc(33, explicit, 32, "explicit allocation")
-    Swag.require(fromExplicit == cast([*] void, &explicitRecorder.storage))
+    Swag.require(fromExplicit == cast([*] void, ref explicitRecorder.storage))
     Swag.require(contextRecorder.allocations == 1)
     Swag.require(explicitRecorder.allocations == 1)
     Swag.require(explicitRecorder.last.size == 33)

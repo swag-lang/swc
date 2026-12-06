@@ -64,16 +64,16 @@ private func panicAllocationFailure(operation: string, request: *AllocatorReques
     var storage:        [1024] u8
     var stackAllocator: AllocationPanicBufferAllocator
     var message:        ConcatBuffer
-    message.allocator = &stackAllocator
+    message.allocator = ref stackAllocator
     message.setFirstBucket(storage)
-    appendAllocationFailure(&message, operation, request[], includeOldAllocation)
+    appendAllocationFailure(ref message, operation, deref request, includeOldAllocation)
     Swag.panic(cast(string, unwrap message.toSlice()), request.callerLoc)
 }
 
 // Asserts that the `size` bytes at `buffer` were allocated by `allocator`.
 //
 // A null `allocator` selects the context allocator. A null `buffer` performs no check.
-func assertIsAllocated(buffer: [*] void?, size: u64, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func assertIsAllocated(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not buffer
     {
@@ -88,14 +88,14 @@ func assertIsAllocated(buffer: [*] void?, size: u64, allocator: IAllocator? = nu
         .hint      = hint
     }
 
-    (allocator orelse Swag.getContext().allocator)!.assertAllocated(&req)
+    (allocator orelse Swag.getContext().allocator)!.assertAllocated(ref req)
 }
 
 // Releases the `size` bytes at `buffer` through `allocator`.
 //
 // A null `allocator` selects the context allocator. A null `buffer` does nothing.
 #[Swag.Inline]
-func free(buffer: [*] void?, size: u64, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func free(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not buffer
     {
@@ -110,13 +110,13 @@ func free(buffer: [*] void?, size: u64, allocator: IAllocator? = null, hint: str
         .hint      = hint
     }
 
-    (allocator orelse Swag.getContext().allocator)!.free(&req)
+    (allocator orelse Swag.getContext().allocator)!.free(ref req)
 }
 
 // Releases every allocation owned by `allocator`, when the allocator supports it.
 //
 // A null `allocator` selects the context allocator.
-func freeAll(allocator: IAllocator?, hint: string? = null, loc = #callerlocation)
+func freeAll(allocator: maybe IAllocator, hint: maybe string = null, loc = #callerlocation)
 {
     with var req: AllocatorRequest
     {
@@ -124,7 +124,7 @@ func freeAll(allocator: IAllocator?, hint: string? = null, loc = #callerlocation
         .hint      = hint
     }
 
-    (allocator orelse Swag.getContext().allocator)!.freeAll(&req)
+    (allocator orelse Swag.getContext().allocator)!.freeAll(ref req)
 }
 
 // Resizes the allocation at `buffer` from `oldSize` to `newSize` bytes and returns its possibly moved address.
@@ -132,12 +132,12 @@ func freeAll(allocator: IAllocator?, hint: string? = null, loc = #callerlocation
 // The contents are preserved up to the smaller size. A null `allocator` selects the context
 // allocator, and a zero `alignment` the default one. A zero `newSize` or an allocation failure
 // raises a panic, so the result is never null.
-func realloc(buffer: [*] void?,
+func realloc(buffer: maybe [*] void,
              newSize: u64,
              oldSize: u64,
-             allocator: IAllocator? = null,
+             allocator: maybe IAllocator = null,
              alignment: u32 = 0,
-             hint: string? = null,
+             hint: maybe string = null,
              loc = #callerlocation)->[*] void
 {
     with var req: AllocatorRequest
@@ -152,15 +152,15 @@ func realloc(buffer: [*] void?,
 
     if not newSize
     {
-        panicAllocationFailure("Memory.realloc", &req, true)
+        panicAllocationFailure("Memory.realloc", ref req, true)
     }
 
-    (allocator orelse Swag.getContext().allocator)!.realloc(&req)
+    (allocator orelse Swag.getContext().allocator)!.realloc(ref req)
 
     if not req.address
     {
         req.address = buffer
-        panicAllocationFailure("Memory.realloc", &req, true)
+        panicAllocationFailure("Memory.realloc", ref req, true)
     }
 
     return unwrap req.address
@@ -171,7 +171,7 @@ func realloc(buffer: [*] void?,
 // A null `allocator` selects the context allocator, and a zero `alignment` the default one. A zero
 // `size` or an allocation failure raises a panic, so the result is never null.
 #[Swag.Inline]
-func alloc(size: u64, allocator: IAllocator? = null, alignment: u32 = 0, hint: string? = null, loc = #callerlocation)->[*] void
+func alloc(size: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->[*] void
 {
     var selected = allocator
     if size != 0
@@ -180,9 +180,9 @@ func alloc(size: u64, allocator: IAllocator? = null, alignment: u32 = 0, hint: s
         // equivalent copies from a shared library, keep the interface's normal dispatch.
         selected = unwrap (selected orelse Swag.getContext().allocator)
         let expected: typeinfo = Swag.Allocator
-        if cast(const *void, Swag.kindOf(selected)) == cast(const *void, expected)
+        if cast(*const void, Swag.kindOf(selected)) == cast(*const void, expected)
         {
-            let runtime = cast(*Swag.Allocator?, selected.buffer)
+            let runtime = cast(maybe *Swag.Allocator, selected.buffer)
             if runtime
             {
                 let address = runtime.allocateFast(size, alignment)
@@ -204,14 +204,14 @@ func alloc(size: u64, allocator: IAllocator? = null, alignment: u32 = 0, hint: s
 
     if not size
     {
-        panicAllocationFailure("Memory.alloc", &req, false)
+        panicAllocationFailure("Memory.alloc", ref req, false)
     }
 
-    (selected orelse Swag.getContext().allocator)!.alloc(&req)
+    (selected orelse Swag.getContext().allocator)!.alloc(ref req)
 
     if not req.address
     {
-        panicAllocationFailure("Memory.alloc", &req, false)
+        panicAllocationFailure("Memory.alloc", ref req, false)
     }
 
     return unwrap req.address
@@ -221,7 +221,7 @@ func alloc(size: u64, allocator: IAllocator? = null, alignment: u32 = 0, hint: s
 //
 // A zero `size` or an allocation failure raises a panic, so the result is never null. The bytes
 // stay allocated until [[Core.Memory.releaseTemporaryAllocations]].
-func tempAlloc(size: u64, alignment: u32 = 0, hint: string? = null, loc = #callerlocation)->[*] void
+func tempAlloc(size: u64, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->[*] void
 {
     with var req: AllocatorRequest
     {
@@ -233,13 +233,13 @@ func tempAlloc(size: u64, alignment: u32 = 0, hint: string? = null, loc = #calle
 
     if not size
     {
-        panicAllocationFailure("Memory.tempAlloc", &req, false)
+        panicAllocationFailure("Memory.tempAlloc", ref req, false)
     }
 
-    Swag.getContext().tempAllocator.IAllocator.alloc(&req)
+    Swag.getContext().tempAllocator.IAllocator.alloc(ref req)
     if not req.address
     {
-        panicAllocationFailure("Memory.tempAlloc", &req, false)
+        panicAllocationFailure("Memory.tempAlloc", ref req, false)
     }
 
     return unwrap req.address

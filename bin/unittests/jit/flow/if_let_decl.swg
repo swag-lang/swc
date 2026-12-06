@@ -1,6 +1,6 @@
 #global private
 
-func jitRetNothing()->string? => null
+func jitRetNothing()->maybe string => null
 
 func jitIfLetSimple()->s32
 {

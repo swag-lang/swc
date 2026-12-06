@@ -54,7 +54,7 @@ func localFree(ptr: *void, size: u64)
     req.address = ptr
     req.size    = size
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.free(&req)
+    allocItf.free(ref req)
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -72,7 +72,7 @@ func localFree(ptr: *void, size: u64)
     depUafInitializeGlobalOwned()
     let old = depUafBorrowGlobalOwned()
     depUafReleaseGlobalOwned()     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(old[] == 9)       // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)       // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -81,10 +81,10 @@ func localFree(ptr: *void, size: u64)
     depUafInitializeGlobalOwned()
     let old = depUafBorrowGlobalOwned()
     depUafReleaseAndRestoreGlobalOwned()     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 
     let stale = depUafBorrowGlobalOwned()
-    Swag.require(stale[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref stale == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -93,10 +93,10 @@ func localFree(ptr: *void, size: u64)
     depUafInitializeGlobalOwned()
     let old = depUafBorrowGlobalOwned()
     depUafReleaseAndReturnBeforeResetGlobalOwned(true)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 
     let stale = depUafBorrowGlobalOwned()
-    Swag.require(stale[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref stale == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -105,10 +105,10 @@ func localFree(ptr: *void, size: u64)
     depUafInitializeGlobalOwned()
     let old = depUafBorrowGlobalOwned()
     depUafReleaseThenMaybeResetGlobalOwned(false)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 
     let stale = depUafBorrowGlobalOwned()
-    Swag.require(stale[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref stale == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -120,10 +120,10 @@ func localFree(ptr: *void, size: u64)
     {
         try depUafReleaseTryBeforeResetGlobalOwned()     // swc-expected-note {{sanity_note_pointer_released_here}}
     }
-    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 
     let stale = depUafBorrowGlobalOwned()
-    Swag.require(stale[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref stale == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -132,9 +132,9 @@ func localFree(ptr: *void, size: u64)
     depUafInitializeGlobalOwned()
     let old = depUafBorrowGlobalOwned()
     depUafReplaceAndReleaseGlobalOwned()     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(old[] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 
     let current = depUafBorrowGlobalOwned()
-    Swag.require(current[] == 12)
+    Swag.require(deref current == 12)
     Memory.free(current, #sizeof(s32))
 }

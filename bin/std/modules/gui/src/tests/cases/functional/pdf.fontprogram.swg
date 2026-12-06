@@ -18,11 +18,11 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     var reader = expect Reader.open(guiTestDataPath(name))
     var page   = expect reader.loadPage(pageIndex)
 
-    var faces: Array!{*TypeFace?}
+    var faces: Array!{maybe *TypeFace}
     result.fonts = page.fonts.count
     for font in page.fonts
     {
-        var face: *TypeFace?
+        var face: maybe *TypeFace
         if font.programBytes().count
         {
             result.embedded += 1
@@ -93,12 +93,12 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 {
     const FontBytes = #include("../../../theme/inter-regular.ttf")
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
-    addObject(&objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
-    addStreamObject(&objects, 7, "", FontBytes)
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
+    addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
+    addStreamObject(ref objects, 7, "", FontBytes)
 
     let text     = "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
-    var document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, text), objects.toSlice()).toSlice())
+    var document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, text), objects.toSlice()).toSlice())
     var page     = document.pages[0]
     for scale in [1_s32, 8]
     {
@@ -127,12 +127,12 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     const FontBytes = #include("../../../theme/inter-regular.ttf")
     const Scale     = 12
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
-    addObject(&objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
-    addStreamObject(&objects, 7, "", FontBytes)
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
+    addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
+    addStreamObject(ref objects, 7, "", FontBytes)
 
     let text     = "BT /F0 24 Tf 1 0 0 1 20 36 Tm (OO) Tj ET"
-    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, text), objects.toSlice(), "[0 0 100 80]")
+    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, text), objects.toSlice(), "[0 0 100 80]")
     let document = expect Document.decode(source.toSlice())
     var page     = document.pages[0]
     let image    = expect page.render({scale: Scale})
@@ -160,20 +160,20 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 {
     const FontBytes = #include("../../../theme/inter-regular.ttf")
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 9 0 R >>")
-    addObject(&objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [1000 720]] /CIDToGIDMap 10 0 R >>")
-    addObject(&objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /ItalicAngle 0 /StemV 80 /FontFile2 8 0 R >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 9 0 R >>")
+    addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [1000 720]] /CIDToGIDMap 10 0 R >>")
+    addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /ItalicAngle 0 /StemV 80 /FontFile2 8 0 R >>")
     var zlib: Compress.ZLib
     let packed = expect zlib.compress(FontBytes, .BestSpeed)
-    addStreamObject(&objects, 8, "/Filter /FlateDecode", packed.toSlice())
+    addStreamObject(ref objects, 8, "/Filter /FlateDecode", packed.toSlice())
     let unicode = "2 beginbfchar\n<0002> <004F>\n<0003> <03A9>\nendbfchar\n"
-    addStreamObject(&objects, 9, "", cast(const [..] u8, unicode))
+    addStreamObject(ref objects, 9, "", cast([..] const u8, unicode))
 
     // The codes point to Inter's O and Omega glyphs by index.
-    addStreamObject(&objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12])
+    addStreamObject(ref objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12])
 
     let content = "BT /F0 24 Tf 1 0 0 1 18 42 Tm <00020003> Tj ET"
-    let source  = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let source  = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice())
     let path    = Testing.tempFilePath("pdf-font-text-first-", ".pdf")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, source.toSlice())
@@ -190,7 +190,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     // Reusing the reader for display completes the CID font and gives the page its own program.
     var afterText  = #move loadAfterText(path.toString())
     let loadedRun  = onlyItem(afterText, .Text)
-    let loadedFont = &afterText.fonts[loadedRun.fontIndex]
+    let loadedFont = ref afterText.fonts[loadedRun.fontIndex]
     Swag.require(Slice.equals(loadedFont.programBytes(), FontBytes))
     Swag.require(loadedFont.hasCidDescriptor and loadedFont.glyphIndices[3] == 1042)
 
@@ -205,7 +205,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 
     var rewritten = #move expect Document.decode(encoded.toSlice())
     let item      = onlyItem(rewritten.pages[0], .Text)
-    let font      = &rewritten.pages[0].fonts[item.fontIndex]
+    let font      = ref rewritten.pages[0].fonts[item.fontIndex]
     Swag.require(item.text == "OΩ")
     Swag.require(Slice.equals(item.textCodes.toSlice(), [2_u32, 3]))
     Swag.require(item.textAdvances.count == 2 and
@@ -234,12 +234,12 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     expect File.writeAllBytes(fontPath, FontBytes)
 
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] >>")
     for upsideDown in [false, true]
     {
         let content = upsideDown ? "BT /F0 24 Tf -1 0 0 -1 80 80 Tm (OO) Tj ET" :
                       "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
-        let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+        let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice())
         let document = expect Document.decode(source.toSlice())
         var page     = document.pages[0]
         let image    = expect page.render({scale: 2, fallbackFontFile: fontPath.toString()})
@@ -287,12 +287,12 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     defer discard catch File.delete(file)
 
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /FontDescriptor 7 0 R >>")
-    addObject(&objects, 6, "<< /Type /Font /Subtype /TrueType /BaseFont /InterAlternate /FontDescriptor 7 0 R >>")
-    addObject(&objects, 7, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 8 0 R >>")
-    addStreamObject(&objects, 8, "", FontBytes)
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /FontDescriptor 7 0 R >>")
+    addObject(ref objects, 6, "<< /Type /Font /Subtype /TrueType /BaseFont /InterAlternate /FontDescriptor 7 0 R >>")
+    addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 8 0 R >>")
+    addStreamObject(ref objects, 8, "", FontBytes)
     let content = "BT /F0 20 Tf 10 20 Td (A) Tj /F1 20 Tf (B) Tj ET"
-    let source  = singlePagePdf("/Font << /F0 5 0 R /F1 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let source  = singlePagePdf("/Font << /F0 5 0 R /F1 6 0 R >>", cast([..] const u8, content), objects.toSlice())
     expect File.writeAllBytes(file, source.toSlice())
 
     func laterPage(path: string)->Page

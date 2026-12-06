@@ -39,7 +39,7 @@ struct ProbeContent
     public
     {
         fileName:    string            // Name of the file being classified.
-        head:        const [..] u8     // Beginning of the file, at most `ProbeHeadSize` bytes.
+        head:        [..] const u8     // Beginning of the file, at most `ProbeHeadSize` bytes.
         claimed:     bool              // Whether a viewer already offered itself for this file.
         claimedText: bool              // Whether every viewer that did reads the file as text.
     }
@@ -134,14 +134,14 @@ struct Plugin
         apiVersion:      u32  = ApiVersion     // Contract version implemented by every callback.
         key:             String                // Stable lowercase identity persisted by the host.
         staticName:      String                // Display name used when `resolveName` is null.
-        resolveName:     PluginName?           // Optional dynamic or localized display-name provider.
-        attach:          PluginAttach?         // Optional one-time preparation for the host application.
-        iconAtlas:       *IconAtlas?           // Vector document the viewer glyph is rasterized from.
+        resolveName:     maybe PluginName           // Optional dynamic or localized display-name provider.
+        attach:          maybe PluginAttach         // Optional one-time preparation for the host application.
+        iconAtlas:       maybe *IconAtlas           // Vector document the viewer glyph is rasterized from.
         iconIndex:       s32                   // Zero-based cell of that document, in grid order.
         late create:     PluginCreate          // Synchronous presentation factory.
-        probe:           PluginProbe?          // Optional content-aware discovery callback.
-        thumbnail:       PluginThumbnail?      // Optional direct decoder; null uses the shared source renderer without creating a viewer.
-        options:         PluginOptions?        // Optional saved settings shown even when this viewer is not active.
+        probe:           maybe PluginProbe          // Optional content-aware discovery callback.
+        thumbnail:       maybe PluginThumbnail      // Optional direct decoder; null uses the shared source renderer without creating a viewer.
+        options:         maybe PluginOptions        // Optional saved settings shown even when this viewer is not active.
         matchNames:      bool = true           // Whether non-wildcard selectors offer this plugin directly.
         textual:         bool                  // Whether this format's bytes are text a reader may also want raw.
         edgeToEdge:      bool                  // Whether the document takes the whole window, beneath the lens strip.
@@ -174,7 +174,7 @@ impl Plugin
     }
 
     // Adds one selector per element of `list`.
-    mtd addSelectors(list: const [..] String)
+    mtd addSelectors(list: [..] const String)
     {
         for selector in list
         {

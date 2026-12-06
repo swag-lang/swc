@@ -50,8 +50,8 @@ func aesGcmHexBytes(text: string)->Array!{u8}
             block[index] = cast(u8, (blockIndex * 31 + index * 17 + 5) & 0xFF)
         }
 
-        Crypto.aesGcmGhashBlockScalar(&scalarState, hashKey, &block[0])
-        Crypto.aesGcmGhashBlockClmul(&clmulState, hashKey, &block[0])
+        Crypto.aesGcmGhashBlockScalar(ref scalarState, hashKey, ref block[0])
+        Crypto.aesGcmGhashBlockClmul(ref clmulState, hashKey, ref block[0])
     }
 
     Swag.require(Crypto.constantTimeEqual(scalarState, clmulState))
@@ -142,10 +142,10 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 
     var destination: Array!{u8}
     destination.resize(plaintext.count)
-    Swag.memset(&destination[0], 0xA5, destination.count)
+    Swag.memset(ref destination[0], 0xA5, destination.count)
     aad[0] ^= 1
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad.toSlice(), ciphertext.toSlice(), tag, destination.toSlice()) as error
+    discard catch Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad.toSlice(), ciphertext.toSlice(), tag, destination.toSlice()) into error
     Swag.require(error.value() is Errors.BadParameterError)
     for byte in destination.toSlice()
     {
@@ -160,9 +160,9 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     var ciphertext:  [16] u8
     var tag:         [16] u8
     var destination: [16] u8
-    Swag.memset(&destination[0], 0xA5, destination.count)
+    Swag.memset(ref destination[0], 0xA5, destination.count)
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(key, nonce, "", ciphertext, tag, destination) as error
+    discard catch Crypto.aesGcmDecrypt(key, nonce, "", ciphertext, tag, destination) into error
     Swag.require(error.value() is Errors.BadParameterError)
     for byte in destination
     {
@@ -172,7 +172,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     var shortNonce: [11] u8
     var empty:      Array!{u8}
     var sizeError:  Swag.Error
-    discard catch Crypto.aesGcmEncrypt(key, shortNonce, "", "", empty.toSlice(), tag) as sizeError
+    discard catch Crypto.aesGcmEncrypt(key, shortNonce, "", "", empty.toSlice(), tag) into sizeError
     Swag.require(sizeError.value() is Errors.BadParameterError)
 }
 
@@ -240,7 +240,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     let ciphertext = textBytes
     tag[0] ^= 1
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(key, nonce, aad, message, tag, message) as error
+    discard catch Crypto.aesGcmDecrypt(key, nonce, aad, message, tag, message) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(Crypto.constantTimeEqual(textBytes, ciphertext))
 
@@ -275,7 +275,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     let ciphertext = payload
     aad[3069] ^= 1
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad, payload, tag, payload) as error
+    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad, payload, tag, payload) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(Crypto.constantTimeEqual(payload, ciphertext))
 
@@ -319,7 +319,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     Swag.memcpy(ciphertext.toSlice().buffer, payload.buffer, payload.count)
     tag[0] ^= 1
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload) as error
+    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(Crypto.constantTimeEqual(payload, ciphertext.toSlice()))
 
@@ -405,7 +405,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     Swag.memcpy(ciphertext.toSlice().buffer, payload.buffer, payload.count)
     tag[0] ^= 1
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload) as error
+    discard catch Crypto.aesGcmDecrypt(Key, Nonce, aad.toSlice(), payload, tag, payload) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(Crypto.constantTimeEqual(payload, ciphertext.toSlice()))
 
@@ -443,7 +443,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 
     tag[0] ^= 1_u8
     var error: Swag.Error
-    discard catch Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad, data, tag, data) as error
+    discard catch Crypto.aesGcmDecrypt(key.toSlice(), nonce.toSlice(), aad, data, tag, data) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(Slice.equals(Hash.Sha256.compute(data), expected))
 

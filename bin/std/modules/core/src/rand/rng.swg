@@ -28,7 +28,7 @@ private func floatBefore(value: f64)->f64
 // A generator that was never seeded seeds itself from the clock and the current thread on its
 // first draw. Seed it explicitly for a reproducible sequence.
 #[Swag.Opaque]
-struct(T = MultiplyWithCarry32) Generator
+struct Generator!{T = MultiplyWithCarry32}
 {
     // The generator state and whether it was seeded. Seed and draw through the methods:
     // reading a raw state tells nothing, and writing one can produce a degenerate sequence.
@@ -256,7 +256,7 @@ impl Generator
     mtd nextBool()->bool => .nextU32(0, 2) != 0
 
     // Randomizes the order of the elements of `slice` in place with a Fisher-Yates shuffle.
-    mtd(V) shuffle(slice: [..] V)
+    mtd shuffle!{V}(slice: [..] V)
     {
         let count = slice.count
         if count < 2

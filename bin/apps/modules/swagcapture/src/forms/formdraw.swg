@@ -29,7 +29,7 @@ impl IForm for FormDraw
 {
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormDraw?, ptr) orelse null
+        let other = catch cast(maybe *FormDraw, ptr) orelse null
         if not other
         {
             return false
@@ -85,24 +85,24 @@ impl IForm for FormDraw
 
     mtd impl moveBaseForm(newPosX, newPosY, _, _: s32)
     {
-        offsetPoints(&.points, newPosX, newPosY)
+        offsetPoints(ref .points, newPosX, newPosY)
     }
 
     mtd impl scaleBaseForm(scale: f32)
     {
-        scalePointsBy(&.points, scale)
+        scalePointsBy(ref .points, scale)
     }
 
     mtd impl setBaseForm(newPosX, newPosY, newSizeX, newSizeY: s32)
     {
         var bound = .boundRect()
         bound.inflate(-(.borderSize * 0.5 + .outlineSize))
-        scalePointsTo(&.points, bound, newPosX, newPosY, newSizeX, newSizeY)
+        scalePointsTo(ref .points, bound, newPosX, newPosY, newSizeX, newSizeY)
     }
 
     mtd impl moveForm(newPosX, newPosY: s32)
     {
-        offsetPoints(&.points, newPosX, newPosY)
+        offsetPoints(ref .points, newPosX, newPosY)
     }
 
     mtd impl movePoint(pt: u32, newPosX, newPosY: s32)
@@ -118,7 +118,7 @@ impl IForm for FormDraw
             .setDefaultShape()
         }
 
-        return boundOfPoints(&.points, .borderSize * 0.5 + .outlineSize)
+        return boundOfPoints(ref .points, .borderSize * 0.5 + .outlineSize)
     }
 
     mtd impl mouse(_: *EditView, _: Math.Point, _: *MouseEvent)->bool => false
@@ -161,7 +161,7 @@ impl IForm for FormDraw
             pl.close()
             {bSize, dash} = .applyPixSelStyle(painter, cxt)
             .backColor.a  = 5
-            painter.fillPath(&pl, .backColor)
+            painter.fillPath(ref pl, .backColor)
         }
 
         // The contour is the pen's own border, so a dashed stroke keeps one pattern for both:
@@ -179,7 +179,7 @@ impl IForm for FormDraw
         {
             var pen1 = pen
             pen1.brush = Brush.createHatch(.CheckBoardLarge, Argb.DarkGray)
-            painter.drawPath(&pl, pen1)
+            painter.drawPath(ref pl, pen1)
             pen.brush.color.a = .opacityAlpha()
 
             // The hatch pass already laid the contour down; a second one would darken the
@@ -187,10 +187,10 @@ impl IForm for FormDraw
             pen.outlineSize = 0
         }
 
-        painter.drawPath(&pl, pen)
+        painter.drawPath(ref pl, pen)
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
     }

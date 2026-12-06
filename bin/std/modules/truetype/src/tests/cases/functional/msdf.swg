@@ -4,7 +4,7 @@ using Swag, Core
 
 // Counts the texels whose multi-channel median falls on the other side of the glyph than
 // their true signed distance does.
-private func countMsdfSignMismatches(bitmap: const *Bitmap)->u32
+private func countMsdfSignMismatches(bitmap: *const Bitmap)->u32
 {
     var result: u32
     let buf = unwrap bitmap.buffer
@@ -33,7 +33,7 @@ private struct MsdfTexel
 // returns the texel whose center is at `(x, y)` pixels.
 //
 // A square is `[left, bottom, right, top]` in 26.6 units.
-private func renderSquares(face: *Face, squares: const [..] [4] s32, x, y: f64)->MsdfTexel
+private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64)->MsdfTexel
 {
     var points:   Array!{Vector}
     var tags:     Array!{u8}
@@ -61,7 +61,7 @@ private func renderSquares(face: *Face, squares: const [..] [4] s32, x, y: f64)-
     face.glyph.outline.setView(faceData.outlinePoints.buffer, faceData.outlineTags.buffer, faceData.outlineContours.buffer, cast(s16, faceData.outlinePoints.count), cast(s16, faceData.outlineContours.count))
     discard expect face.renderGlyphMsdf(8)
 
-    let bitmap = &face.glyph.bitmap
+    let bitmap = ref face.glyph.bitmap
     Swag.require(countMsdfSignMismatches(bitmap) == 0)
 
     let col = cast(u64, (x - face.glyph.bitmapLeft))
@@ -90,7 +90,7 @@ private func renderSquares(face: *Face, squares: const [..] [4] s32, x, y: f64)-
         discard expect face.loadChar(cast(rune, c))
         discard expect face.glyph.outline.embolden(3 * 64)
         discard expect face.renderGlyphMsdf(8)
-        Swag.require(countMsdfSignMismatches(&face.glyph.bitmap) == 0)
+        Swag.require(countMsdfSignMismatches(ref face.glyph.bitmap) == 0)
     }
 }
 

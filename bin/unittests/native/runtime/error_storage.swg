@@ -10,10 +10,10 @@ func failStoredScalar() fail
 func copyStoredText(text: string)->string
 {
     let context   = Swag.getContext()
-    let allocator = Swag.makeInterface(&context.errorAllocator, ScratchAllocator, IAllocator)
+    let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
     var request: AllocatorRequest
     request.size = text.count
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     let bytes = cast([*] u8, unwrap request.address)
     Swag.memcpy(bytes, text.buffer, text.count)
     return Swag.makeString(bytes, text.count)
@@ -24,7 +24,7 @@ func failStoredText(text: string) fail
     fail BaseError{copyStoredText(text)}
 }
 
-func returnStoredText(text: string)->string? fail
+func returnStoredText(text: string)->maybe string fail
 {
     return copyStoredText(text)
 }
@@ -40,7 +40,7 @@ func returnStoredText(text: string)->string? fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(256, context.allocator)
@@ -79,7 +79,7 @@ func returnStoredText(text: string)->string? fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(16, context.allocator)
@@ -91,10 +91,10 @@ func returnStoredText(text: string)->string? fail
     scope
     {
         var shortErrorOutcome: Swag.Error
-        catch failStoredText("short") as shortErrorOutcome
+        catch failStoredText("short") into shortErrorOutcome
         let shortError = shortErrorOutcome.value()
         var longErrorOutcome: Swag.Error
-        catch failStoredText("a long retained message stored beyond the small bump buffer") as longErrorOutcome
+        catch failStoredText("a long retained message stored beyond the small bump buffer") into longErrorOutcome
         let longError = longErrorOutcome.value()
         context.errorAllocator.release()
         if shortError is BaseError as error
@@ -124,7 +124,7 @@ func returnStoredText(text: string)->string? fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(32, context.allocator)
@@ -157,7 +157,7 @@ func returnStoredText(text: string)->string? fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(32, context.allocator)
@@ -181,7 +181,7 @@ func returnStoredText(text: string)->string? fail
 struct PairedStoredError
 {
     using base: BaseError
-    second:     string?
+    second:     maybe string
 }
 
 func failNestedStoredText() fail
@@ -215,7 +215,7 @@ func failStoredTextWithCleanup() fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(16, context.allocator)
@@ -233,7 +233,7 @@ func failStoredTextWithCleanup() fail
     scope
     {
         var pairedOutcome: Swag.Error
-        catch failNestedStoredText() as pairedOutcome
+        catch failNestedStoredText() into pairedOutcome
         let paired = pairedOutcome.value()
         if paired is PairedStoredError as error
         {
@@ -246,7 +246,7 @@ func failStoredTextWithCleanup() fail
     scope
     {
         var originalOutcome: Swag.Error
-        catch failStoredTextWithCleanup() as originalOutcome
+        catch failStoredTextWithCleanup() into originalOutcome
         let original = originalOutcome.value()
         if original is BaseError as error
         {
@@ -272,7 +272,7 @@ func failStoredTextWithCleanup() fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(32, context.allocator)
@@ -280,7 +280,7 @@ func failStoredTextWithCleanup() fail
     Swag.setContext(context)
 
     let baseline      = allocator.stats().countAlloc
-    var last: string? = ""
+    var last: maybe string = ""
     for 16384
     {
         last = expect returnStoredText("a successful copied message")
@@ -304,7 +304,7 @@ func failStoredTextWithCleanup() fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(16, context.allocator)
@@ -319,7 +319,7 @@ func failStoredTextWithCleanup() fail
         catch parallel for || 1
         {
             try failStoredText("the copied parallel error retains its message")
-        } as transportedOutcome
+        } into transportedOutcome
         let transported = transportedOutcome.value()
         context.errorAllocator.release()
         if transported is BaseError as error

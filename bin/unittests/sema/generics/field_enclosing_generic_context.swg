@@ -1,154 +1,154 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T) WrapperImplicit
+struct WrapperImplicit!{T}
 {
     item: Box
 }
 
-struct(T, N: s32) DoubleBufferImplicit
+struct DoubleBufferImplicit!{T, N: s32}
 {
     first:  Buffer
     second: Buffer
 }
 
-struct(U, M: s32) RenamedDoubleBufferImplicit
+struct RenamedDoubleBufferImplicit!{U, M: s32}
 {
     first:  Buffer
     second: Buffer
 }
 
-struct(M: s32, U) ReorderedRenamedDoubleBufferImplicit
+struct ReorderedRenamedDoubleBufferImplicit!{M: s32, U}
 {
     first:  Buffer
     second: Buffer
 }
 
-struct(U, M: s32) RenamedWrapperImplicit
+struct RenamedWrapperImplicit!{U, M: s32}
 {
     item: Box
 }
 
-struct(N: s32 = 2, T) PrefixDefaultBuffer
+struct PrefixDefaultBuffer!{N: s32 = 2, T}
 {
     values: [N] T
 }
 
-struct(U) PrefixDefaultHolderImplicit
+struct PrefixDefaultHolderImplicit!{U}
 {
     item: PrefixDefaultBuffer
 }
 
-struct(T, U = string, V) MiddleDefaultBox
+struct MiddleDefaultBox!{T, U = string, V}
 {
     first:  T
     second: U
     third:  V
 }
 
-struct(A, B) MiddleDefaultHolderImplicit
+struct MiddleDefaultHolderImplicit!{A, B}
 {
     item: MiddleDefaultBox
 }
 
-struct(A, B) NestedMiddleDefaultHolderImplicit
+struct NestedMiddleDefaultHolderImplicit!{A, B}
 {
     inner: MiddleDefaultHolderImplicit
 }
 
-struct(T, U = T) TwinImplicitBox
+struct TwinImplicitBox!{T, U = T}
 {
     first:  T
     second: U
 }
 
-struct(A) TwinImplicitHolder
+struct TwinImplicitHolder!{A}
 {
     item: TwinImplicitBox
 }
 
-struct(T, N: s32, M: s32 = N) TrailingValueDefaultBuffer
+struct TrailingValueDefaultBuffer!{T, N: s32, M: s32 = N}
 {
     values: [M] T
 }
 
-struct(A, B: s32) TrailingValueDefaultHolder
+struct TrailingValueDefaultHolder!{A, B: s32}
 {
     item: TrailingValueDefaultBuffer
 }
 
-struct(N: s32 = 2, T, M: s32 = N) SplitValueDefaultBuffer
+struct SplitValueDefaultBuffer!{N: s32 = 2, T, M: s32 = N}
 {
     values: [M] T
 }
 
-struct(A) SplitValueDefaultHolder
+struct SplitValueDefaultHolder!{A}
 {
     item: SplitValueDefaultBuffer
 }
 
-struct(U, M: s32) MethodBufferContext {}
+struct MethodBufferContext!{U, M: s32} {}
 
-struct(A, B) PartialMiddleDefaultHolder
+struct PartialMiddleDefaultHolder!{A, B}
 {
     item: MiddleDefaultBox!{A}
 }
 
-struct(A, B: s32) PartialTrailingValueDefaultHolder
+struct PartialTrailingValueDefaultHolder!{A, B: s32}
 {
     item: TrailingValueDefaultBuffer!{A}
 }
 
-struct(A, B: s32) PartialBufferHolder
+struct PartialBufferHolder!{A, B: s32}
 {
     item: Buffer!{A}
 }
 
-struct(A) ExplicitPrefixValueHolder
+struct ExplicitPrefixValueHolder!{A}
 {
     item: PrefixDefaultBuffer!{3}
 }
 
-struct(A) ExplicitSplitValueHolder
+struct ExplicitSplitValueHolder!{A}
 {
     item: SplitValueDefaultBuffer!{3}
 }
 
-struct(A, B) PartialTailOnlyHolder
+struct PartialTailOnlyHolder!{A, B}
 {
     item: MiddleDefaultBox!{A, f64}
 }
 
-struct(T, U = Box!{T}) ComposedTypeDefaultBox
+struct ComposedTypeDefaultBox!{T, U = Box!{T}}
 {
     value: U
 }
 
-struct(A) ComposedTypeDefaultHolder
+struct ComposedTypeDefaultHolder!{A}
 {
     item: ComposedTypeDefaultBox
 }
 
-struct(T, N: s32 = #sizeof(T)) SizeofDefaultBuffer
+struct SizeofDefaultBuffer!{T, N: s32 = #sizeof(T)}
 {
     values: [N] u8
 }
 
-struct(A) SizeofDefaultHolder
+struct SizeofDefaultHolder!{A}
 {
     item: SizeofDefaultBuffer
 }
 
-struct(T) AnonymousStructFieldHolder
+struct AnonymousStructFieldHolder!{T}
 {
     inner: struct
     {
@@ -156,7 +156,7 @@ struct(T) AnonymousStructFieldHolder
     }
 }
 
-struct(T, N: s32) AnonymousStructBufferHolder
+struct AnonymousStructBufferHolder!{T, N: s32}
 {
     inner: struct
     {
@@ -164,7 +164,7 @@ struct(T, N: s32) AnonymousStructBufferHolder
     }
 }
 
-struct(T) AnonymousUnionFieldHolder
+struct AnonymousUnionFieldHolder!{T}
 {
     inner: union
     {
@@ -175,7 +175,7 @@ struct(T) AnonymousUnionFieldHolder
 
 impl MethodBufferContext
 {
-    func(var X) makeWithDistinctName(const me)->Buffer
+    func makeWithDistinctName!{X}(const me)->Buffer
     {
         var data: Buffer
         return data

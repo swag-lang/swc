@@ -8,7 +8,7 @@ using Swag
 {
     let text = "-5"
     var signOnlyOutcome: Swag.Error
-    discard catch StrConv.parseS64(text[until 1]) as signOnlyOutcome
+    discard catch StrConv.parseS64(text[until 1]) into signOnlyOutcome
     let signOnly = signOnlyOutcome.value()
     Swag.require(signOnly != null)
 
@@ -16,7 +16,7 @@ using Swag
     Swag.require(value == -5 and eat == 2)
 
     var floatSignOnlyOutcome: Swag.Error
-    discard catch StrConv.parseF64(text[until 1]) as floatSignOnlyOutcome
+    discard catch StrConv.parseF64(text[until 1]) into floatSignOnlyOutcome
     let floatSignOnly = floatSignOnlyOutcome.value()
     Swag.require(floatSignOnly != null)
 }
@@ -27,13 +27,13 @@ using Swag
 {
     let negativeBacking = "1e-7"
     var negativeOutcome: Swag.Error
-    discard catch StrConv.parseF64(negativeBacking[until 3]) as negativeOutcome
+    discard catch StrConv.parseF64(negativeBacking[until 3]) into negativeOutcome
     let negative = negativeOutcome.value()
     Swag.require(negative is Errors.ParseIncompleteError)
 
     let positiveBacking = "1e+8"
     var positiveOutcome: Swag.Error
-    discard catch StrConv.parseF64(positiveBacking[until 3]) as positiveOutcome
+    discard catch StrConv.parseF64(positiveBacking[until 3]) into positiveOutcome
     let positive = positiveOutcome.value()
     Swag.require(positive is Errors.ParseIncompleteError)
 }
@@ -42,7 +42,7 @@ using Swag
 #test
 {
     const Digits: [1] u8 = ['1']
-    let text = Swag.makeString(&Digits[0], Digits.count)
+    let text = Swag.makeString(ref Digits[0], Digits.count)
     let {value, eat, ovf: _} = expect StrConv.parseF64(text)
     Swag.require(value == 1 and eat == 1)
 }
@@ -160,10 +160,10 @@ using Swag
 #test
 {
     var emptyIntOutcome: Swag.Error
-    discard catch StrConv.toS32("") as emptyIntOutcome
+    discard catch StrConv.toS32("") into emptyIntOutcome
     let emptyInt = emptyIntOutcome.value()
     var emptyFloatOutcome: Swag.Error
-    discard catch StrConv.toF64("") as emptyFloatOutcome
+    discard catch StrConv.toF64("") into emptyFloatOutcome
     let emptyFloat = emptyFloatOutcome.value()
     Swag.require(emptyInt != null)
     Swag.require(emptyFloat != null)
@@ -188,7 +188,7 @@ using Swag
     text.append('\\'_u8)
 
     var outcome: Swag.Error
-    discard catch StrConv.parseString(text.toString()) as outcome
+    discard catch StrConv.parseString(text.toString()) into outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
@@ -289,18 +289,18 @@ using Swag
     Swag.require(double.value == -2.25 and double.eat == 5 and not double.ovf)
 }
 
-func(T) checkCompleteNumberConversion(overflowText: string)
+func checkCompleteNumberConversion!{T}(overflowText: string)
 {
     let value = expect StrConv.toNum!{T}("12")
     Swag.require(value == cast(T, 12))
 
     var trailingOutcome: Swag.Error
-    discard catch StrConv.toNum!{T}("12x") as trailingOutcome
+    discard catch StrConv.toNum!{T}("12x") into trailingOutcome
     let trailing = trailingOutcome.value()
     Swag.require(trailing is Errors.SyntaxError)
 
     var overflowOutcome: Swag.Error
-    discard catch StrConv.toNum!{T}(overflowText) as overflowOutcome
+    discard catch StrConv.toNum!{T}(overflowText) into overflowOutcome
     let overflow = overflowOutcome.value()
     Swag.require(overflow is Errors.OverflowError)
 
@@ -308,7 +308,7 @@ func(T) checkCompleteNumberConversion(overflowText: string)
     var overflowWithSuffix = String.from(overflowText)
     overflowWithSuffix.append("x")
     var bothOutcome: Swag.Error
-    discard catch StrConv.toNum!{T}(overflowWithSuffix.toString()) as bothOutcome
+    discard catch StrConv.toNum!{T}(overflowWithSuffix.toString()) into bothOutcome
     let both = bothOutcome.value()
     Swag.require(both is Errors.OverflowError)
 }
@@ -359,7 +359,7 @@ func(T) checkCompleteNumberConversion(overflowText: string)
     Swag.require(overflow.value == Swag.U64.Max and overflow.ovf and overflow.eat == 19)
 
     var missingDigitsOutcome: Swag.Error
-    discard catch StrConv.parseU64("0x") as missingDigitsOutcome
+    discard catch StrConv.parseU64("0x") into missingDigitsOutcome
     Swag.require(missingDigitsOutcome.value() is Errors.SyntaxError)
 }
 
@@ -393,7 +393,7 @@ func(T) checkCompleteNumberConversion(overflowText: string)
     for word in ["yes", "true\u00E9", "true\u00B2", "truE", "FALSE0"]
     {
         var outcome: Swag.Error
-        discard catch StrConv.parseBool(word) as outcome
+        discard catch StrConv.parseBool(word) into outcome
         Swag.require(outcome.value() is Errors.SyntaxError)
     }
 }
@@ -407,15 +407,15 @@ func(T) checkCompleteNumberConversion(overflowText: string)
     Swag.require(latin1Identifier == "caf\u00E99")
 
     var invalidOutcome: Swag.Error
-    discard catch StrConv.parseIdentifier("9name") as invalidOutcome
+    discard catch StrConv.parseIdentifier("9name") into invalidOutcome
     Swag.require(invalidOutcome.value() is Errors.SyntaxError)
 
     const InvalidRune: [1] u8 = [0xFF]
-    let invalidText = Swag.makeString(&InvalidRune[0], InvalidRune.count)
+    let invalidText = Swag.makeString(ref InvalidRune[0], InvalidRune.count)
     let invalidRune = expect StrConv.parseRune(invalidText)
     Swag.require(invalidRune.value == Utf8.RuneError and invalidRune.eat == 1)
 
     var incompleteStringOutcome: Swag.Error
-    discard catch StrConv.parseString("\"unfinished") as incompleteStringOutcome
+    discard catch StrConv.parseString("\"unfinished") into incompleteStringOutcome
     Swag.require(incompleteStringOutcome.value() is Errors.ParseIncompleteError)
 }

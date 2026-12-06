@@ -7,7 +7,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var queue  = expect CaptureQueue.create(48_000, 2, 0, 10_000_000, blockFrames: 1_024, slots: 8, tolerance: 1)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 96_000)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 96_000)
     var input: [960 * 2] f32
     for packetIndex in 5
     {
@@ -19,7 +19,7 @@ using Swag, Core, Core.Errors
             input[frame * 2 + 1] = -tone
         }
 
-        expect feeder.pushFloat32(Swag.makeSlice(&input[0], input.count),
+        expect feeder.pushFloat32(Swag.makeSlice(ref input[0], input.count),
                                   packetIndex * 100_000,
                                   packetIndex * 960)
     }
@@ -29,7 +29,7 @@ using Swag, Core, Core.Errors
     var block: Array!{s16}
     var info:  CaptureBlock
     var expected = 0_u64
-    while queue.pop(&block, &info)
+    while queue.pop(ref block, ref info)
     {
         Swag.require(info.startSample == expected and info.gapFrames == 0)
         expected += info.frameCount
@@ -58,7 +58,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var queue  = expect CaptureQueue.create(48_000, 1, 0, 10_000_000, blockFrames: 1_024, slots: 8, tolerance: 1)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 48_000)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 48_000)
     var input:  [1_024] s16
     var copied: Array!{s16}
     var info:   CaptureBlock
@@ -68,12 +68,12 @@ using Swag, Core, Core.Errors
         let tick       = cast(u64,
                               Math.round(cast(f64, firstFrame) * 10_000_000.0 /
                                          (48_000.0 * 1.0001)))
-        expect feeder.pushPcm16(Swag.makeSlice(&input[0], input.count), tick, firstFrame)
-        while queue.pop(&copied, &info) {}
+        expect feeder.pushPcm16(Swag.makeSlice(ref input[0], input.count), tick, firstFrame)
+        while queue.pop(ref copied, ref info) {}
     }
 
     expect feeder.finish()
-    while queue.pop(&copied, &info) {}
+    while queue.pop(ref copied, ref info) {}
     Swag.require(feeder.clockEstimateIsReady() and Math.abs(feeder.inputClockDriftPpm() - 100) <= 1)
     let trueEnd = 120.0 * 1_024 / 1.0001
     Swag.require(Math.abs(cast(f64, queue.sampleEnd()) - trueEnd) < 48.0)
@@ -83,19 +83,19 @@ using Swag, Core, Core.Errors
 #test
 {
     var queue  = expect CaptureQueue.create(48_000, 1, 0, 10_000_000, blockFrames: 1_024, slots: 8, tolerance: 0)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 96_000)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 96_000)
     var input: [960] f32
     input[0] = 0.25
-    expect feeder.pushFloat32(Swag.makeSlice(&input[0], input.count), 0, 0)
+    expect feeder.pushFloat32(Swag.makeSlice(ref input[0], input.count), 0, 0)
     input[0] = 0.5
-    expect feeder.pushFloat32(Swag.makeSlice(&input[0], input.count), 20_000_000, 0, true)
+    expect feeder.pushFloat32(Swag.makeSlice(ref input[0], input.count), 20_000_000, 0, true)
     expect feeder.finish()
     var samples: Array!{s16}
     var info:    CaptureBlock
-    Swag.require(queue.pop(&samples, &info) and info.startSample == 0)
+    Swag.require(queue.pop(ref samples, ref info) and info.startSample == 0)
     var lastEnd = info.startSample + info.frameCount
     var foundRestoration = false
-    while queue.pop(&samples, &info)
+    while queue.pop(ref samples, ref info)
     {
         if info.sourceInterrupted
         {
@@ -123,15 +123,15 @@ using Swag, Core, Core.Errors
 
     var previous: Array!{f32}
     expect resampler.setInputClockDriftPpm(1_000)
-    expect resampler.addFrames(Swag.makeSlice(&input[0], input.count), &previous)
-    expect resampler.end(&previous)
+    expect resampler.addFrames(Swag.makeSlice(ref input[0], input.count), ref previous)
+    expect resampler.end(ref previous)
     resampler.restart()
     var restarted: Array!{f32}
     var expected:  Array!{f32}
-    expect resampler.addFrames(Swag.makeSlice(&input[0], input.count), &restarted)
-    expect resampler.end(&restarted)
-    expect fresh.addFrames(Swag.makeSlice(&input[0], input.count), &expected)
-    expect fresh.end(&expected)
+    expect resampler.addFrames(Swag.makeSlice(ref input[0], input.count), ref restarted)
+    expect resampler.end(ref restarted)
+    expect fresh.addFrames(Swag.makeSlice(ref input[0], input.count), ref expected)
+    expect fresh.end(ref expected)
     Swag.require(Slice.equals(restarted.toSlice(), expected.toSlice()))
 }
 
@@ -139,20 +139,20 @@ using Swag, Core, Core.Errors
 #test
 {
     var queue  = expect CaptureQueue.create(48_000, 1, 0, 10_000_000, blockFrames: 1_024, slots: 8, tolerance: 0)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 96_000)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 96_000)
     var signal: [960] f32
     signal[0] = 0.5
-    expect feeder.pushFloat32(Swag.makeSlice(&signal[0], signal.count), 0, 0)
+    expect feeder.pushFloat32(Swag.makeSlice(ref signal[0], signal.count), 0, 0)
     Swag.require(queue.sampleEnd() < 480)
     expect feeder.suspendForIdle()
     Swag.require(queue.sampleEnd() == 480)
     Swag.require(expect queue.markSilentUntil(1_000_000) == 4_320)
-    expect feeder.pushFloat32(Swag.makeSlice(&signal[0], signal.count), 1_000_000, 0)
+    expect feeder.pushFloat32(Swag.makeSlice(ref signal[0], signal.count), 1_000_000, 0)
     expect feeder.finish()
     var output: Array!{s16}
     var info:   CaptureBlock
     var foundResume = false
-    while queue.pop(&output, &info)
+    while queue.pop(ref output, ref info)
     {
         if info.startSample == 4_800
         {
@@ -168,14 +168,14 @@ using Swag, Core, Core.Errors
 #test
 {
     var queue   = expect CaptureQueue.create(48_000, 1, 0, 10_000_000, blockFrames: 1_024, slots: 8, tolerance: 0)
-    var feeder  = expect CaptureResampledFeeder.create(&queue, 96_000)
+    var feeder  = expect CaptureResampledFeeder.create(ref queue, 96_000)
     var samples: Array!{s16}
     var info:    CaptureBlock
     var lastEnd = 0_u64
     for packet in 120
     {
         expect feeder.pushSilence(960, packet * 100_000, packet * 960)
-        while queue.pop(&samples, &info)
+        while queue.pop(ref samples, ref info)
         {
             lastEnd = info.startSample + info.frameCount
         }
@@ -184,11 +184,11 @@ using Swag, Core, Core.Errors
     Swag.require(feeder.clockEstimateIsReady() and feeder.inputClockDriftPpm() == 0)
     var resumed: [960] f32
     resumed[0] = 0.25
-    expect feeder.pushFloat32(Swag.makeSlice(&resumed[0], resumed.count), 20_000_000, 0, true)
+    expect feeder.pushFloat32(Swag.makeSlice(ref resumed[0], resumed.count), 20_000_000, 0, true)
     expect feeder.finish()
     Swag.require(not feeder.clockEstimateIsReady() and feeder.inputClockDriftPpm() == 0)
     var found = false
-    while queue.pop(&samples, &info)
+    while queue.pop(ref samples, ref info)
     {
         if info.sourceInterrupted
         {
@@ -207,11 +207,11 @@ using Swag, Core, Core.Errors
 {
     var unsupported = expect CaptureQueue.create(32_000, 1, 0, 10_000_000)
     var rejected: Swag.Error
-    discard catch CaptureResampledFeeder.create(&unsupported, 96_000) as rejected
+    discard catch CaptureResampledFeeder.create(ref unsupported, 96_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
     var queue  = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 96_000)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 96_000)
     const Odd: [3] s16 = [1, 2, 3]
-    discard catch feeder.pushPcm16(Swag.makeSlice(&Odd[0], Odd.count), 0, 0) as rejected
+    discard catch feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0, 0) into rejected
     Swag.require(rejected.value() is BadParameterError and queue.sampleEnd() == 0)
 }

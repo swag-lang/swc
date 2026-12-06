@@ -1,26 +1,26 @@
 #global export
 using Swag
 
-func(T) nullPtr()->*T?
+func nullPtr!{T}()->maybe *T
 {
     return null
 }
 
-struct(T) ListEntry
+struct ListEntry!{T}
 {
     public value: T
 }
 
-struct(T) List {}
+struct List!{T} {}
 
 impl List
 {
     #[Discardable]
-    mtd insertAfter(node: *ListEntry?, value: T)->*ListEntry?
+    mtd insertAfter(node: maybe *ListEntry, value: T)->maybe *ListEntry
     {
         discard node
         let n = nullPtr!{ListEntry}()
-        #assert(#typeof(n) == *ListEntry!{T}?)
+        #assert(#typeof(n) == maybe *ListEntry!{T})
         let nn = unwrap n
         nn.value = value
         return n
@@ -30,6 +30,6 @@ impl List
 func semaTestGenericExplicitTypeArgContext()
 {
     var values: List!{s32}
-    var node:   *ListEntry!{s32}? = null
+    var node:   maybe *ListEntry!{s32} = null
     discard values.insertAfter(node, 1)
 }

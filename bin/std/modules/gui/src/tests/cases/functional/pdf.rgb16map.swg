@@ -29,8 +29,8 @@ using Core, Pixel, Pdf
     const Dictionary = "/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 257 /Height 257 /BitsPerComponent 16 /Decode [0.125 0.875 0.9 0.2 0.04 1] /Mask [12000 42000 17000 50000 100 65000]"
     const Content    = "q 257 0 0 257 0 0 cm /Im Do Q"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dictionary, samples.toSlice())
-    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, Content), objects.toSlice(), "[0 0 257 257]")
+    addStreamObject(ref objects, 5, Dictionary, samples.toSlice())
+    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, Content), objects.toSlice(), "[0 0 257 257]")
     let document = expect Document.decode(bytes.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .RGBA8)
@@ -74,7 +74,7 @@ using Core, Pixel, Pdf
     for key in Keys
     {
         var alpha: [Count] u8
-        colorKeyRgb16(alpha.buffer, cast(const [*] u8, words.buffer), Count, key)
+        colorKeyRgb16(alpha.buffer, cast([*] const u8, words.buffer), Count, key)
         for pixel in Count
         {
             var masked = true

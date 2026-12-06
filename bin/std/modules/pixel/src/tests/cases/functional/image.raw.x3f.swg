@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors
 
 const X3fTestPadding = 24
 
-func writeX3fTestImage(writer: *ByteStream, jpeg: const [..] u8, width, height: u32)
+func writeX3fTestImage(writer: *ByteStream, jpeg: [..] const u8, width, height: u32)
 {
     writer.writeLittleEndian(0x69434553_u32)     // SECi
     writer.writeLittleEndian(0x00020000_u32)
@@ -19,22 +19,22 @@ func writeX3fTestImage(writer: *ByteStream, jpeg: const [..] u8, width, height: 
     writer.writeBytes(padding)
 }
 
-func makeX3fTestFile(jpeg, thumbnail: const [..] u8, version: u32, rotation: u32)->Array!{u8}
+func makeX3fTestFile(jpeg, thumbnail: [..] const u8, version: u32, rotation: u32)->Array!{u8}
 {
     let modern = version >> 16 >= 4
     let header = modern ? 768_u32 : 424_u32
     var result: #returntype
     result.resize(header)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.writeLittleEndian(0x62564F46_u32)     // FOVb
     writer.writeLittleEndian(version)
     writer.setPosition(modern ? 48 : 36)
     writer.writeLittleEndian(rotation)
 
     writer.setPosition(header)
-    writeX3fTestImage(&writer, jpeg, 660, 441)
+    writeX3fTestImage(ref writer, jpeg, 660, 441)
     let secondImage = cast(u32, writer.position())
-    writeX3fTestImage(&writer, thumbnail, 1, 1)
+    writeX3fTestImage(ref writer, thumbnail, 1, 1)
     let directory = cast(u32, writer.position())
 
     writer.writeLittleEndian(0x64434553_u32)     // SECd
@@ -92,11 +92,11 @@ func makeX3fTestFile(jpeg, thumbnail: const [..] u8, version: u32, rotation: u32
     trailer.setPosition(file.count - 4)
     let directory = expect trailer.readLittleEndian!{u32}()
 
-    var writer = ByteStream.openWrite(&file)
+    var writer = ByteStream.openWrite(ref file)
     writer.setPosition(file.count - 4)
     writer.writeLittleEndian(Swag.U32.Max)
     var boundsError: Swag.Error
-    discard catch Image.decode("bad-directory.x3f", file.toSlice()) as boundsError
+    discard catch Image.decode("bad-directory.x3f", file.toSlice()) into boundsError
     Swag.require(boundsError.value() is InvalidFormatError)
 
     writer.setPosition(file.count - 4)
@@ -104,7 +104,7 @@ func makeX3fTestFile(jpeg, thumbnail: const [..] u8, version: u32, rotation: u32
     writer.setPosition(cast(u64, directory) + 8)
     writer.writeLittleEndian(Swag.U32.Max)
     var countError: Swag.Error
-    discard catch Image.decode("bad-count.x3f", file.toSlice()) as countError
+    discard catch Image.decode("bad-count.x3f", file.toSlice()) into countError
     Swag.require(countError.value() is InvalidFormatError)
 
     writer.setPosition(cast(u64, directory) + 8)
@@ -112,14 +112,14 @@ func makeX3fTestFile(jpeg, thumbnail: const [..] u8, version: u32, rotation: u32
     writer.setPosition(cast(u64, directory) + 16)
     writer.writeLittleEndian(Swag.U32.Max)
     var sectionError: Swag.Error
-    discard catch Image.decode("bad-section.x3f", file.toSlice()) as sectionError
+    discard catch Image.decode("bad-section.x3f", file.toSlice()) into sectionError
     Swag.require(sectionError.value() is InvalidFormatError)
 }
 
 const SigmaTestMakerOffset = 56
 const SigmaTestImageOffset = 96
 
-func insertSigmaTestExif(jpeg, preview: const [..] u8)->Array!{u8}
+func insertSigmaTestExif(jpeg, preview: [..] const u8)->Array!{u8}
 {
     func writeEntry(writer: *ByteStream, tag, type: u16, count, value: u32)
     {
@@ -132,7 +132,7 @@ func insertSigmaTestExif(jpeg, preview: const [..] u8)->Array!{u8}
     const Exif: [6] u8  = ['E', 'x', 'i', 'f', 0, 0]
     const Note: [10] u8 = ['S', 'I', 'G', 'M', 'A', 0, 0, 0, 0, 3]
     var result: #returntype
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.writeBigEndian(0xFFD8_u16)
     writer.writeBigEndian(0xFFE1_u16)
     writer.writeBigEndian(cast(u16, 2 + Exif.count + SigmaTestImageOffset + preview.count))
@@ -141,18 +141,18 @@ func insertSigmaTestExif(jpeg, preview: const [..] u8)->Array!{u8}
     writer.writeLittleEndian(8_u32)
 
     writer.writeLittleEndian(2_u16)
-    writeEntry(&writer, 0x0112, 3, 1, 6)
-    writeEntry(&writer, 0x8769, 4, 1, 38)
+    writeEntry(ref writer, 0x0112, 3, 1, 6)
+    writeEntry(ref writer, 0x8769, 4, 1, 38)
     writer.writeLittleEndian(0_u32)
 
     writer.writeLittleEndian(1_u16)
-    writeEntry(&writer, 0x927C, 7, SigmaTestImageOffset - SigmaTestMakerOffset, SigmaTestMakerOffset)
+    writeEntry(ref writer, 0x927C, 7, SigmaTestImageOffset - SigmaTestMakerOffset, SigmaTestMakerOffset)
     writer.writeLittleEndian(0_u32)
 
     writer.writeBytes(Note)
     writer.writeLittleEndian(2_u16)
-    writeEntry(&writer, 0x001C, 4, 1, SigmaTestImageOffset)
-    writeEntry(&writer, 0x001D, 4, 1, cast(u32, preview.count))
+    writeEntry(ref writer, 0x001C, 4, 1, SigmaTestImageOffset)
+    writeEntry(ref writer, 0x001D, 4, 1, cast(u32, preview.count))
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(preview)
     writer.writeBytes(jpeg[2 until jpeg.count])
@@ -174,7 +174,7 @@ func insertSigmaTestExif(jpeg, preview: const [..] u8)->Array!{u8}
     Swag.require(file.toSlice()[candidate.data.offset until candidate.data.offset + candidate.data.length] == preview.toSlice())
 
     // The preview offset is relative to the TIFF at 768 + 28 + 12, and must stay in that APP1 segment.
-    var writer = ByteStream.openWrite(&file)
+    var writer = ByteStream.openWrite(ref file)
     writer.setPosition(768 + 28 + 12 + SigmaTestMakerOffset + 20)
     writer.writeLittleEndian(Swag.U32.Max)
     let fallback = expect Raw.findX3fPreview(file.toSlice(), 640)

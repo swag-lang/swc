@@ -55,7 +55,7 @@ impl MainWindow
     }
 
     // Continues opening the selected vault after its background access check.
-    mtd finishEmptyAccessCheck(error: any?)
+    mtd finishEmptyAccessCheck(error: maybe any)
     {
         let active = not .resident.isHidden() and
                      not .resident.batch and
@@ -97,7 +97,7 @@ impl MainWindow
             if .pendingMountPath == selected
             {
                 .pendingMountPath.clear()
-                .stopTimer(&.automaticMountTimer)
+                .stopTimer(ref .automaticMountTimer)
             }
 
             .mountContainer()
@@ -134,7 +134,7 @@ impl MainWindow
     // Returns the startup entry for `path`, or `Swag.U64.Max` when there is none.
     mtd startupIndex(path: string)->u64
     {
-        for &one, index in .startupVaults where one.path == path
+        for ref one, index in .startupVaults where one.path == path
         {
             return index
         }

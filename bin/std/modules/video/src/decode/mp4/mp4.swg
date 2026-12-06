@@ -78,7 +78,7 @@ const AacFrameSamples = 1024_u32
 // Bound classic sample-table expansion before allocating per-sample metadata.
 const MaxClassicSampleCount = 1_048_576_u32
 
-private func ac3PacketBits(packet: const [..] u8, bitPosition, count: u32)->u32
+private func ac3PacketBits(packet: [..] const u8, bitPosition, count: u32)->u32
 {
     var result: u32
     for bit in count
@@ -92,7 +92,7 @@ private func ac3PacketBits(packet: const [..] u8, bitPosition, count: u32)->u32
 }
 
 // AC-3 packet BSI carries the speaker layout even when the container only says how many channels.
-private func ac3SpeakerMask(packet: const [..] u8)->u32 fail
+private func ac3SpeakerMask(packet: [..] const u8)->u32 fail
 {
     if packet.count < 7
     {
@@ -373,7 +373,7 @@ impl Layout
 {
     mtd const hasClassicAudioSamples()->bool
     {
-        for &track in .audioTracks where track.sizes.count
+        for ref track in .audioTracks where track.sizes.count
         {
             return true
         }
@@ -383,7 +383,7 @@ impl Layout
 
     mtd const hasUnsupportedFragmentAudioTrack()->bool
     {
-        for &track in .audioTracks where track.isMp3 or track.isAc3
+        for ref track in .audioTracks where track.isMp3 or track.isAc3
         {
             return true
         }
@@ -1576,9 +1576,9 @@ impl Track
         }
 
         .sizes.resize(count)
-        for &size in .sizes
+        for ref size in .sizes
         {
-            size[] = fixedSize ? fixedSize : source.readBigEndian!{u32}()
+            deref size = fixedSize ? fixedSize : source.readBigEndian!{u32}()
         }
     }
 
@@ -1730,7 +1730,7 @@ impl Track
     }
 
     // Returns the end of the presentation timeline, in the same raw ticks as sampleTimes.
-    mtd const samplePresentationEnd(times: const [..] s64)->s64 fail
+    mtd const samplePresentationEnd(times: [..] const s64)->s64 fail
     {
         if times.count == 0
         {
@@ -1892,7 +1892,7 @@ impl Track
 
                 var header: [4] u8
                 try source.seek(frame.offset)
-                let headerSlice = Swag.makeSlice(&header[0], header.count)
+                let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
                 frameSamples = try Audio.packetFrameCount(.Mp3, headerSlice)
             }
@@ -1905,7 +1905,7 @@ impl Track
 
                 var header: [7] u8
                 try source.seek(frame.offset)
-                let headerSlice = Swag.makeSlice(&header[0], header.count)
+                let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
                 frameSamples = try Audio.packetFrameCount(.Ac3, headerSlice)
             }
@@ -2021,9 +2021,9 @@ impl IDecoder for Decoder
         else if not .presentationTimes.isEmpty()
         {
             videoOrigin = .presentationTimes[0]
-            for &time in .presentationTimes
+            for ref time in .presentationTimes
             {
-                time[] -= videoOrigin
+                deref time -= videoOrigin
             }
 
             if presentationEndTime != Swag.S64.Min
@@ -2038,10 +2038,10 @@ impl IDecoder for Decoder
             .soundTracks.reserve(layout.audioTracks.count)
             for index in layout.audioTracks.count
             {
-                let audioTrack = &layout.audioTracks[index]
+                let audioTrack = ref layout.audioTracks[index]
                 if layout.hasFragments
                 {
-                    let samples = &layout.audioFragments[index].samples
+                    let samples = ref layout.audioFragments[index].samples
                     if samples.isEmpty()
                     {
                         continue
@@ -2054,7 +2054,7 @@ impl IDecoder for Decoder
 
                     var packets: Array!{SoundPacket}
                     packets.reserve(samples.count)
-                    for sample in samples[]
+                    for sample in deref samples
                     {
                         packets.add({sample.offset, sample.size, AacFrameSamples})
                     }
@@ -2135,7 +2135,7 @@ impl IDecoder for Decoder
                         let firstPacket = packetLayout.packets[0]
                         var header: [7] u8
                         try source.seek(firstPacket.sourceOffset)
-                        let headerSlice = Swag.makeSlice(&header[0], header.count)
+                        let headerSlice = Swag.makeSlice(ref header[0], header.count)
                         try source.readExact(headerSlice)
                         options.speakerMask = try ac3SpeakerMask(headerSlice)
                         if Swag.countOnes(options.speakerMask) != audioTrack.channelCount
@@ -2212,9 +2212,9 @@ impl IDecoder for Decoder
             }
             else
             {
-                for &flag in syncFlags
+                for ref flag in syncFlags
                 {
-                    flag[] = 1
+                    deref flag = 1
                 }
             }
 
@@ -2340,14 +2340,14 @@ impl IAudioDecoder for Decoder
 {
     mtd impl audioTrackCount()->u32 => cast(u32, .soundTracks.count)
 
-    mtd impl audioTrack(index: u32)->const *SoundFile?
+    mtd impl audioTrack(index: u32)->maybe *const SoundFile
     {
         if index >= .soundTracks.count
         {
             return null
         }
 
-        return &.soundTracks[index]
+        return ref .soundTracks[index]
     }
 }
 

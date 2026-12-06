@@ -27,7 +27,7 @@ struct FormStep
         isDirty:    bool = true
         cachefSize: f32
         cacheTypeIndex   = FormStepType.Number
-        cacheFace:  *TypeFace?
+        cacheFace:  maybe *TypeFace
         pathl:      LinePathList
 
         // Whether the label is being typed in place: the editor writes it, the step does not.
@@ -39,7 +39,7 @@ impl IForm for FormStep
 {
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormStep?, ptr) orelse null
+        let other = catch cast(maybe *FormStep, ptr) orelse null
         if not other
         {
             return false
@@ -72,7 +72,7 @@ impl IForm for FormStep
         var xbu     = 0
         var ybu     = 0
         let capture = unwrap .capture
-        capture.snap(&xbu, &ybu, true, true, 0, me)
+        capture.snap(ref xbu, ref ybu, true, true, 0, me)
         xa += xbu
         ya += ybu
         .setBaseForm(xa, ya, .ws, .hs)
@@ -218,12 +218,12 @@ impl IForm for FormStep
             .scaleTransform(z, z)
             .translateTransform(tt.tx, tt.ty)
             .translateTransform(x0 - me.pathl.minBounds.x * z, y0 - me.pathl.minBounds.y * z)
-            .fillPath(&me.pathl, me.borderColor)
+            .fillPath(ref me.pathl, me.borderColor)
             .popTransform()
         }
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmo.setupForForm(me)

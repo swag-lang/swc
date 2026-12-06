@@ -44,7 +44,7 @@ struct FileDlgOptions
         mode:              FileDlgMode = SelectFile     // Accepted selection kind.
         filters:           Array!{{ name: string, extensions: string }}     // Named extension filters; empty means all files.
         shortcuts:         Array!{{ type: Core.Env.SpecialDirectory, name: string }}     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
-        state:             *FileDlgState?               // Optional borrowed state captured when the modal closes and on destruction.
+        state:             maybe *FileDlgState               // Optional borrowed state captured when the modal closes and on destruction.
     }
 }
 
@@ -100,7 +100,7 @@ private impl FileDlg
     // Counts a multiple-file choice while keeping single-file and folder actions stable.
     mtd nameChoice(confirmText: string)
     {
-        var button: *PushButton?
+        var button: maybe *PushButton
         for btn in .buttons where btn.id == Dialog.BtnOk
         {
             button = btn
@@ -178,7 +178,7 @@ impl FileDlg
         // Keep file metadata for empty files too; directories have no file size.
         var info: File.FileInfo
         var infoErrorOutcome: Swag.Error
-        catch { info = try File.info(path) } as infoErrorOutcome
+        catch { info = try File.info(path) } into infoErrorOutcome
         if infoErrorOutcome.value() == null and not info.isDirectory()
         {
             detail = Format.toString(strings().fileDlg_ReplaceDetail,

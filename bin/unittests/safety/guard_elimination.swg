@@ -78,12 +78,12 @@ var g_Wide = Swag.U64.Max
     #[Swag.Safety(.BoundCheck, true)]
     func mix(values: *[4] u32, a, b: u64)
     {
-        values[][a] = values[][a] + values[][b]
-        values[][b] ^= values[][a]
+        (deref values)[a] = (deref values)[a] + (deref values)[b]
+        (deref values)[b] ^= (deref values)[a]
     }
 
     var values: [4] u32 = [1, 2, 3, 4]
-    mix(&values, opaqueU64(0), opaqueU64(3))
+    mix(ref values, opaqueU64(0), opaqueU64(3))
     Swag.require(values[0] == 5 and values[3] == 1)
 }
 
@@ -94,14 +94,14 @@ var g_Wide = Swag.U64.Max
     func readTwice(values: *[4] u32, first, second: u64)->u32
     {
         var index = first
-        let head  = values[][index]
+        let head  = (deref values)[index]
         index = second
-        return head + values[][index]     // swc-expected-error {{safety_err_runtime}}
+        return head + (deref values)[index]     // swc-expected-error {{safety_err_runtime}}
     }
 
     var values: [4] u32 = [1, 2, 3, 4]
-    Swag.require(readTwice(&values, opaqueU64(0), opaqueU64(3)) == 5)
-    discard readTwice(&values, opaqueU64(0), opaqueU64(4))
+    Swag.require(readTwice(ref values, opaqueU64(0), opaqueU64(3)) == 5)
+    discard readTwice(ref values, opaqueU64(0), opaqueU64(4))
 }
 
 // A test the program wrote itself is not a guard: the access after it keeps its own.
@@ -115,12 +115,12 @@ var g_Wide = Swag.U64.Max
         {
             extra = 1
         }
-        return extra + values[][index]     // swc-expected-error {{safety_err_runtime}}
+        return extra + (deref values)[index]     // swc-expected-error {{safety_err_runtime}}
     }
 
     var values: [4] u32 = [1, 2, 3, 4]
-    Swag.require(readAfterTest(&values, opaqueU64(2)) == 4)
-    discard readAfterTest(&values, opaqueU64(4))
+    Swag.require(readAfterTest(ref values, opaqueU64(2)) == 4)
+    discard readAfterTest(ref values, opaqueU64(4))
 }
 
 #[Swag.NoInline]
@@ -242,12 +242,12 @@ func opaqueS64(v: s64)->s64 => v
     #[Swag.Safety(.BoundCheck, true)]
     func pairNext(values: *[4] u64, i: u64)->u64
     {
-        let first = values[][i + 1]     // swc-expected-error {{safety_err_runtime}}
-        values[][i + 1] = first + 1
-        return values[][i + 1]
+        let first = (deref values)[i + 1]     // swc-expected-error {{safety_err_runtime}}
+        (deref values)[i + 1] = first + 1
+        return (deref values)[i + 1]
     }
 
     var values: [4] u64 = [1, 2, 3, 4]
-    Swag.require(pairNext(&values, opaqueU64(1)) == 4)
-    discard pairNext(&values, opaqueU64(3))
+    Swag.require(pairNext(ref values, opaqueU64(1)) == 4)
+    discard pairNext(ref values, opaqueU64(3))
 }

@@ -57,7 +57,7 @@ impl IWnd for ColorPicker
     {
         if .texture.isValid()
         {
-            .app().renderer.removeTexture(&.texture)
+            .app().renderer.removeTexture(ref .texture)
         }
     }
 
@@ -95,8 +95,8 @@ impl IWnd for ColorPicker
                 .image = Image.create(imageWidth, imageHeight, .RGBA8)
                 if .texture.isValid()
                 {
-                    .app().renderer.removeTexture(&.texture)
-                    Swag.init(&.texture, 1)
+                    .app().renderer.removeTexture(ref .texture)
+                    Swag.init(ref .texture, 1)
                 }
             }
 
@@ -227,7 +227,7 @@ impl IWnd for ColorPicker
             {
                 if not .app().renderer.updateTexture(.texture, nnPixels(.image.pixels.buffer))
                 {
-                    .app().renderer.removeTexture(&.texture)
+                    .app().renderer.removeTexture(ref .texture)
                 }
             }
             else
@@ -240,7 +240,7 @@ impl IWnd for ColorPicker
 
         // Clipping
         painter.startClippingRegion()
-        theme.drawSubRect(painter, clientRect, &rects.colorPicker_Bk, Argb.White)
+        theme.drawSubRect(painter, clientRect, ref rects.colorPicker_Bk, Argb.White)
         painter.endClippingRegion()
 
         // Image
@@ -253,7 +253,7 @@ impl IWnd for ColorPicker
         painter.resetClippingRegion()
 
         // Border
-        theme.drawSubRect(painter, clientRect, &rects.colorPicker_Border, colors.colorPicker_Border)
+        theme.drawSubRect(painter, clientRect, ref rects.colorPicker_Border, colors.colorPicker_Border)
     }
 
     mtd impl onAfterPaint(evt: *PaintEvent)
@@ -271,19 +271,19 @@ impl IWnd for ColorPicker
         case .SaturationLightness, .HueSaturation, .HueLightness, .GreenBlue, .RedBlue, .RedGreen:
             let size = metrics.colorPicker_RoundPick
             let rect = Math.Rectangle{.cursorX - size, .cursorY - size, 2 * size, 2 * size}
-            theme.drawSubRect(painter, rect, &rects.colorPicker_RoundPick, colors.colorPicker_Mark)
+            theme.drawSubRect(painter, rect, ref rects.colorPicker_RoundPick, colors.colorPicker_Mark)
 
         case .RedVertical, .GreenVertical, .BlueVertical, .AlphaVertical,
              .HueVertical, .LightnessVertical, .SaturationVertical:
             let size = metrics.colorPicker_SquarePick
             let rect = Math.Rectangle{clientRect.horzCenter() - size, .cursorY - size, 2 * size, 2 * size}
-            theme.drawSubRect(painter, rect, &rects.colorPicker_SquarePick, colors.colorPicker_Mark)
+            theme.drawSubRect(painter, rect, ref rects.colorPicker_SquarePick, colors.colorPicker_Mark)
 
         case .RedHorizontal, .GreenHorizontal, .BlueHorizontal, .AlphaHorizontal,
              .HueHorizontal, .LightnessHorizontal, .SaturationHorizontal:
             let size = metrics.colorPicker_SquarePick
             let rect = Math.Rectangle{.cursorX - size, clientRect.vertCenter() - size, 2 * size, 2 * size}
-            theme.drawSubRect(painter, rect, &rects.colorPicker_SquarePick, colors.colorPicker_Mark)
+            theme.drawSubRect(painter, rect, ref rects.colorPicker_SquarePick, colors.colorPicker_Mark)
         }
     }
 
@@ -688,7 +688,7 @@ impl ColorPicker
     // It is a Tab stop with a visible focus ring. Arrow keys nudge the component mapped to the
     // active gradient axis by `1/255`; the single-axis modes accept only the matching arrow pair.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*ColorPicker
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ColorPicker
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{ColorPicker}(parent, null, position, id)

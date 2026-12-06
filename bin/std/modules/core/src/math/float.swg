@@ -4,7 +4,7 @@
 // Provides mathematical constants in the floating-point type `T`.
 //
 // Use the `ConstF32` and `ConstF64` aliases rather than naming `T`.
-struct(T) Const
+struct Const!{T}
 {
     const Pi:         T = 3.14159265358979323846264338327950288     // Ratio of a circle's circumference to its diameter
     const E:          T = 2.71828182845904523536028747135266250     // Euler's number, the base of the natural logarithm
@@ -221,23 +221,23 @@ alias ConstF64 = Const!{f64}
     // `smoothTime` is roughly the time the spring takes to reach the target, in the unit of
     // `deltaTime`, and is raised to at least 0.0001. `currentVelocity` carries the velocity from
     // one call to the next and is updated in place. The result never overshoots `target`.
-    func(T) smoothDamp(current, target: T, currentVelocity: *T, smoothTime, deltaTime: T)->T
+    func smoothDamp!{T}(current, target: T, currentVelocity: *T, smoothTime, deltaTime: T)->T
     {
         // Solve the critically damped spring exactly over this time step.
         let smoothTimeActual = Math.max(0.0001, smoothTime)
         let omega            = 2.0 / smoothTimeActual
         let displacement     = current - target
-        let velocity         = currentVelocity[]
+        let velocity         = deref currentVelocity
         let offset           = (velocity + omega * displacement) * deltaTime
         let decay            = Math.exp(-omega * deltaTime)
-        currentVelocity[] = (velocity - omega * offset) * decay
+        deref currentVelocity = (velocity - omega * offset) * decay
         var result = target + (displacement + offset) * decay
 
         // A large incoming velocity can still cross the target.
         if (target - current > 0.0) == (result > target)
         {
             result = target
-            currentVelocity[] = 0
+            deref currentVelocity = 0
         }
 
         return result

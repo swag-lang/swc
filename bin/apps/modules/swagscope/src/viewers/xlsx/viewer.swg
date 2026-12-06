@@ -11,10 +11,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "xlsx"
         .staticName   = "Workbook"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Xlsx)
-        .create       = &createViewer
+        .create       = ref createViewer
         .smokeFixture = "viewer.xlsx"
         .addSelectors(".xlsx")
     }
@@ -32,9 +32,9 @@ struct Panel
     workbook:         Workbook
     load:             Viewer.BackgroundLoad!{Workbook}
     services:         Viewer.HostServices
-    view:             *HtmlView?
-    grid:             *Grid?
-    gridHost:         *Wnd?
+    view:             maybe *HtmlView
+    grid:             maybe *Grid
+    gridHost:         maybe *Wnd
     selection:        Address
     textMode:         bool
     showHiddenRanges: bool
@@ -67,7 +67,7 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(&.workbook)
+        let failure = .load.finish(ref .workbook)
         if not failure.isEmpty()
         {
             .services.failed(me, failure)
@@ -168,7 +168,7 @@ private impl Panel
 
         // Publishing can reset the list selection. Choose the sheet after the rows exist.
         .outline.publish(headings.toSlice())
-        .sheetStrip.setSheets(&.workbook, .visible.toSlice())
+        .sheetStrip.setSheets(ref .workbook, .visible.toSlice())
         .sheetStrip.show(.visible.count > 1)
         .services.chromeChanged(me)
         var target = Swag.U64.Max
@@ -240,7 +240,7 @@ private impl Panel
     {
         let address = preserveSelection ? .selection : Address{}
         .clearSheet()
-        let sheet = &.workbook.sheets[.sheet]
+        let sheet = ref .workbook.sheets[.sheet]
         if .textMode
         {
             var style = HtmlStyle.theme()
@@ -260,7 +260,7 @@ private impl Panel
             }
 
             .fitGridMargins()
-            .grid = Grid.create(.gridHost, sheet, &.workbook.styles, .showHiddenRanges)
+            .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, .showHiddenRanges)
             .grid.selectAddress(address)
             .selection        = .grid.selected
             .grid.sigSelected += func|view = me|(_)
@@ -335,7 +335,7 @@ private impl Panel
         .publishSheets()
     }
 
-    mtd handleKey(key: const *KeyEvent)->bool
+    mtd handleKey(key: *const KeyEvent)->bool
     {
         if key.kind != .Pressed
         {
@@ -422,7 +422,7 @@ private impl Panel
         result.sheetStrip.hide()
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(&texts().ui_Preparing)
+        result.status.setLocalizedText(ref texts().ui_Preparing)
 
         result.hookOnChildEvent = func|result|(_, evt)
         {
@@ -442,7 +442,7 @@ private impl Panel
 
 func createViewer(host: Viewer.Host)
 {
-    createWorkbookViewer(host, &Workbook.load)
+    createWorkbookViewer(host, ref Workbook.load)
 }
 
 impl Panel
@@ -458,7 +458,7 @@ impl Panel
         }
 
         var data: MediaInfoData
-        .properties.describe(&data)
+        .properties.describe(ref data)
         data.describe(sheet)
     }
 }

@@ -92,13 +92,13 @@ func injectStmt(stmt: #code)
 func injectExpr(expr: #code->s32)->s32 => #inject(expr)
 
 #[Swag.Macro]
-func(enabled: bool) genericInjectExpr(expr: #code->bool)
+func genericInjectExpr!{enabled: bool}(expr: #code->bool)
 {
     if #inject(expr) {}
 }
 
 #[Swag.Macro]
-func(what: bool) genericSafetyLike(expr: #code->bool)->bool
+func genericSafetyLike!{what: bool}(expr: #code->bool)->bool
 {
     if what
     {
@@ -118,7 +118,7 @@ func safetyLikeBoundCheck(expr50: #code->bool)->bool
 }
 
 #[Swag.Macro]
-func(what: bool) genericInjectValue(expr: #code->bool)->bool
+func genericInjectValue!{what: bool}(expr: #code->bool)->bool
 {
     return #inject(expr)
 }
@@ -297,13 +297,13 @@ struct InlinePixelProbe
 
 struct InlineJobProbe
 {
-    public contextData: *void?
+    public contextData: maybe *void
 }
 
 #[Swag.Macro]
-func(T) genericParallelVisitLike(range: [..] T, offset: u32 = 1, contextData: *void? = null, stmt: #code(var buffer, data))
+func genericParallelVisitLike!{T}(range: [..] T, offset: u32 = 1, contextData: maybe *void = null, stmt: #code(var buffer, data))
 {
-    func visitSlice(sliceBuffer: const [..] T, sliceOffset: u32, sliceContextData: *void?)
+    func visitSlice(sliceBuffer: [..] const T, sliceOffset: u32, sliceContextData: maybe *void)
     {
         var scan    = sliceBuffer.buffer
         let countof = sliceBuffer.count

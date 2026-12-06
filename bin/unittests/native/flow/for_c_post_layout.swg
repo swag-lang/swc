@@ -26,7 +26,7 @@ func traceSteps(limit: s32)->s64
 }
 
 #[Swag.NoInline]
-func firstSquareAbove(values: const [..] s32, limit: s32)->s32
+func firstSquareAbove(values: [..] const s32, limit: s32)->s32
 {
     // An early return leaves from the body, before the post statement runs.
     for var i = 0_u64; i < values.count; i += 1

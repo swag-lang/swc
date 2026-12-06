@@ -91,7 +91,7 @@ public impl NumberFormatInfo
     mtd const format(value: u64, grouped = false)->String
     {
         var result: #returntype
-        .appendUnsigned(&result, value, grouped)
+        .appendUnsigned(ref result, value, grouped)
         return result
     }
 
@@ -103,11 +103,11 @@ public impl NumberFormatInfo
         {
             result.append(.negativeSign)
             let magnitude = cast(u64, (-(value + 1))) + 1
-            .appendUnsigned(&result, magnitude, grouped)
+            .appendUnsigned(ref result, magnitude, grouped)
         }
         else
         {
-            .appendUnsigned(&result, cast(u64, value), grouped)
+            .appendUnsigned(ref result, cast(u64, value), grouped)
         }
 
         return result
@@ -156,7 +156,7 @@ public impl NumberFormatInfo
             result.append(.negativeSign)
         }
 
-        .appendUnsigned(&result, whole, grouped)
+        .appendUnsigned(ref result, whole, grouped)
         if decimals
         {
             result.append(.decimalSeparator)

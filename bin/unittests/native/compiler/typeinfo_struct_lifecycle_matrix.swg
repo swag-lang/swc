@@ -12,7 +12,7 @@ struct Pod
 
 struct Empty {}
 
-struct(T) GenericPod
+struct GenericPod!{T}
 {
     value: T
 }
@@ -81,7 +81,7 @@ struct MixedLifecycle
     padding:   s32
 }
 
-struct(T) GenericBox
+struct GenericBox!{T}
 {
     value: T
 }
@@ -104,9 +104,9 @@ func resetCounts()
     MoveHits = 0
 }
 
-func typeStruct(type: typeinfo)->const *Swag.TypeInfoStruct
+func typeStruct(type: typeinfo)->*const Swag.TypeInfoStruct
 {
-    return assume cast(const *Swag.TypeInfoStruct, type)
+    return assume cast(*const Swag.TypeInfoStruct, type)
 }
 
 func hasDropFlag(type: typeinfo)->bool    => (type.flags & Swag.TypeInfoFlags.HasDrop) ? true : false
@@ -179,21 +179,21 @@ func initPointersRestoreDefaults()->bool
     }
 
     var direct = InitOnly{value: 0, ready: false}
-    runInit(#typeof(InitOnly), &direct)
+    runInit(#typeof(InitOnly), ref direct)
     if direct.value != 17 or not direct.ready
     {
         return false
     }
 
     var wrapped = WrappedInitOnly{value: InitOnly{value: 0, ready: false}}
-    runInit(#typeof(WrappedInitOnly), &wrapped)
+    runInit(#typeof(WrappedInitOnly), ref wrapped)
     if wrapped.value.value != 17 or not wrapped.value.ready
     {
         return false
     }
 
     var genericValue = GenericBox!{InitOnly}{value: InitOnly{value: 0, ready: false}}
-    runInit(#typeof(GenericBox!{InitOnly}), &genericValue)
+    runInit(#typeof(GenericBox!{InitOnly}), ref genericValue)
     return genericValue.value.value == 17 and genericValue.value.ready
 }
 
@@ -214,7 +214,7 @@ func directPartialLifecyclePointersWork()->bool
 
     resetCounts()
     var dropValue = DropOnly{}
-    runDrop(#typeof(DropOnly), &dropValue)
+    runDrop(#typeof(DropOnly), ref dropValue)
     if DropHits != 1 or CopyHits != 0 or MoveHits != 0
     {
         return false
@@ -222,7 +222,7 @@ func directPartialLifecyclePointersWork()->bool
 
     resetCounts()
     var copyValue = CopyOnly{value: 5}
-    runCopy(#typeof(CopyOnly), &copyValue)
+    runCopy(#typeof(CopyOnly), ref copyValue)
     if DropHits != 0 or CopyHits != 1 or MoveHits != 0 or copyValue.value != 15
     {
         return false
@@ -230,7 +230,7 @@ func directPartialLifecyclePointersWork()->bool
 
     resetCounts()
     var moveValue = MoveOnly{value: 7}
-    runMove(#typeof(MoveOnly), &moveValue)
+    runMove(#typeof(MoveOnly), ref moveValue)
     return DropHits == 0 and CopyHits == 0 and MoveHits == 1 and moveValue.value == 107
 }
 
@@ -251,7 +251,7 @@ func synthesizedPartialLifecyclePointersWork()->bool
 
     resetCounts()
     var dropValue = WrappedDropOnly{}
-    runDrop(#typeof(WrappedDropOnly), &dropValue)
+    runDrop(#typeof(WrappedDropOnly), ref dropValue)
     if DropHits != 1 or CopyHits != 0 or MoveHits != 0
     {
         return false
@@ -259,7 +259,7 @@ func synthesizedPartialLifecyclePointersWork()->bool
 
     resetCounts()
     var copyValue = WrappedCopyOnly{value: CopyOnly{value: 8}}
-    runCopy(#typeof(WrappedCopyOnly), &copyValue)
+    runCopy(#typeof(WrappedCopyOnly), ref copyValue)
     if DropHits != 0 or CopyHits != 1 or MoveHits != 0 or copyValue.value.value != 18
     {
         return false
@@ -267,7 +267,7 @@ func synthesizedPartialLifecyclePointersWork()->bool
 
     resetCounts()
     var moveValue = WrappedMoveOnly{value: MoveOnly{value: 4}}
-    runMove(#typeof(WrappedMoveOnly), &moveValue)
+    runMove(#typeof(WrappedMoveOnly), ref moveValue)
     return DropHits == 0 and CopyHits == 0 and MoveHits == 1 and moveValue.value.value == 104
 }
 
@@ -281,7 +281,7 @@ func mixedLifecycleFlagsMatchPointers()->bool
 
     resetCounts()
     var value = MixedLifecycle{dropValue: DropOnly{}, copyValue: CopyOnly{value: 2}, moveValue: MoveOnly{value: 3}}
-    runCopy(type, &value)
+    runCopy(type, ref value)
     if DropHits != 0 or
        CopyHits != 1 or
        MoveHits != 0 or
@@ -292,7 +292,7 @@ func mixedLifecycleFlagsMatchPointers()->bool
     }
 
     resetCounts()
-    runMove(type, &value)
+    runMove(type, ref value)
     if DropHits != 0 or
        CopyHits != 0 or
        MoveHits != 1 or
@@ -303,7 +303,7 @@ func mixedLifecycleFlagsMatchPointers()->bool
     }
 
     resetCounts()
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return DropHits == 1 and CopyHits == 0 and MoveHits == 0
 }
 
@@ -328,7 +328,7 @@ func genericMatrixStaysAligned()->bool
 
     resetCounts()
     var copyValue = GenericBox!{CopyOnly}{value: CopyOnly{value: 9}}
-    runCopy(#typeof(GenericBox!{CopyOnly}), &copyValue)
+    runCopy(#typeof(GenericBox!{CopyOnly}), ref copyValue)
     if DropHits != 0 or CopyHits != 1 or MoveHits != 0 or copyValue.value.value != 19
     {
         return false
@@ -336,7 +336,7 @@ func genericMatrixStaysAligned()->bool
 
     resetCounts()
     var moveValue = GenericBox!{MoveOnly}{value: MoveOnly{value: 11}}
-    runMove(#typeof(GenericBox!{MoveOnly}), &moveValue)
+    runMove(#typeof(GenericBox!{MoveOnly}), ref moveValue)
     if DropHits != 0 or CopyHits != 0 or MoveHits != 1 or moveValue.value.value != 111
     {
         return false
@@ -344,14 +344,14 @@ func genericMatrixStaysAligned()->bool
 
     resetCounts()
     var mixedValue = GenericBox!{MixedLifecycle}{value: MixedLifecycle{dropValue: DropOnly{}, copyValue: CopyOnly{value: 1}, moveValue: MoveOnly{value: 6}}}
-    runCopy(#typeof(GenericBox!{MixedLifecycle}), &mixedValue)
+    runCopy(#typeof(GenericBox!{MixedLifecycle}), ref mixedValue)
     if CopyHits != 1 or mixedValue.value.copyValue.value != 11
     {
         return false
     }
 
     resetCounts()
-    runMove(#typeof(GenericBox!{MixedLifecycle}), &mixedValue)
+    runMove(#typeof(GenericBox!{MixedLifecycle}), ref mixedValue)
     if MoveHits != 1 or mixedValue.value.moveValue.value != 106
     {
         return false
@@ -359,7 +359,7 @@ func genericMatrixStaysAligned()->bool
 
     resetCounts()
     var dropValue = GenericBox!{DropOnly}{}
-    runDrop(#typeof(GenericBox!{DropOnly}), &dropValue)
+    runDrop(#typeof(GenericBox!{DropOnly}), ref dropValue)
     return DropHits == 1
 }
 

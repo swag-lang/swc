@@ -39,18 +39,18 @@ func takeStringValue(value: string)->u64
 #test
 {
     var text             = "seed"
-    var textRef: *string = &text
-    let textValue        = cast(string, textRef[])
+    var textRef: *string = ref text
+    let textValue        = cast(string, deref textRef)
 
     Swag.require(textValue == "seed")
-    Swag.require(takeStringValue(textRef[]) == 4_u64)
+    Swag.require(takeStringValue(deref textRef) == 4_u64)
 }
 
 #test
 {
     var text             = "seed"
-    var textRef: *string = &text
-    let snapshot         = cast(string, textRef[])
+    var textRef: *string = ref text
+    let snapshot         = cast(string, deref textRef)
     text = "changed"
 
     Swag.require(snapshot == "seed")

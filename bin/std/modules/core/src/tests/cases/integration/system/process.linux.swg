@@ -25,7 +25,7 @@
     environment.set("SWAG_PROCESS_VALUE", "exact value")
     let arguments = ["-c", "printf '<%s>' \"$@\"; printf '|%s|%s' \"$SWAG_PROCESS_VALUE\" \"$PWD\"; printf error >&2; exit 37", "probe",
                      "", "two words", "quote\"value", "back\\slash", "é"]
-    var process = expect Env.runProcess(Env.StartInfo{fileName: "/bin/sh", arguments: arguments, environment: &environment,
+    var process = expect Env.runProcess(Env.StartInfo{fileName: "/bin/sh", arguments: arguments, environment: ref environment,
                                                       workingDirectory: "/", standardInput: .Discard, standardOutput: .Pipe, standardError: .Pipe})
     Swag.require(process.exitCode() == 37 and not process.isRunning())
     Swag.require(process.standardOutput() == "<><two words><quote\"value><back\\slash><é>|exact value|/")
@@ -82,9 +82,9 @@
     var process = expect Env.startProcess(Env.StartInfo{fileName: "/bin/true", standardInput: .Pipe})
     discard expect process.waitForExit()
     var outcome: Swag.Error
-    catch process.writeStandardInput("closed reader") as outcome
+    catch process.writeStandardInput("closed reader") into outcome
     Swag.require(outcome.value() is Swag.SystemError)
-    Swag.require((assume cast(const *Swag.SystemError, outcome.value())).errorID == cast(u64, Linux.EPIPE))
+    Swag.require((assume cast(*const Swag.SystemError, outcome.value())).errorID == cast(u64, Linux.EPIPE))
 }
 
 #[Swag.TestTag("integration.process")]
@@ -115,18 +115,18 @@
     func unsupported(info: Env.StartInfo)
     {
         var outcome: Swag.Error
-        discard catch Env.startProcess(info) as outcome
+        discard catch Env.startProcess(info) into outcome
         Swag.require(outcome.value() is Swag.SystemError)
-        Swag.require((assume cast(const *Swag.SystemError, outcome.value())).errorID == cast(u64, Linux.ENOTSUP))
+        Swag.require((assume cast(*const Swag.SystemError, outcome.value())).errorID == cast(u64, Linux.ENOTSUP))
     }
 
     unsupported({fileName: "/swag-missing-process", nativeArguments: "raw"})
     unsupported({fileName: "/swag-missing-process", affinityMask: 1})
     unsupported({fileName: "/swag-missing-process", measureResources: true})
     var outcome: Swag.Error
-    discard catch Env.startProcess(Env.StartInfo{fileName: "/swag-missing-process", standardInput: .Pipe, standardOutput: .Pipe, standardError: .Pipe}) as outcome
+    discard catch Env.startProcess(Env.StartInfo{fileName: "/swag-missing-process", standardInput: .Pipe, standardOutput: .Pipe, standardError: .Pipe}) into outcome
     Swag.require(outcome.value() is Errors.FileNotFoundError)
-    Swag.require((assume cast(const *Errors.FileNotFoundError, outcome.value())).nativeErrorID == cast(u64, Linux.ENOENT))
+    Swag.require((assume cast(*const Errors.FileNotFoundError, outcome.value())).nativeErrorID == cast(u64, Linux.ENOENT))
 }
 
 #[Swag.TestTag("integration.process")]

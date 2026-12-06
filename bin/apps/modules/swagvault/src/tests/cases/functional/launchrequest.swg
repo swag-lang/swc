@@ -54,7 +54,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let path   = Testing.tempFilePath("vault launch hidden-", ".container-data")
     window.privacyMode = false
     window.startupVaults.add(StartupVault{path, "", false, false, true})

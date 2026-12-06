@@ -1,6 +1,6 @@
 #global private
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
@@ -13,12 +13,12 @@ struct Box
 
 impl Box
 {
-    mtd(T) pairWith(other: T)->Pair!{s32, T}
+    mtd pairWith!{T}(other: T)->Pair!{s32, T}
     {
         return {first: .value, second: other}
     }
 
-    mtd(T, const Mult: s32) tagged(other: T)->Pair!{T, s32}
+    mtd tagged!{T, Mult: s32}(other: T)->Pair!{T, s32}
     {
         return {first: other, second: Mult}
     }

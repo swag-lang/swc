@@ -51,7 +51,7 @@ private enum NikonPacking
 
 private struct NikonStrip
 {
-    input:   const [..] u8
+    input:   [..] const u8
     rowSize: u64
     rows:    u32
 }
@@ -59,11 +59,11 @@ private struct NikonStrip
 private struct NikonNoteCompression
 {
     kind:         u32
-    curve:        const [..] u8 = []
+    curve:        [..] const u8 = []
     littleEndian: bool
 }
 
-internal func readNikonMakerNote(reader: *Reader, root: const *Directory)->Reader fail
+internal func readNikonMakerNote(reader: *Reader, root: *const Directory)->Reader fail
 {
     let exif = try reader.scalar(root.exifDirectory)
     if not exif
@@ -102,7 +102,7 @@ internal func readNikonMakerNote(reader: *Reader, root: const *Directory)->Reade
     return #move note
 }
 
-internal func nikonCompressionKind(fields: const *DngSensorIfd)->u32 fail
+internal func nikonCompressionKind(fields: *const DngSensorIfd)->u32 fail
 {
     var kind = try fields.integer(0x0093)
     if not kind
@@ -118,7 +118,7 @@ internal func nikonCompressionKind(fields: const *DngSensorIfd)->u32 fail
     return kind
 }
 
-private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNoteCompression fail
+private func nikonCompression(reader: *Reader, root: *const Directory)->NikonNoteCompression fail
 {
     var result: NikonNoteCompression
     var note = try readNikonMakerNote(reader, root)
@@ -127,8 +127,8 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNot
         return result
     }
 
-    let fields = try DngSensorIfd.open(&note, note.read32(4))
-    let kind   = try nikonCompressionKind(&fields)
+    let fields = try DngSensorIfd.open(ref note, note.read32(4))
+    let kind   = try nikonCompressionKind(ref fields)
 
     result.kind         = kind
     result.littleEndian = note.littleEndian
@@ -149,12 +149,12 @@ private func nikonCompression(reader: *Reader, root: const *Directory)->NikonNot
     return result
 }
 
-private func isNikonCfa(reader: const *Reader, info: const *Directory)->bool fail
+private func isNikonCfa(reader: *const Reader, info: *const Directory)->bool fail
 {
     return try reader.scalar(info.photometric) == 32803 and not try reader.scalar(info.subfileType)
 }
 
-internal func findNikonCfa(reader: *Reader, root: const *Directory)->u32 fail
+internal func findNikonCfa(reader: *Reader, root: *const Directory)->u32 fail
 {
     if try isNikonCfa(reader, root)
     {
@@ -177,7 +177,7 @@ internal func findNikonCfa(reader: *Reader, root: const *Directory)->u32 fail
         }
 
         let info = try reader.readDirectory(address)
-        if try isNikonCfa(reader, &info)
+        if try isNikonCfa(reader, ref info)
         {
             if selected
             {
@@ -197,7 +197,7 @@ internal func findNikonCfa(reader: *Reader, root: const *Directory)->u32 fail
 }
 
 #[Swag.Inline]
-private func(Mode: NikonPacking) unpackNikonBlock(bytes: Math.Simd.U8x16)->Math.Simd.U16x8
+private func unpackNikonBlock!{Mode: NikonPacking}(bytes: Math.Simd.U8x16)->Math.Simd.U16x8
 {
     using Math.Simd
 
@@ -227,7 +227,7 @@ private func(Mode: NikonPacking) unpackNikonBlock(bytes: Math.Simd.U8x16)->Math.
     }
 }
 
-private func(Mode: NikonPacking) unpackNikonStrip(result: [*] u16, strip: const *NikonStrip, width: u64) fail
+private func unpackNikonStrip!{Mode: NikonPacking}(result: [*] u16, strip: *const NikonStrip, width: u64) fail
 {
     using Math.Simd
 
@@ -253,11 +253,11 @@ private func(Mode: NikonPacking) unpackNikonStrip(result: [*] u16, strip: const 
         // The last group occupies twelve or fourteen bytes without any guaranteed padding.
         if width - x >= 8
         {
-            let head = cast(const [*] u64, source)[0]
-            var tail = cast(u64, cast(const [*] u32, source + 8)[0])
+            let head = cast([*] const u64, source)[0]
+            var tail = cast(u64, cast([*] const u32, source + 8)[0])
             #static if Mode == NikonPacking.Little14
             {
-                tail |= cast(u64, cast(const [*] u16, source + 12)[0]) << 32
+                tail |= cast(u64, cast([*] const u16, source + 12)[0]) << 32
             }
 
             let bytes = cast #bit(U8x16, cast(U64x2, [head, tail]))
@@ -286,7 +286,7 @@ private func(Mode: NikonPacking) unpackNikonStrip(result: [*] u16, strip: const 
     }
 }
 
-internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->NikonSensor fail
+internal func decodeNikonSensor(bytes: [..] const u8, options: DecodeOptions)->NikonSensor fail
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
@@ -296,8 +296,8 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
         fail UnsupportedFormatError{"TIFF container has no supported Nikon sensor"}
     }
 
-    let directory   = try findNikonCfa(&reader, &root)
-    let fields      = try DngSensorIfd.open(&reader, directory)
+    let directory   = try findNikonCfa(ref reader, ref root)
+    let fields      = try DngSensorIfd.open(ref reader, directory)
     let width       = try fields.integer(256)
     let height      = try fields.integer(257)
     let bits        = try fields.integer(258)
@@ -320,7 +320,7 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     var note:       NikonNoteCompression
     var compressed: bool
     let wordStorage = bits == 12 and compression == 1 and reader.littleEndian
-    let model       = wordStorage ? try readTiffRawText(&reader, root.model) : ""
+    let model       = wordStorage ? try readTiffRawText(ref reader, root.model) : ""
     let p7100       = wordStorage and Latin1.compare(model, "COOLPIX P7100", ignoreCase: true) == 0
     if p7100 or (wordStorage and Latin1.compare(model, "COOLPIX P1000", ignoreCase: true) == 0)
     {
@@ -330,7 +330,7 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     }
     else if compression == 34713
     {
-        note = try nikonCompression(&reader, &root)
+        note = try nikonCompression(ref reader, ref root)
         if bits == 12 and note.kind == 6
         {
             packing      = .Little12
@@ -368,7 +368,7 @@ internal func decodeNikonSensor(bytes: const [..] u8, options: DecodeOptions)->N
     let pixelWidth  = cast(s32, width)
     let pixelHeight = cast(s32, height)
     try options.checkImage(pixelWidth, pixelHeight, .Gray16)
-    let cfa         = try readTiffBayerPattern(&fields)
+    let cfa         = try readTiffBayerPattern(ref fields)
     let orientation = try reader.orientationOf(root)
     var result      = NikonSensor{width: pixelWidth, height: pixelHeight, bits: bits, orientation: orientation ? orientation : 1, cfa: cfa}
     let rows        = try fields.integer(278, height)

@@ -100,7 +100,7 @@ func jitWithValueAndPointer()->s32
         .y += 6
     }
 
-    var ptr = &point
+    var ptr = ref point
     with ptr
     {
         .x += 5
@@ -129,13 +129,13 @@ func jitWithAssignmentsAndScopes()->s32
     var holder: JitWithAssignHolder
     var total = 0
 
-    with ptr = &point
+    with ptr = ref point
     {
         .x += 1
         .y += 2
     }
 
-    with holder.ptr = &point
+    with holder.ptr = ref point
     {
         .x += 1
         .y += 2
@@ -160,7 +160,7 @@ func jitWithAssignmentsAndScopes()->s32
 func jitWithNestedMemberTarget()->s32
 {
     var point   = jitWithAssignMakePoint(4, 5)
-    var wrapper = JitWithAssignWrapper{holder: JitWithAssignHolder{ptr: &point}}
+    var wrapper = JitWithAssignWrapper{holder: JitWithAssignHolder{ptr: ref point}}
     var total   = 0
 
     with wrapper.holder
@@ -211,7 +211,7 @@ impl JitWithPrioInner
 struct JitWithPrioOwner
 {
     inner:  JitWithPrioInner
-    pInner: *JitWithPrioInner?
+    pInner: maybe *JitWithPrioInner
     hits:   s32
 }
 
@@ -261,7 +261,7 @@ impl JitWithPrioOwner
     {
         var owner:  JitWithPrioOwner
         var target: JitWithPrioInner
-        return owner.viaPointer(&target)
+        return owner.viaPointer(ref target)
     }
     Swag.require(value == 100)
 }
@@ -272,7 +272,7 @@ impl JitWithPrioOwner
     {
         var owner:  JitWithPrioOwner
         var target: JitWithPrioInner
-        return owner.viaAssign(&target)
+        return owner.viaAssign(ref target)
     }
     Swag.require(value == 100)
 }

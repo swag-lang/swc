@@ -21,7 +21,7 @@ func wideBy2Pow32(x: s64)->s64 => x / 0x100000000
 #[Swag.Optimize(true), Swag.NoInline]
 func lerp(a, b, t: s32)->s32 => a + (b - a) * #wrap t / 256
 #[Swag.Optimize(true), Swag.NoInline]
-func averageQuarters(p: const [*] s32, n: u64)->s32
+func averageQuarters(p: [*] const s32, n: u64)->s32
 {
     var sum = 0_s32
     for i in n
@@ -68,5 +68,5 @@ func check64(x: s64)
     }
 
     var values: [4] s32 = [-9, -8, -7, 17]
-    Swag.require(averageQuarters(&values[0], 4) == -1 + -1 + 0 + 2)
+    Swag.require(averageQuarters(ref values[0], 4) == -1 + -1 + 0 + 2)
 }

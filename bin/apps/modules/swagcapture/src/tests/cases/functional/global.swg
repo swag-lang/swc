@@ -35,7 +35,7 @@ func testSetupGlobalMain(main: *MainWnd)
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    f.main.appearanceButton = AppearanceButton.create(&f.gui.surface, "capture.appearance")
+    f.main.appearanceButton = AppearanceButton.create(ref f.gui.surface, "capture.appearance")
 
     f.main.editorOptions.theme = .Dark
     f.main.setTheme()
@@ -86,14 +86,14 @@ func testSetupGlobalMain(main: *MainWnd)
     Swag.require(lineCell.id == ActionToolMode.Arrow and f.main.editMode == .Arrow)
 
     var evt = Gui.Testing.commandState(ActionGlobal.ShowLibrary)
-    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.ShowLibrary, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.ShowLibrary, ref evt))
     Swag.require(not evt.name.isEmpty())
     Swag.require(evt.updatedFields.has(.Icon) and evt.icon.isValid())
     Swag.require(not evt.checked)
     Swag.require(f.main.icon(.RatingStar, RatingGlyphSize).isValid())
 
     var copyImage = Gui.Testing.commandState(ActionCopyPaste.CopyAsImage)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage, &copyImage))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage, ref copyImage))
     Swag.require(copyImage.updatedFields.has(.Icon) and copyImage.icon.isValid())
 
     // The library is a lens entry: the work area, with the dock and the inspector it carries,
@@ -115,12 +115,12 @@ func testSetupGlobalMain(main: *MainWnd)
     Swag.require(f.main.libWnd.presentationOpacity == 1 and f.main.libWnd.presentationOffset == Math.Point{})
 
     evt = Gui.Testing.commandState(ActionGlobal.ShowLibrary)
-    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.ShowLibrary, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.ShowLibrary, ref evt))
     Swag.require(evt.checked)
 
     // The tool letters belong to the editor, which the library hides.
     var tool = Gui.Testing.commandState(ActionToolMode.Shape)
-    Swag.require(Gui.Testing.actionUpdate!{ActionToolMode}(f.main, ActionToolMode.Shape, &tool))
+    Swag.require(Gui.Testing.actionUpdate!{ActionToolMode}(f.main, ActionToolMode.Shape, ref tool))
     Swag.require(tool.disabled)
 
     let loading = g_UpdatingLib
@@ -133,18 +133,18 @@ func testSetupGlobalMain(main: *MainWnd)
     g_UpdatingLib = loading
     Swag.require(f.main.editArea.isLocallyVisible())
     tool = Gui.Testing.commandState(ActionToolMode.Shape)
-    Swag.require(Gui.Testing.actionUpdate!{ActionToolMode}(f.main, ActionToolMode.Shape, &tool))
+    Swag.require(Gui.Testing.actionUpdate!{ActionToolMode}(f.main, ActionToolMode.Shape, ref tool))
     Swag.require(not tool.disabled)
     Swag.require(not f.main.libWnd.isLocallyVisible())
     f.main.app().animator.finishAll()
     Swag.require(f.main.editArea.presentationOpacity == 1 and f.main.editArea.presentationOffset == Math.Point{})
 
     evt = Gui.Testing.commandState(ActionGlobal.Minimize)
-    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.Minimize, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.Minimize, ref evt))
     Swag.require(evt.name == appStrings().act_Minimize)
 
     evt = Gui.Testing.commandState(ActionGlobal.Exit)
-    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.Exit, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionGlobal}(f.main, ActionGlobal.Exit, ref evt))
     Swag.require(not evt.name.isEmpty())
 }
 

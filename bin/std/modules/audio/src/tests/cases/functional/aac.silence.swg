@@ -42,7 +42,7 @@ using Swag, Core, Core.Errors
                                                           packets.toSlice(),
                                                           config)
             var decoded: Array!{s16}
-            expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+            expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
             {
                 decoded.add(part)
                 return true
@@ -89,7 +89,7 @@ using Swag, Core, Core.Errors
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 44_100, 2, 7 * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -112,10 +112,10 @@ using Swag, Core, Core.Errors
 #test
 {
     var rejected: Swag.Error
-    discard catch Aac.SilenceEncoder.create(48_000, 0) as rejected
+    discard catch Aac.SilenceEncoder.create(48_000, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.SilenceEncoder.create(48_000, 3) as rejected
+    discard catch Aac.SilenceEncoder.create(48_000, 3) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.SilenceEncoder.create(47_999, 2) as rejected
+    discard catch Aac.SilenceEncoder.create(47_999, 2) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }

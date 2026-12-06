@@ -20,7 +20,7 @@ func carrylessReference(left, right: u64)->[2] u64
 }
 
 #[Swag.NoInline]
-func(Selector: u8) selectedProduct(left, right: ProductLanes)->ProductLanes
+func selectedProduct!{Selector: u8}(left, right: ProductLanes)->ProductLanes
     => Swag.vecCarrylessMul(left, right, Selector)
 
 #[Swag.NoInline, Swag.CallingConvention(.C)]
@@ -31,7 +31,7 @@ func systemProduct(left, right, carry: ProductLanes)->ProductLanes
 func windowsProduct(left, right, carry: ProductLanes)->ProductLanes
     => Swag.vecCarrylessMul(left, right, 0x10) ^ carry
 
-func(Selector: u8) verify(actual: ProductLanes, left, right, carry: [4] u64)
+func verify!{Selector: u8}(actual: ProductLanes, left, right, carry: [4] u64)
 {
     let words = cast #bit([4] u64, actual)
     for lane in 2

@@ -40,7 +40,7 @@ impl RefAndSetIndexBox
 {
     mtd opIndex(index: s32)->*s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexSet(index: s32, value: s32)

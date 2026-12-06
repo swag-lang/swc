@@ -29,8 +29,8 @@ struct PropDefaultRoot
 {
     public
     {
-        base: *u8?          // Address of the default-constructed instance.
-        type: typeinfo?     // Type of the instance.
+        base: maybe *u8          // Address of the default-constructed instance.
+        type: maybe typeinfo     // Type of the instance.
     }
 }
 
@@ -84,7 +84,7 @@ internal impl Properties
                 continue
             }
 
-            let off = cast([*] u8?, it.data) - base0
+            let off = cast(maybe [*] u8, it.data) - base0
             if off < 0 or cast(u64, off) >= rootSize
             {
                 continue
@@ -132,7 +132,7 @@ internal impl Properties
             return false
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf
@@ -155,7 +155,7 @@ internal impl Properties
             let d = cast(*String, unwrap item.defaultData)
             for k in n
             {
-                if cast(const *String, unwrap .instanceAddr(item, k))[] != d[]
+                if deref cast(*const String, unwrap .instanceAddr(item, k)) != deref d
                 {
                     return true
                 }
@@ -185,7 +185,7 @@ internal impl Properties
     // chain) may take over; otherwise the declared default is written into every edited instance.
     mtd resetItemDefault(item: *PropertiesItem)
     {
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf and scan.ntfyItf.resetItemToDefault(me, item)
@@ -210,7 +210,7 @@ internal impl Properties
         {
             for k in n
             {
-                cast(*String, unwrap .instanceAddr(item, k))[] = cast(const *String, unwrap item.defaultData)[]
+                deref cast(*String, unwrap .instanceAddr(item, k)) = deref cast(*const String, unwrap item.defaultData)
             }
         }
         else
@@ -250,7 +250,7 @@ internal impl Properties
     // (compared/assigned by content) and any POD value (native, enum, bool, color, vector, a POD
     // struct, a static array of POD). Non-POD aggregates (dynamic arrays, structs owning heap
     // buffers) are left out — a raw byte copy would corrupt them.
-    func canHaveDefault(type: typeinfo?)->bool
+    func canHaveDefault(type: maybe typeinfo)->bool
     {
         if not type
         {

@@ -1,24 +1,21 @@
 #global private
 
-func(T) identity(value: T)->T  => value
-func(T = s32) withDefault()->T => 42
-func(T, N: s32) arrayIdentity(values: [N] T)->[N] T => values
+func identity!{T}(value: T)->T  => value
+func withDefault!{T = s32}()->T => 42
+func arrayIdentity!{T, N: s32}(values: [N] T)->[N] T => values
 
-struct(T)
-    Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(A, B)
-    Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
 }
 
-struct(T)
-    Wrapper
+struct Wrapper!{T}
 {
     inner: Box!{T}
 }

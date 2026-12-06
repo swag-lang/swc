@@ -12,7 +12,7 @@ struct UnionInitItem
 union UnionInitZero
 {
     bits:    u64
-    pointer: *UnionInitItem?
+    pointer: maybe *UnionInitItem
 }
 
 union UnionInitLatePointer
@@ -29,7 +29,7 @@ union UnionInitText
 
 func unionInitHook(type: typeinfo)->bool
 {
-    let structType = assume cast(const *Swag.TypeInfoStruct, type)
+    let structType = assume cast(*const Swag.TypeInfoStruct, type)
     return structType.opInit != null
 }
 

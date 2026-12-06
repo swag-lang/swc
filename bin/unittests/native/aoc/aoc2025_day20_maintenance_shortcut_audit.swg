@@ -13,7 +13,7 @@ struct ShortcutReport
 
 func lineWidth(line: string)->u32
 {
-    return cast(u32, cast(const [..] u8, line).count)
+    return cast(u32, cast([..] const u8, line).count)
 }
 
 func cellIndex(x, y, width: u32)->u32
@@ -30,7 +30,7 @@ func absDiff(a, b: u32)->u32
     return b - a
 }
 
-func countCheats(layout: const [..] string, maxCheatLength, minSaving: u32)->u32
+func countCheats(layout: [..] const string, maxCheatLength, minSaving: u32)->u32
 {
     let height     = cast(u32, layout.count)
     let width      = lineWidth(layout[0])
@@ -47,7 +47,7 @@ func countCheats(layout: const [..] string, maxCheatLength, minSaving: u32)->u32
     for _, rowIndex in layout
     {
         Swag.assert(lineWidth(layout[rowIndex]) == width)
-        let row = cast(const [..] u8, layout[rowIndex])
+        let row = cast([..] const u8, layout[rowIndex])
 
         for idx in width
         {
@@ -229,7 +229,7 @@ func countCheats(layout: const [..] string, maxCheatLength, minSaving: u32)->u32
     return result
 }
 
-func analyzeShortcuts(layout: const [..] string)->ShortcutReport
+func analyzeShortcuts(layout: [..] const string)->ShortcutReport
 {
     var result: ShortcutReport
     result.shortCheatCount = countCheats(layout, 2, 20)

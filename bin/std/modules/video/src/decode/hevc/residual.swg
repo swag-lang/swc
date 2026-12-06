@@ -40,8 +40,8 @@ impl Decoder
         let size = 1_u32 << log2TrafoSize
 
         var result: #returntype
-        Memory.set(&.coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
-        Memory.set(&.coefficientRows, 0, #sizeof(.coefficientRows))
+        Memory.set(ref .coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
+        Memory.set(ref .coefficientRows, 0, #sizeof(.coefficientRows))
         .coefficientColumns = 0
 
         if pps.transformSkipEnabled and not bypass and log2TrafoSize <= pps.log2MaxTransformSkipSize
@@ -136,7 +136,7 @@ impl Decoder
             var coded = true
             if index < lastSubBlock and index > 0
             {
-                coded = .cabac.decision(CtxCodedSubBlockFlag + .codedSubBlockContext(&codedSubBlock[0], xS, yS, subBlockLog2, component)) != 0
+                coded = .cabac.decision(CtxCodedSubBlockFlag + .codedSubBlockContext(ref codedSubBlock[0], xS, yS, subBlockLog2, component)) != 0
                 inferDcSignificant = true
             }
 
@@ -161,10 +161,10 @@ impl Decoder
             var base      = dcContext
             if not mapped
             {
-                base = .significanceContextBase(&codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, &pattern)
+                base = .significanceContextBase(ref codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, ref pattern)
             }
 
-            let contexts = cast(const [*] u8, &SigCtxScan[pattern, scanIdx, 0])
+            let contexts = cast([*] const u8, ref SigCtxScan[pattern, scanIdx, 0])
             let flagBase = CtxSigCoeffFlag + base
             var position = first
             while position > 0
@@ -438,7 +438,7 @@ impl Decoder
     }
 
     // Returns the context of one `coded_sub_block_flag`, clause 9.3.4.2.4.
-    private mtd const codedSubBlockContext(coded: const [*] bool, xS, yS, subBlockLog2, component: u32)->u32
+    private mtd const codedSubBlockContext(coded: [*] const bool, xS, yS, subBlockLog2, component: u32)->u32
     {
         let limit   = (1_u32 << subBlockLog2) - 1
         var context = 0_u32
@@ -461,7 +461,7 @@ impl Decoder
     // Only the position inside the sub-block varies from one coefficient to the next: which
     // neighbouring sub-blocks are coded selects one of four patterns, and everything else adds a
     // constant. Both are answered once here, and a coefficient then reads one byte and adds it.
-    private mtd const significanceContextBase(coded: const [*] bool, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component: u32, pattern: *u32)->u32
+    private mtd const significanceContextBase(coded: [*] const bool, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component: u32, pattern: *u32)->u32
     {
         let limit    = (1_u32 << subBlockLog2) - 1
         var previous = 0_u32
@@ -475,7 +475,7 @@ impl Decoder
             previous += 2
         }
 
-        pattern[] = previous
+        deref pattern = previous
 
         var base = component == 0 ? 0_u32 : 27_u32
         if not component

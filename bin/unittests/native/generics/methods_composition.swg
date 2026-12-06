@@ -1,23 +1,23 @@
 #global private
 
-struct(T) Container
+struct Container!{T}
 {
     value: T
     count: s32
 }
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
 }
 
-struct(T) Accumulator
+struct Accumulator!{T}
 {
     value: T
 }
@@ -55,7 +55,7 @@ impl Accumulator
 
 impl Counter
 {
-    func(T) staticIdentity(value: T)->T => value
+    func staticIdentity!{T}(value: T)->T => value
 }
 
 #test

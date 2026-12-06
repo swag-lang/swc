@@ -15,9 +15,9 @@ using Swag, Core
     let drawing = expect Svg.Drawing.parse(source.toString())
 
     // Paint references belong to the drawing after parsing.
-    for &byte in source.toSlice()
+    for ref byte in source.toSlice()
     {
-        byte[] = ' '
+        deref byte = ' '
     }
 
     let image = drawing.rasterize(20, 12, 1)

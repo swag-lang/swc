@@ -5,7 +5,7 @@
 private struct LinuxProcessState
 {
     pid:  s32
-    next: *LinuxProcessState?
+    next: maybe *LinuxProcessState
 }
 
 private var g_ProcessReaperMutex:    Swag.Mutex
@@ -13,7 +13,7 @@ private var g_ProcessReaperChanged:  Swag.Condition
 private var g_ProcessReaperThread:   Linux.pthread_t
 private var g_ProcessReaperStarted:  bool
 private var g_ProcessReaperStopping: bool
-private var g_ClosedProcesses:       *LinuxProcessState?
+private var g_ClosedProcesses:       maybe *LinuxProcessState
 
 #init
 {
@@ -27,27 +27,27 @@ private var g_ClosedProcesses:       *LinuxProcessState?
 }
 
 #[Swag.CallingConvention(.C)]
-private func processReaperEntry(_: *void?)->*void?
+private func processReaperEntry(_: maybe *void)->maybe *void
 {
     g_ProcessReaperMutex.lock()
     defer g_ProcessReaperMutex.unlock()
     for
     {
-        var link = &g_ClosedProcesses
+        var link = ref g_ClosedProcesses
         for
         {
-            let state = link[]
+            let state = deref link
             if not state
             {
                 break
             }
 
             var status: s32
-            let reaped = Linux.waitpid(state.pid, &status, Linux.WNOHANG)
+            let reaped = Linux.waitpid(state.pid, ref status, Linux.WNOHANG)
             if (reaped > 0 and (Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status))) or
                (reaped < 0 and Linux.errno() == Linux.ECHILD)
             {
-                link[] = state.next
+                deref link = state.next
                 Linux.free(state)
             }
             else
@@ -57,7 +57,7 @@ private func processReaperEntry(_: *void?)->*void?
                     Swag.panic("cannot reap a closed child process", #curlocation)
                 }
 
-                link = &state.next
+                link = ref state.next
             }
         }
 
@@ -68,11 +68,11 @@ private func processReaperEntry(_: *void?)->*void?
 
         if g_ClosedProcesses
         {
-            discard g_ProcessReaperChanged.waitFor(&g_ProcessReaperMutex, 25)
+            discard g_ProcessReaperChanged.waitFor(ref g_ProcessReaperMutex, 25)
         }
         else
         {
-            g_ProcessReaperChanged.wait(&g_ProcessReaperMutex)
+            g_ProcessReaperChanged.wait(ref g_ProcessReaperMutex)
         }
     }
 }
@@ -91,7 +91,7 @@ private func ensureProcessReaperNative() fail
         return
     }
 
-    let error = Linux.pthread_create(&g_ProcessReaperThread, null, &processReaperEntry, null)
+    let error = Linux.pthread_create(ref g_ProcessReaperThread, null, ref processReaperEntry, null)
     if error != 0
     {
         try Errors.failLinuxError(error)
@@ -117,7 +117,7 @@ private func releaseProcessNative(state: *LinuxProcessState)
         for
         {
             var status: s32
-            let result = Linux.waitpid(state.pid, &status, 0)
+            let result = Linux.waitpid(state.pid, ref status, 0)
             if result > 0 and (Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status))
             {
                 break

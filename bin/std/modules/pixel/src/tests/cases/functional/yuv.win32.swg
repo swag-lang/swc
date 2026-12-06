@@ -26,9 +26,9 @@ using Win32
             luma[x] = cast(u8, ((x * 11) & 255))
         }
 
-        let view  = YuvPlanarView{luma: &luma, chromaB: chroma, chromaR: chroma, lumaStride: cast(u64, width), chromaStride: chromaWidth, width: width, height: 2}
+        let view  = YuvPlanarView{luma: ref luma, chromaB: chroma, chromaR: chroma, lumaStride: cast(u64, width), chromaStride: chromaWidth, width: width, height: 2}
         var image = Image.create(width, 2, .RGB8)
-        view.convertRowsToRgb(&image, 0, 2)
+        view.convertRowsToRgb(ref image, 0, 2)
         for y in 2_s32
         {
             for x in width

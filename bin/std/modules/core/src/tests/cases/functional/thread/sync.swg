@@ -45,7 +45,7 @@ func scopedLockUnlocksAfterContinue()->bool
 
     for index in 4
     {
-        Sync.scopedLock(&sync)
+        Sync.scopedLock(ref sync)
         if sync.depth != 1
         {
             return false
@@ -72,7 +72,7 @@ func scopedLockUnlocksAfterBreak()->bool
 
     for 5
     {
-        Sync.scopedLock(&sync)
+        Sync.scopedLock(ref sync)
         if sync.depth != 1
         {
             return false
@@ -94,7 +94,7 @@ func scopedLockUnlocksAfterReturn()->bool
 
     scope
     {
-        Sync.scopedLock(&sync)
+        Sync.scopedLock(ref sync)
         if sync.depth != 1
         {
             return false
@@ -111,7 +111,7 @@ func sharedLockUnlocksAfterContinue()->bool
 
     for index in 3
     {
-        Sync.sharedLock(&sync)
+        Sync.sharedLock(ref sync)
         if sync.sharedDepth != 1
         {
             return false

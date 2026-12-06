@@ -8,7 +8,7 @@ using Swag
 // result.
 
 #[Swag.NoInline]
-func histogram(data: const [..] u8)->u64
+func histogram(data: [..] const u8)->u64
 {
     var counts: [256] u64
     for i in data.count
@@ -25,7 +25,7 @@ func histogram(data: const [..] u8)->u64
 }
 
 #[Swag.NoInline]
-func mixedUpdates(keys: const [..] u16, signedKeys: const [..] s8)->u32
+func mixedUpdates(keys: [..] const u16, signedKeys: [..] const s8)->u32
 {
     var slots: [16] u32
     for i in 16
@@ -55,7 +55,7 @@ func mixedUpdates(keys: const [..] u16, signedKeys: const [..] s8)->u32
     return acc
 }
 
-func referenceMixed(keys: const [..] u16, signedKeys: const [..] s8)->u32
+func referenceMixed(keys: [..] const u16, signedKeys: [..] const s8)->u32
 {
     var slots: [16] u32
     for i in 16

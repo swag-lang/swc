@@ -83,15 +83,15 @@ private
     // ancillary chunks may lie between the first and last payload.
     struct FramePayload
     {
-        first: const [*] u8?
-        last:  const [*] u8?
+        first: maybe [*] const u8
+        last:  maybe [*] const u8
         size:  u64
     }
 
     struct DecodeChunk
     {
         header: ChunkHeader
-        datas:  const [..] u8?
+        datas:  maybe [..] const u8
         crc:    u32
     }
 }
@@ -114,7 +114,7 @@ internal struct Decoder
         inChannels:       s32                    // Channels present in the source.
         outChannels:      s32                    // Channels written to the destination.
         dcmpBuf:          Array!{u8}             // Decompressed scanlines before defiltering.
-        dstPixels:        [*] u8?                // Destination pixel buffer.
+        dstPixels:        maybe [*] u8                // Destination pixel buffer.
         dstPixelsSize:    u64                    // Size of the destination buffer, in bytes.
         chunkTRNS:        DecodeChunk            // Transparency chunk, when the stream carries one.
         palette:          [256] u32              // Palette entries of an indexed stream.
@@ -122,7 +122,7 @@ internal struct Decoder
         seenTRSN:         bool                   // Whether a transparency chunk was seen.
         seenBKGD:         bool                   // Whether a background chunk was seen.
         seenPLTE:         bool                   // Whether a palette chunk was seen.
-        input:            const [..] u8?
+        input:            maybe [..] const u8
         animation:        ImageSetInfo
         defaultData:      FramePayload
         frameData:        Array!{FramePayload}
@@ -133,7 +133,7 @@ internal struct Decoder
 
 private impl FramePayload
 {
-    mtd add(data: const [..] u8, skip: u64 = 0)
+    mtd add(data: [..] const u8, skip: u64 = 0)
     {
         if data.count <= skip
         {
@@ -150,7 +150,7 @@ private impl FramePayload
         .size += data.count - skip
     }
 
-    mtd assemble(joined: *Array!{u8})->const [..] u8
+    mtd assemble(joined: *Array!{u8})->[..] const u8
     {
         let first = .first
         if not first
@@ -189,12 +189,12 @@ private impl FramePayload
 impl Decoder
 {
     // APNG fields live in chunk payloads whose addresses are not necessarily aligned.
-    func read32Be(data: const [*] u8)->u32 => (cast(u32, data[0]) << 24) |
+    func read32Be(data: [*] const u8)->u32 => (cast(u32, data[0]) << 24) |
                                               (cast(u32, data[1]) << 16) |
                                               (cast(u32, data[2]) << 8) |
                                               cast(u32, data[3])
 
-    func safeDatas(chunk: DecodeChunk)->const [..] u8 => cast(const [..] u8, unwrap chunk.datas)
+    func safeDatas(chunk: DecodeChunk)->[..] const u8 => cast([..] const u8, unwrap chunk.datas)
 
     mtd getExpectedDecompressedSize()->u64
     {
@@ -223,7 +223,7 @@ impl Decoder
         return result
     }
 
-    mtd safeTRNSData()->const [..] u8 => cast(const [..] u8, unwrap .chunkTRNS.datas)
+    mtd safeTRNSData()->[..] const u8 => cast([..] const u8, unwrap .chunkTRNS.datas)
 
     mtd safeDstPixels()->[*] u8 => unwrap .dstPixels
 
@@ -249,7 +249,7 @@ impl Decoder
         let crc = Hash.Crc32.compute(Swag.makeSlice(payload - 4, cast(u64, ch.length) + 4))
 
         var vcrc: u32
-        .stream.read32Be(cast([*] u8, &vcrc))
+        .stream.read32Be(cast([*] u8, ref vcrc))
         if .stream.isEof()
         {
             fail InvalidFormatError{"PNG data ends before the chunk checksum"}
@@ -271,7 +271,7 @@ impl Decoder
         }
 
         let chunk = try .readChunk(ch)
-        .header        = cast(const *Header, (Decoder.safeDatas(chunk)).buffer)[]
+        .header        = deref cast(*const Header, (Decoder.safeDatas(chunk)).buffer)
         .header.width  = Math.bigEndianToNative(.header.width)
         .header.height = Math.bigEndianToNative(.header.height)
 
@@ -362,14 +362,14 @@ impl Decoder
         }
     }
 
-    mtd(INDEX_FRAMES: bool, Signature: bool = true) doIt(buffer: const [..] u8, selected: s32 = -1)->Image fail
+    mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1)->Image fail
     {
         .stream.reset(buffer)
 
         #static if Signature
         {
             var signature: u64
-            .stream.readBytes(#sizeof(signature), cast([*] u8, &signature))
+            .stream.readBytes(#sizeof(signature), cast([*] u8, ref signature))
             if signature != 0x0A1A0A0D474E5089
             {
                 fail InvalidFormatError{"not a png"}
@@ -378,7 +378,7 @@ impl Decoder
 
         var result:    #returntype
         var frameData: Array!{u8}
-        var firstIdat: const [..] u8?
+        var firstIdat: maybe [..] const u8
         var idatSize:  u64
         #static if INDEX_FRAMES
         {
@@ -403,8 +403,8 @@ impl Decoder
             // Peek a chunk header only if it's not already done
             if not chIsHere
             {
-                .stream.read32Be(cast([*] u8, &ch.length))
-                .stream.read32(cast([*] u8, &ch.type))
+                .stream.read32Be(cast([*] u8, ref ch.length))
+                .stream.read32(cast([*] u8, ref ch.type))
             }
 
             chIsHere = false
@@ -714,8 +714,8 @@ impl Decoder
                         frameHasData = true
                     }
 
-                    .stream.read32Be(cast([*] u8, &ch.length))
-                    .stream.read32(cast([*] u8, &ch.type))
+                    .stream.read32Be(cast([*] u8, ref ch.length))
+                    .stream.read32(cast([*] u8, ref ch.type))
                     if .stream.isEof()
                     {
                         fail InvalidFormatError{"invalid chunk"}
@@ -818,7 +818,7 @@ impl Decoder
                 }
 
             default:
-                let typeBytes = cast(const [*] u8, &ch.type)
+                let typeBytes = cast([*] const u8, ref ch.type)
                 if typeBytes[0] & 0x20 == 0
                 {
                     fail UnsupportedFormatError{"PNG decoder does not support an unknown critical chunk"}
@@ -906,7 +906,7 @@ impl Decoder
 
         result.init(imageWidth, imageHeight, outputFormat)
         result.metadata = #move metadata
-        for &frame in .animation.frames
+        for ref frame in .animation.frames
         {
             frame.pixelFormat = outputFormat
         }
@@ -919,7 +919,7 @@ impl Decoder
 
         // Validate all chunks before assembling the stream. A single payload needs no copy.
         var joined:     Array!{u8}
-        var compressed: const [..] u8 = frameData.toSlice()
+        var compressed: [..] const u8 = frameData.toSlice()
         if let first = firstIdat
         {
             if first.count == idatSize and frameData.isEmpty()
@@ -955,7 +955,7 @@ impl Decoder
             }
         }
 
-        try .renderPixels(&result, compressed)
+        try .renderPixels(ref result, compressed)
         return result
     }
 
@@ -966,7 +966,7 @@ impl Decoder
         var index = Math.min(target, .validatedThrough)
         while index > next
         {
-            let frame = &.animation.frames[index]
+            let frame = ref .animation.frames[index]
             if frame.disposal != .Previous and
                frame.blend == .Replace and
                frame.x == 0 and
@@ -983,7 +983,7 @@ impl Decoder
         return next
     }
 
-    mtd renderPixels(result: *Image, compressed: const [..] u8) fail
+    mtd renderPixels(result: *Image, compressed: [..] const u8) fail
     {
         let is16Bit = .header.bitDepth == 16
 
@@ -1090,7 +1090,7 @@ impl Decoder
 }
 
 // JNG supplies trusted geometry and bit depth separately from its noninterlaced PNG alpha payload.
-internal func decodeGrayscalePayload(compressed: const [..] u8, width, height: s32, bitDepth: u8)->Image fail
+internal func decodeGrayscalePayload(compressed: [..] const u8, width, height: s32, bitDepth: u8)->Image fail
 {
     var decoder: Decoder
     decoder.header.width    = cast(u32, width)
@@ -1100,12 +1100,12 @@ internal func decodeGrayscalePayload(compressed: const [..] u8, width, height: s
     decoder.outChannels     = 1
     var image: Image
     image.init(width, height, bitDepth == 16 ? .Gray16 : .Gray8)
-    try decoder.renderPixels(&image, compressed)
+    try decoder.renderPixels(ref image, compressed)
     return #move image
 }
 
 // MNG embeds a PNG datastream without a PNG signature.
-internal func decodeDatastream(buffer: const [..] u8, options: DecodeOptions)->Image fail
+internal func decodeDatastream(buffer: [..] const u8, options: DecodeOptions)->Image fail
 {
     var decoder: Decoder
     decoder.decOptions = options
@@ -1116,7 +1116,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"PNG - Portable Network Graphics", ".png;.apng"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         .decOptions = options
         return try .doIt!{false}(buffer)
@@ -1125,7 +1125,7 @@ internal impl IImageDecoder for Decoder
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         var indexed: Decoder
         indexed.input      = buffer
@@ -1138,7 +1138,7 @@ impl IImageSetDecoder for Decoder
             indexed.animation.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
         }
 
-        me[] = #move indexed
+        deref me = #move indexed
         return .animation
     }
 
@@ -1149,7 +1149,7 @@ impl IImageSetDecoder for Decoder
             fail InvalidFormatError{"PNG image index is out of range"}
         }
 
-        let frame = &.animation.frames[index]
+        let frame = ref .animation.frames[index]
         var decoder: Decoder
         decoder.decOptions = options
         if options.decodeMetadata and not .decOptions.decodeMetadata
@@ -1182,8 +1182,8 @@ impl IImageSetDecoder for Decoder
         if options.decodePixels
         {
             var joined: Array!{u8}
-            let span = frame.kind == .Animation ? &.frameData[index] : &.defaultData
-            try decoder.renderPixels(&result, span.assemble(&joined))
+            let span = frame.kind == .Animation ? ref .frameData[index] : ref .defaultData
+            try decoder.renderPixels(ref result, span.assemble(ref joined))
             if frame.kind == .Animation and cast(s32, index) == .validatedThrough + 1
             {
                 .validatedThrough += 1

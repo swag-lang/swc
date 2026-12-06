@@ -13,16 +13,16 @@ struct Tagged
 func firstByteOfArg(args: ...)->u8
 {
     let arg  = args[0]
-    let data = cast(const [*] u8, arg.buffer)
-    let str  = cast(const *string, data)[]
+    let data = cast([*] const u8, arg.buffer)
+    let str  = deref cast(*const string, data)
     return str.count ? str[0] : 0
 }
 
 func argCount(args: ...)->u64
 {
     let arg  = args[0]
-    let data = cast(const [*] u8, arg.buffer)
-    let str  = cast(const *string, data)[]
+    let data = cast([*] const u8, arg.buffer)
+    let str  = deref cast(*const string, data)
     return str.count
 }
 
@@ -37,7 +37,7 @@ func argCount(args: ...)->u64
 {
     // Member through an explicit pointer.
     var items: [2] Tagged = [Tagged{name: "alpha", kind: 1}, Tagged{name: "beta", kind: 2}]
-    let p = &items[1]
+    let p = ref items[1]
     Swag.require(argCount(p.name) == 4)
 }
 

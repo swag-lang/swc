@@ -61,7 +61,7 @@ impl IWnd for FrameWnd
 
             var clientRect = .clientRect()
             clientRect.applyPadding(-metrics.frameWnd_SmallShadowSize)
-            let subRect = &theme.rects.frameWnd_SmallShadow
+            let subRect = ref theme.rects.frameWnd_SmallShadow
             theme.drawSubRect(painter, clientRect, subRect, colors.frameWnd_SmallShadow)
         }
     }
@@ -79,13 +79,13 @@ impl IWnd for FrameWnd
         let colors  = .themeColors()
         let rects   = .themeRects()
 
-        var subRectBk: *ThemeImageRect?
+        var subRectBk: maybe *ThemeImageRect
         var colorBk:   Color
 
         switch .frameForm
         {
-        case .Square:      subRectBk = &rects.frameWnd_SquareBk
-        case .Round:       subRectBk = &rects.frameWnd_RoundBk
+        case .Square:      subRectBk = ref rects.frameWnd_SquareBk
+        case .Round:       subRectBk = ref rects.frameWnd_RoundBk
         case .Transparent: break
         }
 
@@ -120,13 +120,13 @@ impl IWnd for FrameWnd
         let rects   = .themeRects()
         let metrics = .themeMetrics()
 
-        var subRectBorder: *ThemeImageRect?
+        var subRectBorder: maybe *ThemeImageRect
         var colorBorder:   Color
 
         switch .frameForm
         {
-        case .Square:      subRectBorder = &rects.frameWnd_SquareBorder
-        case .Round:       subRectBorder = &rects.frameWnd_RoundBorder
+        case .Square:      subRectBorder = ref rects.frameWnd_SquareBorder
+        case .Round:       subRectBorder = ref rects.frameWnd_RoundBorder
         case .Transparent: break
         }
 
@@ -160,8 +160,8 @@ impl IWnd for FrameWnd
                 clientRect.y      -= metrics.frameWnd_AnchorHeight
                 clientRect.width  = metrics.frameWnd_AnchorWidth
                 clientRect.height = metrics.frameWnd_AnchorHeight + metrics.frameWnd_AnchorOverlap
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorTopBk, .usedBackgroundColor)
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorTop, colorBorder, false)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorTopBk, .usedBackgroundColor)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorTop, colorBorder, false)
 
             case .Bottom:
                 posA              = Math.clamp(posA, marginA, clientRect.width - marginA)
@@ -169,8 +169,8 @@ impl IWnd for FrameWnd
                 clientRect.y      = clientRect.bottom() - metrics.frameWnd_AnchorOverlap
                 clientRect.width  = metrics.frameWnd_AnchorWidth
                 clientRect.height = metrics.frameWnd_AnchorHeight + metrics.frameWnd_AnchorOverlap
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorBottomBk, .usedBackgroundColor)
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorBottom, colorBorder, false)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorBottomBk, .usedBackgroundColor)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorBottom, colorBorder, false)
 
             case .Left:
                 posA              = Math.clamp(posA, marginA, clientRect.height - marginA)
@@ -178,8 +178,8 @@ impl IWnd for FrameWnd
                 clientRect.y      = clientRect.y + posA - metrics.frameWnd_AnchorHeight * 0.5
                 clientRect.width  = metrics.frameWnd_AnchorHeight + metrics.frameWnd_AnchorOverlap
                 clientRect.height = metrics.frameWnd_AnchorWidth
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorLeftBk, .usedBackgroundColor)
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorLeft, colorBorder, false)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorLeftBk, .usedBackgroundColor)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorLeft, colorBorder, false)
 
             case .Right:
                 posA              = Math.clamp(posA, marginA, clientRect.height - marginA)
@@ -187,8 +187,8 @@ impl IWnd for FrameWnd
                 clientRect.y      = clientRect.y + posA - metrics.frameWnd_AnchorHeight * 0.5
                 clientRect.width  = metrics.frameWnd_AnchorHeight + metrics.frameWnd_AnchorOverlap
                 clientRect.height = metrics.frameWnd_AnchorWidth
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorRightBk, .usedBackgroundColor)
-                theme.drawSubRect(painter, clientRect, &rects.frameWnd_AnchorRight, colorBorder, false)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorRightBk, .usedBackgroundColor)
+                theme.drawSubRect(painter, clientRect, ref rects.frameWnd_AnchorRight, colorBorder, false)
 
             case .None:
                 break
@@ -213,7 +213,7 @@ impl FrameWnd
 {
     // Creates and attaches a typed child as this frame's view.
     #[Swag.Discardable]
-    mtd(T) createView(hook: HookEvent? = null)->*T
+    mtd createView!{T}(hook: maybe HookEvent = null)->*T
     {
         // The view is born at its final laid-out rectangle — the frame minus its
         // caption and border paddings — because a hook may lay out its content from

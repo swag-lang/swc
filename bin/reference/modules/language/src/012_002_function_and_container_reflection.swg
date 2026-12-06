@@ -20,7 +20,7 @@ func reflectedNotify(value: bool)
 
 #test
 {
-    let type       = assume cast(const *Swag.TypeInfoFunc, #typeof(reflectedAdd))
+    let type       = assume cast(*const Swag.TypeInfoFunc, #typeof(reflectedAdd))
     let parameters = unwrap type.parameters
 
     Swag.require(parameters.count == 2)
@@ -30,7 +30,7 @@ func reflectedNotify(value: bool)
     Swag.require(parameters[1].pointedType == s32)
     Swag.require(type.returnType == s32)
 
-    let noResult = assume cast(const *Swag.TypeInfoFunc, #typeof(reflectedNotify))
+    let noResult = assume cast(*const Swag.TypeInfoFunc, #typeof(reflectedNotify))
     Swag.require(noResult.returnType == null)
 }
 
@@ -43,18 +43,18 @@ their dimensions; pointer and slice descriptors expose the pointed-to type.
 
 #test
 {
-    let pointer = assume cast(const *Swag.TypeInfoPointer, #type *s32)
+    let pointer = assume cast(*const Swag.TypeInfoPointer, #type *s32)
     Swag.require(pointer.kind == .Pointer)
     Swag.require(pointer.pointedType == s32)
 
-    let array = assume cast(const *Swag.TypeInfoArray, #type [2, 3] u16)
+    let array = assume cast(*const Swag.TypeInfoArray, #type [2, 3] u16)
     Swag.require(array.kind == .Array)
     Swag.require(array.pointedType == #type [3] u16)
     Swag.require(array.finalType == u16)
     Swag.require(array.count == 2)
     Swag.require(array.totalCount == 6)
 
-    let slice = assume cast(const *Swag.TypeInfoSlice, #type [..] f32)
+    let slice = assume cast(*const Swag.TypeInfoSlice, #type [..] f32)
     Swag.require(slice.kind == .Slice)
     Swag.require(slice.pointedType == f32)
 }

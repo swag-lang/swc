@@ -95,7 +95,7 @@ func fillResource(res: *Resource, id: s32)
 func makeResource()->Resource
 {
     var result: Resource
-    fillResource(&result, g_seed)
+    fillResource(ref result, g_seed)
     return result
 }
 
@@ -135,7 +135,7 @@ func makeTrackedDeferred()->Tracked
 func makeTrackedEscapedThenDeferred()->Tracked
 {
     var result: Tracked
-    let pointer = &result
+    let pointer = ref result
     pointer.value = g_seed
     defer g_sink = result.value
     return result

@@ -22,7 +22,7 @@ alias StrictKindOfAny = any
 #test
 {
     var x: s32
-    var a: any = Swag.makeAny(&x, s32)
+    var a: any = Swag.makeAny(ref x, s32)
     var b      = Swag.kindOf(a)
     Swag.require(b == s32)
 }
@@ -30,7 +30,7 @@ alias StrictKindOfAny = any
 #test
 {
     var x: f32
-    var a: any = Swag.makeAny(cast(*void, &x), f32)
+    var a: any = Swag.makeAny(cast(*void, ref x), f32)
     var b      = Swag.kindOf(a)
     Swag.require(b == f32)
 }
@@ -38,70 +38,70 @@ alias StrictKindOfAny = any
 #test
 {
     var x: u8
-    var a: any = Swag.makeAny(&x, u8)
+    var a: any = Swag.makeAny(ref x, u8)
     Swag.require(Swag.kindOf(a) == u8)
 }
 
 #test
 {
     var x: u16
-    var a: any = Swag.makeAny(&x, u16)
+    var a: any = Swag.makeAny(ref x, u16)
     Swag.require(Swag.kindOf(a) == u16)
 }
 
 #test
 {
     var x: u32
-    var a: any = Swag.makeAny(&x, u32)
+    var a: any = Swag.makeAny(ref x, u32)
     Swag.require(Swag.kindOf(a) == u32)
 }
 
 #test
 {
     var x: u64
-    var a: any = Swag.makeAny(&x, u64)
+    var a: any = Swag.makeAny(ref x, u64)
     Swag.require(Swag.kindOf(a) == u64)
 }
 
 #test
 {
     var x: s8
-    var a: any = Swag.makeAny(&x, s8)
+    var a: any = Swag.makeAny(ref x, s8)
     Swag.require(Swag.kindOf(a) == s8)
 }
 
 #test
 {
     var x: s16
-    var a: any = Swag.makeAny(&x, s16)
+    var a: any = Swag.makeAny(ref x, s16)
     Swag.require(Swag.kindOf(a) == s16)
 }
 
 #test
 {
     var x: s64
-    var a: any = Swag.makeAny(&x, s64)
+    var a: any = Swag.makeAny(ref x, s64)
     Swag.require(Swag.kindOf(a) == s64)
 }
 
 #test
 {
     var x: f64
-    var a: any = Swag.makeAny(&x, f64)
+    var a: any = Swag.makeAny(ref x, f64)
     Swag.require(Swag.kindOf(a) == f64)
 }
 
 #test
 {
     var x: bool
-    var a: any = Swag.makeAny(&x, bool)
+    var a: any = Swag.makeAny(ref x, bool)
     Swag.require(Swag.kindOf(a) == bool)
 }
 
 #test
 {
     var x: rune
-    var a: any = Swag.makeAny(&x, rune)
+    var a: any = Swag.makeAny(ref x, rune)
     Swag.require(Swag.kindOf(a) == rune)
 }
 
@@ -114,7 +114,7 @@ struct Point { x: s32, y: s32 }
 #test
 {
     var p      = Point{1, 2}
-    var a: any = Swag.makeAny(&p, Point)
+    var a: any = Swag.makeAny(ref p, Point)
     Swag.require(Swag.kindOf(a) == Point)
 }
 
@@ -135,14 +135,14 @@ alias StrictKindAlias = Kind
 #test
 {
     var k      = Kind.A
-    var a: any = Swag.makeAny(&k, Kind)
+    var a: any = Swag.makeAny(ref k, Kind)
     Swag.require(Swag.kindOf(a) == Kind)
 }
 
 #test
 {
     var k      = cast(StrictKindAlias, Kind.B)
-    var a: any = Swag.makeAny(&k, StrictKindAlias)
+    var a: any = Swag.makeAny(ref k, StrictKindAlias)
     Swag.require(Swag.kindOf(a) == StrictKindAlias)
     Swag.require(assume cast(StrictKindAlias, a) == cast(StrictKindAlias, Kind.B))
 }
@@ -155,9 +155,9 @@ alias StrictKindAlias = Kind
 {
     var x: s32 = 1
     var y: f64 = 2.0
-    var a: any = Swag.makeAny(&x, s32)
+    var a: any = Swag.makeAny(ref x, s32)
     Swag.require(Swag.kindOf(a) == s32)
-    a = Swag.makeAny(&y, f64)
+    a = Swag.makeAny(ref y, f64)
     Swag.require(Swag.kindOf(a) == f64)
 }
 
@@ -168,15 +168,15 @@ alias StrictKindAlias = Kind
 #test
 {
     var s: string = "hello"
-    var a: any    = Swag.makeAny(&s, string)
+    var a: any    = Swag.makeAny(ref s, string)
     Swag.require(Swag.kindOf(a) == string)
 }
 
 #test
 {
     var x:   s32 = 42
-    var raw: any = Swag.makeAny(&x, s32)
-    let boxed    = cast(const *StrictKindOfAny, (&raw))[]
+    var raw: any = Swag.makeAny(ref x, s32)
+    let boxed    = deref cast(*const StrictKindOfAny, (ref raw))
     var b        = Swag.kindOf(boxed)
     #assert(#typeof(b) == typeinfo)
     Swag.require(b == s32)
@@ -185,7 +185,7 @@ alias StrictKindAlias = Kind
 #test
 {
     var text: string = "alias-kind"
-    var raw:  any    = Swag.makeAny(&text, string)
-    let boxed        = cast(const *StrictKindOfAny, (&raw))[]
+    var raw:  any    = Swag.makeAny(ref text, string)
+    let boxed        = deref cast(*const StrictKindOfAny, (ref raw))
     Swag.require(Swag.kindOf(boxed) == string)
 }

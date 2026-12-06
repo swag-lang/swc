@@ -2,7 +2,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-private func(T) xcbTestSymbol(library: *void, name: string)->T
+private func xcbTestSymbol!{T}(library: *void, name: string)->T
 {
     let address = dlsym(library, name.buffer)
     Swag.require(address != null)
@@ -47,7 +47,7 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     let geometry      = xcbTestSymbol!{xcb_get_geometry_fn}(library, "xcb_get_geometry")
     let geometryReply = xcbTestSymbol!{xcb_get_geometry_reply_fn}(library, "xcb_get_geometry_reply")
     var screenIndex: s32
-    let connection    = connect(null, &screenIndex)
+    let connection    = connect(null, ref screenIndex)
     Swag.require(connection != null)
     defer disconnect(unwrap connection)
     Swag.require(hasError(connection) == 0, "integration.xcb needs a reachable isolated DISPLAY")
@@ -56,7 +56,7 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     var screens = roots(setup)
     for cast(u32, screenIndex)
     {
-        nextScreen(&screens)
+        nextScreen(ref screens)
     }
 
     Swag.require(screens.rem > 0 and screens.data != null)
@@ -64,7 +64,7 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     Swag.require(screen.width_in_pixels != 0 and screen.height_in_pixels != 0)
     let window          = generateId(connection)
     let values: [2] u32 = [screen.black_pixel, (1 << 15) | (1 << 17)]
-    let created         = create(connection, screen.root_depth, window, screen.root, 10, 20, 80, 60, 0, 1, screen.root_visual, (1 << 1) | (1 << 11), &values)
+    let created         = create(connection, screen.root_depth, window, screen.root, 10, 20, 80, 60, 0, 1, screen.root_visual, (1 << 1) | (1 << 11), ref values)
     let createError     = check(connection, created)
     defer free(createError)
     Swag.require(createError == null)
@@ -81,9 +81,9 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     let propertyReply  = xcbTestSymbol!{xcb_get_property_reply_fn}(library, "xcb_get_property_reply")
     let propertyValue  = xcbTestSymbol!{xcb_get_property_value_fn}(library, "xcb_get_property_value")
     let propertyLength = xcbTestSymbol!{xcb_get_property_value_length_fn}(library, "xcb_get_property_value_length")
-    var atomError: *xcb_generic_error_t?
+    var atomError: maybe *xcb_generic_error_t
     let atomName       = "_SWAG_XCB_TEST"
-    let atom           = atomReply(connection, internAtom(connection, 0, cast(u16, atomName.count), atomName.buffer), &atomError)
+    let atom           = atomReply(connection, internAtom(connection, 0, cast(u16, atomName.count), atomName.buffer), ref atomError)
     defer free(atomError)
     defer free(atom)
     Swag.require(atom != null and atomError == null and atom.atom != 0)
@@ -91,8 +91,8 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     let changed = check(connection, changeProperty(connection, 0, window, atom.atom, 31, 8, cast(u32, text.count), text.buffer))
     defer free(changed)
     Swag.require(changed == null)
-    var propertyError: *xcb_generic_error_t?
-    let property = propertyReply(connection, getProperty(connection, 0, window, atom.atom, 31, 0, 1), &propertyError)
+    var propertyError: maybe *xcb_generic_error_t
+    let property = propertyReply(connection, getProperty(connection, 0, window, atom.atom, 31, 0, 1), ref propertyError)
     defer free(propertyError)
     defer free(property)
     Swag.require(property != null and propertyError == null)
@@ -108,11 +108,11 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     defer free(mapError)
     Swag.require(mapError == null)
     let size: [2] u32 = [120, 90]
-    let resizeError   = check(connection, configure(connection, window, (1 << 2) | (1 << 3), &size))
+    let resizeError   = check(connection, configure(connection, window, (1 << 2) | (1 << 3), ref size))
     defer free(resizeError)
     Swag.require(resizeError == null)
-    var replyError: *xcb_generic_error_t?
-    let reply = geometryReply(connection, geometry(connection, window), &replyError)
+    var replyError: maybe *xcb_generic_error_t
+    let reply = geometryReply(connection, geometry(connection, window), ref replyError)
     defer free(replyError)
     defer free(reply)
     Swag.require(reply != null and replyError == null)
@@ -151,7 +151,7 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
                  XCB_MOTION_NOTIFY, XCB_ENTER_NOTIFY, XCB_LEAVE_NOTIFY, XCB_FOCUS_IN, XCB_FOCUS_OUT]
     {
         var storage: [8]u32
-        let bytes = cast([*]u8, &storage)
+        let bytes = cast([*]u8, ref storage)
         if kind == XCB_FOCUS_IN or kind == XCB_FOCUS_OUT
         {
             let focus = cast(*xcb_focus_in_event_t, cast(*void, bytes))
@@ -237,14 +237,14 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     let screens = roots(setup)
     Swag.require(screens.rem > 0 and screens.data != null)
     let screen   = screens.data
-    var keyboardError: *xcb_generic_error_t?
-    let keyboard = keymapReply(connection, keymap(connection), &keyboardError)
+    var keyboardError: maybe *xcb_generic_error_t
+    let keyboard = keymapReply(connection, keymap(connection), ref keyboardError)
     defer free(keyboard)
     defer free(keyboardError)
     Swag.require(keyboard != null and keyboardError == null and keyboard.length == 2)
     let count   = cast(u8, cast(u32, setup.max_keycode) - setup.min_keycode + 1)
-    var mappingError: *xcb_generic_error_t?
-    let symbols = mappingReply(connection, mapping(connection, setup.min_keycode, count), &mappingError)
+    var mappingError: maybe *xcb_generic_error_t
+    let symbols = mappingReply(connection, mapping(connection, setup.min_keycode, count), ref mappingError)
     defer free(symbols)
     defer free(mappingError)
     Swag.require(symbols != null and mappingError == null and symbols.keysyms_per_keycode != 0)
@@ -257,8 +257,8 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     }
 
     Swag.require(foundLetter)
-    var pointerError: *xcb_generic_error_t?
-    let pointer = pointerReply(connection, queryPointer(connection, screen.root), &pointerError)
+    var pointerError: maybe *xcb_generic_error_t
+    let pointer = pointerReply(connection, queryPointer(connection, screen.root), ref pointerError)
     defer free(pointer)
     defer free(pointerError)
     Swag.require(pointer != null and
@@ -275,14 +275,14 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
     let monitorsReply = xcbTestSymbol!{xcb_randr_get_monitors_reply_fn}(randrLibrary, "xcb_randr_get_monitors_reply")
     let iterate       = xcbTestSymbol!{xcb_randr_get_monitors_monitors_iterator_fn}(randrLibrary, "xcb_randr_get_monitors_monitors_iterator")
     let next          = xcbTestSymbol!{xcb_randr_monitor_info_next_fn}(randrLibrary, "xcb_randr_monitor_info_next")
-    var versionError: *xcb_generic_error_t?
-    let negotiated    = versionReply(connection, version(connection, 1, 5), &versionError)
+    var versionError: maybe *xcb_generic_error_t
+    let negotiated    = versionReply(connection, version(connection, 1, 5), ref versionError)
     defer free(negotiated)
     defer free(versionError)
     Swag.require(negotiated != null and versionError == null)
     Swag.require(negotiated.major_version == 1 and negotiated.minor_version >= 5)
-    var monitorError: *xcb_generic_error_t?
-    let reply = monitorsReply(connection, monitors(connection, screen.root, 1), &monitorError)
+    var monitorError: maybe *xcb_generic_error_t
+    let reply = monitorsReply(connection, monitors(connection, screen.root, 1), ref monitorError)
     defer free(reply)
     defer free(monitorError)
     Swag.require(reply != null and monitorError == null and reply.nMonitors != 0)
@@ -293,7 +293,7 @@ private func(T) xcbTestSymbol(library: *void, name: string)->T
         let info = unwrap iterator.data
         Swag.require(info.width != 0 and info.height != 0)
         seen += 1
-        next(&iterator)
+        next(ref iterator)
     }
 
     Swag.require(seen == reply.nMonitors)

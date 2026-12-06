@@ -50,7 +50,7 @@ const OpenImageMessage = 1_u32
 
     let appIcon = expect Image.decode(".png", AppIcon)
     g_App.setAppIcon(appIcon)
-    registerAppStrings(&g_App.resources)
+    registerAppStrings(ref g_App.resources)
 
     let surface = try g_App.createSurface(0, 0, 10, 10, SurfaceFlags.StandardWindow, surfaceId: SurfaceId)
     g_App.theme.setDark()

@@ -17,21 +17,21 @@ func lifecycleTestLoad(fileName: string)->s32 fail
 #test
 {
     var load: Viewer.BackgroundLoad!{s32}
-    load.start("worker-owned failure", &lifecycleTestLoad)
+    load.start("worker-owned failure", ref lifecycleTestLoad)
     load.task.wait()
     var value: s32
-    let failure = load.finish(&value)
+    let failure = load.finish(ref value)
     Swag.require(failure == failureShape(appStrings().ui_FailureFormat, "worker-owned failure"))
     Swag.require(not load.started)
 
-    load.start("success", &lifecycleTestLoad)
+    load.start("success", ref lifecycleTestLoad)
     load.task.wait()
-    let success = load.finish(&value)
+    let success = load.finish(ref value)
     Swag.require(success.isEmpty() and value == 42)
 
-    load.start("replacement failure", &lifecycleTestLoad)
+    load.start("replacement failure", ref lifecycleTestLoad)
     load.task.wait()
-    let replacement = load.finish(&value)
+    let replacement = load.finish(ref value)
     Swag.require(replacement == failureShape(appStrings().ui_FailureFormat, "replacement failure"))
     Swag.require(failure == failureShape(appStrings().ui_FailureFormat, "worker-owned failure"))
 }

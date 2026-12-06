@@ -11,7 +11,7 @@ func checkCaptureFilterEndurance(sourceRate: u32, driftPpm: s32)
     const TickRate    = 10_000_000_u64
     const PacketCount = 6_000_u64
     var queue           = expect CaptureQueue.create(OutputRate, 2, 0, TickRate, blockFrames: 1_024, slots: 8, tolerance: 1)
-    var feeder          = expect CaptureResampledFeeder.create(&queue, sourceRate)
+    var feeder          = expect CaptureResampledFeeder.create(ref queue, sourceRate)
     let framesPerPacket = sourceRate / 100
     var copied: Array!{s16}
     var info:   CaptureBlock
@@ -23,7 +23,7 @@ func checkCaptureFilterEndurance(sourceRate: u32, driftPpm: s32)
                               Math.round(cast(f64, firstFrame) * TickRate /
                                          (sourceRate * (1.0 + driftPpm / 1_000_000.0))))
         expect feeder.pushSilence(framesPerPacket, tick, firstFrame)
-        while queue.pop(&copied, &info)
+        while queue.pop(ref copied, ref info)
         {
             Swag.require(info.startSample == deliveredEnd and
                          info.gapFrames == 0 and
@@ -35,7 +35,7 @@ func checkCaptureFilterEndurance(sourceRate: u32, driftPpm: s32)
     }
 
     expect feeder.finish()
-    while queue.pop(&copied, &info)
+    while queue.pop(ref copied, ref info)
     {
         Swag.require(info.startSample == deliveredEnd and info.gapFrames == 0)
         deliveredEnd += info.frameCount

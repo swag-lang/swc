@@ -21,12 +21,12 @@ using Swag, Core
         {
             var host: Testing.HeadlessHost
             host.setup(160, 80)
-            let child = Wnd.create!{Wnd}(&host.root)
-            child.hookOnEvent = func|count = &destroyed|(_, evt)->bool
+            let child = Wnd.create!{Wnd}(ref host.root)
+            child.hookOnEvent = func|count = ref destroyed|(_, evt)->bool
             {
                 if evt is DestroyEvent
                 {
-                    count[] += 1
+                    deref count += 1
                 }
 
                 return false
@@ -52,12 +52,12 @@ using Swag, Core
     {
         var host: Testing.HeadlessHost
         host.setup(160, 80)
-        let child = Wnd.create!{Wnd}(&host.root)
+        let child = Wnd.create!{Wnd}(ref host.root)
         child.hookOnEvent = func|destroyed|(_, evt)->bool
         {
             if evt is DestroyEvent
             {
-                destroyed[] += 1
+                deref destroyed += 1
             }
 
             return false
@@ -67,7 +67,7 @@ using Swag, Core
     }
 
     var destroyed = 0_u32
-    leaveHost(&destroyed)
+    leaveHost(ref destroyed)
     Swag.require(destroyed == 1)
 }
 
@@ -81,19 +81,19 @@ using Swag, Core
         {
             var host: Testing.HeadlessHost
             host.setup(160, 80)
-            let view = Wnd.create!{Wnd}(&host.surfaceWnd)
+            let view = Wnd.create!{Wnd}(ref host.surfaceWnd)
             host.surface.setView(view)
             let child    = Wnd.create!{Wnd}(view)
-            let floating = Wnd.create!{Wnd}(&host.surfaceWnd)
-            let caption  = CaptionButton.createLeading(&host.surface, .ParentFolder)
+            let floating = Wnd.create!{Wnd}(ref host.surfaceWnd)
+            let caption  = CaptionButton.createLeading(ref host.surface, .ParentFolder)
             let windows: [4] *Wnd = [view, child, floating, caption]
             for wnd in windows
             {
-                wnd.hookOnEvent = func|count = &destroyed|(_, evt)->bool
+                wnd.hookOnEvent = func|count = ref destroyed|(_, evt)->bool
                 {
                     if evt is DestroyEvent
                     {
-                        count[] += 1
+                        deref count += 1
                     }
 
                     return false
@@ -117,8 +117,8 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    discard EditDlg.createSingleLine(&host.surface, {title: "Rename", message: "Name"})
-    discard EditDlg.createMultiLine(&host.surface, {title: "Description"})
+    discard EditDlg.createSingleLine(ref host.surface, {title: "Rename", message: "Name"})
+    discard EditDlg.createMultiLine(ref host.surface, {title: "Description"})
     Swag.require(host.openedSurfaceCount() == 2)
     host.shutdown()
     Swag.require(host.app.surfaces.isEmpty())
@@ -133,16 +133,16 @@ using Swag, Core
         var ticks, notifications: u32
         var host: Testing.HeadlessHost
         host.setup(160, 80)
-        let child = Wnd.create!{Wnd}(&host.root)
-        child.hookOnEvent = func|ticks = &ticks, notifications = &notifications|(_, evt)->bool
+        let child = Wnd.create!{Wnd}(ref host.root)
+        child.hookOnEvent = func|ticks = ref ticks, notifications = ref notifications|(_, evt)->bool
         {
             if evt is TimerEvent
             {
-                ticks[] += 1
+                deref ticks += 1
             }
             else if evt is NotifyEvent as notify where notify.kind == .KeyboardLayoutChanged
             {
-                notifications[] += 1
+                deref notifications += 1
             }
 
             return false

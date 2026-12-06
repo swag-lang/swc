@@ -4,7 +4,7 @@
 using Core
 
 // Walks one code through its decoding tree and returns the entry it reaches, or minus one.
-func mpeg4WalkTree(tree: const [..] s16, length: u32, code: u32)->s32
+func mpeg4WalkTree(tree: [..] const s16, length: u32, code: u32)->s32
 {
     var node = 0_s32
     for index in length
@@ -43,7 +43,7 @@ func mpeg4WalkTree(tree: const [..] s16, length: u32, code: u32)->s32
 //
 // The tables are written twice on purpose: `Len`/`Cod` is the standard's own form, and `Tree` is
 // what the decoder walks. This is what keeps the second from drifting from the first.
-func mpeg4AssertTable(name: string, lengths: const [..] u8, codes: const [..] u16, tree: const [..] s16)
+func mpeg4AssertTable(name: string, lengths: [..] const u8, codes: [..] const u16, tree: [..] const s16)
 {
     Swag.require(lengths.count == codes.count)
 
@@ -104,8 +104,8 @@ func mpeg4AssertTable(name: string, lengths: const [..] u8, codes: const [..] u1
 
     for table in 2_u32
     {
-        let lengths: const [..] u8  = table ? Mpeg4.TcoefInterLen : Mpeg4.TcoefIntraLen
-        let codes:   const [..] u16 = table ? Mpeg4.TcoefInterCod : Mpeg4.TcoefIntraCod
+        let lengths: [..] const u8  = table ? Mpeg4.TcoefInterLen : Mpeg4.TcoefIntraLen
+        let codes:   [..] const u16 = table ? Mpeg4.TcoefInterCod : Mpeg4.TcoefIntraCod
         for entry in lengths.count
         {
             let length = cast(u32, lengths[entry])
@@ -126,11 +126,11 @@ func mpeg4AssertTable(name: string, lengths: const [..] u8, codes: const [..] u1
 {
     for table in 2_u32
     {
-        let lengths: const [..] u8  = table ? Mpeg4.TcoefInterLen : Mpeg4.TcoefIntraLen
-        let codes:   const [..] u16 = table ? Mpeg4.TcoefInterCod : Mpeg4.TcoefIntraCod
-        let runs:    const [..] u8  = table ? Mpeg4.TcoefInterRun : Mpeg4.TcoefIntraRun
-        let levels:  const [..] u16 = table ? Mpeg4.TcoefInterLevel : Mpeg4.TcoefIntraLevel
-        let lasts:   const [..] u8  = table ? Mpeg4.TcoefInterLast : Mpeg4.TcoefIntraLast
+        let lengths: [..] const u8  = table ? Mpeg4.TcoefInterLen : Mpeg4.TcoefIntraLen
+        let codes:   [..] const u16 = table ? Mpeg4.TcoefInterCod : Mpeg4.TcoefIntraCod
+        let runs:    [..] const u8  = table ? Mpeg4.TcoefInterRun : Mpeg4.TcoefIntraRun
+        let levels:  [..] const u16 = table ? Mpeg4.TcoefInterLevel : Mpeg4.TcoefIntraLevel
+        let lasts:   [..] const u8  = table ? Mpeg4.TcoefInterLast : Mpeg4.TcoefIntraLast
         let prefixes = Mpeg4.coefficientPrefixes(table != 0)
         for index in lengths.count
         {
@@ -153,12 +153,12 @@ func mpeg4AssertTable(name: string, lengths: const [..] u8, codes: const [..] u1
                         var reader = Mpeg4.BitReader.create(bytes[until size])
                         reader.bitPos = offset
                         var coefficient: Mpeg4.Coefficient
-                        let lookedAhead = Mpeg4.readCoefficientPrefix(&reader, prefixes, &coefficient)
+                        let lookedAhead = Mpeg4.readCoefficientPrefix(ref reader, prefixes, ref coefficient)
                         let window      = length <= 8 ? 16_u32 : 24_u32
                         Swag.require(lookedAhead == (offset + window <= size * 8))
                         if not lookedAhead
                         {
-                            Swag.require(expect Mpeg4.readCoefficient(&reader, table != 0, &coefficient))
+                            Swag.require(expect Mpeg4.readCoefficient(ref reader, table != 0, ref coefficient))
                         }
 
                         Swag.require(reader.bitPos == end)
@@ -178,9 +178,9 @@ func mpeg4AssertTable(name: string, lengths: const [..] u8, codes: const [..] u1
     Swag.require(Mpeg4.TcoefIntraLen.count == 102 and Mpeg4.TcoefInterLen.count == 102)
     for table in 2_u32
     {
-        let last:  const [..] u8  = table ? Mpeg4.TcoefInterLast : Mpeg4.TcoefIntraLast
-        let run:   const [..] u8  = table ? Mpeg4.TcoefInterRun : Mpeg4.TcoefIntraRun
-        let level: const [..] u16 = table ? Mpeg4.TcoefInterLevel : Mpeg4.TcoefIntraLevel
+        let last:  [..] const u8  = table ? Mpeg4.TcoefInterLast : Mpeg4.TcoefIntraLast
+        let run:   [..] const u8  = table ? Mpeg4.TcoefInterRun : Mpeg4.TcoefIntraRun
+        let level: [..] const u16 = table ? Mpeg4.TcoefInterLevel : Mpeg4.TcoefIntraLevel
         for a in 102_u64
         {
             Swag.require(last[a] <= 1 and run[a] < 64 and level[a] > 0)
@@ -216,7 +216,7 @@ func mpeg4AssertTable(name: string, lengths: const [..] u8, codes: const [..] u1
 {
     for order in 3_u32
     {
-        let scan: const [..] u8 = order == 0 ? Mpeg4.ScanZigzag
+        let scan: [..] const u8 = order == 0 ? Mpeg4.ScanZigzag
                                   : (order == 1 ? Mpeg4.ScanAlternateHorizontal : Mpeg4.ScanAlternateVertical)
         Swag.require(scan.count == 64)
         var seen: [64] bool

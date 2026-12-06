@@ -29,7 +29,7 @@ impl Transform2
     // Resets this transform to the identity.
     mtd setIdentity()
     {
-        me[] = Identity
+        deref me = Identity
     }
 
     // Returns whether this transform is exactly the identity.
@@ -228,14 +228,14 @@ impl Transform2
     // Composes `other` after this transform, in place.
     //
     // The result applies this transform first and `other` second: it maps a point `p` to
-    // `other.transformPoint(transformPoint(p))`. Use `multiplyBorrowed(&transform)` to compose a
+    // `other.transformPoint(transformPoint(p))`. Use `multiplyBorrowed(ref transform)` to compose a
     // transform with itself.
-    mtd multiply(other: Transform2)->void => .multiplyBorrowed(&other)
+    mtd multiply(other: Transform2)->void => .multiplyBorrowed(ref other)
 
     // Composes a borrowed transform after this transform, in place.
     //
     // `other` may point to this transform. The pointer is not retained.
-    mtd multiplyBorrowed(other: const *Transform2)
+    mtd multiplyBorrowed(other: *const Transform2)
     {
         // `other` is read through its address and can alias `me`: every product is computed
         // before the first field is written.
@@ -245,6 +245,6 @@ impl Transform2
         let m22 = .m21 * other.m12 + .m22 * other.m22
         let tx  = .tx * other.m11 + .ty * other.m21 + other.tx
         let ty  = .tx * other.m12 + .ty * other.m22 + other.ty
-        me[] = {m11, m12, m21, m22, tx, ty}
+        deref me = {m11, m12, m21, m22, tx, ty}
     }
 }

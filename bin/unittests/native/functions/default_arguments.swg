@@ -88,7 +88,7 @@ func stringDefaultTag(value: string = "abc")->s32
     return 0
 }
 
-func pointerDefaultIsNull(ptr: *s32? = null)->bool
+func pointerDefaultIsNull(ptr: maybe *s32 = null)->bool
 {
     return ptr == null
 }
@@ -167,7 +167,7 @@ func arrayDefaultSum(values: [3] s32 = [1, 2, 3])->s32
 
     Swag.require(pointerDefaultIsNull())
     var local: s32 = 10
-    Swag.require(not pointerDefaultIsNull(&local))
+    Swag.require(not pointerDefaultIsNull(ref local))
     Swag.require(pointerDefaultIsNull(ptr: null))
 }
 

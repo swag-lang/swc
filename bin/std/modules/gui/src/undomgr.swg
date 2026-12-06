@@ -56,7 +56,7 @@ impl UndoManager
     // Drops every owned command and resets the timeline.
     mtd clear()
     {
-        for &s in .steps
+        for ref s in .steps
         {
             Memory.delete(s.cmd.buffer, Swag.kindOf(s.cmd))
         }
@@ -115,10 +115,10 @@ impl UndoManager
     //
     // `T` must implement [[Gui.IUndoCommand]]. This is the single-command convenience form of
     // [[Gui.UndoManager.pushCmd]].
-    mtd(T) push(cmd: T)
+    mtd push!{T}(cmd: T)
     {
         let p = Memory.new!{T}()
-        p[] = cmd
+        deref p = cmd
         .pushCmd(p, 0, true)
     }
 

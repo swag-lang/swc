@@ -3,8 +3,8 @@
 // null pointer literal
 #test
 {
-    var p: *s32? = null
-    #assert(#typeof(p) == *s32?)
+    var p: maybe *s32 = null
+    #assert(#typeof(p) == maybe *s32)
     Swag.require(p == null)
     Swag.require(not p)
 }
@@ -13,7 +13,7 @@
 #test
 {
     var v: s32   = 42
-    var p: *s32? = &v
+    var p: maybe *s32 = ref v
 
     Swag.require(p != null)
     p = null
@@ -23,9 +23,9 @@
 // null for different pointer types
 #test
 {
-    var a: *u8?   = null
-    var b: *f64?  = null
-    var c: *void? = null
+    var a: maybe *u8   = null
+    var b: maybe *f64  = null
+    var c: maybe *void = null
     Swag.require(a == null)
     Swag.require(b == null)
     Swag.require(c == null)
@@ -34,11 +34,11 @@
 // null optional-style: pointer used as bool
 #test
 {
-    var p: *s32? = null
+    var p: maybe *s32 = null
     Swag.require(not p)
 
     var v: s32 = 7
-    p = &v
+    p = ref v
     Swag.require(p != null)
 }
 
@@ -69,8 +69,8 @@
 {
     var a: *s32
     var v: s32 = 99
-    a = &v
-    Swag.require(a[] == 99)
+    a = ref v
+    Swag.require(deref a == 99)
 }
 
 struct Point { x: s32, y: s32 }

@@ -115,9 +115,10 @@ func tourStateLabel(state: TourState)->string
 # Functions and Generic Code
 
 Functions declare parameter and result types around '->'. A generic parameter
-appears after 'func'; call-site inference normally supplies it.
+list follows the function name, as in 'func name!{T}'; call-site inference normally
+supplies it.
 */
-func(T) tourClamp(value, lower, upper: T)->T
+func tourClamp!{T}(value, lower, upper: T)->T
 {
     if value < lower
     {
@@ -143,8 +144,8 @@ func(T) tourClamp(value, lower, upper: T)->T
 
 A function marked 'fail' may return an error instead of its normal result.
 'try' propagates that error, while 'catch' handles it locally: a failure yields the
-default value of the result type, or the value named with 'orelse'. Inside a handler,
-'Swag.err' is the error; a declared 'Swag.Error' retains it for later with 'as saved'.
+default value of the result type, or the value named with 'orelse'. 'catch f() as e'
+names the error inside a handler; a declared 'Swag.Error' retains it for later with 'into saved'.
 */
 func tourDivide(numerator, denominator: s32)->s32 fail
 {
@@ -161,7 +162,7 @@ func tourDivide(numerator, denominator: s32)->s32 fail
     Swag.require(expect tourDivide(12, 3) == 4)
 
     var err: Swag.Error
-    let fallback = catch tourDivide(12, 0) as err orelse -1
+    let fallback = catch tourDivide(12, 0) into err orelse -1
     Swag.require(fallback == -1)
     Swag.require(not err.isEmpty())
 }

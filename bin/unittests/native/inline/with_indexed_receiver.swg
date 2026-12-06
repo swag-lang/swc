@@ -2,14 +2,14 @@
 
 // Each detached with subject re-expands an inline index operator in its own context.
 
-struct(T) Items { buffer: [*] T }
+struct Items!{T} { buffer: [*] T }
 impl Items
 {
     #[Swag.Inline]
     mtd opIndexPtr(index: u64)->*T => .buffer + index
 }
 struct Child { value: u64 }
-struct Cell { value: u64; child: Child; hook: (func||()->u64)? }
+struct Cell { value: u64; child: Child; hook: maybe func||()->u64 }
 struct Owner { cells: Items!{*Cell}; value: u64 = 42 }
 func setup(owner: *Owner)
 {
@@ -30,9 +30,9 @@ func setup(owner: *Owner)
 #test
 {
     var cells: [3] Cell
-    var pointers = [&cells[0], &cells[1], &cells[2]]
+    var pointers = [ref cells[0], ref cells[1], ref cells[2]]
     var owner    = Owner{cells: {buffer: pointers.buffer}}
-    setup(&owner)
+    setup(ref owner)
     for slot in 3
     {
         Swag.require(cells[slot].value == slot and

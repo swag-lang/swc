@@ -61,7 +61,7 @@ func day6A()
     var map: HashTable!{string, string}
     for l in lines
     {
-        let split = Tokenize.split(l[], ')'_u8)
+        let split = Tokenize.split(deref l, ')'_u8)
         map.add(split[1], split[0])
     }
 
@@ -79,7 +79,7 @@ func day6A()
     var total = 0
     for v in map
     {
-        total += count(&map, v)
+        total += count(ref map, v)
     }
 
     Swag.assert(total == 253104)

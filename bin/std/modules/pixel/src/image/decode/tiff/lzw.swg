@@ -14,7 +14,7 @@ const LZW_MAX_CODE   = 4095
 
 struct LzwBitReader
 {
-    source, end: const [*] u8
+    source, end: [*] const u8
     bits:        u64
     available:   u32
 }
@@ -31,7 +31,7 @@ impl LzwBitReader
             return false
         }
 
-        let word = Math.byteSwap(cast(const [*] u32, .source)[0])
+        let word = Math.byteSwap(cast([*] const u32, .source)[0])
         .bits      = (.bits << 32) | word
         .available += 32
         .source    = next
@@ -63,19 +63,19 @@ impl LzwBitReader
 
 // Copy a phrase longer than four bytes using two endpoint loads when possible.
 #[Swag.Inline]
-private func copyLongLzwWord(target: [*] u8, source: const [*] u8, length: u64)
+private func copyLongLzwWord(target: [*] u8, source: [*] const u8, length: u64)
 {
     if length <= 8
     {
         let tail = length - 4
-        cast(*u32, target)[] = cast(const *u32, source)[]
-        cast(*u32, (target + tail))[] = cast(const *u32, (source + tail))[]
+        deref cast(*u32, target) = deref cast(*const u32, source)
+        deref cast(*u32, (target + tail)) = deref cast(*const u32, (source + tail))
     }
     else if length <= 16
     {
         let tail = length - 8
-        cast(*u64, target)[] = cast(const *u64, source)[]
-        cast(*u64, (target + tail))[] = cast(const *u64, (source + tail))[]
+        deref cast(*u64, target) = deref cast(*const u64, source)
+        deref cast(*u64, (target + tail)) = deref cast(*const u64, (source + tail))
     }
     else
     {
@@ -92,7 +92,7 @@ private enum LzwMode
 
 // TIFF LZW uses MSB-first codes and the early code-width transition used by
 // Aldus TIFF writers. Each strip owns an independent dictionary.
-private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: const [*] u8, srcCount: u32, dictionary: *Array!{u64}) fail
+private func unpackLzwStrip!{MODE: LzwMode}(dst: [*] u8, expected: u64, src: [*] const u8, srcCount: u32, dictionary: *Array!{u64}) fail
 {
     var reader = LzwBitReader{src, src + srcCount, 0, 0}
 
@@ -155,7 +155,7 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                     if (first | second) < LZW_CLEAR_CODE
                     {
                         let firstWord = output << LengthBits
-                        cast(*u16, (dst + output))[] = cast(u16, (first | (second << 8)))
+                        deref cast(*u16, (dst + output)) = cast(u16, (first | (second << 8)))
                         words[nextCode]     = previousWord + 1
                         words[nextCode + 1] = firstWord | 2
                         previousWord        = ((output + 1) << LengthBits) | 1
@@ -181,8 +181,8 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                             let firstLength    = left >> ShortLengthShift
                             let secondLength   = right >> ShortLengthShift
                             let previousLength = previousWord >> ShortLengthShift
-                            cast(*u32, (dst + output))[] = cast(u32, (left & 0xFFFF_FFFF_u64))
-                            cast(*u32, (dst + output + firstLength))[] = cast(u32, (right & 0xFFFF_FFFF_u64))
+                            deref cast(*u32, (dst + output)) = cast(u32, (left & 0xFFFF_FFFF_u64))
+                            deref cast(*u32, (dst + output + firstLength)) = cast(u32, (right & 0xFFFF_FFFF_u64))
                             words[nextCode]     = (previousWord + ShortLengthStep) | ((left & FirstByteMask) << (previousLength * 8))
                             words[nextCode + 1] = (left + ShortLengthStep) | ((right & FirstByteMask) << (firstLength * 8))
                             previousWord        = right
@@ -241,7 +241,7 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                 if remaining >= 4
                 {
                     // Later words replace any extra bytes within the strip.
-                    cast(*u32, target)[] = cast(u32, shortPayload)
+                    deref cast(*u32, target) = cast(u32, shortPayload)
                 }
                 else
                 {
@@ -251,10 +251,10 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                         target[0] = cast(u8, (shortPayload & 0xFF))
 
                     case 2:
-                        cast(*u16, target)[] = cast(u16, (shortPayload & 0xFFFF))
+                        deref cast(*u16, target) = cast(u16, (shortPayload & 0xFFFF))
 
                     case 3:
-                        cast(*u16, target)[] = cast(u16, (shortPayload & 0xFFFF))
+                        deref cast(*u16, target) = cast(u16, (shortPayload & 0xFFFF))
                         target[2] = cast(u8, ((shortPayload >> 16) & 0xFF))
                     }
                 }
@@ -314,7 +314,7 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                 {
                     // The source is already decoded and the extra destination bytes
                     // stay inside the strip until later phrases overwrite them.
-                    cast(*u32, target)[] = cast(const *u32, source)[]
+                    deref cast(*u32, target) = deref cast(*const u32, source)
                 }
                 else
                 {
@@ -324,14 +324,14 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
                         target[0] = source[0]
 
                     case 2:
-                        cast([*] u16, target)[0] = cast(const [*] u16, source)[0]
+                        cast([*] u16, target)[0] = cast([*] const u16, source)[0]
 
                     case 3:
-                        cast([*] u16, target)[0] = cast(const [*] u16, source)[0]
+                        cast([*] u16, target)[0] = cast([*] const u16, source)[0]
                         target[2] = source[2]
 
                     case 4:
-                        cast([*] u32, target)[0] = cast(const [*] u32, source)[0]
+                        cast([*] u32, target)[0] = cast([*] const u32, source)[0]
 
                     default:
                         #static if MODE != LzwMode.LiteralPairs
@@ -400,7 +400,7 @@ private func(MODE: LzwMode) unpackLzwStrip(dst: [*] u8, expected: u64, src: cons
     fail InvalidFormatError{"invalid lzw stream"}
 }
 
-func unpackLzw(dst: [*] u8, expected: u64, src: const [*] u8, srcCount: u32, dictionary: *Array!{u64}) fail
+func unpackLzw(dst: [*] u8, expected: u64, src: [*] const u8, srcCount: u32, dictionary: *Array!{u64}) fail
 {
     // Smaller strips need more short words to amortize the literal table.
     let cachedLimit = expected / 2 + (expected < 8 * 1024 ? expected / 8 : 0)

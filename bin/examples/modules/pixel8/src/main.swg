@@ -105,7 +105,7 @@ func drawCard(painter: *Pixel.Painter, rect: Math.Rectangle, index: u64)
     painter.pushTransform()
     painter.translateTransform(formulaArea.horzCenter(), formulaArea.vertCenter())
     painter.scaleTransform(zoom)
-    painter.drawMathCenter(0, 0, &g_Formulas[index], g_MathFont, Argb.MidnightBlue)
+    painter.drawMathCenter(0, 0, ref g_Formulas[index], g_MathFont, Argb.MidnightBlue)
     painter.popTransform()
 }
 
@@ -150,7 +150,7 @@ func display() fail
     g_Painter.pushTransform()
     g_Painter.scaleTransform(layout.scale)
     g_Painter.translateTransform(layout.rect.x, layout.rect.y)
-    drawScene(&g_Painter)
+    drawScene(ref g_Painter)
     g_Painter.popTransform()
     g_Painter.popClippingRect()
 
@@ -175,17 +175,17 @@ func onResize(window: *Env.Window, width, height: s32)
                                      flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = &g_Renderer
+    g_Render  = ref g_Renderer
     g_Painter = Pixel.Painter.create(g_Render)
     g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(&g_RC)
+    defer g_Render.deleteContext(ref g_RC)
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
     // RenderOgl.init clears the shared font caches, so fonts and formula layout are
     // initialized only after the renderer.
     try initContent()
-    g_Window.callbacks.onResize = &onResize
+    g_Window.callbacks.onResize = ref onResize
     try g_Window.show()
 
     var loop: Env.WindowLoop

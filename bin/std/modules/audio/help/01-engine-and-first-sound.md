@@ -13,7 +13,7 @@ try createEngine()
 defer destroyEngine()
 
 let sound = try SoundFile.load("assets/click.wav")
-try Voice.play(&sound)
+try Voice.play(ref sound)
 ```
 
 [[Audio.Voice.play]] is the fire-and-forget path: it creates a voice, starts
@@ -31,7 +31,7 @@ try createNoSoundEngine()
 defer destroyEngine()
 
 let sound = try SoundFile.load("fixtures/alert.wav")
-let voice = try Voice.create(&sound)
+let voice = try Voice.create(ref sound)
 try voice.play()
 try voice.stop()
 voice.destroy()

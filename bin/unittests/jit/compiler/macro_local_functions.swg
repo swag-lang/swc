@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Macro]
-func(T) localGenericSignature(value: T)->T
+func localGenericSignature!{T}(value: T)->T
 {
     func typedIdentity(input: T)->T
     {
@@ -77,9 +77,9 @@ func forcedLocalMacroRelay(seed: s32)->s32
 // Verifies the codegen fix for inline-label placement in locally-compiled functions.
 // This is the exact pattern a macro uses to partition work across local functions.
 #[Swag.Macro]
-func localForMacroInject(count: s32, contextData: *void? = null, stmt: #code(data: *void?, data2: *void?))
+func localForMacroInject(count: s32, contextData: maybe *void = null, stmt: #code(data: maybe *void, data2: maybe *void))
 {
-    func doWork(n: s32, ctxData: *void?)
+    func doWork(n: s32, ctxData: maybe *void)
     {
         for n
         {
@@ -94,7 +94,7 @@ func localForMacroInject(count: s32, contextData: *void? = null, stmt: #code(dat
 {
     // Verify that #inject inside a for loop in a local function runs correctly
     var runs = 0
-    localForMacroInject(3, &runs)
+    localForMacroInject(3, ref runs)
     {
         discard Swag.atomicAdd(cast(*s32, unwrap data), 1)
     }
@@ -104,9 +104,9 @@ func localForMacroInject(count: s32, contextData: *void? = null, stmt: #code(dat
 // Verifies two-level nested macro injection (outer macro → local-function for loop)
 // correctly handles 'return' inside the injected code block via doneLabel placement.
 #[Swag.Macro]
-func parallelVisitLike(ctxData: *void? = null, stmt: #code(ctx: *void?, ctx2: *void?))
+func parallelVisitLike(ctxData: maybe *void = null, stmt: #code(ctx: maybe *void, ctx2: maybe *void))
 {
-    func doWork(payload: *void?)
+    func doWork(payload: maybe *void)
     {
         for 3
         {
@@ -117,7 +117,7 @@ func parallelVisitLike(ctxData: *void? = null, stmt: #code(ctx: *void?, ctx2: *v
 }
 
 #[Swag.Macro]
-func outerMacroDoubleInject(ctxData: *void? = null, stmt: #code(data: *void?))
+func outerMacroDoubleInject(ctxData: maybe *void = null, stmt: #code(data: maybe *void))
 {
     parallelVisitLike(ctxData)
     {
@@ -130,7 +130,7 @@ func outerMacroDoubleInject(ctxData: *void? = null, stmt: #code(data: *void?))
 #test
 {
     var c = 0
-    outerMacroDoubleInject(&c)
+    outerMacroDoubleInject(ref c)
     {
         discard Swag.atomicAdd(cast(*s32, unwrap data), 1)
     }

@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors
 
 const CrwTestHeaderBytes = 26_u32
 
-func (T) writeCrwTestInteger(writer: *ByteStream, value: T, littleEndian: bool)
+func writeCrwTestInteger!{T}(writer: *ByteStream, value: T, littleEndian: bool)
 {
     if littleEndian
     {
@@ -24,16 +24,16 @@ func writeCrwTestRecord(writer: *ByteStream, tag: u16, size, offset: u32, little
     writeCrwTestInteger(writer, offset, littleEndian)
 }
 
-func makeCrwTestFile(jpeg, thumbnail: const [..] u8, rotation: s32, littleEndian: bool)->Array!{u8}
+func makeCrwTestFile(jpeg, thumbnail: [..] const u8, rotation: s32, littleEndian: bool)->Array!{u8}
 {
     const Signature: [8] u8 = ['H', 'E', 'A', 'P', 'C', 'C', 'D', 'R']
     var result: #returntype
     result.resize(CrwTestHeaderBytes)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.writeBigEndian(littleEndian ? 0x4949_u16 : 0x4D4D_u16)
-    writeCrwTestInteger(&writer, CrwTestHeaderBytes, littleEndian)
+    writeCrwTestInteger(ref writer, CrwTestHeaderBytes, littleEndian)
     writer.writeBytes(Signature)
-    writeCrwTestInteger(&writer, 0x00010002_u32, littleEndian)
+    writeCrwTestInteger(ref writer, 0x00010002_u32, littleEndian)
 
     writer.setPosition(CrwTestHeaderBytes)
     writer.writeBytes(jpeg)
@@ -47,17 +47,17 @@ func makeCrwTestFile(jpeg, thumbnail: const [..] u8, rotation: s32, littleEndian
     let childOffset = cast(u32, writer.position()) - CrwTestHeaderBytes
     var imageInfo: [12] u8
     writer.writeBytes(imageInfo)
-    writeCrwTestInteger(&writer, rotation, littleEndian)
-    writeCrwTestInteger(&writer, 1_u16, littleEndian)
-    writeCrwTestRecord(&writer, 0x1810, 16, 0, littleEndian)
-    writeCrwTestInteger(&writer, 16_u32, littleEndian)
+    writeCrwTestInteger(ref writer, rotation, littleEndian)
+    writeCrwTestInteger(ref writer, 1_u16, littleEndian)
+    writeCrwTestRecord(ref writer, 0x1810, 16, 0, littleEndian)
+    writeCrwTestInteger(ref writer, 16_u32, littleEndian)
 
     let directory = cast(u32, writer.position()) - CrwTestHeaderBytes
-    writeCrwTestInteger(&writer, 3_u16, littleEndian)
-    writeCrwTestRecord(&writer, 0x2007, cast(u32, jpeg.count), 0, littleEndian)
-    writeCrwTestRecord(&writer, 0x2008, cast(u32, thumbnail.count), thumbnailOffset, littleEndian)
-    writeCrwTestRecord(&writer, 0x300A, directory - childOffset, childOffset, littleEndian)
-    writeCrwTestInteger(&writer, directory, littleEndian)
+    writeCrwTestInteger(ref writer, 3_u16, littleEndian)
+    writeCrwTestRecord(ref writer, 0x2007, cast(u32, jpeg.count), 0, littleEndian)
+    writeCrwTestRecord(ref writer, 0x2008, cast(u32, thumbnail.count), thumbnailOffset, littleEndian)
+    writeCrwTestRecord(ref writer, 0x300A, directory - childOffset, childOffset, littleEndian)
+    writeCrwTestInteger(ref writer, directory, littleEndian)
     return #move result
 }
 
@@ -100,11 +100,11 @@ func makeCrwTestFile(jpeg, thumbnail: const [..] u8, rotation: s32, littleEndian
     trailer.setPosition(file.count - 4)
     let directory = CrwTestHeaderBytes + expect trailer.readLittleEndian!{u32}()
 
-    var writer = ByteStream.openWrite(&file)
+    var writer = ByteStream.openWrite(ref file)
     writer.setPosition(directory + 2 + 6)
     writer.writeLittleEndian(Swag.U32.Max)
     var rangeError: Swag.Error
-    discard catch Image.decode("bad-bound.crw", file.toSlice()) as rangeError
+    discard catch Image.decode("bad-bound.crw", file.toSlice()) into rangeError
     Swag.require(rangeError.value() is InvalidFormatError)
 
     // Image-like bytes in a sensor record do not qualify as a preview.
@@ -113,6 +113,6 @@ func makeCrwTestFile(jpeg, thumbnail: const [..] u8, rotation: s32, littleEndian
     writer.setPosition(directory + 2 + 10)
     writer.writeLittleEndian(0x2005_u16)
     var missing: Swag.Error
-    discard catch Image.decode("sensor-only.crw", file.toSlice()) as missing
+    discard catch Image.decode("sensor-only.crw", file.toSlice()) into missing
     Swag.require(missing.value() is UnsupportedFormatError)
 }

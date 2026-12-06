@@ -18,12 +18,12 @@ using Swag, Core, Pixel
     }
 
     expect host.app.setLanguage("fr")
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.addSource(.File, func(_) {})
     lens.open("center")
     Swag.require(lens.chosenEntry()!.checked)
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, light ? "lens.narrow.fr.paper" : "lens.narrow.fr.ink")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, light ? "lens.narrow.fr.paper" : "lens.narrow.fr.ink")
     host.click(lensFooterActionPosition(lens))
     Swag.require(lens.results.prefix == .Action and lens.results.query == "center")
 }
@@ -41,18 +41,18 @@ using Swag, Core, Pixel
         host.notify(.ThemeChanged)
     }
 
-    with let document = Label.create(&host.root, "impl ViewerActionBar\n{\n    func create(parent: *Wnd)->*ViewerActionBar\n    {\n        with let result = Wnd.create!{ViewerActionBar}(parent)\n    }\n}", {120, 60, 600, 400})
+    with let document = Label.create(ref host.root, "impl ViewerActionBar\n{\n    func create(parent: *Wnd)->*ViewerActionBar\n    {\n        with let result = Wnd.create!{ViewerActionBar}(parent)\n    }\n}", {120, 60, 600, 400})
     {
         .style.setFont(host.theme.createDefaultFontFamilyFs(14))
         .setTextAlignment(.Left, .Top)
     }
 
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.open("center")
     host.keyPress(.Down)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "lens.paper" : "lens.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "lens.paper" : "lens.ink")
 }
 
 // The lens with a row of segments, the keys on a segment beside the one in force, in Encre and
@@ -70,14 +70,14 @@ using Swag, Core, Pixel
         host.notify(.ThemeChanged)
     }
 
-    with let document = Label.create(&host.root, "impl ViewerActionBar\n{\n    func create(parent: *Wnd)->*ViewerActionBar\n    {\n        with let result = Wnd.create!{ViewerActionBar}(parent)\n    }\n}", {120, 60, 600, 400})
+    with let document = Label.create(ref host.root, "impl ViewerActionBar\n{\n    func create(parent: *Wnd)->*ViewerActionBar\n    {\n        with let result = Wnd.create!{ViewerActionBar}(parent)\n    }\n}", {120, 60, 600, 400})
     {
         .style.setFont(host.theme.createDefaultFontFamilyFs(14))
         .setTextAlignment(.Left, .Top)
     }
 
-    let lens = lensSetup(&host)
-    lens.addSource(.None, func|chosen = &chosen|(results) { addViewAsSection(results, chosen) })
+    let lens = lensSetup(ref host)
+    lens.addSource(.None, func|chosen = ref chosen|(results) { addViewAsSection(results, chosen) })
     lens.open("center")
     for 3
     {
@@ -87,7 +87,7 @@ using Swag, Core, Pixel
     host.keyPress(.Left)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "lens.inline.paper" : "lens.inline.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "lens.inline.paper" : "lens.inline.ink")
 }
 
 // The foot teaches Ctrl Enter on a setting, in Encre.
@@ -103,7 +103,7 @@ using Swag, Core, Pixel
         host.notify(.ThemeChanged)
     }
 
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     lens.open(">")
     for 2
     {
@@ -111,7 +111,7 @@ using Swag, Core, Pixel
     }
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "lens.stay.paper" : "lens.stay.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "lens.stay.paper" : "lens.stay.ink")
 }
 
 // Overflow has visible pointer controls; the last page is reachable and filtering resets it.
@@ -128,7 +128,7 @@ using Swag, Core, Pixel
         host.notify(.ThemeChanged)
     }
 
-    let lens = lensSetup(&host)
+    let lens = lensSetup(ref host)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     lens.addSource(.Action, func(results)
@@ -148,8 +148,8 @@ using Swag, Core, Pixel
     Swag.require(lens.input.name.text == strings().lens_Placeholder)
     Swag.require(lens.nextPage.isVisible() and lens.nextPage.isEnabled())
     Swag.require(lens.previousPage.isVisible() and not lens.previousPage.isEnabled())
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, light ? "lens.overflow.paper" : "lens.overflow.ink")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, light ? "lens.overflow.paper" : "lens.overflow.ink")
     for 10
     {
         if not lens.nextPage.isEnabled()
@@ -170,7 +170,7 @@ using Swag, Core, Pixel
     }
 
     Swag.require(whole)
-    Swag.require(host.app.keyboardFocusWnd == &lens.input.wnd)
+    Swag.require(host.app.keyboardFocusWnd == ref lens.input.wnd)
     host.clickWnd(lens.previousPage)
     Swag.require(lens.nextPage.isEnabled())
     host.root.resize(800, 2400)
@@ -190,7 +190,7 @@ using Swag, Core, Pixel
     let lineWidth   = keycapWidth(lens, ":") + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Line, font).width
     let allWidth    = Painter.measureString(strings().lens_All, font).width
     var reset       = Math.Point{right - actionWidth - lineWidth - 2 * metrics.hintLine_GroupGap - allWidth * 0.5, action.y}
-    lens.surface!.surfaceToScreen(&reset)
+    lens.surface!.surfaceToScreen(ref reset)
     host.click(reset)
     Swag.require(lens.query() == "save" and lens.results.prefix == .None)
 }

@@ -68,7 +68,7 @@ func storeVia(v: #fwd Tracked)
     Swag.require(g_moves == 1)
 }
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }

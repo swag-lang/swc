@@ -9,7 +9,7 @@
 using Core, Core.Errors, Pixel
 
 // Reads the parameter sets a container carries beside the stream, ISO/IEC 14496-15.
-func readConfigurationArrays(decoder: *Decoder, config: const [..] u8, parameterSetsOnly = false)->u32 fail
+func readConfigurationArrays(decoder: *Decoder, config: [..] const u8, parameterSetsOnly = false)->u32 fail
 {
     if config.count < 23
     {
@@ -80,7 +80,7 @@ private const HevcMinFrameThreads = 2_u32
 // One reconstructed picture waiting for its display turn.
 private struct PendingFrame
 {
-    frame: *Frame?
+    frame: maybe *Frame
     rank:  u64
 }
 
@@ -94,7 +94,7 @@ private enum HevcLaneState
 #[Swag.NoCopy]
 private struct HevcFrameThread
 {
-    decode:   Swag.Task!{*Frame?}     // The picture this lane decodes, or its error.
+    decode:   Swag.Task!{maybe *Frame}     // The picture this lane decodes, or its error.
     executor: Swag.Executor           // The lane's own thread.
 }
 
@@ -166,7 +166,7 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: const [..] u32 = [], annexUsesWavefront = false) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = [], annexUsesWavefront = false) fail
     {
         if not config.count
         {
@@ -179,7 +179,7 @@ impl HevcStream
         for lane in HevcMaxFrameThreads
         {
             .decoders[lane].renewablePpsId = .annexPpsId
-            try .configure(&.decoders[lane])
+            try .configure(ref .decoders[lane])
             .lanePpsEpoch[lane] = 0
         }
 
@@ -188,7 +188,7 @@ impl HevcStream
         let wanted = cast(u32, Math.min((pixels + HevcPixelsPerLane - 1) / HevcPixelsPerLane, cast(u64, HevcMaxFrameThreads)))
         .laneCount = Math.min(.laneCount, Math.max(wanted, HevcMinFrameThreads))
         var laneBytes = pixels * HevcBytesPerLanePixel
-        for &sequence in .decoders[0].sps where sequence.valid and sequence.chromaArrayType and sequence.subHeightC == 1
+        for ref sequence in .decoders[0].sps where sequence.valid and sequence.chromaArrayType and sequence.subHeightC == 1
         {
             // Compared with 4:2:0, the padded 16-bit surfaces have one additional
             // byte per luma sample in 4:2:2 and three in 4:4:4.
@@ -234,7 +234,7 @@ impl HevcStream
         for lane in HevcMaxFrameThreads
         {
             .decoders[lane].reset()
-            try .configure(&.decoders[lane])
+            try .configure(ref .decoders[lane])
         }
 
         .nextDecode  = 0
@@ -254,7 +254,7 @@ impl HevcStream
             var offset = 0_u64
             while offset < config.count
             {
-                let length = try .unitLength(config, &offset)
+                let length = try .unitLength(config, ref offset)
                 discard try decoder.readNalUnit(config[offset until offset + length])
                 offset += length
             }
@@ -265,10 +265,10 @@ impl HevcStream
         }
 
         // The geometry the reader reports comes from the sequence the sets describe.
-        var sequence: const *Sps?
+        var sequence: maybe *const Sps
         for index in 16_u32 where decoder.sps[index].valid
         {
-            sequence = &decoder.sps[index]
+            sequence = ref decoder.sps[index]
             break
         }
 
@@ -353,7 +353,7 @@ impl HevcStream
     }
 
     // Extends a running stream with samples the container has since indexed.
-    mtd appendFrames(frames: const [..] SampleEntry) fail
+    mtd appendFrames(frames: [..] const SampleEntry) fail
     {
         if not frames.count
         {
@@ -364,12 +364,12 @@ impl HevcStream
         merged.reserve(.frames.count + frames.count)
         for entry in .frames
         {
-            merged.add(entry[])
+            merged.add(deref entry)
         }
 
         for entry in frames
         {
-            merged.add(entry[])
+            merged.add(deref entry)
         }
 
         try .installFrames(#move merged)
@@ -445,7 +445,7 @@ impl HevcStream
             for lane in HevcMaxFrameThreads
             {
                 .decoders[lane].reset()
-                discard catch .configure(&.decoders[lane])
+                discard catch .configure(ref .decoders[lane])
                 .lanePpsEpoch[lane] = 0
             }
 
@@ -503,7 +503,7 @@ impl HevcStream
     private mtd release(frame: *Frame)
     {
         frame.outputNeeded = false
-        Atomic.exchange(&frame.heldByCaller, 0)
+        Atomic.exchange(ref frame.heldByCaller, 0)
     }
 
     // Decodes the picture with the current display rank and hands over its planes unconverted.
@@ -518,7 +518,7 @@ impl HevcStream
     mtd decodeNext(source: *ByteSource, target: *Image) fail
     {
         var planes: PlanarFrame
-        try .decodeNextPlanes(source, &planes)
+        try .decodeNextPlanes(source, ref planes)
         planes.view().convertToRgb(target)
     }
 
@@ -636,7 +636,7 @@ impl HevcStream
         for .threadedCount
         {
             let lane        = .threaded[index].lane
-            let frameThread = &.frameThreads[lane]
+            let frameThread = ref .frameThreads[lane]
             if frameThread.decode.isDone()
             {
                 let frame = catch frameThread.decode.take() orelse null
@@ -736,10 +736,10 @@ impl HevcStream
 
         defer #fail .laneStates[lane] = .Free
 
-        let decoder = &.decoders[lane]
+        let decoder = ref .decoders[lane]
         if .lastSetupLane != HevcNoLane and lane != .lastSetupLane
         {
-            decoder.inheritPredictionState(&.decoders[.lastSetupLane])
+            decoder.inheritPredictionState(ref .decoders[.lastSetupLane])
         }
 
         if .syncFlags[sample] == HevcCraRestart
@@ -747,7 +747,7 @@ impl HevcStream
             decoder.firstPicture = true
         }
 
-        let payload = &.payloads[lane]
+        let payload = ref .payloads[lane]
         if .readsAnnexB
         {
             if .annexPpsChanges.count
@@ -765,7 +765,7 @@ impl HevcStream
         }
 
         .nextDecode += 1
-        let frameThread = &.frameThreads[lane]
+        let frameThread = ref .frameThreads[lane]
         let codedUnits  = try .codedUnitCount(payload.toSlice())
         let rank        = cast(u64, .rankOfSample[sample])
         if rank < .skipBefore and not try .isReferenceAccessUnit(payload.toSlice())
@@ -791,10 +791,10 @@ impl HevcStream
                 fail InvalidFormatError{"H.265 access unit carries no picture"}
             }
 
-            Atomic.exchange(&frame.heldByCaller, 1)
+            Atomic.exchange(ref frame.heldByCaller, 1)
 
             // Already decoded here: the lane only carries the picture to its turn.
-            frameThread.decode.submit(func|frame|()->*Frame? => frame)
+            frameThread.decode.submit(func|frame|()->maybe *Frame => frame)
         }
 
         .threaded[.threadedTail] = {lane, rank}
@@ -803,7 +803,7 @@ impl HevcStream
         .lastSetupLane = lane
         if codedUnits == 1
         {
-            frameThread.decode.submit(func|decoder|()->*Frame? fail
+            frameThread.decode.submit(func|decoder|()->maybe *Frame fail
             {
                 // A lane that shuts down before reaching this picture leaves it undecoded.
                 if Swag.isCancelled()
@@ -815,11 +815,11 @@ impl HevcStream
                 let frame = try decoder.decodePreparedPicture()
                 if frame
                 {
-                    Atomic.exchange(&frame.heldByCaller, 1)
+                    Atomic.exchange(ref frame.heldByCaller, 1)
                 }
 
                 return frame
-            }, executor: &frameThread.executor)
+            }, executor: ref frameThread.executor)
         }
 
         return true
@@ -862,13 +862,13 @@ impl HevcStream
         return DecodedHevcSample{frame, threaded.rank}
     }
 
-    private mtd codedUnitCount(data: const [..] u8)->u32 fail
+    private mtd codedUnitCount(data: [..] const u8)->u32 fail
     {
         var count  = 0_u32
         var offset = 0_u64
         while offset + cast(u64, .lengthSize) <= data.count
         {
-            let length = try .unitLength(data, &offset)
+            let length = try .unitLength(data, ref offset)
             if length < 2
             {
                 fail InvalidFormatError{"H.265 access unit holds a truncated network abstraction layer unit"}
@@ -888,14 +888,14 @@ impl HevcStream
     }
 
     // Reports whether an access unit can be referenced by a later picture.
-    mtd isReferenceAccessUnit(data: const [..] u8)->bool fail
+    mtd isReferenceAccessUnit(data: [..] const u8)->bool fail
     {
         var hasPicture   = false
         var hasReference = false
         var offset       = 0_u64
         while offset + cast(u64, .lengthSize) <= data.count
         {
-            let length = try .unitLength(data, &offset)
+            let length = try .unitLength(data, ref offset)
             if length < 2
             {
                 fail InvalidFormatError{"H.265 access unit holds a truncated network abstraction layer unit"}
@@ -924,12 +924,12 @@ impl HevcStream
     }
 
     // Keeps in-band parameter sets from a discarded non-reference picture.
-    private mtd readAuxiliaryUnits(decoder: *Decoder, data: const [..] u8) fail
+    private mtd readAuxiliaryUnits(decoder: *Decoder, data: [..] const u8) fail
     {
         var offset = 0_u64
         while offset + cast(u64, .lengthSize) <= data.count
         {
-            let length  = try .unitLength(data, &offset)
+            let length  = try .unitLength(data, ref offset)
             let nalType = cast(u32, (data[offset] >> 1)) & 0x3F
             if not isVideoCodingNal(nalType)
             {
@@ -942,13 +942,13 @@ impl HevcStream
         try .validateAccessUnitEnd(data, offset)
     }
 
-    private mtd prepareAccessUnit(decoder: *Decoder, data: const [..] u8)->bool fail
+    private mtd prepareAccessUnit(decoder: *Decoder, data: [..] const u8)->bool fail
     {
         var picture = false
         var offset  = 0_u64
         while offset + cast(u64, .lengthSize) <= data.count
         {
-            let length = try .unitLength(data, &offset)
+            let length = try .unitLength(data, ref offset)
             if try decoder.prepareNalUnit(data[offset until offset + length])
             {
                 picture = true
@@ -974,12 +974,12 @@ impl HevcStream
     }
 
     // Decodes one length-prefixed access unit through the multi-slice fallback.
-    private mtd decodeAccessUnit(decoder: *Decoder, data: const [..] u8)->*Frame? fail
+    private mtd decodeAccessUnit(decoder: *Decoder, data: [..] const u8)->maybe *Frame fail
     {
         var offset = 0_u64
         while offset + cast(u64, .lengthSize) <= data.count
         {
-            let length = try .unitLength(data, &offset)
+            let length = try .unitLength(data, ref offset)
             discard try decoder.readNalUnit(data[offset until offset + length])
             offset += length
         }
@@ -989,7 +989,7 @@ impl HevcStream
     }
 
     // Rejects a dangling length prefix after the final complete NAL unit.
-    private mtd validateAccessUnitEnd(data: const [..] u8, offset: u64) fail
+    private mtd validateAccessUnitEnd(data: [..] const u8, offset: u64) fail
     {
         if offset != data.count
         {
@@ -997,16 +997,16 @@ impl HevcStream
         }
     }
 
-    private mtd unitLength(data: const [..] u8, offset: *u64)->u64 fail
+    private mtd unitLength(data: [..] const u8, offset: *u64)->u64 fail
     {
         var length = 0_u64
         for index in .lengthSize
         {
-            length = (length << 8) | cast(u64, data[offset[] + cast(u64, index)])
+            length = (length << 8) | cast(u64, data[deref offset + cast(u64, index)])
         }
 
-        offset[] += cast(u64, .lengthSize)
-        if not length or offset[] + length > data.count
+        deref offset += cast(u64, .lengthSize)
+        if not length or deref offset + length > data.count
         {
             fail InvalidFormatError{"H.265 access unit holds a truncated network abstraction layer unit"}
         }

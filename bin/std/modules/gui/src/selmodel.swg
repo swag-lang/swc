@@ -21,7 +21,7 @@ struct SelModel
 impl SelModel
 {
     // Returns a read-only view of the selected ranges in ascending order.
-    mtd const ranges()->const [..] SelRange => .rangesStorage.toSlice()
+    mtd const ranges()->[..] const SelRange => .rangesStorage.toSlice()
 
     // Returns the number of selected ranges.
     mtd const rangeCount()->u64 => .rangesStorage.count
@@ -29,7 +29,7 @@ impl SelModel
     // Returns the index of the range containing `index`, or `Swag.U32.Max` when unselected.
     mtd const rangeIndexContaining(index: u32)->u32
     {
-        for &range, rangeIndex in .rangesStorage
+        for ref range, rangeIndex in .rangesStorage
         {
             if index < range.start
             {
@@ -58,7 +58,7 @@ impl SelModel
     mtd const selectedCount()->u64
     {
         var result: u64
-        for &range in .rangesStorage
+        for ref range in .rangesStorage
         {
             result += cast(u64, range.end) - range.start + 1
         }
@@ -151,7 +151,7 @@ impl SelModel
 
         while rangeIndex < .rangesStorage.count
         {
-            let range = &.rangesStorage[rangeIndex]
+            let range = ref .rangesStorage[rangeIndex]
             if range.end < rangeStart
             {
                 rangeIndex += 1
@@ -192,14 +192,14 @@ impl SelModel
     //
     // Block parameters: `item` is the selected index and `index` its selection ordinal.
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         // The ordinal runs across every range, and moves before the body so that a
         // `continue` in it cannot skip the step.
         var ordinal = 0_u64
 
         scope(Up)
-        for &range in .rangesStorage
+        for ref range in .rangesStorage
         {
             for itemIndex in range.start to range.end
             {

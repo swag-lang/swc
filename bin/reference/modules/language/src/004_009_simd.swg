@@ -246,6 +246,23 @@ up the four partial products of their halves.
 }
 
 /**
+# Rounded Q15 Products
+
+'Swag.vecMulRoundQ15' multiplies signed 16-bit lanes representing Q15 fixed-point
+values. It adds 16384 to each full product, shifts it right arithmetically by
+15 bits, and returns the low 16 bits. Ties round toward positive infinity.
+The product of two minimum lanes wraps to the minimum lane value. The intrinsic
+accepts both eight and sixteen lanes.
+*/
+#test
+{
+    let samples = cast(#simd [8] s16, [-32768, 32767, -24, -8, 8, 24, 0, 9])
+    let scale   = cast(#simd [8] s16, [-32768, 8192, 2048, 2048, 2048, 2048, 2048, 2048])
+    let rounded = cast([8] s16, Swag.vecMulRoundQ15(samples, scale))
+    Swag.require(rounded == [-32768, 8192, -1, 0, 1, 2, 0, 1])
+}
+
+/**
 # Carry-less Products Across Lanes
 
 The two- and four-lane unsigned multiply-add instructions multiply the low 52 bits of each
@@ -273,7 +290,7 @@ saving the 512-bit register state.
         var value:  [4] u64 = [1, 2, 4, 8]
         let factor: [4] u64 = [4, 8, 16, 32]
         let addend: [4] u64 = [1, 2, 3, 4]
-        Swag.vecCarrylessMul2XorPair(&value, &factor, &addend, 0x00, 0x11)
+        Swag.vecCarrylessMul2XorPair(ref value, ref factor, ref addend, 0x00, 0x11)
         Swag.require(value[0] == (1 ^ 4 ^ 16) and value[1] == 2)
         Swag.require(value[2] == (3 ^ 64 ^ 256) and value[3] == 4)
     }
@@ -286,7 +303,7 @@ saving the 512-bit register state.
         var value:  [8] u64 = [1, 2, 2, 4, 4, 8, 8, 16]
         let factor: [8] u64 = [2, 4, 2, 4, 2, 4, 2, 4]
         let addend: [8] u64 = [0, 0, 0, 0, 0, 0, 0, 0]
-        Swag.vecCarrylessMul2XorQuad(&value, &factor, &addend, 0x00, 0x11)
+        Swag.vecCarrylessMul2XorQuad(ref value, ref factor, ref addend, 0x00, 0x11)
         for lane in 4
         {
             Swag.require(value[lane * 2] == (10_u64 << lane) and value[lane * 2 + 1] == 0)
@@ -319,7 +336,7 @@ read. A zero group count leaves the state untouched. Guard this overload with
         state[3, 6] = 3
         input[15]   = 17
         input[255]  = 19
-        Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
+        Swag.vecCarrylessMul2XorQuad(ref state, input.buffer, 1)
         Swag.require(state[0, 0] == (10 ^ 17))
         Swag.require(state[3, 6] == (6 ^ 19))
     }
@@ -339,7 +356,7 @@ this overload with '.CarrylessMultiply512'.
         state[0, 0] = 5
         state[4, 0] = 2
         input[0]    = 17
-        Swag.vecCarrylessMul2XorQuad(&state, input.buffer, 1)
+        Swag.vecCarrylessMul2XorQuad(ref state, input.buffer, 1)
         Swag.require(state[0, 0] == (10 ^ 17))
     }
 }
@@ -360,7 +377,7 @@ prefix by 64 times the previous lane's byte sum. Both output rows wrap modulo
         input[0]   = 3
         input[64]  = 5
         weights[0] = 2
-        Swag.vecWeightedByteSums(&result, input.buffer, &weights, 2)
+        Swag.vecWeightedByteSums(ref result, input.buffer, ref weights, 2)
         Swag.require(result[0, 0] == 8)
         Swag.require(result[1, 0] == 208)
     }
@@ -404,7 +421,7 @@ overlap. Guard it with '.CarrylessMultiply512'.
         input[240]  = 8
         factors[0]  = 4
         factors[30] = 2
-        Swag.vecCarrylessProductSum16(&result, &input, &factors, shuffle)
+        Swag.vecCarrylessProductSum16(ref result, ref input, ref factors, shuffle)
         Swag.require(result[0] == (((5 ^ 2) << 2) ^ (8 << 1)))
         Swag.require(result[1] == 0 and result[2] == 0 and result[3] == 0)
     }

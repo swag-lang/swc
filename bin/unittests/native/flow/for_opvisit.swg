@@ -12,7 +12,7 @@ struct FieldVisits
 impl FieldVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item: s32, index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
         where not ptr
     {
 
@@ -39,13 +39,13 @@ struct BufferVisits
 impl BufferVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = cast(*s32, &(me.values[idx])), index = idx)
+                #inject(stmt, item = cast(*s32, ref (me.values[idx])), index = idx)
             }
         }
         else
@@ -66,7 +66,7 @@ struct ReverseVisits
 impl ReverseVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         for idx in 3
@@ -113,7 +113,7 @@ struct ReturnVisits
 impl HiddenAliasVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, tens: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, tens: s32, index: u64))
         where not ptr
     {
         for idx in 3
@@ -126,13 +126,13 @@ impl HiddenAliasVisits
 impl FieldPointerVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
-            #inject(stmt, item = cast(*s32, &(me.first)), index = 0_u64)
-            #inject(stmt, item = cast(*s32, &(me.second)), index = 1_u64)
-            #inject(stmt, item = cast(*s32, &(me.third)), index = 2_u64)
+            #inject(stmt, item = cast(*s32, ref (me.first)), index = 0_u64)
+            #inject(stmt, item = cast(*s32, ref (me.second)), index = 1_u64)
+            #inject(stmt, item = cast(*s32, ref (me.third)), index = 2_u64)
         }
         else
         {
@@ -155,13 +155,13 @@ impl FieldPointerVisits
 impl ConstPointerVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = cast(const *s32, &(me.values[idx])), index = idx)
+                #inject(stmt, item = cast(*const s32, ref (me.values[idx])), index = idx)
             }
         }
         else
@@ -177,7 +177,7 @@ impl ConstPointerVisits
 impl ReturnVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32))
         where not ptr
     {
         if not (.values).count
@@ -229,13 +229,13 @@ struct CallSourceVisits
 impl CallSourceVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
     {
         for idx in .count
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(const *s32, &me.values[idx]), index = idx)
+                #inject(stmt, item = cast(*const s32, ref me.values[idx]), index = idx)
             }
             else
             {
@@ -248,13 +248,13 @@ impl CallSourceVisits
 var g_CallSource:      CallSourceVisits
 var g_CallSourceCalls: u64
 
-func callSource()->const *CallSourceVisits
+func callSource()->*const CallSourceVisits
 {
     g_CallSourceCalls += 1
     return g_CallSource
 }
 
-struct(T) GenericScopedVisits
+struct GenericScopedVisits!{T}
 {
     const FIRST = 1_u64
     values: [3] T
@@ -263,7 +263,7 @@ struct(T) GenericScopedVisits
 impl GenericScopedVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
         where not ptr
     {
         scope(Outer)
@@ -323,9 +323,9 @@ impl GenericScopedVisits
 {
     var values = BufferVisits{}
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
-        value[] += cast(s32, (ordinal + 1))
+        deref value += cast(s32, (ordinal + 1))
     }
 
     Swag.require(values.values[0] == 4)
@@ -430,11 +430,11 @@ impl GenericScopedVisits
     var values     = FieldPointerVisits{}
     var mutatedSum = 0
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
         #assert(#typeof(value) == #type *s32)
-        value[]    += cast(s32, (ordinal + 1))
-        mutatedSum += value[]
+        deref value    += cast(s32, (ordinal + 1))
+        mutatedSum += deref value
     }
 
     Swag.require(values.first == 2)
@@ -467,10 +467,10 @@ impl GenericScopedVisits
     let values = ConstPointerVisits{}
     var sum    = 0
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
-        #assert(#typeof(value) == #type const *s32)
-        sum += value[] + cast(s32, ordinal)
+        #assert(#typeof(value) == #type *const s32)
+        sum += deref value + cast(s32, ordinal)
     }
 
     Swag.require(sum == 27)
@@ -486,10 +486,10 @@ impl GenericScopedVisits
     g_CallSourceCalls = 0
     var sum = 0
 
-    for &value, ordinal in callSource()
+    for ref value, ordinal in callSource()
     {
-        #assert(#typeof(value) == #type const *s32)
-        sum += value[] + cast(s32, ordinal)
+        #assert(#typeof(value) == #type *const s32)
+        sum += deref value + cast(s32, ordinal)
     }
 
     Swag.require(sum == 27)

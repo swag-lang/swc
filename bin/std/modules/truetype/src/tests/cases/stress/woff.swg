@@ -13,11 +13,11 @@ using Swag, Core
     const RandomSize = 1024_u64 * 1024 + 32 * 1024
     var original: Array!{u8}
     original.resize(HeaderSize + 4 + LargeSpan * 2)
-    writeBigU32(&original, 0, TAG_SFNT)
-    writeBigU16(&original, 4, 3)
-    writeBigU16(&original, 6, 32)
-    writeBigU16(&original, 8, 1)
-    writeBigU16(&original, 10, 16)
+    writeBigU32(ref original, 0, TAG_SFNT)
+    writeBigU16(ref original, 4, 3)
+    writeBigU16(ref original, 6, 32)
+    writeBigU16(ref original, 8, 1)
+    writeBigU16(ref original, 10, 16)
 
     let offsets:   [3] u64 = [HeaderSize, HeaderSize + 4, HeaderSize + 4 + LargeSpan]
     var generator: Random.Generator
@@ -26,9 +26,9 @@ using Swag, Core
     {
         let base   = 12 + index * 16
         let length = index ? LargeSize : 3
-        writeBigU32(&original, base, imageTag('t', 'a', 'b', '0' + cast(u32, index)))
-        writeBigU32(&original, base + 8, cast(u32, offset))
-        writeBigU32(&original, base + 12, cast(u32, length))
+        writeBigU32(ref original, base, imageTag('t', 'a', 'b', '0' + cast(u32, index)))
+        writeBigU32(ref original, base + 8, cast(u32, offset))
+        writeBigU32(ref original, base + 12, cast(u32, length))
         let seededBytes = index ? RandomSize : 3
         for position in seededBytes
         {
@@ -47,6 +47,6 @@ using Swag, Core
     let checksumByte = cast(u64, badTable.offset) + badTable.compLength - 1
     woff[checksumByte] ^= 1
     var outcome: Swag.Error
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }

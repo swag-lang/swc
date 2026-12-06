@@ -56,7 +56,7 @@ using Swag
     let files = expect Directory.enumerateFiles(root)
     Swag.require(paths.count == 3 and paths.count == files.count)
     Swag.require(paths.contains(regular) and paths.contains(fileLink) and paths.contains(missingLink))
-    for &file in files
+    for ref file in files
     {
         Swag.require(paths.contains(file.fullName))
     }

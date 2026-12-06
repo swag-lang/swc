@@ -44,6 +44,12 @@ Swag program the compiler builds. The repository health campaign and routine val
 See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset) for the shared Windows
 and Linux sequence.
 
+Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
+`tools/README.md`): build with `g++-14`, install `libegl1`, run `tools/linux-tests.py`. The runner
+skips tests tagged `needs.<capability>` (for example `needs.ipv6`) on hosts that lack the
+capability, so every reported failure is a real one. Tag any new test that needs an optional host
+facility; never accept a failure caused by the sandbox.
+
 Write the intended validation before launching it. Add a surface only when the changed behavior
 can reach it.
 

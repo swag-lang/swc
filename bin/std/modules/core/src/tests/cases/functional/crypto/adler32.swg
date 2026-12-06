@@ -3,7 +3,7 @@
 
 using Swag
 
-func adler32Reference(buffer: const [..] u8)->u32
+func adler32Reference(buffer: [..] const u8)->u32
 {
     const Base = 65521_u32
     var s1 = 1_u32
@@ -18,7 +18,7 @@ func adler32Reference(buffer: const [..] u8)->u32
     return s1 | (s2 << 16)
 }
 
-func assertAdler32(buffer: const [..] u8)
+func assertAdler32(buffer: [..] const u8)
 {
     let expected = adler32Reference(buffer)
 

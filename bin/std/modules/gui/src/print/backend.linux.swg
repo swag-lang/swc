@@ -13,15 +13,15 @@ func printers()->Array!{Printer}
         return result
     }
 
-    let getDests  = cast(cupsGetDestsFunc?, library.symbol("cupsGetDests"))
-    let freeDests = cast(cupsFreeDestsFunc?, library.symbol("cupsFreeDests"))
+    let getDests  = cast(maybe cupsGetDestsFunc, library.symbol("cupsGetDests"))
+    let freeDests = cast(maybe cupsFreeDestsFunc, library.symbol("cupsFreeDests"))
     if not getDests or not freeDests
     {
         return result
     }
 
-    var dests: [*] cups_dest_t?
-    let count = getDests(&dests)
+    var dests: maybe [*] cups_dest_t
+    let count = getDests(ref dests)
     if count <= 0 or not dests
     {
         return result
@@ -31,7 +31,7 @@ func printers()->Array!{Printer}
 
     for i in count
     {
-        let dest = &dests[i]
+        let dest = ref dests[i]
         let id   = nativeString(dest.name)
         if id.isEmpty()
         {
@@ -46,7 +46,7 @@ func printers()->Array!{Printer}
     return result
 }
 
-private func nativeString(value: const [*] u8?)->String
+private func nativeString(value: maybe [*] const u8)->String
 {
     if not value
     {
@@ -72,7 +72,7 @@ private func mediaName(paper: Paper)->string
     }
 }
 
-func printerSheet(printer: const *Printer, setup: PageSetup)->Sheet fail
+func printerSheet(printer: *const Printer, setup: PageSetup)->Sheet fail
 {
     var library = #move catch NativeLibrary.load("libcups.so.2") orelse NativeLibrary{}
     if not library.isOpen()
@@ -80,11 +80,11 @@ func printerSheet(printer: const *Printer, setup: PageSetup)->Sheet fail
         fail PrintError{.PrinterUnavailable}
     }
 
-    let getDest  = cast(cupsGetNamedDestFunc?, library.symbol("cupsGetNamedDest"))
-    let freeDest = cast(cupsFreeDestsFunc?, library.symbol("cupsFreeDests"))
-    let getInfo  = cast(cupsCopyDestInfoFunc?, library.symbol("cupsCopyDestInfo"))
-    let freeInfo = cast(cupsFreeDestInfoFunc?, library.symbol("cupsFreeDestInfo"))
-    let getMedia = cast(cupsGetDestMediaByNameFunc?, library.symbol("cupsGetDestMediaByName"))
+    let getDest  = cast(maybe cupsGetNamedDestFunc, library.symbol("cupsGetNamedDest"))
+    let freeDest = cast(maybe cupsFreeDestsFunc, library.symbol("cupsFreeDests"))
+    let getInfo  = cast(maybe cupsCopyDestInfoFunc, library.symbol("cupsCopyDestInfo"))
+    let freeInfo = cast(maybe cupsFreeDestInfoFunc, library.symbol("cupsFreeDestInfo"))
+    let getMedia = cast(maybe cupsGetDestMediaByNameFunc, library.symbol("cupsGetDestMediaByName"))
     if not getDest or not freeDest or not getInfo or not freeInfo or not getMedia
     {
         fail PrintError{.PrinterUnavailable}
@@ -99,7 +99,7 @@ func printerSheet(printer: const *Printer, setup: PageSetup)->Sheet fail
     defer freeDest!(1, dest)
 
     try checkCancelled()
-    let info = getInfo(null, &dest[0])
+    let info = getInfo(null, ref dest[0])
     if not info
     {
         fail PrintError{.PrinterUnavailable}
@@ -109,7 +109,7 @@ func printerSheet(printer: const *Printer, setup: PageSetup)->Sheet fail
 
     try checkCancelled()
     var media: cups_size_t
-    if not getMedia(null, &dest[0], info, mediaName(setup.paper).buffer, CUPS_MEDIA_FLAGS_DEFAULT, &media)
+    if not getMedia(null, ref dest[0], info, mediaName(setup.paper).buffer, CUPS_MEDIA_FLAGS_DEFAULT, ref media)
     {
         fail PrintError{.UnsupportedPaper}
     }
@@ -129,7 +129,7 @@ func printerSheet(printer: const *Printer, setup: PageSetup)->Sheet fail
 }
 
 // An unsubmitted result carries the geometry the caller needs to preview.
-func printNative(printer: const *Printer, layout: const *Layout, options: JobOptions)->Submission fail
+func printNative(printer: *const Printer, layout: *const Layout, options: JobOptions)->Submission fail
 {
     try checkCancelled()
     let sheet = try printerSheet(printer, options.setup)
@@ -145,8 +145,8 @@ func printNative(printer: const *Printer, layout: const *Layout, options: JobOpt
         fail PrintError{.PrinterUnavailable}
     }
 
-    let send   = cast(cupsPrintFileFunc?, library.symbol("cupsPrintFile"))
-    let cancel = cast(cupsCancelJobFunc?, library.symbol("cupsCancelJob"))
+    let send   = cast(maybe cupsPrintFileFunc, library.symbol("cupsPrintFile"))
+    let cancel = cast(maybe cupsCancelJobFunc, library.symbol("cupsCancelJob"))
     if not send or not cancel
     {
         fail PrintError{.PrinterUnavailable}
@@ -164,7 +164,7 @@ func printNative(printer: const *Printer, layout: const *Layout, options: JobOpt
         {"orientation-requested".buffer, (options.setup.landscape ? "4" : "3").buffer},
         {"print-scaling".buffer,         "none".buffer}]
     let title = layout.document.name.isEmpty() ? "Swag".buffer : layout.document.name.storage()
-    let job   = send(printer.id.storage(), temporary.storage(), title, 4, &fields[0])
+    let job   = send(printer.id.storage(), temporary.storage(), title, 4, ref fields[0])
     if job <= 0
     {
         fail PrintError{.PrinterFailed}

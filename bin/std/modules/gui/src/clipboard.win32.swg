@@ -10,7 +10,7 @@ private var g_PngFormat: UINT
 //
 // The clipboard takes ownership only when publication succeeds. A failed transfer keeps
 // ownership here, and the movable block is unlocked before either transfer or destruction.
-private func addNativeData(fmt: UINT, bytes: const [..] u8)->bool
+private func addNativeData(fmt: UINT, bytes: [..] const u8)->bool
 {
     let hglob = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.count)
     if not hglob
@@ -27,7 +27,7 @@ private func addNativeData(fmt: UINT, bytes: const [..] u8)->bool
         }
     }
 
-    let buffer = cast([*] u8?, GlobalLock(hglob))
+    let buffer = cast(maybe [*] u8, GlobalLock(hglob))
     if not buffer
     {
         return false
@@ -67,7 +67,7 @@ func hasFormat(fmt: ValueFormat)->bool
 //
 // A `null` `type` only asks whether `fmt` is present. Otherwise the payload must have been
 // published by [[Gui.Clipboard.addTypedData]] with the fingerprint of `type`.
-func hasTypedData(fmt: ValueFormat, type: typeinfo?)->bool
+func hasTypedData(fmt: ValueFormat, type: maybe typeinfo)->bool
 {
     if g_Fake.enabled
     {
@@ -98,7 +98,7 @@ func hasTypedData(fmt: ValueFormat, type: typeinfo?)->bool
     }
 
     let hglob = GetClipboardData(cast(UINT, fmt))
-    let data  = cast([*] u8?, GlobalLock(hglob))
+    let data  = cast(maybe [*] u8, GlobalLock(hglob))
     if not data
     {
         return false
@@ -118,7 +118,7 @@ func hasTypedData(fmt: ValueFormat, type: typeinfo?)->bool
 //
 // A payload already stored under `fmt` is replaced. A `null` `type` stores no fingerprint, so
 // only a query with a `null` type finds the payload.
-func addTypedData(fmt: ValueFormat, type: typeinfo?, data: const [..] u8)
+func addTypedData(fmt: ValueFormat, type: maybe typeinfo, data: [..] const u8)
 {
     if g_Fake.enabled
     {
@@ -140,7 +140,7 @@ func addTypedData(fmt: ValueFormat, type: typeinfo?, data: const [..] u8)
 //
 // Matching follows [[Gui.Clipboard.hasTypedData]], except that the payload must also have been
 // published by [[Gui.Clipboard.addTypedData]] when `type` is `null`.
-func getTypedData(fmt: ValueFormat, type: typeinfo?)->Array!{u8}
+func getTypedData(fmt: ValueFormat, type: maybe typeinfo)->Array!{u8}
 {
     if g_Fake.enabled
     {
@@ -162,7 +162,7 @@ func getTypedData(fmt: ValueFormat, type: typeinfo?)->Array!{u8}
     }
 
     let hglob = GetClipboardData(cast(UINT, fmt))
-    let data  = cast([*] u8?, GlobalLock(hglob))
+    let data  = cast(maybe [*] u8, GlobalLock(hglob))
     if not data
     {
         return result
@@ -235,13 +235,13 @@ func addImage(image: Image)->bool
     // Pixel owns DIB channel ordering, row padding, and straight-alpha conversion.
     var dibErrorOutcome: Swag.Error
     var dib: #decltype(expect image.encodeToBytes("clipboard.bmp", Bmp.EncodeOptions{fileHeader: false}))
-    catch { dib = try image.encodeToBytes("clipboard.bmp", Bmp.EncodeOptions{fileHeader: false}) } as dibErrorOutcome
+    catch { dib = try image.encodeToBytes("clipboard.bmp", Bmp.EncodeOptions{fileHeader: false}) } into dibErrorOutcome
     let dibError    = dibErrorOutcome.value()
     let bitmapAdded = dibError == null and addNativeData(CF_DIB, dib.toSlice())
 
     var pngErrorOutcome: Swag.Error
     var png: #decltype(expect image.encodeToBytes("clipboard.png", Png.EncodeOptions{compressionLevel: .NoCompression}))
-    catch { png = try image.encodeToBytes("clipboard.png", Png.EncodeOptions{compressionLevel: .NoCompression}) } as pngErrorOutcome
+    catch { png = try image.encodeToBytes("clipboard.png", Png.EncodeOptions{compressionLevel: .NoCompression}) } into pngErrorOutcome
     let pngError = pngErrorOutcome.value()
     let pngAdded = pngError == null and addNativeData(g_PngFormat, png.toSlice())
     return bitmapAdded or pngAdded
@@ -279,7 +279,7 @@ func getImage()->Image
         if hglob
         {
             let size = GlobalSize(hglob)
-            let pz   = cast([*] u8?, GlobalLock(hglob))
+            let pz   = cast(maybe [*] u8, GlobalLock(hglob))
             if not pz
             {
                 return result
@@ -297,7 +297,7 @@ func getImage()->Image
         if hglob
         {
             let size = GlobalSize(hglob)
-            let pz   = cast([*] u8?, GlobalLock(hglob))
+            let pz   = cast(maybe [*] u8, GlobalLock(hglob))
             if not pz
             {
                 return result
@@ -334,14 +334,14 @@ func hasString()->bool
 // A paste in the file explorer copies the files; an application that accepts dropped files
 // receives them as if they were dropped. Nothing is published when the clipboard cannot be
 // opened.
-func setFiles(paths: const [..] String)
+func setFiles(paths: [..] const String)
 {
     if g_Fake.enabled
     {
         fakeClear()
         for path in paths
         {
-            g_Fake.files.add(path[])
+            g_Fake.files.add(deref path)
         }
 
         return
@@ -458,7 +458,7 @@ private func writeString(str: string, replace: bool)
     }
 
     let wide = Utf16.toZeroTerminated(str)
-    discard addNativeData(CF_UNICODETEXT, Swag.makeSlice(cast(const [*] u8, wide.storage()), wide.count * 2))
+    discard addNativeData(CF_UNICODETEXT, Swag.makeSlice(cast([*] const u8, wide.storage()), wide.count * 2))
 }
 
 // Returns the clipboard text converted to UTF-8, or an empty string when there is none.
@@ -493,7 +493,7 @@ func getString()->String
         }
 
         let hglob = GetClipboardData(format)
-        let data  = cast([*] u8?, GlobalLock(hglob))
+        let data  = cast(maybe [*] u8, GlobalLock(hglob))
         if not data
         {
             continue

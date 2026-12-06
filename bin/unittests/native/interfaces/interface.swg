@@ -158,16 +158,16 @@ impl IReset for Point3
     Swag.require(Swag.kindOf(itf) == Point3)
 
     itf = cast(IReset, pt2)
-    Swag.require(itf.buffer == &pt2)
+    Swag.require(itf.buffer == ref pt2)
     itf = cast(IReset, pt3)
-    Swag.require(itf.buffer == &pt3)
+    Swag.require(itf.buffer == ref pt3)
 }
 
 #test
 {
     var pt2: Point2
     var raw = cast(IReset, pt2)
-    let itf = cast(const *StrictIReset, (&raw))[]
+    let itf = deref cast(*const StrictIReset, (ref raw))
     Swag.require(Swag.kindOf(itf) == Point2)
 }
 
@@ -179,7 +179,7 @@ func setThroughInterface(itf: IReset, value: f32)
 #test
 {
     var pt2: Point2
-    setThroughInterface(&pt2, 7)
+    setThroughInterface(ref pt2, 7)
     Swag.require(pt2.x == 7)
     Swag.require(pt2.y == 8)
 }
@@ -187,7 +187,7 @@ func setThroughInterface(itf: IReset, value: f32)
 #test
 {
     var pt2: Point2
-    var ptr = &pt2
+    var ptr = ref pt2
     var itf = cast(IReset, ptr)
     itf.set(13)
     Swag.require(pt2.x == 13)

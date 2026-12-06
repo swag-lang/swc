@@ -3,7 +3,7 @@
 
 using Core, Core.Errors
 
-func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
+func fitsBytes(cards: [..] const string, samples: [..] const u8)->Array!{u8}
 {
     const HeaderBytes = 2880_u64
     const CardBytes   = 80_u64
@@ -71,7 +71,7 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     let bytes = fitsBytes(Cards, [0x80_u8, 0, 0, 0, 0x7F, 0xFF])
     let image = expect Image.decode("words.fit", bytes.toSlice())
     Swag.require(image.width == 3 and image.height == 1 and image.pixelFormat == .Gray16)
-    let values = cast(const [*] u16, image.pixels.storage())
+    let values = cast([*] const u16, image.pixels.storage())
     Swag.require(values[0] == 0 and values[1] == 32768 and values[2] == 65535)
 }
 
@@ -84,8 +84,8 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     let bytes = fitsBytes(Cards, [0xFF_u8, 0xF8, 0, 8, 0, 2])
     let image = expect Image.decode("physical.fits", bytes.toSlice())
     Swag.require(image.pixelFormat == .GrayF32 and image.pixels.count == 12)
-    let values = cast(const [*] f32, image.pixels.storage())
-    let blank  = cast(const [*] u32, image.pixels.storage())[2]
+    let values = cast([*] const f32, image.pixels.storage())
+    let blank  = cast([*] const u32, image.pixels.storage())[2]
     Swag.require(values[0] == -1 and values[1] == 3)
     Swag.require((blank & 0x7F80_0000) == 0x7F80_0000 and (blank & 0x007F_FFFF) != 0)
 }
@@ -97,7 +97,7 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
         "SIMPLE  = T", "BITPIX  = -32", "NAXIS   = 1", "NAXIS1  = 2", "END"]
     let bytes  = fitsBytes(Cards, [0x3F_u8, 0x80, 0, 0, 0xC0, 0x20, 0, 0])
     let image  = expect Image.decode("float.fits", bytes.toSlice())
-    let values = cast(const [*] f32, image.pixels.storage())
+    let values = cast([*] const f32, image.pixels.storage())
     Swag.require(image.pixelFormat == .GrayF32 and values[0] == 1.0_f32 and values[1] == -2.5_f32)
 }
 
@@ -107,14 +107,14 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     const Bits: [11] u32 = [0, 0x80000000, 0x7F800000, 0xFF800000, 0x7F801234, 0x7FC04321,
                             0x3F800000, 0xC0500000, 1, 0x80000001, 0x6C200000]
     const Cards: [5] string = ["SIMPLE  = T", "BITPIX  = -32", "NAXIS   = 1", "NAXIS1  = 11", "END"]
-    let source = Swag.makeSlice(cast(const [*] u8, Bits.buffer), Bits.count * 4)
+    let source = Swag.makeSlice(cast([*] const u8, Bits.buffer), Bits.count * 4)
     var raster: [Bits.count] u32
     for index in Bits.count
     {
         raster[index] = Math.nativeToBigEndian(Bits[index])
     }
 
-    let file    = fitsBytes(Cards, Swag.makeSlice(cast(const [*] u8, raster.buffer), source.count))
+    let file    = fitsBytes(Cards, Swag.makeSlice(cast([*] const u8, raster.buffer), source.count))
     let primary = expect Image.decode("float.fits", file.toSlice())
     Swag.require(primary.pixelFormat == .GrayF32 and Slice.equals(primary.pixels.toSlice(), source))
 
@@ -152,11 +152,11 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     let bytes = fitsBytes(Cards, [1_u8, 2])
     var image:     Image
     var truncated: Swag.Error
-    catch { image = try Image.decode("truncated.fits", bytes.toSlice()) } as truncated
+    catch { image = try Image.decode("truncated.fits", bytes.toSlice()) } into truncated
     Swag.require(truncated.value() is InvalidFormatError)
 
     var limited: Swag.Error
-    catch { image = try Image.decode("limit.fits", bytes.toSlice(), {decodePixels: false, maxPixels: 99}) } as limited
+    catch { image = try Image.decode("limit.fits", bytes.toSlice(), {decodePixels: false, maxPixels: 99}) } into limited
     Swag.require(limited.value() is UnsupportedFormatError)
 
     const Cube: [8] string = [
@@ -164,11 +164,11 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
         "NAXIS3  = 3", "CTYPE3  = 'FREQ'", "END"]
     let cube = fitsBytes(Cube, "")
     var unsupported: Swag.Error
-    catch { image = try Image.decode("cube.fits", cube.toSlice(), {decodePixels: false}) } as unsupported
+    catch { image = try Image.decode("cube.fits", cube.toSlice(), {decodePixels: false}) } into unsupported
     Swag.require(unsupported.value() is UnsupportedFormatError)
 }
 
-func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..] u8, fill = 0_u8)
+func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const u8, fill = 0_u8)
 {
     let hdu = fitsBytes(cards, samples)
     file.add(hdu.toSlice())
@@ -206,19 +206,19 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
 
     var table: [8 + 2881] u8
     var file:  Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Text, "one two ", ' ')
-    addFitsHdu(&file, Binary, table)
-    addFitsHdu(&file, Empty, "")
-    addFitsHdu(&file, Science, [0x80_u8, 0, 0, 0])
-    addFitsHdu(&file, Cube, [1_u8, 2, 3])
-    addFitsHdu(&file, Final, [4_u8, 7])
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Text, "one two ", ' ')
+    addFitsHdu(ref file, Binary, table)
+    addFitsHdu(ref file, Empty, "")
+    addFitsHdu(ref file, Science, [0x80_u8, 0, 0, 0])
+    addFitsHdu(ref file, Cube, [1_u8, 2, 3])
+    addFitsHdu(ref file, Final, [4_u8, 7])
 
     let first = expect Image.decode("telescope.fit", file.toSlice())
     Swag.require(first.width == 2 and first.height == 1 and first.pixelFormat == .Gray16)
     Swag.require(first.metadata[0].isTag("XTENSION") and first.metadata[10].isTag("OBJECT"))
     Swag.require(cast(string, first.metadata[10].toSlice()) == "'A / B'")
-    let words = cast(const [*] u16, first.pixels.storage())
+    let words = cast([*] const u16, first.pixels.storage())
     Swag.require(words[0] == 0 and words[1] == 32768)
 
     let probe = expect Image.decode("telescope.fts", file.toSlice(), {decodePixels: false, decodeMetadata: false})
@@ -237,11 +237,11 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     Swag.require(again.pixels.toSlice() == first.pixels.toSlice())
 
     var outcome: Swag.Error
-    discard catch ImageReader.decode("limited.fits", file.toSlice(), {maxFrames: 1}) as outcome
+    discard catch ImageReader.decode("limited.fits", file.toSlice(), {maxFrames: 1}) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 
     let truncated = file.toSlice()[until 4 * 2880]
-    discard catch Image.decode("truncated-table.fits", truncated) as outcome
+    discard catch Image.decode("truncated-table.fits", truncated) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -253,8 +253,8 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         "XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 4", "NAXIS2  = 1",
         "PCOUNT  = 0", "GCOUNT  = 1", "END"]
     var file: Array!{u8}
-    addFitsHdu(&file, First, [11_u8])
-    addFitsHdu(&file, Extra, [12_u8, 13, 14, 15])
+    addFitsHdu(ref file, First, [11_u8])
+    addFitsHdu(ref file, Extra, [12_u8, 13, 14, 15])
 
     let image = expect Image.decode("primary.fits", file.toSlice(), {maxPixels: 1})
     Swag.require(image.width == 1 and image.pixels[0] == 11)
@@ -264,7 +264,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     Swag.require(extension.width == 4 and extension.pixels[3] == 15)
 
     var outcome: Swag.Error
-    discard catch ImageReader.decode("oversized.fits", file.toSlice(), {maxPixels: 1}) as outcome
+    discard catch ImageReader.decode("oversized.fits", file.toSlice(), {maxPixels: 1}) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -275,11 +275,11 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 9223372036854775807", "NAXIS2  = 4",
         "PCOUNT  = 2", "GCOUNT  = 1", "END"]
     var file: Array!{u8}
-    addFitsHdu(&file, Empty, "")
-    addFitsHdu(&file, Overflow, "")
+    addFitsHdu(ref file, Empty, "")
+    addFitsHdu(ref file, Overflow, "")
 
     var outcome: Swag.Error
-    discard catch Image.decode("overflow.fts", file.toSlice()) as outcome
+    discard catch Image.decode("overflow.fts", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -300,27 +300,27 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         0xAF]
     const Pixels: [20] u8 = [10, 11, 12, 22, 18, 13, 13, 13, 24, 26, 4, 2, 0, 85, 80, 55, 69, 72, 65, 57]
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, Table)
 
     let probe = expect Image.decode("tiled.fts", file.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 5 and probe.height == 4 and probe.pixelFormat == .Gray8 and probe.pixels.isEmpty())
     let image = expect Image.decode("tiled.fit", file.toSlice())
-    Swag.require(cast(const [..] u8, image.pixels.toSlice()) == cast(const [..] u8, Pixels))
+    Swag.require(cast([..] const u8, image.pixels.toSlice()) == cast([..] const u8, Pixels))
 
     var reader = expect ImageReader.decode("tiled.fits.fz", file.toSlice())
     Swag.require(reader.info.frames.count == 1 and reader.info.frames[0].name == "Science")
-    Swag.require(cast(const [..] u8, (expect reader.read(0)).pixels.toSlice()) == cast(const [..] u8, Pixels))
+    Swag.require(cast([..] const u8, (expect reader.read(0)).pixels.toSlice()) == cast([..] const u8, Pixels))
 
     var outcome: Swag.Error
     let tableOffset = 2 * 2880
     file[tableOffset + 4] = 128
-    discard catch Image.decode("negative.fits", file.toSlice()) as outcome
+    discard catch Image.decode("negative.fits", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     file[tableOffset + 4] = 0
     file[tableOffset + 3] = 1     // Only the Rice predictor remains in this packet.
-    discard catch Image.decode("truncated-tile.fits", file.toSlice()) as outcome
+    discard catch Image.decode("truncated-tile.fits", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -351,11 +351,11 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         0x00]
     const Samples: [20] u16 = [10, 11, 12, 22, 18, 13, 13, 13, 24, 26, 4, 2, 0, 85, 80, 55, 69, 72, 65, 57]
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, Table)
     let image = expect Image.decode("shuffled.FITS", file.toSlice())
     Swag.require(image.width == 5 and image.height == 4 and image.pixelFormat == .Gray16)
-    let words = cast(const [*] u16, image.pixels.storage())
+    let words = cast([*] const u16, image.pixels.storage())
     for i in Samples.count
     {
         Swag.require(words[i] == 32768 + Samples[i] * 256 + cast(u16, i))
@@ -364,7 +364,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     var outcome: Swag.Error
     let heapOffset = 2 * 2880 + 73
     file[heapOffset + 26] ^= 1     // CRC bytes in the first member.
-    discard catch Image.decode("crc.fits", file.toSlice()) as outcome
+    discard catch Image.decode("crc.fits", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -385,11 +385,11 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     const Samples: [20] u16 = [10, 11, 12, 22, 18, 13, 13, 13, 24, 26, 4, 2, 0, 85, 80, 55, 69, 72, 65, 57]
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, Table)
     let image = expect Image.decode("native-words.fz", file.toSlice())
     Swag.require(image.width == 5 and image.height == 4 and image.pixelFormat == .Gray16)
-    let words = cast(const [*] u16, image.pixels.storage())
+    let words = cast([*] const u16, image.pixels.storage())
     for i in Samples.count
     {
         Swag.require(words[i] == 32768 + Samples[i] * 256 + cast(u16, i))
@@ -422,11 +422,11 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     const Expected: [10] u32 = [0x40E72423, 0x00000000, 0x7FC00000, 0x4094E6D2, 0x414AFE77, 0x40000000, 0xBF000000, 0x7FC00000, 0x40800000, 0x40C00000]
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Quantized, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Quantized, Table)
     let image = expect Image.decode("physical.fits.fz", file.toSlice())
     Swag.require(image.width == 5 and image.height == 2 and image.pixelFormat == .GrayF32)
-    let words = cast(const [*] u32, image.pixels.storage())
+    let words = cast([*] const u32, image.pixels.storage())
     for index in Expected.count
     {
         if index == 2 or index == 7
@@ -459,18 +459,18 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         0x60, 0x60, 0x00, 0x00, 0x12, 0x8E, 0xF6, 0xDA, 0x08, 0x00, 0x00, 0x00]
     const Pixels: [4] f32 = [1.25, -2.5, 3.75, 4.0]
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, Table)
 
     let image = expect Image.decode("lossless.fz", file.toSlice())
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .GrayF32)
-    let oracle = Swag.makeSlice(cast(const [*] u8, Pixels.buffer), Pixels.count * 4)
+    let oracle = Swag.makeSlice(cast([*] const u8, Pixels.buffer), Pixels.count * 4)
     Swag.require(Slice.equals(image.pixels.toSlice(), oracle))
 
     // A nonzero quantization level requires both row scalars.
     file[2880 + 17 * 80 + 10] = '1'
     var outcome: Swag.Error
-    discard catch Image.decode("missing-scales.fz", file.toSlice()) as outcome
+    discard catch Image.decode("missing-scales.fz", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -501,8 +501,8 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     table.add(packet.toSlice())
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, compressed, table.toSlice())
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, compressed, table.toSlice())
     let image = expect Image.decode("reused-tile.fz", file.toSlice())
     Swag.require(image.pixelFormat == .GrayF32 and image.pixels.count == TileCount * tile.count)
     for index in TileCount
@@ -513,7 +513,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
 
     file[2 * 2880 + table.count - 8] ^= 1
     var outcome: Swag.Error
-    discard catch Image.decode("bad-tile-crc.fz", file.toSlice()) as outcome
+    discard catch Image.decode("bad-tile-crc.fz", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -533,7 +533,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
             wire[row] = Math.nativeToBigEndian(cast #bit(u64, Columns[column][row]))
         }
 
-        let source = Swag.makeSlice(cast(const [*] u8, wire.buffer), 16_u64)
+        let source = Swag.makeSlice(cast([*] const u8, wire.buffer), 16_u64)
         let packet = expect gzip.compress(source, .BestSpeed)
         descriptors[column * 2]     = Math.nativeToBigEndian(cast(u32, packet.count))
         descriptors[column * 2 + 1] = Math.nativeToBigEndian(cast(u32, heap.count))
@@ -547,14 +547,14 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         "ZNAXIS  = 2", "ZNAXIS1 = 2", "ZNAXIS2 = 2", "ZTILE1  = 1", "ZTILE2  = 2", "BSCALE  = 0.25",
         "BZERO   = 10", "ZCMPTYPE= 'GZIP_1'", "ZQUANTIZ= 'NONE'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
     var table: Array!{u8}
-    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), 16_u64))
+    table.add(Swag.makeSlice(cast([*] const u8, descriptors.buffer), 16_u64))
     table.add(heap.toSlice())
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, extension, table.toSlice())
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, extension, table.toSlice())
     let image = expect Image.decode("scaled-columns.fz", file.toSlice())
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .GrayF32)
-    let pixels = Swag.makeSlice(cast(const [*] u8, Expected.buffer), 16_u64)
+    let pixels = Swag.makeSlice(cast([*] const u8, Expected.buffer), 16_u64)
     Swag.require(Slice.equals(image.pixels.toSlice(), pixels))
 }
 
@@ -575,7 +575,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
             let imageIndex = cast(s64, index + tile * 2 * Width)
             let sample     = cast(f64, imageIndex - 509) * 0.125
             let word       = Math.nativeToBigEndian(cast #bit(u64, sample))
-            let bytes      = cast(const [*] u8, &word)
+            let bytes      = cast([*] const u8, ref word)
             for byte in 8
             {
                 shuffled[byte * count + index] = bytes[byte]
@@ -595,14 +595,14 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         "ZNAXIS  = 2", "ZNAXIS1 = 529", "ZNAXIS2 = 3", "ZTILE1  = 529", "ZTILE2  = 2", "BSCALE  = 0.5",
         "BZERO   = 3", "ZCMPTYPE= 'GZIP_2'", "ZQUANTIZ= 'NONE'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
     var table: Array!{u8}
-    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), 16_u64))
+    table.add(Swag.makeSlice(cast([*] const u8, descriptors.buffer), 16_u64))
     table.add(heap.toSlice())
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, extension, table.toSlice())
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, extension, table.toSlice())
     let image = expect Image.decode("shuffled-doubles.fz", file.toSlice())
     Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .GrayF32)
-    let samples = cast(const [*] f32, image.pixels.storage())
+    let samples = cast([*] const f32, image.pixels.storage())
     for index in Width * Height
     {
         Swag.require(samples[index] == cast(f32, cast(s64, index) - 509) * 0.0625 + 3)
@@ -630,7 +630,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
             let column = x + index % width
             let sample = cast(f64, plane * 256 + row * 32 + column)
             let word   = Math.nativeToBigEndian(cast #bit(u64, sample))
-            let bytes  = cast(const [*] u8, &word)
+            let bytes  = cast([*] const u8, ref word)
             for byte in 8
             {
                 shuffled[byte * count + index] = bytes[byte]
@@ -651,14 +651,14 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         "CTYPE3  = 'RGB'", "BSCALE  = 0.25", "BZERO   = 5", "ZCMPTYPE= 'GZIP_2'", "ZQUANTIZ= 'NONE'",
         "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
     var table: Array!{u8}
-    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), 32_u64))
+    table.add(Swag.makeSlice(cast([*] const u8, descriptors.buffer), 32_u64))
     table.add(heap.toSlice())
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, extension, table.toSlice())
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, extension, table.toSlice())
     let image = expect Image.decode("shuffled-color-doubles.fz", file.toSlice())
     Swag.require(image.width == 3 and image.height == 2 and image.pixelFormat == .RGBF32)
-    let samples = cast(const [*] f32, image.pixels.storage())
+    let samples = cast([*] const f32, image.pixels.storage())
     for index in 18
     {
         let plane  = index % 3
@@ -680,7 +680,7 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     for index in Input.count
     {
         let word  = Math.nativeToBigEndian(Input[index])
-        let bytes = cast(const [*] u8, &word)
+        let bytes = cast([*] const u8, ref word)
         packed[index] = word
         for byte in 8
         {
@@ -689,9 +689,9 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     }
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, Swag.makeSlice(cast(const [*] u8, packed.buffer), packed.count * 8))
+    addFitsHdu(ref file, Primary, Swag.makeSlice(cast([*] const u8, packed.buffer), packed.count * 8))
     let primary = expect Image.decode("ieee.fits", file.toSlice())
-    let oracle  = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    let oracle  = Swag.makeSlice(cast([*] const u8, Expected.buffer), Expected.count * 4)
     Swag.require(primary.pixelFormat == .GrayF32 and Slice.equals(primary.pixels.toSlice(), oracle))
 
     var gzip:      Compress.Gzip
@@ -704,11 +704,11 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         "ZCMPTYPE= 'GZIP_2'", "ZQUANTIZ= 'NONE'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'", "END"]
     let descriptor: [2] u32 = [Math.nativeToBigEndian(cast(u32, packet.count)), 0]
     var table:      Array!{u8}
-    table.add(Swag.makeSlice(cast(const [*] u8, descriptor.buffer), 8_u64))
+    table.add(Swag.makeSlice(cast([*] const u8, descriptor.buffer), 8_u64))
     table.add(packet.toSlice())
     file.clear()
-    addFitsHdu(&file, Empty, "")
-    addFitsHdu(&file, extension, table.toSlice())
+    addFitsHdu(ref file, Empty, "")
+    addFitsHdu(ref file, extension, table.toSlice())
     let tiled = expect Image.decode("ieee.fz", file.toSlice())
     Swag.require(tiled.pixelFormat == .GrayF32 and Slice.equals(tiled.pixels.toSlice(), oracle))
 }
@@ -740,20 +740,20 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         235, 246, 257, 268, 279, 290, 301]
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, Table)
     let decoded = expect Image.decode("hcompress.fz", file.toSlice())
     Swag.require(decoded.width == 5 and decoded.height == 7 and decoded.pixelFormat == .GrayF32)
-    let oracle = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    let oracle = Swag.makeSlice(cast([*] const u8, Expected.buffer), Expected.count * 4)
     Swag.require(Slice.equals(decoded.pixels.toSlice(), oracle))
 
     file[2 * 2880 + 8 + 5] = 8
     var outcome: Swag.Error
-    discard catch Image.decode("hcompress-wrong-height.fz", file.toSlice()) as outcome
+    discard catch Image.decode("hcompress-wrong-height.fz", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     file[2 * 2880 + 8 + 5] = 7
     file[2 * 2880 + 3]     -= 2
-    discard catch Image.decode("hcompress-truncated.fz", file.toSlice()) as outcome
+    discard catch Image.decode("hcompress-truncated.fz", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -782,10 +782,10 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         15, 19, 39, 32, 36, 54, 44]
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, Table)
     let decoded = expect Image.decode("smooth.fz", file.toSlice())
-    let oracle  = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    let oracle  = Swag.makeSlice(cast([*] const u8, Expected.buffer), Expected.count * 4)
     Swag.require(decoded.pixelFormat == .GrayF32 and Slice.equals(decoded.pixels.toSlice(), oracle))
 
     // Without smoothing the same packet reconstructs different samples.
@@ -817,27 +817,27 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         words[index] = Math.nativeToBigEndian(Instructions[index])
     }
 
-    let opcodes = Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2)
+    let opcodes = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
     var table: Array!{u8}
-    table.add(Swag.makeSlice(cast(const [*] u8, descriptors.buffer), descriptors.count * 8))
-    table.add(Swag.makeSlice(cast(const [*] u8, legacy.buffer), legacy.count * 2))
+    table.add(Swag.makeSlice(cast([*] const u8, descriptors.buffer), descriptors.count * 8))
+    table.add(Swag.makeSlice(cast([*] const u8, legacy.buffer), legacy.count * 2))
     table.add(opcodes)
-    table.add(Swag.makeSlice(cast(const [*] u8, expanded.buffer), expanded.count * 2))
+    table.add(Swag.makeSlice(cast([*] const u8, expanded.buffer), expanded.count * 2))
     table.add(opcodes)
 
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Compressed, table.toSlice())
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Compressed, table.toSlice())
     let decoded = expect Image.decode("plio.fz", file.toSlice())
     Swag.require(decoded.width == 11 and decoded.height == 2 and decoded.pixelFormat == .Gray16)
-    let expected = Swag.makeSlice(cast(const [*] u8, Pixels.buffer), Pixels.count * 2)
+    let expected = Swag.makeSlice(cast([*] const u8, Pixels.buffer), Pixels.count * 2)
     let output   = decoded.pixels.toSlice()
     Swag.require(Slice.equals(output[until expected.count], expected))
     Swag.require(Slice.equals(output[expected.count until output.count], expected))
 
     file[2 * 2880 + 7] = 10
     var outcome: Swag.Error
-    discard catch Image.decode("plio-truncated.fz", file.toSlice()) as outcome
+    discard catch Image.decode("plio-truncated.fz", file.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -860,17 +860,17 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
     }
 
     var table: Array!{u8}
-    table.add(Swag.makeSlice(cast(const [*] u8, descriptor.buffer), 8_u64))
-    table.add(Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2))
+    table.add(Swag.makeSlice(cast([*] const u8, descriptor.buffer), 8_u64))
+    table.add(Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2))
     var file: Array!{u8}
     for scale in [1.0_f32, 0.25]
     {
         file.clear()
-        addFitsHdu(&file, Primary, "")
-        addFitsHdu(&file, compressed, table.toSlice())
+        addFitsHdu(ref file, Primary, "")
+        addFitsHdu(ref file, compressed, table.toSlice())
         let decoded = expect Image.decode("plio-labels.fz", file.toSlice())
         Swag.require(decoded.width == 7 and decoded.height == 1 and decoded.pixelFormat == .GrayF32)
-        let labels = cast(const [*] f32, decoded.pixels.storage())
+        let labels = cast([*] const f32, decoded.pixels.storage())
         for index in Expected.count
         {
             Swag.require(labels[index] == Expected[index] * scale)
@@ -903,10 +903,10 @@ func addFitsHdu(file: *Array!{u8}, cards: const [..] string, samples: const [..]
         0x02, 0x10, 0x00, 0x00, 0x00]
     const Expected: [6] u32 = [0x40800000, 0x40900000, 0x3FA00000, 0x40100000, 0x41BA0000, 0x80000000]
     var file: Array!{u8}
-    addFitsHdu(&file, Primary, "")
-    addFitsHdu(&file, Quantized, Table)
+    addFitsHdu(ref file, Primary, "")
+    addFitsHdu(ref file, Quantized, Table)
     let decoded = expect Image.decode("mixed-f64.fz", file.toSlice())
     Swag.require(decoded.width == 3 and decoded.height == 2 and decoded.pixelFormat == .GrayF32)
-    let oracle = Swag.makeSlice(cast(const [*] u8, Expected.buffer), Expected.count * 4)
+    let oracle = Swag.makeSlice(cast([*] const u8, Expected.buffer), Expected.count * 4)
     Swag.require(Slice.equals(decoded.pixels.toSlice(), oracle))
 }

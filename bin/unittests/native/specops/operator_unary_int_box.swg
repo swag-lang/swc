@@ -4,14 +4,14 @@
 // Generic single-value box with +, -, ~ unary ops
 // ============================================================================
 
-struct(T) IntUnaryBox
+struct IntUnaryBox!{T}
 {
     value: T
 }
 
 impl IntUnaryBox
 {
-    func(op: Swag.Operator) opUnary(const me)->IntUnaryBox!{T}
+    func opUnary!{op: Swag.Operator}(const me)->IntUnaryBox!{T}
         where op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op

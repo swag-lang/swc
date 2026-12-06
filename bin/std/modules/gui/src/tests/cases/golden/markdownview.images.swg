@@ -26,7 +26,7 @@ using Swag, Core, Pixel
         host.setup(480, 240, index == 1 ? 2 : 1)
 
         host.app.deterministicStreaming = false
-        let view = Markdown.View.createText(&host.root, source.toString())
+        let view = Markdown.View.createText(ref host.root, source.toString())
         if index == 2
         {
             view.setDocumentThemeColors("view_Bk 0xFFFFFFFF\nlabel_Text 0xFF333333")
@@ -41,7 +41,7 @@ using Swag, Core, Pixel
         var image  = host.render(view)
         Swag.require(not inline.images.parsing.isEmpty() and not html.images.parsing.isEmpty())
         Swag.require(not inline.images.entries[0].uploaded and not html.images.entries[0].uploaded)
-        Pixel.Testing.assertImageGolden(&image, Format.toString("markdownview.images.loading.%", name).toString())
+        Pixel.Testing.assertImageGolden(ref image, Format.toString("markdownview.images.loading.%", name).toString())
 
         // Waiting belongs to the test harness; an actual frame only polls the tasks.
         for 3 where not inline.images.parsing.isEmpty() or not html.images.parsing.isEmpty()

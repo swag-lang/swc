@@ -191,7 +191,7 @@ func storeRound(guide: *StrategyGuide, opponentToken: u8, codeToken: u8)
     guide.count         += 1
 }
 
-func parseGuide(bytes: const [..] u8)->StrategyGuide
+func parseGuide(bytes: [..] const u8)->StrategyGuide
 {
     var result:        StrategyGuide
     var opponentToken: u8
@@ -212,7 +212,7 @@ func parseGuide(bytes: const [..] u8)->StrategyGuide
             if haveOpponent or haveCode
             {
                 Swag.assert(haveOpponent and haveCode)
-                storeRound(&result, opponentToken, codeToken)
+                storeRound(ref result, opponentToken, codeToken)
                 haveOpponent = false
                 haveCode     = false
             }
@@ -242,7 +242,7 @@ func parseGuide(bytes: const [..] u8)->StrategyGuide
     if haveOpponent or haveCode
     {
         Swag.assert(haveOpponent and haveCode)
-        storeRound(&result, opponentToken, codeToken)
+        storeRound(ref result, opponentToken, codeToken)
     }
 
     return result
@@ -297,7 +297,7 @@ func declareFeatureState()
 }
 
 #[Swag.Macro]
-func forEachGuideLine(bytes: const [..] u8, stmt: #code(opponentToken: u8, codeToken: u8))
+func forEachGuideLine(bytes: [..] const u8, stmt: #code(opponentToken: u8, codeToken: u8))
 {
     var lineOpponentToken: u8
     var lineCodeToken:     u8
@@ -351,7 +351,7 @@ func forEachGuideLine(bytes: const [..] u8, stmt: #code(opponentToken: u8, codeT
     }
 }
 
-func solveWithLanguageFeatures(bytes: const [..] u8)->ScoreSummary
+func solveWithLanguageFeatures(bytes: [..] const u8)->ScoreSummary
 {
     declareFeatureState()
 
@@ -383,7 +383,7 @@ const CoverageResult: ScoreSummary = #run solveWithLanguageFeatures(CoverageInpu
 
 #test
 {
-    let bytes    = cast(const [..] u8, SampleInput)
+    let bytes    = cast([..] const u8, SampleInput)
     let guide    = parseGuide(bytes)
     let clean    = solveClean(guide)
     let features = solveWithLanguageFeatures(bytes)
@@ -399,7 +399,7 @@ const CoverageResult: ScoreSummary = #run solveWithLanguageFeatures(CoverageInpu
 
 #test
 {
-    let bytes    = cast(const [..] u8, CoverageInput)
+    let bytes    = cast([..] const u8, CoverageInput)
     let guide    = parseGuide(bytes)
     let clean    = solveClean(guide)
     let features = solveWithLanguageFeatures(bytes)
@@ -415,7 +415,7 @@ const CoverageResult: ScoreSummary = #run solveWithLanguageFeatures(CoverageInpu
 
 #test
 {
-    let edgeBytes    = cast(const [..] u8, EdgeInput)
+    let edgeBytes    = cast([..] const u8, EdgeInput)
     let edgeGuide    = parseGuide(edgeBytes)
     let edgeClean    = solveClean(edgeGuide)
     let edgeFeatures = solveWithLanguageFeatures(edgeBytes)

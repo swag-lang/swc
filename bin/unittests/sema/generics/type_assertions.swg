@@ -2,17 +2,17 @@
 
 // --- Basic generic type assertions ---
 
-func(T) identity(value: T)->T  => value
-func(T = s32) withDefault()->T => 42
-func(T, N: s32) arrayIdentity(values: [N] T)->[N] T => values
+func identity!{T}(value: T)->T  => value
+func withDefault!{T = s32}()->T => 42
+func arrayIdentity!{T, N: s32}(values: [N] T)->[N] T => values
 
-struct(T) Box { value: T }
-struct(T, N: s32) Buffer { values: [N] T }
-struct(A, B) Pair { first: A, second: B }
-struct(T) Wrapper { inner: Box!{T} }
+struct Box!{T} { value: T }
+struct Buffer!{T, N: s32} { values: [N] T }
+struct Pair!{A, B} { first: A, second: B }
+struct Wrapper!{T} { inner: Box!{T} }
 
-struct(T, N: s32 = 2) DefaultBuffer { values: [N] T }
-struct(T = s32) DefaultBox { value: T }
+struct DefaultBuffer!{T, N: s32 = 2} { values: [N] T }
+struct DefaultBox!{T = s32} { value: T }
 
 // Type of identity with explicit type
 #assert(#typeof(identity!{s32}(0)) == s32)

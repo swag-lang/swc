@@ -62,12 +62,12 @@ func readKeyPartition(reader: *RangeReader, log2Size: u32, aboveSplit, leftSplit
     let level   = log2Size - 3
     let context = cast(u32, aboveSplit) + 2 * cast(u32, leftSplit)
 
-    let probabilities = cast(const [*] u8, KeyPartitionProbs.buffer) + (level * 4 + context) * 3
+    let probabilities = cast([*] const u8, KeyPartitionProbs.buffer) + (level * 4 + context) * 3
     return try readBlockPartition(reader, probabilities, not level or hasRight, not level or hasBottom)
 }
 
 #[Swag.Inline]
-func readBlockPartition(reader: *RangeReader, probabilities: const [*] u8, hasRight, hasBottom: bool)->Partition fail
+func readBlockPartition(reader: *RangeReader, probabilities: [*] const u8, hasRight, hasBottom: bool)->Partition fail
 {
     if not hasBottom
     {
@@ -92,7 +92,7 @@ func readBlockPartition(reader: *RangeReader, probabilities: const [*] u8, hasRi
     return try reader.read(probabilities[2]) ? .Split : .Vertical
 }
 
-private func readKeySegment(reader: *RangeReader, segmentation: const *Segmentation)->u8 fail
+private func readKeySegment(reader: *RangeReader, segmentation: *const Segmentation)->u8 fail
 {
     if not segmentation.enabled or not segmentation.updateMap
     {
@@ -105,7 +105,7 @@ private func readKeySegment(reader: *RangeReader, segmentation: const *Segmentat
     return (high << 2) | (middle << 1) | low
 }
 
-private func readKeyTransformSize(reader: *RangeReader, maxSize: u32, updates: const *KeyProbabilityUpdates, neighbors: const *KeyBlockNeighbors)->u32 fail
+private func readKeyTransformSize(reader: *RangeReader, maxSize: u32, updates: *const KeyProbabilityUpdates, neighbors: *const KeyBlockNeighbors)->u32 fail
 {
     if updates.transformMode != 4
     {
@@ -143,7 +143,7 @@ private func readKeyTransformSize(reader: *RangeReader, maxSize: u32, updates: c
 private const IntraTree: [9, 2] s8 = [[-1, 1], [-10, 2], [-2, 3], [4, 6], [-3, 5],
                                       [-5, -6], [-4, 7], [-9, 8], [-7, -8]]
 
-private func readIntraMode(reader: *RangeReader, probabilities: const [*] u8)->IntraMode fail
+private func readIntraMode(reader: *RangeReader, probabilities: [*] const u8)->IntraMode fail
 {
     var node = 0_u32
     while true
@@ -160,11 +160,11 @@ private func readIntraMode(reader: *RangeReader, probabilities: const [*] u8)->I
     }
 }
 
-func readKeyBlockModes(reader: *RangeReader, log2Width, log2Height: u32, layout: const *KeyFrameLayout, updates: const *KeyProbabilityUpdates, neighbors: const *KeyBlockNeighbors)->KeyBlockModes fail
+func readKeyBlockModes(reader: *RangeReader, log2Width, log2Height: u32, layout: *const KeyFrameLayout, updates: *const KeyProbabilityUpdates, neighbors: *const KeyBlockNeighbors)->KeyBlockModes fail
 {
     Swag.assert(log2Width >= 2 and log2Width <= 6 and log2Height >= 2 and log2Height <= 6)
     var block: KeyBlockModes
-    block.segment = try readKeySegment(reader, &layout.segmentation)
+    block.segment = try readKeySegment(reader, ref layout.segmentation)
     block.skip    = layout.segmentation.enabled and layout.segmentation.features[block.segment, 3].enabled
     if not block.skip
     {
@@ -185,7 +185,7 @@ func readKeyBlockModes(reader: *RangeReader, log2Width, log2Height: u32, layout:
             let above         = row ? block.yModes[row - 1, column] : (neighbors.hasAbove ? neighbors.aboveY[column] : .Dc)
             let left          = column ? block.yModes[row, column - 1] : (neighbors.hasLeft ? neighbors.leftY[row] : .Dc)
             let context       = cast(u32, above) * 10 + cast(u32, left)
-            let probabilities = cast(const [*] u8, KeyLumaModeProbs.buffer) + context * 9
+            let probabilities = cast([*] const u8, KeyLumaModeProbs.buffer) + context * 9
             block.yModes[row, column] = try readIntraMode(reader, probabilities)
         }
 
@@ -201,7 +201,7 @@ func readKeyBlockModes(reader: *RangeReader, log2Width, log2Height: u32, layout:
         block.yModes[1, 1] = block.yModes[0, 1]
     }
 
-    let chromaProbs = cast(const [*] u8, KeyChromaModeProbs.buffer) + cast(u32, block.yModes[1, 1]) * 9
+    let chromaProbs = cast([*] const u8, KeyChromaModeProbs.buffer) + cast(u32, block.yModes[1, 1]) * 9
     block.uvMode = try readIntraMode(reader, chromaProbs)
     return block
 }

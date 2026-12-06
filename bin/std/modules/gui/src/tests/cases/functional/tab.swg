@@ -11,7 +11,7 @@ var TabHeadlessSelChangedCount: u32
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let tab = Tab.create(row)
     tab.addItem("A tab label wide enough to expand its content policy")
     host.pump()
@@ -36,7 +36,7 @@ var TabHeadlessSelChangedCount: u32
         host.theme.colors.apply(palette)
         host.setReducedMotion(false)
 
-        let tab = Tab.create(&host.root, {0, 0, 320, 120})
+        let tab = Tab.create(ref host.root, {0, 0, 320, 120})
         tab.setForms(.Flat, .Flat, .None)
         for name in ["Create", "Open", "Mounted", "Options"]
         {
@@ -77,7 +77,7 @@ var TabHeadlessSelChangedCount: u32
     host.setup(320, 200)
     TabHeadlessSelChangedCount = 0
 
-    let tab = Tab.create(&host.root, {10, 10, 300, 180})
+    let tab = Tab.create(ref host.root, {10, 10, 300, 180})
     tab.sigSelectionChanged += func(_) { TabHeadlessSelChangedCount += 1 }
 
     tab.addItem("A")
@@ -107,7 +107,7 @@ var TabHeadlessSelChangedCount: u32
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let tab   = Tab.create(&host.root, {10, 10, 300, 180})
+    let tab   = Tab.create(ref host.root, {10, 10, 300, 180})
     let viewA = Wnd.create!{Wnd}(tab, null, {0, 0, 100, 100})
     let viewB = Wnd.create!{Wnd}(tab, null, {0, 0, 100, 100})
 
@@ -129,7 +129,7 @@ var TabHeadlessSelChangedCount: u32
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     host.setReducedMotion(false)
-    let tab   = Tab.create(&host.root, {10, 10, 300, 180})
+    let tab   = Tab.create(ref host.root, {10, 10, 300, 180})
     let viewA = Wnd.create!{Wnd}(tab)
     let viewB = Wnd.create!{Wnd}(tab)
     tab.setForms(.Transparent, .Transparent, .None)
@@ -178,7 +178,7 @@ var TabHeadlessSelChangedCount: u32
     host.setup(320, 200)
     TabHeadlessSelChangedCount = 0
 
-    let tab   = Tab.create(&host.root, {10, 10, 300, 180})
+    let tab   = Tab.create(ref host.root, {10, 10, 300, 180})
     let viewA = Wnd.create!{Wnd}(tab)
     let viewB = Wnd.create!{Wnd}(tab)
     let viewC = Wnd.create!{Wnd}(tab)
@@ -207,7 +207,7 @@ var TabHeadlessSelChangedCount: u32
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let tab = Tab.create(&host.root)
+    let tab = Tab.create(ref host.root)
     tab.addItem("First")
     tab.addItem("Second")
     tab.padding = {3, 5, 7, 9}
@@ -227,7 +227,7 @@ var TabHeadlessSelChangedCount: u32
 {
     var host: Testing.HeadlessHost
     host.setup(320, 120)
-    let tab = Tab.create(&host.root, {0, 0, 320, 120})
+    let tab = Tab.create(ref host.root, {0, 0, 320, 120})
     tab.setForms(.Flat, .Flat, .None)
     tab.addItem("Captures")
     tab.addItem("Trash")
@@ -249,7 +249,7 @@ var TabHeadlessSelChangedCount: u32
     var host: Testing.HeadlessHost
     host.setup(320, 180)
     TabHeadlessSelChangedCount = 0
-    let tab = Tab.create(&host.root, {0, 0, 320, 150})
+    let tab = Tab.create(ref host.root, {0, 0, 320, 150})
     tab.sigSelectionChanged += func(_) { TabHeadlessSelChangedCount += 1 }
     let first  = Wnd.create!{Wnd}(tab)
     let second = Wnd.create!{Wnd}(tab)

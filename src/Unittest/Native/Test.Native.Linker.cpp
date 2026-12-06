@@ -480,12 +480,12 @@ func deadReflection()
 #[Swag.NoInline]
 func reflect(type: typeinfo)
 {
-    let info = assume cast(const *Swag.TypeInfoStruct, type)
+    let info = assume cast(*const Swag.TypeInfoStruct, type)
     Swag.assert(info.fields.count == 1)
     Swag.print(type.fullname)
 }
 
-var gCallback = &reflect
+var gCallback = ref reflect
 
 #main
 {
@@ -650,7 +650,7 @@ func tracedFunction()->u32
 
 #main
 {
-    let symbol = Swag.symbolizeStackAddress(cast(*void, &tracedFunction))
+    let symbol = Swag.symbolizeStackAddress(cast(*void, ref tracedFunction))
     Swag.require(symbol.found and symbol.hasLine)
     Swag.require(symbol.name == "StackSymbolTest.tracedFunction")
     Swag.require(symbol.file.count > 0 and symbol.line == 4)
@@ -845,7 +845,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Linker_ParallelBuildsProduceIdenticalArtifacts)
     // Workers reserve global storage, intern strings and discover generic instances in
     // scheduling order. None of that order may reach the artifact: the same sources must build
     // to the same bytes. Without that, two builds of one program measure two different layouts.
-    constexpr std::string_view source = R"(struct(T) Cell
+    constexpr std::string_view source = R"(struct Cell!{T}
 {
     value: T
 }
@@ -859,9 +859,9 @@ var gTotal:  s64
 var gScale = 3_s64
 var gLabel = "determinism"
 
-func(T) typeName(value: T)->string? => #typeof(T).name
+func typeName!{T}(value: T)->maybe string => #typeof(T).name
 
-func(T) accumulate(value: T)
+func accumulate!{T}(value: T)
 {
     let cell: Cell!{T} = {value: value}
     gTotal += cast(s64, cell.doubled()) * gScale
@@ -2407,7 +2407,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Linker_LinuxFunctionCacheReusesAndInvalidatesNativeObj
     let first = cachedLeaf(7)
     let second = cachedLeaf(first)
     Swag.assert(first == {}_u64 and second == {}_u64)
-    let symbol = Swag.symbolizeStackAddress(cast(*void, &cachedLeaf))
+    let symbol = Swag.symbolizeStackAddress(cast(*void, ref cachedLeaf))
     let location = #curlocation
     Swag.require(symbol.hasLine and symbol.file == location.fileName and symbol.line == {})
     Swag.print("cache-ok-{}\n")
@@ -2672,9 +2672,9 @@ func foreignAbs(value: s64)->s64
 alias AbsFunction = func(s64)->s64
 public func localValue(value: u64)->u64 => value + 1
 #[Swag.NoInline]
-public func localPointer()->func(u64)->u64 => &localValue
+public func localPointer()->func(u64)->u64 => ref localValue
 #[Swag.NoInline]
-public func foreignPointer()->AbsFunction => &foreignAbs
+public func foreignPointer()->AbsFunction => ref foreignAbs
 #test
 {
     let local = localPointer()

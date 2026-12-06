@@ -19,7 +19,7 @@ func fillExactDigest(digest: ExactArrayParamJitDigest, seed: u8)
     }
 }
 
-func(T) reverseExactPair(values: [2] T)
+func reverseExactPair!{T}(values: [2] T)
 {
     let first = values[0]
     values[0] = values[1]

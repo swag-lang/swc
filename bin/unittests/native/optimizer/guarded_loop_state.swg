@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.NoInline]
-func guardedLastIndex(values: const[..] u64)->u64
+func guardedLastIndex(values: [..] const u64)->u64
 {
     var best, index: u64
     for value, i in values

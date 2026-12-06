@@ -1,6 +1,6 @@
 #global namespace Compress.Zstd
 
-internal struct(Alphabet: u32, States: u32) EncodeTable
+internal struct EncodeTable!{Alphabet: u32, States: u32}
 {
     first:   [Alphabet] u8
     inverse: [Alphabet, States] u8
@@ -8,7 +8,7 @@ internal struct(Alphabet: u32, States: u32) EncodeTable
     log:     u32
 }
 
-internal func(Alphabet: u32, States: u32) prepareEncoding(distribution: const [..] s16, log: u32)->EncodeTable!{Alphabet, States}
+internal func prepareEncoding!{Alphabet: u32, States: u32}(distribution: [..] const s16, log: u32)->EncodeTable!{Alphabet, States}
 {
     var table: FseTable
     expect table.build(distribution, log)
@@ -41,7 +41,7 @@ private const NextStateMask        = (1_u32 << NextStateBits) - 1
 private const TransitionWidthMask  = (1_u32 << TransitionWidthBits) - 1
 
 // Pack each reachable predefined transition for lookup by symbol and previous state.
-private func(Alphabet: u32, States: u32) packTransitions(encoding: EncodeTable!{Alphabet, States})->[Alphabet, States] u16
+private func packTransitions!{Alphabet: u32, States: u32}(encoding: EncodeTable!{Alphabet, States})->[Alphabet, States] u16
 {
     var result: #returntype
     for symbol in Alphabet
@@ -129,7 +129,7 @@ internal struct ReverseWriter
 internal impl ReverseWriter
 {
     #[Swag.Inline]
-    mtd(Output) write(output: *Output, value, count: u32)
+    mtd write!{Output}(output: *Output, value, count: u32)
     {
         .bits  |= cast(u64, value) << .width
         .width += count
@@ -143,7 +143,7 @@ internal impl ReverseWriter
 
     // A group holds at most 56 bits. Keep fewer than 32 pending bits after each write.
     #[Swag.Inline]
-    mtd(Output) writeWide(output: *Output, value: u64, count: u32)
+    mtd writeWide!{Output}(output: *Output, value: u64, count: u32)
     {
         let combined = .bits | (value << .width)
         let total    = .width + count
@@ -166,13 +166,13 @@ internal impl ReverseWriter
         }
     }
 
-    mtd(Output) finish(output: *Output)
+    mtd finish!{Output}(output: *Output)
     {
         .write(output, 1, 1)
         .flush(output)
     }
 
-    mtd(Output) flush(output: *Output)
+    mtd flush!{Output}(output: *Output)
     {
         appendLittle(output, .bits, (.width + 7) >> 3)
         .bits  = 0
@@ -181,7 +181,7 @@ internal impl ReverseWriter
 }
 
 #[Swag.Inline]
-internal func(Output) appendLittle(output: *Output, value: u64, count: u32)
+internal func appendLittle!{Output}(output: *Output, value: u64, count: u32)
 {
     let buffer = output.emplaceAddress(count)
     for index in count
@@ -245,19 +245,28 @@ private impl RepeatOffsets
     }
 }
 
+private struct AdaptiveTables
+{
+    literal: AdaptiveEncodeTable!{36}
+    offset:  AdaptiveEncodeTable!{29}
+    match:   AdaptiveEncodeTable!{53}
+}
+
 private struct BlockEncoder
 {
     literals:  Array!{u8}
     sequences: Array!{Sequence}
     codes:     Array!{u32}
     encoded:   Array!{u8}
+    // Reuse transition tables across blocks; the states reachable by each block are rewritten.
+    adaptive:  Array!{AdaptiveTables}
     huffman:   HuffmanEncoder
     repeats:   RepeatOffsets
 }
 
 private impl BlockEncoder
 {
-    mtd(MatchFinder, RepeatDistances: bool) encode(block: const [..] u8, level: CompressionLevel, finder: *MatchFinder)
+    mtd encode!{MatchFinder, RepeatDistances: bool}(block: [..] const u8, level: CompressionLevel, finder: *MatchFinder)
     {
         .literals.clear()
         .sequences.clear()
@@ -299,11 +308,11 @@ private impl BlockEncoder
                 // fit both the source block and the reserved literal buffer.
                 if size <= 4
                 {
-                    cast([*] u32, target)[0] = cast(const [*] u32, input)[0]
+                    cast([*] u32, target)[0] = cast([*] const u32, input)[0]
                 }
                 else if size <= 8
                 {
-                    cast([*] u64, target)[0] = cast(const [*] u64, input)[0]
+                    cast([*] u64, target)[0] = cast([*] const u64, input)[0]
                 }
                 else
                 {
@@ -341,7 +350,7 @@ private impl BlockEncoder
     mtd writeLiterals(level: CompressionLevel)
     {
         let size = .literals.count
-        if level != .Fast and size >= 64 and .huffman.write(&.encoded, .literals.toSlice())
+        if level != .Fast and size >= 64 and .huffman.write(ref .encoded, .literals.toSlice())
         {
             return
         }
@@ -352,11 +361,11 @@ private impl BlockEncoder
         }
         else if size < 4096
         {
-            appendLittle(&.encoded, (size << 4) | 4, 2)
+            appendLittle(ref .encoded, (size << 4) | 4, 2)
         }
         else
         {
-            appendLittle(&.encoded, (size << 4) | 12, 3)
+            appendLittle(ref .encoded, (size << 4) | 12, 3)
         }
 
         .encoded.add(.literals.toSlice())
@@ -383,7 +392,7 @@ private impl BlockEncoder
         else
         {
             .encoded.add(255)
-            appendLittle(&.encoded, count - 0x7F00, 2)
+            appendLittle(ref .encoded, count - 0x7F00, 2)
         }
 
         // Short sequence sections rarely recover the cost of describing new tables.
@@ -419,22 +428,25 @@ private impl BlockEncoder
         let mode  = .encoded.count
         .encoded.add(0)
 
-        var literalTable: AdaptiveEncodeTable!{36}
-        var offsetTable:  AdaptiveEncodeTable!{29}
-        var matchTable:   AdaptiveEncodeTable!{53}
-        let literal = writeAdaptiveTable!{36}(&.encoded, &literalTable, literalFrequencies, count)
-        let offset  = writeAdaptiveTable!{29}(&.encoded, &offsetTable, offsetFrequencies, count)
-        let match   = writeAdaptiveTable!{53}(&.encoded, &matchTable, matchFrequencies, count)
+        if not .adaptive.count
+        {
+            discard .adaptive.emplaceAddress(1)
+        }
+
+        let tables = .adaptive.storage()
+        let literal = writeAdaptiveTable!{36}(ref .encoded, ref tables[0].literal, literalFrequencies, count)
+        let offset  = writeAdaptiveTable!{29}(ref .encoded, ref tables[0].offset, offsetFrequencies, count)
+        let match   = writeAdaptiveTable!{53}(ref .encoded, ref tables[0].match, matchFrequencies, count)
         .encoded[mode] = (literal << 6) | (offset << 4) | (match << 2)
-        .writeSequenceBits!{true}(.codes.toSlice(), &literalTable, &offsetTable, &matchTable)
+        .writeSequenceBits!{true}(.codes.toSlice(), ref tables[0].literal, ref tables[0].offset, ref tables[0].match)
     }
 
     // Specialization keeps the predefined tables constant in the default path.
     #[Swag.Inline]
-    mtd(Adaptive: bool) writeSequenceBits(codes: const [..] u32,
-                                          literalTable: const *AdaptiveEncodeTable!{36}? = null,
-                                          offsetTable: const *AdaptiveEncodeTable!{29}? = null,
-                                          matchTable: const *AdaptiveEncodeTable!{53}? = null)
+    mtd writeSequenceBits!{Adaptive: bool}(codes: [..] const u32,
+                                           literalTable: maybe *const AdaptiveEncodeTable!{36} = null,
+                                           offsetTable: maybe *const AdaptiveEncodeTable!{29} = null,
+                                           matchTable: maybe *const AdaptiveEncodeTable!{53} = null)
     {
         // Each sequence has one offset field and three state transitions. The literal
         // and match-length extra bits are bounded both per sequence and per block.
@@ -521,24 +533,24 @@ private impl BlockEncoder
             let width = transitionWidth + extraWidth
             if width <= 56
             {
-                bits.writeWide(&destination, cast(u64, transition) | (extras << transitionWidth), width)
+                bits.writeWide(ref destination, cast(u64, transition) | (extras << transitionWidth), width)
             }
             else
             {
-                bits.write(&destination, transition, transitionWidth)
-                bits.writeWide(&destination, extras, extraWidth)
+                bits.write(ref destination, transition, transitionWidth)
+                bits.writeWide(ref destination, extras, extraWidth)
             }
         }
 
-        bits.write(&destination, matchState, (Adaptive ? matchTable!.log : MatchEncoding.log))
-        bits.write(&destination, offState, (Adaptive ? offsetTable!.log : OffsetEncoding.log))
-        bits.write(&destination, litState, (Adaptive ? literalTable!.log : LiteralEncoding.log))
-        bits.finish(&destination)
+        bits.write(ref destination, matchState, (Adaptive ? matchTable!.log : MatchEncoding.log))
+        bits.write(ref destination, offState, (Adaptive ? offsetTable!.log : OffsetEncoding.log))
+        bits.write(ref destination, litState, (Adaptive ? literalTable!.log : LiteralEncoding.log))
+        bits.finish(ref destination)
         .encoded.count += cast(u64, destination.cursor - start)
     }
 }
 
-private func isRepeated(block: const [..] u8)->bool
+private func isRepeated(block: [..] const u8)->bool
 {
     let value   = block[0]
     let pattern = Math.Simd.splat(value)
@@ -577,10 +589,10 @@ public enum CompressionLevel
 // words, which can improve speed and produce larger output. Other blocks are stored verbatim
 // when compression would increase their size. `.BestCompression` may use up to 768 KiB more in
 // the match index per encoder than `.Compact`.
-public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Array!{u8}
+public func compress(buffer: [..] const u8, level = CompressionLevel.Fast)->Array!{u8}
 {
     var result: #returntype
-    appendLittle(&result, Magic, 4)
+    appendLittle(ref result, Magic, 4)
     let size            = buffer.count
     let single          = size <= MaxBlock
     let repeatDistances = level == .Compact or level == .BestCompression
@@ -606,7 +618,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
         result.add(cast(u8, (windowLog - 10) << 3))
     }
 
-    appendLittle(&result, sizeWidth == 2 ? size - 256 : size, sizeWidth)
+    appendLittle(ref result, sizeWidth == 2 ? size - 256 : size, sizeWidth)
 
     var encoder: BlockEncoder
     var finder:  BlockMatchFinder
@@ -625,12 +637,12 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
         let lastBit   = last ? 1_u64 : 0_u64
         if blockSize > 1 and isRepeated(block)
         {
-            appendLittle(&result, (blockSize << 3) | 2 | lastBit, 3)
+            appendLittle(ref result, (blockSize << 3) | 2 | lastBit, 3)
             result.add(block[0])
         }
         else if skipSearch
         {
-            appendLittle(&result, (blockSize << 3) | lastBit, 3)
+            appendLittle(ref result, (blockSize << 3) | lastBit, 3)
             result.add(block)
         }
         else
@@ -639,28 +651,28 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
             if useFrameHistory
             {
                 history.blockStart = cursor
-                encoder.encode!{FrameMatchFinder, true}(block, level, &history)
+                encoder.encode!{FrameMatchFinder, true}(block, level, ref history)
             }
             else if repeatDistances
             {
-                encoder.encode!{BlockMatchFinder, true}(block, level, &finder)
+                encoder.encode!{BlockMatchFinder, true}(block, level, ref finder)
             }
             else
             {
-                encoder.encode!{BlockMatchFinder, false}(block, level, &finder)
+                encoder.encode!{BlockMatchFinder, false}(block, level, ref finder)
             }
 
             let packed = encoder.encoded.toSlice()
             if packed.count and packed.count < blockSize
             {
-                appendLittle(&result, (packed.count << 3) | 4 | lastBit, 3)
+                appendLittle(ref result, (packed.count << 3) | 4 | lastBit, 3)
                 result.add(packed)
             }
             else
             {
                 // Stored blocks leave the decoder's repeat history alone.
                 encoder.repeats = previousOffsets
-                appendLittle(&result, (blockSize << 3) | lastBit, 3)
+                appendLittle(ref result, (blockSize << 3) | lastBit, 3)
                 result.add(block)
             }
         }
@@ -673,7 +685,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
         cursor += blockSize
     }
 
-    appendLittle(&result, contentChecksum(buffer), 4)
+    appendLittle(ref result, contentChecksum(buffer), 4)
     return result
 }
 
@@ -683,7 +695,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
 // frames appear in input order regardless of scheduling. Small buffers and calls under
 // custom allocators use a single frame, as in [[Core.Compress.Zstd.compress]].
 // [[Core.Compress.Zstd.decompress]] reads the complete sequence.
-public func compressParallel(buffer: const [..] u8, level = CompressionLevel.Fast)->Array!{u8}
+public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fast)->Array!{u8}
 {
     const ChunkBytes = 1024_u64 * 1024
     const BatchSize  = 16_u64
@@ -706,7 +718,7 @@ public func compressParallel(buffer: const [..] u8, level = CompressionLevel.Fas
     {
         var frames: [BatchSize] Array!{u8}
         let count = Math.min(BatchSize, chunkCount - first)
-        parallel for |&frames, buffer, first, level, allocator| index in count
+        parallel for |ref frames, buffer, first, level, allocator| index in count
         {
             let start = (first + index) * ChunkBytes
             let size  = Math.min(ChunkBytes, buffer.count - start)

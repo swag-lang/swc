@@ -9,7 +9,7 @@ using Core, Core.Errors
 // A packet borrows its input. Slice offsets are relative to the payload after the directory.
 struct Packet
 {
-    bytes:   const [..] u8
+    bytes:   [..] const u8
     offsets: Array!{u32}
     payload: u64
 }
@@ -17,7 +17,7 @@ struct Packet
 impl Packet
 {
     // Reads one little- or big-endian directory word.
-    private func word(bytes: const [..] u8, offset: u64, little: bool)->u32
+    private func word(bytes: [..] const u8, offset: u64, little: bool)->u32
     {
         var value = 0_u32
         for index in 4_u64
@@ -30,7 +30,7 @@ impl Packet
     }
 
     // Validates the complete directory before any slice is exposed.
-    func open(bytes: const [..] u8)->Packet fail
+    func open(bytes: [..] const u8)->Packet fail
     {
         if not bytes.count
         {
@@ -68,7 +68,7 @@ impl Packet
         return result
     }
 
-    mtd const slice(index: u64)->const [..] u8
+    mtd const slice(index: u64)->[..] const u8
     {
         Swag.assert(index < .offsets.count)
         let start = .payload + cast(u64, .offsets[index])

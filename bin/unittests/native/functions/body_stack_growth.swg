@@ -14,7 +14,7 @@ struct ImdctStackProbe
 impl ImdctStackProbe
 {
     #[Swag.NoInline]
-    mtd const run(spectrum: const [*] f64, output: [*] f64)
+    mtd const run(spectrum: [*] const f64, output: [*] f64)
     {
         let half    = .size / 2
         let quarter = .quarter

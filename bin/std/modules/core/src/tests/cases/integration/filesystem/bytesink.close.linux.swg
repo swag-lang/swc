@@ -10,7 +10,7 @@ struct ByteSinkFileLimit
 }
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func setrlimit(resource: s32, limit: const *ByteSinkFileLimit)->s32
+func setrlimit(resource: s32, limit: *const ByteSinkFileLimit)->s32
 
 #[Swag.CallingConvention(.C)]
 func ignoreFileSizeSignal(_: s32) {}
@@ -26,26 +26,26 @@ func checkFileCloseError()
     defer discard catch File.delete(path)
 
     var action: Linux.sigaction_t
-    action.handler = cast(*void, &ignoreFileSizeSignal)
-    Swag.require(Linux.sigemptyset(&action.mask) == 0)
-    Swag.require(Linux.sigaction(FileSizeSignal, &action, null) == 0)
+    action.handler = cast(*void, ref ignoreFileSizeSignal)
+    Swag.require(Linux.sigemptyset(ref action.mask) == 0)
+    Swag.require(Linux.sigaction(FileSizeSignal, ref action, null) == 0)
     const Limit = 2_u64
     let limit = ByteSinkFileLimit{soft: Limit, hard: Limit}
-    Swag.require(setrlimit(FileSizeResource, &limit) == 0)
+    Swag.require(setrlimit(FileSizeResource, ref limit) == 0)
 
     var sink = expect ByteSink.createFile(path)
     expect sink.write(Bytes)
     Swag.require(sink.position() == Bytes.count)
 
     var failure: Swag.Error
-    catch sink.close() as failure
+    catch sink.close() into failure
     Swag.require(failure.value() is Swag.SystemError)
-    let systemError = assume cast(const *Swag.SystemError, failure.value())
+    let systemError = assume cast(*const Swag.SystemError, failure.value())
     Swag.require(systemError.errorID == FileTooLarge)
     Swag.require(sink.position() == Bytes.count)
 
     var rejected: Swag.Error
-    catch sink.writeByte(0x33) as rejected
+    catch sink.writeByte(0x33) into rejected
     Swag.require(rejected.value() is Errors.BadParameterError)
     expect sink.close()
     Swag.require(sink.position() == Bytes.count)
@@ -62,14 +62,14 @@ func checkFileCloseError()
     Swag.require(prefixed.position() == 1 and expect prefixed.stream.size() == 0)
 
     var directFailure: Swag.Error
-    catch prefixed.write(body) as directFailure
+    catch prefixed.write(body) into directFailure
     Swag.require(directFailure.value() is Swag.SystemError)
-    let directError = assume cast(const *Swag.SystemError, directFailure.value())
+    let directError = assume cast(*const Swag.SystemError, directFailure.value())
     Swag.require(directError.errorID == FileTooLarge)
     Swag.require(prefixed.position() == 1 and not prefixed.stream.isOpen())
 
     var directRejected: Swag.Error
-    catch prefixed.writeByte(0x33) as directRejected
+    catch prefixed.writeByte(0x33) into directRejected
     Swag.require(directRejected.value() is Errors.BadParameterError)
     expect prefixed.close()
     expect prefixed.close()
@@ -109,14 +109,14 @@ func checkFileCloseError()
     sink.isFile   = true
 
     var failure: Swag.Error
-    catch sink.close() as failure
+    catch sink.close() into failure
     Swag.require(failure.value() is Swag.SystemError)
-    let systemError = assume cast(const *Swag.SystemError, failure.value())
+    let systemError = assume cast(*const Swag.SystemError, failure.value())
     Swag.require(systemError.errorID == cast(u64, Linux.EBADF))
 
     expect sink.close()
     var rejected: Swag.Error
-    catch sink.writeByte(0x33) as rejected
+    catch sink.writeByte(0x33) into rejected
     Swag.require(rejected.value() is Errors.BadParameterError)
     Swag.require(sink.position() == 0)
 }

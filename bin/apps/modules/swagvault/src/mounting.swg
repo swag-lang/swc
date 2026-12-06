@@ -25,7 +25,7 @@ struct MountedVaultSpace
 #[Swag.NoCopy]
 struct MountedVault
 {
-    handle:  *void?
+    handle:  maybe *void
     privacy: File.MountPrivacyPublisher
     mutex:   Swag.Mutex
 }
@@ -36,7 +36,7 @@ impl MountedVault
     //
     // `readOnly` mounts a drive nothing can change. A non-empty `protectionPassword` authenticates
     // the hidden volume, so writes into its region are refused for as long as this mount lives.
-    mtd open(path: string, password: const [..] u8, destination: string, readOnly = false, protectionPassword: const [..] u8 = "") fail
+    mtd open(path: string, password: [..] const u8, destination: string, readOnly = false, protectionPassword: [..] const u8 = "") fail
     {
         Swag.assert(.handle == null)
         .handle = try mountVaultNative(path, password, destination, readOnly, protectionPassword)
@@ -46,9 +46,9 @@ impl MountedVault
             root += '/'
         }
 
-        catch .privacy.open(root)
+        catch .privacy.open(root) as e
         {
-            let error = Swag.err
+            let error = e
             discard catch .close(force: true)
             fail error
         }
@@ -73,7 +73,7 @@ impl MountedVault
             .privacy.close()
         }
 
-        try unmountVaultNative(&.handle, force)
+        try unmountVaultNative(ref .handle, force)
     }
 
     // Publishes the current UI policy without changing the mount or its open files.
@@ -110,7 +110,7 @@ func isMountHostInvocation()->bool => isMountHostInvocationNative()
 func runMountHost()->s32 => runMountHostNative()
 
 // Whether an ordinary unmount was refused because the drive still has open handles.
-func isBusyError(err: any?)->bool
+func isBusyError(err: maybe any)->bool
 {
     if err is Error as error
     {

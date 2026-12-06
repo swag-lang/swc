@@ -11,7 +11,7 @@ var g_RC:          Pixel.RenderContext
 
 var g_FontPath:       String
 var g_FontBytes:      Array!{u8}
-var g_Face:           *Face?
+var g_Face:           maybe *Face
 late var g_TypeFace:  *Pixel.TypeFace
 late var g_TitleFont: *Pixel.Font
 late var g_BodyFont:  *Pixel.Font
@@ -56,7 +56,7 @@ func display() fail
 {
     g_Render.begin(g_RC)
     g_Painter.begin()
-    drawScene(&g_Painter)
+    drawScene(ref g_Painter)
     g_Painter.end()
     try g_Painter.render()
     g_Render.end()
@@ -81,17 +81,17 @@ func onResize(window: *Env.Window, width, height: s32)
         flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = &g_Renderer
+    g_Render  = ref g_Renderer
     g_Painter = Pixel.Painter.create(g_Render)
     g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(&g_RC)
+    defer g_Render.deleteContext(ref g_RC)
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
     // RenderOgl.init clears font caches, so create Pixel fonts after it.
     try loadFonts()
 
-    g_Window.callbacks.onResize = &onResize
+    g_Window.callbacks.onResize = ref onResize
 
     try g_Window.show()
 

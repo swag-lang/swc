@@ -79,7 +79,7 @@ private const FirstSubblock: [4] [16] s32 = [
 
 private const SplitCounts: [4] s32 = [2, 2, 4, 16]
 
-private func readMotionComponent(partition: *Webp.Vp8Partition, probabilities: const [*] u8)->s32
+private func readMotionComponent(partition: *Webp.Vp8Partition, probabilities: [*] const u8)->s32
 {
     var value: s32
     if partition.readBit(probabilities[0])
@@ -105,14 +105,14 @@ private func readMotionComponent(partition: *Webp.Vp8Partition, probabilities: c
     return value != 0 and partition.readBit(probabilities[1]) ? -value : value
 }
 
-private func readNewVector(partition: *Webp.Vp8Partition, probabilities: const *[2] [19] u8, base: MotionVector)->MotionVector
+private func readNewVector(partition: *Webp.Vp8Partition, probabilities: *const ([2] [19] u8), base: MotionVector)->MotionVector
 {
-    let y = base.y + readMotionComponent(partition, &probabilities[][0][0])
-    let x = base.x + readMotionComponent(partition, &probabilities[][1][0])
+    let y = base.y + readMotionComponent(partition, ref (deref probabilities)[0][0])
+    let x = base.x + readMotionComponent(partition, ref (deref probabilities)[1][0])
     return {y, x}
 }
 
-private func readSplitVectors(partition: *Webp.Vp8Partition, probabilities: const *[2] [19] u8, above, left: const *MotionBlock, block: *MotionBlock)
+private func readSplitVectors(partition: *Webp.Vp8Partition, probabilities: *const ([2] [19] u8), above, left: *const MotionBlock, block: *MotionBlock)
 {
     var layout = 3
     if partition.readBit(110)
@@ -140,7 +140,7 @@ private func readSplitVectors(partition: *Webp.Vp8Partition, probabilities: cons
             context = 1
         }
 
-        let probability = cast(const [*] u8, &SubMotionProbabilities[context][0])
+        let probability = cast([*] const u8, ref SubMotionProbabilities[context][0])
         var vector      = side
         if partition.readBit(probability[0])
         {
@@ -161,7 +161,7 @@ private func readSplitVectors(partition: *Webp.Vp8Partition, probabilities: cons
 }
 
 // Reads the inter-mode tree using the three already decoded neighbors around the macroblock.
-func readMotion(partition: *Webp.Vp8Partition, probabilities: const *[2] [19] u8, signBias: const *[4] bool, above, left, aboveLeft: const *MotionBlock, reference: u8, row, column, height, width: s32)->MotionBlock
+func readMotion(partition: *Webp.Vp8Partition, probabilities: *const ([2] [19] u8), signBias: *const ([4] bool), above, left, aboveLeft: *const MotionBlock, reference: u8, row, column, height, width: s32)->MotionBlock
 {
     func clampVector(vector: MotionVector, row, column, height, width: s32)->MotionVector
     {
@@ -197,7 +197,7 @@ func readMotion(partition: *Webp.Vp8Partition, probabilities: const *[2] [19] u8
             continue
         }
 
-        if signBias[][neighbor.reference] != signBias[][reference]
+        if (deref signBias)[neighbor.reference] != (deref signBias)[reference]
         {
             vector = {-vector.y, -vector.x}
         }
@@ -250,7 +250,7 @@ func readMotion(partition: *Webp.Vp8Partition, probabilities: const *[2] [19] u8
     if partition.readBit(MotionModeContexts[splitWeight][3])
     {
         result.mode = .Split
-        readSplitVectors(partition, probabilities, above, left, &result)
+        readSplitVectors(partition, probabilities, above, left, ref result)
     }
     else
     {

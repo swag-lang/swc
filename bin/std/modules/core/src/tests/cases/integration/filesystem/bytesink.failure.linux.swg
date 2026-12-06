@@ -26,18 +26,18 @@ func openFullByteSink()->ByteSink
     var sink = openFullByteSink()
     expect sink.writeByte(0x5A)
     var originalFailure: Swag.Error
-    discard catch sink.flush() as originalFailure
+    discard catch sink.flush() into originalFailure
     Swag.require(originalFailure.value() is Swag.SystemError)
-    let systemError = assume cast(const *Swag.SystemError, originalFailure.value())
+    let systemError = assume cast(*const Swag.SystemError, originalFailure.value())
     Swag.require(systemError.errorID == cast(u64, Linux.ENOSPC))
     Swag.require(sink.position() == 1 and not sink.stream.isOpen())
 
     var rejected: Swag.Error
-    discard catch sink.writeByte(0x33) as rejected
+    discard catch sink.writeByte(0x33) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch sink.patch(0, cast(const [..] u8, "x")) as rejected
+    discard catch sink.patch(0, cast([..] const u8, "x")) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch sink.flush() as rejected
+    discard catch sink.flush() into rejected
     Swag.require(rejected.value() is BadParameterError)
     expect sink.close()
 }
@@ -57,14 +57,14 @@ func openFullByteSink()->ByteSink
 
         let accepted = prefixed ? 1_u64 : 0_u64
         var originalFailure: Swag.Error
-        discard catch sink.write(bytes) as originalFailure
+        discard catch sink.write(bytes) into originalFailure
         Swag.require(originalFailure.value() is Swag.SystemError)
-        let systemError = assume cast(const *Swag.SystemError, originalFailure.value())
+        let systemError = assume cast(*const Swag.SystemError, originalFailure.value())
         Swag.require(systemError.errorID == cast(u64, Linux.ENOSPC))
         Swag.require(sink.position() == accepted and not sink.stream.isOpen())
 
         var rejected: Swag.Error
-        discard catch sink.writeByte(0x33) as rejected
+        discard catch sink.writeByte(0x33) into rejected
         Swag.require(rejected.value() is BadParameterError)
         expect sink.close()
         Swag.require(sink.position() == accepted)

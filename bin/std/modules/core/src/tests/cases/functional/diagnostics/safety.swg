@@ -5,7 +5,7 @@ using Swag
 
 func safetyCondition(count: *s32, value: bool)->bool
 {
-    count[] += 1
+    deref count += 1
     return value
 }
 
@@ -13,7 +13,7 @@ func safetyCondition(count: *s32, value: bool)->bool
 #test
 {
     var evaluations = 0
-    Debug.safetyBoundCheck(safetyCondition(&evaluations, false), "disabled check")
+    Debug.safetyBoundCheck(safetyCondition(ref evaluations, false), "disabled check")
     Swag.require(evaluations == 0)
 }
 
@@ -21,7 +21,7 @@ func safetyCondition(count: *s32, value: bool)->bool
 #test
 {
     var evaluations = 0
-    Debug.safetyBoundCheck(safetyCondition(&evaluations, true), "passing check")
+    Debug.safetyBoundCheck(safetyCondition(ref evaluations, true), "passing check")
     Swag.require(evaluations == 1)
 }
 
@@ -29,9 +29,9 @@ func safetyCondition(count: *s32, value: bool)->bool
 #test
 {
     var evaluations = 0
-    let failure     = Swag.catchPanic(func|&evaluations|()
+    let failure     = Swag.catchPanic(func|ref evaluations|()
     {
-        Debug.safetyBoundCheck(safetyCondition(&evaluations, false), "bound check failed")
+        Debug.safetyBoundCheck(safetyCondition(ref evaluations, false), "bound check failed")
     })
 
     Swag.require(failure.raised)

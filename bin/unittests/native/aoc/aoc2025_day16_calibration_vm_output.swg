@@ -41,7 +41,7 @@ func comboOperand(state: VmState, operand: u8)->u64
     }
 }
 
-func executeProgram(initial: VmState, program: const [..] u8)->VmReport
+func executeProgram(initial: VmState, program: [..] const u8)->VmReport
 {
     var state = initial
     var ip:     u32

@@ -8,7 +8,7 @@ internal func nativeMetadataAt(directory: s32, name: string)->Linux.Structs.stat
     var result: #returntype
     for
     {
-        if Linux.statx(directory, native.storage(), Linux.AT_SYMLINK_NOFOLLOW, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, &result) == 0
+        if Linux.statx(directory, native.storage(), Linux.AT_SYMLINK_NOFOLLOW, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result) == 0
         {
             return result
         }

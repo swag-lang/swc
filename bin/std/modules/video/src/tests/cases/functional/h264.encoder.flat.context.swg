@@ -40,12 +40,12 @@ private impl Nv12Frame
         changed.fillFlatContext(true, amplitude)
         var encoder = expect H264.Encoder.create(64, 32)
         var writer  = expect Mp4.FragmentedWriter.create(path, 64, 32, 90_000, encoder.decoderConfig())
-        expect writer.addPacket(expect encoder.encode(&first, 0, 3_000))
-        expect writer.addPacket(expect encoder.encode(&changed, 3_000, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref changed, 3_000, 3_000))
         expect writer.end()
         var reader = expect Reader.open(path)
         var picture: PlanarFrame
-        expect reader.decodeFramePlanesInto(&picture, 1)
+        expect reader.decodeFramePlanesInto(ref picture, 1)
         Swag.require(Memory.compare(changed.luma().buffer, picture.luma.storage(), picture.luma.count) == 0)
     }
 }

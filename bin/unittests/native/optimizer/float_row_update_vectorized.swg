@@ -6,7 +6,7 @@
 // operation is exact whether or not the product and the addition are fused.
 
 #[Swag.NoInline]
-func floatRowAdd(b: const [*] f64, c: [*] f64, n: u64, s: f64)
+func floatRowAdd(b: [*] const f64, c: [*] f64, n: u64, s: f64)
 {
     for j in n
     {
@@ -15,7 +15,7 @@ func floatRowAdd(b: const [*] f64, c: [*] f64, n: u64, s: f64)
 }
 
 #[Swag.NoInline]
-func floatRowSub(b: const [*] f32, c: [*] f32, n: u64, s: f32)
+func floatRowSub(b: [*] const f32, c: [*] f32, n: u64, s: f32)
 {
     for j in n
     {
@@ -24,7 +24,7 @@ func floatRowSub(b: const [*] f32, c: [*] f32, n: u64, s: f32)
 }
 
 #[Swag.NoInline]
-func floatRowScale(b: const [*] f64, c: [*] f64, n: u64, s: f64)
+func floatRowScale(b: [*] const f64, c: [*] f64, n: u64, s: f64)
 {
     for j in n
     {

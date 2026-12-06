@@ -18,7 +18,7 @@ private struct ManifestItem
     properties: String
 }
 
-private func requiredEntry(archive: const *Archive.Zip, path: string)->const *Archive.ZipEntry fail
+private func requiredEntry(archive: *const Archive.Zip, path: string)->*const Archive.ZipEntry fail
 {
     let entry = archive.tryFindEntry(path)
     if not entry
@@ -40,7 +40,7 @@ private func requiredPath(base: string, path: string)->String fail
     return result
 }
 
-private func requiredAttribute(token: const *Package.Token, name: string)->string fail
+private func requiredAttribute(token: *const Package.Token, name: string)->string fail
 {
     let value = token.attribute(name)
     if not value
@@ -90,24 +90,24 @@ impl Book
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
-        let mimetype = try requiredEntry(&archive, "mimetype")
+        let mimetype = try requiredEntry(ref archive, "mimetype")
         let kind     = try Archive.Zip.loadEntry(fileName, mimetype)
         if cast(string, kind.toSlice()) != "application/epub+zip"
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        let container    = try requiredEntry(&archive, "META-INF/container.xml")
+        let container    = try requiredEntry(ref archive, "META-INF/container.xml")
         let packagePath  = try rootFile(fileName, container)
-        let packageEntry = try requiredEntry(&archive, packagePath)
-        var index        = try readPackage(fileName, packageEntry, &archive)
+        let packageEntry = try requiredEntry(ref archive, packagePath)
+        var index        = try readPackage(fileName, packageEntry, ref archive)
         result.chapters = #move index.chapters
         result.metadata = #move index.metadata
         let navigationPath = index.navPath.isEmpty() ? index.ncxPath.toString() : index.navPath.toString()
         if navigationPath.count
         {
             var navigationError: Swag.Error
-            result.navigation = catch readNavigation(fileName, &archive, navigationPath, index.navPath.isEmpty()) as navigationError orelse {}
+            result.navigation = catch readNavigation(fileName, ref archive, navigationPath, index.navPath.isEmpty()) into navigationError orelse {}
             if navigationError.value()
             {
                 result.navigation.failure = Viewer.failureText(navigationError.value())
@@ -118,7 +118,7 @@ impl Book
 
         result.root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
         try Directory.create(result.root)
-        for &entry in archive.entries where not entry.isDirectory
+        for ref entry in archive.entries where not entry.isDirectory
         {
             let safe = try requiredPath("", entry.path)
             if safe != entry.path
@@ -142,17 +142,17 @@ impl Book
 func loadCover(fileName: string)->{ bytes: Array!{u8}, path: String } fail
 {
     let archive      = try Archive.Zip.load(fileName)
-    let container    = try requiredEntry(&archive, "META-INF/container.xml")
+    let container    = try requiredEntry(ref archive, "META-INF/container.xml")
     let packagePath  = try rootFile(fileName, container)
-    let packageEntry = try requiredEntry(&archive, packagePath)
-    let index        = try readPackage(fileName, packageEntry, &archive)
+    let packageEntry = try requiredEntry(ref archive, packagePath)
+    let index        = try readPackage(fileName, packageEntry, ref archive)
     var result: #returntype
     if index.coverPath.isEmpty()
     {
         return result
     }
 
-    let entry = try requiredEntry(&archive, index.coverPath)
+    let entry = try requiredEntry(ref archive, index.coverPath)
     if entry.uncompressedSize > 32 * 1024 * 1024_u64
     {
         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -164,7 +164,7 @@ func loadCover(fileName: string)->{ bytes: Array!{u8}, path: String } fail
 }
 
 // Reads the unique root package path from the EPUB container.
-private func rootFile(fileName: string, entry: const *Archive.ZipEntry)->String fail
+private func rootFile(fileName: string, entry: *const Archive.ZipEntry)->String fail
 {
     if entry.uncompressedSize > 1024 * 1024
     {
@@ -175,7 +175,7 @@ private func rootFile(fileName: string, entry: const *Archive.ZipEntry)->String 
     var scan  = Package.Scanner.create(cast(string, bytes.toSlice()))
     var token:  Package.Token
     var result: String
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind != .Start or not token.isElement("rootfile")
         {
@@ -216,7 +216,7 @@ private struct PackageIndex
     metadata:  BookMetadata
 }
 
-private func readNavigation(fileName: string, archive: const *Archive.Zip, path: string, ncx: bool)->Navigation fail
+private func readNavigation(fileName: string, archive: *const Archive.Zip, path: string, ncx: bool)->Navigation fail
 {
     let entry = try requiredEntry(archive, path)
     if entry.uncompressedSize > 4 * 1024 * 1024
@@ -229,7 +229,7 @@ private func readNavigation(fileName: string, archive: const *Archive.Zip, path:
 }
 
 // Resolves manifest entries and follows the spine instead of ZIP or alphabetical order.
-private func readPackage(fileName: string, entry: const *Archive.ZipEntry, archive: const *Archive.Zip)->PackageIndex fail
+private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archive: *const Archive.Zip)->PackageIndex fail
 {
     if entry.uncompressedSize > 16 * 1024 * 1024
     {
@@ -250,7 +250,7 @@ private func readPackage(fileName: string, entry: const *Archive.ZipEntry, archi
     var field:    String
     var text:     String
 
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Text
         {
@@ -328,9 +328,9 @@ private func readPackage(fileName: string, entry: const *Archive.ZipEntry, archi
 
         if token.isElement("item")
         {
-            let id        = try requiredAttribute(&token, "id")
-            let href      = try requiredAttribute(&token, "href")
-            let mediaType = try requiredAttribute(&token, "media-type")
+            let id        = try requiredAttribute(ref token, "id")
+            let href      = try requiredAttribute(ref token, "href")
+            let mediaType = try requiredAttribute(ref token, "media-type")
             let path      = try requiredPath(base, href)
             items.add(ManifestItem{id, path, mediaType, token.attribute("properties") orelse ""})
         }
@@ -345,7 +345,7 @@ private func readPackage(fileName: string, entry: const *Archive.ZipEntry, archi
         }
         else if token.isElement("itemref")
         {
-            let id = try requiredAttribute(&token, "idref")
+            let id = try requiredAttribute(ref token, "idref")
             order.add(id)
         }
     }
@@ -402,7 +402,7 @@ private func readPackage(fileName: string, entry: const *Archive.ZipEntry, archi
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        let item = &items[found.value]
+        let item = ref items[found.value]
         if item.mediaType != "application/xhtml+xml" and item.mediaType != "text/html"
         {
             fail Errors.UnsupportedFormatError{texts().err_UnsupportedChapter}

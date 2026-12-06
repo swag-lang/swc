@@ -34,7 +34,7 @@ impl TypeFace
         var table = 0_u32
         var errOutcome:       Swag.Error
         var collectionLength: #decltype(expect GetFontData(hdc, TtcfTableTag, 0, null, 0))
-        catch { collectionLength = try GetFontData(hdc, TtcfTableTag, 0, null, 0) } as errOutcome
+        catch { collectionLength = try GetFontData(hdc, TtcfTableTag, 0, null, 0) } into errOutcome
         let err    = errOutcome.value()
         var length = collectionLength
 
@@ -63,7 +63,7 @@ impl TypeFace
     func readHfontLogFont(hfont: HFONT)->LOGFONTW fail
     {
         var logFont: LOGFONTW
-        try GetObjectW(cast(HANDLE, hfont), #sizeof(LOGFONTW), cast(LPVOID, &logFont))
+        try GetObjectW(cast(HANDLE, hfont), #sizeof(LOGFONTW), cast(LPVOID, ref logFont))
         return logFont
     }
 
@@ -72,7 +72,7 @@ impl TypeFace
     // A collection can contain multiple faces with the same family name. Prefer the closest
     // weight with the requested slant, while preserving the first face as a fallback when names
     // cannot be matched.
-    internal func loadFaceForFamily(bytes: const [..] u8, family: string, weight: LONG, italic: bool, allocator: IAllocator)->*Face fail
+    internal func loadFaceForFamily(bytes: [..] const u8, family: string, weight: LONG, italic: bool, allocator: IAllocator)->*Face fail
     {
         let count = try Face.countFaces(bytes)
         if count > 1 and family.count != 0
@@ -91,7 +91,7 @@ impl TypeFace
             {
                 var errOutcome: Swag.Error
                 var metadata:   #decltype(expect Face.metadataAt(bytes, index))
-                catch { metadata = try Face.metadataAt(bytes, index) } as errOutcome
+                catch { metadata = try Face.metadataAt(bytes, index) } into errOutcome
                 let err = errOutcome.value()
                 if err != null or Latin1.compare(metadata.familyName, family, ignoreCase: true)
                 {
@@ -124,7 +124,7 @@ impl TypeFace
     // and slant.
     public func createFromHfont(fullName: string, hfont: HFONT)->*TypeFace fail
     {
-        Sync.scopedLock(&lock)
+        Sync.scopedLock(ref lock)
 
         let key  = TypeFaceCacheKey{String.from(fullName), 0}
         let here = g_HashTypeFace.tryFind(key)
@@ -145,7 +145,7 @@ impl TypeFace
         var family: String
         if length
         {
-            family = Utf8.fromUtf16(Swag.makeSlice(&logFont.lfFaceName[0], length))
+            family = Utf8.fromUtf16(Swag.makeSlice(ref logFont.lfFaceName[0], length))
         }
 
         let face = try loadFaceForFamily(buffer.toSlice(), family, logFont.lfWeight, logFont.lfItalic != 0, allocator)

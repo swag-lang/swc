@@ -33,7 +33,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
 
     journey.openLibrary(2)
-    var imported: *LibraryItem?
+    var imported: maybe *LibraryItem
     for item in main.libWnd.view.items where item.fi.fullName == capturePath
     {
         imported = item
@@ -41,7 +41,7 @@ using Core, Gui, Pixel
 
     Swag.require(imported != null)
     main.libWnd.view.openItem(imported)
-    journey.waitFor("reopen imported picture", func|main, &capturePath|()->bool
+    journey.waitFor("reopen imported picture", func|main, ref capturePath|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and opened and opened.file == capturePath and opened.forms.count == 1

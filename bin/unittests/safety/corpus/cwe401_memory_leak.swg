@@ -27,7 +27,7 @@ using Corpus
 func leakOnEveryPath()
 {
     let pointer = cast(*s32, heapAlloc(4))
-    pointer[] = 1
+    deref pointer = 1
     // No heapFree: no static diagnostic.
 }
 
@@ -36,7 +36,7 @@ func leakOnEveryPath()
 func leakOnOnePath(release: bool)
 {
     let pointer = cast(*s32, heapAlloc(4))
-    pointer[] = 1
+    deref pointer = 1
     if release
     {
         heapFree(pointer, 4)
@@ -57,7 +57,7 @@ func leakByOverwrite()
 // Allocator-only leak report: this type owns an allocation but has no 'opDrop'.
 struct LeakyOwner
 {
-    pointer: *s32?
+    pointer: maybe *s32
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -72,7 +72,7 @@ func leakThroughOwnerWithoutDrop()
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     leakOnEveryPath()
@@ -85,7 +85,7 @@ func leakThroughOwnerWithoutDrop()
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     leakOnOnePath(opaqueBool(false))
@@ -99,7 +99,7 @@ func leakThroughOwnerWithoutDrop()
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     leakByOverwrite()
@@ -112,7 +112,7 @@ func leakThroughOwnerWithoutDrop()
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     leakThroughOwnerWithoutDrop()
@@ -128,14 +128,14 @@ func leakThroughOwnerWithoutDrop()
 func releasedOnEveryPath(early: bool)->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
-    pointer[] = 1
+    deref pointer = 1
     if early
     {
         heapFree(pointer, 4)
         return 0
     }
 
-    let value = pointer[]
+    let value = deref pointer
     heapFree(pointer, 4)
     return value
 }
@@ -143,7 +143,7 @@ func releasedOnEveryPath(early: bool)->s32
 // A type whose 'opDrop' releases what it owns, dropped at the end of the scope.
 struct TidyOwner
 {
-    pointer: *s32?
+    pointer: maybe *s32
 }
 
 impl TidyOwner
@@ -162,15 +162,15 @@ func ownerReleasesOnDrop()->s32
 {
     var owner: TidyOwner
     owner.pointer   = cast(*s32, heapAlloc(4))
-    owner.pointer[] = 5
-    return owner.pointer[]
+    deref owner.pointer = 5
+    return deref owner.pointer
 }
 
 #test
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     let normal  = releasedOnEveryPath(opaqueBool(false))

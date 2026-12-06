@@ -3,7 +3,7 @@
 
 using Swag, Core.Errors
 
-func tagBinSchemaDocument(typeId: Guid128, version: u32, payload: const [..] u8)->Array!{u8}
+func tagBinSchemaDocument(typeId: Guid128, version: u32, payload: [..] const u8)->Array!{u8}
 {
     var document: Array!{u8}
     document.add([0x53_u8, 0x57, 0x41, 0x47, 0x54, 0x42, 0x32, 0x00,
@@ -11,7 +11,7 @@ func tagBinSchemaDocument(typeId: Guid128, version: u32, payload: const [..] u8)
     document.add(typeId.bytes)
     document.add([0_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     document.add(payload)
-    var stream = ByteStream.openWrite(&document)
+    var stream = ByteStream.openWrite(ref document)
     stream.setPosition(32)
     stream.writeLittleEndian(version)
     stream.setPosition(36)
@@ -1161,7 +1161,7 @@ struct TagBinTypedCompressedRoot
 struct TagBinTypedNullableString
 {
     #[Serialization.TagBinFieldId(1)]
-    value: string? = null
+    value: maybe string = null
 
     #[Serialization.TagBinUnknownFields]
     unknown: Array!{Serialization.UnknownField}
@@ -1189,21 +1189,21 @@ struct TagBinTypedCompressedRootType
 #test
 {
     let source = TagBinTypedRuneRecord{value: cast(rune, 0x1F642_u32)}
-    let bytes  = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedRuneRecord))
+    let bytes  = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedRuneRecord))
     var decoded: TagBinTypedRuneRecord
-    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinTypedRuneRecord))
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref decoded, #typeof(TagBinTypedRuneRecord))
     Swag.require(decoded.value == source.value)
 
     var invalid = TagBinTypedRuneRecord{value: cast #bit (rune, 0xD800_u32)}
     var error: Swag.Error
-    discard catch Serialization.TagBin.encodeTyped(&invalid, #typeof(TagBinTypedRuneRecord)) as error
+    discard catch Serialization.TagBin.encodeTyped(ref invalid, #typeof(TagBinTypedRuneRecord)) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     let typeId      = expect Guid128.parse("c7d8e9fa-0b1c-2d3e-4f50-61728394a5b6")
     var invalidWire = expect Serialization.Value.record(typeId, 0)
     expect invalidWire.addField(1, Serialization.Value.fromU64(0xD800))
-    let invalidBytes = expect Serialization.TagBin.encode(&invalidWire)
-    discard catch Serialization.TagBin.decodeTyped(invalidBytes.toSlice(), &decoded, #typeof(TagBinTypedRuneRecord)) as error
+    let invalidBytes = expect Serialization.TagBin.encode(ref invalidWire)
+    discard catch Serialization.TagBin.decodeTyped(invalidBytes.toSlice(), ref decoded, #typeof(TagBinTypedRuneRecord)) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1220,9 +1220,9 @@ struct TagBinTypedCompressedRootType
         source.unknown.add(#move unknown)
     }
 
-    let bytes = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedOldReader))
+    let bytes = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedOldReader))
     var decoded: TagBinTypedOldReader
-    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinTypedOldReader))
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref decoded, #typeof(TagBinTypedOldReader))
     Swag.require(decoded.unknown.count == 2048)
     Swag.require(decoded.unknown[0].id == 2 and decoded.unknown[2047].id == 2049)
 }
@@ -1239,23 +1239,23 @@ struct TagBinTypedCompressedRootType
     after.value = Serialization.Value.fromU64(55)
     source.unknown.add(#move after)
 
-    let bytes = expect Serialization.TagBin.encodeTyped(&source,
+    let bytes = expect Serialization.TagBin.encodeTyped(ref source,
                                                          #typeof(TagBinTypedPlannedSidecar))
     var directBuffer:  ConcatBuffer
     var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect directEncoder.writeAll(&directBuffer, source)
+    expect directEncoder.writeAll(ref directBuffer, source)
     directBuffer.makeLinear()
     Swag.require(Slice.equals(bytes.toSlice(), unwrap directBuffer.toSlice()),
                  "planned text fields must keep unknown sidecars in canonical ID order")
 
     var decoded: TagBinTypedPlannedSidecar
-    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinTypedPlannedSidecar))
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref decoded, #typeof(TagBinTypedPlannedSidecar))
     Swag.require(decoded.text == source.text and
                  decoded.unknown.count == 2 and
                  decoded.unknown[0].id == 2 and
                  decoded.unknown[1].id == 5,
                  "planned field encoding must retain unknown fields before and after the known field")
-    let reencoded = expect Serialization.TagBin.encodeTyped(&decoded,
+    let reencoded = expect Serialization.TagBin.encodeTyped(ref decoded,
                                                              #typeof(TagBinTypedPlannedSidecar))
     Swag.require(Slice.equals(bytes.toSlice(), reencoded.toSlice()),
                  "planned sidecar relay must preserve canonical bytes")
@@ -1266,8 +1266,8 @@ struct TagBinTypedCompressedRootType
     duplicate.value = Serialization.Value.fromU64(33)
     collision.unknown.add(#move duplicate)
     var error: Swag.Error
-    discard catch Serialization.TagBin.encodeTyped(&collision,
-                                                    #typeof(TagBinTypedPlannedSidecar)) as error
+    discard catch Serialization.TagBin.encodeTyped(ref collision,
+                                                    #typeof(TagBinTypedPlannedSidecar)) into error
     Swag.require(error.value() is Errors.SerializationError and
                  Utf8.contains(Errors.message(error.value()), "collides"),
                  "planned fields must preserve unknown-field collision diagnostics")
@@ -1281,7 +1281,7 @@ struct TagBinTypedCompressedRootType
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     var error:   Swag.Error
-    discard catch encoder.writeAll(&output, source) as error
+    discard catch encoder.writeAll(ref output, source) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1291,7 +1291,7 @@ struct TagBinTypedCompressedRootType
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     var error:   Swag.Error
-    discard catch encoder.writeAll(&output, source) as error
+    discard catch encoder.writeAll(ref output, source) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
     Swag.require(Utf8.contains(Errors.message(error.value()), "compression is not implemented"))
 }
@@ -1302,43 +1302,43 @@ struct TagBinTypedCompressedRootType
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     var error:   Swag.Error
-    discard catch encoder.writeAll(&output, source) as error
+    discard catch encoder.writeAll(ref output, source) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
 #test
 {
     let source = TagBinTypedNullableString{value: "present"}
-    let typedPresentBytes = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedNullableString))
+    let typedPresentBytes = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedNullableString))
     var typedDestination  = TagBinTypedNullableString{value: null}
-    expect Serialization.TagBin.decodeTyped(typedPresentBytes.toSlice(), &typedDestination, #typeof(TagBinTypedNullableString))
+    expect Serialization.TagBin.decodeTyped(typedPresentBytes.toSlice(), ref typedDestination, #typeof(TagBinTypedNullableString))
     Swag.require(typedDestination.value == "present" and
                  typedDestination.unknown.count == 1 and
                  typedDestination.unknown[0].ownsStringView)
 
     let typedAbsent      = TagBinTypedNullableString{value: null}
-    let typedAbsentBytes = expect Serialization.TagBin.encodeTyped(&typedAbsent, #typeof(TagBinTypedNullableString))
-    expect Serialization.TagBin.decodeTyped(typedAbsentBytes.toSlice(), &typedDestination, #typeof(TagBinTypedNullableString))
+    let typedAbsentBytes = expect Serialization.TagBin.encodeTyped(ref typedAbsent, #typeof(TagBinTypedNullableString))
+    expect Serialization.TagBin.decodeTyped(typedAbsentBytes.toSlice(), ref typedDestination, #typeof(TagBinTypedNullableString))
     Swag.require(typedDestination.value == null and typedDestination.unknown.isEmpty())
 
     var presentBytes: ConcatBuffer
     var encoder:      Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&presentBytes, source)
+    expect encoder.writeAll(ref presentBytes, source)
 
     var destination = TagBinTypedNullableString{value: null}
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let reader:  Serialization.IDecoder = &decoder
+    let reader:  Serialization.IDecoder = ref decoder
     expect reader.start(unwrap presentBytes.toSlice())
-    expect reader.read(&destination, #typeof(TagBinTypedNullableString))
+    expect reader.read(ref destination, #typeof(TagBinTypedNullableString))
     expect reader.end()
     Swag.require(destination.value == "present" and destination.unknown.count == 1)
 
     let absent = TagBinTypedNullableString{value: null}
     var absentBytes:   ConcatBuffer
     var absentEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect absentEncoder.writeAll(&absentBytes, absent)
+    expect absentEncoder.writeAll(ref absentBytes, absent)
     expect reader.start(unwrap absentBytes.toSlice())
-    expect reader.read(&destination, #typeof(TagBinTypedNullableString))
+    expect reader.read(ref destination, #typeof(TagBinTypedNullableString))
     expect reader.end()
     Swag.require(destination.value == null and destination.unknown.isEmpty())
 }
@@ -1349,13 +1349,13 @@ struct TagBinTypedCompressedRootType
     values.add(["borrowed"])
     let source = TagBinTypedBorrowedStringArray{values: values}
     var error: Swag.Error
-    discard catch Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedBorrowedStringArray)) as error
+    discard catch Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedBorrowedStringArray)) into error
     Swag.require(error.value() is Errors.SerializationError)
     Swag.require(Utf8.contains(Errors.message(error.value()), "borrowed string arrays are unsupported"))
 
     var bytes:   ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    discard catch encoder.writeAll(&bytes, source) as error
+    discard catch encoder.writeAll(ref bytes, source) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
     Swag.require(Utf8.contains(Errors.message(error.value()), "borrowed string arrays are unsupported"))
 }
@@ -1375,7 +1375,7 @@ struct TagBinTypedCompressedRootType
         let document = tagBinSchemaDocument(typeId, 0, body.toSlice())
         var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
         var error:   Swag.Error
-        discard catch decoder.readAll!{TagBinTypedBorrowedStringArray}(document.toSlice()) as error
+        discard catch decoder.readAll!{TagBinTypedBorrowedStringArray}(document.toSlice()) into error
         Swag.require(error.value() is Errors.UnsupportedFormatError)
         Swag.require(Utf8.contains(Errors.message(error.value()), "borrowed string arrays are unsupported"))
     }
@@ -1388,7 +1388,7 @@ struct TagBinTypedCompressedRootType
     let source = TagBinTypedCoreStringArray{values: values}
     var bytes:   ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&bytes, source)
+    expect encoder.writeAll(ref bytes, source)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let decoded = expect decoder.readAll!{TagBinTypedCoreStringArray}(unwrap bytes.toSlice())
@@ -1418,9 +1418,9 @@ struct TagBinTypedCompressedRootType
         raw: raw,
         fixedRaw: fixedRaw}
 
-    let bytes  = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedRoot))
+    let bytes  = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedRoot))
     var target = TagBinTypedRoot{title: String.from("default"), nested: {name: String.from("old"), score: 0}}
-    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &target, #typeof(TagBinTypedRoot))
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref target, #typeof(TagBinTypedRoot))
     Swag.require(target.count == source.count)
     Swag.require(target.title == source.title)
     Swag.require(target.values.count == 3)
@@ -1449,10 +1449,10 @@ struct TagBinTypedCompressedRootType
         raw: raw,
         fixedRaw: fixedRaw}
 
-    let expected = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedRoot))
+    let expected = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedRoot))
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, source)
+    expect encoder.writeAll(ref buffer, source)
     Swag.require(Slice.equals(buffer.toSlice(), expected.toSlice()))
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
@@ -1468,33 +1468,33 @@ struct TagBinTypedCompressedRootType
 #test
 {
     let source = TagBinTypedEnumRecord{mode: .Fast}
-    let bytes  = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedEnumRecord))
+    let bytes  = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedEnumRecord))
     var decoded: TagBinTypedEnumRecord
-    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinTypedEnumRecord))
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref decoded, #typeof(TagBinTypedEnumRecord))
     Swag.require(decoded.mode == .Fast)
 
     let typeId  = expect Guid128.parse("b6c7d8e9-fa0b-1c2d-3e4f-5061728394a5")
     var invalid = expect Serialization.Value.record(typeId, 0)
     expect invalid.addField(1, Serialization.Value.fromU64(255))
-    let invalidBytes = expect Serialization.TagBin.encode(&invalid)
+    let invalidBytes = expect Serialization.TagBin.encode(ref invalid)
     var error: Swag.Error
-    discard catch Serialization.TagBin.decodeTyped(invalidBytes.toSlice(), &decoded, #typeof(TagBinTypedEnumRecord)) as error
+    discard catch Serialization.TagBin.decodeTyped(invalidBytes.toSlice(), ref decoded, #typeof(TagBinTypedEnumRecord)) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
 #test
 {
     let future      = TagBinTypedFutureRecord{count: 8, futureText: String.from("kept across edit")}
-    let futureBytes = expect Serialization.TagBin.encodeTyped(&future, #typeof(TagBinTypedFutureRecord))
+    let futureBytes = expect Serialization.TagBin.encodeTyped(ref future, #typeof(TagBinTypedFutureRecord))
     var old         = TagBinTypedOldReader{}
-    expect Serialization.TagBin.decodeTyped(futureBytes.toSlice(), &old, #typeof(TagBinTypedOldReader))
+    expect Serialization.TagBin.decodeTyped(futureBytes.toSlice(), ref old, #typeof(TagBinTypedOldReader))
     Swag.require(old.count == 8 and old.unknown.count == 1)
     Swag.require(old.unknown[0].id == 8)
     old.count = 55
 
-    let editedBytes = expect Serialization.TagBin.encodeTyped(&old, #typeof(TagBinTypedOldReader))
+    let editedBytes = expect Serialization.TagBin.encodeTyped(ref old, #typeof(TagBinTypedOldReader))
     var current     = TagBinTypedFutureRecord{}
-    expect Serialization.TagBin.decodeTyped(editedBytes.toSlice(), &current, #typeof(TagBinTypedFutureRecord))
+    expect Serialization.TagBin.decodeTyped(editedBytes.toSlice(), ref current, #typeof(TagBinTypedFutureRecord))
     Swag.require(current.count == 55 and current.futureText == future.futureText)
 }
 
@@ -1506,8 +1506,8 @@ struct TagBinTypedCompressedRootType
     var futureBytes: ConcatBuffer
     var oldBytes:    ConcatBuffer
     var encoder:     Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&futureBytes, future)
-    expect encoder.writeAll(&oldBytes, old)
+    expect encoder.writeAll(ref futureBytes, future)
+    expect encoder.writeAll(ref oldBytes, old)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let decodedFuture = expect decoder.readAll!{TagBinTypedFutureRecord}(unwrap futureBytes.toSlice())
@@ -1522,17 +1522,17 @@ struct TagBinTypedCompressedRootType
 #test
 {
     let source      = TagBinTypedFutureRecord{count: 41, futureText: String.from("out of order")}
-    let bytes       = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedFutureRecord))
-    let type        = assume cast(const *Swag.TypeInfoStruct, #typeof(TagBinTypedFutureRecord))
+    let bytes       = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedFutureRecord))
+    let type        = assume cast(*const Swag.TypeInfoStruct, #typeof(TagBinTypedFutureRecord))
     var destination = TagBinTypedFutureRecord{}
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let backend     = &decoder.serializer
+    let backend     = ref decoder.serializer
 
     expect backend.startRead(bytes.toSlice())
     expect backend.setExpectedRootType(#typeof(TagBinTypedFutureRecord))
     expect backend.beginRoot()
     expect backend.beginValue()
-    Swag.require(not expect backend.beginStruct(type, cast([*]u8, &destination)))
+    Swag.require(not expect backend.beginStruct(type, cast([*]u8, ref destination)))
 
     Swag.require(expect backend.beginElementId(8))
     expect backend.beginValue()
@@ -1564,10 +1564,10 @@ struct TagBinTypedCompressedRootType
     let document   = tagBinSchemaDocument(rootTypeId, 2, body.toSlice())
 
     var decoded: TagBinTypedOldReader
-    expect Serialization.TagBin.decodeTyped(document.toSlice(), &decoded, #typeof(TagBinTypedOldReader))
+    expect Serialization.TagBin.decodeTyped(document.toSlice(), ref decoded, #typeof(TagBinTypedOldReader))
     Swag.require(decoded.unknown.count == 1 and decoded.unknown[0].id == 8)
     decoded.count = 55
-    let rewritten = expect Serialization.TagBin.encodeTyped(&decoded, #typeof(TagBinTypedOldReader))
+    let rewritten = expect Serialization.TagBin.encodeTyped(ref decoded, #typeof(TagBinTypedOldReader))
     Swag.require(Slice.equals(rewritten.toSlice()[56 until 62], legacyArray))
 
     var directDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
@@ -1576,7 +1576,7 @@ struct TagBinTypedCompressedRootType
     direct.count = 56
     var directBuffer:  ConcatBuffer
     var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect directEncoder.writeAll(&directBuffer, direct[])
+    expect directEncoder.writeAll(ref directBuffer, deref direct)
     let directBytes = unwrap directBuffer.toSlice()
     Swag.require(Slice.equals(directBytes[56 until 62], legacyArray))
 }
@@ -1586,7 +1586,7 @@ struct TagBinTypedCompressedRootType
     // A compatible future minor version preserves the direct reader's root schema
     // validation and record decoding behavior.
     let source = TagBinTypedFutureRecord{count: 19, futureText: String.from("minor")}
-    var bytes  = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedFutureRecord))
+    var bytes  = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedFutureRecord))
     bytes[10] = 1
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
@@ -1602,7 +1602,7 @@ struct TagBinTypedCompressedRootType
     let malformed  = tagBinSchemaDocument(rootTypeId, 2, [1_u8, 5, 6, 14, 4, 2, 1, 1, 0])
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    discard catch decoder.readAll!{TagBinTypedRoot}(malformed.toSlice()) as error
+    discard catch decoder.readAll!{TagBinTypedRoot}(malformed.toSlice()) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1611,7 +1611,7 @@ struct TagBinTypedCompressedRootType
     let future = TagBinTypedFutureRecord{count: 8, futureText: String.from("kept by direct backend")}
     var futureBytes:   ConcatBuffer
     var futureEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect futureEncoder.writeAll(&futureBytes, future)
+    expect futureEncoder.writeAll(ref futureBytes, future)
 
     var oldDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let old = expect oldDecoder.readAll!{TagBinTypedOldReader}(unwrap futureBytes.toSlice())
@@ -1621,7 +1621,7 @@ struct TagBinTypedCompressedRootType
 
     var editedBytes: ConcatBuffer
     var oldEncoder:  Serialization.Encoder!{Serialization.Write.TagBin}
-    expect oldEncoder.writeAll(&editedBytes, old[])
+    expect oldEncoder.writeAll(ref editedBytes, deref old)
 
     var currentDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let current = expect currentDecoder.readAll!{TagBinTypedFutureRecord}(unwrap editedBytes.toSlice())
@@ -1632,11 +1632,11 @@ struct TagBinTypedCompressedRootType
 #test
 {
     let source      = TagBinTypedBorrowedString{text: "borrowed but copied"}
-    let bytes       = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedBorrowedString))
+    let bytes       = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedBorrowedString))
     var destination = TagBinTypedBorrowedString{text: "default"}
     for 5
     {
-        expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &destination, #typeof(TagBinTypedBorrowedString))
+        expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref destination, #typeof(TagBinTypedBorrowedString))
     }
 
     Swag.require(destination.text == source.text)
@@ -1648,7 +1648,7 @@ struct TagBinTypedCompressedRootType
     let source = TagBinTypedBorrowedString{text: "direct borrowed owner ✓"}
     var bytes:   ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&bytes, source)
+    expect encoder.writeAll(ref bytes, source)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let decoded = expect decoder.readAll!{TagBinTypedBorrowedString}(unwrap bytes.toSlice())
@@ -1658,7 +1658,7 @@ struct TagBinTypedCompressedRootType
 
     var edited:        ConcatBuffer
     var editedEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect editedEncoder.writeAll(&edited, decoded[])
+    expect editedEncoder.writeAll(ref edited, deref decoded)
     var reopenedDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let reopened = expect reopenedDecoder.readAll!{TagBinTypedBorrowedString}(unwrap edited.toSlice())
     defer Memory.delete(reopened)
@@ -1668,14 +1668,14 @@ struct TagBinTypedCompressedRootType
 #test
 {
     let source      = TagBinTypedBorrowedString{text: "replace the old borrowed owner"}
-    let bytes       = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinTypedBorrowedString))
+    let bytes       = expect Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinTypedBorrowedString))
     var destination = TagBinTypedBorrowedString{text: "initial"}
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let reader:  Serialization.IDecoder = &decoder
+    let reader:  Serialization.IDecoder = ref decoder
     for 5
     {
         expect reader.start(bytes.toSlice())
-        expect reader.read(&destination, #typeof(TagBinTypedBorrowedString))
+        expect reader.read(ref destination, #typeof(TagBinTypedBorrowedString))
         expect reader.end()
         Swag.require(destination.text == source.text)
         Swag.require(destination.unknown.count == 1 and destination.unknown[0].ownsStringView)
@@ -1687,7 +1687,7 @@ struct TagBinTypedCompressedRootType
     let valid = TagBinTypedRuneRecord{value: cast(rune, 0x1F642_u32)}
     var validBytes: ConcatBuffer
     var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&validBytes, valid)
+    expect encoder.writeAll(ref validBytes, valid)
     var decoded: Serialization.Decoder!{Serialization.Read.TagBin}
     let roundtrip = expect decoded.readAll!{TagBinTypedRuneRecord}(unwrap validBytes.toSlice())
     defer Memory.delete(roundtrip)
@@ -1697,15 +1697,15 @@ struct TagBinTypedCompressedRootType
     var invalidOutput:  ConcatBuffer
     var invalidEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     var error:          Swag.Error
-    discard catch invalidEncoder.writeAll(&invalidOutput, invalid) as error
+    discard catch invalidEncoder.writeAll(ref invalidOutput, invalid) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     let typeId      = expect Guid128.parse("c7d8e9fa-0b1c-2d3e-4f50-61728394a5b6")
     var invalidWire = expect Serialization.Value.record(typeId, 0)
     expect invalidWire.addField(1, Serialization.Value.fromU64(0xD800))
-    let malformed = expect Serialization.TagBin.encode(&invalidWire)
+    let malformed = expect Serialization.TagBin.encode(ref invalidWire)
     var invalidDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    discard catch invalidDecoder.readAll!{TagBinTypedRuneRecord}(malformed.toSlice()) as error
+    discard catch invalidDecoder.readAll!{TagBinTypedRuneRecord}(malformed.toSlice()) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1714,29 +1714,29 @@ struct TagBinTypedCompressedRootType
     let source = TagBinTypedRuneRecord{value: cast(rune, 0x1F642_u32)}
     var bytes:   ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&bytes, source)
+    expect encoder.writeAll(ref bytes, source)
     var trailing: Array!{u8}
     trailing.add(bytes.toSlice())
     trailing.add(0xAA)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    discard catch decoder.readAll!{TagBinTypedRuneRecord}(trailing.toSlice()) as error
+    discard catch decoder.readAll!{TagBinTypedRuneRecord}(trailing.toSlice()) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
 #test
 {
     let newer = TagBinTypedNewShape{count: 19, displayName: String.from("renamed by stable ID"), enabled: true}
-    let bytes = expect Serialization.TagBin.encodeTyped(&newer, #typeof(TagBinTypedNewShape))
+    let bytes = expect Serialization.TagBin.encodeTyped(ref newer, #typeof(TagBinTypedNewShape))
     var older = TagBinTypedOldShape{name: String.from("default")}
-    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &older, #typeof(TagBinTypedOldShape))
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref older, #typeof(TagBinTypedOldShape))
     Swag.require(older.count == newer.count)
     Swag.require(older.name == newer.displayName)
 
-    let oldBytes = expect Serialization.TagBin.encodeTyped(&older, #typeof(TagBinTypedOldShape))
+    let oldBytes = expect Serialization.TagBin.encodeTyped(ref older, #typeof(TagBinTypedOldShape))
     var newShape = TagBinTypedNewShape{enabled: true}
-    expect Serialization.TagBin.decodeTyped(oldBytes.toSlice(), &newShape, #typeof(TagBinTypedNewShape))
+    expect Serialization.TagBin.decodeTyped(oldBytes.toSlice(), ref newShape, #typeof(TagBinTypedNewShape))
     Swag.require(newShape.count == older.count and newShape.displayName == older.name)
 
     // Missing fields retain caller defaults; future fields from the new shape were skipped above.
@@ -1746,30 +1746,30 @@ struct TagBinTypedCompressedRootType
 #test
 {
     var error: Swag.Error
-    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaMissingTypeId)) as error
+    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaMissingTypeId)) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     error = {}
-    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaInvalidTypeId)) as error
+    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaInvalidTypeId)) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     error = {}
-    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaZeroTypeId)) as error
+    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaZeroTypeId)) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
 #test
 {
     var error: Swag.Error
-    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaMissingFieldId)) as error
+    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaMissingFieldId)) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     error = {}
-    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaZeroFieldId)) as error
+    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaZeroFieldId)) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     error = {}
-    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaDuplicateFieldIds)) as error
+    discard catch Serialization.validateTagBinSchema(#typeof(TagBinSchemaDuplicateFieldIds)) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1777,7 +1777,7 @@ struct TagBinTypedCompressedRootType
 {
     let duplicateTypes = [#typeof(TagBinSchemaDuplicateTypeA), #typeof(TagBinSchemaDuplicateTypeB)]
     var error: Swag.Error
-    discard catch Serialization.validateTagBinTypeSet(duplicateTypes) as error
+    discard catch Serialization.validateTagBinTypeSet(duplicateTypes) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1786,7 +1786,7 @@ struct TagBinTypedCompressedRootType
     let atLimit = TagBinDepthNode127{}
     var bytes:   ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&bytes, atLimit)
+    expect encoder.writeAll(ref bytes, atLimit)
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let decoded = expect decoder.readAll!{TagBinDepthNode127}(unwrap bytes.toSlice())
     defer Memory.delete(decoded)
@@ -1795,13 +1795,13 @@ struct TagBinTypedCompressedRootType
     var rejected:        ConcatBuffer
     var rejectedEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     var error:           Swag.Error
-    discard catch rejectedEncoder.writeAll(&rejected, overLimit) as error
+    discard catch rejectedEncoder.writeAll(ref rejected, overLimit) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     // Embed the maximum-depth Node127 value in one additional record so the reader
     // receives a valid checksum and framing but a value at depth 129.
     let generic     = expect Serialization.TagBin.decode(unwrap bytes.toSlice())
-    let nestedValue = Serialization.TagBin.encodeValueBytes(&generic)
+    let nestedValue = Serialization.TagBin.encodeValueBytes(ref generic)
     Swag.require(not nestedValue.isEmpty())
     var rootPayload: Array!{u8}
 
@@ -1817,28 +1817,28 @@ struct TagBinTypedCompressedRootType
         output.add(cast(u8, current))
     }
 
-    appendTestVarint(&rootPayload, 1)
-    appendTestVarint(&rootPayload, 1)
-    appendTestVarint(&rootPayload, nestedValue.count)
+    appendTestVarint(ref rootPayload, 1)
+    appendTestVarint(ref rootPayload, 1)
+    appendTestVarint(ref rootPayload, nestedValue.count)
     rootPayload.add(nestedValue.toSlice())
 
     let rootTypeId = expect Guid128.parse("00000000-0000-0000-0000-000000000080")
     var tooDeep: Array!{u8}
     tooDeep.add("SWAGTB2\0")
-    var stream = ByteStream.openWrite(&tooDeep)
+    var stream = ByteStream.openWrite(ref tooDeep)
     stream.setPosition(tooDeep.count)
     stream.writeLittleEndian(2_u16)
     stream.writeLittleEndian(0_u16)
     stream.writeLittleEndian(0_u32)
     tooDeep.add(rootTypeId.bytes)
-    stream = ByteStream.openWrite(&tooDeep)
+    stream = ByteStream.openWrite(ref tooDeep)
     stream.setPosition(tooDeep.count)
     stream.writeLittleEndian(0_u32)
     stream.writeLittleEndian(rootPayload.count)
     stream.writeLittleEndian(Hash.crc32c(rootPayload.toSlice()))
     tooDeep.add(rootPayload.toSlice())
     var deepDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    discard catch deepDecoder.readAll!{TagBinDepthNode128}(tooDeep.toSlice()) as error
+    discard catch deepDecoder.readAll!{TagBinDepthNode128}(tooDeep.toSlice()) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -1847,33 +1847,33 @@ struct TagBinTypedCompressedRootType
     var unknown = Serialization.Value.array()
     expect unknown.appendMove(Serialization.Value.fromU64(7))
     var encodeNodes = 1_u64
-    let overBudget  = Serialization.TagBin.encodeValueBytesWithBudget(&unknown, &encodeNodes, 0, 2)
+    let overBudget  = Serialization.TagBin.encodeValueBytesWithBudget(ref unknown, ref encodeNodes, 0, 2)
     Swag.require(overBudget.isEmpty())
 
-    let raw         = Serialization.TagBin.encodeValueBytes(&unknown)
+    let raw         = Serialization.TagBin.encodeValueBytes(ref unknown)
     var decodeNodes = 1_u64
     var error: Swag.Error
-    discard catch Serialization.TagBin.decodeValueBytesWithBudget(raw.toSlice(), &decodeNodes, 0, 2) as error
+    discard catch Serialization.TagBin.decodeValueBytesWithBudget(raw.toSlice(), ref decodeNodes, 0, 2) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
 #test
 {
     var allocationBytes = 0_u64
-    expect Serialization.TagBin.chargeDecodedAllocationBudget(&allocationBytes, 31, 126)
+    expect Serialization.TagBin.chargeDecodedAllocationBudget(ref allocationBytes, 31, 126)
     Swag.require(allocationBytes == 126)
 
     var error: Swag.Error
-    discard catch Serialization.TagBin.chargeDecodedAllocationBudget(&allocationBytes, 0, 189) as error
+    discard catch Serialization.TagBin.chargeDecodedAllocationBudget(ref allocationBytes, 0, 189) into error
     Swag.require(error.value() is Errors.SerializationError)
 
     var nodeCount = 0_u64
     allocationBytes = 0
     var value = Serialization.Value.fromBytes([0x2A_u8])
-    let wire  = Serialization.TagBin.encodeValueBytes(&value)
-    let first = expect Serialization.TagBin.decodeValueBytesWithSharedBudget(wire.toSlice(), &nodeCount, &allocationBytes, 0, Serialization.TagBin.MaxNodes, 131)
+    let wire  = Serialization.TagBin.encodeValueBytes(ref value)
+    let first = expect Serialization.TagBin.decodeValueBytesWithSharedBudget(wire.toSlice(), ref nodeCount, ref allocationBytes, 0, Serialization.TagBin.MaxNodes, 131)
     discard first
     Swag.require(allocationBytes > 0)
-    discard catch Serialization.TagBin.decodeValueBytesWithSharedBudget(wire.toSlice(), &nodeCount, &allocationBytes, 0, Serialization.TagBin.MaxNodes, 131) as error
+    discard catch Serialization.TagBin.decodeValueBytesWithSharedBudget(wire.toSlice(), ref nodeCount, ref allocationBytes, 0, Serialization.TagBin.MaxNodes, 131) into error
     Swag.require(error.value() is Errors.SerializationError)
 }

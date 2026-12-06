@@ -32,14 +32,14 @@ private
     func detectCpuFeatures()->u32
     {
         var registers: [4] u32
-        Swag.__x64CpuId(&registers, 0, 0)
+        Swag.__x64CpuId(ref registers, 0, 0)
         let maxLeaf = registers[0]
         var bits    = CpuFeaturesDetected
         var osXsave = false
 
         if maxLeaf >= 1
         {
-            Swag.__x64CpuId(&registers, 1, 0)
+            Swag.__x64CpuId(ref registers, 1, 0)
             let ecx = registers[2]
             osXsave = (ecx & XsaveFlags) == XsaveFlags
             if ecx & (1_u32 << 25)
@@ -55,7 +55,7 @@ private
 
         if maxLeaf >= 7
         {
-            Swag.__x64CpuId(&registers, 7, 0)
+            Swag.__x64CpuId(ref registers, 7, 0)
             let ebx = registers[1]
             let ecx = registers[2]
             if ebx & (1_u32 << 29)
@@ -105,7 +105,7 @@ private
             }
         }
 
-        Swag.atomicStore(&cpuFeatureBits, bits)
+        Swag.atomicStore(ref cpuFeatureBits, bits)
         return bits
     }
 }
@@ -117,7 +117,7 @@ private
 #[Swag.Inline]
 public func hasCpuFeature(feature: CpuFeature)->bool
 {
-    var bits = Swag.atomicLoad(&cpuFeatureBits)
+    var bits = Swag.atomicLoad(ref cpuFeatureBits)
     if not bits
     {
         bits = detectCpuFeatures()

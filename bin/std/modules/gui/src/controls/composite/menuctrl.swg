@@ -42,7 +42,7 @@ public struct PopupMenuItem
         rightName:  RichString     // Optional right-aligned shortcut label.
 
         // Re-reads 'name' on every layout, or `null` when the label was set once.
-        nameResolver: MenuLabelResolver?
+        nameResolver: maybe MenuLabelResolver
 
         late popup: *MenuCtrl     // Child menu this item opens, for a submenu item.
         pos:        f32           // Leading edge along the menu axis, set by the layout pass.
@@ -59,7 +59,7 @@ public struct PopupMenuItem
     submenuOpensLeft: bool       // Resolved opening side used by layout and painting.
     commandId:        String     // Owns a dynamically supplied identifier for as long as this item exists.
     note:             bool       // Readable information in a popup, never chosen.
-    widget:           *Wnd?      // Interactive child placed in this popup row.
+    widget:           maybe *Wnd      // Interactive child placed in this popup row.
     dismissOnClick:   bool       // Whether a click in the child dismisses the popup.
     widgetFullWidth:  bool       // Whether the child spans the popup content instead of the text column.
 }
@@ -72,7 +72,7 @@ public struct MenuCtrl
         using frameWnd: FrameWnd     // Embedded frame behavior and presentation.
 
         sigCommandSelected: SigArray!{func||(*Wnd, WndId)}         // Emitted after a command is selected.
-        onPrepareItem:      (func(*MenuCtrl, *PopupMenuItem))?     // Updates an item before menu layout is computed.
+        onPrepareItem:      maybe func(*MenuCtrl, *PopupMenuItem)     // Updates an item before menu layout is computed.
 
         readonly
         {
@@ -87,20 +87,20 @@ public struct MenuCtrl
     selectedIdx:             u32   = Swag.U32.Max     // Item selected by keyboard navigation.
     bar:                     bool                     // Whether this control is a persistent menu bar.
     endModal:                bool                     // Whether the active modal loop should end.
-    endModalResult:          WndId?                   // Selected command, or `null` when dismissed.
-    ownerMenu:               *MenuCtrl?               // Parent menu for a submenu.
-    subVisible:              *MenuCtrl?               // Currently visible submenu.
-    timer:                   *Timer?                  // Delayed submenu-opening timer.
+    endModalResult:          maybe WndId                   // Selected command, or `null` when dismissed.
+    ownerMenu:               maybe *MenuCtrl               // Parent menu for a submenu.
+    subVisible:              maybe *MenuCtrl               // Currently visible submenu.
+    timer:                   maybe *Timer                  // Delayed submenu-opening timer.
     dirtyLayout:             bool                     // Whether item bounds need recomputing.
     paintByFrame:            bool                     // Whether the frame paints an anchored popup.
     popupBarItemIdx:         u32   = Swag.U32.Max     // Owning menu-bar item for an anchored popup.
     popupBarItemSurfaceRect: Math.Rectangle           // Owning menu-bar item bounds in surface coordinates.
-    popupAnchorButton:       *IconButton?             // Icon button identified while its popup is open.
+    popupAnchorButton:       maybe *IconButton             // Icon button identified while its popup is open.
     popupButtonOpensUp:      bool                     // Whether an anchored menu opens above its button.
-    accessKeyRestoreFocus:   *Wnd? = null             // Focus to restore when an access-key-opened bar menu closes.
+    accessKeyRestoreFocus:   maybe *Wnd = null             // Focus to restore when an access-key-opened bar menu closes.
     ignoreNextRelease:       bool                     // Whether to ignore the release that opened the popup.
     popupHasGlyphs:          bool                     // Whether visible popup entries need the shared glyph column.
-    widgetHoverTarget:       *Wnd?                    // Deepest hosted child currently under the pointer.
+    widgetHoverTarget:       maybe *Wnd                    // Deepest hosted child currently under the pointer.
     widgetPointerPos:        Math.Point               // Last pointer position delivered to the hosted child.
 }
 
@@ -123,8 +123,8 @@ public impl IWnd for MenuCtrl
         let clientRect = .clientRect()
         if .backgroundStyle != .Transparent
         {
-            theme.drawSubRect(painter, clientRect, &rects.menuBar_Bk, colors.menuBar_Bk)
-            theme.drawSubRect(painter, clientRect, &rects.menuBar_Border, colors.menuBar_Border)
+            theme.drawSubRect(painter, clientRect, ref rects.menuBar_Bk, colors.menuBar_Bk)
+            theme.drawSubRect(painter, clientRect, ref rects.menuBar_Border, colors.menuBar_Border)
         }
 
         var labelPos:       Math.Rectangle
@@ -165,16 +165,16 @@ public impl IWnd for MenuCtrl
             backPos.width += metrics.menuBar_SpaceBetween
             if selected and it.popup != null and .subVisible == it.popup
             {
-                theme.drawSubRect(painter, backPos, &rects.btnIcon_RoundSquareBk, colors.menuPopup_Bk)
+                theme.drawSubRect(painter, backPos, ref rects.btnIcon_RoundSquareBk, colors.menuPopup_Bk)
             }
             else if selected and (it.popup != null)
             {
-                theme.drawSubRect(painter, backPos, &rects.menuBar_PopupSelectedBk, colors.menuPopup_Bk)
-                theme.drawSubRect(painter, backPos, &rects.menuBar_PopupSelectedBorder, colors.menuPopup_Border, interpol: .Pixel)
+                theme.drawSubRect(painter, backPos, ref rects.menuBar_PopupSelectedBk, colors.menuPopup_Bk)
+                theme.drawSubRect(painter, backPos, ref rects.menuBar_PopupSelectedBorder, colors.menuPopup_Border, interpol: .Pixel)
             }
             else
             {
-                theme.drawSubRect(painter, backPos, &rects.menuBar_SelectedBk, colorSel)
+                theme.drawSubRect(painter, backPos, ref rects.menuBar_SelectedBk, colorSel)
             }
 
             // Icon
@@ -186,12 +186,12 @@ public impl IWnd for MenuCtrl
             }
 
             // Text
-            theme.setTextColors(&format, colorText)
+            theme.setTextColors(ref format, colorText)
             format.horzAlignment = .Left
             format.vertAlignment = .Center
             format.flags         = .Clip
             format.font          = .font()
-            drawAccessKeyText(painter, labelPos, &it.name, format, it.accessKey, .surface?.accessKeysVisible orelse false)
+            drawAccessKeyText(painter, labelPos, ref it.name, format, it.accessKey, .surface?.accessKeysVisible orelse false)
         }
     }
 
@@ -206,7 +206,7 @@ public impl IWnd for MenuCtrl
         // an additional shadow around it would give it a different elevation from the menu.
         if not .paintByFrame
         {
-            let subRect      = &theme.rects.menuPopup_Shadow
+            let subRect      = ref theme.rects.menuPopup_Shadow
             let anchorHeight = .getPopupBarAnchorHeight()
             let shadowY      = .popupButtonOpensUp ? 0 : anchorHeight
             theme.drawSubRect(painter, Math.Rectangle{0, shadowY, .position.width, .position.height - anchorHeight}, subRect, colors.menuPopup_Shadow)
@@ -216,8 +216,8 @@ public impl IWnd for MenuCtrl
         var clientRect = .getPopupBodyRect()
         if not .paintByFrame
         {
-            theme.drawSubRect(painter, clientRect, &rects.menuPopup_Bk, colors.menuPopup_Bk)
-            theme.drawSubRect(painter, clientRect, &rects.menuPopup_Border, colors.menuPopup_Border, interpol: .Pixel)
+            theme.drawSubRect(painter, clientRect, ref rects.menuPopup_Bk, colors.menuPopup_Bk)
+            theme.drawSubRect(painter, clientRect, ref rects.menuPopup_Border, colors.menuPopup_Border, interpol: .Pixel)
         }
 
         .paintPopupBarAnchor(painter)
@@ -284,7 +284,7 @@ public impl IWnd for MenuCtrl
             backPos.y      -= metrics.menuPopup_SpaceLines * 0.5
             backPos.height += metrics.menuPopup_SpaceLines
             backPos.inflate(.paddingSel, 0)
-            theme.drawSubRect(painter, backPos, &rects.menuPopup_HotBk, colorSel)
+            theme.drawSubRect(painter, backPos, ref rects.menuPopup_HotBk, colorSel)
 
             var iconPos = labelPos
             iconPos.x += metrics.menuPopup_IconMargin
@@ -301,12 +301,12 @@ public impl IWnd for MenuCtrl
 
             // Text
             var format: RichStringFormat
-            theme.setTextColors(&format, colorText)
+            theme.setTextColors(ref format, colorText)
             format.horzAlignment = .Left
             format.vertAlignment = .Center
             format.flags         = .Clip
             format.font          = .font()
-            drawAccessKeyText(painter, labelPos, &it.name, format, it.accessKey, .surface?.accessKeysVisible orelse false)
+            drawAccessKeyText(painter, labelPos, ref it.name, format, it.accessKey, .surface?.accessKeysVisible orelse false)
 
             // Everything standing on the entry's line — the check mark, the glyph, the
             // submenu arrow — is levelled with the wording, not with the row.
@@ -329,11 +329,11 @@ public impl IWnd for MenuCtrl
 
                 if it.rg.has(.ExclusiveGroup)
                 {
-                    theme.drawSubRect(painter, checkPos, &rects.btnRadio_CheckedMark, markerColor)
+                    theme.drawSubRect(painter, checkPos, ref rects.btnRadio_CheckedMark, markerColor)
                 }
                 else
                 {
-                    theme.drawSubRect(painter, checkPos, &rects.btnCheck_CheckedMark, markerColor)
+                    theme.drawSubRect(painter, checkPos, ref rects.btnCheck_CheckedMark, markerColor)
                 }
             }
 
@@ -357,7 +357,7 @@ public impl IWnd for MenuCtrl
                 format.vertAlignment = .Center
                 format.flags         = .Clip
                 format.font          = theme.createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
-                painter.drawRichString(labelPos, &it.rightName, format)
+                painter.drawRichString(labelPos, ref it.rightName, format)
             }
 
             // Submenu marker
@@ -421,7 +421,7 @@ public impl IWnd for MenuCtrl
         // The pointer can have entered a hosted child before the menu receives Leave.
         // That event ends the menu's hover and must not be sent to the new target.
         let widgetItem = evt.kind == .Leave ? null : .widgetItemAt(evt.surfacePos)
-        var widgetTarget: *Wnd?
+        var widgetTarget: maybe *Wnd
         if widgetItem
         {
             let pos    = .surfaceToLocal(evt.surfacePos)
@@ -574,7 +574,7 @@ public impl IWnd for MenuCtrl
 private impl MenuCtrl
 {
     // Finds a hosted child row under a surface point.
-    mtd widgetItemAt(surfacePos: Math.Point)->*PopupMenuItem?
+    mtd widgetItemAt(surfacePos: Math.Point)->maybe *PopupMenuItem
     {
         let index = .hitTestPopup(surfacePos)
         if index == Swag.U32.Max
@@ -592,7 +592,7 @@ private impl MenuCtrl
     }
 
     // Gives the hosted child under the pointer its normal enter, move, and leave events.
-    mtd updateWidgetHover(target: *Wnd?, surfacePos: Math.Point)
+    mtd updateWidgetHover(target: maybe *Wnd, surfacePos: Math.Point)
     {
         if target == .widgetHoverTarget
         {
@@ -604,7 +604,7 @@ private impl MenuCtrl
         {
             var leave = MouseEvent{kind: .Leave, surfacePos: surfacePos}
             leave.target = .widgetHoverTarget
-            .widgetHoverTarget.processEvent(&leave)
+            .widgetHoverTarget.processEvent(ref leave)
         }
 
         .widgetHoverTarget = target
@@ -613,7 +613,7 @@ private impl MenuCtrl
         {
             var enter = MouseEvent{kind: .Enter, surfacePos: surfacePos}
             enter.target = target
-            target.processEvent(&enter)
+            target.processEvent(ref enter)
         }
     }
 
@@ -833,7 +833,7 @@ impl MenuCtrl
 
         var format: RichStringFormat
         let colorText = i.disabled ? colors.popupItem_DisabledText : colors.menuBar_SelectedText
-        theme.setTextColors(&format, colorText)
+        theme.setTextColors(ref format, colorText)
         format.horzAlignment = .Left
         format.vertAlignment = .Center
         format.flags         = .Clip
@@ -846,10 +846,10 @@ impl MenuCtrl
             icon.paint(painter, labelPos.x, opticalTop(.font(), labelPos.vertCenter(), icon.sizeY), colorText)
         }
 
-        drawAccessKeyText(painter, labelPos, &i.name, format, i.accessKey, .surface?.accessKeysVisible orelse false)
+        drawAccessKeyText(painter, labelPos, ref i.name, format, i.accessKey, .surface?.accessKeysVisible orelse false)
     }
 
-    mtd setEndModal(result: WndId?)
+    mtd setEndModal(result: maybe WndId)
     {
         .clearWidgetHover()
         var p = me
@@ -1215,7 +1215,7 @@ impl MenuCtrl
 
             it.pos = x + metrics.menuBar_SpaceBetween * 0.5
             it.name.compute()
-            Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &it.name, rsf, deviceScale)
+            Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref it.name, rsf, deviceScale)
             it.size = it.name.boundRect.width
             x       = it.pos + it.size + metrics.menuBar_SpaceBetween * 0.5
         }
@@ -1297,7 +1297,7 @@ impl MenuCtrl
             it.size = Math.max(rsf.font.regular!.height, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines)
 
             it.name.compute()
-            Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &it.name, rsf, deviceScale)
+            Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref it.name, rsf, deviceScale)
             var w = it.name.boundRect.width
             if it.label
             {
@@ -1311,7 +1311,7 @@ impl MenuCtrl
                 var shortcutFormat = rsf
                 shortcutFormat.font = .theme().createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
                 it.rightName.compute()
-                Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &it.rightName, shortcutFormat, deviceScale)
+                Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref it.rightName, shortcutFormat, deviceScale)
                 w += it.rightName.boundRect.width + rsf.font.regular.height * 3
             }
 
@@ -1407,7 +1407,7 @@ public impl MenuCtrl
     mtd const isModalEnded()->bool => .endModal
 
     // Returns the selected modal command, or null when dismissed or still running.
-    mtd const modalResult()->WndId? => .endModalResult
+    mtd const modalResult()->maybe WndId => .endModalResult
 
     // Handles popup navigation when the menu or an enclosing panel owns keyboard focus.
     //
@@ -1702,7 +1702,7 @@ public impl MenuCtrl
     // The menu opens in the root content view or, when it needs to cover the chrome, in the
     // root surface window. `owner`, or `parent` when omitted, routes its commands.
     #[Swag.Discardable]
-    func createPopup(parent: *Wnd, id: WndId? = null, owner: *Wnd? = null)->*MenuCtrl
+    func createPopup(parent: *Wnd, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
     {
         Swag.assert(parent != null)
         with let res = Wnd.create!{MenuCtrl}(parent.popupParent(), null, {}, id)
@@ -1720,7 +1720,7 @@ public impl MenuCtrl
 
     // Creates a persistent horizontal menu bar.
     #[Swag.Discardable]
-    func createBar(parent: *Wnd, pos: Math.Rectangle = {}, id: WndId? = null, owner: *Wnd? = null)->*MenuCtrl
+    func createBar(parent: *Wnd, pos: Math.Rectangle = {}, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
     {
         Swag.assert(parent != null)
         with let res = Wnd.create!{MenuCtrl}(parent, null, pos, id)
@@ -1794,7 +1794,7 @@ public impl MenuCtrl
     mtd addItem(id: WndId)->*PopupMenuItem => .addItem(null, id)
 
     // Adds commands whose labels, icons, and states come from their identifiers.
-    mtd addItems(ids: const [..] WndId)
+    mtd addItems(ids: [..] const WndId)
     {
         for id in ids
         {
@@ -1803,7 +1803,7 @@ public impl MenuCtrl
     }
 
     // Adds a command group followed by a separator.
-    mtd addGroup(ids: const [..] WndId)
+    mtd addGroup(ids: [..] const WndId)
     {
         .addItems(ids)
         .addSeparator()
@@ -1813,7 +1813,7 @@ public impl MenuCtrl
     //
     // Copies both the label and identifier, so temporary filesystem entries can fill a menu.
     #[Swag.Discardable]
-    mtd addItem(name: string?, id: WndId, icon: Icon = {}, rightName: string? = null, disabled = false, checked = false)->*PopupMenuItem
+    mtd addItem(name: maybe string, id: WndId, icon: Icon = {}, rightName: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
     {
         with let mitem = me.items.allocate()
         {
@@ -1838,7 +1838,7 @@ public impl MenuCtrl
     // of independent toggles. Add every entry of the group this way, the chosen one and the
     // others alike: the group still reserves its marker column so the wording stays aligned.
     #[Swag.Discardable]
-    mtd addRadioItem(name: string?, id: WndId, checked = false, rightName: string? = null, disabled = false)->*PopupMenuItem
+    mtd addRadioItem(name: maybe string, id: WndId, checked = false, rightName: maybe string = null, disabled = false)->*PopupMenuItem
     {
         let mitem = .addItem(name, id, rightName: rightName, disabled: disabled, checked: checked)
         mitem.rg = .ExclusiveGroup
@@ -1854,7 +1854,7 @@ public impl MenuCtrl
     // Use this rather than a literal for a label that has to follow a language switch; see
     // [[Gui.MenuLabelResolver]].
     #[Swag.Discardable]
-    mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, rightName: string? = null, disabled = false, checked = false)->*PopupMenuItem
+    mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, rightName: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
     {
         with let mitem = .addItem(name(), id, icon, rightName, disabled, checked)
         {
@@ -1868,7 +1868,7 @@ public impl MenuCtrl
     //
     // Copies the optional identifier so the item can outlive its source string.
     #[Swag.Discardable]
-    mtd addPopup(name: string?, popup: *MenuCtrl, icon: Icon = {}, id: WndId? = null)->*PopupMenuItem
+    mtd addPopup(name: maybe string, popup: *MenuCtrl, icon: Icon = {}, id: maybe WndId = null)->*PopupMenuItem
     {
         with let mitem = me.items.allocate()
         {
@@ -1891,7 +1891,7 @@ public impl MenuCtrl
     // once, so the six entries of an application bar would otherwise keep the language they
     // were built in while everything below them refreshes through the command state.
     #[Swag.Discardable]
-    mtd addPopup(name: MenuLabelResolver, popup: *MenuCtrl, icon: Icon = {}, id: WndId? = null)->*PopupMenuItem
+    mtd addPopup(name: MenuLabelResolver, popup: *MenuCtrl, icon: Icon = {}, id: maybe WndId = null)->*PopupMenuItem
     {
         with let mitem = .addPopup(name(), popup, icon, id)
         {
@@ -1993,7 +1993,7 @@ public impl MenuCtrl
     // alignment. A [[Gui.IconButtonArrowPosition.RightUpward]] marker prefers the upper side;
     // other markers prefer the lower side. When `autoDestroy` is true, the menu destroys
     // itself and its submenu tree after the modal loop.
-    mtd doModal(button: *IconButton, autoDestroy: bool = false)->WndId? => .doModalImpl({}, .TopLeft, autoDestroy, button, true)
+    mtd doModal(button: *IconButton, autoDestroy: bool = false)->maybe WndId => .doModalImpl({}, .TopLeft, autoDestroy, button, true)
 
     // Runs a popup menu modally at `surfacePos` and returns its selected command, or null when dismissed.
     //
@@ -2001,12 +2001,12 @@ public impl MenuCtrl
     // menu destroys itself and its submenu tree after the modal loop ends. By default the menu
     // also posts the selected command. Pass `dispatchCommand: false` to handle the returned
     // identifier in the caller's own context.
-    mtd doModal(surfacePos: Math.Point, pos = PopupPosition.TopLeft, autoDestroy: bool = false, dispatchCommand = true)->WndId?
+    mtd doModal(surfacePos: Math.Point, pos = PopupPosition.TopLeft, autoDestroy: bool = false, dispatchCommand = true)->maybe WndId
     {
         return .doModalImpl(surfacePos, pos, autoDestroy, null, dispatchCommand)
     }
 
-    private mtd doModalImpl(surfacePos: Math.Point, pos: PopupPosition, autoDestroy: bool, button: *IconButton?, dispatchCommand: bool)->WndId?
+    private mtd doModalImpl(surfacePos: Math.Point, pos: PopupPosition, autoDestroy: bool, button: maybe *IconButton, dispatchCommand: bool)->maybe WndId
     {
         Swag.assert(not .bar)
 

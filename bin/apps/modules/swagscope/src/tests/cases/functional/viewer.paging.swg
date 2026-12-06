@@ -8,7 +8,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
 {
     let rect = stage.surfaceRect()
     var pt   = Math.Point{rect.x + x, rect.vertCenter()}
-    stage.surface!.surfaceToScreen(&pt)
+    stage.surface!.surfaceToScreen(ref pt)
     return pt
 }
 
@@ -19,7 +19,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
     let fileName = createPdfFixture()
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     let pdf    = assume cast(*PdfDocument.Panel, window.currentView)
     Swag.require(pdf.pageLabel.parent == window.currentInfo and pdf.pageLabel.text() == "p. 1 / 2")
     Swag.require(pdf.pageLabel.toolTip == appStrings().ui_GoToPage)
@@ -43,7 +43,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
     let fileName = createPdfFixture()
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     let pdf    = assume cast(*PdfDocument.Panel, window.currentView)
     let stage  = pdf.surfaceRect()
     let page   = pdf.pageBounds()
@@ -78,7 +78,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.pptx"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), true)
     let deck   = assume cast(*Pptx.Panel, window.currentView)
     deck.setTextMode(true)
     let least = deck.themeMetrics().pageEdge_MinWidth
@@ -93,12 +93,12 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
     let comic  = assume cast(*Comic.Panel, window.currentView)
     Swag.require(comic.pageLabel.text() == "p. 1 / 2" and comic.pageLabel.parent == window.currentInfo)
     Swag.require(comic.pageBounds().width > 0)
     comic.toggleReadingDirection()
     host.click(stagePoint(comic, comic.edges.reach().left * 0.5))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(comic.activePage == 1 and comic.pageLabel.text() == "p. 2 / 2")
 }

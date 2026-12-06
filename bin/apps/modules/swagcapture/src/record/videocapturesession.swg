@@ -1,9 +1,9 @@
 using Core, Core.Errors, Pixel, Video
 
 // Copies nearest-neighbour BGRA pixels between bottom-up, tightly packed images.
-internal func reduceBgraNearest(source: const *Image, destination: *Image, sourceColumns: const [*] u32)
+internal func reduceBgraNearest(source: *const Image, destination: *Image, sourceColumns: [*] const u32)
 {
-    let input        = cast(const [*] u32, source.pixels.storage())
+    let input        = cast([*] const u32, source.pixels.storage())
     let output       = cast([*] u32, destination.pixels.storage())
     let inputWidth   = cast(u64, source.width)
     let outputWidth  = cast(u64, destination.width)
@@ -82,7 +82,7 @@ impl VideoCaptureSession
     // `quantizationQp` is 0 for exact pictures or 1 through 51 for quantized pictures.
     // It does not select a target bitrate.
     // `sliceCount` divides a picture into 1 to 8 independently coded row bands.
-    func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: const [..] Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1)->VideoCaptureSession fail
+    func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: [..] const Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1)->VideoCaptureSession fail
     {
         let width           = cast(s32, area.width)
         let height          = cast(s32, area.height)
@@ -152,7 +152,7 @@ impl VideoCaptureSession
             .picture = Image.create(.outputWidth, .outputHeight, .BGRA8)
         }
 
-        reduceBgraNearest(&.sourcePicture, &.picture, .sourceColumns.storage())
+        reduceBgraNearest(ref .sourcePicture, ref .picture, .sourceColumns.storage())
     }
 
     // Open the native screen path and acquire its first image before the recording
@@ -160,7 +160,7 @@ impl VideoCaptureSession
     // frame periods; charging that setup to slot zero would manufacture drops.
     mtd primeSource()
     {
-        let target = .scaled ? &.sourcePicture : &.picture
+        let target = .scaled ? ref .sourcePicture : ref .picture
         catch .source.grabInto(target, copyUnchanged: false)
         {
             .sourceFailures += 1
@@ -183,7 +183,7 @@ impl VideoCaptureSession
         }
 
         var slot: FrameSlot
-        if not try .pacer.tryAccept(tick, &slot)
+        if not try .pacer.tryAccept(tick, ref slot)
         {
             return false
         }
@@ -255,7 +255,7 @@ impl VideoCaptureSession
         let outputSlot = FrameSlot{.submittedFrames, .nextVideoTime,
                                    slot.duration, 0}
         let grabStart  = Time.monotonicMicroseconds()
-        let grabTarget = .scaled ? &.sourcePicture : &.picture
+        let grabTarget = .scaled ? ref .sourcePicture : ref .picture
         catch .source.grabInto(grabTarget, copyUnchanged: false)
         {
             .sourceFailures += 1
@@ -342,7 +342,7 @@ impl VideoCaptureSession
     mtd const stoppedForLowStorage()->bool => .lowStorageStop
 
     // Appends complete interleaved PCM16 frames to a selected sound track.
-    mtd addAudioFrames(samples: const [..] s16, trackIndex: u32 = 0) fail
+    mtd addAudioFrames(samples: [..] const s16, trackIndex: u32 = 0) fail
         => try .recording.addAudioFrames(samples, trackIndex)
 
     // Makes completed fragments durable without ending the capture.
@@ -366,14 +366,14 @@ impl VideoCaptureSession
             fail BadParameterError{"start the video capture encoder before submitting pictures"}
         }
 
-        try .encoder.start(&.recording)
+        try .encoder.start(ref .recording)
     }
 
     private mtd writeFrame(slot: FrameSlot, repeated: bool) fail
     {
         if .encoder.enabled
         {
-            try .encoder.add(&.picture, slot, repeated)
+            try .encoder.add(ref .picture, slot, repeated)
         }
         else if repeated
         {
@@ -381,7 +381,7 @@ impl VideoCaptureSession
         }
         else
         {
-            try .recording.addFrame(&.picture, slot)
+            try .recording.addFrame(ref .picture, slot)
         }
 
         .submittedFrames += 1

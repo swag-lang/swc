@@ -20,7 +20,7 @@ using Core
     nodes.add(#move root)
 
     var index: NodeIndex
-    let nodeAdded = index.add(&nodes[0], 0)
+    let nodeAdded = index.add(ref nodes[0], 0)
     Swag.require(nodeAdded)
 
     for i in NodeCount
@@ -31,7 +31,7 @@ using Core
         node.name     = Format.toString("entry_%", i)
         let position = nodes.count
         nodes.add(#move node)
-        let nodeAdded2 = index.add(&nodes[position], position)
+        let nodeAdded2 = index.add(ref nodes[position], position)
         Swag.require(nodeAdded2)
     }
 
@@ -53,7 +53,7 @@ using Core
     var i = 0_u64
     while i < NodeCount
     {
-        index.remove(&nodes[i + 1])
+        index.remove(ref nodes[i + 1])
         i += 2
     }
 

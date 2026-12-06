@@ -21,18 +21,18 @@ struct PairingAudit
 
 func lineWidth(line: string)->u32
 {
-    return cast(u32, cast(const [..] u8, line).count)
+    return cast(u32, cast([..] const u8, line).count)
 }
 
-func filledAt(schematic: const [..] string, row, column: u32)->bool
+func filledAt(schematic: [..] const string, row, column: u32)->bool
 {
-    let bytes = cast(const [..] u8, schematic[row])
+    let bytes = cast([..] const u8, schematic[row])
     return bytes[column] == '#'_u8
 }
 
-func rowIsFilledWith(schematic: const [..] string, row: u32, ch: u8)->bool
+func rowIsFilledWith(schematic: [..] const string, row: u32, ch: u8)->bool
 {
-    let bytes = cast(const [..] u8, schematic[row])
+    let bytes = cast([..] const u8, schematic[row])
     Swag.assert(bytes.count == SchematicWidth)
 
     for index in SchematicWidth
@@ -47,17 +47,17 @@ func rowIsFilledWith(schematic: const [..] string, row: u32, ch: u8)->bool
     return true
 }
 
-func isLockSchematic(schematic: const [..] string)->bool
+func isLockSchematic(schematic: [..] const string)->bool
 {
     return rowIsFilledWith(schematic, 0, '#'_u8) and rowIsFilledWith(schematic, SchematicHeight - 1, '.'_u8)
 }
 
-func isKeySchematic(schematic: const [..] string)->bool
+func isKeySchematic(schematic: [..] const string)->bool
 {
     return rowIsFilledWith(schematic, 0, '.'_u8) and rowIsFilledWith(schematic, SchematicHeight - 1, '#'_u8)
 }
 
-func profileFromSchematic(schematic: const [..] string)->PinProfile
+func profileFromSchematic(schematic: [..] const string)->PinProfile
 {
     Swag.assert(schematic.count == SchematicHeight)
 
@@ -104,7 +104,7 @@ func fits(lockProfile, keyProfile: PinProfile)->bool
     return true
 }
 
-func auditPairings(lockProfiles: const [..] PinProfile, keyProfiles: const [..] PinProfile)->PairingAudit
+func auditPairings(lockProfiles: [..] const PinProfile, keyProfiles: [..] const PinProfile)->PairingAudit
 {
     var result: PairingAudit
     result.lockCount = cast(u32, lockProfiles.count)

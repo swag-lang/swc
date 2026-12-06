@@ -9,10 +9,10 @@ using Core, Pixel, Pdf
     var zlib:    Compress.ZLib
     let samples         = expect zlib.compress(rows)
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 4 /ImageMask true /BitsPerComponent 1 /Decode [1 0] /Filter /FlateDecode", samples.toSlice())
-    addObject(&objects, 6, "<< /Type /ExtGState /ca 0.502 /BM /Multiply >>")
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 4 /ImageMask true /BitsPerComponent 1 /Decode [1 0] /Filter /FlateDecode", samples.toSlice())
+    addObject(ref objects, 6, "<< /Type /ExtGState /ca 0.502 /BM /Multiply >>")
     let content = "q 1 0 0 rg 32 0 0 16 4 4 cm /M Do Q q 0 1 0 rg 32 0 0 16 42 4 cm /M Do Q q /Half gs 0 0 1 rg 32 0 0 16 82 4 cm /M Do Q"
-    let bytes   = singlePagePdf("/XObject << /M 5 0 R >> /ExtGState << /Half 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes   = singlePagePdf("/XObject << /M 5 0 R >> /ExtGState << /Half 6 0 R >>", cast([..] const u8, content), objects.toSlice())
     var source  = expect Document.decode(bytes.toSlice())
     let page    = source.editPage(0)
     let red     = Color.fromRgb(255, 0, 0)
@@ -33,7 +33,7 @@ using Core, Pixel, Pdf
 
     let saved    = expect source.encode()
     let restored = expect Document.decode(saved.toSlice())
-    let result   = &restored.pages[0]
+    let result   = ref restored.pages[0]
     Swag.require(result.items.count == 4)
     Swag.require(result.items[0].image.encoded().stencilTint == red.argb)
     Swag.require(result.items[1].image.encoded().stencilTint == green.argb)
@@ -58,11 +58,11 @@ using Core, Pixel, Pdf
     var zlib:    Compress.ZLib
     let samples = expect zlib.compress([0xAA_u8, 0x55, 0x0F, 0xF0])
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 4 /ImageMask true /BitsPerComponent 1 /Filter /FlateDecode", samples.toSlice())
-    addObject(&objects, 6, "<< /Type /ExtGState /SMask << /S /Luminosity /G 7 0 R >> >>")
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 32 16] /Group << /S /Transparency /CS /DeviceGray >>", cast(const [..] u8, "1 g 0 0 16 16 re f"))
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 4 /ImageMask true /BitsPerComponent 1 /Filter /FlateDecode", samples.toSlice())
+    addObject(ref objects, 6, "<< /Type /ExtGState /SMask << /S /Luminosity /G 7 0 R >> >>")
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 32 16] /Group << /S /Transparency /CS /DeviceGray >>", cast([..] const u8, "1 g 0 0 16 16 re f"))
     let content = "q /Fade gs 1 0 0 rg 32 0 0 16 0 0 cm /M Do Q"
-    let bytes   = singlePagePdf("/XObject << /M 5 0 R >> /ExtGState << /Fade 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes   = singlePagePdf("/XObject << /M 5 0 R >> /ExtGState << /Fade 6 0 R >>", cast([..] const u8, content), objects.toSlice())
     let source  = expect Document.decode(bytes.toSlice())
     let item    = onlyItem(source.pages[0], .Image)
     Swag.require(not item.image.encoded().stencilTint)

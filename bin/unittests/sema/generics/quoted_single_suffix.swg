@@ -1,6 +1,6 @@
 #global private
 
-struct(T) QuotedSingleSuffixBox
+struct QuotedSingleSuffixBox!{T}
 {
     value: T
 }

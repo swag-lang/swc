@@ -15,13 +15,13 @@ private func wallClockFields(value: Linux.tm, millisecond: u16)->WallClockFields
 internal func readWallClock(kind: WallClockKind)->WallClockFields
 {
     var now: Linux.timespec
-    if Linux.clock_gettime(Linux.CLOCK_REALTIME, &now) != 0
+    if Linux.clock_gettime(Linux.CLOCK_REALTIME, ref now) != 0
     {
         Swag.panic("cannot read the wall clock", #curlocation)
     }
 
     var calendar: Linux.tm
-    let converted = kind == .Utc ? Linux.gmtime_r(&now.tv_sec, &calendar) : Linux.localtime_r(&now.tv_sec, &calendar)
+    let converted = kind == .Utc ? Linux.gmtime_r(ref now.tv_sec, ref calendar) : Linux.localtime_r(ref now.tv_sec, ref calendar)
     if not converted or calendar.tm_year < -1899 or calendar.tm_year > 8099 or calendar.tm_sec > 59
     {
         Swag.panic("wall clock is outside the supported calendar range", #curlocation)
@@ -47,9 +47,9 @@ internal func localWallClock(utc: WallClockFields)->WallClockFields
     universal.tm_sec  = utc.second
 
     // Valid Core dates fit 64-bit time_t. -1 is also a valid instant in 1969.
-    let seconds   = Linux.timegm(&universal)
+    let seconds   = Linux.timegm(ref universal)
     var local: Linux.tm
-    let converted = Linux.localtime_r(&seconds, &local)
+    let converted = Linux.localtime_r(ref seconds, ref local)
     if not converted or local.tm_year < -1899 or local.tm_year > 8099 or local.tm_sec > 59
     {
         return utc
@@ -62,7 +62,7 @@ internal func dateTimeFromUnix(seconds: s64, nanoseconds: u32)->DateTime
 {
     var result:   #returntype
     var calendar: Linux.tm
-    if not Linux.gmtime_r(&seconds, &calendar) or
+    if not Linux.gmtime_r(ref seconds, ref calendar) or
        calendar.tm_year < -1899 or
        calendar.tm_year > 8099 or
        calendar.tm_sec > 59

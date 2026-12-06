@@ -3,7 +3,7 @@
 enum Sparse { First = 10, Second = 50, Third = 100 }
 enum Other { Small = 2, Large = 8 }
 
-func(T) memberWithValue(raw: u64)->T
+func memberWithValue!{T}(raw: u64)->T
 {
     for value in T where cast(u64, value) == raw
     {

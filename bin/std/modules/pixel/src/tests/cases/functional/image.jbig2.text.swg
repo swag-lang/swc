@@ -17,8 +17,8 @@ using Core, Core.Errors
     var region     = expect Base64.decode(Region)
     let expected   = expect Base64.decode(Expected)
     var budget     = 10_000_u64
-    let symbols    = expect Jbig2.decodeSymbolDictionary(dictionary.toSlice(), &budget)
-    let pixels     = expect Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), &budget)
+    let symbols    = expect Jbig2.decodeSymbolDictionary(dictionary.toSlice(), ref budget)
+    let pixels     = expect Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), ref budget)
     Swag.require(symbols.count == 8)
     Swag.require(Slice.equals(pixels.toSlice(), expected.toSlice()))
 
@@ -29,14 +29,14 @@ using Core, Core.Errors
         let flags = 0x0800_u16 | unsupported
         dictionary[0] = cast(u8, flags >> 8)
         dictionary[1] = cast(u8, flags & 255)
-        discard catch Jbig2.decodeSymbolDictionary(dictionary.toSlice(), &budget) as error
+        discard catch Jbig2.decodeSymbolDictionary(dictionary.toSlice(), ref budget) into error
         Swag.require(error.value() is UnsupportedFormatError and budget == available)
     }
 
     for unsupported in [0x01_u8, 0x02, 0x20, 0x40]
     {
         region[1] = 0x04_u8 | unsupported
-        discard catch Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), &budget) as error
+        discard catch Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), ref budget) into error
         Swag.require(error.value() is UnsupportedFormatError and budget == available)
     }
 }

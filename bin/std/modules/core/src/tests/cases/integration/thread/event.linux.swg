@@ -11,7 +11,7 @@ struct LinuxEventProbe
     observed:  u32
 }
 
-func linuxEventWaiter(thread: const *Threading.Thread)
+func linuxEventWaiter(thread: *const Threading.Thread)
 {
     let probe = cast(*LinuxEventProbe, unwrap thread.userParam)
     for probe.rounds
@@ -37,9 +37,9 @@ internal impl Sync.Event
         watch.start()
         while watch.elapsedMilliseconds() < 2000
         {
-            Swag.require(Linux.pthread_mutex_lock(&state.mutex) == 0)
+            Swag.require(Linux.pthread_mutex_lock(ref state.mutex) == 0)
             let ready = state.waiters == count
-            Swag.require(Linux.pthread_mutex_unlock(&state.mutex) == 0)
+            Swag.require(Linux.pthread_mutex_unlock(ref state.mutex) == 0)
             if ready
             {
                 return true
@@ -79,7 +79,7 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
     probe.event.signal()
     probe.event.signal()
     var thread: Threading.Thread
-    expect thread.init(&linuxEventWaiter, &probe)
+    expect thread.init(ref linuxEventWaiter, ref probe)
     expect thread.start()
     let waiting   = probe.event.waitForTestWaiters(1)
     let firstOnly = probe.completed.load() == 1
@@ -103,20 +103,20 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
         var probe: LinuxEventProbe
         probe.event.init(manual: true)
         var threads: [3] Threading.Thread
-        for &thread in threads
+        for ref thread in threads
         {
-            expect thread.init(&linuxEventWaiter, &probe)
+            expect thread.init(ref linuxEventWaiter, ref probe)
             expect thread.start()
         }
 
         let waiting = probe.event.waitForTestWaiters(3)
         probe.event.signal()
         probe.event.reset()
-        let completed = waitForEventCompletion(&probe, 3)
+        let completed = waitForEventCompletion(ref probe, 3)
 
         // Release any stranded waiter before reporting a failed assertion.
         probe.event.signal()
-        for &thread in threads
+        for ref thread in threads
         {
             thread.wait()
         }
@@ -132,9 +132,9 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
     var probe: LinuxEventProbe
     probe.event.init()
     var threads: [3] Threading.Thread
-    for &thread in threads
+    for ref thread in threads
     {
-        expect thread.init(&linuxEventWaiter, &probe)
+        expect thread.init(ref linuxEventWaiter, ref probe)
         expect thread.start()
     }
 
@@ -144,7 +144,7 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
     {
         probe.event.signal()
         probe.event.reset()
-        each = waitForEventCompletion(&probe, i + 1) and each
+        each = waitForEventCompletion(ref probe, i + 1) and each
     }
 
     for 3
@@ -152,7 +152,7 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
         probe.event.signal()
     }
 
-    for &thread in threads
+    for ref thread in threads
     {
         thread.wait()
     }

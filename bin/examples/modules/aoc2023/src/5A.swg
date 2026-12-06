@@ -169,7 +169,7 @@ func day5A()
 
         if mode == .Invalid
         {
-            let seedField  = Tokenize.split(l[], ':'_u8)
+            let seedField  = Tokenize.split(deref l, ':'_u8)
             let seedTokens = Tokenize.split(seedField[1], ' '_u8)
             for seed in seedTokens
             {
@@ -179,7 +179,7 @@ func day5A()
             continue
         }
 
-        let mappingValues = Tokenize.split(l[], ' '_u8)
+        let mappingValues = Tokenize.split(deref l, ' '_u8)
         var mapping: Range
         mapping.destinationStart = expect StrConv.toU64(mappingValues[0])
         mapping.sourceStart      = expect StrConv.toU64(mappingValues[1])

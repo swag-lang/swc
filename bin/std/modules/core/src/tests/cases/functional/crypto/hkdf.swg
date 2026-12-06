@@ -91,7 +91,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
 
     var tooLong: [Crypto.HkdfSha512MaxOutputSize + 1] u8
     var error:   Swag.Error
-    discard catch Crypto.hkdfSha512(Salt, inputKeyMaterial, Info, tooLong) as error
+    discard catch Crypto.hkdfSha512(Salt, inputKeyMaterial, Info, tooLong) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     var maximum: [Crypto.HkdfSha512MaxOutputSize] u8
@@ -121,7 +121,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
 
     var tooLong: [Crypto.HkdfSha224MaxOutputSize + 1] u8
     var error:   Swag.Error
-    discard catch Crypto.hkdfSha224(Salt, inputKeyMaterial, Info, tooLong) as error
+    discard catch Crypto.hkdfSha224(Salt, inputKeyMaterial, Info, tooLong) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -148,6 +148,6 @@ func hkdfHexBytes(text: string)->Array!{u8}
 
     var tooLong: [Crypto.HkdfSha384MaxOutputSize + 1] u8
     var error:   Swag.Error
-    discard catch Crypto.hkdfSha384(Salt, inputKeyMaterial, Info, tooLong) as error
+    discard catch Crypto.hkdfSha384(Salt, inputKeyMaterial, Info, tooLong) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }

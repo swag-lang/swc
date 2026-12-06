@@ -1,6 +1,6 @@
 using Core
 
-private func allPackedAlphaOpaque(pixels: const [*] u32, count: u64)->bool
+private func allPackedAlphaOpaque(pixels: [*] const u32, count: u64)->bool
 {
     using Math.Simd
     if pixels[0] >> 24 != 255 or pixels[count - 1] >> 24 != 255
@@ -50,7 +50,7 @@ impl Image
         {
             let pixels = .pixels.storage()
             let count  = .byteCount / 4
-            if count >= 1024 and allPackedAlphaOpaque(cast(const [*] u32, pixels), count)
+            if count >= 1024 and allPackedAlphaOpaque(cast([*] const u32, pixels), count)
             {
                 .alphaMode = newMode
                 return
@@ -81,7 +81,7 @@ impl Image
         }
 
         var context = {image: me, oldMode: .alphaMode, newMode: newMode}
-        parallel for |&context| parIndex in cast(u64, .height)
+        parallel for |ref context| parIndex in cast(u64, .height)
         {
             let row    = cast(u32, parIndex)
             let image  = cast(*Image, context.image)

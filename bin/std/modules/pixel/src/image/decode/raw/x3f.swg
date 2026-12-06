@@ -16,14 +16,14 @@ private const X3fDirectoryHeaderBytes = 12_u64
 private const X3fDirectoryEntryBytes  = 12_u64
 private const X3fImageHeaderBytes     = 28_u64
 
-internal func hasX3fSignature(bytes: const [..] u8)->bool
+internal func hasX3fSignature(bytes: [..] const u8)->bool
 {
     return bytes.count >= 4 and Tiff.rd32(bytes.buffer, true) == X3fSignature
 }
 
-private func selectX3fExifPreview(bytes: const [..] u8, preferredSide: u32)->Candidate
+private func selectX3fExifPreview(bytes: [..] const u8, preferredSide: u32)->Candidate
 {
-    func readMakerNotePreview(bytes: const [..] u8)->Candidate fail
+    func readMakerNotePreview(bytes: [..] const u8)->Candidate fail
     {
         const Signature: [10] u8 = ['S', 'I', 'G', 'M', 'A', 0, 0, 0, 0, 3]
         var reader = Reader{bytes: bytes}
@@ -91,9 +91,9 @@ private func selectX3fExifPreview(bytes: const [..] u8, preferredSide: u32)->Can
     return thumbnail
 }
 
-internal func findX3fPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+internal func findX3fPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
-    func read32(data: const [..] u8, offset: u64)->u32 => Tiff.rd32(data.buffer + offset, true)
+    func read32(data: [..] const u8, offset: u64)->u32 => Tiff.rd32(data.buffer + offset, true)
 
     if bytes.count < 8
     {

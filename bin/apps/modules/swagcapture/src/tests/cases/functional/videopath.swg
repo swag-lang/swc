@@ -29,7 +29,7 @@ using Core, Gui, Pixel, Video
     var writer = expect Mp4.SoftwareRecording.createVideoOnly(source, 32, 16, 1_000_000)
     for frame in 3_u64
     {
-        expect writer.addFrame(&picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
+        expect writer.addFrame(ref picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
     }
 
     expect writer.flush()

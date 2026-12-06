@@ -7,7 +7,7 @@ namespace Reflection
 {
     // Mirror the public predicate to exercise its compiler-side constant folding.
     #[Swag.ConstExpr]
-    func isPod(type: typeinfo?)->bool
+    func isPod(type: maybe typeinfo)->bool
     {
         if not type
         {
@@ -20,7 +20,7 @@ namespace Reflection
     }
 
     #[Swag.ConstExpr]
-    func hasDynamicStorage(type: typeinfo?)->bool => type and (type.flags & Swag.TypeInfoFlags.HasDynamicStorage) ? true : false
+    func hasDynamicStorage(type: maybe typeinfo)->bool => type and (type.flags & Swag.TypeInfoFlags.HasDynamicStorage) ? true : false
 }
 
 #test

@@ -19,7 +19,7 @@ func propagateCount(ok: bool, code = 1)->s32 fail
     return 10
 }
 
-func propagateErrorCode(err: any?)->s32
+func propagateErrorCode(err: maybe any)->s32
 {
     if err is PropagateError as error
     {
@@ -40,15 +40,15 @@ func propagateSum(first, second: bool)->s32 fail
 {
     var errOutcome: Swag.Error
     var sum:        #decltype(expect propagateSum(true, true))
-    catch { sum = try propagateSum(true, true) } as errOutcome
+    catch { sum = try propagateSum(true, true) } into errOutcome
     let err = errOutcome.value()
     Swag.require(sum == 20 and err == null)
     var secondOutcome: Swag.Error
-    discard catch propagateSum(true, false) as secondOutcome
+    discard catch propagateSum(true, false) into secondOutcome
     let second = secondOutcome.value()
     Swag.require(propagateErrorCode(second) == 2)
     var firstOutcome: Swag.Error
-    discard catch propagateSum(false, true) as firstOutcome
+    discard catch propagateSum(false, true) into firstOutcome
     let first = firstOutcome.value()
     Swag.require(propagateErrorCode(first) == 1)
 }
@@ -58,7 +58,7 @@ func propagateSum(first, second: bool)->s32 fail
 func propagateAfterCatch(ok: bool)->s32 fail
 {
     var errOutcome: Swag.Error
-    let recovered = catch propagateCount(false, 3) as errOutcome orelse 0
+    let recovered = catch propagateCount(false, 3) into errOutcome orelse 0
     let err       = errOutcome.value()
     Swag.assert(recovered == 0 and propagateErrorCode(err) == 3)
     return propagateCount(ok, 4)
@@ -68,7 +68,7 @@ func propagateAfterCatch(ok: bool)->s32 fail
 {
     Swag.require((catch propagateAfterCatch(true) orelse 0) == 10)
     var errOutcome: Swag.Error
-    discard catch propagateAfterCatch(false) as errOutcome
+    discard catch propagateAfterCatch(false) into errOutcome
     let err = errOutcome.value()
     Swag.require(propagateErrorCode(err) == 4)
 }
@@ -82,7 +82,7 @@ func propagateIntoBlock(ok: bool)->s32 fail
     {
         discard propagateCount(ok, 5)
         reached = 1
-    } { return -propagateErrorCode(Swag.err) }
+    } as e { return -propagateErrorCode(e) }
     return reached + propagateCount(true)
 }
 
@@ -114,16 +114,16 @@ func propagateNested(reader: *PropagateReader, boxed: any)->s32 fail
 #test
 {
     var reader: PropagateReader
-    Swag.require((catch propagateNested(&reader, 5_s32) orelse 0) == 15)
+    Swag.require((catch propagateNested(ref reader, 5_s32) orelse 0) == 15)
 
     var castErrorOutcome: Swag.Error
-    discard catch propagateNested(&reader, "text") as castErrorOutcome
+    discard catch propagateNested(ref reader, "text") into castErrorOutcome
     let castError = castErrorOutcome.value()
     Swag.require(castError != null and propagateErrorCode(castError) == 0)
 
     reader.fails = true
     var readErrorOutcome: Swag.Error
-    discard catch propagateNested(&reader, 5_s32) as readErrorOutcome
+    discard catch propagateNested(ref reader, 5_s32) into readErrorOutcome
     let readError = readErrorOutcome.value()
     Swag.require(propagateErrorCode(readError) == 6)
 }
@@ -132,17 +132,17 @@ func propagateNested(reader: *PropagateReader, boxed: any)->s32 fail
 #[Swag.Propagate]
 func propagateDefer(ok: bool, log: *s32) fail
 {
-    defer #fail log[] += 100
-    defer log[] += 1
+    defer #fail deref log += 100
+    defer deref log += 1
     discard propagateCount(ok)
 }
 
 #test
 {
     var log = 0
-    discard catch propagateDefer(true, &log)
+    discard catch propagateDefer(true, ref log)
     Swag.require(log == 1)
-    discard catch propagateDefer(false, &log)
+    discard catch propagateDefer(false, ref log)
     Swag.require(log == 102)
 }
 
@@ -151,7 +151,7 @@ func propagateDefer(ok: bool, log: *s32) fail
 func propagateInline(ok: bool)->s32 fail => propagateCount(ok, 8) + 1
 
 #[Swag.Propagate]
-func(T) propagateGeneric(value: T, ok: bool)->T fail
+func propagateGeneric!{T}(value: T, ok: bool)->T fail
 {
     discard propagateCount(ok, 9)
     return value
@@ -161,13 +161,13 @@ func(T) propagateGeneric(value: T, ok: bool)->T fail
 {
     Swag.require((catch propagateInline(true) orelse 0) == 11)
     var inlineErrorOutcome: Swag.Error
-    discard catch propagateInline(false) as inlineErrorOutcome
+    discard catch propagateInline(false) into inlineErrorOutcome
     let inlineError = inlineErrorOutcome.value()
     Swag.require(propagateErrorCode(inlineError) == 8)
 
     Swag.require((catch propagateGeneric(3_s32, true) orelse 0) == 3)
     var genericErrorOutcome: Swag.Error
-    discard catch propagateGeneric(1.5_f32, false) as genericErrorOutcome
+    discard catch propagateGeneric(1.5_f32, false) into genericErrorOutcome
     let genericError = genericErrorOutcome.value()
     Swag.require(propagateErrorCode(genericError) == 9)
 }
@@ -183,7 +183,7 @@ func(T) propagateGeneric(value: T, ok: bool)->T fail
 {
     Swag.require((catch propagateBlockSecond(true) orelse 0) == 20)
     var errOutcome: Swag.Error
-    discard catch propagateBlockSecond(false) as errOutcome
+    discard catch propagateBlockSecond(false) into errOutcome
     let err = errOutcome.value()
     Swag.require(propagateErrorCode(err) == 10)
 }

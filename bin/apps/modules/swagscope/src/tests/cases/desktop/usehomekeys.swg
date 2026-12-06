@@ -10,7 +10,7 @@ using Gui
     var journey: ScopeJourney
     journey.setup(withWorkspace: true)
     let window = journey.window
-    var input  = Testing.DesktopInput.create(&journey.app, journey.surface)
+    var input  = Testing.DesktopInput.create(ref journey.app, journey.surface)
     journey.waitFor("home without a focused control", func|window|()->bool => window.home.isLocallyVisible() and
                                                                               window.focusedWindow() == null)
     input.shortcut(.Space, .Control)

@@ -12,7 +12,7 @@
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var f: (func()->s32)?
+    var f: maybe func()->s32
     let g = unwrap f
     let x = g()     // swc-expected-error {{sanity_err_null_call}}
     discard x
@@ -22,7 +22,7 @@
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var f: (func()->s32)?
+    var f: maybe func()->s32
     var g = f
     let h = unwrap g
     let x = h()     // swc-expected-error {{sanity_err_null_call}}
@@ -40,7 +40,7 @@ func giveSeven()->s32
 
 #test
 {
-    var f = &giveSeven
+    var f = ref giveSeven
     Swag.require(f() == 7)
 }
 
@@ -52,5 +52,5 @@ func callIt(f: func()->s32)->s32
 
 #test
 {
-    Swag.require(callIt(&giveSeven) == 7)
+    Swag.require(callIt(ref giveSeven) == 7)
 }

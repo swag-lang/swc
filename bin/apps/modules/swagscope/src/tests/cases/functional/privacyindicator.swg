@@ -20,11 +20,11 @@ using Core, Gui
     host.setup(880, 560)
     defer host.shutdown()
     host.surface.updateFlags(.StandardWindow | .NoShadow)
-    let window  = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let caption = unwrap window.privacy.caption
     Swag.require(not caption.isLocallyVisible())
     window.openExplorer(privateFolder)
-    completeExplorer(&host, unwrap window.explorer)
+    completeExplorer(ref host, unwrap window.explorer)
     Swag.require(caption.isLocallyVisible() and window.privacy.icons.isValid())
     Swag.require(caption.iconColor == host.theme.colors.critical)
     let image       = host.renderSurface(unwrap window.surface)
@@ -48,7 +48,7 @@ using Core, Gui
 
     Swag.require(body > shackle, "the Vault shackle must stay above its body")
     window.queueFile(file)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(caption.isLocallyVisible())
 
     publisher.setPrivateMode(false)
@@ -58,7 +58,7 @@ using Core, Gui
     host.fireTimer(window.privacyTimer)
     Swag.require(caption.isLocallyVisible() and window.currentView != null)
     window.openExplorer(publicFolder)
-    completeExplorer(&host, window.explorer)
+    completeExplorer(ref host, window.explorer)
     Swag.require(not caption.isLocallyVisible())
 }
 
@@ -76,10 +76,10 @@ using Core, Gui
     expect publisher.open(root, true)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([firstFile, secondFile, scopeTestDataPath("viewer.srt")], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let second  = unwrap workspace.scene()!.views[1].document
     let caption = unwrap workspace.primary.privacy.caption
     Swag.require(caption.isLocallyVisible() and second.privacy.caption == null)

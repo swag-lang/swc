@@ -1,6 +1,6 @@
 #global private
 
-struct(T) Gated
+struct Gated!{T}
 {
     value: T
 }
@@ -19,7 +19,7 @@ impl Gated
     value.opPostCopy()     // swc-expected-error {{sema_err_unknown_symbol}}
 }
 
-struct(Enabled: bool) Switched
+struct Switched!{Enabled: bool}
 {
     value: s32
 }

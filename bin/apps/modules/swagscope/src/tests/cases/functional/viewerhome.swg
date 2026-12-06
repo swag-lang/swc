@@ -37,7 +37,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, height)
 
     const Names: [6] string = ["comprehensive.md", "sample.cpp", "title.png", "viewer.pdf", "pacman_beginning.wav", "ffmpeg-h264-two-aac.mkv"]
@@ -55,7 +55,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
         let video = homeFixture(Names[5])
         fixedVideoPreviewKey = expect ThumbnailCache.key(video, settings: ThumbnailSettings.capture(window, localArtworkOnly: true))
         var image = expect Image.load(homeFixture("qrcode.png"))
-        expect ThumbnailCache.write(fixedVideoPreviewKey, &image, video)
+        expect ThumbnailCache.write(fixedVideoPreviewKey, ref image, video)
     }
 
     let datas = Path.directoryName(homeFixture(Names[0])) orelse ""
@@ -75,7 +75,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false, height: 760)
+    let window = homeWindow(ref host, false, height: 760)
     let datas  = Path.directoryName(homeFixture("viewer.epub")) orelse ""
     let zip    = homeFixture("viewer.archive.zip")
     let cbz    = homeFixture("viewer.comic.cbz")
@@ -92,18 +92,18 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     window.exploredFolders.add(cbz)
     window.exploredFolders.add(epub)
     window.home.refresh()
-    completeHomeFolders(&host, window.home)
+    completeHomeFolders(ref host, window.home)
     Swag.require(not window.home.explored and window.home.places.isEmpty())
 
     window.systemPlaces.add(datas)
     window.home.refresh()
-    completeHomeFolders(&host, window.home)
+    completeHomeFolders(ref host, window.home)
     Swag.require(not window.home.explored and window.home.places.count == 1)
 
     window.rememberExplored(datas)
     window.rememberRecent(cbz)
     window.home.refresh()
-    completeHomeFolders(&host, window.home)
+    completeHomeFolders(ref host, window.home)
     Swag.require(window.home.explored and window.home.places.count == 1)
     Swag.require(window.home.placeName(0) == "datas" and window.home.rows[0].file == cbz)
 }
@@ -130,15 +130,15 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     var held: Swag.Task
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let home   = window.home
-    completeHomeFolders(&host, home)
+    completeHomeFolders(ref host, home)
     if not home.folders.executor.isStarted()
     {
         home.folders.executor.start()
     }
 
-    held.submit(func|gate = &release|() { gate.wait() }, executor: &home.folders.executor)
+    held.submit(func|gate = ref release|() { gate.wait() }, executor: ref home.folders.executor)
     defer release.signal()
 
     let datas = scopeTestDataDirectory()
@@ -158,7 +158,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(not home.folders.isDone())
 
     release.signal()
-    completeHomeFolders(&host, home)
+    completeHomeFolders(ref host, home)
     held.wait()
     Swag.require(not home.explored and home.places.count == 1)
     Swag.require(home.places[0].folder == datas and window.exploredFolders.isEmpty())
@@ -169,14 +169,14 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false)
+    let window = homeWindow(ref host, false)
     let button = window.home.clearButton
     Swag.require(button.isLocallyVisible() and button.arrowPosition == .RightDownward)
     var clear = button.surfaceRect().center()
-    host.surface.surfaceToScreen(&clear)
+    host.surface.surfaceToScreen(ref clear)
 
     var sawMenu: bool
-    host.app.sigFrame += func|host = &host, home = window.home, sawMenu = &sawMenu|(_)
+    host.app.sigFrame += func|host = ref host, home = window.home, sawMenu = ref sawMenu|(_)
     {
         let menu = host.capturedPopupMenu()
         if not menu
@@ -184,10 +184,10 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
             return
         }
 
-        sawMenu[] = true
+        deref sawMenu = true
         Swag.require(home.clearButton.isLocallyVisible())
         var point = menu.surfaceRect().center()
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         host.moveMouse(point)
         Swag.require(not home.pointerIn and home.clearButton.isLocallyVisible())
     }
@@ -221,7 +221,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false)
+    let window = homeWindow(ref host, false)
 
     let button = window.home.removeButton
     Swag.require(not button.isLocallyVisible())
@@ -274,7 +274,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false)
+    let window = homeWindow(ref host, false)
     let home   = window.home
     let place  = home.layout()
 
@@ -307,11 +307,11 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     host.click(imagePoint)
     Swag.require(home.chosen == OldImage)
     Swag.require(window.pendingFile == file)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(not home.isLocallyVisible())
-    Path.normalize(&file)
+    Path.normalize(ref file)
     Swag.require(window.currentFile == file)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Picture.Panel)
 }
 
@@ -320,7 +320,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false)
+    let window = homeWindow(ref host, false)
     window.home.removeRow(5)
 
     let missing = homeFixture("gone-for-good.txt")
@@ -332,14 +332,14 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     host.clickModalButtonWhenShown(Dialog.BtnNo)
     window.queueFile(missing.toString(), offerForgetMissing: true)
     Swag.require(window.home.isLocallyVisible() and window.home.message.isEmpty())
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(host.autoHandled and window.home.isLocallyVisible())
     Swag.require(window.home.message.isEmpty() and window.recent.contains(missing))
 
     host.clickModalButtonWhenShown(Dialog.BtnYes)
     window.queueFile(missing.toString(), offerForgetMissing: true)
     Swag.require(window.home.isLocallyVisible() and window.home.message.isEmpty())
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(host.autoHandled and window.home.isLocallyVisible())
     Swag.require(window.home.message.isEmpty() and not window.recent.contains(missing))
 }
@@ -348,13 +348,13 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let home  = homeWindow(&host, false).home
+    let home  = homeWindow(ref host, false).home
     let place = home.layout()
     Swag.require(home.places.count == 2 and not place.showPlaces and not home.placeShown(0))
     Swag.require(home.rowRect(5).bottom() <= home.clientRect().bottom() - ViewerHome.BottomReserve)
 
     var tallHost: Testing.HeadlessHost
-    let tall      = homeWindow(&tallHost, false, height: 760).home
+    let tall      = homeWindow(ref tallHost, false, height: 760).home
     let tallPlace = tall.layout()
     Swag.require(tallPlace.showPlaces and tall.placeShown(1))
     Swag.require(tall.placeRect(0).x + ViewerHome.PlaceInset == tallPlace.column.x)
@@ -365,16 +365,16 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false)
+    let window = homeWindow(ref host, false)
     let file   = String.from(window.home.rows[0].file)
 
     window.queueFile(file.toString(), offerForgetMissing: true)
     Swag.require(window.home.isLocallyVisible())
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(not window.home.isLocallyVisible() and not window.currentFile.isEmpty())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Markdown.View)
-    discard host.renderSettled(&host.surfaceWnd)
+    discard host.renderSettled(ref host.surfaceWnd)
 }
 
 // Opening Markdown from a recent home row adopts the primary window into a workspace scene and
@@ -382,7 +382,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     let path = scopeTestDataPath("comprehensive.md")
@@ -395,13 +395,13 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     var point  = button.surfaceRect().center()
     let target = unwrap host.surfaceWnd.windowAt(point.x, point.y)
     Swag.require(target == button)
-    host.surfaceWnd.surface!.surfaceToScreen(&point)
+    host.surfaceWnd.surface!.surfaceToScreen(ref point)
     host.sendMouseEvent(target, .Pressed, point, .Left, .None)
     host.sendMouseEvent(target, .Released, point, .Left, .None)
 
-    completeQueuedViewerFile(&host, workspace.activeDocument())
+    completeQueuedViewerFile(ref host, workspace.activeDocument())
     Swag.require(workspace.activeDocument().currentView is Markdown.View)
     let scene = unwrap workspace.scene()
     Swag.require(scene.views.count == 1)
-    discard host.renderSettled(&host.surfaceWnd)
+    discard host.renderSettled(ref host.surfaceWnd)
 }

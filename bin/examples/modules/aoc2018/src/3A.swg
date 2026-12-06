@@ -59,7 +59,7 @@ func day3A0()
     count.resize(1000 * 1000)
     for l in lines
     {
-        discard r.match(l[])
+        discard r.match(deref l)
         let startX = expect StrConv.toS32(r[1])
         let startY = expect StrConv.toS32(r[2])
         let width  = expect StrConv.toS32(r[3])
@@ -69,7 +69,7 @@ func day3A0()
         {
             for y in startY until startY + height
             {
-                count.ptr2(x, y, 1000)[] += 1
+                deref count.ptr2(x, y, 1000) += 1
             }
         }
     }
@@ -95,14 +95,14 @@ func day3A1()
     count.resize(1000 * 1000)
     for l in lines
     {
-        let r = expect Parser.RegExp.grepAll("\\d+", l[])
+        let r = expect Parser.RegExp.grepAll("\\d+", deref l)
         let v = Slice.map(r[to], func(x) => expect StrConv.toS32(x))
 
         for x in v[1] until v[1] + v[3]
         {
             for y in v[2] until v[2] + v[4]
             {
-                count.ptr2(x, y, 1000)[] += 1
+                deref count.ptr2(x, y, 1000) += 1
             }
         }
     }

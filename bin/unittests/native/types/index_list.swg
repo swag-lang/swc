@@ -39,9 +39,9 @@ func sumValues(values: [..] s32)->s32
     cube[0, 1, 1] = 50
     cube[1, 0, 2] += 10
 
-    let ptr = &cube[1, 1, 2]
-    Swag.require(ptr[] == 12)
-    ptr[] = 77
+    let ptr = ref cube[1, 1, 2]
+    Swag.require(deref ptr == 12)
+    deref ptr = 77
 
     Swag.require(cube[0][1][1] == 50)
     Swag.require(cube[1][0][2] == 19)

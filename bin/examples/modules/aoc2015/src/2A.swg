@@ -25,8 +25,8 @@ internal var day2Presents: Array!{Day2Present}
 
 internal func day2ParseNumber(line: string, cursorPtr: *u64)->u32
 {
-    var cursor = cursorPtr[]
-    defer cursorPtr[] = cursor
+    var cursor = deref cursorPtr
+    defer deref cursorPtr = cursor
 
     var result = 0_u32
     while cursor < line.count and line[cursor] >= '0' and line[cursor] <= '9'
@@ -58,12 +58,12 @@ internal func day2EnsurePresents()
     for line in lines
     {
         var cursor = 0_u64
-        var x      = day2ParseNumber(line[], &cursor)
-        var y      = day2ParseNumber(line[], &cursor)
-        var z      = day2ParseNumber(line[], &cursor)
-        orderMinMax(&x, &y)
-        orderMinMax(&y, &z)
-        orderMinMax(&x, &y)
+        var x      = day2ParseNumber(deref line, ref cursor)
+        var y      = day2ParseNumber(deref line, ref cursor)
+        var z      = day2ParseNumber(deref line, ref cursor)
+        orderMinMax(ref x, ref y)
+        orderMinMax(ref y, ref z)
+        orderMinMax(ref x, ref y)
         day2Presents.add(Day2Present{x, y, z})
     }
 

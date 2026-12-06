@@ -44,7 +44,7 @@ impl IForm for FormShape
 
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormShape?, ptr) orelse null
+        let other = catch cast(maybe *FormShape, ptr) orelse null
         if not other
         {
             return false
@@ -74,7 +74,7 @@ impl IForm for FormShape
 
         var xbu = 0
         var ybu = 0
-        .capture!.snap(&xbu, &ybu, true, true, 0, me)
+        .capture!.snap(ref xbu, ref ybu, true, true, 0, me)
         xb += xbu
         yb += ybu
 
@@ -214,7 +214,7 @@ impl IForm for FormShape
         }
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmo.setupForForm(me)

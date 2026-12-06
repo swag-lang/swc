@@ -39,15 +39,15 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
         let input    = expect File.readAllBytes(getTestDataPath(name))
         let expected = (expect Image.decode(name, input.toSlice())).convertedTo(.RGB8)
         var actual: Image
-        expect Jpg.decodeRgbInto(&actual, input.toSlice(), expected.width, expected.height)
+        expect Jpg.decodeRgbInto(ref actual, input.toSlice(), expected.width, expected.height)
         Swag.require(actual.isValid() and actual.pixelFormat == .RGB8)
         Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
         let pixels = actual.pixels.buffer
-        expect Jpg.decodeRgbInto(&actual, input.toSlice())
+        expect Jpg.decodeRgbInto(ref actual, input.toSlice())
         Swag.require(actual.pixels.buffer == pixels)
 
         var errorOutcome: Swag.Error
-        catch { try Jpg.decodeRgbInto(&actual, input.toSlice(), expected.width + 1, expected.height) } as errorOutcome
+        catch { try Jpg.decodeRgbInto(ref actual, input.toSlice(), expected.width + 1, expected.height) } into errorOutcome
         Swag.require(errorOutcome.value() is InvalidFormatError)
         Swag.require(actual.pixels.buffer == pixels)
         Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
@@ -57,14 +57,14 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
             Swag.require(input.count <= actual.byteCount)
             Memory.copy(actual.pixels.storage(), input.storage(), input.count)
             let overlapping = actual.pixels.toSlice()[until input.count]
-            expect Jpg.decodeRgbInto(&actual, overlapping)
+            expect Jpg.decodeRgbInto(ref actual, overlapping)
             Swag.require(actual.pixels.buffer != pixels)
             Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
         }
     }
 }
 
-func assertJpgHasMarker(bytes: const [..] u8, marker: u8)
+func assertJpgHasMarker(bytes: [..] const u8, marker: u8)
 {
     for i in bytes.count - 1
     {
@@ -77,7 +77,7 @@ func assertJpgHasMarker(bytes: const [..] u8, marker: u8)
     Swag.require(false)
 }
 
-func addAdobeRgbMarker(encoded: const [..] u8)->Array!{u8}
+func addAdobeRgbMarker(encoded: [..] const u8)->Array!{u8}
 {
     Swag.require(encoded.count >= 2)
     Swag.require(encoded[0] == 0xFF and encoded[1] == 0xD8)
@@ -167,7 +167,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         let blue  = Colors[index, 0]
         let green = Colors[index, 1]
         let red   = Colors[index, 2]
-        fillSolidImage(&source, blue, green, red, 255)
+        fillSolidImage(ref source, blue, green, red, 255)
         assertEncodedJpgRoundtrip(source, blue, green, red, 1)
     }
 }
@@ -203,7 +203,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var source = Image.create(9, 7, .RGB8)
-    fillSolidImage(&source, 24, 96, 180, 255)
+    fillSolidImage(ref source, 24, 96, 180, 255)
     for extension in ["jpe", "jfif", "pjp", "pjpeg"]
     {
         let name  = Format.toString("photo.%", extension).toString()
@@ -427,7 +427,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     for size in sizes
     {
         var source = Image.create(size.width, size.height, .BGR8)
-        fillSolidImage(&source, 24, 96, 180, 255)
+        fillSolidImage(ref source, 24, 96, 180, 255)
         let encoded = expect source.encode("large.jpg")
         let bytes   = encoded.toArray()
         let image   = expect Image.decode("large.jpg", bytes.toSlice())
@@ -522,7 +522,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("oversized-metadata.jpg") } as errorOutcome
+    catch { encoded = try image.encode("oversized-metadata.jpg") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     record.signature = 16
@@ -531,7 +531,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     image.metadata.clear()
     image.metadata.add(record)
     errorOutcome = {}
-    catch { encoded = try image.encode("invalid-metadata-signature.jpg") } as errorOutcome
+    catch { encoded = try image.encode("invalid-metadata-signature.jpg") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -548,7 +548,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("nul-metadata-tag.jpg") } as errorOutcome
+    catch { encoded = try image.encode("nul-metadata-tag.jpg") } into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is UnsupportedFormatError)
     Swag.require(Errors.message(error) == "JPEG metadata tags cannot contain NUL")
@@ -559,7 +559,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let image = Image.create(1, 1, .Gray16)
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("unsupported-gray16.jpg") } as errorOutcome
+    catch { encoded = try image.encode("unsupported-gray16.jpg") } into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is UnsupportedFormatError)
     Swag.require(Errors.message(error) == "JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8")
@@ -571,13 +571,13 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let bad:         [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var img:         Image
     var err8Outcome: Swag.Error
-    catch { img = try Image.decode("bad.jpg", Swag.makeSlice(&bad[0], bad.count), {}) } as err8Outcome
+    catch { img = try Image.decode("bad.jpg", Swag.makeSlice(ref bad[0], bad.count), {}) } into err8Outcome
     let err8 = err8Outcome.value()
     Swag.require(err8 != null)
 
     let bytes = expect File.readAllBytes(getTestDataPath("h1v1.jpg"))
     var err10Outcome: Swag.Error
-    catch { img = try Image.decode("truncated.jpg", Swag.makeSlice(bytes.buffer, 32), {}) } as err10Outcome
+    catch { img = try Image.decode("truncated.jpg", Swag.makeSlice(bytes.buffer, 32), {}) } into err10Outcome
     let err10 = err10Outcome.value()
     Swag.require(err10 != null)
 }
@@ -592,7 +592,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(reader.info.frames[0].width == 660 and reader.info.frames[0].height == 441)
 
     var errorOutcome: Swag.Error
-    catch { discard try reader.read(0) } as errorOutcome
+    catch { discard try reader.read(0) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -663,7 +663,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(symbol != U64.Max)
     bytes[symbol] = 16
     var errorOutcome: Swag.Error
-    catch { discard try Image.decode("dc-symbol.jpg", bytes.toSlice()) } as errorOutcome
+    catch { discard try Image.decode("dc-symbol.jpg", bytes.toSlice()) } into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 
@@ -674,7 +674,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(bytes.count > 2)
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("missing-eoi.jpg", Swag.makeSlice(bytes.buffer, bytes.count - 2), {}) } as errorOutcome
+    catch { image = try Image.decode("missing-eoi.jpg", Swag.makeSlice(bytes.buffer, bytes.count - 2), {}) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -697,7 +697,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("zero-sampling.jpg", bytes.toSlice()) } as errorOutcome
+    catch { image = try Image.decode("zero-sampling.jpg", bytes.toSlice()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -719,7 +719,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     options.decodePixels = false
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("duplicate-scan-component.jpg", bytes.toSlice(), options) } as errorOutcome
+    catch { image = try Image.decode("duplicate-scan-component.jpg", bytes.toSlice(), options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -753,7 +753,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     options.decodePixels = false
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("duplicate-component-id.jpg", bytes.toSlice(), options) } as errorOutcome
+    catch { image = try Image.decode("duplicate-component-id.jpg", bytes.toSlice(), options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -776,7 +776,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-huffman-class.jpg", bytes.toSlice()) } as errorOutcome
+    catch { image = try Image.decode("invalid-huffman-class.jpg", bytes.toSlice()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -799,7 +799,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-sos-table.jpg", bytes.toSlice()) } as errorOutcome
+    catch { image = try Image.decode("invalid-sos-table.jpg", bytes.toSlice()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -822,7 +822,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-sos-table.jpg", bytes.toSlice()) } as errorOutcome
+    catch { image = try Image.decode("invalid-sos-table.jpg", bytes.toSlice()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -831,12 +831,12 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let wideImage = Image.create(65_536, 1, .BGR8)
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try wideImage.encode("too-wide.jpg") } as errorOutcome
+    catch { encoded = try wideImage.encode("too-wide.jpg") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     let tallImage = Image.create(1, 65_536, .BGR8)
     errorOutcome = {}
-    catch { encoded = try tallImage.encode("too-tall.jpg") } as errorOutcome
+    catch { encoded = try tallImage.encode("too-tall.jpg") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -844,7 +844,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .BGR8)
-    fillSolidImage(&src, 40_u8, 90_u8, 210_u8, 255_u8)
+    fillSolidImage(ref src, 40_u8, 90_u8, 210_u8, 255_u8)
     assertEncodedJpgRoundtrip(src, 40_u8, 90_u8, 210_u8, 6_u8)
 }
 
@@ -852,7 +852,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .BGRA8)
-    fillSolidImage(&src, 15_u8, 170_u8, 80_u8, 33_u8)
+    fillSolidImage(ref src, 15_u8, 170_u8, 80_u8, 33_u8)
     assertEncodedJpgRoundtrip(src, 15_u8, 170_u8, 80_u8, 6_u8)
 }
 
@@ -860,7 +860,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .RGB8)
-    fillSolidImage(&src, 25_u8, 60_u8, 230_u8, 255_u8)
+    fillSolidImage(ref src, 25_u8, 60_u8, 230_u8, 255_u8)
     assertEncodedJpgRoundtrip(src, 25_u8, 60_u8, 230_u8, 6_u8)
 }
 
@@ -868,7 +868,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .RGBA8)
-    fillSolidImage(&src, 190_u8, 40_u8, 70_u8, 11_u8)
+    fillSolidImage(ref src, 190_u8, 40_u8, 70_u8, 11_u8)
     assertEncodedJpgRoundtrip(src, 190_u8, 40_u8, 70_u8, 6_u8)
 }
 
@@ -876,7 +876,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(5, 7, .BGR8)
-    fillSolidImage(&src, 120_u8, 30_u8, 200_u8, 255_u8)
+    fillSolidImage(ref src, 120_u8, 30_u8, 200_u8, 255_u8)
     assertEncodedJpgRoundtrip(src, 120_u8, 30_u8, 200_u8, 8_u8, 95_u8)
 }
 
@@ -986,7 +986,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var source = Image.create(9, 17, .BGRA8)
-    fillSolidImage(&source, 120, 35, 211, 99)
+    fillSolidImage(ref source, 120, 35, 211, 99)
     let defaults = expect source.encodeToBytes("memory.jpg")
     let legacy   = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{95_u8})
     let explicit = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{95_u8, .Yuv444})
@@ -998,7 +998,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .RGB8)
-    fillSolidImage(&src, 0, 0, 255, 255)
+    fillSolidImage(ref src, 0, 0, 255, 255)
 
     var options: Jpg.EncodeOptions
     options.quality = 100

@@ -3,7 +3,7 @@ using Swag
 
 namespace LocalFunctionInGenericImpl
 {
-    struct(T) Box
+    struct Box!{T}
     {
         values: [3] T
     }

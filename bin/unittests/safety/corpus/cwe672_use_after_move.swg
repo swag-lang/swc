@@ -43,10 +43,10 @@ func readAfterMove()->s32
 func readBorrowAfterMove()->s32
 {
     var source  = Plain{value: 1}
-    let pointer = &source.value
+    let pointer = ref source.value
     var target  = #move source     // swc-expected-note {{sanity_note_move_origin}}
     discard target
-    return pointer[]     // swc-expected-error {{sanity_err_use_after_move}}
+    return deref pointer     // swc-expected-error {{sanity_err_use_after_move}}
 }
 
 #test
@@ -58,16 +58,16 @@ func readBorrowAfterMove()->s32
 struct SelfReferential
 {
     storage: [4] s32
-    cursor:  *s32?
+    cursor:  maybe *s32
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 func writeBorrowAfterMove()
 {
     var source: SelfReferential
-    source.cursor = &source.storage[0]
+    source.cursor = ref source.storage[0]
     var target = #move source     // swc-expected-note {{sanity_note_move_origin}}
-    target.cursor![] = 7          // swc-expected-error {{sanity_err_write_after_move}}
+    deref unwrap target.cursor = 7          // swc-expected-error {{sanity_err_write_after_move}}
 }
 
 #test { writeBorrowAfterMove() }
@@ -80,7 +80,7 @@ func writeBorrowAfterMove()
 #[Swag.Sanity(.Lifecycle, true), Swag.Safety(.Lifecycle, true)]
 func moveThroughCall(source: *Plain)
 {
-    var target = #move source[]
+    var target = #move deref source
     discard target
 }
 
@@ -88,7 +88,7 @@ func moveThroughCall(source: *Plain)
 func readAfterMoveThroughCall()->s32
 {
     var source = Plain{value: 1}
-    moveThroughCall(&source)
+    moveThroughCall(ref source)
     return source.value     // not reported: the call cleared the moved-from state
 }
 

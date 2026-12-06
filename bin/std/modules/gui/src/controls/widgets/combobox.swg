@@ -36,7 +36,7 @@ struct ComboBoxItem
 
         // Paints alternate content in a segmented combo; `name` remains the popup label. The
         // callback receives a borrowed painter and content rectangle.
-        paint: (func||(*Painter, Math.Rectangle))?
+        paint: maybe func||(*Painter, Math.Rectangle)
 
         // Width of the alternate segment content in logical units; zero measures `name`.
         paintWidth: f32
@@ -68,22 +68,22 @@ struct ComboBox
             flags         = ComboBoxFlags.None         // Active presentation options.
             items:   ArrayPtr!{ComboBoxItem}           // Entries in display order.
             selectedIndex = Swag.U32.Max               // Selected item index, or U32.Max when empty.
-            editBox: *EditBox?     // Embedded editor in editable mode, otherwise null.
+            editBox: maybe *EditBox     // Embedded editor in editable mode, otherwise null.
             textHorizontalAlignment = StringHorzAlignment.Left     // Horizontal alignment of selected text in selection mode.
         }
     }
 
     // Hover state, the open popup, and the color animations of the painted parts.
     isHot:                bool                   // Whether the mouse is over the combo.
-    popup:                *PopupListCtrl?        // Drop-down list while it is open.
-    pointerFocusReturn:   *Wnd?                  // Focus owner restored after pointer use.
+    popup:                maybe *PopupListCtrl        // Drop-down list while it is open.
+    pointerFocusReturn:   maybe *Wnd                  // Focus owner restored after pointer use.
     maxIconSize:          s32                    // Widest item icon, sizing the icon column.
     hotSegment:           u32 = Swag.U32.Max     // Segment under the pointer, when segmented.
     segmentWidths:        Array!{f32}            // Optional content widths for a hosted segmented choice.
     sigSegmentReselected: SigArray!{func||(*Wnd, u32)}     // A pressed segment that was already selected.
 
     internal quietCell:   bool     // Reads as an inline value while the list is closed.
-    internal popupLayout: (func||(*ComboBox, bool))?     // Lays out the field before anchoring its popup and after dismissal.
+    internal popupLayout: maybe func||(*ComboBox, bool)     // Lays out the field before anchoring its popup and after dismissal.
 
     aniBk:     BlendColor     // Color animation of the background.
     aniBorder: BlendColor     // Color animation of the border.
@@ -143,14 +143,14 @@ impl IWnd for ComboBox
         let metrics = .themeMetrics()
         let rects   = .themeRects()
 
-        var subRectBk:     *ThemeImageRect?
-        var subRectBorder: *ThemeImageRect?
+        var subRectBk:     maybe *ThemeImageRect
+        var subRectBorder: maybe *ThemeImageRect
         var colorBk:       Color
         var colorBorder:   Color
         var colorText:     Color
 
-        subRectBk     = &rects.edit_SquareBk
-        subRectBorder = &rects.edit_SquareBorder
+        subRectBk     = ref rects.edit_SquareBk
+        subRectBorder = ref rects.edit_SquareBorder
 
         .focusRingRadius = subRectBk.radius
 
@@ -167,7 +167,7 @@ impl IWnd for ComboBox
             colorBorder   = colors.comboBox_SelectedBorder
             colorBk       = colors.comboBox_SelectedBk
             colorText     = colors.comboBox_SelectedText
-            subRectBorder = &rects.edit_SquareStrongBorder
+            subRectBorder = ref rects.edit_SquareStrongBorder
 
         case .isHot:
             colorBorder = colors.comboBox_HotBorder
@@ -226,12 +226,12 @@ impl IWnd for ComboBox
                 itemRect.moveLeft(.maxIconSize + metrics.comboBox_IconTextMargin)
             }
 
-            theme.setTextColors(&format, .aniText.cur())
+            theme.setTextColors(ref format, .aniText.cur())
             format.horzAlignment = .textHorizontalAlignment
             format.vertAlignment = .OpticalCenter
             format.flags         = .quietCell ? .Clip | .Ellipsis : .Clip
             format.font          = .font()
-            painter.drawRichString(itemRect, &item.name, format)
+            painter.drawRichString(itemRect, ref item.name, format)
             valueEnd = Math.max(itemRect.x, item.name.boundRect.right())
         }
 
@@ -304,7 +304,7 @@ impl IWnd for ComboBox
             }
 
             current.name.compute()
-            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &current.name, format, deviceScale)
+            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref current.name, format, deviceScale)
             text = Math.max(text, current.name.boundRect.width)
         }
 
@@ -561,7 +561,7 @@ private impl ComboBox
         let count   = .items.count
         let font    = unwrap .font().regular
 
-        theme.drawSubRect(painter, .clientRect(), &rects.tabBar_RoundBk, colors.tabBar_RoundBk)
+        theme.drawSubRect(painter, .clientRect(), ref rects.tabBar_RoundBk, colors.tabBar_RoundBk)
         painter.setParams(.Antialiased)
         for item, i in .items
         {
@@ -577,11 +577,11 @@ private impl ComboBox
                     painter.fillRoundRect(shade, rects.tabItem_RoundSelected.radius, rects.tabItem_RoundSelected.radius, lift)
                 }
 
-                theme.drawSubRect(painter, rect, &rects.tabItem_RoundSelected, colors.tabItem_RoundSelected)
+                theme.drawSubRect(painter, rect, ref rects.tabItem_RoundSelected, colors.tabItem_RoundSelected)
             }
             else if i == .hotSegment
             {
-                theme.drawSubRect(painter, rect, &rects.tabItem_RoundSelected, colors.tabItem_ButtonHot)
+                theme.drawSubRect(painter, rect, ref rects.tabItem_RoundSelected, colors.tabItem_ButtonHot)
             }
 
             var ink = i == .selectedIndex ? colors.tabItem_SelectedText : colors.tabItem_HotText
@@ -776,7 +776,7 @@ impl ComboBox
 
     // Creates a selection or editable combo box with optional presentation flags.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null, mode = ComboBoxMode.Selection, flags = ComboBoxFlags.None)->*ComboBox
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, mode = ComboBoxMode.Selection, flags = ComboBoxFlags.None)->*ComboBox
     {
         Swag.assert(parent != null)
         let metrics = parent.themeMetrics()
@@ -837,7 +837,7 @@ impl ComboBox
 
     // Appends a selectable item and returns its stable heap object.
     #[Swag.Discardable]
-    mtd addItem(name: string?, id: WndId? = null, icon: Icon = {}, userData0: *void? = null, userData1: *void? = null)->*ComboBoxItem
+    mtd addItem(name: maybe string, id: maybe WndId = null, icon: Icon = {}, userData0: maybe *void = null, userData1: maybe *void = null)->*ComboBoxItem
     {
         with let item = .items.allocate()
         {
@@ -896,7 +896,7 @@ impl ComboBox
     }
 
     // Returns the selected item, or null when the combo box has no selection.
-    mtd const selectedItem()->*ComboBoxItem?
+    mtd const selectedItem()->maybe *ComboBoxItem
     {
         if .selectedIndex >= .items.count
         {

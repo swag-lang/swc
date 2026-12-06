@@ -10,7 +10,7 @@ func sourcePicture(name: string)->Image
 {
     var reader = expect Reader.open(videoFixturePath(name), pictureOnly: true)
     var result: Image
-    expect reader.decodeFrameInto(&result, 0)
+    expect reader.decodeFrameInto(ref result, 0)
     return #move result
 }
 
@@ -32,7 +32,7 @@ func sourcePicture(name: string)->Image
 
     // The final crop fits this budget, but the raster it derives from is larger.
     var rejected: Swag.Error
-    discard catch Image.load(path, DecodeOptions{maxPixels: 1536}) as rejected
+    discard catch Image.load(path, DecodeOptions{maxPixels: 1536}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -71,14 +71,14 @@ func sourcePicture(name: string)->Image
     {
         // Self-reference, a cycle through the other identity, and a missing source.
         data[Target + 1] = replacement
-        discard catch Image.decode(path, data.toSlice(), geometry) as rejected
+        discard catch Image.decode(path, data.toSlice(), geometry) into rejected
         Swag.require(rejected.value() is InvalidFormatError)
     }
 
     // Move the first reference onto identity 3, which gives it two sources.
     data[Target - 3] = 3
     data[Target + 1] = 1
-    discard catch Image.decode(path, data.toSlice(), geometry) as rejected
+    discard catch Image.decode(path, data.toSlice(), geometry) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     let grid  = videoFixturePath(IdentityGrid)
@@ -88,7 +88,7 @@ func sourcePicture(name: string)->Image
     const GridTarget = 0x105_u64
     Swag.require(tiles[GridTarget] == 0 and tiles[GridTarget + 1] == 2)
     tiles[GridTarget + 1] = 6
-    discard catch Image.decode(grid, tiles.toSlice()) as rejected
+    discard catch Image.decode(grid, tiles.toSlice()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 

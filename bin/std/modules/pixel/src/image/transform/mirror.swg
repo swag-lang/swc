@@ -7,11 +7,11 @@ impl Image
         if .bitsPerPixel == 32
         {
             var context = {src: me, dst: dstImage}
-            parallel for |&context| parIndex in cast(u64, .height)
+            parallel for |ref context| parIndex in cast(u64, .height)
             {
                 let row    = cast(u32, parIndex)
-                let params = &context
-                let src    = cast(const *Image, params.src)
+                let params = ref context
+                let src    = cast(*const Image, params.src)
                 let dst    = cast(*Image, params.dst)
                 let srcRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
                 let dstRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
@@ -24,11 +24,11 @@ impl Image
         if .bitsPerPixel == 24
         {
             var context = {src: me, dst: dstImage}
-            parallel for |&context| parIndex in cast(u64, .height)
+            parallel for |ref context| parIndex in cast(u64, .height)
             {
                 let row    = cast(u32, parIndex)
-                let params = &context
-                let src    = cast(const *Image, params.src)
+                let params = ref context
+                let src    = cast(*const Image, params.src)
                 let dst    = cast(*Image, params.dst)
                 let srcRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
                 let dstRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
@@ -39,11 +39,11 @@ impl Image
         }
 
         var context = {src: me, dst: dstImage}
-        parallel for |&context| parIndex in cast(u64, .height)
+        parallel for |ref context| parIndex in cast(u64, .height)
         {
             let row    = cast(u32, parIndex)
-            let params = &context
-            let src    = cast(const *Image, params.src)
+            let params = ref context
+            let src    = cast(*const Image, params.src)
             let dst    = cast(*Image, params.dst)
             let srcRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
             let dstRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
@@ -69,7 +69,7 @@ impl Image
     {
         Swag.assert(.pixels.buffer != null)
         var result: #returntype = create(.width, .height, .pixelFormat, alphaMode: me.alphaMode)
-        .doMirror(&result)
+        .doMirror(ref result)
         result.metadata = .metadata
         return result
     }

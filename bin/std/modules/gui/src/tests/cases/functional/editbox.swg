@@ -21,7 +21,7 @@ func editHeadlessEnter(_: *EditBox)
     var host: Testing.HeadlessHost
     host.setup(320, 120)
 
-    let field = EditBox.create(&host.root, "query", {20, 30, 220, 28}, flags: .ClearButton)
+    let field = EditBox.create(ref host.root, "query", {20, 30, 220, 28}, flags: .ClearButton)
     field.setFocus()
     Swag.require(not field.children.isEmpty())
     host.click(field.children.back().surfaceRect().center())
@@ -38,7 +38,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, "Hello", {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, "Hello", {20, 20, 200, 26})
     Swag.require(edit.text() == "Hello")
 
     edit.setText("World")
@@ -50,11 +50,11 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(300, 100)
-    let edit = EditBox.create(&host.root, "before", {10, 10, 180, 26})
-    let next = PushButton.create(&host.root, "Next", {10, 50, 100, 26})
+    let edit = EditBox.create(ref host.root, "before", {10, 10, 180, 26})
+    let next = PushButton.create(ref host.root, "Next", {10, 50, 100, 26})
     var lost, committed: u32
-    edit.sigFocusLost += func|lost = &lost|(_) { lost[] += 1 }
-    edit.sigCommitted += func|committed = &committed|(_) { committed[] += 1 }
+    edit.sigFocusLost += func|lost = ref lost|(_) { deref lost += 1 }
+    edit.sigCommitted += func|committed = ref committed|(_) { deref committed += 1 }
 
     edit.setFocus()
     edit.setText("cancelled")
@@ -72,7 +72,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setFocus()
 
     host.sendRune(Input.Key.A, 'H')
@@ -85,7 +85,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setFocus()
 
     host.sendRune(Input.Key.A, 'A')
@@ -101,7 +101,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, "Hello", {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, "Hello", {20, 20, 200, 26})
     edit.selectAll()
     edit.deleteSelection()
     Swag.require(edit.text() == "")
@@ -112,7 +112,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, "lock", {20, 20, 200, 26}, null, EditBoxFlags.ReadOnly)
+    let edit = EditBox.create(ref host.root, "lock", {20, 20, 200, 26}, null, EditBoxFlags.ReadOnly)
     edit.setFocus()
 
     host.sendRune(Input.Key.A, 'Z')
@@ -124,7 +124,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setMaximumLength(3)
     edit.setFocus()
 
@@ -144,7 +144,7 @@ func editHeadlessEscape(_: *EditBox)
     var host: Testing.HeadlessHost
     host.setup(400, 60)
     let longText = "The quick brown fox jumps over the lazy dog 0123456789"
-    let edit     = EditBox.create(&host.root, longText, {0, 0, 380, 26}, null, EditBoxFlags.None)
+    let edit     = EditBox.create(ref host.root, longText, {0, 0, 380, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     let len = (edit.text()).count
@@ -165,7 +165,7 @@ func editHeadlessEscape(_: *EditBox)
     var host: Testing.HeadlessHost
     host.setup(400, 60)
     let longText = "The quick brown fox jumps over the lazy dog 0123456789"
-    let edit     = EditBox.create(&host.root, longText, {0, 0, 380, 26}, null, EditBoxFlags.RightAligned)
+    let edit     = EditBox.create(ref host.root, longText, {0, 0, 380, 26}, null, EditBoxFlags.RightAligned)
     edit.setFocus()
 
     let len = (edit.text()).count
@@ -183,7 +183,7 @@ func editHeadlessEscape(_: *EditBox)
     var host: Testing.HeadlessHost
     host.setup(320, 60)
 
-    let edit = EditBox.create(&host.root, "query", {0, 0, 280, 36})
+    let edit = EditBox.create(ref host.root, "query", {0, 0, 280, 36})
     edit.setIcon(host.theme.icon(.Search, 18))
     edit.setFocus()
     edit.setSelection((edit.text()).count, (edit.text()).count)
@@ -200,7 +200,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(420, 60)
-    let edit = EditBox.create(&host.root, "Hello world example text", {0, 0, 400, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "Hello world example text", {0, 0, 400, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     let rect = edit.surfaceRect()
@@ -232,7 +232,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(420, 60)
-    let edit = EditBox.create(&host.root, "Monotonic caret round trip", {0, 0, 400, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "Monotonic caret round trip", {0, 0, 400, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     let fontR = nnFont(edit.font().regular)
@@ -253,7 +253,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(300, 60)
-    let edit = EditBox.create(&host.root, "abcdef", {0, 0, 260, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "abcdef", {0, 0, 260, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     host.keyPress(Input.Key.End)
@@ -278,7 +278,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(300, 60)
-    let edit = EditBox.create(&host.root, "selection", {0, 0, 260, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "selection", {0, 0, 260, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     host.keyPress(Input.Key.Home)
@@ -297,7 +297,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(360, 60)
-    let edit = EditBox.create(&host.root, "one two three", {0, 0, 320, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "one two three", {0, 0, 320, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     host.keyPress(Input.Key.Home)
@@ -322,7 +322,7 @@ func editHeadlessEscape(_: *EditBox)
     host.setup(160, 60)
 
     // Narrow box, long text -> horizontal scroll kicks in.
-    let edit = EditBox.create(&host.root, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", {0, 0, 120, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", {0, 0, 120, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     let len = (edit.text()).count
@@ -340,7 +340,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(160, 60)
-    let edit = EditBox.create(&host.root, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", {0, 0, 120, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", {0, 0, 120, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     let len = (edit.text()).count
@@ -361,7 +361,7 @@ func editHeadlessEscape(_: *EditBox)
 {
     var host: Testing.HeadlessHost
     host.setup(160, 60)
-    let edit = EditBox.create(&host.root, "abcdefghijklmnopqrstuvwxyz0123456789", {0, 0, 120, 26}, null, EditBoxFlags.None)
+    let edit = EditBox.create(ref host.root, "abcdefghijklmnopqrstuvwxyz0123456789", {0, 0, 120, 26}, null, EditBoxFlags.None)
     edit.setFocus()
 
     let len = (edit.text()).count
@@ -384,9 +384,9 @@ func editHeadlessEscape(_: *EditBox)
     EditHeadlessEnterCount  = 0
     EditHeadlessEscapeCount = 0
 
-    let edit = EditBox.create(&host.root, "x", {20, 20, 200, 26}, null, EditBoxFlags.None)
-    edit.sigSubmitted += &editHeadlessEnter
-    edit.sigCancelled += &editHeadlessEscape
+    let edit = EditBox.create(ref host.root, "x", {20, 20, 200, 26}, null, EditBoxFlags.None)
+    edit.sigSubmitted += ref editHeadlessEnter
+    edit.sigCancelled += ref editHeadlessEscape
 
     edit.setFocus()
     host.keyPress(Input.Key.Return)
@@ -403,9 +403,9 @@ func editHeadlessEscape(_: *EditBox)
     host.setup(320, 120)
     host.recordCommands()
 
-    let ok     = PushButton.create(&host.root, "Ok", {10, 10, 80, 24}, EditHeadless_Default)
-    let cancel = PushButton.create(&host.root, "Cancel", {100, 10, 80, 24}, EditHeadless_Cancel)
-    let field  = EditBox.create(&host.root, "kept", {10, 50, 200, 26})
+    let ok     = PushButton.create(ref host.root, "Ok", {10, 10, 80, 24}, EditHeadless_Default)
+    let cancel = PushButton.create(ref host.root, "Cancel", {100, 10, 80, 24}, EditHeadless_Cancel)
+    let field  = EditBox.create(ref host.root, "kept", {10, 50, 200, 26})
 
     host.surface.defaultButton = ok
     host.surface.cancelButton  = cancel
@@ -433,8 +433,8 @@ func editHeadlessEscape(_: *EditBox)
     host.setup(320, 120)
     host.recordCommands()
 
-    let cancel = PushButton.create(&host.root, "Cancel", {100, 10, 80, 24}, EditHeadless_Cancel)
-    let field  = EditBox.create(&host.root, "kept", {10, 50, 200, 26}, null, EditBoxFlags.ReleaseFocusOnEnterOrEscape)
+    let cancel = PushButton.create(ref host.root, "Cancel", {100, 10, 80, 24}, EditHeadless_Cancel)
+    let field  = EditBox.create(ref host.root, "kept", {10, 50, 200, 26}, null, EditBoxFlags.ReleaseFocusOnEnterOrEscape)
     host.surface.cancelButton = cancel
 
     field.setFocus()
@@ -453,7 +453,7 @@ func editHeadlessEscape(_: *EditBox)
     var host: Testing.HeadlessHost
     host.setup(240, 60)
 
-    let edit = EditBox.create(&host.root, "255", {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, "255", {20, 20, 200, 26})
     edit.setUnsignedIntegerRange(0, 999)
     edit.setMaximumLength(3)
     edit.setFocus()
@@ -483,7 +483,7 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setSignedIntegerRange()
 
     assertEditContent(edit, "42", .Valid)
@@ -511,7 +511,7 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setUnsignedIntegerRange()
 
     assertEditContent(edit, "0", .Valid)
@@ -542,7 +542,7 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setHexadecimalRange()
 
     assertEditContent(edit, "aF", .Valid)
@@ -568,7 +568,7 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
     edit.setFloatingPointRange()
 
     assertEditContent(edit, "-1.25", .Valid)
@@ -599,7 +599,7 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit = EditBox.create(&host.root, null, {20, 20, 200, 26})
+    let edit = EditBox.create(ref host.root, null, {20, 20, 200, 26})
 
     assertEditContent(edit, "plain text", .Valid)
     edit.setSignedIntegerRange(-5, 5)
@@ -614,10 +614,10 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let edit  = EditBox.create(&host.root, "query", {20, 20, 200, 26})
+    let edit  = EditBox.create(ref host.root, "query", {20, 20, 200, 26})
     var valid = true
     var calls: u32
-    edit.setValidator(func|&valid, &calls|(_)->EditBoxCheckResult
+    edit.setValidator(func|ref valid, ref calls|(_)->EditBoxCheckResult
     {
         calls += 1
         return valid ? .Valid : .InvalidVisible
@@ -640,9 +640,9 @@ func assertEditContent(edit: *EditBox, text: string, expected: EditBoxCheckResul
 {
     var host: Testing.HeadlessHost
     host.setup(400, 200)
-    let first       = EditBox.create(&host.root, "", {20, 20, 100, 32})
-    let skipped     = EditBox.create(&host.root, "", {20, 60, 100, 32})
-    let destination = EditBox.create(&host.root, "", {20, 100, 100, 32})
+    let first       = EditBox.create(ref host.root, "", {20, 20, 100, 32})
+    let skipped     = EditBox.create(ref host.root, "", {20, 60, 100, 32})
+    let destination = EditBox.create(ref host.root, "", {20, 100, 100, 32})
     first.setFocus()
     first.sigFocusLost += func|destination|(_) { destination.setFocus() }
     skipped.setFocus()

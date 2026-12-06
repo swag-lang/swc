@@ -18,8 +18,8 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     host.setup(200, 200)
     ColorPickerHeadlessChangedCount = 0
 
-    let picker = ColorPicker.create(&host.root, {20, 20, 160, 160})
-    picker.sigColorChanged += &colorPickerHeadlessChanged
+    let picker = ColorPicker.create(ref host.root, {20, 20, 160, 160})
+    picker.sigColorChanged += ref colorPickerHeadlessChanged
 
     picker.setColor(Argb.Red)
     Swag.require(Math.abs(picker.red - 1) < 0.01)
@@ -45,11 +45,11 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     host.setup(240, 120)
     ColorPickerHeadlessChangedCount = 0
 
-    let before = PushButton.create(&host.root, "Before", {10, 10, 90, 30})
-    let picker = ColorPicker.create(&host.root, {110, 10, 110, 100})
+    let before = PushButton.create(ref host.root, "Before", {10, 10, 90, 30})
+    let picker = ColorPicker.create(ref host.root, {110, 10, 110, 100})
     picker.setHsla(0.25, 0.5, 0.5, 0.75, false)
     picker.setMode(.HueSaturation)
-    picker.sigColorChanged += &colorPickerHeadlessChanged
+    picker.sigColorChanged += ref colorPickerHeadlessChanged
 
     host.focus(before)
     host.keyPress(.Tab)
@@ -78,10 +78,10 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     host.setup(200, 120)
     ColorPickerHeadlessChangedCount = 0
 
-    let picker = ColorPicker.create(&host.root, {10, 10, 180, 100})
+    let picker = ColorPicker.create(ref host.root, {10, 10, 180, 100})
     picker.setHsla(0.25, 0.5, 0.5, 1, false)
     picker.setMode(.SaturationLightness)
-    picker.sigColorChanged += &colorPickerHeadlessChanged
+    picker.sigColorChanged += ref colorPickerHeadlessChanged
     host.focus(picker)
 
     let oldColor = picker.color()
@@ -100,10 +100,10 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     host.setup(200, 120)
     ColorPickerHeadlessChangedCount = 0
 
-    let picker = ColorPicker.create(&host.root, {10, 10, 180, 100})
+    let picker = ColorPicker.create(ref host.root, {10, 10, 180, 100})
     picker.setHsla(0.5, 0.5, 0.5, 0.5, false)
     picker.setMode(.HueVertical)
-    picker.sigColorChanged += &colorPickerHeadlessChanged
+    picker.sigColorChanged += ref colorPickerHeadlessChanged
     host.focus(picker)
 
     Swag.require(not picker.sendKeyPress(.Right))
@@ -133,10 +133,10 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     host.setup(200, 120)
     ColorPickerHeadlessChangedCount = 0
 
-    let picker = ColorPicker.create(&host.root, {10, 10, 180, 100})
+    let picker = ColorPicker.create(ref host.root, {10, 10, 180, 100})
     picker.setColor(Argb.Red, false)
     picker.setMode(.RedHorizontal)
-    picker.sigColorChanged += &colorPickerHeadlessChanged
+    picker.sigColorChanged += ref colorPickerHeadlessChanged
     host.focus(picker)
 
     host.keyPress(.Right)
@@ -160,9 +160,9 @@ func colorPickerHeadlessChanged(_: *ColorPicker)
     host.setup(200, 200)
     ColorPickerHeadlessChangedCount = 0
 
-    let picker = ColorPicker.create(&host.root, {20, 20, 160, 160})
+    let picker = ColorPicker.create(ref host.root, {20, 20, 160, 160})
     picker.setColor(Argb.Red)
-    picker.sigColorChanged += &colorPickerHeadlessChanged
+    picker.sigColorChanged += ref colorPickerHeadlessChanged
 
     picker.setHsl(0.5, picker.saturation, picker.lightness)
     Swag.require(Math.abs(picker.hue - 0.5) < 0.01)

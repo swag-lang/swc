@@ -7,7 +7,7 @@ struct Sliceable
 
 impl Sliceable
 {
-    mtd opSlice(low, up: u64)->const [..] s32
+    mtd opSlice(low, up: u64)->[..] const s32
     {
         return me.values[low to up]
     }

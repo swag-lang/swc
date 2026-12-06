@@ -87,7 +87,7 @@ private func buildCoeffTokens()->CoeffTokenLookup
     return result
 }
 
-private func(const Rows: u64, const Width: u64) buildVlcLookup(lengths, codes: const [..] u8)->[Rows * (1 << Width)] u16
+private func buildVlcLookup!{Rows: u64, Width: u64}(lengths, codes: [..] const u8)->[Rows * (1 << Width)] u16
 {
     var result: #returntype
     let symbols = lengths.count / Rows
@@ -155,7 +155,7 @@ func matchCoeffToken(bits: *BitReader, table: u64)->u64
 //
 // `nC` is the predicted nonzero count of section 9.2.1. The chroma DC tables use -1 for
 // 4:2:0 and -2 for 4:2:2. Returns the number of nonzero coefficients.
-func(const MaxCoeffs: u32) residualCavlc(bits: *BitReader, nC: s32, coeffs: [*] s16)->u32 fail
+func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)->u32 fail
 {
     Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(s16))
 

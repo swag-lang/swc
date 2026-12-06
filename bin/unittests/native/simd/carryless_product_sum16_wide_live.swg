@@ -7,13 +7,13 @@ alias Factors = [32] u64
 alias Product = [4] u64
 
 #[Swag.CallingConvention(.C), Swag.NoInline]
-func foldWithWideValue(left, right: const *Wide, result: *Product, input: const *Input, factors: const *Factors, output: *Wide)
+func foldWithWideValue(left, right: *const Wide, result: *Product, input: *const Input, factors: *const Factors, output: *Wide)
 {
     // left may alias result, so the full-width value precedes the modification.
-    let before   = left[] + right[]
+    let before   = deref left + deref right
     let identity = cast(Mask, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
     Swag.vecCarrylessProductSum16(result, input, factors, identity)
-    output[] = before ^ cast(const *Wide, result)[]
+    deref output = before ^ deref cast(*const Wide, result)
 }
 
 #test
@@ -31,7 +31,7 @@ func foldWithWideValue(left, right: const *Wide, result: *Product, input: const 
     factors[0] = 4
 
     var mixed: Wide
-    foldWithWideValue(cast(const *Wide, &result), &bias, &result, &input, &factors, &mixed)
+    foldWithWideValue(cast(*const Wide, ref result), ref bias, ref result, ref input, ref factors, ref mixed)
     Swag.require(mixed[0] == 26 and mixed[1] == 21 and mixed[2] == 14 and mixed[3] == 17)
     Swag.require(result[0] == 28 and result[1] == 28 and result[2] == 0 and result[3] == 0)
 }

@@ -1,6 +1,6 @@
 #global private
 
-struct(T) ContextStaticVec2
+struct ContextStaticVec2!{T}
 {
     x: T
     y: T
@@ -21,7 +21,7 @@ impl ContextStaticVec2
 
 alias ContextStaticAlias = ContextStaticVec2
 
-struct(T) ContextStaticBox
+struct ContextStaticBox!{T}
 {
     value: ContextStaticVec2!{T}
 }

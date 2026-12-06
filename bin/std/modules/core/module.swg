@@ -35,8 +35,8 @@ operation that can reallocate that source.
 ```swag
 using Core
 
-let password = cast(const [..] u8) "password"
-let salt     = cast(const [..] u8) "application salt"
+let password = cast([..] const u8) "password"
+let salt     = cast([..] const u8) "application salt"
 var key: [32] u8
 defer Crypto.secureClear(key)
 
@@ -53,9 +53,9 @@ system behind the portable [[Core.Crypto]] API.
 ```swag
 using Core
 
-let salt             = cast(const [..] u8, "session salt")
-let inputKeyMaterial = cast(const [..] u8, "already secret key material")
-let info             = cast(const [..] u8, "file encryption key")
+let salt             = cast([..] const u8, "session salt")
+let inputKeyMaterial = cast([..] const u8, "already secret key material")
+let info             = cast([..] const u8, "file encryption key")
 var key: [32] u8
 defer Crypto.secureClear(key)
 

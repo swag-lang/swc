@@ -30,9 +30,9 @@ public impl Image
         if .pixelFormat.isGrayscale() or .pixelFormat.bitDepth() != 8 or .alphaMode == .Premultiplied
         {
             var context = blendFactor
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let blend = cast(const *f32, unwrap userData)[]
+                let blend = deref cast(*const f32, unwrap userData)
                 let gray  = value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
                 value.r = Math.lerp(value.r, gray, blend)
                 value.g = Math.lerp(value.g, gray, blend)
@@ -45,7 +45,7 @@ public impl Image
         if blendFactor == 1
         {
             var context = {image: me}
-            parallel for |&context| parIndex in cast(u64, .height)
+            parallel for |ref context| parIndex in cast(u64, .height)
             {
                 let row       = cast(u32, parIndex)
                 let image     = cast(*Image, context.image)
@@ -121,10 +121,10 @@ public impl Image
         }
 
         var context = blendFactor
-        .visitPixels(&context)
+        .visitPixels(ref context)
         {
             let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
-            let blend     = cast(const *f32, unwrap userData)[]
+            let blend     = deref cast(*const f32, unwrap userData)
             let weight0   = blueFirst ? 19_s32 : 54_s32
             let weight2   = blueFirst ? 54_s32 : 19_s32
             let weighted  = (pix[0] * weight0) + (pix[1] * 183_s32) + (pix[2] * weight2)

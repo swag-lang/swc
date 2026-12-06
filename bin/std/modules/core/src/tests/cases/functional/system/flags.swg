@@ -19,21 +19,21 @@ enum CoreFlagHelpers: u32
     Swag.require(equals(flags, .Read | .Write))
     Swag.require(not equals(flags, .Read))
 
-    add(&flags, .Exec)
+    add(ref flags, .Exec)
     Swag.require(equals(flags, .Read | .Write | .Exec))
 
-    remove(&flags, .Write)
+    remove(ref flags, .Write)
     Swag.require(has(flags, .Read | .Exec))
     Swag.require(not has(flags, .Write))
 
-    toggle(&flags, .Read)
+    toggle(ref flags, .Read)
     Swag.require(equals(flags, .Exec))
     Swag.require(has(flags, .Read | .Exec))
-    toggle(&flags, .Exec)
+    toggle(ref flags, .Exec)
     Swag.require(equals(flags, cast(CoreFlagHelpers, 0)))
-    toggle(&flags, .Read)
+    toggle(ref flags, .Read)
     Swag.require(equals(flags, .Read))
 
-    set(&flags, .Write)
+    set(ref flags, .Write)
     Swag.require(equals(flags, .Write))
 }

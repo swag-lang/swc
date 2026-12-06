@@ -20,7 +20,7 @@ struct SplitterItem
         size:         f32         // Current size along the splitting axis.
         minimumSize:  f32 = 5     // Minimum size along the splitting axis.
         maximumSize:  f32 = 0     // Maximum size, or zero for no upper bound.
-        label:        *Label?     // Optional pane title managed by the splitter.
+        label:        maybe *Label     // Optional pane title managed by the splitter.
         preserveSize: bool        // Whether other panes absorb resize changes first.
     }
 
@@ -545,7 +545,7 @@ impl SplitterCtrl
 {
     // Creates an empty horizontal or vertical splitter.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, vertical = false, id: WndId? = null)->*SplitterCtrl
+    func create(parent: *Wnd, position: Math.Rectangle = {}, vertical = false, id: maybe WndId = null)->*SplitterCtrl
     {
         Swag.assert(parent != null)
 

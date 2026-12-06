@@ -5,7 +5,7 @@ using Core, Pixel
 
 // A source or rasterizer edit must regenerate the shipped derivatives. Compare the
 // decoded pixels, including transparent RGB, rather than PNG encoder choices.
-func checkThemeRaster(source: const [..] u8, bytes: const [..] u8, size: s32, units: f32, limit: s32)
+func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, units: f32, limit: s32)
 {
     let drawing = expect Svg.Drawing.parse(Swag.makeString(source.buffer, source.count))
     let width   = cast(s32, Math.round(drawing.width * cast(f32, size) / units))

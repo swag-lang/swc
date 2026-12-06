@@ -23,8 +23,8 @@ struct LinePathList
 
     internal
     {
-        fillCache:            *LinePathList?     // Owned normalized copy, when one was needed.
-        fillCacheRevisions:   [*] u64?           // Revisions of two or more contours.
+        fillCache:            maybe *LinePathList     // Owned normalized copy, when one was needed.
+        fillCacheRevisions:   maybe [*] u64           // Revisions of two or more contours.
         fillCacheRevision:    u64                // A single revision, or the number allocated above.
         fillCacheRule:        Clipper.PolyFillType = NonZero
         fillCacheEmpty:       bool     // The cache describes an empty list.
@@ -33,7 +33,7 @@ struct LinePathList
     }
 }
 
-private func contourPointCount(polygon: const *Polygon)->u64
+private func contourPointCount(polygon: *const Polygon)->u64
 {
     let count = polygon.points.count
     if count > 1 and polygon.points[0].isEqualEpsilon(polygon.points[count - 1])
@@ -56,7 +56,7 @@ private struct ContourEdgeBounds
 // Includes both the crossing factors' endpoint tolerance and the near-collinear test's
 // dominant-axis projection. Two cross products below epsilon can put the projected edges
 // up to 2 * sqrt(2) apart when the first segment's length is at least epsilon.
-private func contourEdgeBounds(points: const [..] Vector2, last: Vector2)->ContourEdgeBounds
+private func contourEdgeBounds(points: [..] const Vector2, last: Vector2)->ContourEdgeBounds
 {
     func bounded(point: Vector2)->bool
     {
@@ -86,7 +86,7 @@ private func contourEdgeBounds(points: const [..] Vector2, last: Vector2)->Conto
     return {min - Vector2{padding, padding}, max + Vector2{padding, padding}, true}
 }
 
-private func contoursIntersect(a, b: const *Polygon, blocks: *Array!{ContourEdgeBounds})->bool
+private func contoursIntersect(a, b: *const Polygon, blocks: *Array!{ContourEdgeBounds})->bool
 {
     if a.maxBounds.x < b.minBounds.x or
        b.maxBounds.x < a.minBounds.x or
@@ -129,7 +129,7 @@ private func contoursIntersect(a, b: const *Polygon, blocks: *Array!{ContourEdge
         var end   = countA
         if blocks.count
         {
-            let bounds = &blocks[block]
+            let bounds = ref blocks[block]
             if bounds.bounded and
                probe.bounded and
                (bounds.max.x < probe.min.x or probe.max.x < bounds.min.x or bounds.max.y < probe.min.y or probe.max.y < bounds.min.y)
@@ -160,7 +160,7 @@ private func contoursIntersect(a, b: const *Polygon, blocks: *Array!{ContourEdge
     return false
 }
 
-private func contourContainsContour(outer, inner: const *Polygon)->bool
+private func contourContainsContour(outer, inner: *const Polygon)->bool
 {
     if not outer.points.count or
        not inner.points.count or
@@ -172,17 +172,17 @@ private func contourContainsContour(outer, inner: const *Polygon)->bool
         return false
     }
 
-    return outer.contains(inner.pointAt(0)[])
+    return outer.contains(deref inner.pointAt(0))
 }
 
-private func contourBoundsArea(polygon: const *Polygon)->f64
+private func contourBoundsArea(polygon: *const Polygon)->f64
 {
     let width  = cast(f64, polygon.maxBounds.x) - cast(f64, polygon.minBounds.x)
     let height = cast(f64, polygon.maxBounds.y) - cast(f64, polygon.minBounds.y)
     return width * height
 }
 
-private func pathListNeedsCleaning(pathList: const *LinePathList)->bool
+private func pathListNeedsCleaning(pathList: *const LinePathList)->bool
 {
     for p in pathList.paths where not p.polygon.isSimple
     {
@@ -195,7 +195,7 @@ private func pathListNeedsCleaning(pathList: const *LinePathList)->bool
         blocks.clear()
         for j in i + 1 until pathList.paths.count
         {
-            if contoursIntersect(&pathList.paths[i].polygon, &pathList.paths[j].polygon, &blocks)
+            if contoursIntersect(ref pathList.paths[i].polygon, ref pathList.paths[j].polygon, ref blocks)
             {
                 return true
             }
@@ -259,7 +259,7 @@ impl LinePathList
         for p, i in .paths
         {
             var ptr = Memory.new!{LinePath}()
-            ptr[]     = p[]
+            deref ptr     = deref p
             .paths[i] = ptr
         }
 
@@ -299,7 +299,7 @@ impl LinePathList
     //
     // The view is invalidated when the list is cleared, offset, cleaned, copied,
     // or destroyed.
-    mtd const toSlice()->const [..] *LinePath => .paths.toSlice()
+    mtd const toSlice()->[..] const (*LinePath) => .paths.toSlice()
 
     // Returns the rectangle enclosing every point that defines the owned paths.
     //
@@ -441,12 +441,12 @@ impl LinePathList
 
             while i < .paths.count and .paths[i].serial == serial
             {
-                .paths[i].polygon.addOffsetInputs(&off, joinType)
+                .paths[i].polygon.addOffsetInputs(ref off, joinType)
                 i += 1
             }
 
             var res: Clipper.ClipperPaths
-            off.execute(&res, cast(f64, (value * ClipperScaleCoords)))
+            off.execute(ref res, cast(f64, (value * ClipperScaleCoords)))
 
             for path in res
             {
@@ -486,12 +486,12 @@ impl LinePathList
             var smallestArea = Swag.F64.Max
             for outer, outerIndex in solved.paths where outer.polygon.isClockwise
             {
-                if not contourContainsContour(&outer.polygon, &hole.polygon)
+                if not contourContainsContour(ref outer.polygon, ref hole.polygon)
                 {
                     continue
                 }
 
-                let area = contourBoundsArea(&outer.polygon)
+                let area = contourBoundsArea(ref outer.polygon)
                 if area < smallestArea
                 {
                     smallestArea = area
@@ -546,8 +546,8 @@ impl LinePathList
             while i < .paths.count and .paths[i].serial == serial
             {
                 var path: Clipper.ClipperPath
-                .paths[i].polygon.appendClipperPath(&path)
-                trf.addPath(&path, .Subject)
+                .paths[i].polygon.appendClipperPath(ref path)
+                trf.addPath(ref path, .Subject)
                 i += 1
             }
 
@@ -558,7 +558,7 @@ impl LinePathList
             // geometry happened to be wound the other way, which is how the counter of a
             // letter ends up filled in.
             var res: Clipper.ClipperPaths
-            trf.execute(.Union, &res, rule, rule)
+            trf.execute(.Union, ref res, rule, rule)
 
             var solved: LinePathList
             for path in res
@@ -574,7 +574,7 @@ impl LinePathList
             // so a run of several shapes — every letter of an outlined word, say — has to be
             // regrouped: left in the order the solver happened to emit, one letter's counter
             // is read as a hole of a different letter, or of nothing at all.
-            newList.appendGroupedByContainment(&solved)
+            newList.appendGroupedByContainment(ref solved)
         }
 
         .clear()
@@ -624,19 +624,19 @@ impl LinePathList
         for p in .paths
         {
             var path: Clipper.ClipperPath
-            p.polygon.appendClipperPath(&path)
-            trf.addPath(&path, .Subject)
+            p.polygon.appendClipperPath(ref path)
+            trf.addPath(ref path, .Subject)
         }
 
         for p in clip.paths
         {
             var path: Clipper.ClipperPath
-            p.polygon.appendClipperPath(&path)
-            trf.addPath(&path, .Clip)
+            p.polygon.appendClipperPath(ref path)
+            trf.addPath(ref path, .Clip)
         }
 
         var res: Clipper.ClipperPaths
-        trf.execute(.Intersection, &res, rule, clipRule)
+        trf.execute(.Intersection, ref res, rule, clipRule)
 
         var solved: LinePathList
         for path in res
@@ -647,7 +647,7 @@ impl LinePathList
         }
 
         .clear()
-        .appendGroupedByContainment(&solved)
+        .appendGroupedByContainment(ref solved)
         .refreshBounds()
     }
 
@@ -750,7 +750,7 @@ impl LinePathList
         if not direct
         {
             let cache = Memory.new!{LinePathList}()
-            cache[] = me[]
+            deref cache = deref me
             cache.clean(rule)
             .fillCache = cache
         }

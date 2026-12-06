@@ -64,7 +64,7 @@ func assertAdaptiveGif(pixelFormat: PixelFormat, withTransparency: bool) fail
     Swag.require(error < cast(u64, Width) * 3 * 16)
 }
 
-func assertGifHeader(bytes: const [..] u8, width, height: u16)
+func assertGifHeader(bytes: [..] const u8, width, height: u16)
 {
     Swag.require(bytes.count > 20)
     Swag.require(bytes[0] == 'G' and bytes[1] == 'I' and bytes[2] == 'F')
@@ -153,7 +153,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 
         // Even when a later unopened frame covers the canvas, the invalid frame must fail the read.
         var errorOutcome: Swag.Error
-        discard catch reader.read(8) as errorOutcome
+        discard catch reader.read(8) into errorOutcome
         Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
         let recovered = expect reader.read(3)
         let left      = anchorDisposal == 1 ? 2 : 0
@@ -166,13 +166,13 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 {
     let path = getTestDataPath("test.gif")
     var limitError: Swag.Error
-    discard catch Image.load(path, {maxFrames: 1}) as limitError
+    discard catch Image.load(path, {maxFrames: 1}) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
 
     let bytes     = expect File.readAllBytes(path)
     let truncated = Swag.makeSlice(bytes.storage(), bytes.count - 1)
     var formatError: Swag.Error
-    discard catch Image.decode("missing-trailer.gif", truncated, {decodePixels: false}) as formatError
+    discard catch Image.decode("missing-trailer.gif", truncated, {decodePixels: false}) into formatError
     Swag.require(formatError.value() is Errors.InvalidFormatError)
 }
 
@@ -189,7 +189,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     var count = 0
     for
     {
-        let next = expect dec.nextFrame(&frame)
+        let next = expect dec.nextFrame(ref frame)
         if not next
         {
             break
@@ -245,13 +245,13 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     let bad: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var img: Image
     var err11Outcome: Swag.Error
-    catch { img = try Image.decode("bad.gif", Swag.makeSlice(&bad[0], bad.count), {}) } as err11Outcome
+    catch { img = try Image.decode("bad.gif", Swag.makeSlice(ref bad[0], bad.count), {}) } into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 
     let bytes = expect File.readAllBytes(getTestDataPath("test.gif"))
     var err13Outcome: Swag.Error
-    catch { img = try Image.decode("truncated.gif", Swag.makeSlice(bytes.buffer, 32), {}) } as err13Outcome
+    catch { img = try Image.decode("truncated.gif", Swag.makeSlice(bytes.buffer, 32), {}) } into err13Outcome
     let err13 = err13Outcome.value()
     Swag.require(err13 != null)
 }
@@ -266,7 +266,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
         2, 1, 1, 0, 0x3B]
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("missing-eoi.gif", MissingEndCode) } as errorOutcome
+    catch { image = try Image.decode("missing-eoi.gif", MissingEndCode) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -290,7 +290,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
         2, 2, 0x49, 0x01, 0, 0x3B]
     var invalidImage: Image
     var errorOutcome: Swag.Error
-    catch { invalidImage = try Image.decode("missing-initial-clear.gif", MissingClearCode) } as errorOutcome
+    catch { invalidImage = try Image.decode("missing-initial-clear.gif", MissingClearCode) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -355,7 +355,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     tooShort[6]  = 20
     tooShort[30] = 20
     var errorOutcome: Swag.Error
-    discard catch Image.decode("packed-phrases-overflow.gif", tooShort) as errorOutcome
+    discard catch Image.decode("packed-phrases-overflow.gif", tooShort) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -439,7 +439,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     bytes[6] = WidthLow - 1
     bytes[frameOffset + 5] = WidthLow - 1
     var errorOutcome: Swag.Error
-    discard catch Image.decode("dense-literal-overflow.gif", nnBytes(bytes.toSlice())) as errorOutcome
+    discard catch Image.decode("dense-literal-overflow.gif", nnBytes(bytes.toSlice())) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -590,13 +590,13 @@ func wideGifPaletteFixture(withTransparency, invalidIndex: bool, width: u8 = 33,
 {
     let bytes = wideGifPaletteFixture(true, true)
     var errorOutcome: Swag.Error
-    discard catch Image.decode("wide-invalid-palette.gif", nnBytes(bytes.toSlice())) as errorOutcome
+    discard catch Image.decode("wide-invalid-palette.gif", nnBytes(bytes.toSlice())) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
 
     let canvasBytes = wideGifPaletteFixture(true, true, width: 99, height: 3)
     var reader      = expect ImageReader.decode("wide-invalid-palette.gif", nnBytes(canvasBytes.toSlice()))
     var canvasError: Swag.Error
-    discard catch reader.read(0) as canvasError
+    discard catch reader.read(0) into canvasError
     Swag.require(canvasError.value() is Errors.InvalidFormatError)
 }
 
@@ -680,7 +680,7 @@ func gifPalette32Fixture(withAlpha: bool, invalidOffset: u64 = 0xFFFF_FFFF_FFFF_
     {
         let bytes = gifPalette32Fixture(true, offset)
         var errorOutcome: Swag.Error
-        discard catch Image.decode("palette32-invalid.gif", nnBytes(bytes.toSlice())) as errorOutcome
+        discard catch Image.decode("palette32-invalid.gif", nnBytes(bytes.toSlice())) into errorOutcome
         Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
     }
 }
@@ -763,7 +763,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 
     let invalid = paddedGifPaletteFixture(32, 129, false)
     var errorOutcome: Swag.Error
-    discard catch Image.decode("padded-palette-invalid.gif", nnBytes(invalid.toSlice())) as errorOutcome
+    discard catch Image.decode("padded-palette-invalid.gif", nnBytes(invalid.toSlice())) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -773,7 +773,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     let bytes  = paddedGifPaletteFixture(32, 13, true, firstIndex: 129)
     var reader = expect ImageReader.decode("invalid-transparent-palette.gif", nnBytes(bytes.toSlice()))
     var errorOutcome: Swag.Error
-    discard catch reader.read(0) as errorOutcome
+    discard catch reader.read(0) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -787,7 +787,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0,
         2, 2, 0x54, 0x01, 0, 0x3B]
     var errorOutcome: Swag.Error
-    discard catch Image.decode("invalid-palette-index.gif", Bytes) as errorOutcome
+    discard catch Image.decode("invalid-palette-index.gif", Bytes) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -808,20 +808,20 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     Swag.require(gceOffset != 0)
     bytes[gceOffset + 3] = bytes[gceOffset + 3] | 0x10     // Disposal methods 4..7 are reserved.
     var disposalError: Swag.Error
-    catch { image = try Image.decode("bad-control.gif", bytes.toSlice()) } as disposalError
+    catch { image = try Image.decode("bad-control.gif", bytes.toSlice()) } into disposalError
     Swag.require(disposalError.value() != null)
 
     bytes[gceOffset + 3] = bytes[gceOffset + 3] & 0xEF
     bytes[gceOffset + 7] = 1     // A graphic control extension must end with zero.
 
     var terminatorError: Swag.Error
-    catch { image = try Image.decode("bad-control.gif", bytes.toSlice()) } as terminatorError
+    catch { image = try Image.decode("bad-control.gif", bytes.toSlice()) } into terminatorError
     Swag.require(terminatorError.value() != null)
 
     bytes[gceOffset + 7] = 0
     bytes[gceOffset + 2] = 3     // The payload contains exactly four bytes.
     var sizeError: Swag.Error
-    catch { image = try Image.decode("bad-control.gif", bytes.toSlice()) } as sizeError
+    catch { image = try Image.decode("bad-control.gif", bytes.toSlice()) } into sizeError
     Swag.require(sizeError.value() != null)
 }
 
@@ -978,7 +978,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     var src: Image
     src.init(1, 1, .Gray16)
     var errorOutcome: Swag.Error
-    catch { discard try src.encodeToBytes("unsupported.gif") } as errorOutcome
+    catch { discard try src.encodeToBytes("unsupported.gif") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -988,7 +988,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     var src = Image.create(1, 1, .RGB8)
     src.pixels.count = 0
     var errorOutcome: Swag.Error
-    catch { discard try src.encodeToBytes("truncated.gif") } as errorOutcome
+    catch { discard try src.encodeToBytes("truncated.gif") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 

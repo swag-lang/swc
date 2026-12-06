@@ -23,7 +23,7 @@ func day4B()
     var total: u64
     for l in lines
     {
-        let assignmentRanges = Tokenize.split(l[], ','_u8)
+        let assignmentRanges = Tokenize.split(deref l, ','_u8)
         let firstRange       = Tokenize.split(assignmentRanges[0], '-'_u8)
         let secondRange      = Tokenize.split(assignmentRanges[1], '-'_u8)
         let firstStart       = expect StrConv.toS32(firstRange[0])

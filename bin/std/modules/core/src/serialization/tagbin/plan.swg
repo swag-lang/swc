@@ -32,7 +32,7 @@ public struct TagBinPlan
 {
     public
     {
-        structType:          const *Swag.TypeInfoStruct?     // Reflected record schema that produced this plan.
+        structType:          maybe *const Swag.TypeInfoStruct     // Reflected record schema that produced this plan.
         typeId:              Guid128                         // Stable nonzero UUID for the record.
         version:             u32                             // Schema version written in the document header.
         fields:              Array!{TagBinPlanField}        // Serialized fields in ascending ID order.
@@ -45,7 +45,7 @@ public struct TagBinPlan
 
 public impl TagBinPlan
 {
-    private mtd build(type: const *Swag.TypeInfoStruct) fail
+    private mtd build(type: *const Swag.TypeInfoStruct) fail
     {
         .structType    = type
         .typeId        = try Serialization.validateTagBinSchema(type)
@@ -118,7 +118,7 @@ public impl TagBinPlan
     }
 
     #[Swag.NoDoc]
-    mtd const fieldById(id: u32)->const *TagBinPlanField?
+    mtd const fieldById(id: u32)->maybe *const TagBinPlanField
     {
         let found = .idToIndex.tryFind(id)
         if not found
@@ -141,12 +141,12 @@ private
 // encoder uses this before ISerialize so a cache miss retains callback-before-validation
 // ordering for custom serializers.
 #[Swag.NoDoc]
-public func tagBinPlanIfCached(type: const *Swag.TypeInfoStruct)->const *TagBinPlan?
+public func tagBinPlanIfCached(type: *const Swag.TypeInfoStruct)->maybe *const TagBinPlan
 {
     let key = cast(u64, type)
     scope
     {
-        Sync.sharedLock(&g_TagBinPlanLock)
+        Sync.sharedLock(ref g_TagBinPlanLock)
         let existing = g_TagBinPlans.tryFind(key)
         if existing
         {
@@ -162,12 +162,12 @@ public func tagBinPlanIfCached(type: const *Swag.TypeInfoStruct)->const *TagBinP
 // Plans are shared across callers and remain valid for the process lifetime. Invalid stable
 // type or field IDs fail with [[Core.Errors.SerializationError]].
 #[Swag.NoDoc]
-public func tagBinPlanFor(type: const *Swag.TypeInfoStruct)->const *TagBinPlan fail
+public func tagBinPlanFor(type: *const Swag.TypeInfoStruct)->*const TagBinPlan fail
 {
     let key = cast(u64, type)
     scope
     {
-        Sync.sharedLock(&g_TagBinPlanLock)
+        Sync.sharedLock(ref g_TagBinPlanLock)
         let existing = g_TagBinPlans.tryFind(key)
         if existing
         {
@@ -175,7 +175,7 @@ public func tagBinPlanFor(type: const *Swag.TypeInfoStruct)->const *TagBinPlan f
         }
     }
 
-    Sync.scopedLock(&g_TagBinPlanLock)
+    Sync.scopedLock(ref g_TagBinPlanLock)
     let existing = g_TagBinPlans.tryFind(key)
     if existing
     {
@@ -185,7 +185,7 @@ public func tagBinPlanFor(type: const *Swag.TypeInfoStruct)->const *TagBinPlan f
     var built: TagBinPlan
     try built.build(type)
     let plan = g_TagBinPlanPool.addNew()
-    plan[] = #move built
+    deref plan = #move built
     g_TagBinPlans.add(key, plan)
     return plan
 }

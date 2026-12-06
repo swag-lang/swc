@@ -27,7 +27,7 @@ using Swag, Core
     Swag.require(Memory.compare(source.pixels.storage(), mixedCase.pixels.storage(), source.byteCount) == 0)
 
     var limitOutcome: Swag.Error
-    discard catch Image.fromDataUri(plain.toString(), {maxInputBytes: 1}) as limitOutcome
+    discard catch Image.fromDataUri(plain.toString(), {maxInputBytes: 1}) into limitOutcome
     Swag.require(limitOutcome.value() is Errors.UnsupportedFormatError)
 
     var withParameter: String = "data:image/png;name=figure;base64,"
@@ -55,22 +55,22 @@ using Swag, Core
 #test
 {
     var notImageOutcome: Swag.Error
-    discard catch Image.fromDataUri("data:text/plain;base64,aGk=") as notImageOutcome
+    discard catch Image.fromDataUri("data:text/plain;base64,aGk=") into notImageOutcome
     let notImage = notImageOutcome.value()
     Swag.require(notImage != null)
 
     var notBase64Outcome: Swag.Error
-    discard catch Image.fromDataUri("data:image/png,plain") as notBase64Outcome
+    discard catch Image.fromDataUri("data:image/png,plain") into notBase64Outcome
     let notBase64 = notBase64Outcome.value()
     Swag.require(notBase64 != null)
 
     var noCodecOutcome: Swag.Error
-    discard catch Image.fromDataUri("data:image/unknown;base64,aGk=") as noCodecOutcome
+    discard catch Image.fromDataUri("data:image/unknown;base64,aGk=") into noCodecOutcome
     let noCodec = noCodecOutcome.value()
     Swag.require(noCodec != null)
 
     var badPayloadOutcome: Swag.Error
-    discard catch Image.fromDataUri("data:image/png;base64,!!!") as badPayloadOutcome
+    discard catch Image.fromDataUri("data:image/png;base64,!!!") into badPayloadOutcome
     let badPayload = badPayloadOutcome.value()
     Swag.require(badPayload != null)
 }

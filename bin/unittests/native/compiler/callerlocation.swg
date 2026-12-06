@@ -329,7 +329,7 @@ func functionTypeTarget(loc: SourceCodeLocation)->SourceCodeLocation => loc
 
 func functionTypeCaller()->SourceCodeLocation
 {
-    let f: func(loc = #callerlocation)->SourceCodeLocation = &functionTypeTarget
+    let f: func(loc = #callerlocation)->SourceCodeLocation = ref functionTypeTarget
     return f()
 }
 
@@ -350,8 +350,8 @@ alias GlobalLocFn = func(loc = #callerlocation)->SourceCodeLocation
 
 func globalFunctionTypeTarget(loc: SourceCodeLocation)->SourceCodeLocation => loc
 
-var GlobalAliasFunctionTypeValue:  GlobalLocFn = &globalFunctionTypeTarget
-var DirectGlobalFunctionTypeValue: func(loc = #callerlocation)->SourceCodeLocation = &globalFunctionTypeTarget
+var GlobalAliasFunctionTypeValue:  GlobalLocFn = ref globalFunctionTypeTarget
+var DirectGlobalFunctionTypeValue: func(loc = #callerlocation)->SourceCodeLocation = ref globalFunctionTypeTarget
 
 func globalAliasFunctionTypeCaller()->SourceCodeLocation
 {

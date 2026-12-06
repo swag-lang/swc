@@ -258,8 +258,8 @@ ms with a maximum per-sample difference of one level.
   With the same Release 1186 compiler and 110 timed frames per sample, the High
   branch is 1.84% faster across seven brackets and textured Baseline is 0.02%
   slower across five. Median absolute control variation is 2.70% and 3.21%.
-  All 240 pictures match FFmpeg 9.1. The earlier apparent High gain does not
-  reproduce beyond the controls, so keep the intrinsic and consumer as prototypes.
+  All 240 pictures match FFmpeg 9.1. The apparent High gain stays within repeat-run
+  variation. The half-pel consumer remains experimental.
 - Experiment: replacing the two CABAC refill byte reads with an endian-correct
   16-bit load preserves all 120 High pictures against the baseline and FFmpeg
   7.1.5. Seven one-worker A/B/A triplets put the candidate 0.07% slower at the
@@ -461,6 +461,21 @@ ms with a maximum per-sample difference of one level.
   paths grows `combinePrediction` from 1,506 to 2,302 bytes. Main10 4K CPU time
   changes by +3.08% in seven brackets with 12.70% median absolute control drift.
   Keep this HEVC use out of production.
+- Landed: dense 16×16 and 32×32 inverse DCTs share even and odd basis sums
+  between reflected samples in both passes. Original rounding and clipping remain.
+  The dense kernel CPU times fall 45.72% and 52.91% in 21 paired runs, with
+  2.05% and 4.42% A/A drift. On Main12 Bus, seven one-worker brackets show 6.50%
+  less CPU against 2.86% A/A, with Swag/FFmpeg 9.1 taking 17.73/23.17 ms per
+  picture. The synthetic and sparse camera results are within their controls.
+  All 330 packed pictures match FFmpeg, including Main12 4:2:2 and 4:4:4, and
+  the current compiler passes 87 focused native Release tests.
+- Landed: HEVC band and edge sample-adaptive offsets select signed word
+  offsets with a packed byte shuffle. The four isolated 8-, 10- and 12-bit
+  kernels use 16.34% to 20.90% less CPU on the current Release compiler in
+  20 or 21 of 21 brackets, with 3.94% to 6.10% A/A drift. The synthetic and
+  WPP fixtures change by −5.29% and −3.25% whole-picture CPU, within A/A.
+  The zero-SAO camera guard also stays within drift. All 335 packed reference
+  pictures agree with FFmpeg 9.1, and 63 focused native Release tests pass on the current compiler.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -846,11 +861,35 @@ ms with a maximum per-sample difference of one level.
   Swag/FFmpeg 9.1 medians are 1,201.94/899.05, 1,922.57/2,126.75, and
   2,898.40/2,586.73 microseconds per picture. Mixed CPU falls 14.13% against 6.29%
   A/A. All compared samples agree and the integrated Release build passes 48 tests.
+- Landed: the bounded 8 by 8 inverse DCT keeps its horizontal pass in signed
+  words and uses pair multiply-add for vertical rotations with wide results.
+  The isolated kernel takes 51.88 ns per block versus 57.88, a paired 11.86% CPU
+  reduction in 20 of 21 brackets. The odd 319 by 193 key uses 7.13% less elapsed
+  time against 6.36% A/A drift, with Swag/FFmpeg 9.1 taking 1,830/1,985 microseconds.
+  The three-fixture CPU mix changes by −2.42% against 4.66% A/A. All compared planes
+  agree, with 62 focused native tests and raw plane checks on the current compiler.
+- Landed: `Swag.vecMulRoundQ15` rounds signed 16-bit SIMD products. The bounded
+  8 by 8 inverse DCT uses it for four horizontal cosine operations. The isolated
+  kernel takes 47.96 ns instead of 50.09, a paired 4.07% CPU reduction in 18 of
+  21 brackets against 2.88% A/A drift. The three-fixture decode changes by −1.98%
+  against 4.14% A/A drift, with Swag/FFmpeg 9.1 medians of 1.335/1.271 s CPU.
+  All 13,056 boundary and fallback transform cases and the three raw plane oracles
+  agree. Native and JIT intrinsic checks, the reference examples, and 134 focused
+  native Release video tests pass.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
   winning brackets with 8.75% A/A drift. The six-fixture mix changes by −2.46%
   CPU against 6.84% A/A. All compared planes agree and 52 focused native tests pass.
+- Landed: 16 by 16 inverse transforms skip horizontal rows beyond the coefficient
+  scan prefix and use four signed lanes for the vertical DCT within the proven
+  input range. All 8,192 direct checks match, including wide fallback and padding.
+  The packed vertical kernel takes 162.14 ns per block versus 717.16 for scalar.
+  In seven one-worker brackets, the 448 by 320 sparse and dense libvpx keys use
+  68.97% and 23.22% less elapsed time against 2.15% and 5.86% A/A drift. Their
+  Swag/FFmpeg 9.1 medians are 456.93/224.75 and 2,086.94/1,684.49 microseconds.
+  The six-fixture mix uses 34.17% less CPU, with seven wins against 2.62% A/A.
+  All compared planes agree and the current compiler passes 63 focused tests.
 - Landed: interior DC prediction sums the complete top edge in SIMD lanes and
   reads the left edge directly. Elapsed time falls 11.02% and 18.83% on the two
   320 by 192 grid fixtures, with 5.38% and 9.15% A/A drift. The eight-fixture mix
@@ -876,8 +915,7 @@ ms with a maximum per-sample difference of one level.
   context and publish probability updates after a complete decode. A four-picture
   libvpx clip and an eight-picture selective-refresh fixture match all 75,264
   visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 51 focused native
-  Release tests pass, including rollback on a truncated update and rejection of
-  inter pictures that require backward adaptation.
+  Release tests pass, including rollback on a truncated update.
 - Landed: two zero bytes cover the absent update flags of a stationary lossless
   inter header. The decoder reuses the selected probabilities, including a
   nondefault context. The 52 focused Release tests cover compact input and
@@ -895,7 +933,49 @@ ms with a maximum per-sample difference of one level.
   The 97 by 97 control changes 6,726 visible samples when filtering is enabled.
   Both fixtures and nine libvpx encodes match FFmpeg 9.1 and libvpx 1.15.0.
   The current native Release build passes 49 focused tests and 13 full-plane oracles.
-- Next: add segmentation, then
+- Landed: Profile 0 keys decode multiple tiles with separate arithmetic readers.
+  Above contexts carry between tile rows and left contexts restart at tile columns.
+  Lossless, lossy and filtered four-tile pictures match all 446,214 visible samples
+  against FFmpeg 9.1 and libvpx 1.15.0. Filtering changes 8,055 samples, including
+  pixels along both tile seams. All 55 focused native tests pass. A missing last
+  tile preserves the previously decoded reference surface.
+- Landed: stationary inter pictures can use multiple tiles and retain the decoded
+  LAST surface. The 513 by 193 libvpx clip uses four tiles and forward entropy
+  refresh, with all 595,468 visible samples exact against FFmpeg 9.1 and libvpx
+  1.15.0. All 57 native Release tests pass. Empty and missing final tiles preserve
+  the previous surface and permit the same packet to be retried.
+- Landed: lossy Profile 0 keys apply segment quantizers in absolute or delta
+  mode, and honor the segment skip flag. The existing four-tile libvpx key with
+  active filtering and a directed 64 by 64 fixture match 153,600 visible samples
+  against FFmpeg 9.1 and libvpx 1.15.0. All 60 focused Release tests pass on the
+  current compiler, including the typed rejection of a segment filter override.
+- Landed: the narrow horizontal loop filter uses packed signed sample lanes.
+  Empty edges bypass dispatch, and disabled lanes keep their original samples.
+  Seven Release brackets use 14.38% less CPU on the three affected fixtures
+  against 6.22% A/A drift. The 320 by 192 uniform-transform fixture uses 31.46%
+  less elapsed time, with Swag/FFmpeg 9.1 taking 552.24/339.45 microseconds per
+  picture. The wide 32 by 32 and filter-disabled controls stay within drift.
+  All samples agree and the current compiler passes 61 focused native tests.
+- Landed: stationary inter pictures decode switchable interpolation with
+  per-context forward updates. All three filters preserve the unscaled LAST
+  surface at zero motion. A libvpx key and eight directed P pictures match
+  7,776 visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 62 focused
+  native Release tests pass on the current compiler, including rollback, both
+  sub-block syntax orders and compact lossless headers.
+- Landed: segmented Profile 0 keys choose the loop filter level from the
+  positive-side block. The masked path preserves picture-level zero, segment
+  clamp order and the subsampled chroma edge rules. Five fixtures match all
+  302,676 visible samples against FFmpeg 9.1 and libvpx 1.15.0. On the odd
+  four-tile AQ map, each constant-level control differs from the seven-level
+  decode by at least 2,252 samples. The current compiler passes 65 native tests.
+- Landed: stationary inter pictures adapt entropy after decoding when parallel
+  entropy mode is disabled. Partition, skip, intra and inter mode, reference,
+  and switchable filter counts accumulate across tiles. Two stock libvpx clips
+  and a directed adaptation sequence match 676,972 visible samples against
+  FFmpeg 9.1 and libvpx 1.15.0. All 5,112 expected probabilities agree,
+  including the context after a truncated refresh, and 67 focused native
+  Release tests pass on the current compiler.
+- Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

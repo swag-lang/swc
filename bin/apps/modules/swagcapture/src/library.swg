@@ -146,7 +146,7 @@ impl Library
             }
 
             capture.preview = capture.backImg
-            resizeLibraryPreview(&capture.preview)
+            resizeLibraryPreview(ref capture.preview)
             catch capture.saveRecoveredDocument()
             {
                 Memory.delete(capture)
@@ -323,9 +323,9 @@ impl Library
         }
 
         .revision += 1
-        for &fi in .files where fi.fullName == name
+        for ref fi in .files where fi.fullName == name
         {
-            fi[] = file
+            deref fi = file
             return
         }
 

@@ -89,7 +89,7 @@ struct Watcher
         options: WatchOptions     // Scope, filter, and buffer policy fixed at creation.
     }
 
-    internal native: *void?
+    internal native: maybe *void
 }
 
 // Starts watching `root` with the default options.

@@ -216,7 +216,7 @@ func interruptedLiteral() fail
     scope
     {
         var source = Owner{13}
-        let pair   = Pair{item: #move source, kind: readValue(&source)}
+        let pair   = Pair{item: #move source, kind: readValue(ref source)}
         Swag.require(pair.item.value == 13)
         Swag.require(pair.kind == 0)
     }
@@ -288,17 +288,17 @@ func interruptedBranch(flag: bool) fail
 struct AddressOwner
 {
     value:   s64
-    address: *s64?
+    address: maybe *s64
 }
 
 impl AddressOwner
 {
-    mtd opPostMove() { .address = &.value }
+    mtd opPostMove() { .address = ref .value }
     mtd opDrop()
     {
         if .address
         {
-            Swag.assert(.address == &.value)
+            Swag.assert(.address == ref .value)
         }
         drops += cast(s32, .value)
     }
@@ -318,7 +318,7 @@ func addressResult(flag: bool)->AddressOwner
     {
         let selected = addressResult(true)
         Swag.require(selected.value == 31)
-        Swag.require(selected.address == &selected.value)
+        Swag.require(selected.address == ref selected.value)
     }
     Swag.require(drops == 68)
 }

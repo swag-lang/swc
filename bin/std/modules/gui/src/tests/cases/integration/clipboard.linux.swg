@@ -48,8 +48,8 @@ func readSelectionPeer(mode: string)
     let path = selectionPeerPath()
     var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [path.toString(), mode],
                                                      standardOutput: .Pipe, standardError: .Pipe})
-    defer stopSelectionPeer(&peer)
-    waitSelectionPeer(&peer, 8000)
+    defer stopSelectionPeer(ref peer)
+    waitSelectionPeer(ref peer, 8000)
     Swag.require(peer.exitCode() == 0, peer.standardError())
     Swag.require(peer.standardOutput() == "ok\n")
 }
@@ -101,7 +101,7 @@ func readSelectionPeer(mode: string)
     scope
     {
         var peer = startSelectionPeer("offer")
-        defer stopSelectionPeer(&peer)
+        defer stopSelectionPeer(ref peer)
         Swag.require(Clipboard.getString() == "étranger")
         let externalImage = Clipboard.getImage()
         Swag.require(externalImage.isValid() and externalImage.width == 2 and externalImage.height == 1)
@@ -112,7 +112,7 @@ func readSelectionPeer(mode: string)
 
         // Claiming one format retains another owner's unrelated format.
         Clipboard.addString("native-é")
-        waitSelectionPeer(&peer, 3000)
+        waitSelectionPeer(ref peer, 3000)
         Swag.require(peer.exitCode() == 0)
         Swag.require(Clipboard.getString() == "native-é")
         let retained = Clipboard.getTypedData(format, null)
@@ -123,7 +123,7 @@ func readSelectionPeer(mode: string)
     scope
     {
         var peer = startSelectionPeer("offer-large")
-        defer stopSelectionPeer(&peer)
+        defer stopSelectionPeer(ref peer)
         let copied = Clipboard.getString()
         Swag.require(copied.count == 262144)
         for byte in copied.toString()
@@ -132,41 +132,41 @@ func readSelectionPeer(mode: string)
         }
 
         Clipboard.clear()
-        waitSelectionPeer(&peer, 3000)
+        waitSelectionPeer(ref peer, 3000)
         Swag.require(peer.exitCode() == 0)
     }
 
     scope
     {
         var peer = startSelectionPeer("offer-silent")
-        defer stopSelectionPeer(&peer)
+        defer stopSelectionPeer(ref peer)
         let started = Time.monotonicMilliseconds()
         Swag.require(Clipboard.getString().isEmpty())
         let elapsed = Time.monotonicMilliseconds() - started
         Swag.require(elapsed >= 3000 and elapsed < 7500)
         Clipboard.clear()
-        waitSelectionPeer(&peer, 3000)
+        waitSelectionPeer(ref peer, 3000)
     }
 
     for mode in ["offer-oversize", "offer-invalid-utf8"]
     {
         var peer = startSelectionPeer(mode)
-        defer stopSelectionPeer(&peer)
+        defer stopSelectionPeer(ref peer)
         let started = Time.monotonicMilliseconds()
         Swag.require(Clipboard.getString().isEmpty())
         Swag.require(Time.monotonicMilliseconds() - started < 2000)
         Clipboard.clear()
-        waitSelectionPeer(&peer, 3000)
+        waitSelectionPeer(ref peer, 3000)
     }
 
     scope
     {
         var peer = startSelectionPeer("offer")
-        defer stopSelectionPeer(&peer)
+        defer stopSelectionPeer(ref peer)
         Swag.require(Clipboard.getString() == "étranger")
 
         // The server drops a dead owner's selection even when it never sent a clear request.
-        stopSelectionPeer(&peer)
+        stopSelectionPeer(ref peer)
         let deadline = Time.monotonicMilliseconds() + 2000
         while Clipboard.hasString() and Time.monotonicMilliseconds() < deadline
         {

@@ -123,10 +123,10 @@ private impl FileAttributes
 func attributes(fullName: string)->FileAttributes fail
 {
     let winPath    = Utf16.toZeroTerminated(fullName)
-    let attributes = catch GetFileAttributesW(winPath.buffer)
+    let attributes = catch GetFileAttributesW(winPath.buffer) as e
     {
-        try Errors.transformWinErrors(Swag.err)
-        fail Swag.err
+        try Errors.transformWinErrors(e)
+        fail e
     }
 
     return FileAttributes.fromDWORD(attributes)

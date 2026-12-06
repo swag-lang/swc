@@ -8,7 +8,7 @@ using Core, Core.Errors
 
 private struct OrfMakerNote
 {
-    bytes:         const [..] u8
+    bytes:         [..] const u8
     origin:        u64
     littleEndian:  bool
     legacy:        bool
@@ -20,7 +20,7 @@ private struct OrfMakerNote
 
 private impl OrfMakerNote
 {
-    mtd const fields(offset: u64)->const [..] u8 fail
+    mtd const fields(offset: u64)->[..] const u8 fail
     {
         if offset > .bytes.count or .bytes.count - offset < 2
         {
@@ -59,7 +59,7 @@ private impl OrfMakerNote
         {
             // Legacy compact cameras store the JPEG in an 11 KiB slot padded with 0xFF.
             var end = length
-            while end >= 8 and cast(const *u64, jpeg.buffer + end - 8)[] == Swag.U64.Max
+            while end >= 8 and deref cast(*const u64, jpeg.buffer + end - 8) == Swag.U64.Max
             {
                 end -= 8
             }
@@ -118,7 +118,7 @@ private impl OrfMakerNote
     }
 }
 
-internal func selectOrfNotePreview(bytes: const [..] u8,
+internal func selectOrfNotePreview(bytes: [..] const u8,
                                    noteRange: ByteRange,
                                    littleEndian: bool,
                                    orientation,

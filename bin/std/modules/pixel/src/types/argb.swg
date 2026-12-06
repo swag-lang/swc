@@ -157,7 +157,7 @@ public impl Argb
         let t = #typeof(Argb)
         for it in t.values where it.name == name
         {
-            return cast(const *Argb, unwrap it.value)[]
+            return deref cast(*const Argb, unwrap it.value)
         }
 
         return Argb.Black

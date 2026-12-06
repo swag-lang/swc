@@ -6,17 +6,17 @@ struct JitOrelseNonNullItem
 }
 
 #[Swag.Strict]
-alias JitOrelseNullablePointerAlias = *JitOrelseNonNullItem?
+alias JitOrelseNullablePointerAlias = maybe *JitOrelseNonNullItem
 
-func jitOrelseMaybe(p: *JitOrelseNonNullItem)->*JitOrelseNonNullItem? => p
+func jitOrelseMaybe(p: *JitOrelseNonNullItem)->maybe *JitOrelseNonNullItem => p
 
 func jitOrelseNonNullBranches()->bool
 {
     var primaryItem                             = JitOrelseNonNullItem{value: 11}
     var fallbackItem                            = JitOrelseNonNullItem{value: 22}
-    var nullPointer:     *JitOrelseNonNullItem? = null
-    var presentPointer:  *JitOrelseNonNullItem? = jitOrelseMaybe(&primaryItem)
-    let fallbackPointer: *JitOrelseNonNullItem  = &fallbackItem
+    var nullPointer:     maybe *JitOrelseNonNullItem = null
+    var presentPointer:  maybe *JitOrelseNonNullItem = jitOrelseMaybe(ref primaryItem)
+    let fallbackPointer: *JitOrelseNonNullItem  = ref fallbackItem
     let selectedPointerFallback                 = nullPointer orelse fallbackPointer
     let selectedPointerPrimary                  = presentPointer orelse fallbackPointer
     let aliasNullPointer                        = cast(JitOrelseNullablePointerAlias, nullPointer)
@@ -28,19 +28,19 @@ func jitOrelseNonNullBranches()->bool
     #assert(#typeof(selectedPointerPrimary) == *JitOrelseNonNullItem)
     #assert(#typeof(selectedAliasFallback) == *JitOrelseNonNullItem)
     #assert(#typeof(selectedAliasPrimary) == *JitOrelseNonNullItem)
-    if selectedPointerFallback != &fallbackItem or selectedPointerPrimary != &primaryItem
+    if selectedPointerFallback != ref fallbackItem or selectedPointerPrimary != ref primaryItem
     {
         return false
     }
-    if selectedAliasFallback != &fallbackItem or selectedAliasPrimary != &primaryItem
+    if selectedAliasFallback != ref fallbackItem or selectedAliasPrimary != ref primaryItem
     {
         return false
     }
 
     var primaryValues:  [2] u32   = [31, 32]
     var fallbackValues: [2] u32   = [41, 42]
-    var nullSlice:      [..] u32? = null
-    var presentSlice:   [..] u32? = primaryValues
+    var nullSlice:      maybe [..] u32 = null
+    var presentSlice:   maybe [..] u32 = primaryValues
     let fallbackSlice:  [..] u32  = fallbackValues
     let selectedSliceFallback     = nullSlice orelse fallbackSlice
     let selectedSlicePrimary      = presentSlice orelse fallbackSlice
@@ -60,8 +60,8 @@ func jitOrelseNonNullBranches()->bool
         return false
     }
 
-    var nullAny:     any?   = null
-    var presentAny:  any?   = 51_u32
+    var nullAny:     maybe any   = null
+    var presentAny:  maybe any   = 51_u32
     let fallbackAny: any    = 61_u32
     let selectedAnyFallback = nullAny orelse fallbackAny
     let selectedAnyPrimary  = presentAny orelse fallbackAny
@@ -73,8 +73,8 @@ func jitOrelseNonNullBranches()->bool
         return false
     }
 
-    var nullType:     typeinfo? = null
-    var presentType:  typeinfo? = s32
+    var nullType:     maybe typeinfo = null
+    var presentType:  maybe typeinfo = s32
     let fallbackType: typeinfo  = u64
     let selectedTypeFallback    = nullType orelse fallbackType
     let selectedTypePrimary     = presentType orelse fallbackType

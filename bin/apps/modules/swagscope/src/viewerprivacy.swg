@@ -22,7 +22,7 @@ struct ViewerPrivacy
     batch:        Array!{String}
     musicChoices: Array!{MusicChoice}
     folderViews:  Array!{ExplorerFolderState}
-    caption:      *CaptionButton?
+    caption:      maybe *CaptionButton
     icons:        ImageList
 }
 
@@ -68,7 +68,7 @@ impl ViewerPrivacy
         }
 
         mask.crop(left, top, right - left + 1, bottom - top + 1)
-        .icons = ImageList.create(.window.app().renderer.addImage(&mask))
+        .icons = ImageList.create(.window.app().renderer.addImage(ref mask))
     }
 
     mtd refreshIndicator()
@@ -79,7 +79,7 @@ impl ViewerPrivacy
         }
 
         let owner     = .window.isWorkspacePrimary() ? .window : .window.workspace!.primary
-        let indicator = &owner.privacy
+        let indicator = ref owner.privacy
         let caption   = indicator.caption
         if not caption
         {
@@ -98,7 +98,7 @@ impl ViewerPrivacy
 
             let size  = .window.themeMetrics().wnd_CaptionButtonGlyph
             let width = size * cast(f32, indicator.icons.frameWidth) / cast(f32, indicator.icons.frameHeight)
-            caption.button.setIcon(Icon.from(&indicator.icons, 0, width, size))
+            caption.button.setIcon(Icon.from(ref indicator.icons, 0, width, size))
             caption.setIconColor(.window.themeColors().critical)
         }
 
@@ -119,7 +119,7 @@ impl ViewerPrivacy
             return
         }
 
-        for &source in .sources where Path.equals(source.path, path)
+        for ref source in .sources where Path.equals(source.path, path)
         {
             // A vanished mount or an extracted temporary must not erase its provenance.
             if not policy.root.isEmpty() and
@@ -144,7 +144,7 @@ impl ViewerPrivacy
             return
         }
 
-        for &source in .sources where Path.equals(source.path, path)
+        for ref source in .sources where Path.equals(source.path, path)
         {
             return
         }
@@ -156,7 +156,7 @@ impl ViewerPrivacy
     mtd policy(path: string)->File.MountPrivacy
     {
         .track(path)
-        for &source in .sources where Path.equals(source.path, path)
+        for ref source in .sources where Path.equals(source.path, path)
         {
             return source.policy
         }
@@ -172,7 +172,7 @@ impl ViewerPrivacy
 
     private mtd forgetPrivatePath(path: string)->bool
     {
-        for &source in .sources where Path.equals(source.path, path)
+        for ref source in .sources where Path.equals(source.path, path)
         {
             return source.forget or source.policy.privateMode
         }
@@ -204,13 +204,13 @@ impl ViewerPrivacy
     {
         var changed = false
         var refreshed: Array!{File.MountPrivacy}
-        for &source in .sources where not source.policy.root.isEmpty()
+        for ref source in .sources where not source.policy.root.isEmpty()
         {
             var policy = source.policy
             var found  = false
-            for &current in refreshed where current.channel == policy.channel and current.instance == policy.instance
+            for ref current in refreshed where current.channel == policy.channel and current.instance == policy.instance
             {
-                policy = current[]
+                policy = deref current
                 found  = true
                 break
             }
@@ -231,10 +231,10 @@ impl ViewerPrivacy
         }
 
         // Every alias and extracted member of the same mount belongs to the activation.
-        for &source in .sources where source.forget
+        for ref source in .sources where source.forget
         {
             .forgetTextBookmarks(source.path)
-            for &other in .sources where other.policy.channel == source.policy.channel
+            for ref other in .sources where other.policy.channel == source.policy.channel
             {
                 other.forget = true
             }
@@ -262,7 +262,7 @@ impl ViewerPrivacy
 
         for index in reversed(.window.folderViews.count) where .forgetPrivatePath(.window.folderViews[index].path)
         {
-            .keepFolderView(&.folderViews, .window.folderViews[index])
+            .keepFolderView(ref .folderViews, .window.folderViews[index])
             .window.folderViews.removeAtOrdered(index)
         }
 
@@ -287,7 +287,7 @@ impl ViewerPrivacy
             .window.fileDlgState.recentFolders.removeAtOrdered(index)
         }
 
-        for &source in .sources where source.forget
+        for ref source in .sources where source.forget
         {
             if .window.explorer and Path.equals(.window.explorer.listing.path, source.path)
             {
@@ -324,7 +324,7 @@ impl ViewerPrivacy
     }
 
     // Private matches remain usable in this window, without becoming serialized preferences.
-    mtd selectedMusicId(entry: const *ExplorerEntry)->string
+    mtd selectedMusicId(entry: *const ExplorerEntry)->string
     {
         let transient = musicChoiceId(.musicChoices.toSlice(), entry)
         if transient.count
@@ -335,17 +335,17 @@ impl ViewerPrivacy
         return musicChoiceId(.window.musicChoices.toSlice(), entry)
     }
 
-    mtd rememberMusicChoice(entry: const *ExplorerEntry, id, origin: string)
+    mtd rememberMusicChoice(entry: *const ExplorerEntry, id, origin: string)
     {
         let retain = .mayRemember(origin)
-        setMusicChoice(&.musicChoices, entry, "")
+        setMusicChoice(ref .musicChoices, entry, "")
         if retain
         {
-            setMusicChoice(&.window.musicChoices, entry, id)
+            setMusicChoice(ref .window.musicChoices, entry, id)
         }
         else
         {
-            setMusicChoice(&.musicChoices, entry, id)
+            setMusicChoice(ref .musicChoices, entry, id)
         }
     }
 
@@ -360,8 +360,8 @@ impl ViewerPrivacy
         }
 
         let retain = .mayRemember(state.path) and not transient
-        let views  = retain ? &.window.folderViews : &.folderViews
-        let other  = retain ? &.folderViews : &.window.folderViews
+        let views  = retain ? ref .window.folderViews : ref .folderViews
+        let other  = retain ? ref .folderViews : ref .window.folderViews
         for index in reversed(other.count) where other[index].matches(state.path, state.folder)
         {
             other.removeAtOrdered(index)
@@ -372,9 +372,9 @@ impl ViewerPrivacy
 
     private mtd keepFolderView(views: *Array!{ExplorerFolderState}, state: ExplorerFolderState)
     {
-        for &existing in views[] where existing.matches(state.path, state.folder)
+        for ref existing in deref views where existing.matches(state.path, state.folder)
         {
-            existing[] = state
+            deref existing = state
             return
         }
 
@@ -386,7 +386,7 @@ impl ViewerPrivacy
         views.add(state)
     }
 
-    mtd folderView(path, folder: string)->const *ExplorerFolderState?
+    mtd folderView(path, folder: string)->maybe *const ExplorerFolderState
     {
         let primary = .window.workspace?.primary
         if primary and primary != .window
@@ -396,12 +396,12 @@ impl ViewerPrivacy
 
         .track(path)
         discard .refresh()
-        for &state in .folderViews where state.matches(path, folder)
+        for ref state in .folderViews where state.matches(path, folder)
         {
             return state
         }
 
-        for &state in .window.folderViews where state.matches(path, folder)
+        for ref state in .window.folderViews where state.matches(path, folder)
         {
             return state
         }
@@ -411,7 +411,7 @@ impl ViewerPrivacy
 
     private mtd keepMusicChoice(choice: MusicChoice)
     {
-        for &existing in .musicChoices where existing.path == choice.path
+        for ref existing in .musicChoices where existing.path == choice.path
         {
             return
         }
@@ -426,7 +426,7 @@ impl ViewerPrivacy
 
     private mtd knows(path: string)->bool
     {
-        for &source in .sources where Path.equals(source.path, path)
+        for ref source in .sources where Path.equals(source.path, path)
         {
             return true
         }
@@ -455,40 +455,40 @@ impl ViewerPrivacy
         }
 
         .scan.sources.clear()
-        for &path in .window.recent
+        for ref path in .window.recent
         {
-            .queueSource(path[])
+            .queueSource(deref path)
         }
 
-        for &entry in .window.folderHistory
+        for ref entry in .window.folderHistory
         {
             .queueSource(entry.file)
         }
 
-        for &path in .window.exploredFolders
+        for ref path in .window.exploredFolders
         {
-            .queueSource(path[])
+            .queueSource(deref path)
         }
 
-        for &state in .window.folderViews
+        for ref state in .window.folderViews
         {
             .queueSource(state.path)
         }
 
-        for &entry in .window.musicChoices
+        for ref entry in .window.musicChoices
         {
             .queueSource(entry.path)
         }
 
-        for &point in .window.resumePoints
+        for ref point in .window.resumePoints
         {
             .queueSource(point.file)
         }
 
         .queueSource(.window.fileDlgState.currentFolder)
-        for &path in .window.fileDlgState.recentFolders
+        for ref path in .window.fileDlgState.recentFolders
         {
-            .queueSource(path[])
+            .queueSource(deref path)
         }
 
         .scan.start(.window)
@@ -497,7 +497,7 @@ impl ViewerPrivacy
     mtd finishScan()
     {
         .scan.wait()
-        for &source in .scan.sources where not .knows(source.path)
+        for ref source in .scan.sources where not .knows(source.path)
         {
             .track(source.path, source.policy)
         }
@@ -559,7 +559,7 @@ impl ViewerPrivacy
                 textBookmarkFiles.removeAtOrdered(0)
             }
 
-            for &record in textBookmarkFiles
+            for ref record in textBookmarkFiles
             {
                 while record.bookmarks.count > ViewerTextBookmarkLimit
                 {
@@ -585,15 +585,15 @@ impl ViewerPrivacy
             }
         }
 
-        catch serializer.serialize("ViewerWindow.fileDlgState", &dialog)
-        catch serializer.serialize("ViewerWindow.recent", &recent)
-        catch serializer.serialize("ViewerWindow.recentOpened", &opened)
-        catch serializer.serialize("ViewerWindow.folderHistory", &history)
-        catch serializer.serialize("ViewerWindow.resumePoints", &resume)
-        catch serializer.serialize("ViewerWindow.exploredFolders", &folders)
-        catch serializer.serialize("ViewerWindow.folderViews", &views)
-        catch serializer.serialize("ViewerWindow.musicChoices", &music)
-        catch serializer.serialize("ViewerWindow.textBookmarkFiles", &textBookmarkFiles)
+        catch serializer.serialize("ViewerWindow.fileDlgState", ref dialog)
+        catch serializer.serialize("ViewerWindow.recent", ref recent)
+        catch serializer.serialize("ViewerWindow.recentOpened", ref opened)
+        catch serializer.serialize("ViewerWindow.folderHistory", ref history)
+        catch serializer.serialize("ViewerWindow.resumePoints", ref resume)
+        catch serializer.serialize("ViewerWindow.exploredFolders", ref folders)
+        catch serializer.serialize("ViewerWindow.folderViews", ref views)
+        catch serializer.serialize("ViewerWindow.musicChoices", ref music)
+        catch serializer.serialize("ViewerWindow.textBookmarkFiles", ref textBookmarkFiles)
         if serializer.isReading()
         {
             for index in reversed(textBookmarkFiles.count) where
@@ -609,7 +609,7 @@ impl ViewerPrivacy
                 textBookmarkFiles.removeAtOrdered(0)
             }
 
-            for &record in textBookmarkFiles
+            for ref record in textBookmarkFiles
             {
                 while record.bookmarks.count > ViewerTextBookmarkLimit
                 {
@@ -658,9 +658,9 @@ impl ViewerPrivacy
         let privacy = me
         .cleanup.submit(func|privacy|()
         {
-            for &channel in privacy.batch
+            for ref channel in privacy.batch
             {
-                catch ThumbnailCache.clearMount(channel[])
+                catch ThumbnailCache.clearMount(deref channel)
             }
 
             clearMusicCaches()

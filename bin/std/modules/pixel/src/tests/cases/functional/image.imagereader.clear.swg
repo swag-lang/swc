@@ -18,7 +18,7 @@ using Swag, Core
             behind[x] = (state >> 3) & 0xFFFFFF
         }
 
-        let input  = cast(const [*] u8, source.buffer)
+        let input  = cast([*] const u8, source.buffer)
         let canvas = cast([*] u8, behind.buffer)
         let output = cast([*] u8, expected.buffer)
         for x in Width

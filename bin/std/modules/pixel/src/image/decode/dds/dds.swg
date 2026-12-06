@@ -17,12 +17,12 @@ const LumaFlag   = 0x00020000_u32
 
 internal struct Decoder
 {
-    bytes:  const [..] u8?
+    bytes:  maybe [..] const u8
     frames: Array!{ImageFrameInfo}
 }
 
 #[Swag.Inline]
-func readU32(source: const [*] u8)->u32 => cast(const *u32, source)[]
+func readU32(source: [*] const u8)->u32 => deref cast(*const u32, source)
 
 func blockFormat(fourCc: u32)->TextureBlocks.Format
 {
@@ -53,25 +53,25 @@ private func legacyPackedFormat(fourCc: u32, format: *PixelFormat)->bool
     switch fourCc
     {
     case 36:
-        format[] = .RGBA16     // A16B16G16R16
+        deref format = .RGBA16     // A16B16G16R16
 
     case 111:
-        format[] = .GrayF16     // R16F
+        deref format = .GrayF16     // R16F
 
     case 112:
-        format[] = .GrayAlphaF16     // G16R16F
+        deref format = .GrayAlphaF16     // G16R16F
 
     case 113:
-        format[] = .RGBAF16     // A16B16G16R16F
+        deref format = .RGBAF16     // A16B16G16R16F
 
     case 114:
-        format[] = .GrayF32     // R32F
+        deref format = .GrayF32     // R32F
 
     case 115:
-        format[] = .GrayAlphaF32     // G32R32F
+        deref format = .GrayAlphaF32     // G32R32F
 
     case 116:
-        format[] = .RGBAF32     // A32B32G32R32F
+        deref format = .RGBAF32     // A32B32G32R32F
 
     default:
         return false
@@ -84,26 +84,26 @@ func dxgiFormat(dxgi: u32, pixelFormat: *PixelFormat, blocks: *TextureBlocks.For
 {
     switch dxgi
     {
-    case 2:      pixelFormat[] = .RGBAF32
-    case 10:     pixelFormat[] = .RGBAF16
-    case 11:     pixelFormat[] = .RGBA16
-    case 16:     pixelFormat[] = .GrayAlphaF32
-    case 34:     pixelFormat[] = .GrayAlphaF16
-    case 35:     pixelFormat[] = .GrayAlpha16
-    case 28, 29: pixelFormat[] = .RGBA8
-    case 41:     pixelFormat[] = .GrayF32
-    case 49:     pixelFormat[] = .GrayAlpha8
-    case 54:     pixelFormat[] = .GrayF16
-    case 56:     pixelFormat[] = .Gray16
-    case 61:     pixelFormat[] = .Gray8
-    case 71, 72: blocks[] = .BC1
-    case 74, 75: blocks[] = .BC2
-    case 77, 78: blocks[] = .BC3
-    case 80:     blocks[] = .BC4
-    case 83:     blocks[] = .BC5
-    case 98, 99: blocks[] = .BC7
-    case 87, 91: pixelFormat[] = .BGRA8
-    case 88, 93: pixelFormat[] = .BGRA8
+    case 2:      deref pixelFormat = .RGBAF32
+    case 10:     deref pixelFormat = .RGBAF16
+    case 11:     deref pixelFormat = .RGBA16
+    case 16:     deref pixelFormat = .GrayAlphaF32
+    case 34:     deref pixelFormat = .GrayAlphaF16
+    case 35:     deref pixelFormat = .GrayAlpha16
+    case 28, 29: deref pixelFormat = .RGBA8
+    case 41:     deref pixelFormat = .GrayF32
+    case 49:     deref pixelFormat = .GrayAlpha8
+    case 54:     deref pixelFormat = .GrayF16
+    case 56:     deref pixelFormat = .Gray16
+    case 61:     deref pixelFormat = .Gray8
+    case 71, 72: deref blocks = .BC1
+    case 74, 75: deref blocks = .BC2
+    case 77, 78: deref blocks = .BC3
+    case 80:     deref blocks = .BC4
+    case 83:     deref blocks = .BC5
+    case 98, 99: deref blocks = .BC7
+    case 87, 91: deref pixelFormat = .BGRA8
+    case 88, 93: deref pixelFormat = .BGRA8
     default:     return false
     }
 
@@ -148,7 +148,7 @@ private func isByteField(field: MaskField, bits: u32)->bool
     return not field.mask or (field.shift % 8 == 0 and field.shift < bits and field.mask == (255_u32 << field.shift))
 }
 
-private func decodeByteFieldsRow(source: const [*] u8, target: [*] u8, width, pixelBytes: u64, fields: const *[4] MaskField, order, fallback: Math.Simd.U8x16)
+private func decodeByteFieldsRow(source: [*] const u8, target: [*] u8, width, pixelBytes: u64, fields: *const ([4] MaskField), order, fallback: Math.Simd.U8x16)
 {
     using Math.Simd
     let rowBytes = width * pixelBytes
@@ -165,7 +165,7 @@ private func decodeByteFieldsRow(source: const [*] u8, target: [*] u8, width, pi
     {
         for channel in 4
         {
-            let field = fields[][channel]
+            let field = (deref fields)[channel]
             target[x * 4 + channel] = field.mask ? source[offset + field.shift / 8] : field.fallback
         }
 
@@ -182,10 +182,10 @@ private func scaleTenBit(samples: Math.Simd.U32x4)->Math.Simd.U32x4
     return (biased + (biased >> 10)) >> 10
 }
 
-private func decodeRgb10Row(source: const [*] u8, target: [*] u8, width: u64, fields: const *[4] MaskField, hasAlpha: bool)
+private func decodeRgb10Row(source: [*] const u8, target: [*] u8, width: u64, fields: *const ([4] MaskField), hasAlpha: bool)
 {
     using Math.Simd
-    let input  = cast(const [*] u32, source)
+    let input  = cast([*] const u32, source)
     let output = cast([*] u32, target)
     let opaque = splat(0xFF00_0000_u32)
     var x      = 0_u64
@@ -205,12 +205,12 @@ private func decodeRgb10Row(source: const [*] u8, target: [*] u8, width: u64, fi
         let word = input[i]
         for channel in 4
         {
-            target[i * 4 + channel] = maskToByte(word, fields[][channel])
+            target[i * 4 + channel] = maskToByte(word, (deref fields)[channel])
         }
     }
 }
 
-func decodeMasked(image: *Image, buffer: const [..] u8, offset, pitch: u64, bits: u32, redMask, greenMask, blueMask, alphaMask: u32, luminance: bool) fail
+func decodeMasked(image: *Image, buffer: [..] const u8, offset, pitch: u64, bits: u32, redMask, greenMask, blueMask, alphaMask: u32, luminance: bool) fail
 {
     let width      = cast(u64, image.width)
     let pixelBytes = cast(u64, (bits + 7)) / 8
@@ -279,13 +279,13 @@ func decodeMasked(image: *Image, buffer: const [..] u8, offset, pitch: u64, bits
 
         if rgb10
         {
-            decodeRgb10Row(source, target, width, &fields, alphaMask != 0)
+            decodeRgb10Row(source, target, width, ref fields, alphaMask != 0)
             continue
         }
 
         if byteFields
         {
-            decodeByteFieldsRow(source, target, width, pixelBytes, &fields, order, fallback)
+            decodeByteFieldsRow(source, target, width, pixelBytes, ref fields, order, fallback)
             continue
         }
 
@@ -318,7 +318,7 @@ func decodeMasked(image: *Image, buffer: const [..] u8, offset, pitch: u64, bits
     }
 }
 
-func copyRows(image: *Image, buffer: const [..] u8, offset, pitch: u64, forceOpaqueAlpha: bool) fail
+func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpaqueAlpha: bool) fail
 {
     let rowBytes = cast(u64, image.rowStride)
     if pitch < rowBytes or cast(u64, image.height) > (buffer.count - offset) / pitch
@@ -339,7 +339,7 @@ func copyRows(image: *Image, buffer: const [..] u8, offset, pitch: u64, forceOpa
 
         using Math.Simd
         let width  = cast(u64, image.width)
-        let input  = cast(const [*] u32, source)
+        let input  = cast([*] const u32, source)
         let output = cast([*] u32, target)
         var x      = 0_u64
         while width - x >= 4
@@ -357,7 +357,7 @@ func copyRows(image: *Image, buffer: const [..] u8, offset, pitch: u64, forceOpa
 
 impl Decoder
 {
-    mtd decodeSurface(buffer: const [..] u8, options: DecodeOptions, selected: u32 = 0, collect = false)->Image fail
+    mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false)->Image fail
     {
         if buffer.count < HeaderSize or readU32(buffer.buffer) != Magic
         {
@@ -465,7 +465,7 @@ impl Decoder
                     faces.add(0)
                 }
 
-                if not dxgiFormat(dxgi, &format, &blocks)
+                if not dxgiFormat(dxgi, ref format, ref blocks)
                 {
                     fail UnsupportedFormatError{"DDS DXGI pixel format is not supported"}
                 }
@@ -485,7 +485,7 @@ impl Decoder
                 blocks = blockFormat(fourCc)
                 if blocks == .None
                 {
-                    if not legacyPackedFormat(fourCc, &format)
+                    if not legacyPackedFormat(fourCc, ref format)
                     {
                         fail UnsupportedFormatError{"DDS FourCC pixel format is not supported"}
                     }
@@ -610,15 +610,15 @@ impl Decoder
 
         if blocks != .None
         {
-            try TextureBlocks.decode(&result, buffer[offset until offset + selectedLength], blocks)
+            try TextureBlocks.decode(ref result, buffer[offset until offset + selectedLength], blocks)
         }
         else if directCopy
         {
-            try copyRows(&result, buffer, offset, selectedPitch, forceOpaqueAlpha)
+            try copyRows(ref result, buffer, offset, selectedPitch, forceOpaqueAlpha)
         }
         else
         {
-            try decodeMasked(&result, buffer, offset, selectedPitch, bits, redMask, greenMask, blueMask, alphaMask, (pfFlags & LumaFlag) != 0)
+            try decodeMasked(ref result, buffer, offset, selectedPitch, bits, redMask, greenMask, blueMask, alphaMask, (pfFlags & LumaFlag) != 0)
         }
 
         return result
@@ -628,12 +628,12 @@ impl Decoder
 impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"DDS - DirectDraw Surface", ".dds"}
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail => try .decodeSurface(buffer, options)
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail => try .decodeSurface(buffer, options)
 }
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         .bytes = buffer
         var probeOptions = options

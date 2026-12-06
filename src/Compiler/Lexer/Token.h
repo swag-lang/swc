@@ -42,6 +42,7 @@ enum class TokenIdKindE : uint32_t
     PresenceAssertion          = 1 << 22, // unwrap and the asserted-access postfix !
     NativeArtifactCompilerFunc = 1 << 23,
     SubTypeStart               = 1 << 24, // Non-type starters accepted after an array prefix.
+    Contextual                 = 1 << 25, // Keyword only where the lexer finds an operand after it; a name elsewhere.
 };
 using TokenIdKind = EnumFlags<TokenIdKindE>;
 
@@ -153,7 +154,8 @@ struct Token
     static bool isSubTypeStart(TokenId id) { return toKind(id).hasAny(TokenIdKindE::Type | TokenIdKindE::SubTypeStart); }
     static bool isModifier(TokenId id) { return toKind(id).hasAll(TokenIdKindE::Modifier); }
     static bool isStorageModifier(TokenId id) { return toKind(id).hasAll(TokenIdKindE::StorageModifier); }
-    static bool isSpecialWord(TokenId id) { return isKeyword(id) || isCompiler(id) || isIntrinsic(id) || isType(id) || isModifier(id); }
+    static bool isContextualKeyword(TokenId id) { return toKind(id).hasAll(TokenIdKindE::Contextual); }
+    static bool isSpecialWord(TokenId id) { return (isKeyword(id) && !isContextualKeyword(id)) || isCompiler(id) || isIntrinsic(id) || isType(id) || isModifier(id); }
     static bool isReserved(TokenId id) { return toKind(id).hasAll(TokenIdKindE::Reserved); }
 
     // The compiler function blocks that turn into a symbol in the native artifact, as opposed
@@ -166,8 +168,8 @@ struct Token
     static bool isOpEquality(TokenId id) { return toKind(id).hasAll(TokenIdKindE::OpEquality); }
     static bool isOpOrdering(TokenId id) { return toKind(id).hasAll(TokenIdKindE::OpOrdering); }
 
-    // The postfix expr[] dereference uses the '[' token.
-    static bool isDeref(TokenId id) { return id == TokenId::SymLeftBracket; }
+    // The prefix 'deref' dereference.
+    static bool isDeref(TokenId id) { return id == TokenId::KwdDeref; }
     static bool isPresenceAssertion(TokenId id) { return toKind(id).hasAll(TokenIdKindE::PresenceAssertion); }
 
     static bool isOpRelational(TokenId id) { return toKind(id).hasAny(TokenIdKindE::OpEquality | TokenIdKindE::OpOrdering); }

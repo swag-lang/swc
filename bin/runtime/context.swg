@@ -9,8 +9,8 @@ namespace Swag
     {
         public
         {
-            name:  string?     // Name of the module
-            types: const [..] (const *TypeInfo?)?     // All exported types
+            name:  maybe string     // Name of the module
+            types: maybe [..] const maybe *const TypeInfo     // All exported types
         }
     }
 
@@ -19,9 +19,9 @@ namespace Swag
     {
         public
         {
-            modules:   const [..] Module?     // Every loaded module
-            args:      string?     // The legacy process command line, when supplied by the host.
-            arguments: const [..] string?     // Host-supplied argument values, including the executable name; used by [[Swag.args]] without parsing.
+            modules:   maybe [..] const Module     // Every loaded module
+            args:      maybe string     // The legacy process command line, when supplied by the host.
+            arguments: maybe [..] const string     // Host-supplied argument values, including the executable name; used by [[Swag.args]] without parsing.
         }
     }
 
@@ -31,7 +31,7 @@ namespace Swag
         public
         {
             ptr:    *void            // Pointer to the global variable memory
-            opDrop: func(*void?)     // The 'opDrop' function to call when the process must exit
+            opDrop: func(maybe *void)     // The 'opDrop' function to call when the process must exit
             sizeOf: u32              // Size of one element
             count:  u32              // Number of elements to drop
         }
@@ -66,8 +66,8 @@ namespace Swag
         public
         {
             callerLoc: SourceCodeLocation     // Location of the caller, to help track leaks; optional
-            hint:      string?     // Message to help track leaks; optional
-            address:   *void?      // Address to operate on, or the address returned
+            hint:      maybe string     // Message to help track leaks; optional
+            address:   maybe *void      // Address to operate on, or the address returned
             size:      u64         // Size requested or operated on, in bytes
             oldSize:   u64         // Previous size of a reallocated block, in bytes
             alignment: u32         // Alignment constraint in bytes, or 0
@@ -109,19 +109,19 @@ namespace Swag
     {
         public readonly
         {
-            allocator: IAllocator?     // Where the buffer and the blocks that do not fit come from
-            block:     [*] u8?         // The buffer, once acquired
+            allocator: maybe IAllocator     // Where the buffer and the blocks that do not fit come from
+            block:     maybe [*] u8         // The buffer, once acquired
             capacity:  u64             // Size of the buffer, in bytes
             used:      u64             // Bytes of the buffer in use
             maxUsed:   u64             // Most bytes of the buffer ever in use
-            firstLeak: *void?          // First block that did not fit in the buffer
+            firstLeak: maybe *void          // First block that did not fit in the buffer
             totalLeak: u64             // Bytes held by the blocks that did not fit
             maxLeak:   u64             // Most bytes ever held by the blocks that did not fit
         }
 
         // An internal owner can retain the backing storage beyond this allocator's release.
-        releaseOwner: *void?
-        releaseHook:  (func(*ScratchAllocator))?
+        releaseOwner: maybe *void
+        releaseHook:  maybe func(*ScratchAllocator)
     }
 
     // #########################################################
@@ -144,7 +144,7 @@ namespace Swag
     // The base of every error raised with 'fail'.
     struct BaseError
     {
-        public message: string?
+        public message: maybe string
     }
 
     // An error reported by the operating system, with its native error code.
@@ -160,9 +160,9 @@ namespace Swag
     // One level of the error stack of a [[Context]].
     struct ErrorValue
     {
-        public value: any?     // Error value (or null)
+        public value: maybe any     // Error value (or null)
 
-        record: *ErrorRecord?     // Owner of the dynamically typed payload.
+        record: maybe *ErrorRecord     // Owner of the dynamically typed payload.
 
         // What the error stack must restore when this entry is popped. The runtime writes it
         // when an error is pushed and reads it back on 'catch'.
@@ -170,7 +170,7 @@ namespace Swag
         pushTraceIndex:     u32     // Stack-trace depth at the push.
         pushHasError:       u32     // Whether an error was already pending at the push.
         padding:            u32
-        pushCurError:       any?     // Current handled error at the push.
+        pushCurError:       maybe any     // Current handled error at the push.
         pushErrorAllocator: ScratchAllocator     // Parent message storage while this frame runs.
     }
 
@@ -191,7 +191,7 @@ namespace Swag
     #[NoDoc]
     struct ErrorBlock
     {
-        next:      *ErrorBlock?
+        next:      maybe *ErrorBlock
         allocator: IAllocator     // Where the block comes from, and goes back to.
         values:    [ErrorBlockCount] ErrorValue
     }
@@ -204,11 +204,11 @@ namespace Swag
     {
         public
         {
-            allocator:        IAllocator?          // The current allocator interface
+            allocator:        maybe IAllocator          // The current allocator interface
             tempAllocator:    ScratchAllocator     // A temporary allocator for the user
             errorAllocator:   ScratchAllocator     // Copied error messages for the current handled operation
             runtimeFlags:     RuntimeFlags         // As initialized by the runtime
-            defaultAllocator: IAllocator?          // The default allocator, to restore after a temporary change of 'allocator'
+            defaultAllocator: maybe IAllocator          // The default allocator, to restore after a temporary change of 'allocator'
             user0:            u64                  // For user usage
             user1:            u64                  // For user usage
             user2:            u64                  // For user usage
@@ -217,24 +217,24 @@ namespace Swag
 
         traces:          [MaxTraces] SourceCodeLocation     // Stack trace, in case of errors
         errorLevels:     [ErrorInlineCount] ErrorValue      // The first levels of the error stack
-        errorBlocks:     *ErrorBlock?                       // The levels above them, allocated on first use
+        errorBlocks:     maybe *ErrorBlock                       // The levels above them, allocated on first use
         exceptionLoc:    SourceCodeLocation                 // When an exception is raised, this is the code location
-        exceptionParams: [4] (const *void?)                 // When an exception is raised, these are its parameters
+        exceptionParams: [4] maybe *const void                 // When an exception is raised, these are its parameters
 
-        public panic: (func(string?, SourceCodeLocation))?     // A function to call if there's a panic
+        public panic: maybe func(maybe string, SourceCodeLocation)     // A function to call if there's a panic
 
-        curError:            any?                  // The current raised error
+        curError:            maybe any                  // The current raised error
         errorIndex:          u32                   // Number of error stack levels in use
         traceIndex:          u32                   // Number of traces in the array
         hasError:            u32                   // Nonzero while an error is raised
-        errorCaptures:       *ErrorCapture?        // Live lexical owners of caught errors
+        errorCaptures:       maybe *ErrorCapture        // Live lexical owners of caught errors
         runtimeTlsIdPlusOne: u64                   // Process TLS slot shared by dynamically loaded Swag modules
-        panicStack:          [64] (*void?)         // Native call stack captured before entering a panic hook
+        panicStack:          [64] maybe *void         // Native call stack captured before entering a panic hook
         panicStackCount:     u32                   // Number of valid addresses in 'panicStack'
-        panicCatch:          *void?                // Innermost 'catchPanic' running on this context
-        cancelScope:         *CancelScope?         // Cancellation state of the work running on this context
-        testCheck:           (func(string?, SourceCodeLocation)->bool)?     // Native test verdict handler shared across imported runtimes
-        compilerRaise:       (func(*Context))?     // Compiler-owned diagnostic transport; null in a native process
+        panicCatch:          maybe *void                // Innermost 'catchPanic' running on this context
+        cancelScope:         maybe *CancelScope         // Cancellation state of the work running on this context
+        testCheck:           maybe func(maybe string, SourceCodeLocation)->bool     // Native test verdict handler shared across imported runtimes
+        compilerRaise:       maybe func(*Context)     // Compiler-owned diagnostic transport; null in a native process
     }
 
     // Represent a part of a source code file.
@@ -244,8 +244,8 @@ namespace Swag
     {
         public
         {
-            fileName:  string?     // Full path name of the source file
-            funcName:  string?     // Name of the function
+            fileName:  maybe string     // Full path name of the source file
+            funcName:  maybe string     // Name of the function
             lineStart: u32         // Start line (starts at 0)
             colStart:  u32         // Start column
             lineEnd:   u32         // End line

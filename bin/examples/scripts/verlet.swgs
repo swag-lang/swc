@@ -68,7 +68,7 @@ func simulate(dt: f32)
     const Steps = 8
     for Steps
     {
-        for &v in g_Objs
+        for ref v in g_Objs
         {
             v.accelerate({0, 4000})
             v.applyConstraint()
@@ -76,7 +76,7 @@ func simulate(dt: f32)
 
         solveCollisions()
 
-        for &v in g_Objs
+        for ref v in g_Objs
         {
             v.updatePosition(dt / Steps)
         }
@@ -129,5 +129,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(754, 569, title: "Verlet", hook: &onEvent)
+    try runExample(754, 569, title: "Verlet", hook: ref onEvent)
 }

@@ -42,7 +42,7 @@ impl Sheet
         var defaultHeight = 20.0_f32
         var scan          = Package.Scanner.create(source)
         var token: Package.Token
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind != .Start
             {
@@ -111,20 +111,20 @@ impl Sheet
         .defaultRowHeight = defaultHeight
         .hiddenRanges     = defaultHeight == 0 or defaultWidth == 0
         .columns.resize(columnCount)
-        for &column in .columns
+        for ref column in .columns
         {
             column.width    = defaultWidth
             column.authored = authoredWidth
         }
 
-        for &row in .rows
+        for ref row in .rows
         {
             row.height = defaultHeight
         }
 
         scan = Package.Scanner.create(source)
         var rowIndex = 0_u64
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind != .Start
             {
@@ -162,7 +162,7 @@ impl Sheet
                     fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
 
-                let row = &.rows[rowIndex]
+                let row = ref .rows[rowIndex]
                 if let height = token.attribute("ht")
                 {
                     row.height = try dimension(height, 409.5) * 4 / 3
@@ -196,7 +196,7 @@ impl Sheet
             var row = .findRow(range.first.row)
             while row < .rows.count and .rows[row].index <= range.last.row
             {
-                for &cell in .rows[row].cells where cell.column >= range.first.column and cell.column <= range.last.column
+                for ref cell in .rows[row].cells where cell.column >= range.first.column and cell.column <= range.last.column
                 {
                     cell.merge   = cast(u32, index)
                     cell.covered = .rows[row].index != range.first.row or cell.column != range.first.column

@@ -72,7 +72,7 @@ internal
         return r
     }
 
-    struct(RootBits: u32, Entry = u16) HuffmanTable
+    struct HuffmanTable!{RootBits: u32, Entry = u16}
     {
         fast:        [1 << RootBits] Entry     // Direct lookup for short codes. Zero denotes an empty slot.
         firstCode:   [16] u16      // First canonical code of each code length.
@@ -84,7 +84,7 @@ internal
 
     impl HuffmanTable
     {
-        mtd init(codeLengths: const [..] u8) fail
+        mtd init(codeLengths: [..] const u8) fail
         {
             var sizes:    [HuffmanMaxBits + 1] u16
             var nextCode: [HuffmanMaxBits] u16
@@ -216,7 +216,7 @@ impl Inflate
 
     // The header alphabet uses codes of at most seven bits. A single lookup always settles
     // the symbol, and at most seven more bits specify a run of repeated code lengths.
-    private mtd readCodeLengths(table: const *HuffmanTable!{CodeLengthBits}, lengths: [..] u8) fail
+    private mtd readCodeLengths(table: *const HuffmanTable!{CodeLengthBits}, lengths: [..] u8) fail
     {
         const RepeatExtra = [2_u32, 3, 7]
         let source    = unwrap .stream.stream
@@ -231,7 +231,7 @@ impl Inflate
             {
                 if cursor < fastLimit
                 {
-                    let next = Math.littleEndianToNative(cast(const [*] u64, source.buffer + cursor)[0])
+                    let next = Math.littleEndianToNative(cast([*] const u64, source.buffer + cursor)[0])
                     buffer |= next << #wrap bits
                     cursor += cast(u64, ((63 - bits) >> 3))
                     bits   |= 56
@@ -309,7 +309,7 @@ impl Inflate
     // through 'me' for the bit cursor and through 'dest' for the output cursor on
     // every symbol is what the loop cannot afford; 'me' and 'dest' are resynced
     // whenever anything else has to see them.
-    mtd(LiteralBits: u32) parseBlock(repeatHt: const *HuffmanTable!{LiteralBits}, repeatZ: const *DistanceDecodeTable, dest: *Array!{u8}) fail
+    mtd parseBlock!{LiteralBits: u32}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Array!{u8}) fail
     {
         const LiteralMask = (1 << LiteralBits) - 1
         let startBufCount = dest.count
@@ -354,7 +354,7 @@ impl Inflate
             // and the next refill overlays that same byte.
             if cur < fastLimit
             {
-                let chunk = Math.littleEndianToNative(cast(const [*] u64, unwrap src + cur)[0])
+                let chunk = Math.littleEndianToNative(cast([*] const u64, unwrap src + cur)[0])
                 cb  |= chunk << #wrap nb
                 cur += cast(u64, ((63 - nb) >> 3))
                 nb  |= 56
@@ -690,7 +690,7 @@ impl Inflate
                 var dst = count
                 while dst < end
                 {
-                    cast([*] u64, obuf + dst)[0] = cast(const [*] u64, obuf + from)[0]
+                    cast([*] u64, obuf + dst)[0] = cast([*] const u64, obuf + from)[0]
                     dst  += 8
                     from += 8
                 }
@@ -704,7 +704,7 @@ impl Inflate
             }
             else if count >= 8
             {
-                let seed    = cast(const [*] u64, (obuf + count - 8))[0]
+                let seed    = cast([*] const u64, (obuf + count - 8))[0]
                 let window  = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
                 let pattern = Math.Simd.shuffle(window, ShortMatchMasks[distance - 2])
                 let step    = ShortMatchSteps[distance - 2]
@@ -740,7 +740,7 @@ impl Inflate
     // Dynamic blocks own their tables. Stored and fixed blocks can use the small
     // main decoder frame without initializing dynamic lookup storage.
     #[Swag.NoInline]
-    private mtd(LiteralBits: u32) parseDynamicBlock(result: *Array!{u8}) fail
+    private mtd parseDynamicBlock!{LiteralBits: u32}(result: *Array!{u8}) fail
     {
         var repeatHt:        HuffmanTable!{LiteralBits}
         var repeatZ:         DistanceDecodeTable
@@ -778,10 +778,10 @@ impl Inflate
 
         try codeLengthHt.init(codeLengthSizes)
         let ntot = hlit + hdist
-        try .readCodeLengths(&codeLengthHt, lenCodes[0 until ntot])
+        try .readCodeLengths(ref codeLengthHt, lenCodes[0 until ntot])
         try repeatHt.init(lenCodes[0 to hlit - 1])
         try repeatZ.init(lenCodes[hlit to ntot - 1])
-        try .parseBlock!{LiteralBits}(&repeatHt, &repeatZ, result)
+        try .parseBlock!{LiteralBits}(ref repeatHt, ref repeatZ, result)
     }
 
     // Decompresses the Deflate data in `buf` and appends it to `result`.
@@ -791,12 +791,12 @@ impl Inflate
     // [[Core.Errors.InvalidFormatError]] for malformed data or a distance beyond that window,
     // and with [[Core.Errors.UnsupportedFormatError]] when the call would append more than
     // `maxOutputSize` bytes.
-    public mtd decompress(result: *Array!{u8}, buf: const [..] u8, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
+    public mtd decompress(result: *Array!{u8}, buf: [..] const u8, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
     {
         try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false)
     }
 
-    internal mtd decompressBlocks(result: *Array!{u8}, buf: const [..] u8, winSize: u32, maxOutputSize: u64, computeAdler: bool) fail
+    internal mtd decompressBlocks(result: *Array!{u8}, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool) fail
     {
         if not winSize
         {
@@ -863,7 +863,7 @@ impl Inflate
                 .stream.advanceBytes(uncompressedLen)
 
             case 1:
-                try .parseBlock!{NarrowLiteralBits}(&fixedLiteralLengthTable, &fixedDistanceTable, result)
+                try .parseBlock!{NarrowLiteralBits}(ref fixedLiteralLengthTable, ref fixedDistanceTable, result)
 
             case 3:
                 fail InvalidFormatError{"invalid block type"}

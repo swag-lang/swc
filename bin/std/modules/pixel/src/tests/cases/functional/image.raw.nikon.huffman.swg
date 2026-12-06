@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
     const Entropy:  [8] u8   = [0xF7, 0x6D, 0xCF, 0x57, 0x96, 0xB7, 0x79, 0xE0]
     const Expected: [12] u16 = [20, 26, 24, 24, 30, 30, 28, 34, 24, 28, 22, 28]
     var metadata: Array!{u8}
-    var writer = ByteStream.openWrite(&metadata)
+    var writer = ByteStream.openWrite(ref metadata)
     writer.writeBigEndian(0x4410_u16)
     for value in [5_u16, 7, 10, 12, 32]
     {
@@ -26,9 +26,9 @@ using Swag, Core, Core.Errors
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, Expected.count * 2) == 0)
 
     var error: Swag.Error
-    discard catch Raw.decodeNikonHuffman(samples, Entropy[until 2], metadata.toSlice(), 4, 3, 12, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Entropy[until 2], metadata.toSlice(), 4, 3, 12, false) into error
     Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice()[until 15], 4, 3, 12, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice()[until 15], 4, 3, 12, false) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -38,7 +38,7 @@ using Swag, Core, Core.Errors
     const Entropy:  [13] u8  = [0xFB, 0xBE, 0x7D, 0xB0, 0x00, 0x1F, 0xF3, 0xFA, 0xA2, 0xFF, 0x0F, 0xD3, 0xD7]
     const Expected: [12] u16 = [1542, 2241, 1536, 2244, 3999, 2331, 3996, 2337, 144, 2220, 156, 2289]
     var metadata: Array!{u8}
-    var writer = ByteStream.openWrite(&metadata)
+    var writer = ByteStream.openWrite(ref metadata)
     writer.writeBigEndian(0x4440_u16)
     for value in [514_u16, 744, 1075, 1031, 3, 0, 6144, 12288]
     {
@@ -63,11 +63,11 @@ using Swag, Core, Core.Errors
 
     var error: Swag.Error
     note[3] = 0
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false) into error
     Swag.require(error.value() is InvalidFormatError)
     note[3] = 1
     note[5] = 0xFF
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -82,11 +82,11 @@ using Swag, Core, Core.Errors
 
     var error: Swag.Error
     note[3] = 0
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false) into error
     Swag.require(error.value() is InvalidFormatError)
     note[3] = 1
     note[5] = 0xFF
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -97,7 +97,7 @@ using Swag, Core, Core.Errors
     const Invalid:  [4] u8  = [0xF7, 0xB3, 0xBE, 0xBF]
     const Expected: [4] u16 = [100, 290, 100, 4000]
     var note: Array!{u8}
-    var writer = ByteStream.openWrite(&note)
+    var writer = ByteStream.openWrite(ref note)
     writer.writeBigEndian(0x4420_u16)
     for value in [1_u16, 200, 0, 4095, 2, 100, 4000]
     {
@@ -110,6 +110,6 @@ using Swag, Core, Core.Errors
     expect Raw.decodeNikonHuffman(samples, Entropy, note.toSlice(), 2, 2, 12, false)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
     var error: Swag.Error
-    discard catch Raw.decodeNikonHuffman(samples, Invalid, note.toSlice(), 2, 2, 12, false) as error
+    discard catch Raw.decodeNikonHuffman(samples, Invalid, note.toSlice(), 2, 2, 12, false) into error
     Swag.require(error.value() is InvalidFormatError)
 }

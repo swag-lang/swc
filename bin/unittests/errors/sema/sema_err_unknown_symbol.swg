@@ -47,7 +47,7 @@ struct Broken
 
 const BrokenSize = #sizeof(Broken)
 
-func caseBindingNotVisibleInSibling(value: *s32?, flag: bool)
+func caseBindingNotVisibleInSibling(value: maybe *s32, flag: bool)
 {
     switch
     {
@@ -58,7 +58,7 @@ func caseBindingNotVisibleInSibling(value: *s32?, flag: bool)
     }
 }
 
-func caseBindingNotVisibleInDefault(value: *s32?)
+func caseBindingNotVisibleInDefault(value: maybe *s32)
 {
     switch
     {
@@ -69,7 +69,7 @@ func caseBindingNotVisibleInDefault(value: *s32?)
     }
 }
 
-func caseBindingNotVisibleAfterSwitch(value: *s32?)
+func caseBindingNotVisibleAfterSwitch(value: maybe *s32)
 {
     switch
     {

@@ -13,8 +13,8 @@ func htmlViewerFixturePath()->String => Path.combine(scopeTestDataDirectory(), "
 
     var host: Testing.HeadlessHost
     host.setup(820, 560)
-    var result = openTestViewer(Html.viewerPlugin(), &host.root, fileName)
-    finishHtmlViewer(&host, &result)
+    var result = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
+    finishHtmlViewer(ref host, ref result)
 
     let phrase = "Standard equipment checklist"
     let offset = source.indexOf(phrase)
@@ -22,7 +22,7 @@ func htmlViewerFixturePath()->String => Path.combine(scopeTestDataDirectory(), "
     let match = Viewer.SearchMatch{offset: offset, length: phrase.count}
     Swag.require(result.revealMatch!(match, phrase))
     var bounds: Math.Rectangle
-    Swag.require(result.searchBounds!(match, &bounds) and not bounds.isEmpty())
+    Swag.require(result.searchBounds!(match, ref bounds) and not bounds.isEmpty())
 }
 
 func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
@@ -48,8 +48,8 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     let source   = expect File.readAllText(fileName)
     var host: Testing.HeadlessHost
     host.setup(820, 560)
-    var result = openTestViewer(Html.viewerPlugin(), &host.root, fileName)
-    finishHtmlViewer(&host, &result)
+    var result = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
+    finishHtmlViewer(ref host, ref result)
 
     let panel  = assume cast(*Html.Panel, result.view)
     let offset = source.indexOf("Safety and access")
@@ -73,7 +73,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     host.setup(640, 360)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    var result = openTestViewer(Html.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Html.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null)
     Swag.require(result.commands == null and
                  result.info != null and
@@ -84,7 +84,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     Swag.require(result.isLoading())
     Swag.require(Utf8.contains(result.details, "HTML"))
     let view = assume cast(*Html.Panel, result.view)
-    finishHtmlViewer(&host, &result)
+    finishHtmlViewer(ref host, ref result)
     Swag.require(view.children.count == 1 and view.children[0] == cast(*Wnd, view.view))
     Swag.require(result.view != null and
                  result.revealMatch != null and
@@ -92,10 +92,10 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
                  result.clearSearch != null)
 
     var zoomIn = KeyEvent{kind: .Pressed, key: .OemPlus, modifiers: .Control}
-    Swag.require(view.hookOnChildEvent!(view.view, &zoomIn))
+    Swag.require(view.hookOnChildEvent!(view.view, ref zoomIn))
     Swag.require(view.zoomPercent == 125 and view.view.documentStyle.bodyFontSize == 20)
     var resetZoom = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control}
-    Swag.require(view.hookOnChildEvent(view.view, &resetZoom) and view.zoomPercent == 100)
+    Swag.require(view.hookOnChildEvent(view.view, ref resetZoom) and view.zoomPercent == 100)
 
     let source = expect File.readAllText(fileName)
     let offset = source.indexOf("immutable")
@@ -104,13 +104,13 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     let revealed = result.revealMatch(match, "immutable")
     Swag.require(revealed)
     var bounds: Math.Rectangle
-    Swag.require(result.searchBounds(match, &bounds) and not bounds.isEmpty())
+    Swag.require(result.searchBounds(match, ref bounds) and not bounds.isEmpty())
 
     let oldTip = String.from(view.zoomLabel.toolTip)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     Swag.require(view.zoomLabel.toolTip == Html.texts().ui_ZoomMenu)
-    Swag.require(view.zoomPercent == 100 and result.searchBounds(match, &bounds))
+    Swag.require(view.zoomPercent == 100 and result.searchBounds(match, ref bounds))
     expect host.app.setLanguage(ReferenceLanguage)
     host.notify(.LanguageChanged)
     Swag.require(view.zoomLabel.toolTip == oldTip)
@@ -123,23 +123,23 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     var host: Testing.HeadlessHost
     host.setup(820, 560)
 
-    with let readings = ViewerReadingLine.create(&host.root)
+    with let readings = ViewerReadingLine.create(ref host.root)
     {
         .dockStyle = .Bottom
     }
 
-    var result = openTestViewer(Html.viewerPlugin(), &host.root, htmlViewerFixturePath(), infoParent: readings)
+    var result = openTestViewer(Html.viewerPlugin(), ref host.root, htmlViewerFixturePath(), infoParent: readings)
     Swag.require(result.view != null and result.info != null)
     let view = assume cast(*Html.Panel, result.view)
     Swag.require(result.info.preferredSize.x == Viewer.ZoomSlotWidth)
-    finishHtmlViewer(&host, &result)
+    finishHtmlViewer(ref host, ref result)
     Swag.require(result.info != null)
     view.dockStyle = .Center
 
     host.root.applyLayout()
     Swag.require(result.info.parent == cast(*Wnd, readings) and result.info.position.width > 0)
-    host.settleAnimations(&host.root, 4)
-    Testing.assertContentFits(&host.root)
+    host.settleAnimations(ref host.root, 4)
+    Testing.assertContentFits(ref host.root)
 }
 
 // The information sheet names the encoding the page is really read with and what decided it,
@@ -157,9 +157,9 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     legacy += "</p></body></html>"
     expect File.writeAllBytes(fileName, legacy.bytes())
 
-    var legacyResult = openTestViewer(Html.viewerPlugin(), &host.root, fileName)
+    var legacyResult = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
     let legacyView   = assume cast(*Html.Panel, legacyResult.view)
-    finishHtmlViewer(&host, &legacyResult)
+    finishHtmlViewer(ref host, ref legacyResult)
     Swag.require(legacyView.encodingText() == "Windows-1252 · declared by the page")
 
     // Without a label or a mark, the bytes are all there is to decide from.
@@ -167,9 +167,9 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     defer discard catch File.delete(bareName)
     expect File.writeAllBytes(bareName, "<html><body><p>plain page</p></body></html>")
 
-    var result = openTestViewer(Html.viewerPlugin(), &host.root, bareName)
+    var result = openTestViewer(Html.viewerPlugin(), ref host.root, bareName)
     let view   = assume cast(*Html.Panel, result.view)
-    finishHtmlViewer(&host, &result)
+    finishHtmlViewer(ref host, ref result)
     Swag.require(view.encodingText() == "UTF-8 · detected from the bytes")
 
     // A byte-order mark answers before anything the page says.
@@ -180,9 +180,9 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     marked.add("<html><body><p>marked page</p></body></html>")
     expect File.writeAllBytes(markedName, marked.toSlice())
 
-    var markedResult = openTestViewer(Html.viewerPlugin(), &host.root, markedName)
+    var markedResult = openTestViewer(Html.viewerPlugin(), ref host.root, markedName)
     let markedView   = assume cast(*Html.Panel, markedResult.view)
-    finishHtmlViewer(&host, &markedResult)
+    finishHtmlViewer(ref host, ref markedResult)
     Swag.require(markedView.encodingText() == "UTF-8 · byte-order mark")
 
     expect host.app.setLanguage("fr")
@@ -198,7 +198,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     host.setup(640, 360)
 
     let fileName = Gui.Testing.tempFilePath("scope-html-missing-", ".html")
-    var result   = openTestViewer(Html.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result   = openTestViewer(Html.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view == null and result.commands == null)
     Swag.require(not result.failureReason.isEmpty())
 }
@@ -210,7 +210,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, "<html lang=\"en\"><head><title>Release notes</title><meta name=\"description\" content=\"What changed\"></head><body><p>Text</p></body></html>")
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     window.toggleInformation()
     host.pump()
     let text = window.infoSheet.text()
@@ -233,7 +233,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     discard expect File.writeAllText(secondName, "<html><head><title>Second</title></head><body><p>Arrived</p></body></html>")
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, firstName, false)
+    let window = framedViewerWindow(ref host, firstName, false)
     let panel  = assume cast(*Html.Panel, window.currentView)
     Swag.require(panel.factsFinal and panel.shownFacts.title == "First")
 
@@ -244,7 +244,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
 
     Swag.require(panel.view.findText("Onward"))
     var bounds: Math.Rectangle
-    Swag.require(panel.view.searchMatchRect(&bounds))
+    Swag.require(panel.view.searchMatchRect(ref bounds))
     panel.view.clearSearch()
     host.click(Math.Point{bounds.x + bounds.width / 2, bounds.y + bounds.height / 2})
     for 100 where panel.view.isLoading()

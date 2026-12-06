@@ -21,9 +21,9 @@ struct dirent
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
-    func opendir(name: const [*] u8)->*void?
+    func opendir(name: [*] const u8)->maybe *void
     func closedir(dirp: *void)->s32
-    func readdir(dirp: *void)->*dirent?
+    func readdir(dirp: *void)->maybe *dirent
     func rewinddir(dirp: *void)
     func dirfd(dirp: *void)->s32
 }

@@ -38,7 +38,7 @@ func appendAst(buffer: [*] u8, start: u64, text: string)->u64
 #[Swag.Compiler]
 func appendAuditDiffFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
 {
-    let typeStruct = assume cast(const *Swag.TypeInfoStruct, type)
+    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
     var len        = start
 
     for field in typeStruct.fields
@@ -63,107 +63,107 @@ func appendAuditDiffFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
     return len
 }
 
-struct(T) AuditDiff
+struct AuditDiff!{T}
 {
     #ast
     {
         var buffer: [8192] u8
-        var len = appendAuditDiffFields(&buffer[0], 0, #typeof(T))
+        var len = appendAuditDiffFields(ref buffer[0], 0, #typeof(T))
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
 }
 
-func(T) buildAuditDiff(before: T, after: T)->AuditDiff!{T}
+func buildAuditDiff!{T}(before: T, after: T)->AuditDiff!{T}
 {
     var result: AuditDiff!{T}
     #ast
     {
         var buffer: [8192] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "result.changed_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " = before.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, " != after.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, "\n")
+            len = appendAst(ref buffer[0], len, "result.changed_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " = before.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, " != after.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, "\n")
 
-            len = appendAst(&buffer[0], len, "result.old_")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, " = before.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, "\n")
+            len = appendAst(ref buffer[0], len, "result.old_")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, " = before.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, "\n")
 
-            len = appendAst(&buffer[0], len, "result.new_")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, " = after.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, "\n")
+            len = appendAst(ref buffer[0], len, "result.new_")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, " = after.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, "\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
     return result
 }
 
-func(T) auditChangedCount(diff: AuditDiff!{T})->s32
+func auditChangedCount!{T}(diff: AuditDiff!{T})->s32
 {
     var count: s32
     #ast
     {
         var buffer: [4096] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "if diff.changed_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " {\n")
-            len = appendAst(&buffer[0], len, "    count += 1\n    }\n")
+            len = appendAst(ref buffer[0], len, "if diff.changed_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " {\n")
+            len = appendAst(ref buffer[0], len, "    count += 1\n    }\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
     return count
 }
 
-func(T) applyAuditDiff(base: T, diff: AuditDiff!{T})->T
+func applyAuditDiff!{T}(base: T, diff: AuditDiff!{T})->T
 {
     var result = base
     #ast
     {
         var buffer: [4096] u8
         var len        = 0_u64
-        let typeStruct = cast(const *Swag.TypeInfoStruct, #typeof(T))
+        let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
-            len = appendAst(&buffer[0], len, "if diff.changed_")
-            len = appendAst(&buffer[0], len, unwrap field.name)
-            len = appendAst(&buffer[0], len, " {\n")
-            len = appendAst(&buffer[0], len, "    result.")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, " = diff.new_")
-            len = appendAst(&buffer[0], len, field.name)
-            len = appendAst(&buffer[0], len, "\n    }\n")
+            len = appendAst(ref buffer[0], len, "if diff.changed_")
+            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, " {\n")
+            len = appendAst(ref buffer[0], len, "    result.")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, " = diff.new_")
+            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, "\n    }\n")
         }
         if len == 0
         {
             return ""
         }
-        return cast(string, Swag.makeSlice(&buffer[0], len))
+        return cast(string, Swag.makeSlice(ref buffer[0], len))
     }
     return result
 }

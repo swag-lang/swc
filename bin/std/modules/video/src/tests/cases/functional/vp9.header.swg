@@ -3,7 +3,7 @@
 
 using Core, Core.Errors
 
-func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
+func ivfPacket(bytes: [..] const u8, packetIndex: u64)->[..] const u8 fail
 {
     var offset = 32_u64
     for packetIndex
@@ -132,7 +132,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(shown.sizeReferenceIndex == 0 and not shown.renderSizeExplicit)
 
     var outcome: Swag.Error
-    discard catch Vp9.parseKeyFrameHeader(hiddenPacket) as outcome
+    discard catch Vp9.parseKeyFrameHeader(hiddenPacket) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -147,7 +147,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(header.width == 0 and header.height == 0)
 
     var outcome: Swag.Error
-    discard catch Vp9.parseKeyFrameHeader(packet) as outcome
+    discard catch Vp9.parseKeyFrameHeader(packet) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -160,26 +160,26 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
 
     for count in [0_u64, 1, 5, 8]
     {
-        discard catch Vp9.parseKeyFrameHeader(packet[until count]) as outcome
+        discard catch Vp9.parseKeyFrameHeader(packet[until count]) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
     var malformed: Array!{u8}
     malformed.add(packet)
     malformed[0] &= 0x3F
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     malformed.clear()
     malformed.add(packet)
     malformed[1] ^= 0x80
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     malformed.clear()
     malformed.add(packet)
     malformed[0] ^= 0x04
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -191,7 +191,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     const AltSize      = [134_u8, 1, 41, 56, 192, 47, 192, 26, 192]
     const ExplicitSize = [134_u8, 1, 41, 56, 0, 119, 128, 67, 192, 47, 192, 26, 192]
 
-    func checkReference(bytes: const [..] u8, slot: u8)
+    func checkReference(bytes: [..] const u8, slot: u8)
     {
         let header = expect Vp9.parseFrameHeader(bytes)
         Swag.require(header.sizeFromReference and header.sizeReferenceIndex == slot)
@@ -207,7 +207,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(explicit.renderSizeExplicit and explicit.renderWidth == 192 and explicit.renderHeight == 108)
 
     var outcome: Swag.Error
-    discard catch Vp9.parseFrameHeader(LastSize[until 7]) as outcome
+    discard catch Vp9.parseFrameHeader(LastSize[until 7]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -230,10 +230,10 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
             let size = index.frameSizes[frame]
             Swag.require(decoded < Sizes.count and size == Sizes[decoded])
             let header  = expect Vp9.parseFrameHeader(packet[offset until offset + size])
-            let picture = expect slots.resolve(&header, decoded)
+            let picture = expect slots.resolve(ref header, decoded)
             Swag.require(picture.decodeIndex == decoded and picture.width == 96 and picture.height == 64)
             Swag.require(picture.renderWidth == 96 and picture.renderHeight == 64)
-            slots.refresh(header.refreshFrameFlags, &picture)
+            slots.refresh(header.refreshFrameFlags, ref picture)
             if header.showFrame
             {
                 displayed += 1
@@ -257,12 +257,12 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     let repeat       = expect Vp9.parseFrameHeader(repeatPacket)
     var slots:   Vp9.ReferenceSlots
     var outcome: Swag.Error
-    discard catch slots.resolve(&repeat, 1) as outcome
+    discard catch slots.resolve(ref repeat, 1) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
-    let picture = expect slots.resolve(&key, 0)
-    slots.refresh(key.refreshFrameFlags, &picture)
-    let shown = expect slots.resolve(&repeat, 1)
+    let picture = expect slots.resolve(ref key, 0)
+    slots.refresh(key.refreshFrameFlags, ref picture)
+    let shown = expect slots.resolve(ref repeat, 1)
     Swag.require(shown.decodeIndex == 0 and shown.width == 96 and shown.height == 64)
     Swag.require(shown.renderWidth == 96 and shown.renderHeight == 64)
 }
@@ -272,21 +272,21 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
 {
     var slots: Vp9.ReferenceSlots
     let original = Vp9.ReferencePicture{decodeIndex: 7, width: 96, height: 64, renderWidth: 104, renderHeight: 72}
-    slots.refresh(0x20, &original)
+    slots.refresh(0x20, ref original)
 
     var header = Vp9.ParsedFrameHeader{kind: .Inter, lastReference: 5, goldenReference: 5, altReference: 1,
                                        sizeFromReference: true, sizeReferenceIndex: 5}
     var outcome: Swag.Error
-    discard catch slots.resolve(&header, 8) as outcome
+    discard catch slots.resolve(ref header, 8) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     header.altReference = 5
-    let current = expect slots.resolve(&header, 8)
+    let current = expect slots.resolve(ref header, 8)
     Swag.require(current.decodeIndex == 8 and current.width == 96 and current.height == 64)
     Swag.require(current.renderWidth == 96 and current.renderHeight == 64)
 
     let repeat = Vp9.ParsedFrameHeader{kind: .ShowExisting, showExistingIndex: 5}
-    let shown  = expect slots.resolve(&repeat, 9)
+    let shown  = expect slots.resolve(ref repeat, 9)
     Swag.require(shown.decodeIndex == 7 and shown.renderWidth == 104 and shown.renderHeight == 72)
 }
 
@@ -312,10 +312,10 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
         Swag.require(size == 1)
     }
 
-    func reject(bytes: const [..] u8)
+    func reject(bytes: [..] const u8)
     {
         var outcome: Swag.Error
-        discard catch Vp9.indexPacket(bytes) as outcome
+        discard catch Vp9.indexPacket(bytes) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
@@ -349,7 +349,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
 
     var reader = Vp9.BitReader{bytes: Bytes, position: BitCount - 1}
     var outcome: Swag.Error
-    discard catch reader.read(2) as outcome
+    discard catch reader.read(2) into outcome
     Swag.require(outcome.value() is InvalidFormatError and reader.position == BitCount - 1)
 }
 
@@ -370,7 +370,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(layout.compressedOffset == 18 and layout.compressedSize == 112)
 
     let updates      = expect Vp9.readKeyProbabilityUpdates(packet[18 until 130], lossless: true)
-    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    let coefficients = Swag.makeSlice(cast([*] const u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
     Swag.require(updates.transformMode == 0 and updates.skip == [0_u8, 0, 0])
     Swag.require(Hash.Crc32.compute(coefficients) == 0x46E31013)
 
@@ -402,8 +402,8 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(layout.tileColumns == 2 and layout.tileRows == 2)
     Swag.require(layout.compressedOffset == 33 and layout.compressedSize == 161)
     let updates      = expect Vp9.readKeyProbabilityUpdates(packet[33 until 194], lossless: false)
-    let transform    = Swag.makeSlice(cast(const [*] u8, updates.transform.buffer), #sizeof(updates.transform))
-    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    let transform    = Swag.makeSlice(cast([*] const u8, updates.transform.buffer), #sizeof(updates.transform))
+    let coefficients = Swag.makeSlice(cast([*] const u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
     Swag.require(updates.transformMode == 4 and updates.skip == [0_u8, 0, 5])
     Swag.require(Hash.Crc32.compute(transform) == 0x25CDB22C)
     Swag.require(Hash.Crc32.compute(coefficients) == 0xF8B17CD8)
@@ -437,30 +437,30 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     var outcome: Swag.Error
     for count in [0_u64, 17, 18, 129, 130]
     {
-        discard catch Vp9.parseKeyFrameLayout(packet[until count]) as outcome
+        discard catch Vp9.parseKeyFrameLayout(packet[until count]) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
     var changed: Array!{u8}
     changed.add(packet)
     changed[17] |= 1
-    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
-    discard catch Vp9.readKeyProbabilityUpdates(packet[18 until 19], lossless: true) as outcome
+    discard catch Vp9.readKeyProbabilityUpdates(packet[18 until 19], lossless: true) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
-    discard catch Vp9.startRangeReader([0x80_u8]) as outcome
+    discard catch Vp9.startRangeReader([0x80_u8]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     var cursor = Vp9.TileCursor{remaining: 2}
-    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) as outcome
+    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) into outcome
     Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
-    discard catch cursor.next([0_u8, 0, 1]) as outcome
+    discard catch cursor.next([0_u8, 0, 1]) into outcome
     Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
 }
 
 // Find the first leaf of a tile. Its top and left probability contexts start empty.
-func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.KeyBlockModes
+func firstKeyBlock(packet: [..] const u8, path: [..] const Vp9.Partition)->Vp9.KeyBlockModes
 {
     let layout  = expect Vp9.parseKeyFrameLayout(packet)
     let updates = expect Vp9.readKeyProbabilityUpdates(packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize],
@@ -476,7 +476,7 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
     for expected in path
     {
         let half      = 1_u32 << (size - 1)
-        let partition = expect Vp9.readKeyPartition(&reader,
+        let partition = expect Vp9.readKeyPartition(ref reader,
                                                     size,
                                                     aboveSplit: false,
                                                     leftSplit: false,
@@ -492,7 +492,7 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
         let width  = size - cast(u32, partition == .Vertical or partition == .Split)
         let height = size - cast(u32, partition == .Horizontal or partition == .Split)
         var neighbors: Vp9.KeyBlockNeighbors
-        return expect Vp9.readKeyBlockModes(&reader, width, height, &layout, &updates, &neighbors)
+        return expect Vp9.readKeyBlockModes(ref reader, width, height, ref layout, ref updates, ref neighbors)
     }
 
     Swag.require(false, "partition path must reach a leaf")
@@ -543,7 +543,7 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
     }
 }
 
-private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
+private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
 {
     let width  = cast(u64, frame.width)
     let height = cast(u64, frame.height)
@@ -575,7 +575,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
     Swag.require(frame.strideLuma == 144 and frame.strideChroma == 72)
 
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 15107)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "B2A90A0A8965D89388F8BFB527926082")
 }
@@ -587,7 +587,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 9216)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "C6ED0146CBD6E0B0DBC525AF6B76E407")
 }
@@ -599,7 +599,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 15107)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "DC1CB4B959F404A2FEF1446CE2410345")
 }
@@ -611,7 +611,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 640 and frame.height == 360)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 345600)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "4A00A383B2F92D153FE427660C80BAEA")
 }
@@ -625,30 +625,37 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     trueMotion.add(neutralPacket[until 20])
     trueMotion.add([0x45_u8, 0xC0, 0])
     let frame  = expect Vp9.decodeKeyPicture(trueMotion.toSlice())
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 96)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5B3795C320E8CCC8503161BB5ED3C33D")
 }
 
-// Reject unsupported picture layouts and truncated tile data.
+// Segment quantizers reconstruct the real four-tile fixture with active filtering.
 #test
 {
-    let fourTiles      = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
-    let fourTilePacket = expect ivfPacket(fourTiles.toSlice(), 0)
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 512 and frame.height == 192)
+    let packed = packedVp9Frame(ref frame)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5E2C805FE22660B3C3D54DF792C4F2A2")
+}
+
+// Invalid input is rejected before the truncated tiles are reconstructed.
+#test
+{
     var outcome: Swag.Error
-    discard catch Vp9.decodeKeyPicture(fourTilePacket) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
 
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    discard catch Vp9.decodeKeyPicture(packet[until 130]) as outcome
+    discard catch Vp9.decodeKeyPicture(packet[until 130]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
-    discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) as outcome
+    discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     let cropped    = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let cropPacket = expect ivfPacket(cropped.toSlice(), 0)
-    discard catch Vp9.decodeKeyPicture(cropPacket[until 21]) as outcome
+    discard catch Vp9.decodeKeyPicture(cropPacket[until 21]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -659,7 +666,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 8 and frame.height == 8)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 96)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "20D8BEF1967A3B622CACC08908975996")
 }
@@ -671,7 +678,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 9216)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "CB9C5450A7FB61DF3E8B8D75A9744551")
 }
@@ -696,7 +703,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(frame.luma.count == paddedSamples and
                      frame.chromaB.count == paddedSamples / 4 and
                      frame.chromaR.count == paddedSamples / 4)
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
         Swag.require(hash == Md5[i])
     }
@@ -716,7 +723,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         let layout = expect Vp9.parseKeyFrameLayout(packet.toSlice())
         Swag.require(layout.loopFilter.level == Levels[i])
         let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i])
     }
 }
@@ -734,12 +741,12 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 
     let filter = Vp9.LoopFilter{level: 24}
-    Vp9.filterKeyPicture(&frame, 8, 1, &filter)
+    Vp9.filterKeyPicture(ref frame, 8, 1, ref filter)
     const Expected = [100_u8, 101, 102, 103, 105, 106, 107, 108]
     for row in 8_u64
     {
         let at      = row * frame.strideLuma + 28
-        let decoded = cast(const [..] u8, frame.luma.toSlice()[at until at + 8])
+        let decoded = cast([..] const u8, frame.luma.toSlice()[at until at + 8])
         Swag.require(decoded == Expected)
     }
 }
@@ -759,15 +766,60 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     var masks: Vp9.KeyLoopMasks
     masks.luma.resize(8, 2)
     masks.chroma.resize(4, 1)
-    masks.luma.recordBlock(0, 0, 8, 2, 2, false)
+    masks.luma.recordBlock!{false}(0, 0, 8, 2, 2, false)
     let filter = Vp9.LoopFilter{level: 24}
-    Vp9.filterKeyPicture(&frame, 4, 1, &filter, &masks)
+    Vp9.filterKeyPicture(ref frame, 4, 1, ref filter, ref masks)
     const Expected = [100_u8, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116]
     for row in 8_u64
     {
         let at      = row * frame.strideLuma + 8
-        let decoded = cast(const [..] u8, frame.luma.toSlice()[at until at + Expected.count])
+        let decoded = cast([..] const u8, frame.luma.toSlice()[at until at + Expected.count])
         Swag.require(decoded == Expected)
+    }
+}
+
+// A narrow horizontal group preserves rejected and sharp side samples independently.
+#test
+{
+    const Samples: [8, 8] u8 = [[100, 112, 108, 30, 200, 4, 254, 0],
+                        [100, 112, 106, 30, 100, 4, 254, 0],
+                        [100, 112, 108, 30, 100, 0, 255, 24],
+                        [100, 112, 100, 30, 100, 4, 255, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0],
+                        [112, 100, 116, 230, 112, 0, 255, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0]]
+    const Expected: [8, 8] u8 = [[100, 112, 108, 30, 200, 4, 254, 0],
+                        [100, 112, 106, 30, 100, 4, 254, 0],
+                        [103, 110, 108, 30, 100, 0, 254, 24],
+                        [104, 107, 104, 30, 100, 2, 253, 3],
+                        [107, 104, 108, 230, 112, 1, 252, 0],
+                        [109, 102, 112, 230, 112, 0, 251, 0],
+                        [112, 100, 116, 230, 112, 0, 255, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0]]
+    var frame: PlanarFrame
+    frame.resize(8, 8)
+    for row in 8_u64
+    {
+        for column in 8_u64
+        {
+            frame.luma[row * frame.strideLuma + column] = Samples[row, column]
+        }
+    }
+
+    var masks: Vp9.KeyLoopMasks
+    masks.luma.resize(2, 2)
+    masks.chroma.resize(1, 1)
+    masks.luma.horizontal[2] = cast(u8, Vp9.LoopWidth.Four)
+    masks.luma.horizontal[3] = cast(u8, Vp9.LoopWidth.Four)
+    let filter = Vp9.LoopFilter{level: 24}
+    Vp9.filterKeyPicture(ref frame, 1, 1, ref filter, ref masks)
+    for row in 8_u64
+    {
+        for column in 8_u64
+        {
+            Swag.require(frame.luma[row * frame.strideLuma + column] == Expected[row, column])
+        }
     }
 }
 
@@ -786,11 +838,11 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 
     let filter = Vp9.LoopFilter{level: 24, sharpness: 7}
-    Vp9.filterKeyPicture(&frame, 8, 1, &filter)
+    Vp9.filterKeyPicture(ref frame, 8, 1, ref filter)
     for row in 8_u64
     {
         let at      = row * frame.strideLuma + 28
-        let decoded = cast(const [..] u8, frame.luma.toSlice()[at until at + Samples.count])
+        let decoded = cast([..] const u8, frame.luma.toSlice()[at until at + Samples.count])
         Swag.require(decoded == Samples)
     }
 }
@@ -804,7 +856,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let frame  = expect Vp9.decodeKeyPicture(bytes)
     Swag.require(frame.isValid() and frame.width == 97 and frame.height == 97)
     Swag.require(frame.strideLuma == 128 and frame.strideChroma == 64)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 14211)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "F72540093B1E165A21830D0042AF324E")
 
@@ -812,7 +864,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     original.add(bytes)
     original[9] &= 0x81
     let unfiltered = expect Vp9.decodeKeyPicture(original.toSlice())
-    let control    = packedVp9Frame(&unfiltered)
+    let control    = packedVp9Frame(ref unfiltered)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(control.toSlice())) == "9766F955FA90EC86A1E8513F5CD8446A")
 }
 
@@ -827,7 +879,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         0x2C, 0xD2, 0x38, 0x00, 0x00, 0x00]
     let frame = expect Vp9.decodeKeyPicture(Packet)
     Swag.require(frame.isValid() and frame.width == 16 and frame.height == 8)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 192)
 
     // FFmpeg 9.1 software decode yields luma 149 then 128 on each row, and neutral chroma.
@@ -847,7 +899,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         let frame  = expect Vp9.decodeKeyPicture(packet)
         Swag.require(frame.isValid() and frame.width == Sizes[i] and frame.height == Sizes[i])
         Swag.require(frame.strideLuma == 64 and frame.strideChroma == 32)
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
         Swag.require(hash == Md5[i])
     }
@@ -859,7 +911,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx16-odd.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     var outcome: Swag.Error
-    discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) as outcome
+    discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
 }
@@ -882,7 +934,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
 
         Swag.require(digest == Digests[size])
         var outcome: Swag.Error
-        discard catch reader.read(cast(u8, (73 * Counts[size] + 19) & 255)) as outcome
+        discard catch reader.read(cast(u8, (73 * Counts[size] + 19) & 255)) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
@@ -894,7 +946,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 65 and frame.height == 24)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 2352)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "0760E82331589A7826EE8D82076E0BB8")
 
@@ -902,7 +954,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     original.add(packet)
     original[9] &= 0x81
     let unfiltered = expect Vp9.decodeKeyPicture(original.toSlice())
-    let control    = packedVp9Frame(&unfiltered)
+    let control    = packedVp9Frame(ref unfiltered)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(control.toSlice())) == "BC8A12C9E591FE7A43B58B2BE43FD161")
 }
 
@@ -917,7 +969,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         let packet = expect ivfPacket(source.toSlice(), 0)
         let frame  = expect Vp9.decodeKeyPicture(packet)
         Swag.require(frame.isValid() and frame.width == 320 and frame.height == 192)
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         Swag.require(packed.count == 92160)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[index])
     }
@@ -948,7 +1000,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     corrupt.add(hidden)
     corrupt[1] ^= 0x10
     var outcome: Swag.Error
-    discard catch Vp9.parseFrameHeader(corrupt.toSlice()) as outcome
+    discard catch Vp9.parseFrameHeader(corrupt.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -1015,12 +1067,12 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 
     var outcome: Swag.Error
-    discard catch decoder.decodeFrame(hidden.toSlice()[until 22]) as outcome
+    discard catch decoder.decodeFrame(hidden.toSlice()[until 22]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     let interSource = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
     let interPacket = expect ivfPacket(interSource.toSlice(), 1)
     let interIndex  = expect Vp9.indexPacket(interPacket)
-    discard catch decoder.decodeFrame(interPacket[until interIndex.frameSizes[0]]) as outcome
+    discard catch decoder.decodeFrame(interPacket[until interIndex.frameSizes[0]]) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 
     hidden[4] &= 0xE0
@@ -1034,7 +1086,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 
     decoder.reset()
-    discard catch decoder.decodeFrame([0x88_u8]) as outcome
+    discard catch decoder.decodeFrame([0x88_u8]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -1057,7 +1109,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     discard expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0))
     Swag.require(not (expect decoder.decodeFrame(superframe.toSlice()[until split])))
     var outcome: Swag.Error
-    discard catch decoder.decodeFrame(superframe.toSlice()[split until split + spans.frameSizes[1]]) as outcome
+    discard catch decoder.decodeFrame(superframe.toSlice()[split until split + spans.frameSizes[1]]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     let first = unwrap (expect decoder.decodeFrame([0x8A_u8]))
@@ -1082,7 +1134,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         packet.add(expect ivfPacket(source.toSlice(), 0))
         packet[9] = (packet[9] & 0x81) | (24 << 1)
         let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         Swag.require(packed.count == Counts[i])
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i])
     }
@@ -1105,7 +1157,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         {
             packet[9]  = (packet[9] & 0x81) | (Levels[levelIndex] << 1)
             let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
-            let packed = packedVp9Frame(&frame)
+            let packed = packedVp9Frame(ref frame)
             Swag.require(packed.count == Counts[i])
             Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i * Levels.count + levelIndex])
         }
@@ -1153,20 +1205,20 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let inter  = expect ivfPacket(source.toSlice(), 1)
     var decoder: Vp9.Decoder
     var outcome: Swag.Error
-    discard catch decoder.decodeFrame(inter) as outcome
+    discard catch decoder.decodeFrame(inter) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     let original = unwrap (expect decoder.decodeFrame(key))
     let luma     = original.frame().luma.storage()
     let cb       = original.frame().chromaB.storage()
     let cr       = original.frame().chromaR.storage()
 
-    discard catch decoder.decodeFrame(inter[until 16]) as outcome
+    discard catch decoder.decodeFrame(inter[until 16]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     var rejected: Array!{u8}
     rejected.add(inter)
     rejected[1] = 0xFF
     rejected[4] |= 8     // Nonzero loop filter level.
-    discard catch decoder.decodeFrame(rejected.toSlice()) as outcome
+    discard catch decoder.decodeFrame(rejected.toSlice()) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
     const ExplicitMotion = [0x87_u8, 0x24, 0x02, 0x48, 0x40, 0x00, 0x00, 0x00,
                             0x00, 0xE0, 0x3F, 0x01, 0xFC, 0x00, 0x00, 0x00,
@@ -1174,7 +1226,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let mixed = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-modes.ivf"))
     var mixedDecoder: Vp9.Decoder
     discard expect mixedDecoder.decodeFrame(expect ivfPacket(mixed.toSlice(), 0))
-    discard catch mixedDecoder.decodeFrame(ExplicitMotion) as outcome
+    discard catch mixedDecoder.decodeFrame(ExplicitMotion) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
     let stillKey = unwrap (expect mixedDecoder.decodeFrame([0x8A_u8]))
     Swag.require(stillKey.info.decodeIndex == 0 and stillKey.frame().width == 16)
@@ -1221,9 +1273,9 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         }
 
         var outcome: Swag.Error
-        discard catch half.readHalf() as outcome
+        discard catch half.readHalf() into outcome
         Swag.require(outcome.value() is InvalidFormatError)
-        discard catch base.read(128) as outcome
+        discard catch base.read(128) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
@@ -1240,7 +1292,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
         let frame  = expect Vp9.decodeKeyPicture(expect ivfPacket(source.toSlice(), 0))
         Swag.require(frame.isValid() and frame.width == Width[ordinal] and frame.height == Height[ordinal])
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
     }
 }
@@ -1258,7 +1310,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         let frame  = expect Vp9.decodeKeyPicture(packet)
         Swag.require(frame.isValid() and frame.width == 33 and frame.height == Heights[i])
         Swag.require(frame.strideLuma == 64 and frame.strideChroma == 32)
-        let packed = packedVp9Frame(&frame)
+        let packed = packedVp9Frame(ref frame)
         let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
         Swag.require(hash == Md5[i])
     }
@@ -1273,12 +1325,6 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let luma   = key.frame().luma.storage()
     let cb     = key.frame().chromaB.storage()
     let cr     = key.frame().chromaR.storage()
-
-    const NonParallel = [0x86_u8, 0x00, 0x40, 0x92, 0x98, 0x00, 0x40, 0x00, 0x00,
-                         0x02, 0x00, 0x00, 0x7A, 0x37, 0x73, 0x82, 0xC0, 0x00]
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(NonParallel) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
 
     var packed: Array!{u8}
     packed.add(packedVp9Frame(key.frame()).toSlice())
@@ -1311,7 +1357,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
             const TruncatedRefresh = [0x86_u8, 0x3F, 0xC0, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00,
                                       0x10, 0x3F, 0xE1, 0xAA, 0xB4, 0x90, 0x00, 0x00, 0x00, 0x5F]
             var outcome: Swag.Error
-            discard catch decoder.decodeFrame(TruncatedRefresh) as outcome
+            discard catch decoder.decodeFrame(TruncatedRefresh) into outcome
             Swag.require(outcome.value() is InvalidFormatError)
             let current = unwrap (expect decoder.decodeFrame([0x88_u8]))
             Swag.require(current.info.decodeIndex == 2)
@@ -1349,18 +1395,18 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
     let storage  = retained.frame().luma.storage()
     Swag.require(retained.info.decodeIndex == 3)
-    discard catch decoder.decodeFrame(compact.toSlice()[until 12]) as outcome
+    discard catch decoder.decodeFrame(compact.toSlice()[until 12]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     var shortHeader: Array!{u8}
     shortHeader.add(compact.toSlice()[until 11])
     shortHeader.add(compact.toSlice()[12 until compact.count])
     shortHeader[9] = 2     // Only one compressed byte.
-    discard catch decoder.decodeFrame(shortHeader.toSlice()) as outcome
+    discard catch decoder.decodeFrame(shortHeader.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     compact[7] |= 0x40     // Nonzero base quantizer adds two transform-mode bits.
-    discard catch decoder.decodeFrame(compact.toSlice()) as outcome
+    discard catch decoder.decodeFrame(compact.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     compact[7] &= 0xBF
 
@@ -1385,6 +1431,412 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 448 and frame.height == 320)
-    let packed = packedVp9Frame(&frame)
+    let packed = packedVp9Frame(ref frame)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "3CBE3AF4B988BE4F5934AD3267A7A368")
+}
+
+// Reconstruct two columns and rows, including above prediction across the tile-row seam.
+#test
+{
+    const Names   = ["vp9-profile0-key-multitile-lossless.ivf", "vp9-profile0-key-multitile-lossy.ivf"]
+    const Width   = [512_s32, 513]
+    const Digests = ["BEFC6D19F6130A7153CD42FF8C113D19", "41F6A5D5324FC9153E18800341361627", "27E5B88D2DA213786565D6F9D9CE17BF"]
+    for index in Names.count
+    {
+        let bytes = expect File.readAllBytes(videoFixturePath(Names[index]))
+        var packet: Array!{u8}
+        packet.add(expect ivfPacket(bytes.toSlice(), 0))
+        let layout = expect Vp9.parseKeyFrameLayout(packet.toSlice())
+        Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and not layout.segmentation.enabled)
+        let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
+        let packed = packedVp9Frame(ref frame)
+        Swag.require(frame.width == Width[index] and frame.height == 193)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Digests[index])
+
+        if index
+        {
+            packet[9] = (packet[9] & 0x81) | (24 << 1)
+            let filtered = expect Vp9.decodeKeyPicture(packet.toSlice())
+            let visible  = packedVp9Frame(ref filtered)
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == Digests[2])
+        }
+    }
+}
+
+// A missing final tile leaves the previously displayed picture available.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-key-multitile-lossless.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    var cursor = layout.tileCursor()
+    for 3
+    {
+        discard expect cursor.next(packet)
+    }
+
+    let last     = expect cursor.next(packet)
+    let key      = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    var decoder: Vp9.Decoder
+    let original = unwrap (expect decoder.decodeFrame(expect ivfPacket(key.toSlice(), 0)))
+    let storage  = original.frame().luma.storage()
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(packet[until last.offset]) into outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and retained.frame().width == 96)
+    Swag.require(retained.frame().luma.storage() == storage)
+}
+
+// Real sparse and dense 16x16 kernels reconstruct all visible planes exactly.
+#test
+{
+    const Names = ["vp9-profile0-lossy-tx16-sparse.ivf", "vp9-profile0-lossy-tx16-dense.ivf"]
+    const Md5   = ["FE113A10E6627EC0703285BEB3C41B7B", "DA0A209708881B2EBE72F7581CAE39C8"]
+    for ordinal in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
+        let frame  = expect Vp9.decodeKeyPicture(expect ivfPacket(source.toSlice(), 0))
+        Swag.require(frame.isValid() and frame.width == 448 and frame.height == 320)
+        let packed = packedVp9Frame(ref frame)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
+    }
+}
+
+// An ordinary four-tile clip continues to use one decoded surface across rounded picture edges.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-multitile.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 1)
+    var bits   = Vp9.BitReader{bytes: packet}
+    let header = expect Vp9.readFrameHeader(ref bits)
+    let inter  = expect Vp9.readInterFrameLayout(ref bits, ref header, 513)
+    Swag.require(header.kind == .Inter and
+                 header.showFrame and
+                 not header.errorResilient and
+                 not header.hasColorConfig)
+    Swag.require(header.refreshFrameFlags == 1 and inter.tiles.refreshFrameContext and inter.tiles.frameParallel)
+    Swag.require(inter.tiles.tileColumns == 2 and inter.tiles.tileRows == 2)
+
+    var cursor     = inter.tiles.tileCursor()
+    let first      = expect cursor.next(packet)
+    let sizeOffset = first.offset + first.size
+    discard expect cursor.next(packet)
+    discard expect cursor.next(packet)
+    let last = expect cursor.next(packet)
+
+    var decoder: Vp9.Decoder
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    let cb     = key.frame().chromaB.storage()
+    let cr     = key.frame().chromaR.storage()
+    let matrix = key.frame().matrix
+    let studio = key.frame().studioRange
+    var visible: Array!{u8}
+    visible.add(packedVp9Frame(key.frame()).toSlice())
+
+    var rejected: Array!{u8}
+    rejected.add(packet)
+    rejected[1] |= 0x3F     // Refresh every reference if this coded frame succeeds.
+    rejected[2] |= 0xC0
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(rejected.toSlice()[until last.offset]) into outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    for byte in sizeOffset until sizeOffset + 4
+    {
+        rejected[byte] = 0     // Declare a zero-length second tile.
+    }
+
+    discard catch decoder.decodeFrame(rejected.toSlice()) into outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and retained.frame().luma.storage() == luma)
+    let other = unwrap (expect decoder.decodeFrame([0x89_u8]))
+    Swag.require(other.info.decodeIndex == 0 and other.frame().luma.storage() == luma)
+
+    // The full first P picture publishes three updates used again by the compact later frames.
+    for index in 1_u64 until 4
+    {
+        let picture = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), index)))
+        Swag.require(picture.info.decodeIndex == index)
+        Swag.require(picture.frame().width == 513 and picture.frame().height == 193)
+        Swag.require(picture.frame().matrix == matrix and picture.frame().studioRange == studio)
+        Swag.require(picture.frame().luma.storage() == luma and
+                     picture.frame().chromaB.storage() == cb and
+                     picture.frame().chromaR.storage() == cr)
+        visible.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    let shown = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(shown.info.decodeIndex == 3 and shown.frame().luma.storage() == luma)
+    let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+    Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
+    Swag.require(visible.count == 595468)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "05E4CABBEF03F4FC4C6E9538D3E7FFFF")
+}
+
+// A colorless inter picture cannot reuse a LAST surface with a stale color range.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-multitile.ivf"))
+    var fullRange: Array!{u8}
+    fullRange.add(expect ivfPacket(source.toSlice(), 0))
+    fullRange[4] |= 0x10     // Profile 0 key color_range bit.
+    let header = expect Vp9.parseFrameHeader(fullRange.toSlice())
+    Swag.require(header.fullRange)
+
+    var decoder: Vp9.Decoder
+    let key  = unwrap (expect decoder.decodeFrame(fullRange.toSlice()))
+    let luma = key.frame().luma.storage()
+    Swag.require(not key.frame().studioRange)
+
+    let intraSource = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
+    let packet      = expect ivfPacket(intraSource.toSlice(), 1)
+    let split       = expect Vp9.indexPacket(packet)
+    Swag.require(not (expect decoder.decodeFrame(packet[until split.frameSizes[0]])))
+    let hidden = unwrap (expect decoder.decodeFrame([0x8A_u8]))
+    Swag.require(hidden.info.decodeIndex == 1 and hidden.frame().studioRange)
+
+    var outcome: Swag.Error
+    let inter = expect ivfPacket(source.toSlice(), 1)
+    discard catch decoder.decodeFrame(inter) into outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and not retained.frame().studioRange)
+    Swag.require(retained.frame().luma.storage() == luma)
+}
+
+// Absolute quantization and skip are selected independently by the block segment.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-skip.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.segmentation.absolute and layout.segmentation.features[0, 0].value == 147)
+    Swag.require(layout.segmentation.features[1, 3].enabled)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(ref frame)
+    Swag.require(packed.count == 6144)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
+
+    let filtered = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-filter.ivf"))
+    let altFrame = expect Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0))
+    let altPacked = packedVp9Frame(ref altFrame)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(altPacked.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
+}
+
+// A chroma filter edge uses the positive-side segment, including at the odd crop.
+#test
+{
+    const Names = ["vp9-profile0-segmented-filter-absolute-odd.ivf", "vp9-profile0-segmented-filter-absolute-zero-edge.ivf",
+                   "vp9-profile0-segmented-filter-delta-odd.ivf"]
+    const Md5 = ["0760E82331589A7826EE8D82076E0BB8", "BC8A12C9E591FE7A43B58B2BE43FD161", "0760E82331589A7826EE8D82076E0BB8"]
+    const Expected: [3, 3] u8 = [[0, 24, 24], [24, 0, 24], [1, 44, 32]]
+    for index in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[index]))
+        let packet = expect ivfPacket(source.toSlice(), 0)
+        let layout = expect Vp9.parseKeyFrameLayout(packet)
+        let levels = Vp9.keySegmentFilterLevels(ref layout.loopFilter, ref layout.segmentation)
+        for segment in 3_u32
+        {
+            Swag.require(levels[segment] == Expected[index, segment])
+        }
+
+        let frame  = expect Vp9.decodeKeyPicture(packet)
+        let packed = packedVp9Frame(ref frame)
+        Swag.require(frame.width == 65 and frame.height == 24 and packed.count == 2352)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[index])
+
+        if index == 2
+        {
+            var segmentation = layout.segmentation
+            segmentation.features[0, 1].value = -40
+            segmentation.features[2, 1] = Vp9.SegmentFeature{true, 50}
+            let raised = Vp9.keySegmentFilterLevels(ref layout.loopFilter, ref segmentation)
+            Swag.require(raised[0] == 1 and raised[2] == 63)
+            var filter = layout.loopFilter
+            filter.refDeltas[0] = -3
+            let lowered = Vp9.keySegmentFilterLevels(ref filter, ref segmentation)
+            Swag.require(lowered[0] == 0 and lowered[1] == 40 and lowered[2] == 60)
+        }
+    }
+}
+
+// A fixed segment level also applies across both seams of the odd four-tile picture.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-filter-multitile.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and layout.segmentation.enabled and not layout.segmentation.updateMap)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(ref frame)
+    Swag.require(frame.width == 513 and frame.height == 193 and packed.count == 148867)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "37DFA652B614D32CAEF538E674D839D5")
+}
+
+// Switchable filters affect the syntax and saved context of stationary pictures.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-switchable.ivf"))
+    var decoder: Vp9.Decoder
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    let cb     = key.frame().chromaB.storage()
+    let cr     = key.frame().chromaR.storage()
+    var visible: Array!{u8}
+    visible.add(packedVp9Frame(key.frame()).toSlice())
+
+    for index in 1_u64 until 9
+    {
+        if index == 3
+        {
+            // A failed refresh must retain the filter probabilities and the reference slots.
+            const Rejected = [0x86_u8, 0x3F, 0xC0, 0x92, 0x78, 0x00, 0x00, 0x00, 0x00, 0xA8,
+                              0x29, 0xFD, 0xBF, 0xFF, 0x1B, 0xFF, 0x4B, 0xFF, 0xAB, 0xFF,
+                              0xC8, 0x7F, 0xF7, 0xBF, 0xF5, 0x7F, 0xFB, 0xB0, 0x00, 0x00,
+                              0x00, 0x7F]
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(Rejected) into outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+            let current = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(current.info.decodeIndex == 2 and current.frame().luma.storage() == luma)
+            let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+            Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
+        }
+
+        let packet = expect ivfPacket(source.toSlice(), index)
+        var bits   = Vp9.BitReader{bytes: packet}
+        let header = expect Vp9.readFrameHeader(ref bits)
+        let layout = expect Vp9.readInterFrameLayout(ref bits, ref header, 24)
+        Swag.require(layout.switchableInterpolation == (index != 2) and header.errorResilient == (index == 7))
+        Swag.require(layout.tiles.quantization.lossless == (index != 5))
+        if index == 4
+        {
+            Swag.require(layout.highPrecisionMotion and layout.tiles.compressedSize == 2)
+        }
+
+        if index == 5
+        {
+            // The lossless shortcut must not accept a truncated lossy header.
+            let prefix = layout.tiles.compressedOffset
+            var truncated: Array!{u8}
+            truncated.add(packet[until prefix + 2])
+            truncated.add(packet[prefix + layout.tiles.compressedSize until packet.count])
+            truncated[prefix - 1] = 2 << 3
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(truncated.toSlice()) into outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+        }
+
+        let picture = unwrap (expect decoder.decodeFrame(packet))
+        Swag.require(picture.info.decodeIndex == index)
+        Swag.require(picture.frame().width == 24 and picture.frame().height == 24)
+        Swag.require(picture.frame().luma.storage() == luma and
+                     picture.frame().chromaB.storage() == cb and
+                     picture.frame().chromaR.storage() == cr)
+        visible.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    Swag.require(visible.count == 7776)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "F9160D5FFD0E43D84B19D5135FA5D866")
+}
+
+// The four-tile AQ map selects different strengths across odd visible edges.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-filter-multitile-map.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and layout.segmentation.updateMap)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(ref frame)
+    Swag.require(frame.width == 511 and frame.height == 191 and packed.count == 146753)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "069C6B93D5CE2E0B8AA64BCC5C18018E")
+}
+
+// Stock libvpx can predict later stationary frames from backward-adapted probabilities.
+#test
+{
+    const Names   = ["vp9-profile0-stationary-nonparallel.ivf", "vp9-profile0-stationary-nonparallel-multitile.ivf"]
+    const Width   = [128_s32, 513]
+    const Height  = [96_s32, 193]
+    const Digests = ["3E450E7E08953612EEE6F85C52660B61", "05E4CABBEF03F4FC4C6E9538D3E7FFFF"]
+
+    for fixture in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[fixture]))
+        var decoder: Vp9.Decoder
+        var visible: Array!{u8}
+        let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+        let luma   = key.frame().luma.storage()
+        let cb     = key.frame().chromaB.storage()
+        let cr     = key.frame().chromaR.storage()
+        visible.add(packedVp9Frame(key.frame()).toSlice())
+
+        for index in 1_u64 until 4
+        {
+            let packet = expect ivfPacket(source.toSlice(), index)
+            var bits   = Vp9.BitReader{bytes: packet}
+            let header = expect Vp9.readFrameHeader(ref bits)
+            let layout = expect Vp9.readInterFrameLayout(ref bits, ref header, cast(u32, Width[fixture]))
+            Swag.require(layout.tiles.refreshFrameContext and not layout.tiles.frameParallel)
+            Swag.require(layout.tiles.tileColumns == 1 + fixture and layout.tiles.tileRows == 1 + fixture)
+            let picture = unwrap (expect decoder.decodeFrame(packet))
+            Swag.require(picture.info.decodeIndex == index)
+            Swag.require(picture.frame().width == Width[fixture] and picture.frame().height == Height[fixture])
+            Swag.require(picture.frame().luma.storage() == luma and
+                         picture.frame().chromaB.storage() == cb and
+                         picture.frame().chromaR.storage() == cr)
+            visible.add(packedVp9Frame(picture.frame()).toSlice())
+        }
+
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == Digests[fixture])
+    }
+}
+
+// Backward updates begin at the saved context and publish only after the tile succeeds.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-adaptation.ivf"))
+    var decoder: Vp9.Decoder
+    var visible: Array!{u8}
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    visible.add(packedVp9Frame(key.frame()).toSlice())
+
+    for index in 1_u64 until 9
+    {
+        if index == 3
+        {
+            const Rejected = [0x86_u8, 0x3F, 0xC0, 0x92, 0x68, 0x00, 0x00, 0x00, 0x00, 0x90,
+                              0x29, 0xC9, 0xFF, 0xE3, 0x7D, 0xA7, 0xED, 0xFF, 0xA7, 0x7D,
+                              0xEF, 0xFE, 0xAF, 0xE5, 0x00, 0x00, 0x00, 0x00, 0x7F]
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(Rejected) into outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+            let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(retained.info.decodeIndex == 2 and retained.frame().luma.storage() == luma)
+            let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+            Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
+        }
+
+        let packet = expect ivfPacket(source.toSlice(), index)
+        var bits   = Vp9.BitReader{bytes: packet}
+        let header = expect Vp9.readFrameHeader(ref bits)
+        let layout = expect Vp9.readInterFrameLayout(ref bits, ref header, 24)
+        Swag.require(layout.tiles.frameParallel == (index == 5 or index == 7))
+        Swag.require(layout.tiles.refreshFrameContext == (index != 3 and index != 6 and index != 7))
+        Swag.require(layout.switchableInterpolation == (index != 2))
+
+        let picture = unwrap (expect decoder.decodeFrame(packet))
+        Swag.require(picture.info.decodeIndex == index)
+        Swag.require(picture.frame().luma.storage() == luma)
+        visible.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    Swag.require(visible.count == 7776)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "F9160D5FFD0E43D84B19D5135FA5D866")
 }

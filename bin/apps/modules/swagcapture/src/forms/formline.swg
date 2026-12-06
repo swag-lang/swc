@@ -81,7 +81,7 @@ impl IForm for FormLine
 {
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormLine?, ptr) orelse null
+        let other = catch cast(maybe *FormLine, ptr) orelse null
         if not other
         {
             return false
@@ -122,7 +122,7 @@ impl IForm for FormLine
 
         var xbu = 0
         var ybu = 0
-        .capture!.snap(&xbu, &ybu, true, true, 1, me)
+        .capture!.snap(ref xbu, ref ybu, true, true, 1, me)
         .xb += xbu
         .yb += ybu
 
@@ -267,7 +267,7 @@ impl IForm for FormLine
         }
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmo.anchors.resize(3)

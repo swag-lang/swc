@@ -16,20 +16,20 @@ impl DroppableValue
     mtd opDrop() {}
 }
 
-func(T) acceptsCopyable(value: T)->bool
+func acceptsCopyable!{T}(value: T)->bool
     where ReflectionLifecycleWhere.Reflection.canCopy(T)
 {
     discard value
     return true
 }
 
-func(T) acceptsDroppable()->bool
+func acceptsDroppable!{T}()->bool
     where ReflectionLifecycleWhere.Reflection.hasDrop(T)
 {
     return true
 }
 
-struct(T) GenericBox {}
+struct GenericBox!{T} {}
 
 impl GenericBox
 {

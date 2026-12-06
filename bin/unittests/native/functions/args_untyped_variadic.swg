@@ -16,28 +16,28 @@ func variadicAnyS32(values: ...)->s32
     let p1 = cast(*s32, values[1].buffer)
     let p2 = cast(*s32, values[2].buffer)
     let p3 = cast(*s32, values[3].buffer)
-    return p0[] + p1[] + p2[] + p3[]
+    return deref p0 + deref p1 + deref p2 + deref p3
 }
 
 func variadicAnyF64(a: f64, values: ...)->f64
 {
     let p0 = cast(*f64, values[0].buffer)
     let p1 = cast(*f64, values[1].buffer)
-    return a + p0[] + p1[]
+    return a + deref p0 + deref p1
 }
 
 func variadicAnyBool(a: bool, values: ...)->s32
 {
     let p0 = cast(*bool, values[0].buffer)
     let p1 = cast(*bool, values[1].buffer)
-    return cast(s32, a) + cast(s32, p0[]) + cast(s32, p1[])
+    return cast(s32, a) + cast(s32, deref p0) + cast(s32, deref p1)
 }
 
 func variadicAnyRune(a: rune, values: ...)->s32
 {
     let p0 = cast(*rune, values[0].buffer)
     let p1 = cast(*rune, values[1].buffer)
-    return cast(s32, a) + cast(s32, p0[]) + cast(s32, p1[])
+    return cast(s32, a) + cast(s32, deref p0) + cast(s32, deref p1)
 }
 
 func variadicAnyString(values: ...)->u8

@@ -3,12 +3,12 @@
 // These definitions are checked without executing their deliberately unsafe paths.
 struct ReentrantStoreHolder
 {
-    callback: (func||())?
-    other:    (func||())?
+    callback: maybe func||()
+    other:    maybe func||()
 }
 
 var reentrantStoreGlobalHolder: ReentrantStoreHolder
-var reentrantStoreSaved:        (func||())?
+var reentrantStoreSaved:        maybe func||()
 
 #[Swag.NoInline]
 func reentrantStorePublishGlobal()
@@ -37,7 +37,7 @@ func reentrantStoreInvoke(owner: *ReentrantStoreHolder, callback: func||())
 func reentrantStoreRejectInvocation()
 {
     var value = 7
-    reentrantStoreInvoke(&reentrantStoreGlobalHolder, func|&value|() { reentrantStorePublishGlobal(); value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreInvoke(ref reentrantStoreGlobalHolder, func|ref value|() { reentrantStorePublishGlobal(); value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A zero-argument call can reach the owner through a global alias.
@@ -52,7 +52,7 @@ func reentrantStoreCallGlobalHook(owner: *ReentrantStoreHolder, callback: func||
 func reentrantStoreRejectGlobalHook()
 {
     var value = 7
-    reentrantStoreCallGlobalHook(&reentrantStoreGlobalHolder, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreCallGlobalHook(ref reentrantStoreGlobalHolder, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Distinct parameters can designate the same caller-owned storage.
@@ -67,7 +67,7 @@ func reentrantStoreCallAliasedOwner(owner: *ReentrantStoreHolder, aliasOwner: *R
 func reentrantStoreRejectAliasedParameter(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreCallAliasedOwner(owner, owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreCallAliasedOwner(owner, owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // An alias made before the store still reads the live slot afterward.
@@ -83,23 +83,23 @@ func reentrantStoreReadEarlierAlias(owner: *ReentrantStoreHolder, callback: func
 func reentrantStoreRejectEarlierAlias(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreReadEarlierAlias(owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreReadEarlierAlias(owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Taking the slot address before the store is another way to retain an alias.
 #[Swag.NoInline]
 func reentrantStoreReadEarlierSlotAlias(owner: *ReentrantStoreHolder, callback: func||())
 {
-    let aliasSlot = &owner.callback
+    let aliasSlot = ref owner.callback
     owner.callback      = callback
-    reentrantStoreSaved = aliasSlot[]
+    reentrantStoreSaved = deref aliasSlot
     owner.callback      = null
 }
 
 func reentrantStoreRejectEarlierSlotAlias(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreReadEarlierSlotAlias(owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreReadEarlierSlotAlias(owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // An indirect call can return an owner alias before the slot becomes live.
@@ -118,7 +118,7 @@ func reentrantStoreReadResolvedAlias(resolveOwner: func(*ReentrantStoreHolder)->
 func reentrantStoreRejectResolvedAlias(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreReadResolvedAlias(&reentrantStoreResolveOwner, owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreReadResolvedAlias(ref reentrantStoreResolveOwner, owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Clearing one field does not clear the same source stored in another field.
@@ -133,7 +133,7 @@ func reentrantStoreLeaveSecondSlot(owner: *ReentrantStoreHolder, callback: func|
 func reentrantStoreRejectSecondSlot(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreLeaveSecondSlot(owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreLeaveSecondSlot(owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The same field declaration on another instance is a different slot.
@@ -147,7 +147,7 @@ func reentrantStoreClearOtherOwner(owner: *ReentrantStoreHolder, otherOwner: *Re
 func reentrantStoreRejectOtherOwner(owner: *ReentrantStoreHolder, otherOwner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreClearOtherOwner(owner, otherOwner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreClearOtherOwner(owner, otherOwner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Defers run in reverse order, so the final cleanup here reinstalls the borrow.
@@ -162,7 +162,7 @@ func reentrantStoreReinstallOnExit(owner: *ReentrantStoreHolder, callback: func|
 func reentrantStoreRejectReverseDefers(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreReinstallOnExit(owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreReinstallOnExit(owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 struct ReentrantStoreFailure {}
@@ -182,7 +182,7 @@ func reentrantStoreClearOnlyOnFailure(owner: *ReentrantStoreHolder, callback: fu
 func reentrantStoreRejectNormalExit(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    catch (reentrantStoreClearOnlyOnFailure(owner, func|&value|() { value = 9 }, false)     // swc-expected-error {{sanity_err_borrow_escape}}
+    catch (reentrantStoreClearOnlyOnFailure(owner, func|ref value|() { value = 9 }, false)     // swc-expected-error {{sanity_err_borrow_escape}}
            )
 }
 
@@ -201,7 +201,7 @@ func reentrantStoreClearOnlyOnSuccess(owner: *ReentrantStoreHolder, callback: fu
 func reentrantStoreRejectFailureExit(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    catch (reentrantStoreClearOnlyOnSuccess(owner, func|&value|() { value = 9 }, true)     // swc-expected-error {{sanity_err_borrow_escape}}
+    catch (reentrantStoreClearOnlyOnSuccess(owner, func|ref value|() { value = 9 }, true)     // swc-expected-error {{sanity_err_borrow_escape}}
            )
 }
 
@@ -231,5 +231,5 @@ func reentrantStoreRestoreOnDrop(owner: *ReentrantStoreHolder, callback: func||(
 func reentrantStoreRejectImplicitDrop(owner: *ReentrantStoreHolder)
 {
     var value = 7
-    reentrantStoreRestoreOnDrop(owner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    reentrantStoreRestoreOnDrop(owner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }

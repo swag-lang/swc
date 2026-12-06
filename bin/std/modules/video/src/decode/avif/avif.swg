@@ -32,7 +32,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => DecoderFormat
 
-    mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
     {
         if options.maxInputBytes and bytes.count > options.maxInputBytes
         {
@@ -48,12 +48,12 @@ internal impl IImageDecoder for Decoder
         }
 
         var storage: Array!{u8}
-        let packet = try readAv1(try container.itemBytes(item, &storage))
+        let packet = try readAv1(try container.itemBytes(item, ref storage))
         let width  = cast(s32, packet.sequence.width)
         let height = cast(s32, packet.sequence.height)
         let format = packet.sequence.color ? PixelFormat.RGB8 : packet.sequence.depth > 8 ? PixelFormat.Gray16 : PixelFormat.Gray8
         try options.checkImage(width, height, format)
-        try checkItemProperties(&container, item, packet.sequence)
+        try checkItemProperties(ref container, item, packet.sequence)
         if not options.decodePixels
         {
             return Image.describe(width, height, format)
@@ -107,13 +107,13 @@ internal impl IImageDecoder for Decoder
     }
 }
 
-private func checkStillBrand(bytes: const [..] u8) fail
+private func checkStillBrand(bytes: [..] const u8) fail
 {
     var source = ByteSource.openMemory(bytes)
     var seen, still: bool
     while source.position() < bytes.count
     {
-        let box = try Mp4.readBox(&source, bytes.count)
+        let box = try Mp4.readBox(ref source, bytes.count)
         if box.kind == VideoBox
         {
             fail UnsupportedFormatError{"AVIF image sequences are outside the palette still profile"}
@@ -157,7 +157,7 @@ private func checkStillBrand(bytes: const [..] u8) fail
     }
 }
 
-private func checkItemProperties(container: const *Heif.Container, item: const *Heif.Item, sequence: SequenceInfo) fail
+private func checkItemProperties(container: *const Heif.Container, item: *const Heif.Item, sequence: SequenceInfo) fail
 {
     var haveExtents, haveConfig, haveColor, havePrecision: bool
     for association in item.associations
@@ -236,7 +236,7 @@ private func checkItemProperties(container: const *Heif.Container, item: const *
                 fail InvalidFormatError{"AVIF contains multiple color properties"}
             }
 
-            try checkColorProperty(&source, sequence.color)
+            try checkColorProperty(ref source, sequence.color)
             haveColor = true
 
         case Heif.ApertureId, Heif.RotationId, Heif.MirrorId, Heif.PixelAspectId:

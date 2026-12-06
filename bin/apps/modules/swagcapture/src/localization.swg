@@ -610,7 +610,7 @@ private var g_PropertyKeys: AppStrings
 private const PropertyKeyPrefix = "prop_"
 
 // Returns the visible strings of Swag Capture in the active language.
-func appStrings()->const *AppStrings => &g_AppStrings
+func appStrings()->*const AppStrings => ref g_AppStrings
 
 // Returns the active wording of a string declared by a property attribute.
 //
@@ -618,17 +618,17 @@ func appStrings()->const *AppStrings => &g_AppStrings
 // the `prop_` field whose reference English repeats it answers with its wording in the
 // active language. Answers `null` for a string no field claims, which is what leaves a
 // symbol such as `"%"` or `"1 · 2 · 3"` alone.
-func resolvePropertyText(key: string)->string?
+func resolvePropertyText(key: string)->maybe string
 {
-    let type      = assume cast(const *Swag.TypeInfoStruct, #typeof(AppStrings))
-    let reference = cast(const [*] u8, &g_PropertyKeys)
-    let active    = cast(const [*] u8, &g_AppStrings)
+    let type      = assume cast(*const Swag.TypeInfoStruct, #typeof(AppStrings))
+    let reference = cast([*] const u8, ref g_PropertyKeys)
+    let active    = cast([*] const u8, ref g_AppStrings)
 
     for field in unwrap type.fields where Utf8.startsWith(field.name orelse "", PropertyKeyPrefix)
     {
-        if cast(const *string, reference + field.offset)[] == key
+        if deref cast(*const string, reference + field.offset) == key
         {
-            return cast(const *string, active + field.offset)[]
+            return deref cast(*const string, active + field.offset)
         }
     }
 
@@ -638,9 +638,9 @@ func resolvePropertyText(key: string)->string?
 // Registers the Swag Capture string table, its embedded translations, and its property resolver.
 func registerAppStrings(bundle: *Core.Resources.Bundle)
 {
-    Gui.registerStrings!{AppStrings}(&g_AppStrings, "capture")
+    Gui.registerStrings!{AppStrings}(ref g_AppStrings, "capture")
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.Properties.setTextResolver(&resolvePropertyText)
+    Gui.Properties.setTextResolver(ref resolvePropertyText)
 }
 
 // Build-time validation of the embedded translations: a mistyped key in a language
@@ -660,8 +660,8 @@ func registerAppStrings(bundle: *Core.Resources.Bundle)
 private func checkPropertyKeysAreDistinct()
 {
     var keys: AppStrings
-    let type = assume cast(const *Swag.TypeInfoStruct, #typeof(AppStrings))
-    let data = cast(const [*] u8, &keys)
+    let type = assume cast(*const Swag.TypeInfoStruct, #typeof(AppStrings))
+    let data = cast([*] const u8, ref keys)
 
     for field in unwrap type.fields
     {
@@ -671,7 +671,7 @@ private func checkPropertyKeysAreDistinct()
             continue
         }
 
-        let value = cast(const *string, data + field.offset)[]
+        let value = deref cast(*const string, data + field.offset)
         for other in type.fields
         {
             if other.offset >= field.offset
@@ -684,7 +684,7 @@ private func checkPropertyKeysAreDistinct()
                 continue
             }
 
-            if cast(const *string, data + other.offset)[] != value
+            if deref cast(*const string, data + other.offset) != value
             {
                 continue
             }

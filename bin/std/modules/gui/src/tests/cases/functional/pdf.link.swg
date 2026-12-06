@@ -5,19 +5,19 @@ using Core, Pdf
 private func linkFixture()->Array!{u8}
 {
     var bytes: #returntype
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R /URI << /Base (https://example.test/) >> /Names << /Dests 5 0 R >> /Dests << /loop << /D /loop >> >> >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /CropBox [10 20 210 120] /Rotate 90 /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>")
-    addObject(&bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 350] /CropBox [100 60 400 260] /Rotate 270 >>")
-    addObject(&bytes, 5, "<< /Names [(chapter) [4 0 R /XYZ 120 220 null]] >>")
-    addObject(&bytes, 6, "<< /Type /Annot /Subtype /Link /Rect [55 42 20 30] /A << /S /URI /URI (articles/a(1)) >> >>")
-    addObject(&bytes, 7, "<< /Type /Annot /Subtype /Link /Rect [20 50 55 60] /A << /S /GoTo /D (chapter) >> >>")
-    addObject(&bytes, 8, "<< /Type /Annot /Subtype /Link /Rect [20 65 55 75] /Dest [4 0 R /XYZ 140 210 null] >>")
-    addObject(&bytes, 9, "<< /Type /Annot /Subtype /Link /Rect [20 80 55 90] /A << /S /Launch >> >>")
-    addObject(&bytes, 10, "<< /Type /Annot /Subtype /Link /Rect [(bad) 80 55 90] /Dest [4 0 R /Fit] >>")
-    addObject(&bytes, 11, "<< /Type /Annot /Subtype /Link /Rect [20 95 55 105] /Dest /loop >>")
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R /URI << /Base (https://example.test/) >> /Names << /Dests 5 0 R >> /Dests << /loop << /D /loop >> >> >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /CropBox [10 20 210 120] /Rotate 90 /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>")
+    addObject(ref bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 350] /CropBox [100 60 400 260] /Rotate 270 >>")
+    addObject(ref bytes, 5, "<< /Names [(chapter) [4 0 R /XYZ 120 220 null]] >>")
+    addObject(ref bytes, 6, "<< /Type /Annot /Subtype /Link /Rect [55 42 20 30] /A << /S /URI /URI (articles/a(1)) >> >>")
+    addObject(ref bytes, 7, "<< /Type /Annot /Subtype /Link /Rect [20 50 55 60] /A << /S /GoTo /D (chapter) >> >>")
+    addObject(ref bytes, 8, "<< /Type /Annot /Subtype /Link /Rect [20 65 55 75] /Dest [4 0 R /XYZ 140 210 null] >>")
+    addObject(ref bytes, 9, "<< /Type /Annot /Subtype /Link /Rect [20 80 55 90] /A << /S /Launch >> >>")
+    addObject(ref bytes, 10, "<< /Type /Annot /Subtype /Link /Rect [(bad) 80 55 90] /Dest [4 0 R /Fit] >>")
+    addObject(ref bytes, 11, "<< /Type /Annot /Subtype /Link /Rect [20 95 55 105] /Dest /loop >>")
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
     return bytes
 }
 
@@ -45,9 +45,9 @@ private func linkFixture()->Array!{u8}
     let output  = expect document.encode()
     let decoded = expect Document.decode(output.toSlice())
     Swag.require(decoded.uriBase == document.uriBase and decoded.pages[0].links.count == 3)
-    for &link, index in decoded.pages[0].links
+    for ref link, index in decoded.pages[0].links
     {
-        let expected = &links[index]
+        let expected = ref links[index]
         Swag.require(link.kind == expected.kind and link.bounds == expected.bounds and link.uri == expected.uri)
         Swag.require(link.pageIndex == expected.pageIndex and link.position == expected.position)
     }

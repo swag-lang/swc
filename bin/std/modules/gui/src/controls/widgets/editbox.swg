@@ -87,7 +87,7 @@ struct EditBox
             maximumLength:  s32               // Maximum rune count, or zero for no limit.
             leadingMargin:  f32               // Extra leading inset in logical units, for words a parent writes before the text.
             trailingMargin: f32               // Extra trailing inset in logical units.
-            validator:      (func||(*EditBox)->EditBoxCheckResult)?     // Custom validator, or null for built-in validation.
+            validator:      maybe func||(*EditBox)->EditBoxCheckResult     // Custom validator, or null for built-in validation.
 
             using inputMode: union(EditBoxInputMode)     // Current validation mode and bounds of numeric input.
             {
@@ -109,8 +109,8 @@ struct EditBox
     isHot:              bool             // Whether the mouse is over the box.
     isDragging:         bool             // Whether the user is selecting text with the mouse.
     selBeg, selEnd:     u64              // Selection anchor and caret, as byte offsets.
-    timerCaret:         *Timer?          // Timer driving the caret blink.
-    clearBtn:           *IconButton?     // Clear button, while shown.
+    timerCaret:         maybe *Timer          // Timer driving the caret blink.
+    clearBtn:           maybe *IconButton     // Clear button, while shown.
     clearBtnTextMargin: f32              // Text margin reserved for the clear button.
     visibleCaret:       bool             // Whether the blinking caret is currently drawn.
     posSelBeg:          f32              // X position of the selection anchor, in pixels.
@@ -166,8 +166,8 @@ impl IWnd for EditBox
         let metrics = .themeMetrics()
         let rects   = .themeRects()
 
-        var subRectBk:     *ThemeImageRect?
-        var subRectBorder: *ThemeImageRect?
+        var subRectBk:     maybe *ThemeImageRect
+        var subRectBorder: maybe *ThemeImageRect
         var colorBk:       Color
         var colorBorder:   Color
         var colorText:     Color
@@ -176,16 +176,16 @@ impl IWnd for EditBox
         switch .form
         {
         case .Rectangle, .Transparent:
-            subRectBk     = &rects.edit_SquareBk
-            subRectBorder = &rects.edit_SquareBorder
+            subRectBk     = ref rects.edit_SquareBk
+            subRectBorder = ref rects.edit_SquareBorder
 
         case .RoundedRectangle:
-            subRectBk     = &rects.edit_RoundBk
-            subRectBorder = &rects.edit_RoundBorder
+            subRectBk     = ref rects.edit_RoundBk
+            subRectBorder = ref rects.edit_RoundBorder
 
         case .Flat:
-            subRectBk     = &rects.edit_FlatBk
-            subRectBorder = &rects.edit_FlatBorder
+            subRectBk     = ref rects.edit_FlatBk
+            subRectBorder = ref rects.edit_FlatBorder
         }
 
         colorText = colors.edit_Text
@@ -204,9 +204,9 @@ impl IWnd for EditBox
         case .isInvalid:
             colorBorder = colors.edit_ErrorBorder
             colorBk     = colors.edit_ErrorBk
-            if subRectBorder == &rects.edit_SquareBorder
+            if subRectBorder == ref rects.edit_SquareBorder
             {
-                subRectBorder = &rects.edit_SquareStrongBorder
+                subRectBorder = ref rects.edit_SquareStrongBorder
             }
 
         case .flags.has(.ReadOnly):
@@ -224,9 +224,9 @@ impl IWnd for EditBox
             if .hasVisibleFocus()
             {
                 colorBorder = colors.edit_FocusBorder
-                if subRectBorder == &rects.edit_SquareBorder
+                if subRectBorder == ref rects.edit_SquareBorder
                 {
-                    subRectBorder = &rects.edit_SquareStrongBorder
+                    subRectBorder = ref rects.edit_SquareStrongBorder
                 }
             }
 
@@ -276,7 +276,7 @@ impl IWnd for EditBox
             format.vertAlignment = .OpticalCenter
             format.flags         = .Clip
             format.font          = .font()
-            Theme.drawIconText(bc.painter, clientRect, {}, &.name, format, metrics.iconText_Margin)
+            Theme.drawIconText(bc.painter, clientRect, {}, ref .name, format, metrics.iconText_Margin)
         }
 
         // Caret rectangle and the snapped run width are reused below to place the
@@ -749,7 +749,7 @@ private impl EditBox
     }
 
     // Inserts an arbitrary UTF-8 string (after deleting the current selection).
-    mtd insertString(str: string?)
+    mtd insertString(str: maybe string)
     {
         let safeStr = str orelse ""
         Utf8.visitRunes(safeStr) #code(r)
@@ -768,7 +768,7 @@ private impl EditBox
     }
 
     // Classifies a borrowed parse error while its catch capture still owns the payload.
-    mtd classifyParseResult(err: any?, eat: u32, overflow: bool)->EditBoxCheckResult
+    mtd classifyParseResult(err: maybe any, eat: u32, overflow: bool)->EditBoxCheckResult
     {
         if err is Errors.ParseIncompleteError
         {
@@ -808,7 +808,7 @@ private impl EditBox
             case .SignedInteger:
                 var errOutcome: Swag.Error
                 var val:        #decltype(expect StrConv.parseS64(.textStorage))
-                catch { val = try StrConv.parseS64(.textStorage) } as errOutcome
+                catch { val = try StrConv.parseS64(.textStorage) } into errOutcome
                 let err = errOutcome.value()
                 res = .classifyParseResult(err, val.eat, val.ovf)
                 if res == .Valid and (val.value < .minMaxS64.min or val.value > .minMaxS64.max)
@@ -819,7 +819,7 @@ private impl EditBox
             case .UnsignedInteger:
                 var errOutcome: Swag.Error
                 var val:        #decltype(expect StrConv.parseU64(.textStorage))
-                catch { val = try StrConv.parseU64(.textStorage) } as errOutcome
+                catch { val = try StrConv.parseU64(.textStorage) } into errOutcome
                 let err = errOutcome.value()
                 res = .classifyParseResult(err, val.eat, val.ovf)
                 if res == .Valid and (val.value < .minMaxU64.min or val.value > .minMaxU64.max)
@@ -830,7 +830,7 @@ private impl EditBox
             case .Hexadecimal:
                 var errOutcome: Swag.Error
                 var val:        #decltype(expect StrConv.parseX64(.textStorage))
-                catch { val = try StrConv.parseX64(.textStorage) } as errOutcome
+                catch { val = try StrConv.parseX64(.textStorage) } into errOutcome
                 let err = errOutcome.value()
                 res = .classifyParseResult(err, val.eat, val.ovf)
                 if res == .Valid and (val.value < .minMaxU64.min or val.value > .minMaxU64.max)
@@ -841,7 +841,7 @@ private impl EditBox
             case .FloatingPoint:
                 var errOutcome: Swag.Error
                 var val:        #decltype(expect StrConv.parseF64(.textStorage))
-                catch { val = try StrConv.parseF64(.textStorage) } as errOutcome
+                catch { val = try StrConv.parseF64(.textStorage) } into errOutcome
                 let err = errOutcome.value()
                 res = .classifyParseResult(err, val.eat, val.ovf)
                 if res == .Valid and (val.value < .minMaxF64.min or val.value > .minMaxF64.max)
@@ -897,7 +897,7 @@ private impl EditBox
         let mustValidate = .validator or not (.inputMode is .Text)
         if not mustValidate
         {
-            .insertUtf8(Swag.makeString(&utf8[0], cpt))
+            .insertUtf8(Swag.makeString(ref utf8[0], cpt))
             .notifyChanged()
             return
         }
@@ -906,7 +906,7 @@ private impl EditBox
         let saveSelBeg = .selBeg
         let saveSelEnd = .selEnd
         let saveCount  = .countRunes
-        .insertUtf8(Swag.makeString(&utf8[0], cpt))
+        .insertUtf8(Swag.makeString(ref utf8[0], cpt))
 
         let res = .checkContent()
         if res == .InvalidSilent
@@ -1142,12 +1142,12 @@ private impl EditBox
 
             // Hit-test against the same snapped advances the glyphs are drawn with.
             let shaped    = Painter.shapeRun(.textStorage.toString(), font)
-            let base      = clientRect.right() - Painter.measureStringSnapped(&shaped, deviceScale: .deviceScale())
+            let base      = clientRect.right() - Painter.measureStringSnapped(ref shaped, deviceScale: .deviceScale())
             var lastWidth = 0_f32
             var diff      = 0_f32
             for idx in 1 until .textStorage.length
             {
-                let met = Painter.measureStringSnapped(&shaped, idx, .deviceScale())
+                let met = Painter.measureStringSnapped(ref shaped, idx, .deviceScale())
                 diff = (met - lastWidth) * 0.5
                 if x <= base + met
                 {
@@ -1178,7 +1178,7 @@ private impl EditBox
             var diff      = 0_f32
             for idx in 1 until .textStorage.length
             {
-                let met = Painter.measureStringSnapped(&shaped, idx, .deviceScale())
+                let met = Painter.measureStringSnapped(ref shaped, idx, .deviceScale())
                 diff = (met - lastWidth) * 0.5
                 if x <= met
                 {
@@ -1420,7 +1420,7 @@ impl EditBox
 {
     // Creates a single-line edit box.
     #[Swag.Discardable]
-    func create(parent: *Wnd, content: string?, position: Math.Rectangle = {}, id: WndId? = null, flags: EditBoxFlags = .None)->*EditBox
+    func create(parent: *Wnd, content: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: EditBoxFlags = .None)->*EditBox
     {
         Swag.assert(parent != null)
         var pos = position
@@ -1475,7 +1475,7 @@ impl EditBox
     }
 
     // Changes the placeholder displayed while content is empty.
-    mtd setPlaceholder(placeholder: string?)
+    mtd setPlaceholder(placeholder: maybe string)
     {
         .name.set(placeholder)
         .invalidate()
@@ -1485,7 +1485,7 @@ impl EditBox
     //
     // Each rune goes through the same checks as typing: runes past the maximum length, and
     // runes the input mode rejects without an error state, are dropped.
-    mtd setText(str: string?, notify = true)
+    mtd setText(str: maybe string, notify = true)
     {
         if .textStorage == str
         {
@@ -1629,7 +1629,7 @@ impl EditBox
     }
 
     // Changes the trailing unit.
-    mtd setUnit(unit: string?)
+    mtd setUnit(unit: maybe string)
     {
         .unit = unit orelse ""
         .invalidate()
@@ -1657,7 +1657,7 @@ impl EditBox
     }
 
     // Writes `prefix` faint at the leading edge of the field, before the text, such as the axis of a coordinate.
-    mtd setPrefix(prefix: string?)
+    mtd setPrefix(prefix: maybe string)
     {
         .prefix = String.from(prefix orelse "")
         let font = nnFont(.font().regular)
@@ -1692,7 +1692,7 @@ impl EditBox
     }
 
     // Changes the custom validator; null restores built-in validation.
-    mtd setValidator(validator: (func||(*EditBox)->EditBoxCheckResult)?)
+    mtd setValidator(validator: maybe func||(*EditBox)->EditBoxCheckResult)
     {
         .validator = validator
         discard .revalidate()

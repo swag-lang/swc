@@ -22,7 +22,7 @@ impl RuntimeSliceBox
         .sliceCalls += 1
         .lastLow    = low
         .lastUp     = up
-        return Swag.makeSlice(&.values[low], (up + 1) - low)
+        return Swag.makeSlice(ref .values[low], (up + 1) - low)
     }
 }
 
@@ -42,7 +42,7 @@ impl RuntimeStringSliceBox
     #[Swag.NoInline]
     mtd const opSlice(low, up: u64)->string
     {
-        return Swag.makeString(&.bytes[low], (up + 1) - low)
+        return Swag.makeString(ref .bytes[low], (up + 1) - low)
     }
 }
 

@@ -31,7 +31,7 @@ internal struct PlaneHeader
     quant:        [3] [16] u8
 }
 
-internal func retainedChannels(plane: const *PlaneHeader)->u8 => plane.model == .Channels ? Math.min(plane.channels, 3_u8) : plane.channels
+internal func retainedChannels(plane: *const PlaneHeader)->u8 => plane.model == .Channels ? Math.min(plane.channels, 3_u8) : plane.channels
 
 internal struct StreamHeader
 {
@@ -42,7 +42,7 @@ internal struct StreamHeader
     tileWidths, tileHeights: Array!{u32}
     offsets:        Array!{u64}
     packetEnds:     Array!{u64}
-    fileData:       const [..] u8 = []
+    fileData:       [..] const u8 = []
     frequency:      bool
     hardTiles:      bool
     trimFlexbits:   bool
@@ -65,22 +65,22 @@ internal func readQuantizers(input: *BitInput, channels: u8, quantizers: *[16] u
         let quant = cast(u8, try input.read(8))
         for channel in channels
         {
-            quantizers[][channel] = quant
+            (deref quantizers)[channel] = quant
         }
 
     case 1:
         let luminance = cast(u8, try input.read(8))
         let chroma    = cast(u8, try input.read(8))
-        quantizers[][0] = luminance
+        (deref quantizers)[0] = luminance
         for channel in 1 until channels
         {
-            quantizers[][channel] = chroma
+            (deref quantizers)[channel] = chroma
         }
 
     case 2:
         for channel in channels
         {
-            quantizers[][channel] = cast(u8, try input.read(8))
+            (deref quantizers)[channel] = cast(u8, try input.read(8))
         }
 
     default:
@@ -172,7 +172,7 @@ private func readPlaneHeader(input: *BitInput, depth: ComponentDepth, alpha: boo
         result.uniform[band] = try input.flag()
         if result.uniform[band]
         {
-            try readQuantizers(input, result.channels, &result.quant[band])
+            try readQuantizers(input, result.channels, ref result.quant[band])
         }
     }
 
@@ -241,7 +241,7 @@ private func indexPacketEnds(stream: *StreamHeader) fail
     }
 }
 
-internal func readStreamHeader(data: const [..] u8)->StreamHeader fail
+internal func readStreamHeader(data: [..] const u8)->StreamHeader fail
 {
     if data.count < 16 or cast(string, data[until 8]) != "WMPHOTO\0"
     {
@@ -255,7 +255,7 @@ internal func readStreamHeader(data: const [..] u8)->StreamHeader fail
     }
 
     var result: StreamHeader
-    Swag.init(&result)
+    Swag.init(ref result)
     result.fileData  = data
     result.hardTiles = try input.flag()
     discard try input.read(3)
@@ -302,8 +302,8 @@ internal func readStreamHeader(data: const [..] u8)->StreamHeader fail
 
     // Explicit windows are read after the tile extents, so defer their bounds check.
     let maximumPadding = windowing ? 126_u32 : 15_u32
-    result.tileWidths  = try readTileExtents(&input, columns, extentBits, (result.width + maximumPadding) / 16)
-    result.tileHeights = try readTileExtents(&input, rows, extentBits, (result.height + maximumPadding) / 16)
+    result.tileWidths  = try readTileExtents(ref input, columns, extentBits, (result.width + maximumPadding) / 16)
+    result.tileHeights = try readTileExtents(ref input, rows, extentBits, (result.height + maximumPadding) / 16)
     var bottom, right: u32
     if windowing
     {
@@ -336,10 +336,10 @@ internal func readStreamHeader(data: const [..] u8)->StreamHeader fail
 
     result.tileWidths[columns - 1] -= extraColumns
     result.tileHeights[rows - 1]   -= extraRows
-    result.primary = try readPlaneHeader(&input, result.depth, false)
+    result.primary = try readPlaneHeader(ref input, result.depth, false)
     if result.alphaPlane
     {
-        result.alpha = try readPlaneHeader(&input, result.depth, true)
+        result.alpha = try readPlaneHeader(ref input, result.depth, true)
         if result.alpha.bands > result.primary.bands
         {
             fail InvalidFormatError{"JPEG XR alpha has more bands than its color plane"}
@@ -371,7 +371,7 @@ internal func readStreamHeader(data: const [..] u8)->StreamHeader fail
     }
 
     result.tailBytes = input.at + intervening
-    try indexPacketEnds(&result)
+    try indexPacketEnds(ref result)
 
     return #move result
 }

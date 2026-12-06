@@ -408,16 +408,17 @@ SWC_TEST_BEGIN(FormatSpacing_AfterUnaryOperator)
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(FormatSpacing_PostfixDereference)
+SWC_TEST_BEGIN(FormatSpacing_PrefixDereference)
 {
-    // Postfix dereferences start at their operand piece, including a parenthesized cast:
-    // unary-operator spacing does not separate the operand from its brackets.
+    // 'deref' and 'ref' are words: unary-operator spacing leaves their single blank alone,
+    // including before a parenthesized operand.
     static constexpr std::string_view SOURCE =
         "func bar(p: *s32)\n"
         "{\n"
-        "    var x = p[]\n"
-        "    p[] = 1\n"
-        "    var y = cast(*u32, p)[]\n"
+        "    var x = deref p\n"
+        "    deref p = 1\n"
+        "    var y = deref cast(*u32, p)\n"
+        "    var z = ref (x)\n"
         "}\n";
 
     FormatOptions options;
@@ -438,7 +439,7 @@ SWC_TEST_BEGIN(FormatSpacing_PostfixBangKeepsReceiverKeyword)
         "    {\n"
         "        let cap = unwrap me.capture\n"
         "        let font = unwrap me.font().regular\n"
-        "        let size = &me.bar.items[0]!.size\n"
+        "        let size = ref me.bar.items[0]!.size\n"
         "        let item = unwrap try me.bar.load()\n"
         "    }\n"
         "}\n";

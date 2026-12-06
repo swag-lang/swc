@@ -42,7 +42,7 @@ struct Stream
 impl Stream
 {
     // Configures the decoder from a container's setup headers and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
     {
         if not config.count
         {
@@ -106,7 +106,7 @@ impl Stream
     //
     // Nothing about the decode in flight changes: the added samples are later than every one the
     // decoder has read, so the anchors it holds stay the anchors they were.
-    mtd appendFrames(frames: const [..] SampleEntry) fail
+    mtd appendFrames(frames: [..] const SampleEntry) fail
     {
         if not frames.count
         {
@@ -191,7 +191,7 @@ impl Stream
     {
         .queued  = 0
         .started = false
-        for &picture in .queue
+        for ref picture in .queue
         {
             picture.planes = {}
         }
@@ -212,9 +212,9 @@ impl Stream
                 continue
             }
 
-            try readStoredFrame(source, entry, .prefix.toSlice(), &.payload)
+            try readStoredFrame(source, entry, .prefix.toSlice(), ref .payload)
 
-            try .decoder.decode(.payload.toSlice(), &.queue[.queued].planes)
+            try .decoder.decode(.payload.toSlice(), ref .queue[.queued].planes)
             .queue[.queued].time = entry.presentationTime
             .queued += 1
         }
@@ -233,17 +233,17 @@ impl Stream
     }
 
     // Gives up one held picture, either to the caller or to the floor.
-    mtd release(at: u64, target: *PlanarFrame?)
+    mtd release(at: u64, target: maybe *PlanarFrame)
     {
         if let output = target
         {
-            Core.swap(output, &.queue[at].planes)
+            Core.swap(output, ref .queue[at].planes)
         }
 
         .queued -= 1
         if at != .queued
         {
-            Core.swap(&.queue[at], &.queue[.queued])
+            Core.swap(ref .queue[at], ref .queue[.queued])
         }
 
         .emitRank += 1
@@ -305,7 +305,7 @@ impl Stream
     mtd decodeNext(source: *ByteSource, target: *Image) fail
     {
         var planes: PlanarFrame
-        try .decodeNextPlanes(source, &planes)
+        try .decodeNextPlanes(source, ref planes)
         planes.view().convertToRgb(target)
     }
 }

@@ -1,13 +1,13 @@
 #global private
 
-const A: *s32? = null
+const A: maybe *s32 = null
 #assert(A == null)
-const B: string? = null
+const B: maybe string = null
 #assert(B == null)
 
-const C: [..] (string?)? = null
+const C: maybe [..] maybe string = null
 #assert(C == null)
-const D: any? = null
+const D: maybe any = null
 #assert(D == null)
 
 const E = "toto"

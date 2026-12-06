@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Errors
 
-internal func failLinuxError(error: s32, path: string? = null) fail
+internal func failLinuxError(error: s32, path: maybe string = null) fail
 {
     let message = mkString(cast(string, cast(cstring, Linux.strerror(error))))
     switch error

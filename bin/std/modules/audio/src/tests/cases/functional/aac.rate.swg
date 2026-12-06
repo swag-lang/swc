@@ -9,7 +9,7 @@ struct RateOutput
     packets: Array!{SoundPacket}
 }
 
-func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
+func encodeRateLimited(samples: [..] const s16, chunk: u64)->RateOutput fail
 {
     const Budget = 256_u64
     var encoder = try Aac.StreamEncoder.createRateLimited(48_000, 2, 96_000)
@@ -21,7 +21,7 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
     var credit     = 0_u64
     var usedCredit = false
 
-    let publish = func|&encoder, &packet, &result, &credit, &usedCredit, frames|()
+    let publish = func|ref encoder, ref packet, ref result, ref credit, ref usedCredit, frames|()
     {
         let start = result.packets.count * 1_024
         let valid = Math.min(1_024_u64, frames - Math.min(start, frames))
@@ -38,7 +38,7 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
     while consumed < frames
     {
         let offered = Math.min(chunk, frames - consumed)
-        let count   = try encoder.push(samples[2 * consumed until 2 * (consumed + offered)], &packet)
+        let count   = try encoder.push(samples[2 * consumed until 2 * (consumed + offered)], ref packet)
         Swag.require(count > 0 and count <= offered)
         consumed += count
         if packet.count
@@ -47,14 +47,14 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
         }
     }
 
-    while try encoder.finish(&packet)
+    while try encoder.finish(ref packet)
     {
         publish()
     }
 
     Swag.require(usedCredit and encoder.inputFrameCount() == frames)
     Swag.require(encoder.packetCount() == (frames + 1_023) / 1_024 + 1)
-    Swag.require(not (try encoder.finish(&packet)) and packet.isEmpty())
+    Swag.require(not (try encoder.finish(ref packet)) and packet.isEmpty())
     return result
 }
 
@@ -72,7 +72,7 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
         samples[index] = cast(s16, cast(s32, state & 0xFFFF) - 32_768)
     }
 
-    let input   = Swag.makeSlice(&samples[0], samples.count)
+    let input   = Swag.makeSlice(ref samples[0], samples.count)
     let whole   = expect encodeRateLimited(input, 1_024)
     let chopped = expect encodeRateLimited(input, 79)
     Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))
@@ -91,7 +91,7 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
                                                    config.decoderConfig())
     var decodedFrames = 0_u64
     var hasSignal     = false
-    expect sound.decodePcm16(func|&decodedFrames, &hasSignal|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref decodedFrames, ref hasSignal|(part: [..] const s16)->bool
     {
         decodedFrames += part.count / 2
         for sample in part where sample != 0
@@ -107,19 +107,19 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
 #test
 {
     var rejected: Swag.Error
-    discard catch Aac.StreamEncoder.createRateLimited(48_000, 2, 4_000) as rejected
+    discard catch Aac.StreamEncoder.createRateLimited(48_000, 2, 4_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.StreamEncoder.createRateLimited(32_000, 2, 96_000) as rejected
+    discard catch Aac.StreamEncoder.createRateLimited(32_000, 2, 96_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
 
     var encoder = expect Aac.StreamEncoder.createRateLimited(48_000, 2, 4_125)
     var packet: Array!{u8}
     packet.add(61_u8)
     const Odd = [17_s16]
-    discard catch encoder.push(Swag.makeSlice(&Odd[0], Odd.count), &packet) as rejected
+    discard catch encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet) into rejected
     Swag.require(rejected.value() is BadParameterError and encoder.inputFrameCount() == 0)
     Swag.require(packet.count == 1 and packet[0] == 61)
-    Swag.require(not (expect encoder.finish(&packet)) and packet.isEmpty())
+    Swag.require(not (expect encoder.finish(ref packet)) and packet.isEmpty())
 }
 
 #test
@@ -132,9 +132,9 @@ func encodeRateLimited(samples: const [..] s16, chunk: u64)->RateOutput fail
     }
 
     var packet: Array!{u8}
-    Swag.require((expect encoder.push(samples, &packet)) == 1_024)
+    Swag.require((expect encoder.push(samples, ref packet)) == 1_024)
     Swag.require(packet.count > 0 and packet.count <= 11)
-    Swag.require(expect encoder.finish(&packet))
+    Swag.require(expect encoder.finish(ref packet))
     Swag.require(packet.count > 0 and packet.count <= 11)
-    Swag.require(not (expect encoder.finish(&packet)))
+    Swag.require(not (expect encoder.finish(ref packet)))
 }

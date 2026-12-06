@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Macro]
-func(T) localGenericSignature(value: T)->T
+func localGenericSignature!{T}(value: T)->T
 {
     func typedIdentity(input: T)->T
     {
@@ -119,7 +119,7 @@ func outerMacroDoubleInject(ctxData: *void, stmt: #code(data: *void))
 #test
 {
     var runs = 0
-    localForMacroInject(3, &runs)
+    localForMacroInject(3, ref runs)
     {
         discard Swag.atomicAdd(cast(*s32, data), 1)
     }
@@ -129,7 +129,7 @@ func outerMacroDoubleInject(ctxData: *void, stmt: #code(data: *void))
 #test
 {
     var c = 0
-    outerMacroDoubleInject(&c)
+    outerMacroDoubleInject(ref c)
     {
         discard Swag.atomicAdd(cast(*s32, data), 1)
     }

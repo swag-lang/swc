@@ -7,7 +7,7 @@ using Swag, Core, Core.Errors, Pixel
 
 impl Container
 {
-    mtd const decodeJpeg2000(item: const *Item, layout: const *Layout, options: DecodeOptions, hasContainerProfile: bool, preferredSide = 0_u32)->Image fail
+    mtd const decodeJpeg2000(item: *const Item, layout: *const Layout, options: DecodeOptions, hasContainerProfile: bool, preferredSide = 0_u32)->Image fail
     {
         if layout.jpeg2000Header == null
         {
@@ -22,7 +22,7 @@ impl Container
         }
 
         var storage: Array!{u8}
-        let bytes = try .itemBytes(item, &storage)
+        let bytes = try .itemBytes(item, ref storage)
         var embeddedOptions = options
         embeddedOptions.decodeMetadata = options.decodeMetadata and not hasContainerProfile
         return try Jp2.decodeCodestream(bytes,
@@ -38,14 +38,14 @@ impl Container
     {
         try checkDecodeCancellation()
         let resolved = try .resolveImage(.primary)
-        let source   = &resolved.sourceLayout
+        let source   = ref resolved.sourceLayout
         if resolved.source.kind != Jpeg2000Id or resolved.alpha.item or source.aperture.width
         {
             fail UnsupportedFormatError{"HEIF reduced previews require a JPEG 2000 primary without apertures or external alpha"}
         }
 
         var transform = Layout{rotation: source.rotation, mirrored: source.mirrored}
-        for &step in resolved.transforms
+        for ref step in resolved.transforms
         {
             if step.aperture.width
             {
@@ -69,7 +69,7 @@ impl Container
 
         if options.decodePixels
         {
-            transform.transform(&image)
+            transform.transform(ref image)
         }
         else if turns
         {
@@ -80,7 +80,7 @@ impl Container
 
         if options.decodeMetadata
         {
-            .writeMetadata(.primary, layout, &image)
+            .writeMetadata(.primary, layout, ref image)
         }
 
         return #move image

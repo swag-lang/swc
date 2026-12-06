@@ -9,7 +9,7 @@ using Core, Pixel
 // compile-time constant, so this is what lets a declared wording act as a translation key.
 // Answer `null` for a string the resolver does not own: the module that declared it answers
 // next, and the declared wording is what remains when nobody does.
-alias PropertyTextResolver = func(string)->string?
+alias PropertyTextResolver = func(string)->maybe string
 
 impl Properties
 {
@@ -97,7 +97,7 @@ impl Properties
 }
 
 // The resolver every generated label passes through; `null` shows the declared strings.
-private var g_TextResolver: PropertyTextResolver?
+private var g_TextResolver: maybe PropertyTextResolver
 
 impl Properties
 {
@@ -123,7 +123,7 @@ impl Properties
     //     return null
     // })
     // ```
-    func setTextResolver(resolver: PropertyTextResolver?)
+    func setTextResolver(resolver: maybe PropertyTextResolver)
     {
         g_TextResolver = resolver
     }

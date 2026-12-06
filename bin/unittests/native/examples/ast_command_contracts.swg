@@ -114,7 +114,7 @@ func appendS32Literal(buffer: [*] u8, start: u64, value: s32)->u64
 #[Swag.Compiler]
 func appendCommandEnvelopeDefinition(buffer: [*] u8, start: u64, contractName: string, type: typeinfo)->u64
 {
-    let typeFunc = assume cast(const *Swag.TypeInfoFunc, type)
+    let typeFunc = assume cast(*const Swag.TypeInfoFunc, type)
     var len      = start
 
     len = appendAst(buffer, len, "struct ")
@@ -137,12 +137,12 @@ func appendCommandEnvelopeDefinition(buffer: [*] u8, start: u64, contractName: s
 #[Swag.Compiler]
 func appendCommandValidation(buffer: [*] u8, start: u64, contractName: string, type: typeinfo)->u64
 {
-    let typeFunc = assume cast(const *Swag.TypeInfoFunc, type)
+    let typeFunc = assume cast(*const Swag.TypeInfoFunc, type)
     var len      = start
 
     len = appendAst(buffer, len, "func validate")
     len = appendAst(buffer, len, contractName)
-    len = appendAst(buffer, len, "(command: const *")
+    len = appendAst(buffer, len, "(command: *const ")
     len = appendAst(buffer, len, contractName)
     len = appendAst(buffer, len, ")->bool\n{\n")
     len = appendAst(buffer, len, "    var ok = true\n")
@@ -196,12 +196,12 @@ func appendCommandValidation(buffer: [*] u8, start: u64, contractName: string, t
 #[Swag.Compiler]
 func appendCommandRedaction(buffer: [*] u8, start: u64, contractName: string, type: typeinfo)->u64
 {
-    let typeFunc = assume cast(const *Swag.TypeInfoFunc, type)
+    let typeFunc = assume cast(*const Swag.TypeInfoFunc, type)
     var len      = start
 
     len = appendAst(buffer, len, "func redact")
     len = appendAst(buffer, len, contractName)
-    len = appendAst(buffer, len, "(command: const *")
+    len = appendAst(buffer, len, "(command: *const ")
     len = appendAst(buffer, len, contractName)
     len = appendAst(buffer, len, ")->")
     len = appendAst(buffer, len, contractName)
@@ -241,7 +241,7 @@ func appendCommandRedaction(buffer: [*] u8, start: u64, contractName: string, ty
 #[Swag.Compiler]
 func appendCommandSecretCount(buffer: [*] u8, start: u64, contractName: string, type: typeinfo)->u64
 {
-    let typeFunc = assume cast(const *Swag.TypeInfoFunc, type)
+    let typeFunc = assume cast(*const Swag.TypeInfoFunc, type)
     var len      = start
 
     len = appendAst(buffer, len, "func count")
@@ -278,13 +278,13 @@ func appendCommandSecretCount(buffer: [*] u8, start: u64, contractName: string, 
 #[Swag.Compiler]
 func appendCommandInvoke(buffer: [*] u8, start: u64, contractName, handlerName: string, type: typeinfo)->u64
 {
-    let typeFunc    = assume cast(const *Swag.TypeInfoFunc, type)
+    let typeFunc    = assume cast(*const Swag.TypeInfoFunc, type)
     let returnsVoid = typeFunc.returnType == null or typeFunc.returnType == void
     var len         = start
 
     len = appendAst(buffer, len, "func invoke")
     len = appendAst(buffer, len, contractName)
-    len = appendAst(buffer, len, "(command: const *")
+    len = appendAst(buffer, len, "(command: *const ")
     len = appendAst(buffer, len, contractName)
     len = appendAst(buffer, len, ")")
     if not returnsVoid
@@ -333,15 +333,15 @@ func appendCommandContract(buffer: [*] u8, start: u64, contractName, handlerName
     var buffer: [32768] u8
     var len = 0_u64
 
-    len = appendCommandContract(&buffer[0], len, "ScheduleDeploymentCommand", "scheduleDeployment", #typeof(scheduleDeployment))
-    len = appendCommandContract(&buffer[0], len, "SubmitWireTransferCommand", "submitWireTransfer", #typeof(submitWireTransfer))
-    len = appendCommandContract(&buffer[0], len, "ResyncCatalogCommand", "resyncCatalog", #typeof(resyncCatalog))
+    len = appendCommandContract(ref buffer[0], len, "ScheduleDeploymentCommand", "scheduleDeployment", #typeof(scheduleDeployment))
+    len = appendCommandContract(ref buffer[0], len, "SubmitWireTransferCommand", "submitWireTransfer", #typeof(submitWireTransfer))
+    len = appendCommandContract(ref buffer[0], len, "ResyncCatalogCommand", "resyncCatalog", #typeof(resyncCatalog))
 
     if len == 0
     {
         return ""
     }
-    return cast(string, Swag.makeSlice(&buffer[0], len))
+    return cast(string, Swag.makeSlice(ref buffer[0], len))
 }
 
 #test

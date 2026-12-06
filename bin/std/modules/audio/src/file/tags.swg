@@ -169,7 +169,7 @@ internal impl SoundTags
 {
     // Reads the text frames of a complete ID3v2 tag, header included, and its picture frames
     // with `withPicture`.
-    mtd decodeId3(tag: const [..] u8, withPicture = false)->bool
+    mtd decodeId3(tag: [..] const u8, withPicture = false)->bool
     {
         if tag.count < Id3HeaderSize
         {
@@ -371,7 +371,7 @@ internal impl SoundTags
 
     // Reads one ID3 picture frame: its text encoding, the format (a MIME type, or three letters in
     // ID3v2.2), the picture type, a description, then the picture.
-    mtd decodeId3Picture(frame: const [..] u8, threeLetterFormat: bool)->bool
+    mtd decodeId3Picture(frame: [..] const u8, threeLetterFormat: bool)->bool
     {
         if frame.count < 2 or frame[0] > 3
         {
@@ -458,7 +458,7 @@ internal impl SoundTags
 
     // Reads a FLAC picture block: big-endian picture type, MIME type, description, four
     // dimensions, then the picture.
-    mtd decodeFlacPicture(block: const [..] u8)->bool
+    mtd decodeFlacPicture(block: [..] const u8)->bool
     {
         if block.count < 8
         {
@@ -503,7 +503,7 @@ internal impl SoundTags
 
     // Keeps `bytes` as the picture when none is kept yet, or when it is the front cover and the
     // kept one is not. A picture in a format not named here is left out.
-    mtd offerPicture(kind: u8, bytes: const [..] u8)
+    mtd offerPicture(kind: u8, bytes: [..] const u8)
     {
         let extension = pictureExtensionOf(bytes)
         if not extension.count
@@ -523,7 +523,7 @@ internal impl SoundTags
     }
 
     // Reads the title, artist, album artist, album, and date fields of a Vorbis comment block.
-    mtd decodeVorbisComment(block: const [..] u8)->bool
+    mtd decodeVorbisComment(block: [..] const u8)->bool
     {
         var offset = 0_u64
         if offset + 4 > block.count
@@ -612,7 +612,7 @@ internal impl SoundTags
 }
 
 // Returns the value of an ID3 text frame: its first string, in the encoding its first byte names.
-private func textFrame(frame: const [..] u8)->String
+private func textFrame(frame: [..] const u8)->String
 {
     // The text is decoded into its own string and trimmed into the result: trimming a view of
     // the return slot into that same slot would read the bytes it is overwriting.
@@ -680,7 +680,7 @@ private func textFrame(frame: const [..] u8)->String
 
 // Returns the file extension of the image format `bytes` start with, or an empty string. The
 // signature decides rather than the declared MIME type, which taggers often get wrong.
-private func pictureExtensionOf(bytes: const [..] u8)->string
+private func pictureExtensionOf(bytes: [..] const u8)->string
 {
     if bytes.count >= 3 and bytes[0] == 0xFF and bytes[1] == 0xD8 and bytes[2] == 0xFF
     {
@@ -786,7 +786,7 @@ private func yearOf(date: String)->String
     return date
 }
 
-private func isSyncSafe(bytes: const [..] u8)->bool
+private func isSyncSafe(bytes: [..] const u8)->bool
 {
     if bytes.count != 4
     {
@@ -801,15 +801,15 @@ private func isSyncSafe(bytes: const [..] u8)->bool
     return true
 }
 
-private func syncSafe(bytes: const [..] u8)->u64 => (cast(u64, bytes[0]) << 21) |
+private func syncSafe(bytes: [..] const u8)->u64 => (cast(u64, bytes[0]) << 21) |
                                                     (cast(u64, bytes[1]) << 14) |
                                                     (cast(u64, bytes[2]) << 7) |
                                                     cast(u64, bytes[3])
-private func bigEndian(bytes: const [..] u8)->u64 => (cast(u64, bytes[0]) << 24) |
+private func bigEndian(bytes: [..] const u8)->u64 => (cast(u64, bytes[0]) << 24) |
                                                      (cast(u64, bytes[1]) << 16) |
                                                      (cast(u64, bytes[2]) << 8) |
                                                      cast(u64, bytes[3])
-private func littleEndian(bytes: const [..] u8)->u64 => (cast(u64, bytes[3]) << 24) |
+private func littleEndian(bytes: [..] const u8)->u64 => (cast(u64, bytes[3]) << 24) |
                                                         (cast(u64, bytes[2]) << 16) |
                                                         (cast(u64, bytes[1]) << 8) |
                                                         cast(u64, bytes[0])

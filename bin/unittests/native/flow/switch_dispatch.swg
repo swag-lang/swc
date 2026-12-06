@@ -50,13 +50,13 @@ func searchedGroup(value: string)->s32
 
     for text, index in names
     {
-        Swag.require(searchedGroup(runtimeString(&buffer[0], text)) == cast(s32, index) + 1)
+        Swag.require(searchedGroup(runtimeString(ref buffer[0], text)) == cast(s32, index) + 1)
     }
 
     let others: [4] string = ["alpha-name0", "alpha-name010", "alpha-name02", "zulu--name99"]
     for text in others
     {
-        Swag.require(not searchedGroup(runtimeString(&buffer[0], text)))
+        Swag.require(not searchedGroup(runtimeString(ref buffer[0], text)))
     }
 }
 
@@ -91,13 +91,13 @@ func sharedPrefixGroup(value: string)->s32
 
     for text, index in names
     {
-        Swag.require(sharedPrefixGroup(runtimeString(&buffer[0], text)) == cast(s32, index) + 1)
+        Swag.require(sharedPrefixGroup(runtimeString(ref buffer[0], text)) == cast(s32, index) + 1)
     }
 
     let others: [3] string = ["shared--a11", "shared--a0", "shared--b01"]
     for text in others
     {
-        Swag.require(not sharedPrefixGroup(runtimeString(&buffer[0], text)))
+        Swag.require(not sharedPrefixGroup(runtimeString(ref buffer[0], text)))
     }
 }
 
@@ -146,14 +146,14 @@ func sameLengthNames(value: string)->s32
 
     for text, index in names
     {
-        Swag.require(sameLengthNames(runtimeString(&buffer[0], text)) == cast(s32, index) + 1)
+        Swag.require(sameLengthNames(runtimeString(ref buffer[0], text)) == cast(s32, index) + 1)
     }
 
     // Every one of these shares a chunk with a case it must not be mistaken for.
     let others: [8] string = ["alpha6", "beta04", "zeta03", "iota02", "eta003", "kappa2", "alpha", "alpha11"]
     for text in others
     {
-        Swag.require(not sameLengthNames(runtimeString(&buffer[0], text)))
+        Swag.require(not sameLengthNames(runtimeString(ref buffer[0], text)))
     }
 }
 
@@ -172,12 +172,12 @@ func twoLengthsOneBody(value: string)->s32
 #test
 {
     var buffer: [32] u8
-    Swag.require(twoLengthsOneBody(runtimeString(&buffer[0], "")) == 1)
-    Swag.require(twoLengthsOneBody(runtimeString(&buffer[0], "a")) == 2)
-    Swag.require(twoLengthsOneBody(runtimeString(&buffer[0], "abcdefgh")) == 2)
-    Swag.require(twoLengthsOneBody(runtimeString(&buffer[0], "bb")) == 3)
-    Swag.require(twoLengthsOneBody(runtimeString(&buffer[0], "b")) == 9)
-    Swag.require(twoLengthsOneBody(runtimeString(&buffer[0], "abcdefghi")) == 9)
+    Swag.require(twoLengthsOneBody(runtimeString(ref buffer[0], "")) == 1)
+    Swag.require(twoLengthsOneBody(runtimeString(ref buffer[0], "a")) == 2)
+    Swag.require(twoLengthsOneBody(runtimeString(ref buffer[0], "abcdefgh")) == 2)
+    Swag.require(twoLengthsOneBody(runtimeString(ref buffer[0], "bb")) == 3)
+    Swag.require(twoLengthsOneBody(runtimeString(ref buffer[0], "b")) == 9)
+    Swag.require(twoLengthsOneBody(runtimeString(ref buffer[0], "abcdefghi")) == 9)
 }
 
 // A string too long to compare in place keeps the whole switch on the runtime comparison, which
@@ -196,9 +196,9 @@ func longStringCase(value: string)->s32
 #test
 {
     var buffer: [128] u8
-    Swag.require(longStringCase(runtimeString(&buffer[0], "short")) == 1)
-    Swag.require(longStringCase(runtimeString(&buffer[0], "0123456789012345678901234567890123456789012345678901234567890123456789")) == 2)
-    Swag.require(not longStringCase(runtimeString(&buffer[0], "012345678901234567890123456789012345678901234567890123456789012345678")))
+    Swag.require(longStringCase(runtimeString(ref buffer[0], "short")) == 1)
+    Swag.require(longStringCase(runtimeString(ref buffer[0], "0123456789012345678901234567890123456789012345678901234567890123456789")) == 2)
+    Swag.require(not longStringCase(runtimeString(ref buffer[0], "012345678901234567890123456789012345678901234567890123456789012345678")))
 }
 
 // Values written out of order, and enough of them to be searched rather than scanned. A search

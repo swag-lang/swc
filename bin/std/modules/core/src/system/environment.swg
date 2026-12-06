@@ -6,10 +6,10 @@
 // The returned slice is borrowed from the runtime and remains valid for the
 // lifetime of the process. Element zero is the executable path when supplied by
 // the operating system.
-func arguments()->const [..] string => Swag.args()
+func arguments()->[..] const string => Swag.args()
 
 // Returns the command-line argument at `index`, or `null` when it is out of range.
-func argument(index: u32)->string?
+func argument(index: u32)->maybe string
 {
     let args = Swag.args()
     if index >= args.count
@@ -51,7 +51,7 @@ func isWebUrl(url: string)->bool
         return false
     }
 
-    let bytes = cast(const [..] u8, url)
+    let bytes = cast([..] const u8, url)
     if not Utf8.isValid(bytes)
     {
         return false

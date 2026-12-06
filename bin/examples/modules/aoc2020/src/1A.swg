@@ -36,7 +36,7 @@ func day1A()
     var expenseEntries: Array!{s32}
     for line in lines
     {
-        expenseEntries.add(expect StrConv.toS32(line[]))
+        expenseEntries.add(expect StrConv.toS32(deref line))
     }
 
     expenseEntries.sort()

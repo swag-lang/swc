@@ -178,10 +178,10 @@ internal func checkDecodeCancellation() fail
 // Tables and the DC predictor for one block position in a baseline MCU.
 struct BaselineBlock
 {
-    dc:         *HuffTables?
-    ac:         *HuffTables?
-    quant:      const [*] s16?
-    previousDc: *s32?
+    dc:         maybe *HuffTables
+    ac:         maybe *HuffTables
+    quant:      maybe [*] const s16
+    previousDc: maybe *s32
 }
 
 // Decodes baseline and progressive JPEG image data.
@@ -196,9 +196,9 @@ internal struct Decoder
 
     private
     {
-        stream:     const [*] u8?
-        inBufOfs:   [*] u8?
-        pSampleBuf: [*] u8?
+        stream:     maybe [*] const u8
+        inBufOfs:   maybe [*] u8
+        pSampleBuf: maybe [*] u8
 
         imageSizeX:          s32
         imageSizeY:          s32
@@ -292,7 +292,7 @@ impl Decoder
 {
     mtd safeSampleBuf()->[*] u8 => unwrap .pSampleBuf
 
-    mtd init(buffer: const [..] u8, options: DecodeOptions) fail
+    mtd init(buffer: [..] const u8, options: DecodeOptions) fail
     {
         .decOptions = options
         .stream     = buffer.buffer
@@ -348,7 +348,7 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) decodePixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
+    mtd decodePixels!{Rgb: bool}(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
     {
         let stride      = cast(u64, .imageSizeX) * (.hasCmykColorKey ? 4_u64 : 3_u64)
         let lines       = lineCount ? lineCount : .imageSizeY
@@ -417,7 +417,7 @@ impl Decoder
 // metadata and uses the default limits of
 // [[Pixel.DecodeOptions]], and fails on invalid, truncated or unsupported input. If
 // decoding fails after pixels have been written, a reused destination may be incomplete.
-public func decodeRgbInto(target: *Image, bytes: const [..] u8, expectedWidth: s32 = 0, expectedHeight: s32 = 0) fail
+public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s32 = 0, expectedHeight: s32 = 0) fail
 {
     let options = DecodeOptions{decodeMetadata: false}
     if expectedWidth < 0 or expectedHeight < 0
@@ -459,10 +459,10 @@ public func decodeRgbInto(target: *Image, bytes: const [..] u8, expectedWidth: s
 
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, .RGB8)
     try decoder.decodePixels!{true}(result.pixels.storage())
-    target[] = #move result
+    deref target = #move result
 }
 
-private func decodeCmykImage(bytes: const [..] u8, ranges: [4] Math.Vector2, colorKey: [8] s64, hasColorKey: bool)->Image fail
+private func decodeCmykImage(bytes: [..] const u8, ranges: [4] Math.Vector2, colorKey: [8] s64, hasColorKey: bool)->Image fail
 {
     let options = DecodeOptions{decodeMetadata: false}
     if bytes.count > options.maxInputBytes
@@ -545,7 +545,7 @@ private func decodeCmykImage(bytes: const [..] u8, ranges: [4] Math.Vector2, col
 // YCCK transform is reversed before this mapping. Adobe ink inversion is left to the ranges.
 // The input is borrowed for the call. The decoder discards metadata and uses the default
 // [[Pixel.DecodeOptions]] limits. Invalid ranges, malformed data and non-CMYK frames fail.
-public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fail
+public func decodeCmyk(bytes: [..] const u8, ranges: [4] Math.Vector2)->Image fail
 {
     return try decodeCmykImage(bytes, ranges, [0, 0, 0, 0, 0, 0, 0, 0], false)
 }
@@ -557,13 +557,13 @@ public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fa
 // opaque. Adobe YCCK samples are reversed before the key is compared. The key is applied before
 // `ranges` map the ink channels. The result is a tightly packed BGRA8 image. The input is
 // borrowed, metadata is discarded, and the default [[Pixel.DecodeOptions]] limits apply.
-public func decodeCmykKeyed(bytes: const [..] u8, ranges: [4] Math.Vector2, colorKey: [8] s64)->Image fail
+public func decodeCmykKeyed(bytes: [..] const u8, ranges: [4] Math.Vector2, colorKey: [8] s64)->Image fail
 {
     return try decodeCmykImage(bytes, ranges, colorKey, true)
 }
 
 // JNG declares the geometry, color components, and scan type outside the JPEG payload.
-internal func decodeJng(buffer: const [..] u8, width, height: s32, grayscale, progressive: bool, options: DecodeOptions, checkInterlace = true)->Image fail
+internal func decodeJng(buffer: [..] const u8, width, height: s32, grayscale, progressive: bool, options: DecodeOptions, checkInterlace = true)->Image fail
 {
     if buffer.count < 4 or
        buffer[0] != 0xFF or
@@ -597,7 +597,7 @@ internal func decodeJng(buffer: const [..] u8, width, height: s32, grayscale, pr
 
 impl Decoder
 {
-    mtd renderImage(buffer: const [..] u8)->Image fail
+    mtd renderImage(buffer: [..] const u8)->Image fail
     {
         let options = .decOptions
         var result: #returntype
@@ -618,7 +618,7 @@ impl Decoder
         {
             try .decodeGrayPixels(result.pixels.storage())
         }
-        else if not try .decodeParallelRestarts(&result, buffer)
+        else if not try .decodeParallelRestarts(ref result, buffer)
         {
             try .decodePixels!{false}(result.pixels.storage())
         }
@@ -633,7 +633,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => DecoderFormat
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         // Readers reuse this decoder for the index probe and for subsequent reads.
         defer

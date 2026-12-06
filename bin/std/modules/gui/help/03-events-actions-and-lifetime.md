@@ -132,7 +132,7 @@ file, a picture editor takes the bitmap, and each target picks what it understan
 var data: DragData
 data.addFile(exportedPath)
 data.setImage(picture)
-discard thumbnail.startDrag(&data, DropEffect.Copy)
+discard thumbnail.startDrag(ref data, DropEffect.Copy)
 ```
 
 A press only becomes a drag once the pointer has travelled far enough, which

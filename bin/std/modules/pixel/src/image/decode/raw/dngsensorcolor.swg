@@ -39,7 +39,7 @@ private func readDngMatrix(field: DngSensorField)->Math.Matrix3x3 fail
     return result
 }
 
-private func interpolateDngMatrix(first, second: const *Math.Matrix3x3, fraction: f32)->Math.Matrix3x3
+private func interpolateDngMatrix(first, second: *const Math.Matrix3x3, fraction: f32)->Math.Matrix3x3
 {
     var result: #returntype
     for row in 3
@@ -70,7 +70,7 @@ private func dngCalibrationTemperature(illuminant: u32)->f32 fail
     fail UnsupportedFormatError{"DNG uses a calibration illuminant outside the preview reader"}
 }
 
-private func dngProfileFraction(first, second: const *Math.Matrix3x3, neutral: Math.Vector3, firstTemperature, lastTemperature: f32)->f32 fail
+private func dngProfileFraction(first, second: *const Math.Matrix3x3, neutral: Math.Vector3, firstTemperature, lastTemperature: f32)->f32 fail
 {
     // DNG profile interpolation is linear in reciprocal temperature. Estimate the
     // white-balance temperature from the current camera-to-XYZ solution and iterate.
@@ -207,7 +207,7 @@ private func checkIdentityDngCalibration(field: DngSensorField) fail
     }
 }
 
-internal func dngCameraToSrgb(profile: const *DngSensorIfd, adjusted: *DngColorProfile)->Math.Matrix3x3 fail
+internal func dngCameraToSrgb(profile: *const DngSensorIfd, adjusted: *DngColorProfile)->Math.Matrix3x3 fail
 {
     // A developed preview needs an unambiguous in-file profile. Leave specialized
     // profile transforms to a full raw developer rather than silently bypassing them.
@@ -288,8 +288,8 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd, adjusted: *DngColorP
             }
 
             let lastColor = try readDngMatrix(secondColor)
-            fraction    = try dngProfileFraction(&xyzToCamera, &lastColor, neutral, firstTemperature, lastTemperature)
-            xyzToCamera = interpolateDngMatrix(&xyzToCamera, &lastColor, fraction)
+            fraction    = try dngProfileFraction(ref xyzToCamera, ref lastColor, neutral, firstTemperature, lastTemperature)
+            xyzToCamera = interpolateDngMatrix(ref xyzToCamera, ref lastColor, fraction)
         }
     }
 
@@ -300,7 +300,7 @@ internal func dngCameraToSrgb(profile: const *DngSensorIfd, adjusted: *DngColorP
         if dual
         {
             let lastForward = try readDngMatrix(secondForward)
-            forward = interpolateDngMatrix(&forward, &lastForward, fraction)
+            forward = interpolateDngMatrix(ref forward, ref lastForward, fraction)
         }
 
         cameraToXyz = try forwardDngToXyz(forward, neutral)

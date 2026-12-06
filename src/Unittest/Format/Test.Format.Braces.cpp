@@ -997,7 +997,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatBraces_ShortBlocksKeepInitializerLiterals)
 {
     static constexpr std::string_view SOURCE =
-        "struct(T) Box\n"
+        "struct Box!{T}\n"
         "{\n"
         "    values: [2] T\n"
         "}\n"
@@ -1100,13 +1100,13 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatBraces_BreakBeforeWhere)
 {
     static constexpr std::string_view SOURCE =
-        "func(T) foo(x: T) where T == s32\n"
+        "func foo!{T}(x: T) where T == s32\n"
         "{\n"
         "    return\n"
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        "func(T) foo(x: T)\n"
+        "func foo!{T}(x: T)\n"
         "    where T == s32\n"
         "{\n"
         "    return\n"

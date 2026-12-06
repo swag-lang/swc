@@ -11,7 +11,7 @@ func openColumnsExplorer(host: *Testing.HeadlessHost, root: string)->*ViewerWind
     discard expect File.writeAllText(Path.combine(root, "three.txt"), "aaaaaaaaaaaaaaaaaaaa\nb\nc\n")
     discard expect File.writeAllText(Path.combine(root, "five.txt"), "1\n2\n3\n4\n5\n")
     host.setup(900, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.openExplorer(root)
     let explorer = unwrap window.explorer
@@ -39,7 +39,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = openColumnsExplorer(&host, root)
+    let window = openColumnsExplorer(ref host, root)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     let header   = explorer.list.header
@@ -68,7 +68,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = openColumnsExplorer(&host, root)
+    let window = openColumnsExplorer(ref host, root)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     let header   = explorer.list.header
@@ -95,7 +95,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     // The cells follow the shown columns.
     var line: ListLine
     let fill = unwrap explorer.list.onFillVirtualLine
-    fill(explorer.list, &line, 0)
+    fill(explorer.list, ref line, 0)
     Swag.require(line.itemAt(0).name.text == "five.txt" and line.itemAt(1).name.text == ".txt")
     Swag.require(line.itemAt(6).name.text == "5" and line.itemAt(2).name.text == StrConv.toDisplaySize(10))
 
@@ -128,7 +128,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = openColumnsExplorer(&host, root)
+    let window = openColumnsExplorer(ref host, root)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     let header   = explorer.list.header
@@ -148,7 +148,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = openColumnsExplorer(&host, root)
+    let window = openColumnsExplorer(ref host, root)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     let header   = explorer.list.header
@@ -168,7 +168,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     }
 
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Lines))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.sortColumn == cast(u32, ExplorerColumn.Lines) and not explorer.descending)
     var names = shownNames(explorer)
     Swag.require(names.count == 3 and
@@ -178,7 +178,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(header.sortColumn == position(explorer, .Lines) and header.sortDirection == .Ascending)
 
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Lines))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     names = shownNames(explorer)
     Swag.require(explorer.descending and names[0] == "five.txt" and names[2] == "one.txt")
     Swag.require(header.sortDirection == .Descending)
@@ -197,7 +197,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
 
     // The size column sorts as before, and a duration is not a column to sort on.
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Size))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     names = shownNames(explorer)
     Swag.require(explorer.sortColumn == 2 and not explorer.descending)
     Swag.require(names.count == 3 and
@@ -215,7 +215,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     expect Directory.create(other, recurse: true)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = openColumnsExplorer(&host, root)
+    let window = openColumnsExplorer(ref host, root)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     explorer.showColumn(.Created, true)
@@ -224,9 +224,9 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(chosen != ExplorerColumns.Default)
 
     explorer.navigate(other)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.navigate(root)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.columns.mask == chosen)
     Swag.require(explorer.list.header.items.count == 5 and explorer.list.header.itemAt(1).name.text == appStrings().explore_Size)
 
@@ -234,7 +234,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     window.folderViews.clear()
     explorer.resetColumns()
     Swag.require(explorer.columns.mask == ExplorerColumns.Default)
-    loadViewerState(window, cast(const [..] u8, saved))
+    loadViewerState(window, cast([..] const u8, saved))
     let state = unwrap window.privacy.folderView(root, "")
     Swag.require(state.columns.mask == chosen and state.mode == .Details)
 

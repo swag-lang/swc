@@ -29,16 +29,16 @@ using Swag, Core
     }
 
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var target = renderer.createRenderTarget(TargetWidth, TargetHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(Argb.Black))
@@ -48,8 +48,8 @@ using Swag, Core
     painter.drawTexture({3, 2, SourceWidth * 2.7, SourceHeight * 2.7}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    let image = renderer.readRenderTarget(&target, 0, 0, TargetWidth, TargetHeight)
+    expect renderer.draw(ref painter)
+    let image = renderer.readRenderTarget(ref target, 0, 0, TargetWidth, TargetHeight)
 
     // On a checker, a row is the row above it or its exact inverse; a torn row is neither.
     for y in 3 until 88

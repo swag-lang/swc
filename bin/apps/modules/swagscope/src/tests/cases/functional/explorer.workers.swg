@@ -8,7 +8,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = true
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer = explorer
@@ -33,7 +33,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.hide()
     explorer.refreshPreviewSettings()
@@ -69,7 +69,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 240)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     Swag.require(explorer.previews.count == 1)
 }
@@ -79,7 +79,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 240)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -124,7 +124,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMusic = true
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
@@ -141,8 +141,8 @@ using Core, Gui, Pixel
     var image = Image.create(16, 16, .RGB8)
     var music = OnlineMusic{title: "Discovery", firstReleaseDate: "2001-03-12"}
     let tags  = Audio.SoundTags{artist: "Daft Punk"}
-    music.label(&image, &tags)
-    expect ThumbnailCache.write(key, &image)
+    music.label(ref image, ref tags)
+    expect ThumbnailCache.write(key, ref image)
     explorer.entries.add({name: "Discovery.mp3", path: file})
     explorer.setMode(.Details)
     explorer.show()
@@ -175,7 +175,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -185,12 +185,12 @@ using Core, Gui, Pixel
     {
         for file in files
         {
-            catch File.delete(file[])
+            catch File.delete(deref file)
         }
 
         for key in keys
         {
-            catch File.delete(key[])
+            catch File.delete(deref key)
         }
     }
 
@@ -202,7 +202,7 @@ using Core, Gui, Pixel
         let file = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("parallel-thumbnail-%.txt", index))
         discard expect File.writeAllText(file, "cached preview")
         let key = expect ThumbnailCache.key(file, settings: ThumbnailSettings.capture(window))
-        expect ThumbnailCache.write(key, &image)
+        expect ThumbnailCache.write(key, ref image)
         files.add(file)
         keys.add(key)
         explorer.entries.add({name: Path.fileName(file) orelse file.toString(), path: file})
@@ -273,7 +273,7 @@ using Core, Gui, Pixel
     }
 
     Swag.require(explorer.cached.count == count)
-    for &entry in explorer.entries
+    for ref entry in explorer.entries
     {
         Swag.require(entry.texture.isValid())
     }
@@ -284,7 +284,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -368,7 +368,7 @@ using Core, Gui, Pixel
 
     var image = Image.create(24, 18, .RGB8)
     image.fill(Color.fromRgb(56, 189, 248))
-    explorer.entries[0].texture       = host.app.renderer.addImage(&image)
+    explorer.entries[0].texture       = host.app.renderer.addImage(ref image)
     explorer.entries[0].onlinePending = false
     explorer.grid.invalidate()
     discard host.render(window)
@@ -380,7 +380,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(960, 600)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -428,7 +428,7 @@ using Core, Gui, Pixel
 
     var image = Image.create(24, 18, .RGB8)
     image.fill(Color.fromRgb(56, 189, 248))
-    explorer.entries[explorer.shown[range.first]].texture = host.app.renderer.addImage(&image)
+    explorer.entries[explorer.shown[range.first]].texture = host.app.renderer.addImage(ref image)
     explorer.grid.invalidate()
     discard host.render(window)
     var busy: u64

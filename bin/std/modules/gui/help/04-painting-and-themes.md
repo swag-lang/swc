@@ -86,7 +86,7 @@ func paintLibraryCell(host: *Gui.Wnd, painter: *Pixel.Painter, preview: Pixel.Te
 {
     let content = Gui.FileTile.Content{texture: preview, name: "Landscape.png", facts: "1920 × 1080", detail: "2 MB"}
     let options = Gui.FileTile.Options{fit: .Contain, selected: true}
-    Gui.FileTile.paint(host, painter, Core.Math.Rectangle{16, 16, 180, 135}, &content, options)
+    Gui.FileTile.paint(host, painter, Core.Math.Rectangle{16, 16, 180, 135}, ref content, options)
 }
 ```
 
@@ -133,10 +133,10 @@ by its windows or callbacks before the host so that it stays alive during teardo
 {
     var host: Testing.HeadlessHost
     host.setup(160, 80)
-    discard PushButton.create(&host.root, "Continue", Math.Rectangle{20, 20, 120, 32})
+    discard PushButton.create(ref host.root, "Continue", Math.Rectangle{20, 20, 120, 32})
 
     let image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "continue-button")
+    Pixel.Testing.assertImageGolden(ref image, "continue-button")
 }
 ```
 

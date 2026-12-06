@@ -75,7 +75,7 @@ func manyChunks(value: string)->s32
         "group-18suffix-a", "group-18suffix-b", "group-19suffix-a", "group-19suffix-b"]
     for text, index in names
     {
-        Swag.require(manyChunks(runtimeString(&buffer[0], text)) == cast(s32, index) + 1)
+        Swag.require(manyChunks(runtimeString(ref buffer[0], text)) == cast(s32, index) + 1)
     }
 
     let others: [5] string = [
@@ -83,6 +83,6 @@ func manyChunks(value: string)->s32
         "group-00suffix-", "group-00suffix-aa"]
     for text in others
     {
-        Swag.require(not manyChunks(runtimeString(&buffer[0], text)))
+        Swag.require(not manyChunks(runtimeString(ref buffer[0], text)))
     }
 }

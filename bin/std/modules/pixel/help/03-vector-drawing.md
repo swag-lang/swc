@@ -7,7 +7,7 @@ the same shape: begin, issue commands, end, then submit the painter to a rendere
 using Pixel
 
 var cpu: RenderCpu
-let renderer: IRenderer = &cpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 painter.begin()
 painter.clear(Color.fromRgb(18, 20, 28))
@@ -36,8 +36,8 @@ path.lineTo(16, 128)
 path.close()
 
 painter.begin()
-painter.fillPath(&path, Color.fromRgb(245, 190, 48))
-painter.drawPath(&path, Color.fromRgb(80, 54, 10), 2)
+painter.fillPath(ref path, Color.fromRgb(245, 190, 48))
+painter.drawPath(ref path, Color.fromRgb(80, 54, 10), 2)
 painter.end()
 ```
 

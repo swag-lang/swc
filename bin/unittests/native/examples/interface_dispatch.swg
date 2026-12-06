@@ -94,7 +94,7 @@ func bestDiscount(rules: [..] IDiscountRule, line: *OrderLine)->s32
     var rules: [1] IDiscountRule = [cast(IDiscountRule, bulk)]
 
     var line: OrderLine = OrderLine{kind: ProductKind.Electronics, quantity: 10, unitCent: 200}
-    let disc = rules[0].apply(&line)
+    let disc = rules[0].apply(ref line)
     Swag.require(disc == 200)
 }
 
@@ -106,8 +106,8 @@ func bestDiscount(rules: [..] IDiscountRule, line: *OrderLine)->s32
     var otherLine: OrderLine = OrderLine{kind: ProductKind.Food, quantity: 1, unitCent: 1000}
 
     let itf = cast(IDiscountRule, bd)
-    Swag.require(itf.apply(&bookLine) == 150)
-    Swag.require(itf.apply(&otherLine) == 0)
+    Swag.require(itf.apply(ref bookLine) == 150)
+    Swag.require(itf.apply(ref otherLine) == 0)
 }
 
 // Multiple rules: best discount wins.
@@ -121,7 +121,7 @@ func bestDiscount(rules: [..] IDiscountRule, line: *OrderLine)->s32
 
     // 8 books at 1000c each: bulk=800, book=1200, flat=50 -> best=1200
     var line: OrderLine = OrderLine{kind: ProductKind.Book, quantity: 8, unitCent: 1000}
-    Swag.require(bestDiscount(Swag.makeSlice(&rules[0], 3), &line) == 1200)
+    Swag.require(bestDiscount(Swag.makeSlice(ref rules[0], 3), ref line) == 1200)
 }
 
 // Swag.kindOf to classify which rule type was applied.

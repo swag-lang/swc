@@ -104,7 +104,7 @@ func systemExecutablePath(name: string)->String
     // Windows matches variable names without regard to case, so a lookup finds it either way.
     Swag.require(environment.value("swag_process_test") == "captured-value")
 
-    var info          = Env.StartInfo{fileName: shell.toString(), nativeArguments: "/c echo %SWAG_PROCESS_TEST%", environment: &environment, standardOutput: .Pipe}
+    var info          = Env.StartInfo{fileName: shell.toString(), nativeArguments: "/c echo %SWAG_PROCESS_TEST%", environment: ref environment, standardOutput: .Pipe}
     let granted       = expect Env.runProcess(info)
     let grantedOutput = String.from(granted.standardOutput())
     Swag.require(grantedOutput.contains("captured-value"))
@@ -238,7 +238,7 @@ func systemExecutablePath(name: string)->String
     let arguments = Format.toString("/c echo started > \"%\"", marker.toString())
     let info      = Env.StartInfo{fileName: shell.toString(), nativeArguments: arguments.toString(), affinityMask: 0x8000000000000000}
     var outcome: Swag.Error
-    discard catch Env.runProcess(info) as outcome
+    discard catch Env.runProcess(info) into outcome
     Swag.require(outcome.value() != null)
 
     Threading.Thread.sleep(Time.Duration.fromMilliseconds(200))

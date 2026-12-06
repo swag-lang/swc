@@ -31,9 +31,9 @@ using Swag, Core.Errors
     defer discard catch File.delete(fileName)
 
     var prefix: [64 * 1024 + 1] u8
-    for &byte, index in prefix
+    for ref byte, index in prefix
     {
-        byte[] = Pattern[index % Pattern.count]
+        deref byte = Pattern[index % Pattern.count]
     }
 
     let text = String.join(Swag.makeString(prefix.buffer, prefix.count), Tail)
@@ -62,7 +62,7 @@ using Swag, Core.Errors
     discard expect File.writeAllText(fileName, Existing)
 
     var encodingFailure: Swag.Error
-    discard catch File.writeAllText(fileName, "😀", encoding: .Windows1252) as encodingFailure
+    discard catch File.writeAllText(fileName, "😀", encoding: .Windows1252) into encodingFailure
     Swag.require(encodingFailure.value() is InvalidFormatError)
     Swag.require((expect File.readAllText(fileName)) == Existing)
 
@@ -79,10 +79,10 @@ using Swag, Core.Errors
         for includeBom in [false, true] where includeBom or encoding == .Utf8
         {
             var failure: Swag.Error
-            discard catch File.writeAllText(fileName, malformed, encoding: encoding, includeBom: includeBom) as failure
+            discard catch File.writeAllText(fileName, malformed, encoding: encoding, includeBom: includeBom) into failure
             Swag.require(failure.value() is InvalidFormatError)
             let written = expect File.readAllBytes(fileName)
-            Swag.require(Slice.equals(written.toSlice(), cast(const [..] u8, Existing)))
+            Swag.require(Slice.equals(written.toSlice(), cast([..] const u8, Existing)))
         }
     }
 }
@@ -103,13 +103,13 @@ using Swag, Core.Errors
 {
     let missing = CoreTests.makeFilesystemTestPath("core_file_read_encoded_missing.tmp")
     var errorOutcome: Swag.Error
-    discard catch File.readAllText(missing, encoding: .Utf16Be) as errorOutcome
+    discard catch File.readAllText(missing, encoding: .Utf16Be) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.FileNotFoundError)
 }
 
-func requireWholeFileText(value: const *String, expected: string)
+func requireWholeFileText(value: *const String, expected: string)
 {
-    Swag.require(Slice.equals(value[].toSlice(), expected))
+    Swag.require(Slice.equals((deref value).toSlice(), expected))
     let buffer = value.buffer
     Swag.require(buffer and value.capacity > value.length)
     Swag.require(buffer[value.length] == 0)
@@ -118,17 +118,17 @@ func requireWholeFileText(value: const *String, expected: string)
 // Whole UTF-8 reads skip a leading mark and own terminated text across storage boundaries.
 #test
 {
-    func requireOwnedText(value: const *String, expected: string)
+    func requireOwnedText(value: *const String, expected: string)
     {
         requireWholeFileText(value, expected)
-        var copied: String = value[]
-        requireWholeFileText(&copied, expected)
+        var copied: String = deref value
+        requireWholeFileText(ref copied, expected)
         Swag.require(copied.buffer != value.buffer)
 
         let copiedBuffer = copied.buffer
         var moved: String
         moved = #move copied
-        requireWholeFileText(&moved, expected)
+        requireWholeFileText(ref moved, expected)
         if moved.capacity <= StringSmallSize
         {
             Swag.require(moved.buffer != copiedBuffer)
@@ -148,7 +148,7 @@ func requireWholeFileText(value: const *String, expected: string)
 
     const LargeSize = 64 * 1024 + 2_u64
     const Tail      = "\x00\U0001F642!"
-    let pattern = cast(const [..] u8, "aB9\r\nz?")
+    let pattern = cast([..] const u8, "aB9\r\nz?")
     var prefix: Array!{u8}
     prefix.resize(LargeSize - Tail.count)
     for index in prefix.count
@@ -161,7 +161,7 @@ func requireWholeFileText(value: const *String, expected: string)
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: IAllocator = &scratch
+    let allocator: IAllocator = ref scratch
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)
@@ -180,8 +180,8 @@ func requireWholeFileText(value: const *String, expected: string)
             {
                 let strict     = expect File.readAllText(fileName)
                 let permissive = expect File.readAllText(fileName, encoding: .Utf8)
-                requireOwnedText(&strict, expected)
-                requireOwnedText(&permissive, expected)
+                requireOwnedText(ref strict, expected)
+                requireOwnedText(ref permissive, expected)
             }
         }
     }
@@ -201,11 +201,11 @@ func requireWholeFileText(value: const *String, expected: string)
     discard expect File.writeAllBytes(fileName, input)
 
     var outcome: Swag.Error
-    discard catch File.readAllText(fileName) as outcome
+    discard catch File.readAllText(fileName) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     let repaired = expect File.readAllText(fileName, encoding: .Utf8)
     let expected = String.join(Content, "\uFFFD\uFFFD\uFFFD")
-    requireWholeFileText(&repaired, expected)
+    requireWholeFileText(ref repaired, expected)
 }
 
 // Both backends reject empty and unknown access or sharing flags.
@@ -216,11 +216,11 @@ func requireWholeFileText(value: const *String, expected: string)
     discard expect File.writeAllText(fileName, "data")
 
     var rejected: Swag.Error
-    discard catch File.open(fileName, .Open, cast(File.FileAccess, 0), .Read) as rejected
+    discard catch File.open(fileName, .Open, cast(File.FileAccess, 0), .Read) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch File.open(fileName, .Open, File.FileAccess.Read | cast(File.FileAccess, 4), .Read) as rejected
+    discard catch File.open(fileName, .Open, File.FileAccess.Read | cast(File.FileAccess, 4), .Read) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch File.open(fileName, .Open, .Read, .Read | cast(File.FileShare, 128)) as rejected
+    discard catch File.open(fileName, .Open, .Read, .Read | cast(File.FileShare, 128)) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -240,14 +240,14 @@ func requireWholeFileText(value: const *String, expected: string)
         invalidBytes[index] = 0xFF
     }
 
-    Memory.copy(&invalidMode, invalidBytes.buffer, invalidBytes.count)
+    Memory.copy(ref invalidMode, invalidBytes.buffer, invalidBytes.count)
 
     var error: Swag.Error
-    discard catch File.open(missing, invalidMode, .ReadWrite, .Zero) as error
+    discard catch File.open(missing, invalidMode, .ReadWrite, .Zero) into error
     Swag.require(error.value() is BadParameterError)
     Swag.require(not File.exists(missing))
 
-    discard catch File.open(existing, invalidMode, .ReadWrite, .Zero) as error
+    discard catch File.open(existing, invalidMode, .ReadWrite, .Zero) into error
     Swag.require(error.value() is BadParameterError)
     Swag.require((expect File.readAllText(existing)) == "keep this content")
 }
@@ -264,11 +264,11 @@ func requireWholeFileText(value: const *String, expected: string)
     for mode in [File.FileMode.Create, .Truncate]
     {
         var rejected: Swag.Error
-        discard catch File.open(missing, mode, .Read, .Zero) as rejected
+        discard catch File.open(missing, mode, .Read, .Zero) into rejected
         Swag.require(rejected.value() is BadParameterError)
         Swag.require(not File.exists(missing))
 
-        discard catch File.open(existing, mode, .Read, .Zero) as rejected
+        discard catch File.open(existing, mode, .Read, .Zero) into rejected
         Swag.require(rejected.value() is BadParameterError)
         Swag.require((expect File.readAllText(existing)) == "keep this content")
     }
@@ -318,7 +318,7 @@ func requireWholeFileText(value: const *String, expected: string)
     Swag.require(replaced == "new")
     expect File.delete(fileName)
     var missingOutcome: Swag.Error
-    discard catch stream.size() as missingOutcome
+    discard catch stream.size() into missingOutcome
     let missing = missingOutcome.value()
     Swag.require(missing != null and stream.isOpen())
     stream.close()
@@ -333,7 +333,7 @@ func requireWholeFileText(value: const *String, expected: string)
     let replacement = CoreTests.makeFilesystemTestPath("core_file_live_exact_at_replacement.tmp")
     defer discard catch File.delete(fileName)
     defer discard catch File.delete(replacement)
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, "0123456789"))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, "0123456789"))
     var stream = expect File.openReadLive(fileName)
 
     var bytes: [3] u8
@@ -350,7 +350,7 @@ func requireWholeFileText(value: const *String, expected: string)
     Swag.require(expect stream.position() == 7)
 
     var failure: Swag.Error
-    catch stream.seek(.Current, cast #bit (u64, -8_s64)) as failure
+    catch stream.seek(.Current, cast #bit (u64, -8_s64)) into failure
     Swag.require(failure.value() != null and expect stream.position() == 7)
 
     bytes = [0xA5, 0xA5, 0xA5]
@@ -360,7 +360,7 @@ func requireWholeFileText(value: const *String, expected: string)
     Swag.require(expect stream.readExactAt(2, bytes[until 0]))
     Swag.require(expect stream.position() == 2)
 
-    discard expect File.writeAllBytes(replacement, cast(const [..] u8, "abcdefghijk"))
+    discard expect File.writeAllBytes(replacement, cast([..] const u8, "abcdefghijk"))
     expect File.move(fileName, replacement)
     Swag.require(expect stream.readExact(bytes))
     Swag.require(cast(string, bytes) == "cde" and expect stream.position() == 5)
@@ -458,7 +458,7 @@ func requireWholeFileText(value: const *String, expected: string)
 
     Swag.require((expect stream.readUtf8Chunk(16)) == "a")
     var errOutcome: Swag.Error
-    discard catch stream.readUtf8Chunk(16) as errOutcome
+    discard catch stream.readUtf8Chunk(16) into errOutcome
     let err = errOutcome.value()
     Swag.require(err is Errors.InvalidFormatError)
     Swag.require(expect stream.position() == 1)
@@ -509,7 +509,7 @@ func requireWholeFileText(value: const *String, expected: string)
 
     // The full read cannot trim four invalid bytes. A smaller limit can trim three.
     var malformedSuffix: Swag.Error
-    discard catch stream.readUtf8Chunk(Limit) as malformedSuffix
+    discard catch stream.readUtf8Chunk(Limit) into malformedSuffix
     Swag.require(malformedSuffix.value() is InvalidFormatError)
     Swag.require(expect stream.position() == position)
 
@@ -517,7 +517,7 @@ func requireWholeFileText(value: const *String, expected: string)
     let lastValid = position + expectedTail.count
     Swag.require(expect stream.position() == lastValid)
     var outcome: Swag.Error
-    discard catch stream.readUtf8Chunk(Limit) as outcome
+    discard catch stream.readUtf8Chunk(Limit) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     Swag.require(expect stream.position() == lastValid)
     stream.close()
@@ -541,12 +541,12 @@ func requireWholeFileText(value: const *String, expected: string)
 
     var stream = expect File.openRead(fileName)
     var utf8Error: Swag.Error
-    discard catch stream.readUtf8Chunk(3) as utf8Error
+    discard catch stream.readUtf8Chunk(3) into utf8Error
     Swag.require(utf8Error.value() is BadParameterError)
     Swag.require(expect stream.position() == 0)
 
     var utf16Error: Swag.Error
-    discard catch stream.readTextChunk(3, .Utf16Le) as utf16Error
+    discard catch stream.readTextChunk(3, .Utf16Le) into utf16Error
     Swag.require(utf16Error.value() is BadParameterError)
     Swag.require(expect stream.position() == 0)
 }
@@ -575,7 +575,7 @@ func requireWholeFileText(value: const *String, expected: string)
 
     let previousPosition = expect stream.position()
     var overflowOutcome: Swag.Error
-    discard catch stream.skip(Swag.U64.Max) as overflowOutcome
+    discard catch stream.skip(Swag.U64.Max) into overflowOutcome
     Swag.require(overflowOutcome.value() is BadParameterError)
     Swag.require(expect stream.position() == previousPosition)
 }
@@ -601,7 +601,7 @@ func requireWholeFileText(value: const *String, expected: string)
     Swag.require(not File.exists(fileName))
 
     var error: Swag.Error
-    discard catch File.touch(fileName) as error
+    discard catch File.touch(fileName) into error
     Swag.require(error.value() is Errors.FileNotFoundError)
     Swag.require(not File.exists(fileName))
 }
@@ -675,7 +675,7 @@ func requireWholeFileText(value: const *String, expected: string)
     Swag.require(Slice.equals(bytes.toSlice(), Bytes))
 
     var outcome: Swag.Error
-    discard catch File.readAllBytes(fileName, maxBytes: Bytes.count - 1) as outcome
+    discard catch File.readAllBytes(fileName, maxBytes: Bytes.count - 1) into outcome
     Swag.require(outcome.value() is OverflowError)
 }
 
@@ -688,10 +688,10 @@ func requireWholeFileText(value: const *String, expected: string)
     const BucketSize  = 8_u64
     const BucketCount = 1027_u64
     var expected: [BucketSize * BucketCount - 3] u8
-    for &value, index in expected
+    for ref value, index in expected
     {
         let bucket = index / BucketSize
-        value[] = Math.byteAt(bucket, index % 2) ^ cast(u8, index % BucketSize)
+        deref value = Math.byteAt(bucket, index % 2) ^ cast(u8, index % BucketSize)
     }
 
     var buffer: ConcatBuffer
@@ -723,8 +723,8 @@ func requireWholeFileText(value: const *String, expected: string)
 
     var stream   = expect File.open(fileName, .Open, .ReadWrite, .Read)
     var byte: u8 = 0xA5
-    let read     = expect stream.read(&byte, 0)
-    let write    = expect stream.write(&byte, 0)
+    let read     = expect stream.read(ref byte, 0)
+    let write    = expect stream.write(ref byte, 0)
     Swag.require(read == 0 and write == 0 and byte == 0xA5)
     Swag.require(expect stream.position() == 0)
 }
@@ -740,7 +740,7 @@ func requireWholeFileText(value: const *String, expected: string)
     let directory = Path.combine(Env.realSpecialDirectory(.Temp).toString(), Format.toString("swag-open-mode-%", Guid64.random()))
     let fileName  = Path.combine(directory.toString(), "read-only-create.tmp")
     var errOutcome: Swag.Error
-    discard catch File.open(fileName.toString(), .Create, .Read, .Read) as errOutcome
+    discard catch File.open(fileName.toString(), .Create, .Read, .Read) into errOutcome
 
     let err = errOutcome.value()
     Swag.require(err is Errors.SandboxError)

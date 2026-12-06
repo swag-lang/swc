@@ -59,7 +59,7 @@ func compute()
     g_Noise.octaves    = g_NoiseParams.octaves
     g_Noise.lacunarity = cast(f32, g_NoiseParams.lacunarity)
     g_Noise.gain       = cast(f32, g_NoiseParams.gain)
-    g_Image.fillNoise(&g_Noise)
+    g_Image.fillNoise(ref g_Noise)
 }
 
 func createUI(wnd: *Wnd)
@@ -97,7 +97,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         // A failed upload may leave partial pixels, so replace the texture before drawing.
         if g_Texture.isValid() and not renderer.updateTexture(g_Texture, g_Image.pixels.storage())
         {
-            renderer.removeTexture(&g_Texture)
+            renderer.removeTexture(ref g_Texture)
         }
 
         if not g_Texture.isValid()
@@ -122,5 +122,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 {
     Swag.startWorkers()
 
-    try runExample(1040, 720, title: "Noise", canSize: false, hook: &onEvent)
+    try runExample(1040, 720, title: "Noise", canSize: false, hook: ref onEvent)
 }

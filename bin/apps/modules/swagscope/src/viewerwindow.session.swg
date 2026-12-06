@@ -20,13 +20,13 @@ impl ViewerWindow
         }
 
         var path = catch Path.absolute(view.fileName) { return; }
-        Path.normalize(&path)
+        Path.normalize(ref path)
 
         .privacy.track(path)
         .storeTextBookmarkFile(path, view.bookmarkIdentity, view.bookmarks.toSlice())
     }
 
-    internal mtd storeTextBookmarkFile(path: string, identity: string, bookmarks: const [..] Viewers.PlainText.Bookmark)
+    internal mtd storeTextBookmarkFile(path: string, identity: string, bookmarks: [..] const Viewers.PlainText.Bookmark)
     {
         if not path.count or not identity.count
         {
@@ -74,7 +74,7 @@ impl ViewerWindow
     private mtd restoreTextBookmarks(view: *Viewers.PlainText.Panel)
     {
         var path = catch Path.absolute(view.fileName) { return; }
-        Path.normalize(&path)
+        Path.normalize(ref path)
         if not .privacy.mayRemember(path)
         {
             view.bookmarksPersistable = false
@@ -98,7 +98,7 @@ impl ViewerWindow
             return
         }
 
-        let session = &.instances[.activeChoiceIndex]
+        let session = ref .instances[.activeChoiceIndex]
         if session.waitingForReading
         {
             // A second save can arrive while the first replacement is still establishing its scroll range.
@@ -124,7 +124,7 @@ impl ViewerWindow
             return
         }
 
-        let session = &.instances[.activeChoiceIndex]
+        let session = ref .instances[.activeChoiceIndex]
         if session.view != .currentView or (session.waitingForReading and not afterPaint)
         {
             return
@@ -210,7 +210,7 @@ impl ViewerWindow
            not .awaitingRetirement and
            Jpg.matchesFileName(.pendingFile)
         {
-            .choiceLoad.start(&.index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
+            .choiceLoad.start(ref .index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
         }
         else
         {
@@ -223,7 +223,7 @@ impl ViewerWindow
     mtd continueStartup()
     {
         defer .workspace?.finishSceneCaption()
-        .stopTimer(&.startupTimer)
+        .stopTimer(ref .startupTimer)
         if not .pendingFile.isEmpty()
         {
             .processQueuedFile()
@@ -274,7 +274,7 @@ impl ViewerWindow
             if .choiceLoad.fileName != .pendingFile
             {
                 discard .choiceLoad.finish()
-                .choiceLoad.start(&.index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
+                .choiceLoad.start(ref .index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
                 return
             }
 
@@ -338,14 +338,14 @@ impl ViewerWindow
             return
         }
 
-        .choiceLoad.start(&.index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
+        .choiceLoad.start(ref .index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
     }
 
     mtd chooseFile(newTab = false)
     {
         with var options: FileDlgOptions
         {
-            .state = &me.fileDlgState
+            .state = ref me.fileDlgState
             .mode  = .SelectFile
             .title = newTab ? appStrings().tab_OpenFile : appStrings().dlg_TitleOpen
             .confirmButtonText = appStrings().dlg_ButtonOpen
@@ -402,7 +402,7 @@ impl ViewerWindow
         .resetFolderReading()
         .stopSlide()
         .stillView = null
-        .stopTimer(&.fileWatchTimer)
+        .stopTimer(ref .fileWatchTimer)
 
         .searchBox.setText("", notify: false)
         .showEmpty(appStrings().ui_DropTitle)
@@ -491,7 +491,7 @@ impl ViewerWindow
             .discardOutgoingViewer()
         }
 
-        for &instance in .instances
+        for ref instance in .instances
         {
             if not instance.retireView()
             {
@@ -500,7 +500,7 @@ impl ViewerWindow
         }
 
         let keepCurrent = preserveVisible and .currentView != null
-        for &instance in .instances
+        for ref instance in .instances
         {
             if keepCurrent and instance.view == .currentView
             {
@@ -562,7 +562,7 @@ impl ViewerWindow
 
     // Presents `view` alone, without the actions, information, commands, or side panel of a
     // viewer.
-    private mtd resetCurrentViewer(view: *Wnd? = null)
+    private mtd resetCurrentViewer(view: maybe *Wnd = null)
     {
         .currentView     = view
         .currentActions  = null
@@ -576,7 +576,7 @@ impl ViewerWindow
     // Moves the host-owned panel toggle with the viewer it belongs to. The lens names it after
     // its panel and turns it on; the outline uses the left lane while other viewer panels use the
     // right lane.
-    private mtd setCurrentSidePanel(panel: *Wnd?, button: *IconButton?)
+    private mtd setCurrentSidePanel(panel: maybe *Wnd, button: maybe *IconButton)
     {
         if .currentSidePanelButton
         {
@@ -612,7 +612,7 @@ impl ViewerWindow
     }
 
     // A new document starts with no selected action when the previous one owned the keyboard.
-    private mtd clearFocusIn(roots: const [..] (*Wnd?))
+    private mtd clearFocusIn(roots: [..] const maybe *Wnd)
     {
         let focus = .focusedWindow()
         if not focus
@@ -682,14 +682,14 @@ impl ViewerWindow
     }
 
     // Swaps presentations only after the incoming progressive viewer has something to show.
-    mtd commitViewerTransition(expected: *Wnd? = null)
+    mtd commitViewerTransition(expected: maybe *Wnd = null)
     {
         if (not .outgoingView and not .explorerTransition) or .activeChoiceIndex >= .instances.count
         {
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.view or (expected and instance.view != expected)
         {
             return
@@ -713,7 +713,7 @@ impl ViewerWindow
             .refreshExplorerCaption()
         }
 
-        .adoptSession(&.instances[.activeChoiceIndex])
+        .adoptSession(ref .instances[.activeChoiceIndex])
         .armSlide()
         .currentView!.dockStyle = .Center
         if .currentCommands
@@ -742,7 +742,7 @@ impl ViewerWindow
             message = appStrings().ui_OpenStopped
         }
 
-        for &instance, index in .instances where instance.view == view
+        for ref instance, index in .instances where instance.view == view
         {
             if not instance.retireView()
             {
@@ -750,7 +750,7 @@ impl ViewerWindow
             }
 
             instance.destroyWindows()
-            instance[] = {}
+            deref instance = {}
 
             let errorView = ViewerErrorView.create(.documentPanel, message)
             errorView.dockStyle    = .Center
@@ -791,7 +791,7 @@ impl ViewerWindow
             return true
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.view or (not alreadyRetiring and (not instance.isLoading or not instance.isLoading()))
         {
             return true
@@ -803,7 +803,7 @@ impl ViewerWindow
         }
 
         instance.destroyWindows()
-        instance[] = {}
+        deref instance = {}
         .resetCurrentViewer()
         return true
     }
@@ -811,7 +811,7 @@ impl ViewerWindow
     // Ends the wait presentation at once, whatever its clocks say: the document it announced is gone.
     mtd stopLoadingIndicator()
     {
-        .stopTimer(&.loadingTimer)
+        .stopTimer(ref .loadingTimer)
 
         .loadingWantedSince = 0
         .hideLoadingOverlay()
@@ -838,7 +838,7 @@ impl ViewerWindow
         var wantOverlay = not .pendingFile.isEmpty() or (.currentView != null and not .pendingEmpty.isEmpty())
         if not loading and .activeChoiceIndex < .instances.count
         {
-            let instance = &.instances[.activeChoiceIndex]
+            let instance = ref .instances[.activeChoiceIndex]
             loading     = instance.view and instance.isLoading and instance.isLoading()
             wantOverlay = loading and
                           ((instance.needsLoadingOverlay and instance.needsLoadingOverlay()) or
@@ -894,7 +894,7 @@ impl ViewerWindow
         }
         else if not watching and .loadingTimer
         {
-            .stopTimer(&.loadingTimer)
+            .stopTimer(ref .loadingTimer)
         }
     }
 
@@ -902,7 +902,7 @@ impl ViewerWindow
     private mtd showCreatedChoice(index: u32)->bool
     {
         .hideCurrentSession()
-        let session = &.instances[index]
+        let session = ref .instances[index]
         session.releaseReadingPresentation()
         .adoptSession(session)
         .currentView!.show()
@@ -995,13 +995,13 @@ impl ViewerWindow
         }
 
         var next: ViewerSession
-        let plugin   = &.index.plugins[pluginIndex]
+        let plugin   = ref .index.plugins[pluginIndex]
         let splitter = me.mainSplitter
         with var pluginHost: ViewerPluginHost
         {
             .thumbnail       = me.thumbnailMode
             .embedded        = false
-            .session         = &next
+            .session         = ref next
             .documentParent  = me.documentPanel
             .sidePanelParent = splitter
             .sideSplitter    = splitter
@@ -1015,10 +1015,10 @@ impl ViewerWindow
             .hostServices    = viewerHostServices()
         }
 
-        let host: Viewer.Host = &pluginHost
-        catch next.create(plugin, host)
+        let host: Viewer.Host = ref pluginHost
+        catch next.create(plugin, host) as e
         {
-            next.failureReason = Viewer.failureText(Swag.err)
+            next.failureReason = Viewer.failureText(e)
             if next.failureReason.isEmpty()
             {
                 next.failureReason = appStrings().ui_OpenStopped
@@ -1061,7 +1061,7 @@ impl ViewerWindow
         let stage = .outgoingView != null or .explorerTransition
         if stage
         {
-            .stageIncoming(&next)
+            .stageIncoming(ref next)
         }
         else
         {
@@ -1072,7 +1072,7 @@ impl ViewerWindow
             }
 
             .hideCurrentSession()
-            .adoptSession(&next)
+            .adoptSession(ref next)
             .currentInfo?.show()
             .updateViewerBar()
         }
@@ -1152,8 +1152,8 @@ impl ViewerWindow
     mtd setFileViewer(file, defaultViewer, viewer: string)
     {
         var path = String.from(file)
-        Path.normalize(&path)
-        for &one, entry in .fileViewerChoices where Path.equals(one.file, path)
+        Path.normalize(ref path)
+        for ref one, entry in .fileViewerChoices where Path.equals(one.file, path)
         {
             if viewer == defaultViewer
             {
@@ -1176,8 +1176,8 @@ impl ViewerWindow
     mtd const fileViewer(file: string)->string
     {
         var path = String.from(file)
-        Path.normalize(&path)
-        for &one in .fileViewerChoices where Path.equals(one.file, path)
+        Path.normalize(ref path)
+        for ref one in .fileViewerChoices where Path.equals(one.file, path)
         {
             return one.viewer.toString()
         }
@@ -1273,7 +1273,7 @@ impl ViewerWindow
         {
             if .choices[selected].key == .readingState.viewer
             {
-                .readingState.applySettings(&.instances[selected])
+                .readingState.applySettings(ref .instances[selected])
                 .readingState.restoreSearch(me)
             }
 

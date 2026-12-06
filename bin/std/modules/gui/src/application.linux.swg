@@ -84,7 +84,7 @@ impl Application
 
         discard context.xcb_flush(connection)
         var descriptor = Linux.pollfd{context.xcb_get_file_descriptor(connection), Linux.POLLIN, 0}
-        let result     = Linux.poll(&descriptor, 1, cast(s32, (wait + 999) / 1000))
+        let result     = Linux.poll(ref descriptor, 1, cast(s32, (wait + 999) / 1000))
         if result < 0 and Linux.errno() != Linux.EINTR
         {
             expect LinuxDesktop.failNative(Linux.errno())
@@ -411,7 +411,7 @@ impl Application
                         var notice = SysUserEvent{}
                         notice.kind       = .TrayIcon
                         notice.trayAction = packet.detail == 1 ? .Activate : .ContextMenu
-                        surface.wnd.view.sendEvent(&notice)
+                        surface.wnd.view.sendEvent(ref notice)
                     }
                 }
 
@@ -488,7 +488,7 @@ impl Application
                                                                                  0,
                                                                                  context.screen.root,
                                                                                  (1 << 19) | (1 << 20),
-                                                                                 cast(const [*]u8, message)))
+                                                                                 cast([*] const u8, message)))
                     }
                 }
                 else if message.type == expect LinuxDesktop.atom(context, "_SWAG_GUI_MESSAGE")
@@ -497,7 +497,7 @@ impl Application
                     notice.kind      = .CustomMessage
                     notice.messageId = message.data[0]
                     notice.param     = cast(u64, message.data[1]) | (cast(u64, message.data[2]) << 32)
-                    surface.wnd.view.sendEvent(&notice)
+                    surface.wnd.view.sendEvent(ref notice)
                 }
             }
         }
@@ -515,7 +515,7 @@ impl Application
         }
     }
 
-    internal mtd surfaceAtNative(x, y: f32)->*Surface?
+    internal mtd surfaceAtNative(x, y: f32)->maybe *Surface
     {
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
@@ -574,8 +574,8 @@ namespace LinuxDesktop
 {
     internal func portableKey(context: *Context, code: u8, state: u16)->Input.Key
     {
-        var symbols: const [*]u32?
-        let count = context.xkb_keymap_key_get_syms_by_level(unwrap context.keyboardMap, code, 0, 0, &symbols)
+        var symbols: maybe [*] const u32
+        let count = context.xkb_keymap_key_get_syms_by_level(unwrap context.keyboardMap, code, 0, 0, ref symbols)
         if count <= 0 or not symbols
         {
             return .None
@@ -642,7 +642,7 @@ namespace LinuxDesktop
         if not pressed or not wasPressed
         {
             var event = KeyEvent{kind: pressed ? .Pressed : .Released, key: key, modifiers: modifiers}
-            target.sendEvent(&event)
+            target.sendEvent(ref event)
             if pressed and not event.accepted
             {
                 app.routeUnhandledKey(target, key, event.modifiers)
@@ -749,7 +749,7 @@ impl Application
                 break
             }
 
-            context.xcb_format_next(&formats)
+            context.xcb_format_next(ref formats)
         }
 
         if bits != 16 and bits != 24 and bits != 32
@@ -806,10 +806,10 @@ impl Application
                     return Color.fromRgb(channel(pixel, visual.red_mask), channel(pixel, visual.green_mask), channel(pixel, visual.blue_mask))
                 }
 
-                context.xcb_visualtype_next(&visuals)
+                context.xcb_visualtype_next(ref visuals)
             }
 
-            context.xcb_depth_next(&depths)
+            context.xcb_depth_next(ref depths)
         }
 
         expect LinuxDesktop.failNative(Linux.ENOTSUP)
@@ -846,7 +846,7 @@ impl Application
 
         var event = MouseEvent{kind: .Accept, surfacePos: target.screenToSurface(position)}
         event.target = target
-        .sendEventPrivate(&event, .mouseEnterWnd)
+        .sendEventPrivate(ref event, .mouseEnterWnd)
         target = event.target
         if not target
         {
@@ -891,6 +891,6 @@ impl Application
             .toolTip.hide()
         }
 
-        target.sendEvent(&event)
+        target.sendEvent(ref event)
     }
 }

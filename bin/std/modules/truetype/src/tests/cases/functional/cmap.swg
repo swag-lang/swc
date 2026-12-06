@@ -9,8 +9,8 @@ using Swag, Core
     faceData.programTables.cmap.add('A'_u32, 8)
     faceData.programTables.cmap.add('B'_u32, 9)
 
-    Swag.require(expect lookupGlyphIndex(&faceData, 'A'_u32) == 8)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'B'_u32) == 0)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'A'_u32) == 8)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'B'_u32) == 0)
 }
 
 func makeCmap8Fixture(setSupplementaryFlag: bool)->Array!{u8}
@@ -23,18 +23,18 @@ func makeCmap8Fixture(setSupplementaryFlag: bool)->Array!{u8}
 
     let subTable = 12_u64
     cmap[subTable + 1] = 8
-    writeBigU32(&cmap, subTable + 4, 8232)
-    writeBigU32(&cmap, subTable + 8204, 2)
+    writeBigU32(ref cmap, subTable + 4, 8232)
+    writeBigU32(ref cmap, subTable + 8204, 2)
 
     let bmpGroup = subTable + 8208
-    writeBigU32(&cmap, bmpGroup, 'A'_u32)
-    writeBigU32(&cmap, bmpGroup + 4, 'C'_u32)
-    writeBigU32(&cmap, bmpGroup + 8, 7)
+    writeBigU32(ref cmap, bmpGroup, 'A'_u32)
+    writeBigU32(ref cmap, bmpGroup + 4, 'C'_u32)
+    writeBigU32(ref cmap, bmpGroup + 8, 7)
 
     let supplementaryGroup = bmpGroup + 12
-    writeBigU32(&cmap, supplementaryGroup, 0xD83D_DE00)
-    writeBigU32(&cmap, supplementaryGroup + 4, 0xD83D_DE01)
-    writeBigU32(&cmap, supplementaryGroup + 8, 20)
+    writeBigU32(ref cmap, supplementaryGroup, 0xD83D_DE00)
+    writeBigU32(ref cmap, supplementaryGroup + 4, 0xD83D_DE01)
+    writeBigU32(ref cmap, supplementaryGroup + 8, 20)
 
     if setSupplementaryFlag
     {
@@ -72,8 +72,8 @@ func makeCmap13Fixture()->Array!{u8}
         0x00, 0x00, 0x00, 0x02,
         0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14,
         0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x48])
-    addCmap13Subtable(&cmap, 3, 20)
-    addCmap13Subtable(&cmap, 9, 20)
+    addCmap13Subtable(ref cmap, 3, 20)
+    addCmap13Subtable(ref cmap, 9, 20)
     return cmap
 }
 
@@ -101,7 +101,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.face.setGlyphCount(8)
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -112,7 +112,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         0x00, 0x00, 0x00, 0x01,
         0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0C])
     cmap.add(Cmap12Fixture)
-    writeBigU32(&cmap, 12 + 24, 8)
+    writeBigU32(ref cmap, 12 + 24, 8)
 
     var faceData: FaceImpl
     faceData.fontData.add(cmap.toSlice())
@@ -120,7 +120,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.face.setGlyphCount(8)
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -141,14 +141,14 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         0x00, 0x00, 0x00, 0x01,
         0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0C])
     cmap.add(Cmap4Fixture)
-    writeBigU16(&cmap, 14, 18)
+    writeBigU16(ref cmap, 14, 18)
 
     var faceData: FaceImpl
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -169,14 +169,14 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         0x00, 0x00, 0x00, 0x01,
         0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0C])
     cmap.add(Cmap6Fixture)
-    writeBigU16(&cmap, 14, 12)
+    writeBigU16(ref cmap, 14, 12)
 
     var faceData: FaceImpl
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -200,7 +200,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: cmap.count})
     faceData.face.setGlyphCount(8)
 
-    discard expect parseCMap(&faceData, false)
+    discard expect parseCMap(ref faceData, false)
     Swag.require(faceData.face.charMap.platformID == 0)
     Swag.require(faceData.face.charMap.encodingID == 4)
     Swag.require(faceData.cmapFormat == 12)
@@ -217,7 +217,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: Cmap.count})
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     let error = rejected.value()
     Swag.require(error != null)
 }
@@ -241,7 +241,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.face.setGlyphCount(8)
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -258,7 +258,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: Cmap.count})
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -271,29 +271,29 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(22)
 
-    discard expect parseCMap(&faceData, false)
+    discard expect parseCMap(ref faceData, false)
     Swag.require(faceData.cmapFormat == 8)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'B'_u32) == 8)
-    Swag.require(expect lookupGlyphIndex(&faceData, 0x1F600) == 20)
-    Swag.require(expect lookupGlyphIndex(&faceData, 0x1F601) == 21)
-    Swag.require(expect lookupGlyphIndex(&faceData, 0x1F602) == 0)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'B'_u32) == 8)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 0x1F600) == 20)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 0x1F601) == 21)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 0x1F602) == 0)
 
     var withoutFlag = makeCmap8Fixture(false)
     var unflagged: FaceImpl
     unflagged.fontData.add(withoutFlag.toSlice())
     unflagged.tables.add({tag: TAG_CMAP, length: cast(u32, withoutFlag.count)})
     unflagged.face.setGlyphCount(22)
-    discard expect parseCMap(&unflagged, false)
-    Swag.require(expect lookupGlyphIndex(&unflagged, 0x1F600) == 0)
+    discard expect parseCMap(ref unflagged, false)
+    Swag.require(expect lookupGlyphIndex(ref unflagged, 0x1F600) == 0)
 
     var malformedCmap = makeCmap8Fixture(true)
-    writeBigU32(&malformedCmap, 12 + 8204, 3)
+    writeBigU32(ref malformedCmap, 12 + 8204, 3)
     var malformed: FaceImpl
     malformed.fontData.add(malformedCmap.toSlice())
     malformed.tables.add({tag: TAG_CMAP, length: cast(u32, malformedCmap.count)})
     malformed.face.setGlyphCount(22)
     var rejected: Swag.Error
-    discard catch parseCMap(&malformed, false) as rejected
+    discard catch parseCMap(ref malformed, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -305,34 +305,34 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     let groupOffset = 12_u64 + 8208 + 12
 
     // The second group's start overlaps the first group's end.
-    writeBigU32(&cmap, groupOffset, 'C'_u32)
-    writeBigU32(&cmap, groupOffset + 4, 'C'_u32)
+    writeBigU32(ref cmap, groupOffset, 'C'_u32)
+    writeBigU32(ref cmap, groupOffset + 4, 'C'_u32)
     var faceData: FaceImpl
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(22)
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 
     cmap = makeCmap8Fixture(true)
-    writeBigU32(&cmap, groupOffset + 4, 0xD83D_D800)
+    writeBigU32(ref cmap, groupOffset + 4, 0xD83D_D800)
     var invalidPair: FaceImpl
     invalidPair.fontData.add(cmap.toSlice())
     invalidPair.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     invalidPair.face.setGlyphCount(22)
     rejected = {}
-    discard catch parseCMap(&invalidPair, false) as rejected
+    discard catch parseCMap(ref invalidPair, false) into rejected
     Swag.require(rejected.value() != null)
 
     cmap = makeCmap8Fixture(true)
-    writeBigU32(&cmap, groupOffset + 8, 21)
+    writeBigU32(ref cmap, groupOffset + 8, 21)
     var missingGlyph: FaceImpl
     missingGlyph.fontData.add(cmap.toSlice())
     missingGlyph.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     missingGlyph.face.setGlyphCount(22)
     rejected = {}
-    discard catch parseCMap(&missingGlyph, false) as rejected
+    discard catch parseCMap(ref missingGlyph, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -349,7 +349,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: Cmap.count})
 
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -432,21 +432,21 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         var cmap: Array!{u8}
         cmap.add([0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0C])
         cmap.resize(Records + GroupCount * RecordSize)
-        writeBigU16(&cmap, 12, format)
-        writeBigU32(&cmap, 16, 16 + GroupCount * 12)
-        writeBigU32(&cmap, 24, GroupCount)
+        writeBigU16(ref cmap, 12, format)
+        writeBigU32(ref cmap, 16, 16 + GroupCount * 12)
+        writeBigU32(ref cmap, 24, GroupCount)
         for group in GroupCount
         {
             let record = Records + group * RecordSize
-            writeBigU32(&cmap, record, cast(u32, 2 * group))
-            writeBigU32(&cmap, record + 4, cast(u32, 2 * group + 1))
-            writeBigU32(&cmap, record + 8, cast(u32, group + 1))
+            writeBigU32(ref cmap, record, cast(u32, 2 * group))
+            writeBigU32(ref cmap, record + 4, cast(u32, 2 * group + 1))
+            writeBigU32(ref cmap, record + 8, cast(u32, group + 1))
         }
 
         var valid: FaceImpl
-        expect parseTestCmap(&valid, cmap)
-        Swag.require(expect lookupGlyphIndex(&valid, 0) == 1)
-        Swag.require(expect lookupGlyphIndex(&valid, 9) == (format == 12 ? 6 : 5))
+        expect parseTestCmap(ref valid, cmap)
+        Swag.require(expect lookupGlyphIndex(ref valid, 0) == 1)
+        Swag.require(expect lookupGlyphIndex(ref valid, 9) == (format == 12 ? 6 : 5))
 
         const Changes = [
             {offset: Records + 4 * RecordSize,     value: 7_u32},
@@ -455,17 +455,17 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         for change in Changes
         {
             var malformed = cmap
-            writeBigU32(&malformed, change.offset, change.value)
+            writeBigU32(ref malformed, change.offset, change.value)
             var face:     FaceImpl
             var rejected: Swag.Error
-            catch parseTestCmap(&face, malformed) as rejected
+            catch parseTestCmap(ref face, malformed) into rejected
             Swag.require(rejected.value() != null)
         }
 
-        writeBigU32(&cmap, Records + 5 * RecordSize + 8, 31)
+        writeBigU32(ref cmap, Records + 5 * RecordSize + 8, 31)
         var limit:    FaceImpl
         var rejected: Swag.Error
-        catch parseTestCmap(&limit, cmap) as rejected
+        catch parseTestCmap(ref limit, cmap) into rejected
         Swag.require((rejected.value() != null) == (format == 12))
     }
 }
@@ -474,18 +474,18 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
 #test
 {
     var faceData: FaceImpl
-    expect parseTestCmap(&faceData, makeCmap13Fixture())
+    expect parseTestCmap(ref faceData, makeCmap13Fixture())
 
     Swag.require(faceData.cmapFormat == 13)
     Swag.require(faceData.face.charMap.platformID == 0)
     Swag.require(faceData.face.charMap.encodingID == 4)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'A'_u32) == 9)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'C'_u32) == 9)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'E'_u32) == 20)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'F'_u32) == 20)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'G'_u32) == 0)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'D'_u32) == 0)
-    Swag.require(expect lookupGlyphIndex(&faceData, 'Z'_u32) == 0)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'A'_u32) == 9)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'C'_u32) == 9)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'E'_u32) == 20)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'F'_u32) == 20)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'G'_u32) == 0)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'D'_u32) == 0)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 'Z'_u32) == 0)
 }
 
 // Format-13 groups must fit their extent, be sorted and non-overlapping, and name
@@ -497,11 +497,11 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.face.setGlyphCount(32)
 
     // The declared groups exceed the Unicode subtable's available records.
-    writeBigU32(&malformed, 72 + 12, 4)
+    writeBigU32(ref malformed, 72 + 12, 4)
     faceData.fontData.add(malformed.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     var rejected: Swag.Error
-    discard catch parseCMap(&faceData, false) as rejected
+    discard catch parseCMap(ref faceData, false) into rejected
     Swag.require(rejected.value() != null)
 
     malformed         = makeCmap13Fixture()
@@ -511,47 +511,47 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     reserved.fontData.add(malformed.toSlice())
     reserved.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     rejected = {}
-    discard catch parseCMap(&reserved, false) as rejected
+    discard catch parseCMap(ref reserved, false) into rejected
     Swag.require(rejected.value() != null)
 
     malformed = makeCmap13Fixture()
-    writeBigU32(&malformed, 72 + 28, 0x43)
+    writeBigU32(ref malformed, 72 + 28, 0x43)
     var overlapping: FaceImpl
     overlapping.face.setGlyphCount(32)
     overlapping.fontData.add(malformed.toSlice())
     overlapping.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     rejected = {}
-    discard catch parseCMap(&overlapping, false) as rejected
+    discard catch parseCMap(ref overlapping, false) into rejected
     Swag.require(rejected.value() != null)
 
     malformed = makeCmap13Fixture()
-    writeBigU32(&malformed, 72 + 32, 0x110000)
+    writeBigU32(ref malformed, 72 + 32, 0x110000)
     var invalidUnicode: FaceImpl
     invalidUnicode.face.setGlyphCount(32)
     invalidUnicode.fontData.add(malformed.toSlice())
     invalidUnicode.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     rejected = {}
-    discard catch parseCMap(&invalidUnicode, false) as rejected
+    discard catch parseCMap(ref invalidUnicode, false) into rejected
     Swag.require(rejected.value() != null)
 
     malformed = makeCmap13Fixture()
-    writeBigU32(&malformed, 72 + 36, 32)
+    writeBigU32(ref malformed, 72 + 36, 32)
     var invalidGlyph: FaceImpl
     invalidGlyph.face.setGlyphCount(32)
     invalidGlyph.fontData.add(malformed.toSlice())
     invalidGlyph.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     rejected = {}
-    discard catch parseCMap(&invalidGlyph, false) as rejected
+    discard catch parseCMap(ref invalidGlyph, false) into rejected
     Swag.require(rejected.value() != null)
 
     malformed = makeCmap13Fixture()
-    writeBigU32(&malformed, 72 + 4, 56)
+    writeBigU32(ref malformed, 72 + 4, 56)
     var truncated: FaceImpl
     truncated.face.setGlyphCount(32)
     truncated.fontData.add(malformed.toSlice())
     truncated.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     rejected = {}
-    discard catch parseCMap(&truncated, false) as rejected
+    discard catch parseCMap(ref truncated, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -575,27 +575,27 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(10)
 
-    discard expect parseCMap(&faceData, false)
+    discard expect parseCMap(ref faceData, false)
     Swag.require(faceData.cmapFormat == 10)
-    Swag.require(expect lookupGlyphIndex(&faceData, 0x1F602) == 9)
+    Swag.require(expect lookupGlyphIndex(ref faceData, 0x1F602) == 9)
 
     // The declared glyph array must fit within the format-10 subtable extent.
-    writeBigU32(&cmap, 28, 4)
+    writeBigU32(ref cmap, 28, 4)
     var malformed: FaceImpl
     malformed.fontData.add(cmap.toSlice())
     malformed.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     var rejected: Swag.Error
-    discard catch parseCMap(&malformed, false) as rejected
+    discard catch parseCMap(ref malformed, false) into rejected
     Swag.require(rejected.value() != null)
 
     // A mapped index outside the face resolves to the conventional missing glyph.
-    writeBigU32(&cmap, 28, 3)
+    writeBigU32(ref cmap, 28, 3)
     var invalidGlyph: FaceImpl
     invalidGlyph.fontData.add(cmap.toSlice())
     invalidGlyph.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     invalidGlyph.face.setGlyphCount(9)
-    discard expect parseCMap(&invalidGlyph, false)
-    Swag.require(expect lookupGlyphIndex(&invalidGlyph, 0x1F602) == 0)
+    discard expect parseCMap(ref invalidGlyph, false)
+    Swag.require(expect lookupGlyphIndex(ref invalidGlyph, 0x1F602) == 0)
 }
 
 // The subtable format outranks the platform score, so a Macintosh format-4 record
@@ -616,7 +616,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
 
-    discard expect parseCMap(&faceData, false)
+    discard expect parseCMap(ref faceData, false)
     Swag.require(faceData.cmapFormat == 4)
     Swag.require(faceData.face.charMap.platformID == 1)
 }
@@ -628,28 +628,28 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(CmapVariationFixture)
     faceData.tables.add({tag: TAG_CMAP, length: CmapVariationFixture.count})
 
-    discard expect parseCMap(&faceData, false)
+    discard expect parseCMap(ref faceData, false)
     Swag.require(faceData.cmapFormat == 4)
     Swag.require(faceData.face.charMap.platformID == 3)
     Swag.require(faceData.variationCMap != null)
 
     // U+FE0F names a distinct glyph for U+0042 and nothing for U+0041.
-    let variant = expect lookupVariationGlyph(&faceData, 0x42, 0xFE0F)
+    let variant = expect lookupVariationGlyph(ref faceData, 0x42, 0xFE0F)
     Swag.require(variant == 42)
 
-    let unregistered = expect lookupVariationGlyph(&faceData, 0x41, 0xFE0F)
+    let unregistered = expect lookupVariationGlyph(ref faceData, 0x41, 0xFE0F)
     Swag.require(unregistered == 0)
 
     // U+FE0E declares U+0041 through U+0043 to keep their default glyph, so the
     // sequence exists but resolves through the ordinary map.
-    let byDefault = expect lookupVariationGlyph(&faceData, 0x41, 0xFE0E)
+    let byDefault = expect lookupVariationGlyph(ref faceData, 0x41, 0xFE0E)
     Swag.require(byDefault == 0)
 
-    Swag.require(expect hasVariationSequence(&faceData, 0x41, 0xFE0E))
-    Swag.require(expect hasVariationSequence(&faceData, 0x43, 0xFE0E))
-    Swag.require(not expect hasVariationSequence(&faceData, 0x44, 0xFE0E))
-    Swag.require(expect hasVariationSequence(&faceData, 0x42, 0xFE0F))
-    Swag.require(not expect hasVariationSequence(&faceData, 0x41, 0xFF01))
+    Swag.require(expect hasVariationSequence(ref faceData, 0x41, 0xFE0E))
+    Swag.require(expect hasVariationSequence(ref faceData, 0x43, 0xFE0E))
+    Swag.require(not expect hasVariationSequence(ref faceData, 0x44, 0xFE0E))
+    Swag.require(expect hasVariationSequence(ref faceData, 0x42, 0xFE0F))
+    Swag.require(not expect hasVariationSequence(ref faceData, 0x41, 0xFF01))
 }
 
 // Format-14 selector records and their nested lists stay within the declared extent.
@@ -657,24 +657,24 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
 {
     var malformed: Array!{u8}
     malformed.add(CmapVariationFixture)
-    writeBigU32(&malformed, 54, 30)     // Two selector records need at least 32 bytes.
+    writeBigU32(ref malformed, 54, 30)     // Two selector records need at least 32 bytes.
 
     var shortRecords: FaceImpl
     shortRecords.fontData.add(malformed.toSlice())
     shortRecords.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     var rejected: Swag.Error
-    discard catch parseCMap(&shortRecords, false) as rejected
+    discard catch parseCMap(ref shortRecords, false) into rejected
     Swag.require(rejected.value() != null)
 
     malformed = {}
     malformed.add(CmapVariationFixture)
-    writeBigU32(&malformed, 65, 48)     // The default range count cannot fit at this offset.
+    writeBigU32(ref malformed, 65, 48)     // The default range count cannot fit at this offset.
 
     var shortList: FaceImpl
     shortList.fontData.add(malformed.toSlice())
     shortList.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
     rejected = {}
-    discard catch parseCMap(&shortList, false) as rejected
+    discard catch parseCMap(ref shortList, false) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -705,22 +705,22 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     first.fontSource = source
     first.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     first.face.setGlyphCount(8)
-    expect parseCMap(&first, false)
+    expect parseCMap(ref first, false)
     Swag.require(first.cmapFormat == 12)
-    Swag.require(expect lookupGlyphIndex(&first, 0x10000) == 7)
+    Swag.require(expect lookupGlyphIndex(ref first, 0x10000) == 7)
 
     var second: FaceImpl
     second.fontSource = source
     second.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     second.face.setGlyphCount(7)
     var rejected: Swag.Error
-    discard catch parseCMap(&second, false) as rejected
+    discard catch parseCMap(ref second, false) into rejected
     Swag.require(rejected.value() != null)
 
     second.face.setGlyphCount(8)
-    expect parseCMap(&second, false)
+    expect parseCMap(ref second, false)
     Swag.require(second.cmapFormat == 12)
-    Swag.require(expect lookupGlyphIndex(&second, 0x10000) == 7)
+    Swag.require(expect lookupGlyphIndex(ref second, 0x10000) == 7)
 }
 
 // Visiting a grouped map skips glyph zero and the surrogate interval.
@@ -731,27 +731,27 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     cmap[3]  = 1
     cmap[7]  = 4
     cmap[11] = 12
-    writeBigU16(&cmap, 12, 12)
-    writeBigU32(&cmap, 16, 52)
-    writeBigU32(&cmap, 24, 3)
-    writeBigU32(&cmap, 28, 0x41)
-    writeBigU32(&cmap, 32, 0x43)
-    writeBigU32(&cmap, 40, 0xD7FF)
-    writeBigU32(&cmap, 44, 0xE001)
-    writeBigU32(&cmap, 48, 10)
-    writeBigU32(&cmap, 52, 0x1F600)
-    writeBigU32(&cmap, 56, 0x1F601)
-    writeBigU32(&cmap, 60, 4)
+    writeBigU16(ref cmap, 12, 12)
+    writeBigU32(ref cmap, 16, 52)
+    writeBigU32(ref cmap, 24, 3)
+    writeBigU32(ref cmap, 28, 0x41)
+    writeBigU32(ref cmap, 32, 0x43)
+    writeBigU32(ref cmap, 40, 0xD7FF)
+    writeBigU32(ref cmap, 44, 0xE001)
+    writeBigU32(ref cmap, 48, 10)
+    writeBigU32(ref cmap, 52, 0x1F600)
+    writeBigU32(ref cmap, 56, 0x1F601)
+    writeBigU32(ref cmap, 60, 4)
 
     var faceData: FaceImpl
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(3000)
-    expect parseCMap(&faceData, false)
+    expect parseCMap(ref faceData, false)
 
     var characters: Array!{rune}
     var glyphs:     Array!{u32}
-    faceData.face.visitCharacters(0, func|&characters, &glyphs|(character: rune, glyphIndex: u32)->bool
+    faceData.face.visitCharacters(0, func|ref characters, ref glyphs|(character: rune, glyphIndex: u32)->bool
     {
         characters.add(character)
         glyphs.add(glyphIndex)
@@ -760,14 +760,14 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
 
     const Expected: [7] rune = ['B', 'C', cast(rune, 0xD7FF), cast(rune, 0xE000),
                                 cast(rune, 0xE001), cast(rune, 0x1F600), cast(rune, 0x1F601)]
-    Swag.require(Slice.equals(characters.toSlice(), cast(const [..] rune, Expected)))
+    Swag.require(Slice.equals(characters.toSlice(), cast([..] const rune, Expected)))
     for character, index in characters
     {
         Swag.require(glyphs[index] == faceData.face.glyphIndex(character))
     }
 
     var visited = 0_u32
-    faceData.face.visitCharacters(0xD800, func|&visited|(character: rune, glyphIndex: u32)->bool
+    faceData.face.visitCharacters(0xD800, func|ref visited|(character: rune, glyphIndex: u32)->bool
     {
         Swag.require(character == 0xE000 and glyphIndex == 2059)
         visited += 1
@@ -780,10 +780,10 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
 #test
 {
     var faceData: FaceImpl
-    expect parseTestCmap(&faceData, makeCmap13Fixture())
+    expect parseTestCmap(ref faceData, makeCmap13Fixture())
     var codes:  Array!{rune}
     var glyphs: Array!{u32}
-    faceData.face.visitCharacters('B', func|&codes, &glyphs|(character: rune, glyphIndex: u32)->bool
+    faceData.face.visitCharacters('B', func|ref codes, ref glyphs|(character: rune, glyphIndex: u32)->bool
     {
         codes.add(character)
         glyphs.add(glyphIndex)
@@ -791,8 +791,8 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     })
     const Codes:  [4] rune = ['B', 'C', 'E', 'F']
     const Glyphs: [4] u32  = [9, 9, 20, 20]
-    Swag.require(Slice.equals(codes.toSlice(), cast(const [..] rune, Codes)))
-    Swag.require(Slice.equals(glyphs.toSlice(), cast(const [..] u32, Glyphs)))
+    Swag.require(Slice.equals(codes.toSlice(), cast([..] const rune, Codes)))
+    Swag.require(Slice.equals(glyphs.toSlice(), cast([..] const u32, Glyphs)))
 }
 
 // Format-4 visitation agrees with lookup for array entries, deltas and overlapping segments.
@@ -805,34 +805,34 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     cmap[5]  = 3
     cmap[7]  = 1
     cmap[11] = 12
-    writeBigU16(&cmap, Subtable, 4)
-    writeBigU16(&cmap, Subtable + 2, 48)
-    writeBigU16(&cmap, Subtable + 6, 6)
-    writeBigU16(&cmap, Subtable + 14, 0x44)
-    writeBigU16(&cmap, Subtable + 16, 0x45)
-    writeBigU16(&cmap, Subtable + 18, 0xFFFF)
-    writeBigU16(&cmap, Subtable + 22, 0x41)
-    writeBigU16(&cmap, Subtable + 24, 0x43)
-    writeBigU16(&cmap, Subtable + 26, 0xFFFF)
-    writeBigU16(&cmap, Subtable + 28, 2)
-    writeBigU16(&cmap, Subtable + 30, 0xFFC6)
-    writeBigU16(&cmap, Subtable + 32, 1)
-    writeBigU16(&cmap, Subtable + 34, 6)
-    writeBigU16(&cmap, Subtable + 40, 2)
-    writeBigU16(&cmap, Subtable + 44, 4)
-    writeBigU16(&cmap, Subtable + 46, 0xFFFF)
+    writeBigU16(ref cmap, Subtable, 4)
+    writeBigU16(ref cmap, Subtable + 2, 48)
+    writeBigU16(ref cmap, Subtable + 6, 6)
+    writeBigU16(ref cmap, Subtable + 14, 0x44)
+    writeBigU16(ref cmap, Subtable + 16, 0x45)
+    writeBigU16(ref cmap, Subtable + 18, 0xFFFF)
+    writeBigU16(ref cmap, Subtable + 22, 0x41)
+    writeBigU16(ref cmap, Subtable + 24, 0x43)
+    writeBigU16(ref cmap, Subtable + 26, 0xFFFF)
+    writeBigU16(ref cmap, Subtable + 28, 2)
+    writeBigU16(ref cmap, Subtable + 30, 0xFFC6)
+    writeBigU16(ref cmap, Subtable + 32, 1)
+    writeBigU16(ref cmap, Subtable + 34, 6)
+    writeBigU16(ref cmap, Subtable + 40, 2)
+    writeBigU16(ref cmap, Subtable + 44, 4)
+    writeBigU16(ref cmap, Subtable + 46, 0xFFFF)
 
     for attempt in 2
     {
         if attempt
         {
             // Older faces can carry unusual segment order. Keep their lookup results.
-            writeBigU16(&cmap, Subtable + 14, 0x45)
-            writeBigU16(&cmap, Subtable + 16, 0x44)
+            writeBigU16(ref cmap, Subtable + 14, 0x45)
+            writeBigU16(ref cmap, Subtable + 16, 0x44)
         }
 
         var faceData: FaceImpl
-        expect parseTestCmap(&faceData, cmap)
+        expect parseTestCmap(ref faceData, cmap)
         var expected: Array!{rune}
         for code in 0x42_u32 to 0x45
         {
@@ -846,12 +846,12 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         if not attempt
         {
             const Codes: [3] rune = ['C', 'D', 'E']
-            Swag.require(Slice.equals(expected.toSlice(), cast(const [..] rune, Codes)))
+            Swag.require(Slice.equals(expected.toSlice(), cast([..] const rune, Codes)))
         }
 
-        let face = &faceData.face
+        let face = ref faceData.face
         var visited: Array!{rune}
-        face.visitCharacters(0x42, func|face, &visited|(character: rune, glyphIndex: u32)->bool
+        face.visitCharacters(0x42, func|face, ref visited|(character: rune, glyphIndex: u32)->bool
         {
             Swag.require(face.glyphIndex(character) == glyphIndex)
             visited.add(character)

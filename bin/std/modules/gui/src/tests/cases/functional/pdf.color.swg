@@ -3,10 +3,10 @@
 using Core, Pixel, Pdf
 
 // Paints one filled rectangle per content fragment and returns the color each one carries.
-private func filledColors(resources: string, content: string, extra: const [..] u8)->Array!{Color}
+private func filledColors(resources: string, content: string, extra: [..] const u8)->Array!{Color}
 {
     var result: #returntype
-    let document = expect Document.decode(singlePagePdf(resources, cast(const [..] u8, content), extra).toSlice())
+    let document = expect Document.decode(singlePagePdf(resources, cast([..] const u8, content), extra).toSlice())
     for item in document.pages[0].items where item.kind == .Path
     {
         result.add(item.itemFillColor())
@@ -30,7 +30,7 @@ private func filledColors(resources: string, content: string, extra: const [..] 
 #test
 {
     var extra: Array!{u8}
-    addObject(&extra, 5, "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 1 0] /N 1 >>")
+    addObject(ref extra, 5, "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 1 0] /N 1 >>")
 
     let resources = "/ColorSpace << /CsGray /DeviceGray /CsCmyk /DeviceCMYK /CsSpot [/Separation /Spot /DeviceCMYK 5 0 R] >>"
     let content = #raw """
@@ -80,7 +80,7 @@ private func filledColors(resources: string, content: string, extra: const [..] 
 // A stroke whose own space is sound survives the loss of the fill beside it.
 #test
 {
-    let document = expect Document.decode(singlePagePdf("", cast(const [..] u8, "/Pattern cs 1 0 0 RG 0 0 5 5 re B"), "").toSlice())
+    let document = expect Document.decode(singlePagePdf("", cast([..] const u8, "/Pattern cs 1 0 0 RG 0 0 5 5 re B"), "").toSlice())
     let item     = onlyItem(document.pages[0], .Path)
     Swag.require(not item.hasFill)
     Swag.require(item.pathStrokeWidth() == 1)
@@ -99,10 +99,10 @@ private func filledColors(resources: string, content: string, extra: const [..] 
 #test
 {
     var extra: Array!{u8}
-    addObject(&extra, 5, "<< /Type /ExtGState /LW 7 >>")
+    addObject(ref extra, 5, "<< /Type /ExtGState /LW 7 >>")
 
     let content  = "/GS0 gs 0 0 5 5 re S"
-    let document = expect Document.decode(singlePagePdf("/ExtGState << /GS0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/ExtGState << /GS0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let item     = onlyItem(document.pages[0], .Path)
     Swag.require(item.pathStrokeWidth() == 7)
 }

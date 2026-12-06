@@ -19,7 +19,7 @@ using Swag, Core
         Swag.require(decoded.width == image.width and
                      decoded.height == image.height and
                      decoded.pixelFormat == image.pixelFormat)
-        let samples = cast(const [*]u16, decoded.pixels.storage())
+        let samples = cast([*] const u16, decoded.pixels.storage())
         for i in image.byteCount / 2
         {
             let expected = pixels[i] == 0x8000 ? 0_u16 : pixels[i]

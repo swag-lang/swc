@@ -38,20 +38,20 @@ using Swag, Core
     var packet:  Array!{u8}
     for block in 12
     {
-        Swag.require(expect encoder.push(Swag.makeSlice(&source[block * 2 * 1_024], 2 * 1_024), &packet) == 1_024)
+        Swag.require(expect encoder.push(Swag.makeSlice(ref source[block * 2 * 1_024], 2 * 1_024), ref packet) == 1_024)
         Swag.require(packet.count > 0 and packet.count < 8_191)
         packets.add({encoded.count, cast(u32, packet.count), 1_024})
         encoded.add(packet.toSlice())
     }
 
-    Swag.require(expect encoder.finish(&packet) and encoder.lastPacketValidFrames() == 0)
+    Swag.require(expect encoder.finish(ref packet) and encoder.lastPacketValidFrames() == 0)
     packets.add({encoded.count, cast(u32, packet.count), 1_024})
     encoded.add(packet.toSlice())
-    Swag.require(not expect encoder.finish(&packet))
+    Swag.require(not expect encoder.finish(ref packet))
     discard expect File.writeAllBytes(path.toString(), encoded.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 44_100, 2, packets.count * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

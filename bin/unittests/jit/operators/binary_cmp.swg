@@ -89,7 +89,7 @@ enum CmpEnum: u16
 
 #test
 {
-    func cmpPointer(a: *void?, b: *void?)->bool { return a != b }
+    func cmpPointer(a: maybe *void, b: maybe *void)->bool { return a != b }
     const V0 = #run cmpPointer(cast(*void, 0x1234_u64), cast(*void, 0x5678_u64))
     const V1 = #run cmpPointer(cast(*void, 0x1234_u64), cast(*void, 0x1234_u64))
     const V2 = #run cmpPointer(null, cast(*void, 0x1_u64))
@@ -200,13 +200,13 @@ enum CmpEnum: u16
 
 #test
 {
-    func cmpLogicalPointer(p: *void?, flag: bool)->bool
+    func cmpLogicalPointer(p: maybe *void, flag: bool)->bool
     {
         return p and flag
     }
 
     const V0 = #run cmpLogicalPointer(cast(*void, 0x1_u64), true)
-    const V1 = #run cmpLogicalPointer(cast(*void?, 0_u64), true)
+    const V1 = #run cmpLogicalPointer(cast(maybe *void, 0_u64), true)
     const V2 = #run cmpLogicalPointer(cast(*void, 0x1_u64), false)
     #assert(V0)
     #assert(not V1)
@@ -262,7 +262,7 @@ enum CmpEnum: u16
 
 #test
 {
-    func cmpLogicalStressPtr(p: *void?, q: *void?, x: s32, y: s32, flag: bool)->s32
+    func cmpLogicalStressPtr(p: maybe *void, q: maybe *void, x: s32, y: s32, flag: bool)->s32
     {
         var acc: s32 = 0
         if p and (x < y or flag)
@@ -346,7 +346,7 @@ impl ICompareAllocator for CompareAllocator
 
 struct CompareAllocatorHolder
 {
-    allocator: ICompareAllocator?
+    allocator: maybe ICompareAllocator
 }
 
 impl CompareAllocatorHolder

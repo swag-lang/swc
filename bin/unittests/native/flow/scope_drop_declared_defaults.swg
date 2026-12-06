@@ -95,7 +95,7 @@ struct ScopeRequiresInit
     {
         var value: ScopeRequiresInit
         value.handle = ScopeDropHandle{live: true}
-        value.target = &slot
+        value.target = ref slot
     }
     Swag.require(g_scopeDropCount == 1)
 }

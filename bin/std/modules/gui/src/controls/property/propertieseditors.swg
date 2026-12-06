@@ -18,7 +18,7 @@ using Core, Pixel
 interface IPropertyEditor
 {
     // Returns whether this editor handles a field of type `type`.
-    mtd canEdit(type: typeinfo?)->bool
+    mtd canEdit(type: maybe typeinfo)->bool
 
     // Builds the editor rows for `value`, the field at `data`, under `parent`, and returns the created row.
     //
@@ -30,7 +30,7 @@ interface IPropertyEditor
     // An editor is a stateless singleton invoked on a null instance, like `canEdit`, so `me`
     // carries no per-field state: read any per-field configuration from the attributes of
     // `value`, and wire `data`, the row, and `list` into the widget callbacks.
-    mtd construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem
+    mtd construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem
 }
 
 // One registered editor of the property grid.
@@ -41,7 +41,7 @@ internal struct PropertyEditorReg
 {
     public
     {
-        type: const *Swag.TypeInfoStruct     // Implementing type.
+        type: *const Swag.TypeInfoStruct     // Implementing type.
         itf:  IPropertyEditor     // Interface over a null instance, for `canEdit` queries.
     }
 }
@@ -60,7 +60,7 @@ impl Properties
     // The body is kept to `#typeof` and `Swag.makeInterface`, and delegates the registry mutation
     // to the non-generic `addEditor`: this generic is instantiated in the caller's module, which
     // cannot see the module-internal `editors` static — `addEditor`, compiled here, can.
-    func(T) registerEditor()
+    func registerEditor!{T}()
     {
         #assert(Reflection.hasInterface(#typeof(T), IPropertyEditor))
         Properties.addEditor(#typeof(T), Swag.makeInterface(null, #typeof(T), IPropertyEditor))
@@ -71,7 +71,7 @@ impl Properties
     // It is public only so the generic `registerEditor` can call it from any module; the `editors`
     // static itself stays module-internal.
     #[Swag.NoDoc]
-    func addEditor(type: const *Swag.TypeInfoStruct, itf: IPropertyEditor)
+    func addEditor(type: *const Swag.TypeInfoStruct, itf: IPropertyEditor)
     {
         editors.add(PropertyEditorReg{type, itf})
     }
@@ -81,11 +81,11 @@ impl Properties
     // The scan runs newest first, so a later registration overrides an earlier one for the same
     // type — this is what lets a user editor replace a built-in color or vector editor, which all
     // live in this one registry.
-    internal func findEditor(type: typeinfo?)->*PropertyEditorReg?
+    internal func findEditor(type: maybe typeinfo)->maybe *PropertyEditorReg
     {
         for i in reversed(Properties.editors.count) where Properties.editors[i].itf.canEdit(type)
         {
-            return &Properties.editors[i]
+            return ref Properties.editors[i]
         }
 
         return null

@@ -4,7 +4,7 @@
 #[Swag.Opaque]
 struct NativeCursor
 {
-    public cursor: const *CursorShape?
+    public cursor: maybe *const CursorShape
 }
 
 private var g_CursorShapes: [CursorShape]CursorShape
@@ -20,7 +20,7 @@ private var g_CursorShapes: [CursorShape]CursorShape
 public impl Cursor
 {
     // Returns a descriptor for a cursor shape, without opening a display.
-    func from(shape: CursorShape)->Cursor => {native: {cursor: &g_CursorShapes[shape]}, hidden: shape == .Hidden}
+    func from(shape: CursorShape)->Cursor => {native: {cursor: ref g_CursorShapes[shape]}, hidden: shape == .Hidden}
 
     // Invalidates this descriptor without releasing the shared X11 cursor.
     mtd clear()
@@ -42,7 +42,7 @@ public impl Cursor
 
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
-        let shape      = cursor.isHidden() ? CursorShape.Hidden : cursor.cursor ? cursor.cursor[] : CursorShape.Arrow
+        let shape      = cursor.isHidden() ? CursorShape.Hidden : cursor.cursor ? deref cursor.cursor : CursorShape.Arrow
         if context.currentCursor == shape and context.cursors[shape] != 0
         {
             return
@@ -133,7 +133,7 @@ public impl Cursor
         let id = context.cursors[shape]
         for surface in context.surfaces
         {
-            expect LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, surface.windowId, 1 << 14, &id))
+            expect LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, surface.windowId, 1 << 14, ref id))
         }
 
         context.currentCursor = shape

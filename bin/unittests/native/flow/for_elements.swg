@@ -61,9 +61,9 @@ alias StrictForeachF32           = f32
 #test
 {
     var arr: [2] u32 = [10_u32, 20]
-    for &v in arr
+    for ref v in arr
     {
-        v[] += 1
+        deref v += 1
     }
     Swag.require(arr[0] == 11)
     Swag.require(arr[1] == 21)
@@ -91,10 +91,10 @@ alias StrictForeachF32           = f32
 {
     var text: string = "CD"
     var sum = 0
-    for &v in text
+    for ref v in text
     {
-        #assert(#typeof(v) == #type const *u8)
-        sum += cast(s32, v[])
+        #assert(#typeof(v) == #type *const u8)
+        sum += cast(s32, deref v)
     }
     Swag.require(sum == cast(s32, 'C'_u8) + cast(s32, 'D'_u8))
 }
@@ -119,10 +119,10 @@ alias StrictForeachF32           = f32
 {
     var text: const cstring = cast(const cstring, ("CD").buffer)
     var sum = 0
-    for &v in text
+    for ref v in text
     {
-        #assert(#typeof(v) == #type const *u8)
-        sum += cast(s32, v[])
+        #assert(#typeof(v) == #type *const u8)
+        sum += cast(s32, deref v)
     }
     Swag.require(sum == cast(s32, 'C'_u8) + cast(s32, 'D'_u8))
 }
@@ -146,7 +146,7 @@ alias StrictForeachF32           = f32
 func foreachCStringRefSum(value: *cstring)->s32
 {
     var sum = 0
-    for v in value[]
+    for v in deref value
     {
         sum += cast(s32, v)
     }
@@ -156,8 +156,8 @@ func foreachCStringRefSum(value: *cstring)->s32
 #test
 {
     var textData: [3] u8  = ['B'_u8, 'Y'_u8, 0]
-    var text:     cstring = cast(cstring, &textData[0])
-    Swag.require(foreachCStringRefSum(&text) == cast(s32, 'B'_u8) + cast(s32, 'Y'_u8))
+    var text:     cstring = cast(cstring, ref textData[0])
+    Swag.require(foreachCStringRefSum(ref text) == cast(s32, 'B'_u8) + cast(s32, 'Y'_u8))
 }
 
 #test
@@ -329,15 +329,15 @@ func foreachCStringRefSum(value: *cstring)->s32
     Swag.require(sumI == 3)
 }
 
-// A '&name' binding stays mutable when the iterated storage is mutable. The immutable
+// A 'ref name' binding stays mutable when the iterated storage is mutable. The immutable
 // counterpart is rejected at compile time, see 'sema_err_for_struct_binding_const'.
 
 #test
 {
     var values = [1, 2, 3]
-    for &v in values
+    for ref v in values
     {
-        v[] = 9
+        deref v = 9
     }
     Swag.require(values[0] == 9 and values[1] == 9 and values[2] == 9)
 }
@@ -347,9 +347,9 @@ func foreachCStringRefSum(value: *cstring)->s32
     // 'let' freezes a slice handle, never the storage it designates.
     var backing        = [1, 2, 3]
     let view: [..] s32 = backing
-    for &v in view
+    for ref v in view
     {
-        v[] = 7
+        deref v = 7
     }
     Swag.require(backing[0] == 7 and backing[1] == 7 and backing[2] == 7)
 }

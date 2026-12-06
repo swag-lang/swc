@@ -288,7 +288,7 @@ func fill(values: [*] u64, count: u64, seed: s64)
 // iteration, a store next to the reduction, and a running value that is stored each iteration
 // (which must stay scalar) give the scalar results.
 #[Swag.NoInline]
-func sumS32(a: const [*] s32, n: u64)->s32
+func sumS32(a: [*] const s32, n: u64)->s32
 {
     var s = 0_s32
     for i in n
@@ -300,7 +300,7 @@ func sumS32(a: const [*] s32, n: u64)->s32
 }
 
 #[Swag.NoInline]
-func sumS64(a: const [*] s64, n: u64, start: s64)->s64
+func sumS64(a: [*] const s64, n: u64, start: s64)->s64
 {
     var s = start
     for i in n
@@ -312,7 +312,7 @@ func sumS64(a: const [*] s64, n: u64, start: s64)->s64
 }
 
 #[Swag.NoInline]
-func andOrXor(a: const [*] u32, n: u64)->u32
+func andOrXor(a: [*] const u32, n: u64)->u32
 {
     var x = 0xFFFF_FFFF_u32
     var o = 0_u32
@@ -328,7 +328,7 @@ func andOrXor(a: const [*] u32, n: u64)->u32
 }
 
 #[Swag.NoInline]
-func sumTwice(a, b: const [*] s32, n: u64)->s32
+func sumTwice(a, b: [*] const s32, n: u64)->s32
 {
     var s = 100_s32
     for i in n
@@ -341,7 +341,7 @@ func sumTwice(a, b: const [*] s32, n: u64)->s32
 }
 
 #[Swag.NoInline]
-func copyAndSum(c: [*] s32, a: const [*] s32, n: u64)->s32
+func copyAndSum(c: [*] s32, a: [*] const s32, n: u64)->s32
 {
     var s = 0_s32
     for i in n
@@ -354,7 +354,7 @@ func copyAndSum(c: [*] s32, a: const [*] s32, n: u64)->s32
 }
 
 #[Swag.NoInline]
-func runningSum(c: [*] s32, a: const [*] s32, n: u64)->s32
+func runningSum(c: [*] s32, a: [*] const s32, n: u64)->s32
 {
     var s = 0_s32
     for i in n

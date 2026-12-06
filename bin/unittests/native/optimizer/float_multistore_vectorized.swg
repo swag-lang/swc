@@ -32,7 +32,7 @@ func rotateOne(re, im: [*] f32, c, s: f32, i: u64)
 }
 
 #[Swag.NoInline]
-func split(a, b: [*] f64, x, y: const [*] f64, k: f64, n: u64)
+func split(a, b: [*] f64, x, y: [*] const f64, k: f64, n: u64)
 {
     for i in n
     {
@@ -42,7 +42,7 @@ func split(a, b: [*] f64, x, y: const [*] f64, k: f64, n: u64)
 }
 
 #[Swag.NoInline]
-func splitOne(a, b: [*] f64, x, y: const [*] f64, k: f64, i: u64)
+func splitOne(a, b: [*] f64, x, y: [*] const f64, k: f64, i: u64)
 {
     a[i] = x[i] * k
     b[i] = y[i] + k
@@ -50,7 +50,7 @@ func splitOne(a, b: [*] f64, x, y: const [*] f64, k: f64, i: u64)
 
 // The second store may land on the first one's row, one element above or below.
 #[Swag.NoInline]
-func twoStores(a, b: [*] f32, x: const [*] f32, n: u64)
+func twoStores(a, b: [*] f32, x: [*] const f32, n: u64)
 {
     for i in n
     {
@@ -60,7 +60,7 @@ func twoStores(a, b: [*] f32, x: const [*] f32, n: u64)
 }
 
 #[Swag.NoInline]
-func twoStoresOne(a, b: [*] f32, x: const [*] f32, i: u64)
+func twoStoresOne(a, b: [*] f32, x: [*] const f32, i: u64)
 {
     a[i] = x[i] + 1.0
     b[i] = x[i] * 2.0

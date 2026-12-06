@@ -33,6 +33,24 @@
     }
 }
 
+// Some zero-size pseudo-files provide their response only when the first read buffer is large.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const QueuePath = "/proc/sys/fs/inotify/max_queued_events"
+    Swag.require((expect File.info(QueuePath)).size == 0)
+
+    var text = expect File.readAllText(QueuePath)
+    text.trim()
+    let limit = expect StrConv.toU32(text.toString())
+    Swag.require(limit > 1 and limit <= 65536)
+
+    let bytes    = expect File.readAllBytes(QueuePath)
+    var byteText = String.from(cast(string, bytes.toSlice()))
+    byteText.trim()
+    Swag.require(byteText == text)
+}
+
 #[Swag.TestTag("integration.filesystem")]
 #test
 {

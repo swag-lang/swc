@@ -31,11 +31,11 @@ public struct SurfaceWnd
     {
         using base:    FrameWnd                // Frame hosting the surface view.
         icon:          Icon                    // Glyph at the leading corner, drawn in the chrome's one ink; an invalid one shows the application glyph.
-        minimizeBtn:   maybe *IconButton            // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
-        maximizeBtn:   maybe *IconButton            // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
-        closeBtn:      maybe *IconButton            // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
+        minimizeBtn:   maybe *IconButton       // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
+        maximizeBtn:   maybe *IconButton       // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
+        closeBtn:      maybe *IconButton       // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
         movingSurface: bool                    // Whether a pointer drag is moving or resizing the surface.
-        groundHitTest: maybe GroundHitTest          // Answers, under the strip, whether a surface position is ground that drags the window.
+        groundHitTest: maybe GroundHitTest     // Answers, under the strip, whether a surface position is ground that drags the window.
         sizingBorder:  SizingBorder = None     // Border under the pointer, or being dragged.
 
         sigCaptionPressed: SigArray!{func||(*SurfaceWnd)}     // Emitted when the primary button presses the draggable title strip, before a possible window move.
@@ -43,11 +43,11 @@ public struct SurfaceWnd
         readonly titleHidden: bool     // Whether the document writes the title itself, so the strip does not.
     }
 
-    captionButtons:             Array!{*IconButton}     // Application actions immediately before the native caption controls.
-    leadingCaptionButtons:      Array!{*IconButton}     // Application actions after the app glyph and before the title.
-    appearanceButton:           maybe *AppearanceButton      // Appearance command owner on this surface, if present.
-    appearanceActionRegistered: bool                    // Whether this surface already routes appearance commands.
-    stripLeadingRoom:           f32                     // Room the view's own strip controls take after the leading actions.
+    captionButtons:             Array!{*IconButton}         // Application actions immediately before the native caption controls.
+    leadingCaptionButtons:      Array!{*IconButton}         // Application actions after the app glyph and before the title.
+    appearanceButton:           maybe *AppearanceButton     // Appearance command owner on this surface, if present.
+    appearanceActionRegistered: bool                        // Whether this surface already routes appearance commands.
+    stripLeadingRoom:           f32                         // Room the view's own strip controls take after the leading actions.
     captionConcealed:           bool
     stripTrailingRoom:          f32              // Room the view's own strip controls take before the trailing actions.
     controlsRuleX:              f32              // Position of the rule before the window buttons, or 0 without one.
@@ -249,9 +249,15 @@ impl IWnd for SurfaceWnd
         // with the glyph and the title.
         let strip        = .stripHeight()
         let buttonHeight = Math.max(0, Math.min(strip - 2 * metrics.wnd_CaptionButtonMargin, metrics.wnd_CaptionButtonHeight))
-        let windowWidth  = Math.max(metrics.wnd_CaptionButtonMinWidth, buttonHeight * metrics.wnd_CaptionButtonAspect)
-        let actionWidth  = Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, buttonHeight * 0.75)
-        let buttonY      = Math.round((strip - buttonHeight) * 0.5)
+        var windowWidth  = metrics.wnd_CaptionButtonMinWidth
+        let aspectWidth  = buttonHeight * metrics.wnd_CaptionButtonAspect
+        if aspectWidth > windowWidth
+        {
+            windowWidth = aspectWidth
+        }
+
+        let actionWidth = Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, buttonHeight * 0.75)
+        let buttonY     = Math.round((strip - buttonHeight) * 0.5)
 
         var leadingButtonX = clientRect.x + metrics.wnd_CaptionMarginTitle
         var icon = .icon
@@ -849,8 +855,8 @@ impl SurfaceWnd
 
         // A window keeps the pointer when it, or a composite it belongs to, is a control set in
         // the strip. The view itself is the ground the strip floats over, so it never counts.
-        let stripBottom = .surfaceRect().y + strip
-        var wnd: maybe *Wnd  = target
+        let stripBottom     = .surfaceRect().y + strip
+        var wnd: maybe *Wnd = target
         while wnd and wnd != me and wnd != .view
         {
             let isControl = wnd.focusPolicy != .None or wnd is Button

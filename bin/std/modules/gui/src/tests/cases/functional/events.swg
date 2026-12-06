@@ -458,6 +458,11 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 // Cancellation still runs the task notification before the task becomes done.
 #test
 {
+    if Swag.workerCount() == 0
+    {
+        return
+    }
+
     var host: Testing.HeadlessHost
     host.setup(240, 120)
 
@@ -500,6 +505,11 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 // A blocked task keeps its notification pending until it finishes.
 #test
 {
+    if Swag.workerCount() == 0
+    {
+        return
+    }
+
     var host: Testing.HeadlessHost
     host.setup(240, 120)
 

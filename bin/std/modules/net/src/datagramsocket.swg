@@ -66,7 +66,7 @@ impl DatagramSocket
     //
     // Fails with [[Core.Errors.BadParameterError]] when the socket is closed or the endpoint is
     // invalid, or [[Net.NetworkError]] when the system cannot send the datagram.
-    mtd sendTo(endpoint: SocketEndpoint, bytes: const [..] u8)->u64 fail
+    mtd sendTo(endpoint: SocketEndpoint, bytes: [..] const u8)->u64 fail
 
     // Receives one datagram; oversized messages are truncated to `buffer.count` bytes.
     //

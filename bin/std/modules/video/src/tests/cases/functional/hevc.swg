@@ -98,11 +98,11 @@ private func assertInvalidDefaultReferences(payload: [..] const u8)
     reader.init([0xB0_u8, 0, 0, 0, 0x1F, 0xFF, 0xFF, 0xFF, 0xE0])
 
     var sps: Hevc.Sps
-    sps.longTermRefPics        = true
-    sps.numLongTermRefPicsSps  = 2
+    sps.longTermRefPics       = true
+    sps.numLongTermRefPicsSps = 2
     var header:   Hevc.SliceHeader
     var rejected: Swag.Error
-    discard catch header.readReferencePictureFields(&reader, &sps) as rejected
+    discard catch header.readReferencePictureFields(ref reader, ref sps) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
@@ -112,7 +112,7 @@ private func assertInvalidDefaultReferences(payload: [..] const u8)
 {
     var pps:     Hevc.Pps
     var decoder: Hevc.Decoder
-    decoder.activePps = &pps
+    decoder.activePps = ref pps
     decoder.tileId.resize(1)
     decoder.ctbRsToTs.resize(2)
     decoder.ctbSliceIndex.resize(2)

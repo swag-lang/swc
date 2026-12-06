@@ -115,16 +115,16 @@ using Core
     socket.close()
 
     var error: Swag.Error
-    discard catch socket.setBroadcast(true) as error
+    discard catch socket.setBroadcast(true) into error
     Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.setReadTimeout(1) as error
+    discard catch socket.setReadTimeout(1) into error
     Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.localAddress() as error
+    discard catch socket.localAddress() into error
     Swag.require(error.value() is Errors.BadParameterError)
     let destination = SocketEndpoint{address: IpAddress.ipv4([127, 0, 0, 1]), port: 9}
-    discard catch socket.sendTo(destination, cast(const [..] u8, "x")) as error
+    discard catch socket.sendTo(destination, cast([..] const u8, "x")) into error
     Swag.require(error.value() is Errors.BadParameterError)
     var buffer: [1] u8
-    discard catch socket.receiveFrom(buffer) as error
+    discard catch socket.receiveFrom(buffer) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }

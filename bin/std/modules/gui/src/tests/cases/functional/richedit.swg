@@ -679,6 +679,10 @@ impl IRichEditLexer for CountingLexer
 
     ed.executeCommand(.CursorStartLine)
     Swag.require(ed.cursorLogicalCharPos() == 2)
+
+    let last = ed.lines.count - 1
+    ed.setSelection({0, 0}, {last, ed.lines[last]!.length()})
+    Swag.require(ed.selectedText().count == 82)
 }
 
 // The caret reports each new place once, whether a call, a command, an edit or an undo moved it,

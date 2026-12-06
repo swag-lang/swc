@@ -928,6 +928,13 @@ ms with a maximum per-sample difference of one level.
   active filtering and a directed 64 by 64 fixture match 153,600 visible samples
   against FFmpeg 9.1 and libvpx 1.15.0. All 60 focused Release tests pass on the
   current compiler, including the typed rejection of a segment filter override.
+- Landed: the narrow horizontal loop filter uses packed signed sample lanes.
+  Empty edges bypass dispatch, and disabled lanes keep their original samples.
+  Seven Release brackets use 14.38% less CPU on the three affected fixtures
+  against 6.22% A/A drift. The 320 by 192 uniform-transform fixture uses 31.46%
+  less elapsed time, with Swag/FFmpeg 9.1 taking 552.24/339.45 microseconds per
+  picture. The wide 32 by 32 and filter-disabled controls stay within drift.
+  All samples agree and the current compiler passes 61 focused native tests.
 - Next: extend segmentation to per-segment filtering, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

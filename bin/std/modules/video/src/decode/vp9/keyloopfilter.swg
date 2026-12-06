@@ -98,6 +98,69 @@ private func filterKeyEdge(pixel: [*] u8, across: s32, width: LoopWidth, limits:
     }
 }
 
+#[Swag.Inline]
+private func(Count: u32) loadLoopRow(source: const [*] u8)->Simd.S16x8
+{
+    let bits = Count == 4 ? cast(u64, cast(const [*] u32, source)[0]) : cast(const [*] u64, source)[0]
+    return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(bits))))
+}
+
+#[Swag.Inline]
+private func(Count: u32) storeLoopRow(destination: [*] u8, values: Simd.S16x8)
+{
+    let bytes = Simd.packUnsigned(values, values)
+    if Count == 4
+    {
+        Simd.storeLow4(destination, bytes)
+    }
+    else
+    {
+        Simd.storeLow8(destination, bytes)
+    }
+}
+
+// Adjacent columns share thresholds and each lane filters its own narrow edge.
+private func(Count: u32) filterHorizontalNarrow(pixel: [*] u8, stride: s32, limits: const *LoopThresholds)
+{
+    const Lanes = (1_u32 << Count) - 1
+    let p2 = loadLoopRow!{Count}(pixel - 3 * stride)
+    let p1 = loadLoopRow!{Count}(pixel - 2 * stride)
+    let p0 = loadLoopRow!{Count}(pixel - stride)
+    let q0 = loadLoopRow!{Count}(pixel)
+    let q1 = loadLoopRow!{Count}(pixel + stride)
+    let q2 = loadLoopRow!{Count}(pixel + 2 * stride)
+
+    let variation = max(abs(p1 - p0), abs(q1 - q0))
+    let left      = max(abs(loadLoopRow!{Count}(pixel - 4 * stride) - p2), abs(p2 - p1))
+    let right     = max(abs(loadLoopRow!{Count}(pixel + 3 * stride) - q2), abs(q2 - q1))
+    let inside    = Simd.splat(cast(s16, limits.inside))
+    let delta     = q0 - p0
+    let active    = (max(variation, max(left, right)) <= inside) &
+                    ((2 * abs(delta) + (abs(p1 - q1) >> 1)) <= Simd.splat(cast(s16, limits.edge)))
+    if not (Simd.bitmask(active) & Lanes)
+    {
+        return
+    }
+
+    let high       = variation > Simd.splat(cast(s16, limits.high))
+    let signedMin  = Simd.splat(-128_s16)
+    let signedMax  = Simd.splat(127_s16)
+    let zero       = Simd.splat(0_s16)
+    let outer      = Simd.select(high, max(min(p1 - q1, signedMax), signedMin), zero)
+    let adjustment = max(min(outer + 3 * delta, signedMax), signedMin)
+    let rightShift = min(adjustment + 4, signedMax) >> 3
+    let leftShift  = min(adjustment + 3, signedMax) >> 3
+    storeLoopRow!{Count}(pixel - stride, p0 + Simd.select(active, leftShift, zero))
+    storeLoopRow!{Count}(pixel, q0 - Simd.select(active, rightShift, zero))
+    let sidePixels = active & ~high
+    if Simd.bitmask(sidePixels) & Lanes
+    {
+        let sideShift = Simd.select(sidePixels, (rightShift + 1) >> 1, zero)
+        storeLoopRow!{Count}(pixel - 2 * stride, p1 + sideShift)
+        storeLoopRow!{Count}(pixel + stride, q1 - sideShift)
+    }
+}
+
 private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, superblock: u32, chroma: bool, limits: const *LoopThresholds, mask: const *LoopEdgeGrid?)
 {
     for blockY in (height + superblock - 1) / superblock
@@ -162,18 +225,37 @@ private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, s
                         if size != .None
                         {
                             let section = pixels + segment * 4
-                            for column in 4_u64
+                            if size == .Four
                             {
-                                filterKeyEdge(section + column, cast(s32, stride), size, limits)
+                                filterHorizontalNarrow!{4}(section, cast(s32, stride), limits)
+                            }
+                            else
+                            {
+                                for column in 4_u64
+                                {
+                                    filterKeyEdge(section + column, cast(s32, stride), size, limits)
+                                }
                             }
                         }
                     }
                 }
-                else
+                else if wide
                 {
                     for column in filteredColumns
                     {
-                        filterKeyEdge(pixels + column, cast(s32, stride), wide ? .Eight : .Four, limits)
+                        filterKeyEdge(pixels + column, cast(s32, stride), .Eight, limits)
+                    }
+                }
+                else
+                {
+                    for group in filteredColumns / 8
+                    {
+                        filterHorizontalNarrow!{8}(pixels + group * 8, cast(s32, stride), limits)
+                    }
+
+                    if filteredColumns & 4
+                    {
+                        filterHorizontalNarrow!{4}(pixels + filteredColumns - 4, cast(s32, stride), limits)
                     }
                 }
             }

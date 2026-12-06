@@ -778,6 +778,51 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
+// A narrow horizontal group preserves rejected and sharp side samples independently.
+#test
+{
+    const Samples: [8, 8] u8 = [[100, 112, 108, 30, 200, 4, 254, 0],
+                        [100, 112, 106, 30, 100, 4, 254, 0],
+                        [100, 112, 108, 30, 100, 0, 255, 24],
+                        [100, 112, 100, 30, 100, 4, 255, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0],
+                        [112, 100, 116, 230, 112, 0, 255, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0]]
+    const Expected: [8, 8] u8 = [[100, 112, 108, 30, 200, 4, 254, 0],
+                        [100, 112, 106, 30, 100, 4, 254, 0],
+                        [103, 110, 108, 30, 100, 0, 254, 24],
+                        [104, 107, 104, 30, 100, 2, 253, 3],
+                        [107, 104, 108, 230, 112, 1, 252, 0],
+                        [109, 102, 112, 230, 112, 0, 251, 0],
+                        [112, 100, 116, 230, 112, 0, 255, 0],
+                        [112, 100, 112, 230, 112, 0, 250, 0]]
+    var frame: PlanarFrame
+    frame.resize(8, 8)
+    for row in 8_u64
+    {
+        for column in 8_u64
+        {
+            frame.luma[row * frame.strideLuma + column] = Samples[row, column]
+        }
+    }
+
+    var masks: Vp9.KeyLoopMasks
+    masks.luma.resize(2, 2)
+    masks.chroma.resize(1, 1)
+    masks.luma.horizontal[2] = .Four
+    masks.luma.horizontal[3] = .Four
+    let filter = Vp9.LoopFilter{level: 24}
+    Vp9.filterKeyPicture(&frame, 1, 1, &filter, &masks)
+    for row in 8_u64
+    {
+        for column in 8_u64
+        {
+            Swag.require(frame.luma[row * frame.strideLuma + column] == Expected[row, column])
+        }
+    }
+}
+
 // Sharpness limits protect local contrast near a transform edge.
 #test
 {

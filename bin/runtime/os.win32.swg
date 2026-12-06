@@ -15,7 +15,7 @@ namespace __Win32RT
     alias ULONG64                = u64
     alias CHAR                   = u8
     alias WCHAR                  = u16
-    alias BOOL                   = u8
+    alias BOOL                   = s32
     #[Swag.CallingConvention(.C)]
     alias PFLS_CALLBACK_FUNCTION = func(*void?)
     alias CONDITION_VARIABLE     = *void?
@@ -24,14 +24,15 @@ namespace __Win32RT
     #[Swag.CallingConvention(.C)]
     alias RtlDecompressBufferFn  = func(USHORT, [*] u8, ULONG, const [*] u8, ULONG, *ULONG)->s32
 
-    const STD_OUTPUT_HANDLE       = 0xFFFF_FFF5_u32
-    const MB_CANCELTRYCONTINUE    = 0x00000006
-    const MB_ICONERROR            = 0x00000010
-    const IDCANCEL                = 2
-    const IDTRYAGAIN              = 10
-    const IDCONTINUE              = 11
-    const FALSE: BOOL             = 0
-    const TRUE:  BOOL             = 1
+    const STD_OUTPUT_HANDLE    = 0xFFFF_FFF5_u32
+    const MB_CANCELTRYCONTINUE = 0x00000006
+    const MB_ICONERROR         = 0x00000010
+    const IDCANCEL             = 2
+    const IDTRYAGAIN           = 10
+    const IDCONTINUE           = 11
+    const FALSE: BOOL          = 0
+    const TRUE:  BOOL          = 1
+    #assert(#sizeof(BOOL) == 4)
     const SRWLOCK_INIT            = cast(SRWLOCK, null)
     const CONDITION_VARIABLE_INIT = cast(CONDITION_VARIABLE, null)
     const INFINITE                = 0xFFFF_FFFF_u32

@@ -1,4 +1,4 @@
-//! Format: VP9 8-bit 4:2:0 key pictures with 4x4 and 8x8 transforms in one tile.
+//! Format: VP9 8-bit 4:2:0 key pictures with transforms through 16x16 in one tile.
 //! Role: Walks the tile partition tree and reconstructs intra predictions and residuals.
 //
 #global namespace Vp9
@@ -57,8 +57,21 @@ impl KeyTile
                 if not block.skip
                 {
                     var coefficients: [Size * Size] s32
-                    let aboveHasResidual = above[column] or (Units == 2 and column + 1 < columns and above[column + 1])
-                    let leftHasResidual  = left[row] or (Units == 2 and row + 1 < rows and left[row + 1])
+                    var aboveHasResidual = above[column] or (Units == 2 and column + 1 < columns and above[column + 1])
+                    var leftHasResidual  = left[row] or (Units == 2 and row + 1 < rows and left[row + 1])
+                    #static if Units == 4
+                    {
+                        for unit in 1_u32 until min(Units, columns - column)
+                        {
+                            aboveHasResidual = aboveHasResidual or above[column + unit]
+                        }
+
+                        for unit in 1_u32 until min(Units, rows - row)
+                        {
+                            leftHasResidual = leftHasResidual or left[row + unit]
+                        }
+                    }
+
                     let context          = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
                     let transform        = Lossless ? IntraTransform.DctDct : keyTransformType(mode, chroma)
                     endOfBlock = try readKeyCoefficients!{Size}(&.reader, &.coefficientProbs, chroma, Scan[cast(u32, transform)], context, coefficients.buffer)
@@ -72,16 +85,20 @@ impl KeyTile
                         {
                             addLossyResidual4(dst, stride, coefficients.buffer, quantizer, transform)
                         }
-                        else
+                        else if Units == 2
                         {
                             addLossyResidual8(dst, stride, coefficients.buffer, quantizer, transform)
+                        }
+                        else
+                        {
+                            addLossyResidual16(dst, stride, coefficients.buffer, quantizer, transform, endOfBlock)
                         }
                     }
                 }
 
                 above[column] = endOfBlock != 0
                 left[row]     = endOfBlock != 0
-                if Units == 2
+                #static if Units == 2
                 {
                     if column + 1 < columns
                     {
@@ -93,7 +110,37 @@ impl KeyTile
                         left[row + 1] = endOfBlock != 0
                     }
                 }
+
+                #static if Units == 4
+                {
+                    for unit in 1_u32 until min(Units, columns - column)
+                    {
+                        above[column + unit] = endOfBlock != 0
+                    }
+
+                    for unit in 1_u32 until min(Units, rows - row)
+                    {
+                        left[row + unit] = endOfBlock != 0
+                    }
+                }
             }
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd(Lossless: bool) readTransformPlane(data: [*] u8, stride, plane, x, y, columns, rows, width, transformSize: u32, block: const *KeyBlockModes) fail
+    {
+        if Lossless or transformSize == 0
+        {
+            try .readPlane!{Lossless, 1}(data, stride, plane, x, y, columns, rows, width, block)
+        }
+        else if transformSize == 1
+        {
+            try .readPlane!{false, 2}(data, stride, plane, x, y, columns, rows, width, block)
+        }
+        else
+        {
+            try .readPlane!{false, 4}(data, stride, plane, x, y, columns, rows, width, block)
         }
     }
 
@@ -110,9 +157,9 @@ impl KeyTile
         let columns = min(.columns - column, width)
         let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
 
-        if not Lossless and block.transformSize > 1
+        if not Lossless and block.transformSize > 2
         {
-            fail UnsupportedFormatError{"VP9 key picture reconstruction supports 4x4 and 8x8 transforms"}
+            fail UnsupportedFormatError{"VP9 key picture reconstruction supports transforms through 16x16"}
         }
 
         if not Lossless and block.transformSize and .layout.loopFilter.level
@@ -120,25 +167,11 @@ impl KeyTile
             fail UnsupportedFormatError{"VP9 loop filtering supports only 4x4 transforms"}
         }
 
-        if Lossless or block.transformSize == 0
-        {
-            try .readPlane!{Lossless, 1}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, &block)
-        }
-        else
-        {
-            try .readPlane!{false, 2}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, &block)
-        }
-
-        if Lossless or block.transformSize == 0 or min(log2Width, log2Height) <= 3
-        {
-            try .readPlane!{Lossless, 1}(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, &block)
-            try .readPlane!{Lossless, 1}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
-        }
-        else
-        {
-            try .readPlane!{false, 2}(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, &block)
-            try .readPlane!{false, 2}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
-        }
+        let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
+        let chromaTransform    = min(block.transformSize, chromaMaxTransform)
+        try .readTransformPlane!{Lossless}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, block.transformSize, &block)
+        try .readTransformPlane!{Lossless}(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, chromaTransform, &block)
+        try .readTransformPlane!{Lossless}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, chromaTransform, &block)
 
         let transformSize = cast(u8, block.transformSize)
         for x in column until column + columns
@@ -236,8 +269,8 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
         tile.leftHasResidual[plane].resize(tile.rows * scale)
     }
 
-    // An 8x8 chroma transform can extend four samples beyond the last visible 8x8 luma cell.
-    let alignment = updates.transformMode ? 2_u32 : 1_u32
+    // A clipped edge transform still writes its whole square into the storage planes.
+    let alignment = 1_u32 << min(2_u32, updates.transformMode)
     let columns   = (tile.columns + alignment - 1) & ~(alignment - 1)
     let rows      = (tile.rows + alignment - 1) & ~(alignment - 1)
     tile.frame.resize(cast(s32, columns * 8), cast(s32, rows * 8))

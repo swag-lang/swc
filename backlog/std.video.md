@@ -768,7 +768,13 @@ ms with a maximum per-sample difference of one level.
   sharpness, and rejection of filter levels on larger transforms. A separate 65 by 24
   fixture exercises clipped 8 by 8 chroma reconstruction and matches all 2,352 visible
   samples. All 31 focused native tests pass with pre-ABI Release 1186.
-- Next: add larger transforms, filtering across mixed transform sizes and segmentation, then
+- Landed: unfiltered single-tile Profile 0 keys also reconstruct 16 by 16 transforms.
+  The 49 by 49 and 33 by 33 fixtures cover all four DCT/ADST combinations, an updated
+  coefficient probability, and chroma transforms that extend into padded storage. Both
+  match every visible sample against FFmpeg 9.1 and libvpx 1.15.0. Nine independent
+  libvpx encodes also match FFmpeg byte for byte. All 33 focused native tests pass
+  with the Linux Release compiler using the new calling convention.
+- Next: add 32 by 32 transforms, filtering across mixed transform sizes and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

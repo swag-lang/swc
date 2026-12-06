@@ -797,3 +797,37 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     // FFmpeg 9.1 software decode yields luma 149 then 128 on each row, and neutral chroma.
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "13522CC92F793CDD3C273CA78B4C88BD")
 }
+
+// Profile-zero key pictures exercise 16x16 transform scans, hybrid kernels and clipped chroma.
+#test
+{
+    const Names = ["vp9-profile0-lossy-tx16-modes.ivf", "vp9-profile0-lossy-tx16-odd.ivf"]
+    const Sizes = [49_s32, 33]
+    const Md5   = ["0A9BC0D73A5EEF4C71AC639D801A35B6", "58207FCAEA706D2DFBCDB010E2178D1A"]
+    for i in 2_u32
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[i]))
+        let packet = expect ivfPacket(source.toSlice(), 0)
+        let frame  = expect Vp9.decodeKeyPicture(packet)
+        Swag.require(frame.isValid() and frame.width == Sizes[i] and frame.height == Sizes[i])
+        Swag.require(frame.strideLuma == 64 and frame.strideChroma == 32)
+        let packed = packedVp9Frame(&frame)
+        let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
+        Swag.require(hash == Md5[i])
+    }
+}
+
+// A truncated 16x16 tile and a 32x32 transform take distinct error paths.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx16-odd.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    var outcome: Swag.Error
+    discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    let large       = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx32.ivf"))
+    let largePacket = expect ivfPacket(large.toSlice(), 0)
+    discard catch Vp9.decodeKeyPicture(largePacket) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}

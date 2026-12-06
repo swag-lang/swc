@@ -1137,6 +1137,28 @@ chroma transforms span a clipped 1×3 grid of four-sample cells. Strict FFmpeg
 `f3857106089bf142600fca58ab114eee`. The IVF is 68 bytes, SHA-256
 `cbf5d48121bc69aa3755a55de2280a0bf2ddb712c7aec8bd106caa98eab0aa44`.
 
+`vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` are
+synthetic profile-zero key pictures. They use VP9 boolean coding with one unfiltered
+tile, quantizer index 255, zero quantizer deltas and no segmentation. Their residuals
+use signed quantized values from -2 through 2. FFmpeg 9.1 (`AV_EF_EXPLODE`) and
+libvpx 1.15.0 software decoders agree on every visible sample.
+
+- `vp9-profile0-lossy-tx16-modes.ivf` places DC, vertical, horizontal and true-motion
+  modes in four 32×32 coding blocks on a 49×49 picture. It exercises all four luma
+  transform pairs, all three 16×16 scans, DC-only and AC residuals, and a compressed
+  update of the 16×16 luma end-of-block probability. Its 3,651 visible samples have
+  MD5 `0a9bc0d73a5eef4c71ac639d801a35b6`. The IVF is 236 bytes, SHA-256
+  `e2ccfdf4e937b35f72de56be392099409abc00ee1860c3848f876cf4a766e5e9`.
+- `vp9-profile0-lossy-tx16-odd.ivf` places two 64×32 coding blocks on a 33×33 picture.
+  The last visible row and column of 16×16 chroma transforms extend into padded
+  storage. Its 1,667 visible samples have MD5 `58207fcaea706d2dfbcdb010e2178d1a`.
+  The IVF is 165 bytes, SHA-256
+  `4aae04738c01fc5c736912e9318ab4b3884ea66532e95c4a09967084773e09c1`.
+- `vp9-profile0-lossy-tx32.ivf` is a skipped 64×64 coding block with DC prediction
+  and 32×32 luma transforms on a 33×33 picture. FFmpeg produces neutral samples in
+  all three planes, with raw MD5 `c67b40cf211af9669d773da9f40dcbc1`. The IVF has
+  SHA-256 `d6c9ac9fb8422d7ae15fddd3a4206503aa31a8d686aba73148628da91086f5cf`.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

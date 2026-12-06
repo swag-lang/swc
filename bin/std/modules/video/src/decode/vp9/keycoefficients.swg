@@ -1,5 +1,5 @@
-//! Format: VP9 intra 4x4 and 8x8 residuals.
-//! Role: Decodes coefficient tokens in default scan order and reconstructs their signed residuals.
+//! Format: VP9 intra 4x4, 8x8 and 16x16 residuals.
+//! Role: Decodes coefficient tokens in transform scan order and reconstructs their signed values.
 //
 #global namespace Vp9
 #global internal
@@ -8,13 +8,14 @@ using Core.Math
 
 struct KeyCoefficientProbs
 {
-    values: [2, 2, 6, 6, 3] u8
+    values: [3, 2, 6, 6, 3] u8
 }
 
 func keyCoefficientProbs(updates: const *KeyProbabilityUpdates)->KeyCoefficientProbs
 {
+    const Defaults = [KeyCoefficientDefaults4, KeyCoefficientDefaults8, KeyCoefficientDefaults16]
     var result: KeyCoefficientProbs
-    for size in (updates.transformMode ? 2_u32 : 1_u32)
+    for size in min(2_u32, updates.transformMode) + 1
     {
         for plane in 2_u64
         {
@@ -24,7 +25,7 @@ func keyCoefficientProbs(updates: const *KeyProbabilityUpdates)->KeyCoefficientP
                 {
                     for node in 3_u64
                     {
-                        let probability = size ? KeyCoefficientDefaults8[plane, band, context, node] : KeyCoefficientDefaults4[plane, band, context, node]
+                        let probability = Defaults[size, plane, band, context, node]
                         result.values[size, plane, band, context, node] = applyProbabilityUpdate(probability,
                                                                                                  updates.coefficient[size, plane, 0, band, context, node])
                     }
@@ -85,6 +86,88 @@ private func readCoefficientMagnitude(reader: *RangeReader, pivot: u8, energy: [
     }
 
     return Minimum[category] + value
+}
+
+// Each scan entry stores the raster position and its two energy neighbors.
+private const KeyScan16 = #run
+{
+    const Positions: [3, 256] u8 = [
+        [0, 16, 1, 32, 17, 2, 48, 33, 18, 3, 64, 34, 49, 19, 65, 80,
+         50, 4, 35, 66, 20, 81, 96, 51, 5, 36, 82, 97, 67, 112, 21, 52,
+         98, 37, 83, 113, 6, 68, 128, 53, 22, 99, 114, 84, 7, 129, 38, 69,
+         100, 115, 144, 130, 85, 54, 23, 8, 145, 39, 70, 116, 101, 131, 160, 146,
+         55, 86, 24, 71, 132, 117, 161, 40, 9, 102, 147, 176, 162, 87, 56, 25,
+         133, 118, 177, 148, 72, 103, 41, 163, 10, 192, 178, 88, 57, 134, 149, 119,
+         26, 164, 73, 104, 193, 42, 179, 208, 11, 135, 89, 165, 120, 150, 58, 194,
+         180, 27, 74, 209, 105, 151, 136, 43, 90, 224, 166, 195, 181, 121, 210, 59,
+         12, 152, 106, 167, 196, 75, 137, 225, 211, 240, 182, 122, 91, 28, 197, 13,
+         226, 168, 183, 153, 44, 212, 138, 107, 241, 60, 29, 123, 198, 184, 227, 169,
+         242, 76, 213, 154, 45, 92, 14, 199, 139, 61, 228, 214, 170, 185, 243, 108,
+         77, 155, 30, 15, 200, 229, 124, 215, 244, 93, 46, 186, 171, 201, 109, 140,
+         230, 62, 216, 245, 31, 125, 78, 156, 231, 47, 187, 202, 217, 94, 246, 141,
+         63, 232, 172, 110, 247, 157, 79, 218, 203, 126, 233, 188, 248, 95, 173, 142,
+         219, 111, 249, 234, 158, 127, 189, 204, 250, 235, 143, 174, 220, 205, 159, 251,
+         190, 221, 175, 236, 237, 191, 206, 252, 222, 253, 207, 238, 223, 254, 239, 255],
+        [0, 1, 2, 16, 3, 17, 4, 18, 32, 5, 33, 19, 6, 34, 48, 20,
+         49, 7, 35, 21, 50, 64, 8, 36, 65, 22, 51, 37, 80, 9, 66, 52,
+         23, 38, 81, 67, 10, 53, 24, 82, 68, 96, 39, 11, 54, 83, 97, 69,
+         25, 98, 84, 40, 112, 55, 12, 70, 99, 113, 85, 26, 41, 56, 114, 100,
+         13, 71, 128, 86, 27, 115, 101, 129, 42, 57, 72, 116, 14, 87, 130, 102,
+         144, 73, 131, 117, 28, 58, 15, 88, 43, 145, 103, 132, 146, 118, 74, 160,
+         89, 133, 104, 29, 59, 147, 119, 44, 161, 148, 90, 105, 134, 162, 120, 176,
+         75, 135, 149, 30, 60, 163, 177, 45, 121, 91, 106, 164, 178, 150, 192, 136,
+         165, 179, 31, 151, 193, 76, 122, 61, 137, 194, 107, 152, 180, 208, 46, 166,
+         167, 195, 92, 181, 138, 209, 123, 153, 224, 196, 77, 168, 210, 182, 240, 108,
+         197, 62, 154, 225, 183, 169, 211, 47, 139, 93, 184, 226, 212, 241, 198, 170,
+         124, 155, 199, 78, 213, 185, 109, 227, 200, 63, 228, 242, 140, 214, 171, 186,
+         156, 229, 243, 125, 94, 201, 244, 215, 216, 230, 141, 187, 202, 79, 172, 110,
+         157, 245, 217, 231, 95, 246, 232, 126, 203, 247, 233, 173, 218, 142, 111, 158,
+         188, 248, 127, 234, 219, 249, 189, 204, 143, 174, 159, 250, 235, 205, 220, 175,
+         190, 251, 221, 191, 206, 236, 207, 237, 252, 222, 253, 223, 238, 239, 254, 255],
+        [0, 16, 32, 48, 1, 64, 17, 80, 33, 96, 49, 2, 65, 112, 18, 81,
+         34, 128, 50, 97, 3, 66, 144, 19, 113, 35, 82, 160, 98, 51, 129, 4,
+         67, 176, 20, 114, 145, 83, 36, 99, 130, 52, 192, 5, 161, 68, 115, 21,
+         146, 84, 208, 177, 37, 131, 100, 53, 162, 224, 69, 6, 116, 193, 147, 85,
+         22, 240, 132, 38, 178, 101, 163, 54, 209, 117, 70, 7, 148, 194, 86, 179,
+         225, 23, 133, 39, 164, 8, 102, 210, 241, 55, 195, 118, 149, 71, 180, 24,
+         87, 226, 134, 165, 211, 40, 103, 56, 72, 150, 196, 242, 119, 9, 181, 227,
+         88, 166, 25, 135, 41, 104, 212, 57, 151, 197, 120, 73, 243, 182, 136, 167,
+         213, 89, 10, 228, 105, 152, 198, 26, 42, 121, 183, 244, 168, 58, 137, 229,
+         74, 214, 90, 153, 199, 184, 11, 106, 245, 27, 122, 230, 169, 43, 215, 59,
+         200, 138, 185, 246, 75, 12, 91, 154, 216, 231, 107, 28, 44, 201, 123, 170,
+         60, 247, 232, 76, 139, 13, 92, 217, 186, 248, 155, 108, 29, 124, 45, 202,
+         233, 171, 61, 14, 77, 140, 15, 249, 93, 30, 187, 156, 218, 46, 109, 125,
+         62, 172, 78, 203, 31, 141, 234, 94, 47, 188, 63, 157, 110, 250, 219, 79,
+         126, 204, 173, 142, 95, 189, 111, 235, 158, 220, 251, 127, 174, 143, 205, 236,
+         159, 190, 221, 252, 175, 206, 237, 191, 253, 222, 238, 207, 254, 223, 239, 255]]
+    var result: [3, 256, 3] u8
+    for order in 3_u32
+    {
+        for index in 256_u32
+        {
+            let position = Positions[order, index]
+            let above    = position >= 16 ? position - 16 : (position ? position - 1 : 0_u8)
+            let left     = position & 15 ? position - 1 : above
+            result[order, index, 0] = position
+            result[order, index, 1] = order == 1 ? left : above
+            result[order, index, 2] = order == 2 ? above : left
+        }
+    }
+
+    return result
+}
+
+// Larger transforms use the same bands, with every position from 21 onward using band 5.
+private const KeyLargeCoefficientBands = #run
+{
+    const Leading = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+    var result: [256] u32
+    for index in result.count
+    {
+        result[index] = index < Leading.count ? Leading[index] : 5_u32
+    }
+
+    return result
 }
 
 func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *KeyCoefficientProbs, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
@@ -154,13 +237,12 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
          [38, 30, 30], [53, 45, 45], [23, 15, 15], [46, 38, 38],
          [31, 23, 23], [61, 53, 53], [39, 31, 31], [54, 46, 46],
          [47, 39, 39], [62, 54, 54], [55, 47, 47], [63, 55, 55]]]
-    const Band8 = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-                   5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
-                   5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
     const Count     = Size * Size
-    const SizeIndex = Size == 4 ? 0_u32 : 1_u32
-    let scanTable = (Size == 4 ? cast(const [*] u8, Scan4.buffer) : cast(const [*] u8, Scan8.buffer)) + scan * Count * 3
-    let bands     = Size == 4 ? Band4.buffer : Band8.buffer
+    const SizeIndex = Size == 4 ? 0_u32 : (Size == 8 ? 1_u32 : 2_u32)
+    let positions = Size == 4 ? cast(const [*] u8, Scan4.buffer) :
+                    (Size == 8 ? cast(const [*] u8, Scan8.buffer) : cast(const [*] u8, KeyScan16.buffer))
+    let scanTable = positions + scan * Count * 3
+    let bands     = Size == 4 ? Band4.buffer : KeyLargeCoefficientBands.buffer
     Swag.assert(initialContext <= 2)
     let plane        = cast(u32, chroma)
     var energy: [Count] u8

@@ -21,9 +21,9 @@ impl ExplorerCacheClear
         let operation = me
         .submit(func|operation|()
         {
-            catch { operation.removed = try ThumbnailCache.clearAll(operation.root) }
+            catch { operation.removed = try ThumbnailCache.clearAll(operation.root) } as e
             {
-                operation.error = Viewer.failureText(Swag.err)
+                operation.error = Viewer.failureText(e)
             }
 
             clearMusicCaches()

@@ -10,7 +10,7 @@ using Core
 
 // What a container that stored its frames whole took off their front, which is nothing.
 var noStoredPrefix: [1] u8
-func storedNothing()->const [..] u8 => noStoredPrefix[0 until 0]
+func storedNothing()->[..] const u8 => noStoredPrefix[0 until 0]
 
 // Size of the bitmap header a track of that era carries before anything else it states.
 const BitmapInfoHeaderSize = 40_u64
@@ -63,7 +63,7 @@ func isMpeg4FourCc(code: u32)->bool
 }
 
 // The four characters a bitmap header names its codec with.
-func bitmapCompression(header: const [..] u8)->u32
+func bitmapCompression(header: [..] const u8)->u32
 {
     if header.count < BitmapCompressionOffset + 4
     {
@@ -83,7 +83,7 @@ func bitmapCompression(header: const [..] u8)->u32
 //
 // A track of that era states no setup headers in the container, and a decoder needs them before it
 // can read anything, so they are taken from where the stream itself carries them.
-func inlineSetupHeaders(sample: const [..] u8)->const [..] u8
+func inlineSetupHeaders(sample: [..] const u8)->[..] const u8
 {
     var at = Mpeg4.nextStartCode(sample, 0)
     while at < sample.count

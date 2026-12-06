@@ -36,7 +36,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
     layout.durationTicks = Swag.F64.Max
     var rejected: Swag.Error
-    discard catch layout.validateInfoTiming() as rejected
+    discard catch layout.validateInfoTiming() into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -49,7 +49,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
                                    0xA3, 0x8C,
                                    0x81, 0x00, 0x00, 0x00,
                                    0x1F, 0x43, 0xB6, 0x75, 0x83, 0xE7, 0x81, 0x05]
-    let bytes = Swag.makeSlice(&Bytes[0], Bytes.count)
+    let bytes = Swag.makeSlice(ref Bytes[0], Bytes.count)
     var layout: Matroska.Layout
     layout.segment       = {0, 0, Bytes.count, false}
     layout.durationTicks = 6
@@ -69,23 +69,23 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     const PictureTimes = [449_280_000_000_s64, 179_680_000_000]
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv").toString())
     var decoder:  Matroska.Decoder
-    let pictures: IPictureOnlyDecoder = &decoder
-    let video:    IDecoder            = &decoder
-    let key:      IKeyPictureDecoder  = &decoder
-    let planes:   IPlanarDecoder      = &decoder
+    let pictures: IPictureOnlyDecoder = ref decoder
+    let video:    IDecoder            = ref decoder
+    let key:      IKeyPictureDecoder  = ref decoder
+    let planes:   IPlanarDecoder      = ref decoder
     pictures.skipOtherTracks()
-    discard expect video.open(&source)
+    discard expect video.open(ref source)
 
     var result: PlanarFrame
     let layout      = unwrap decoder.fileIndex!.progressive
     var verifiedEnd = 0_u64
     for index in Times.count
     {
-        Swag.require(expect key.seekKeyPicture(&source, Times[index]))
+        Swag.require(expect key.seekKeyPicture(ref source, Times[index]))
         Swag.require(decoder.keyWindow and not decoder.info.frameCount)
-        let samples = &layout.tracks[layout.selectedVideo].videoSamples
+        let samples = ref layout.tracks[layout.selectedVideo].videoSamples
         Swag.require(samples.back().presentationTime == PictureTimes[index])
-        expect planes.decodeFramePlanes(&source, &result)
+        expect planes.decodeFramePlanes(ref source, ref result)
         Swag.require(result.width == 64 and result.height == 48)
         Swag.require(Hash.Crc32.compute(result.luma.toSlice()) == 0xE0C7B625)
         Swag.require(Hash.Crc32.compute(result.chromaB.toSlice()) == 0x758F5E39)
@@ -153,7 +153,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 // The fixtures use intra pictures, so this test checks per-lace content and timing, not dependencies.
 #test
 {
-    func comparePlane(fixture, planeName: string, actual, reference: const [..] u8, referenceBase, width, height, stride: u64)
+    func comparePlane(fixture, planeName: string, actual, reference: [..] const u8, referenceBase, width, height, stride: u64)
     {
         var total = 0.0_f64
         var count = 0_u64
@@ -202,7 +202,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         var frame: PlanarFrame
         for rank in 2_u64
         {
-            expect reader.decodeFramePlanesInto(&frame, rank)
+            expect reader.decodeFramePlanesInto(ref frame, rank)
             Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
             Swag.require(frame.strideLuma == 96 and frame.strideChroma == 48)
             Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
@@ -232,7 +232,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
     var untimed = expect Reader.open(videoFixturePath("matroska-video-laced-no-duration.mkv"))
     var missingTimingOutcome: Swag.Error
-    discard catch untimed.decodeFrame(0) as missingTimingOutcome
+    discard catch untimed.decodeFrame(0) into missingTimingOutcome
     let missingTiming = missingTimingOutcome.value()
     Swag.require((missingTiming is UnsupportedFormatError))
 }
@@ -258,7 +258,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(target == 10)
 
     var frame: Image
-    expect reader.decodeFrameInto(&frame, target)
+    expect reader.decodeFrameInto(ref frame, target)
     Swag.require(frame.width == 64 and frame.height == 48)
 }
 
@@ -295,7 +295,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var reader = expect Reader.open(fileName)
     Swag.require(reader.frameCount() == 0)
     var frame: Image
-    expect reader.decodeFrameInto(&frame, 0)
+    expect reader.decodeFrameInto(ref frame, 0)
     Swag.require(reader.frameCount() == 0)
 }
 
@@ -307,7 +307,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var matroska = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac.mkv"))
     var mp4      = expect Reader.open(videoFixturePath("ffmpeg-h264-baseline.mp4"))
     var indexed: Image
-    expect matroska.decodeFrameInto(&indexed, 0)
+    expect matroska.decodeFrameInto(ref indexed, 0)
     Swag.require(matroska.streamFormat().matches("clip.mkv"))
     Swag.require(matroska.streamFormat().matches("clip.webm"))
     Swag.require(matroska.width() == 64 and matroska.height() == 48)
@@ -318,8 +318,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var actual, expected: Image
     for index in Frames
     {
-        expect matroska.decodeFrameInto(&actual, index)
-        expect mp4.decodeFrameInto(&expected, index)
+        expect matroska.decodeFrameInto(ref actual, index)
+        expect mp4.decodeFrameInto(ref expected, index)
         Swag.require(actual.width == expected.width and
                      actual.height == expected.height and
                      actual.pixelFormat == expected.pixelFormat)
@@ -347,7 +347,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac.mkv"))
-    waitForMatroskaAudio(&reader, 2)
+    waitForMatroskaAudio(ref reader, 2)
     let primary   = unwrap reader.audioTrack(0)
     let alternate = unwrap reader.audioTrack(1)
     Swag.require(primary.sampleEncoding() == .AacLc and alternate.sampleEncoding() == .AacLc)
@@ -367,7 +367,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-subtitle.mkv"))
-    waitForMatroskaSubtitles(&reader, 1)
+    waitForMatroskaSubtitles(ref reader, 1)
     let track = unwrap reader.subtitleTrack(0)
     Swag.require(track.name == "French" and track.language == "fra" and track.format == .MatroskaText)
     Swag.require(track.cues.count == 3)
@@ -387,7 +387,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     for fileIndex in Files.count
     {
         var reader = expect Reader.open(videoFixturePath(Files[fileIndex]))
-        waitForMatroskaAudio(&reader, 1)
+        waitForMatroskaAudio(ref reader, 1)
         Swag.require(reader.audioTrackCount() == 1)
         let sound = unwrap reader.audioTrack(0)
         Swag.require(sound.sampleEncoding() == Encodings[fileIndex])
@@ -403,8 +403,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
     var plain   = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac.mkv"))
     var delayed = expect Reader.open(videoFixturePath("mkv-aac-codec-delay.mkv"))
-    waitForMatroskaAudio(&plain, 2)
-    waitForMatroskaAudio(&delayed, 2)
+    waitForMatroskaAudio(ref plain, 2)
+    waitForMatroskaAudio(ref delayed, 2)
     let plainSound   = unwrap plain.audioTrack(0)
     let delayedSound = unwrap delayed.audioTrack(0)
     Swag.require(delayedSound.packetCount() == plainSound.packetCount())
@@ -415,7 +415,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var reader = expect Reader.open(videoFixturePath("mkv-audio-negative-start.mkv"))
-    waitForMatroskaAudio(&reader, 1)
+    waitForMatroskaAudio(ref reader, 1)
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.timelineStartSeconds() == 0)
     Swag.require(sound.sampleRateHz() == 48_000)
@@ -440,7 +440,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(longStream.syncFrameAt(14_999) == 15_000)
 
     var indexed: Image
-    expect longStream.decodeFrameInto(&indexed, 12_007)
+    expect longStream.decodeFrameInto(ref indexed, 12_007)
     Swag.require(longStream.frameCount() == 0)
     Swag.require(Math.isEqualEpsilon(longStream.durationInSeconds(), 600.0, 0.001))
     let seekSound = unwrap longStream.audioTrack(0)
@@ -453,8 +453,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var actual, expected: Image
     for index in Frames
     {
-        expect longStream.decodeFrameInto(&actual, index)
-        expect reference.decodeFrameInto(&expected, index % reference.frameCount())
+        expect longStream.decodeFrameInto(ref actual, index)
+        expect reference.decodeFrameInto(ref expected, index % reference.frameCount())
         Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
         Swag.require(Math.isEqualEpsilon(longStream.frameTimestamp(index), cast(f64, index) / 25.0, 0.000001))
     }
@@ -471,7 +471,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv"))
-    waitForMatroskaAudio(&reader, 2)
+    waitForMatroskaAudio(ref reader, 2)
     Swag.require(reader.audioTrack(0) != null)
 
     var attempts: u32
@@ -510,19 +510,19 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv").toString())
     var decoder:  Matroska.Decoder
-    let pictures: IPictureOnlyDecoder = &decoder
-    let idecoder: IDecoder = &decoder
+    let pictures: IPictureOnlyDecoder = ref decoder
+    let idecoder: IDecoder = ref decoder
     pictures.skipOtherTracks()
-    discard expect idecoder.open(&source)
+    discard expect idecoder.open(ref source)
 
     var reference = expect Reader.open(videoFixturePath("ffmpeg-h264-baseline.mp4"))
     const Frames: [3] u64 = [12_007, 7_500, 20]
     var actual, expected: Image
     for index in Frames
     {
-        expect idecoder.seekFrame(&source, index)
-        expect idecoder.decodeFrame(&source, &actual)
-        expect reference.decodeFrameInto(&expected, index % reference.frameCount())
+        expect idecoder.seekFrame(ref source, index)
+        expect idecoder.decodeFrame(ref source, ref actual)
+        expect reference.decodeFrameInto(ref expected, index % reference.frameCount())
         Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
     }
 
@@ -548,7 +548,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     for path in ["broken.mkv", "broken.webm"]
     {
         var outcome: Swag.Error
-        discard catch Reader.openMemory(path, Truncated) as outcome
+        discard catch Reader.openMemory(path, Truncated) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
@@ -572,7 +572,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     bytes[clusterOffset] = 0
 
     var unsupportedOutcome: Swag.Error
-    discard catch Reader.openMemory("unsupported.mkv", bytes.toSlice()) as unsupportedOutcome
+    discard catch Reader.openMemory("unsupported.mkv", bytes.toSlice()) into unsupportedOutcome
     let unsupported = unsupportedOutcome.value()
     Swag.require((unsupported is UnsupportedFormatError))
 }
@@ -594,7 +594,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var reader = expect Reader.open(fileName)
     Swag.require(reader.frameCount() == 0)
     var clusterErrorOutcome: Swag.Error
-    discard catch reader.decodeFrame(0) as clusterErrorOutcome
+    discard catch reader.decodeFrame(0) into clusterErrorOutcome
     let clusterError = clusterErrorOutcome.value()
     Swag.require((clusterError is InvalidFormatError))
 }
@@ -606,7 +606,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac.mkv"))
     reader.requestCancel()
     var cancelledOutcome: Swag.Error
-    discard catch reader.decodeFrame(0) as cancelledOutcome
+    discard catch reader.decodeFrame(0) into cancelledOutcome
     let cancelled = cancelledOutcome.value()
     Swag.require((cancelled is BadParameterError))
 }
@@ -646,8 +646,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var entire: Image
     for index in 12_u64
     {
-        expect reader.decodeFrameInto(&cut, index)
-        expect whole.decodeFrameInto(&entire, index)
+        expect reader.decodeFrameInto(ref cut, index)
+        expect whole.decodeFrameInto(ref entire, index)
         Swag.require(cut.width == entire.width and cut.height == entire.height)
         Swag.require(Memory.compare(cut.pixels.storage(), entire.pixels.storage(), cut.pixels.count) == 0)
     }
@@ -672,7 +672,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     }
 
     Swag.require(cues != 0)
-    Memory.set(&bytes[cues], 0, 4)
+    Memory.set(ref bytes[cues], 0, 4)
     let path = videoTempPath("cueless", "mkv")
     defer catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
@@ -737,7 +737,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         cues -= 1
     }
 
-    Memory.set(&bytes[cues], 0, 4)
+    Memory.set(ref bytes[cues], 0, 4)
     let path = videoTempPath("cueless-key", "mkv")
     defer catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
@@ -764,8 +764,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     var entire: Image
     for index in 12_u64
     {
-        expect stripped.decodeFrameInto(&cut, index)
-        expect whole.decodeFrameInto(&entire, index)
+        expect stripped.decodeFrameInto(ref cut, index)
+        expect whole.decodeFrameInto(ref entire, index)
         Swag.require(Memory.compare(cut.pixels.storage(), entire.pixels.storage(), cut.pixels.count) == 0)
     }
 }
@@ -793,7 +793,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     for fileIndex in Files.count
     {
         var reader = expect Reader.open(videoFixturePath(Files[fileIndex]))
-        waitForMatroskaAudio(&reader, 1)
+        waitForMatroskaAudio(ref reader, 1)
         Swag.require(reader.audioTrackCount() == 1)
         let sound = unwrap reader.audioTrack(0)
         Swag.require(sound.sampleEncoding() == Encodings[fileIndex])
@@ -801,14 +801,14 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(not sound.isDataPreloaded() and sound.packetCount() > 40)
 
         var decoded: Array!{s16}
-        expect sound.decodePcm16(func|decoded = &decoded|(samples: const [..] s16)->bool
+        expect sound.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
         {
             decoded.add(samples)
             return true
         })
 
         let wanted   = expect File.readAllBytes(videoFixturePath(Pcm[fileIndex]))
-        let wantedAt = cast(const [*] s16, wanted.storage())
+        let wantedAt = cast([*] const s16, wanted.storage())
         let compared = Math.min(decoded.count, wanted.count / #sizeof(s16))
         Swag.require(decoded.count == sound.sampleFrameCount() * 2)
         Swag.require(compared >= 44_000 * 2 and decoded.count <= wanted.count / #sizeof(s16) + 2 * 1_024)

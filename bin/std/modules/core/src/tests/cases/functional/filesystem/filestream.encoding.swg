@@ -14,7 +14,7 @@
         {
             for index in 4
             {
-                swap(&bytes[index * 2], &bytes[index * 2 + 1])
+                swap(ref bytes[index * 2], ref bytes[index * 2 + 1])
             }
         }
 
@@ -113,7 +113,7 @@
 // Whole-file decoding preserves text and recovery across a 256 KiB raw input boundary.
 #test
 {
-    func check(fileName: string, encoding: Text.Encoding, bytes: const [..] u8, expected: string)
+    func check(fileName: string, encoding: Text.Encoding, bytes: [..] const u8, expected: string)
     {
         discard expect File.writeAllBytes(fileName, bytes)
         let text = expect File.readAllText(fileName, encoding: encoding)
@@ -215,7 +215,7 @@
     const Malformed: [6] u8 = ['s', 'k', 'i', 'p', 0xFF, 'z']
     discard expect File.writeAllBytes(fileName, Malformed)
     var outcome: Swag.Error
-    discard catch stream.readUtf8Chunk(4) as outcome
+    discard catch stream.readUtf8Chunk(4) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
     Swag.require(expect stream.position() == 4)
 

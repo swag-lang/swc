@@ -13,7 +13,7 @@ struct RuntimeArithAssignBox
 impl RuntimeArithAssignBox
 {
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(rhs: s32)
+    mtd opAssign!{op: Swag.Operator}(rhs: s32)
         where op == .AddAssign or
               op == .SubAssign or
               op == .MulAssign or
@@ -107,7 +107,7 @@ struct RuntimeBitAssignBox
 impl RuntimeBitAssignBox
 {
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(rhs: u32)
+    mtd opAssign!{op: Swag.Operator}(rhs: u32)
         where op == .BitAndAssign or
               op == .BitOrAssign or
               op == .BitXorAssign or

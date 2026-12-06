@@ -98,9 +98,9 @@ func drawOutlineCore(painter: *Pixel.Painter, outline: *LinePathList, x, y, scal
     case .OffsetFill:
         if outlineColor.a
         {
-            var borderOutline = outline[]
+            var borderOutline = deref outline
             borderOutline.offset(border, .Round, 0.5)
-            painter.fillPath(&borderOutline, outlineColor)
+            painter.fillPath(ref borderOutline, outlineColor)
         }
 
     case .PathStroke:
@@ -158,18 +158,18 @@ func drawShadowedOutline(painter: *Pixel.Painter, area: Math.Rectangle, text: st
 
     if superSample <= 1
     {
-        renderOutlineToTarget(painter, rtText, &outline, textX, textY, scale, mode)
+        renderOutlineToTarget(painter, rtText, ref outline, textX, textY, scale, mode)
     }
     else
     {
         let ss      = cast(f32, superSample)
         let rtSuper = g_Render.acquireRenderTarget(devW * superSample, devH * superSample)
-        renderOutlineToTarget(painter, rtSuper, &outline, textX * ss, textY * ss, scale * ss, mode)
+        renderOutlineToTarget(painter, rtSuper, ref outline, textX * ss, textY * ss, scale * ss, mode)
 
         with painter
         {
             .bindRenderTarget(rtText)
-            .setShader(&g_Renderer.shaderResolve)
+            .setShader(ref g_Renderer.shaderResolve)
             .setShaderParam(g_Renderer.shaderResolve.factor, superSample)
             .setColorMaskFull()
             .setAntialiased(false)
@@ -188,7 +188,7 @@ func drawShadowedOutline(painter: *Pixel.Painter, area: Math.Rectangle, text: st
         .setInterpolationMode(.Pixel)
 
         .bindRenderTarget(rtBlur)
-        .setShader(&g_Renderer.shaderBlur)
+        .setShader(ref g_Renderer.shaderBlur)
         .setShaderParam(g_Renderer.shaderBlur.axis, 0_s32)
         .setShaderParam(g_Renderer.shaderBlur.radius, 7.0)
         .setBlendingMode(.Copy)
@@ -199,7 +199,7 @@ func drawShadowedOutline(painter: *Pixel.Painter, area: Math.Rectangle, text: st
         .unbindRenderTarget()
 
         .bindRenderTarget(rtShadow)
-        .setShader(&g_Renderer.shaderBlur)
+        .setShader(ref g_Renderer.shaderBlur)
         .setShaderParam(g_Renderer.shaderBlur.axis, 1_s32)
         .setShaderParam(g_Renderer.shaderBlur.radius, 7.0)
         .setBlendingMode(.Copy)
@@ -272,7 +272,7 @@ func display() fail
 {
     g_Render.begin(g_RC)
     g_Painter.begin()
-    drawScene(&g_Painter)
+    drawScene(ref g_Painter)
     g_Painter.end()
     try g_Painter.render()
     g_Render.end()
@@ -292,10 +292,10 @@ func onResize(window: *Env.Window, width, height: s32)
     g_Window = try Env.createWindow({identifier: "pixel6", title: "Pixel example - text outline quality", width: W, height: H, flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = &g_Renderer
+    g_Render  = ref g_Renderer
     g_Painter = Pixel.Painter.create(g_Render)
     g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(&g_RC)
+    defer g_Render.deleteContext(ref g_RC)
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
@@ -309,7 +309,7 @@ func onResize(window: *Env.Window, width, height: s32)
         loadGdiReferences()
     }
 
-    g_Window.callbacks.onResize = &onResize
+    g_Window.callbacks.onResize = ref onResize
     try g_Window.show()
 
     var loop: Env.WindowLoop

@@ -92,7 +92,7 @@ struct ByteList
 func parseBytes(text: string)->ByteList
 {
     var result: ByteList
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos:    u32
 
     for
@@ -314,11 +314,11 @@ func solve(text: string, gridSize: u32, part1Drops: u32)->Result
     var result: Result
 
     // Part 1
-    applyBytes(&g, &bl, part1Drops)
-    result.part1Dist = bfs(&g)
+    applyBytes(ref g, ref bl, part1Drops)
+    result.part1Dist = bfs(ref g)
 
     // Part 2
-    let idx = findBlockingByte(&g, &bl)
+    let idx = findBlockingByte(ref g, ref bl)
     result.blockingByteIdx = idx
     if idx < bl.count
     {
@@ -442,7 +442,7 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
     var g: Grid
     g.w = 7; g.h = 7
     // Open: (0,0) to (6,6) = 12
-    Swag.require(bfs(&g) == 12)
+    Swag.require(bfs(ref g) == 12)
 }
 
 // BFS blocked
@@ -452,7 +452,7 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
     g.w = 3; g.h = 3
     g.set(0, 1, 1)
     g.set(1, 0, 1)
-    Swag.require(bfs(&g) == -1)
+    Swag.require(bfs(ref g) == -1)
 }
 
 // Sample: Part 1 after 12 bytes on 7×7 grid → distance 22
@@ -475,14 +475,14 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var buf: [16] u8
-    let len = formatCoord(6, 1, &buf[0], 16)
+    let len = formatCoord(6, 1, ref buf[0], 16)
     Swag.require(len == 3_u32)
     Swag.require(buf[0] == '6')
     Swag.require(buf[1] == ',')
     Swag.require(buf[2] == '1')
 
     // cstring: construct from buffer
-    let cs = Swag.makeSlice(&buf[0], cast(u64, len))
+    let cs = Swag.makeSlice(ref buf[0], cast(u64, len))
     Swag.require(cs.count == 3)
 }
 
@@ -490,12 +490,12 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
 #test
 {
     var buf: [4] u8
-    let len = formatCoord(12, 34, &buf[0], 4)
+    let len = formatCoord(12, 34, ref buf[0], 4)
     discard len
     // "12,34" won't fit in 4 bytes — only partial
     // Just test formatCoord with single digits
     var buf2: [8] u8
-    let len2 = formatCoord(0, 0, &buf2[0], 8)
+    let len2 = formatCoord(0, 0, ref buf2[0], 8)
     Swag.require(len2 == 3_u32)
     Swag.require(buf2[0] == '0')
     Swag.require(buf2[1] == ',')
@@ -512,7 +512,7 @@ func formatCoord(col: u32, row: u32, buf: [*] u8, _: u32)->u32
     bl.items[0] = BytePos{col: 1, row: 0}
     bl.items[1] = BytePos{col: 0, row: 1}
     bl.count    = 2
-    let idx = findBlockingByte(&g, &bl)
+    let idx = findBlockingByte(ref g, ref bl)
     // After 1 byte: (0,1) blocked. Path (0,0)→(1,0)→(1,1) still open
     // After 2 bytes: (1,0) also blocked. No path. So blocking = index 1
     Swag.require(idx == 1_u32)

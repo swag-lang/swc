@@ -52,7 +52,7 @@ func day4A()
     var r:     Parser.RegExp
     for l in lines
     {
-        discard expect r.match(#raw "(\d+)-(\d+),(\d+)-(\d+)", l[])
+        discard expect r.match(#raw "(\d+)-(\d+),(\d+)-(\d+)", deref l)
         let firstStart  = expect StrConv.toS32(r.getCapture(1))
         let firstEnd    = expect StrConv.toS32(r.getCapture(2))
         let secondStart = expect StrConv.toS32(r.getCapture(3))

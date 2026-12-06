@@ -5,7 +5,7 @@ struct Duration { milliseconds: s32 }
 impl Duration
 {
     #[Swag.ConstExpr, Swag.Implicit]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         #assert(suffix == "ms")
         .milliseconds = value

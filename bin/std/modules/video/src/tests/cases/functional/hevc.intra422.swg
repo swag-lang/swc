@@ -11,16 +11,16 @@ using Swag, Core
 
     var reader = expect Reader.openMemory(Fixture, bytes)
     var planes: PlanarFrame
-    expect reader.decodeFramePlanesInto(&planes, 0)
+    expect reader.decodeFramePlanesInto(ref planes, 0)
     Swag.require(planes.width == 128 and planes.height == 80)
     Swag.require(planes.chromaShift == 1 and planes.fullHeightChroma and planes.chromaHeight() == 80)
 
     var source = ByteSource.openMemory(bytes)
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
     var decoder: Hevc.Decoder
     var unit:    AnnexBNal
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         discard expect decoder.readNalUnit(bytes[unit.payload until unit.payload + unit.size])
     }
@@ -37,7 +37,7 @@ using Swag, Core
         for row in 80_s32
         {
             let pixels = component == 0 ? unwrap picture.lumaAt(0, row) : picture.chromaAtMutable(component - 1, 0, row)
-            digest.update(Swag.makeSlice(cast(const [*] u8, pixels), rowBytes))
+            digest.update(Swag.makeSlice(cast([*] const u8, pixels), rowBytes))
         }
     }
 
@@ -48,18 +48,18 @@ using Swag, Core
 {
     var frame: Hevc.Frame
     var sequence = Hevc.Sps{width: 128, height: 80, subWidthC: 2, subHeightC: 2, bitDepthLuma: 10}
-    frame.prepare(&sequence)
+    frame.prepare(ref sequence)
     let lumaSize   = frame.luma.count
     let chromaSize = frame.chromaB.count
 
     sequence.subHeightC = 1
-    frame.prepare(&sequence)
+    frame.prepare(ref sequence)
     let largerSize = frame.strideChroma * (80 + 2 * cast(u64, Hevc.FramePadding))
     Swag.require(frame.luma.count == lumaSize)
     Swag.require(frame.chromaB.count == largerSize and frame.chromaR.count == largerSize)
 
     sequence.subHeightC = 2
-    frame.prepare(&sequence)
+    frame.prepare(ref sequence)
     Swag.require(frame.luma.count == lumaSize)
     Swag.require(frame.chromaB.count == chromaSize and frame.chromaR.count == chromaSize)
 }

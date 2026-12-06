@@ -18,7 +18,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.poi-sample.odp"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.odp"), true)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     Swag.require(panel.view != null and panel.view.findText("notes of the first slide"))

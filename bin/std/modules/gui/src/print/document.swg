@@ -99,7 +99,7 @@ struct Layout
     content:       Rectangle
     placement:     Placement
     rows:          Array!{TextRow}
-    face:          *TypeFace?
+    face:          maybe *TypeFace
     rowHeight:     f32
     rowsPerPage:   u64
     pageCount:     u64
@@ -330,8 +330,8 @@ impl Layout
             try checkCancelled()
             let span = .rows[row]
             let line = .document.text.toString()[span.start until span.end]
-            Painter.shapeRunInto(&run, line, font, .document.tabWidth)
-            painter.drawShapedRun(.content.x, .content.y + cast(f32, row - first) * .rowHeight, &run, font, ink)
+            Painter.shapeRunInto(ref run, line, font, .document.tabWidth)
+            painter.drawShapedRun(.content.x, .content.y + cast(f32, row - first) * .rowHeight, ref run, font, ink)
         }
     }
 
@@ -374,9 +374,9 @@ impl Layout
 
         try checkCancelled()
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         var context = #move try renderer.createContext(null, width, height)
-        defer renderer.deleteContext(&context)
+        defer renderer.deleteContext(ref context)
 
         renderer.begin(context)
         defer renderer.end()
@@ -387,7 +387,7 @@ impl Layout
             fail PrintError{.InvalidPage}
         }
 
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
 
         var texture: Texture
         if .document.kind == .Image
@@ -401,7 +401,7 @@ impl Layout
 
         defer if texture.isValid()
         {
-            renderer.removeTexture(&texture)
+            renderer.removeTexture(ref texture)
         }
 
         if .document.kind != .Text and not texture.isValid()
@@ -414,14 +414,14 @@ impl Layout
         var painter = Painter.create(renderer)
         painter.setContentScale(scale)
         painter.begin()
-        painter.bindRenderTarget(&target, false)
+        painter.bindRenderTarget(ref target, false)
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.White))
         painter.setColorMaskColor()
         painter.pushClippingRect(.content)
         if .document.kind == .Text
         {
-            try .drawText(&painter, index)
+            try .drawText(ref painter, index)
         }
         else if texture.isValid()
         {
@@ -434,7 +434,7 @@ impl Layout
 
         try painter.render()
         try checkCancelled()
-        var result: #returntype = renderer.readRenderTarget(&target, 0, 0, width, height)
+        var result: #returntype = renderer.readRenderTarget(ref target, 0, 0, width, height)
         if not result.isValid()
         {
             fail PrintError{.InvalidPage}

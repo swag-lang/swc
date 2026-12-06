@@ -393,18 +393,18 @@ private var g_Texts: Texts
 // A decoder keeps the language snapshot it started with even when the GUI changes language while
 // it is running. Only a borrowed pointer lives in TLS; the owning viewer waits for the worker
 // before replacing that snapshot.
-tls private var g_TextsOverride: const *Texts?
+tls private var g_TextsOverride: maybe *const Texts
 
 // Returns the visible strings of the binary viewer.
 //
 // A background decoder reads the snapshot its thread selected; every other caller reads the active
 // language.
-func texts()->const *Texts => g_TextsOverride orelse &g_Texts
+func texts()->*const Texts => g_TextsOverride orelse ref g_Texts
 
 // Makes `texts` the table [[texts]] returns on the calling thread.
 //
 // Passing `null` restores the shared table of the active language.
-func setTextsOverride(texts: const *Texts?)
+func setTextsOverride(texts: maybe *const Texts)
 {
     g_TextsOverride = texts
 }
@@ -416,7 +416,7 @@ func setTextsOverride(texts: const *Texts?)
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(BinaryFrenchStringsName, BinaryFrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.binary")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.binary")
 }
 
 // Returns `count` followed by the noun in the form that count calls for.

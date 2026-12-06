@@ -81,7 +81,7 @@ impl ViewportTileGrid
     }
 }
 
-private struct(T) ViewportTileEntry
+private struct ViewportTileEntry!{T}
 {
     bounds: Math.Rectangle
     value:  T
@@ -93,7 +93,7 @@ private struct(T) ViewportTileEntry
 // A caller clears the cache when its content or sampling grid changes. Values belong
 // to the cache and are dropped when evicted. Access the cache on one thread.
 #[Swag.NoCopy]
-struct(T) ViewportTileCache
+struct ViewportTileCache!{T}
 {
     entries: Array!{ViewportTileEntry!{T}}
     frame:   u64
@@ -113,12 +113,12 @@ impl ViewportTileCache
     // Borrows the value at `bounds` and marks it as used, or returns null on a miss.
     //
     // A structural change to the cache invalidates the borrowed pointer.
-    mtd find(bounds: Math.Rectangle)->*T?
+    mtd find(bounds: Math.Rectangle)->maybe *T
     {
-        for &entry in .entries where entry.bounds == bounds
+        for ref entry in .entries where entry.bounds == bounds
         {
             entry.used = .frame
-            return &entry.value
+            return ref entry.value
         }
 
         return null
@@ -133,7 +133,7 @@ impl ViewportTileCache
         entry.bounds = bounds
         entry.value  = #move value
         entry.used   = .frame
-        return &entry.value
+        return ref entry.value
     }
 
     // Drops the least recently used tiles until at most `limit` remain.

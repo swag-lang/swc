@@ -11,7 +11,7 @@ func writePreviewFile()->String
 
     var payload: Array!{u8}
     let header = "Swag Scope hex preview"
-    payload.add(cast(const [..] u8, header))
+    payload.add(cast([..] const u8, header))
     for 42
     {
         payload.add(0)
@@ -23,7 +23,7 @@ func writePreviewFile()->String
     }
 
     let text = "name=value; the text column stays readable"
-    payload.add(cast(const [..] u8, text))
+    payload.add(cast([..] const u8, text))
     for index in 128
     {
         payload.add(index % 3 == 0 ? 0_u8 : cast(u8, ((index * 7) & 0xFF)))
@@ -51,7 +51,7 @@ func completeHexViewerOpen(host: *Testing.HeadlessHost, window: *ViewerWindow)
     var steps = 0_u32
     while window.activeChoiceIndex < window.instances.count and steps < 4_096
     {
-        let instance = &window.instances[window.activeChoiceIndex]
+        let instance = ref window.instances[window.activeChoiceIndex]
         if not instance.view or not instance.isLoading or not instance.isLoading()
         {
             break
@@ -80,7 +80,7 @@ func selectHexViewer(host: *Testing.HeadlessHost, window: *ViewerWindow)->*Hex.P
 
 func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 {
-    completeViewerBackgroundLoad(host, &view.analysis)
+    completeViewerBackgroundLoad(host, ref view.analysis)
     Swag.require(not view.analysis.isPending())
 }
 
@@ -107,7 +107,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 
     var host: Testing.HeadlessHost
     host.setup(1200, 680)
-    let view = hexTestViewer(&host, fileName, 1200, 640)
+    let view = hexTestViewer(ref host, fileName, 1200, 640)
     Swag.require(view.inspector.isLocallyVisible())
     Swag.require(view.inspectorView.readings[2].label == Hex.texts().ui_InspectorFloat16)
     Swag.require(view.inspectorView.readings[2].value == "1")
@@ -115,7 +115,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 
     host.moveMouse({-1, -1})
     var image = host.renderSettled(view)
-    assertScopeImageGolden(&image, "viewer.hex.inspector")
+    assertScopeImageGolden(ref image, "viewer.hex.inspector")
 }
 
 // The host keeps a viewer-specific pattern intact across scanner chunks, publishes every exact
@@ -142,16 +142,16 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
+    shipFrame(ref host)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeHexViewerOpen(&host, window)
-    let view = selectHexViewer(&host, window)
+    completeHexViewerOpen(ref host, window)
+    let view = selectHexViewer(ref host, window)
 
     window.showSearch()
     window.searchBox.setText("DE AD ?E EF")
-    completeHexViewerSearch(&host, window)
+    completeHexViewerSearch(ref host, window)
     Swag.require(window.searchMatches.count == 2 and
                  window.searchMatches[0].offset == first and
                  window.searchMatches[1].offset == second)
@@ -164,7 +164,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     view.setFormat(1)
     Swag.require(view.grid.grouping == .Unsigned32)
     window.searchBox.setText("value: 4022250974")
-    completeHexViewerSearch(&host, window)
+    completeHexViewerSearch(ref host, window)
     Swag.require(window.searchMatches.count == 2 and window.searchMatches[0].offset == first)
 
     window.layoutFileInfo()
@@ -172,7 +172,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     window.applyLayout()
     host.moveMouse({-1, -1})
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.hex.search-inspector")
+    assertScopeImageGolden(ref image, "viewer.hex.search-inspector")
 
     window.searchBox.setText("4G")
     Swag.require(window.searchComplete)
@@ -218,16 +218,16 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 
     var host: Testing.HeadlessHost
     host.setup(1_100, 700)
-    shipFrame(&host)
+    shipFrame(ref host)
 
     // Use the shipped window rather than a viewer-only approximation: the integration contract
     // includes the readings at the foot of the document and the panel beside it, whose toggle
     // the window keeps off screen and names in its lens.
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeHexViewerOpen(&host, window)
-    let view = selectHexViewer(&host, window)
+    completeHexViewerOpen(ref host, window)
+    let view = selectHexViewer(ref host, window)
     Swag.require(window.currentInfo != null and window.currentInfo.parent == window.readingLine)
     Swag.require(not view.analysisButton.isLocallyVisible())
     let toggle = window.sendComputeCommandStateEvent(ViewerCommands.SidePanel)
@@ -235,7 +235,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 
     view.analysisButton.setChecked(true)
     view.analysisButton.sigCheckedChanged.call(view.analysisButton)
-    completeHexViewerAnalysis(&host, view)
+    completeHexViewerAnalysis(ref host, view)
 
     Swag.require(view.analysisView.isLocallyVisible() and view.analysisView.result.scanned == view.grid.doc.fileSize)
     Swag.require(view.analysisView.result.entropy > 0 and view.analysisView.histogram.total == view.grid.doc.fileSize)
@@ -243,7 +243,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
                  view.analysisView.result.strings.count + view.analysisView.result.repeatedBlocks.count * 2)
     Swag.require(view.analysisView.result.strings.count >= 2)
 
-    let first = &view.analysisView.result.strings[0]
+    let first = ref view.analysisView.result.strings[0]
     view.analysisView.findingsList.selectLine(0)
     Swag.require(view.grid.selectionStart() == first.offset and view.grid.selectionLength() == first.length)
 
@@ -252,7 +252,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     let selectedStart  = view.grid.selectionStart()
     let selectedLength = view.grid.selectionLength()
     view.analysisView.analyzeButton.sigPressed.call(cast(*Button, view.analysisView.analyzeButton))
-    completeHexViewerAnalysis(&host, view)
+    completeHexViewerAnalysis(ref host, view)
     Swag.require(view.analysisView.selection and view.analysisView.result.range.offset == selectedStart)
     Swag.require(view.analysisView.result.range.length == selectedLength)
     Swag.require(not view.analysisView.findingsList.header.flags.has(.Separators))
@@ -262,7 +262,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     window.applyLayout()
     host.moveMouse({-1, -1})
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.hex.analysis")
+    assertScopeImageGolden(ref image, "viewer.hex.analysis")
 
     view.closeAnalysis()
     view.grid.moveCaret(0x80, false)
@@ -271,7 +271,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     let selectionLength = view.grid.selectionLength()
     view.analysisButton.setChecked(true)
     view.analysisButton.sigCheckedChanged.call(view.analysisButton)
-    completeHexViewerAnalysis(&host, view)
+    completeHexViewerAnalysis(ref host, view)
     Swag.require(view.analysisView.selection and view.analysisView.result.range.offset == selectionStart)
     Swag.require(view.analysisView.result.range.length == selectionLength and view.analysisView.result.scanned == selectionLength)
 }
@@ -302,15 +302,15 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     var host: Testing.HeadlessHost
     host.setup(1_100, 700)
     host.theme.setDark()
-    shipFrame(&host)
+    shipFrame(ref host)
     var registry = createViewerPluginRegistry()
-    let window   = ViewerWindow.create(&host.surfaceWnd, #move registry)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, #move registry)
     window.openFile(fileName)
-    completeHexViewerOpen(&host, window)
-    let view = selectHexViewer(&host, window)
+    completeHexViewerOpen(ref host, window)
+    let view = selectHexViewer(ref host, window)
     view.analysisButton.setChecked(true)
     view.analysisButton.sigCheckedChanged.call(view.analysisButton)
-    completeHexViewerAnalysis(&host, view)
+    completeHexViewerAnalysis(ref host, view)
 
     Swag.require(view.analysisView.result.repeatedBlocks.count == 1)
     Swag.require(view.analysisView.findingsList.virtualCount == view.analysisView.result.strings.count + 2)
@@ -324,7 +324,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     window.applyLayout()
     host.moveMouse({-1, -1})
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.hex.repeated-blocks")
+    assertScopeImageGolden(ref image, "viewer.hex.repeated-blocks")
 }
 
 // The options of the bytes stand on the line of readings before the zoom, a quiet glyph like it:
@@ -338,7 +338,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(view.optionsButton.parent == view.zoomLabel!.parent)
     Swag.require(view.optionsButton.position.right() <= view.zoomLabel.position.x)
     Swag.require(not view.bigEndian and view.rowWidthIndex == 0)
@@ -356,7 +356,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     let readings = unwrap view.optionsButton.parent
     var image    = host.renderSettled(readings)
     image.crop(readings.surfaceRect())
-    assertScopeImageGolden(&image, "viewer.hex.reading-controls")
+    assertScopeImageGolden(ref image, "viewer.hex.reading-controls")
     discard host.render(view)
 }
 
@@ -371,7 +371,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     var host: Testing.HeadlessHost
     host.setup(860, 460)
 
-    with let view = hexTestViewer(&host, fileName, 860, 460)
+    with let view = hexTestViewer(ref host, fileName, 860, 460)
     {
         .grid.setBytesPerRow(16, false)
         .grid.moveCaret(0x80, false)
@@ -381,11 +381,11 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     var searchHits: Array!{Viewer.SearchMatch}
     searchHits.add({offset: 0x15, length: 4})
     searchHits.add({offset: 0x78, length: 6})
-    view.grid.setSearchMatches(&searchHits)
+    view.grid.setSearchMatches(ref searchHits)
     discard view.grid.revealRange(0x78, 6)
     host.root.applyLayout()
-    host.settleAnimations(&host.root, 4)
+    host.settleAnimations(ref host.root, 4)
 
     var image = host.render(view)
-    assertScopeImageGolden(&image, "viewer.hex.document")
+    assertScopeImageGolden(ref image, "viewer.hex.document")
 }

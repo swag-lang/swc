@@ -41,7 +41,7 @@ func day5B()
     {
         expect
         {
-            discard try r.match(#raw "(\d+),(\d+) -> (\d+),(\d+)", l[])
+            discard try r.match(#raw "(\d+),(\d+) -> (\d+),(\d+)", deref l)
             let x0 = try StrConv.toS32(r.getCapture(1))
             let y0 = try StrConv.toS32(r.getCapture(2))
             let x1 = try StrConv.toS32(r.getCapture(3))
@@ -53,8 +53,8 @@ func day5B()
             let x: u64 = x0 + i * Math.sign(x1 - x0)
             let y: u64 = y0 + i * Math.sign(y1 - y0)
             let c      = m.ptr2(x, y, W)
-            total += (c[] == 1 ? 1 : 0)
-            c[]   += 1
+            total += (deref c == 1 ? 1 : 0)
+            deref c   += 1
         }
     }
 

@@ -33,7 +33,7 @@ struct TextProbe
 func probeTextFile(fileName: string)->TextProbe
 {
     var stream = catch File.openReadLive(fileName) { return {} }
-    return catch probeTextStream(&stream) { return {} }
+    return catch probeTextStream(ref stream) { return {} }
 }
 
 // Reads the encoding probe from an open stream at its beginning, leaving it after the probe.
@@ -50,7 +50,7 @@ internal func probeTextStream(stream: *File.FileStream)->TextProbe fail
 internal func readTextPrefix(fileName: string, budget: u64)->String fail
 {
     var stream = try File.openReadLive(fileName)
-    let probe  = try probeTextStream(&stream)
+    let probe  = try probeTextStream(ref stream)
     if not probe.accepted
     {
         return {}
@@ -65,7 +65,7 @@ internal func readTextPrefix(fileName: string, budget: u64)->String fail
 // Deciding and accepting are two questions: code page 1252 gives every byte a meaning, so an
 // executable also decodes into characters. The encoding answers the first, and what those
 // characters are answers the second.
-func probeTextHead(head: const [..] u8)->TextProbe
+func probeTextHead(head: [..] const u8)->TextProbe
 {
     var result: #returntype
     result.encoding     = Text.detectEncoding(head)

@@ -37,7 +37,7 @@ internal func readSonyCalibrationValues(black, balance: DngSensorField, white: u
     return result
 }
 
-private func readSonyPrivateField(fields: const *DngSensorIfd, tag: u32, base: u64)->DngSensorField fail
+private func readSonyPrivateField(fields: *const DngSensorIfd, tag: u32, base: u64)->DngSensorField fail
 {
     let reader = fields.reader
     for index in fields.count
@@ -75,7 +75,7 @@ private func readSonyPrivateField(fields: const *DngSensorIfd, tag: u32, base: u
     return {reader}
 }
 
-internal func readSonyPrivateCalibration(reader: const *Reader, root: const *Directory, r1: bool, fixedWhite: u32 = 0)->SonyCaptureCalibration fail
+internal func readSonyPrivateCalibration(reader: *const Reader, root: *const Directory, r1: bool, fixedWhite: u32 = 0)->SonyCaptureCalibration fail
 {
     let entry = root.dngPrivateData
     if not entry or reader.read16(entry + 2) != 1
@@ -106,13 +106,13 @@ internal func readSonyPrivateCalibration(reader: const *Reader, root: const *Dir
     let encrypted = try reader.checkedRange(start, length)
     let metadata  = descrambleSonyMetadata(encrypted, reader.read32(key.data))
     let plaintext = Reader{bytes: metadata.toSlice(), littleEndian: true, headerBytes: 0}
-    let directory = try DngSensorIfd.open(&plaintext, 0)
-    let black     = try readSonyPrivateField(&directory, r1 ? 0x7300 : 0x7310, start)
-    let balance   = try readSonyPrivateField(&directory, r1 ? 0x7303 : 0x7313, start)
+    let directory = try DngSensorIfd.open(ref plaintext, 0)
+    let black     = try readSonyPrivateField(ref directory, r1 ? 0x7300 : 0x7310, start)
+    let balance   = try readSonyPrivateField(ref directory, r1 ? 0x7303 : 0x7313, start)
     var white     = r1 ? 16_383_u32 : fixedWhite
     if not white
     {
-        let levels = try readSonyPrivateField(&directory, 0x787F, start)
+        let levels = try readSonyPrivateField(ref directory, 0x787F, start)
         if levels.kind != 3 or levels.count != 3
         {
             fail UnsupportedFormatError{"Sony α7S preview needs its recorded white level"}

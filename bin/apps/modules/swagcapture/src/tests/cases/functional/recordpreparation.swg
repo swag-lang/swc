@@ -56,7 +56,7 @@ using Swag, Core, Gui
                      hud.prepOptions[2].name == appStrings().ui_AimSoundUnavailable)
     }
 
-    let options = &f.main.captureOptions
+    let options = ref f.main.captureOptions
     Swag.require(options.recordVideoQuality == .Balanced)
 
     // The quality is chosen on the pill: a press moves to the next one and the button names it.
@@ -74,16 +74,16 @@ using Swag, Core, Gui
                   options.recordMicrophone, options.recordSystemSound]
     for button, index in hud.prepOptions where button.isEnabled()
     {
-        let center = Math.Point{button[].position.width * 0.5, button[].position.height * 0.5}
-        let local  = button[].localToSurface(center)
+        let center = Math.Point{(deref button).position.width * 0.5, (deref button).position.height * 0.5}
+        let local  = (deref button).localToSurface(center)
         let screen = Math.Point{surface.position.x + local.x * surface.dpiScale,
                                 surface.position.y + local.y * surface.dpiScale}
-        Swag.require(button[].focusPolicy == .Tab and button[].flags.has(.Toggle),
+        Swag.require((deref button).focusPolicy == .Tab and (deref button).flags.has(.Toggle),
                      "recording options must use focusable toggle buttons")
         Swag.require(f.gui.mouseTargetAt(screen) == button,
                      "recording options must receive pointer events through the surface")
         f.gui.click(screen)
-        Swag.require(button[].isChecked != before[index])
+        Swag.require((deref button).isChecked != before[index])
     }
 
     Swag.require(options.captureCursor != before[0] and options.recordCountdown != before[1])

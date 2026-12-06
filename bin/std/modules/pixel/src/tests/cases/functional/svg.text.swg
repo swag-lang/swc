@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-private func countTextPixels(image: const *Image, left, right: s32)->u32
+private func countTextPixels(image: *const Image, left, right: s32)->u32
 {
     var result: u32
     for y in image.height
@@ -29,8 +29,8 @@ private func countTextPixels(image: const *Image, left, right: s32)->u32
 
     let drawing = expect Svg.Drawing.parse(Source, options)
     let image   = drawing.rasterize(64, 24, 1)
-    Swag.require(countTextPixels(&image, 2, 28) > 20)
-    Swag.require(countTextPixels(&image, 32, 52) > 20)
+    Swag.require(countTextPixels(ref image, 2, 28) > 20)
+    Swag.require(countTextPixels(ref image, 32, 52) > 20)
 
     var hasRed = false
     for y in image.height
@@ -59,8 +59,8 @@ private func countTextPixels(image: const *Image, left, right: s32)->u32
 
     let drawing = expect Svg.Drawing.parse(Source, options)
     let image   = drawing.rasterize(64, 24, 1)
-    Swag.require(countTextPixels(&image, 0, 36) == 0)
-    Swag.require(countTextPixels(&image, 36, 64) > 20)
+    Swag.require(countTextPixels(ref image, 0, 36) == 0)
+    Swag.require(countTextPixels(ref image, 36, 64) > 20)
 }
 
 // Returns the horizontal extent of the ink a text source produces.
@@ -143,7 +143,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
     const Mono    = "<svg width='200' height='32'><text x='4' y='24' font-size='18' fill='white' font-family='Consolas, monospace'>Hi</text></svg>"
 
     var serifErrorOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(Serif, options) as serifErrorOutcome
+    discard catch Svg.Drawing.parse(Serif, options) into serifErrorOutcome
     let serifError = serifErrorOutcome.value()
     Swag.require(serifError != null)
 
@@ -203,7 +203,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
     let expected = expect Svg.Drawing.parse(plain, options)
     let image    = drawing.rasterize(320, 36, 1)
     let baseline = expected.rasterize(320, 36, 1)
-    Swag.require(countTextPixels(&image, 0, 155) > 50 and countTextPixels(&image, 160, 320) > 50)
+    Swag.require(countTextPixels(ref image, 0, 155) > 50 and countTextPixels(ref image, 160, 320) > 50)
     Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
 }
 

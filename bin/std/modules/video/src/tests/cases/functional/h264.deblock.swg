@@ -5,7 +5,7 @@ using Core
 
 const DeblockTestStride = 16_u64
 
-func referenceFilterLumaHorizontal(pix: [*] u8, strengths: const *H264.EdgeStrength, indexA, alpha, beta: s32)
+func referenceFilterLumaHorizontal(pix: [*] u8, strengths: *const H264.EdgeStrength, indexA, alpha, beta: s32)
 {
     for lane in 16_u64
     {
@@ -19,7 +19,7 @@ func referenceFilterLumaHorizontal(pix: [*] u8, strengths: const *H264.EdgeStren
     }
 }
 
-func referenceFilterChromaHorizontal(pix: [*] u8, strengths: const *H264.EdgeStrength, indexA, alpha, beta: s32)
+func referenceFilterChromaHorizontal(pix: [*] u8, strengths: *const H264.EdgeStrength, indexA, alpha, beta: s32)
 {
     for lane in 8_u64
     {
@@ -33,7 +33,7 @@ func referenceFilterChromaHorizontal(pix: [*] u8, strengths: const *H264.EdgeStr
     }
 }
 
-func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: const *H264.EdgeStrength)
+func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: *const H264.EdgeStrength)
 {
     var expected: [128] u8
     var actual:   [128] u8
@@ -88,7 +88,7 @@ func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: const *H264.
                         for bs3 in 5_u32
                         {
                             strengths.bs = [bs0, bs1, bs2, bs3]
-                            assertDeblockHorizontalCase(seed, indexA, &strengths)
+                            assertDeblockHorizontalCase(seed, indexA, ref strengths)
                         }
                     }
                 }
@@ -100,7 +100,7 @@ func assertDeblockHorizontalCase(seed: u64, indexA: s32, strengths: const *H264.
 // The vertical kernels filter sixteen (eight for chroma) lines across a vertical edge; the
 // scalar per-line filters of the decoder are the reference. The buffer is a small plane with
 // sixteen lines of the test stride, the edge sitting in the middle of each line.
-func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: const *H264.EdgeStrength)
+func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.EdgeStrength)
 {
     const Lines  = 16_u64
     const Stride = 32_u64
@@ -175,7 +175,7 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: const *H264.Ed
                         for bs3 in 5_u32
                         {
                             strengths.bs = [bs0, bs1, bs2, bs3]
-                            assertDeblockVerticalCase(seed, indexA, &strengths)
+                            assertDeblockVerticalCase(seed, indexA, ref strengths)
                         }
                     }
                 }

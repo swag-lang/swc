@@ -3,7 +3,7 @@
 
 using Core
 
-func relationshipPart(relationships: const [..] Package.Relationship, id, kind: string)->String
+func relationshipPart(relationships: [..] const Package.Relationship, id, kind: string)->String
 {
     for relationship in relationships
     {
@@ -167,7 +167,7 @@ impl Document
     func load(fileName: string)->Document fail
     {
         let archive   = try Archive.Zip.load(fileName)
-        let parts     = Package.PartReader{fileName, &archive, texts().err_Invalid, texts().err_TooLarge}
+        let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let source    = try parts.text("word/document.xml")
         let relations = try parts.relationships("word/document.xml")
         var externalRelationships = try parts.externalRelationships("word/document.xml")
@@ -176,7 +176,7 @@ impl Document
         var themeError: Swag.Error
         if not themePath.isEmpty()
         {
-            theme.read(catch parts.text(themePath, required: false) as themeError orelse {})
+            theme.read(catch parts.text(themePath, required: false) into themeError orelse {})
         }
 
         var stylePath      = Package.relationshipPath(relations.toSlice(), "/styles")
@@ -187,9 +187,9 @@ impl Document
         }
 
         var styleReadError:  Swag.Error
-        let styleSource = catch parts.text(stylePath, required: false, limit: 4 * 1024 * 1024) as styleReadError orelse {}
+        let styleSource = catch parts.text(stylePath, required: false, limit: 4 * 1024 * 1024) into styleReadError orelse {}
         var styleParseError: Swag.Error
-        var styles      = catch StyleCatalog.parse(styleSource, &theme) as styleParseError orelse {}
+        var styles      = catch StyleCatalog.parse(styleSource, ref theme) into styleParseError orelse {}
         let limited     = themeError.value() != null or
                           styleReadError.value() != null or
                           styleParseError.value() != null or
@@ -201,9 +201,9 @@ impl Document
         }
 
         var numberingReadError:  Swag.Error
-        let numberingSource = catch parts.text(numberingPath, required: false, limit: 4 * 1024 * 1024) as numberingReadError orelse {}
+        let numberingSource = catch parts.text(numberingPath, required: false, limit: 4 * 1024 * 1024) into numberingReadError orelse {}
         var numberingParseError: Swag.Error
-        var numbering       = catch NumberingCatalog.parse(numberingSource) as numberingParseError orelse {}
+        var numbering       = catch NumberingCatalog.parse(numberingSource) into numberingParseError orelse {}
         var footnotesPath   = Package.relationshipPath(relations.toSlice(), "/footnotes")
         if footnotesPath.isEmpty()
         {
@@ -211,9 +211,9 @@ impl Document
         }
 
         var footnotesReadError:  Swag.Error
-        let footnotesSource = catch parts.text(footnotesPath, required: false, limit: 4 * 1024 * 1024) as footnotesReadError orelse {}
+        let footnotesSource = catch parts.text(footnotesPath, required: false, limit: 4 * 1024 * 1024) into footnotesReadError orelse {}
         var footnotesParseError: Swag.Error
-        var footnotes       = catch FootnoteCatalog.parse(footnotesSource) as footnotesParseError orelse {}
+        var footnotes       = catch FootnoteCatalog.parse(footnotesSource) into footnotesParseError orelse {}
         var endnotesPath    = Package.relationshipPath(relations.toSlice(), "/endnotes")
         if endnotesPath.isEmpty()
         {
@@ -221,9 +221,9 @@ impl Document
         }
 
         var endnotesReadError:  Swag.Error
-        let endnotesSource = catch parts.text(endnotesPath, required: false, limit: 4 * 1024 * 1024) as endnotesReadError orelse {}
+        let endnotesSource = catch parts.text(endnotesPath, required: false, limit: 4 * 1024 * 1024) into endnotesReadError orelse {}
         var endnotesParseError: Swag.Error
-        var endnotes       = catch EndnoteCatalog.parse(endnotesSource) as endnotesParseError orelse {}
+        var endnotes       = catch EndnoteCatalog.parse(endnotesSource) into endnotesParseError orelse {}
         var commentsPath   = Package.relationshipPath(relations.toSlice(), "/comments")
         if commentsPath.isEmpty()
         {
@@ -231,13 +231,13 @@ impl Document
         }
 
         var commentsReadError:  Swag.Error
-        let commentsSource = catch parts.text(commentsPath, required: false, limit: 4 * 1024 * 1024) as commentsReadError orelse {}
+        let commentsSource = catch parts.text(commentsPath, required: false, limit: 4 * 1024 * 1024) into commentsReadError orelse {}
         var commentsParseError: Swag.Error
-        var comments       = catch CommentCatalog.parse(commentsSource) as commentsParseError orelse {}
+        var comments       = catch CommentCatalog.parse(commentsSource) into commentsParseError orelse {}
         var scan           = Package.Scanner.create(source)
         var token: Package.Token
         var images         = try Package.ImageCatalog.load(fileName,
-                                                           &archive,
+                                                           ref archive,
                                                            "word",
                                                            "word/_rels/document.xml.rels",
                                                            texts().err_Invalid,
@@ -250,25 +250,25 @@ impl Document
                             footnotesLimited: footnotesReadError.value() != null or footnotesParseError.value() != null,
                             endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
                             commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
-                reader.start(&token)
+                reader.start(ref token)
             }
             else if token.kind == .End
             {
-                reader.end(&token)
+                reader.end(ref token)
             }
             else if reader.inBody and reader.inText
             {
                 if reader.inRun
                 {
-                    Package.appendHtmlEscaped(&reader.run, token.text)
+                    Package.appendHtmlEscaped(ref reader.run, token.text)
                 }
                 else
                 {
-                    Package.appendHtmlEscaped(&reader.paragraph, token.text)
+                    Package.appendHtmlEscaped(ref reader.paragraph, token.text)
                 }
             }
 
@@ -341,7 +341,7 @@ impl Document
             else
             {
                 var readError: Swag.Error
-                let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) as readError orelse {}
+                let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
                 if source.isEmpty() or readError.value() != null
                 {
                     reader.document.pageElementsSimplified = true
@@ -349,7 +349,7 @@ impl Document
                 else
                 {
                     var parseError: Swag.Error
-                    let content = catch HeaderFooterReader.parse(source) as parseError orelse {}
+                    let content = catch HeaderFooterReader.parse(source) into parseError orelse {}
                     if parseError.value() != null
                     {
                         reader.document.pageElementsSimplified = true
@@ -374,7 +374,7 @@ impl Document
             else
             {
                 var readError: Swag.Error
-                let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) as readError orelse {}
+                let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
                 if source.isEmpty() or readError.value() != null
                 {
                     reader.document.pageElementsSimplified = true
@@ -382,7 +382,7 @@ impl Document
                 else
                 {
                     var parseError: Swag.Error
-                    let content = catch HeaderFooterReader.parse(source) as parseError orelse {}
+                    let content = catch HeaderFooterReader.parse(source) into parseError orelse {}
                     if parseError.value() != null
                     {
                         reader.document.pageElementsSimplified = true
@@ -413,7 +413,7 @@ impl Document
         else
         {
             html += "<body style=\""
-            Package.appendHtmlEscaped(&html, bodyStyle)
+            Package.appendHtmlEscaped(ref html, bodyStyle)
             html += "\">"
         }
 
@@ -440,7 +440,7 @@ impl Document
 
         reader.document.html = #move html
 
-        reader.document.properties = Package.DocumentProperties.read(fileName, &archive)
+        reader.document.properties = Package.DocumentProperties.read(fileName, ref archive)
         return #move reader.document
     }
 }

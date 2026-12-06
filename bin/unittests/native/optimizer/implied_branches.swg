@@ -5,7 +5,7 @@
 // wider one, signed and unsigned. Tests the dominating one leaves open stay.
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumGuarded(p: const [*] u32, n: u64)->u64
+func sumGuarded(p: [*] const u32, n: u64)->u64
 {
     if n == 0
     {
@@ -20,7 +20,7 @@ func sumGuarded(p: const [*] u32, n: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumFromTwo(p: const [*] u32, n: u64)->u64
+func sumFromTwo(p: [*] const u32, n: u64)->u64
 {
     if n < 2
     {
@@ -77,30 +77,30 @@ func negativeBands(x: s64)->s32
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumBoth(a, b: const *u32?)->u32
+func sumBoth(a, b: maybe *const u32)->u32
 {
     if a == null or b == null
     {
         return 0
     }
-    return a[] + b[]
+    return deref a + deref b
 }
 
 #test
 {
     let one = 1_u32
     let two = 2_u32
-    Swag.require(sumBoth(&one, &two) == 3)
-    Swag.require(sumBoth(&one, null) == 0)
-    Swag.require(sumBoth(null, &two) == 0)
+    Swag.require(sumBoth(ref one, ref two) == 3)
+    Swag.require(sumBoth(ref one, null) == 0)
+    Swag.require(sumBoth(null, ref two) == 0)
 
     let values: [4] u32 = [1, 2, 3, 4]
-    Swag.require(sumGuarded(&values[0], 0) == 0)
-    Swag.require(sumGuarded(&values[0], 1) == 1)
-    Swag.require(sumGuarded(&values[0], 4) == 10)
-    Swag.require(sumFromTwo(&values[0], 1) == 0)
-    Swag.require(sumFromTwo(&values[0], 2) == 3)
-    Swag.require(sumFromTwo(&values[0], 4) == 10)
+    Swag.require(sumGuarded(ref values[0], 0) == 0)
+    Swag.require(sumGuarded(ref values[0], 1) == 1)
+    Swag.require(sumGuarded(ref values[0], 4) == 10)
+    Swag.require(sumFromTwo(ref values[0], 1) == 0)
+    Swag.require(sumFromTwo(ref values[0], 2) == 3)
+    Swag.require(sumFromTwo(ref values[0], 4) == 10)
 
     Swag.require(signedBands(-50) == -1)
     Swag.require(signedBands(9) == -1)

@@ -39,7 +39,7 @@ func failDeep() fail
 #test
 {
     var errOutcome: Swag.Error
-    catch failWithMessage() as errOutcome
+    catch failWithMessage() into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Errors.message(err) == "the message text")
@@ -48,7 +48,7 @@ func failDeep() fail
 #test
 {
     var errOutcome: Swag.Error
-    catch failWithoutMessage() as errOutcome
+    catch failWithoutMessage() into errOutcome
     let err = errOutcome.value()
     Swag.require(Errors.message(err) == "BadParameterError")
 }
@@ -56,7 +56,7 @@ func failDeep() fail
 #test
 {
     var errOutcome: Swag.Error
-    catch failWithoutBase() as errOutcome
+    catch failWithoutBase() into errOutcome
     let err = errOutcome.value()
     Swag.require(Errors.message(err) == "InvalidVersion")
 }
@@ -64,7 +64,7 @@ func failDeep() fail
 #test
 {
     var errOutcome: Swag.Error
-    catch failDeep() as errOutcome
+    catch failDeep() into errOutcome
     let err = errOutcome.value()
     Swag.require(Errors.message(err) == "the deep text")
 }
@@ -100,7 +100,7 @@ func failDeep() fail
     Swag.require(persistent == "a name collision")
 
     var errOutcome: Swag.Error
-    catch failWithMessage() as errOutcome
+    catch failWithMessage() into errOutcome
     let err = errOutcome.value()
     Swag.require(Errors.message(err) == "the message text")
 }
@@ -116,7 +116,7 @@ func failDeep() fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Swag.Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), Swag.IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(256, context.allocator)
@@ -124,7 +124,7 @@ func failDeep() fail
     Swag.setContext(context)
 
     let baseline = allocator.stats().countAlloc
-    var copied: string?
+    var copied: maybe string
     for 32
     {
         copied = Errors.mkString("dynamic error message")
@@ -164,8 +164,8 @@ func failCopiedMessage(text: string) fail
 
     var outerOutcome: Swag.Error
     catch {
-        catch failCopiedMessage("a copied message survives rethrow and allocator release") { fail Swag.err }
-    } as outerOutcome
+        catch failCopiedMessage("a copied message survives rethrow and allocator release") as e { fail e }
+    } into outerOutcome
 
     let outer = outerOutcome.value()
     context.errorAllocator.release()
@@ -180,7 +180,7 @@ func failCopiedMessage(text: string) fail
     catch parallel for || 257
     {
         try failCopiedMessage("the parallel error retains its producer's copied text")
-    } as errorOutcome
+    } into errorOutcome
 
     let error = errorOutcome.value()
     Swag.require(Errors.message(error) == "the parallel error retains its producer's copied text")
@@ -188,14 +188,14 @@ func failCopiedMessage(text: string) fail
 
 var copiedThreadMessagesValid: Swag.AtomicFlag
 
-func consumeThreadMessages(_: const *Threading.Thread)
+func consumeThreadMessages(_: *const Threading.Thread)
 {
     let pending = Errors.mkString("an unraised thread message is reclaimed on exit")
     var valid   = true
     for 32
     {
         var errorOutcome: Swag.Error
-        catch failCopiedMessage("a handled thread message") as errorOutcome
+        catch failCopiedMessage("a handled thread message") into errorOutcome
         let error = errorOutcome.value()
         valid = valid and Errors.message(error) == "a handled thread message"
     }
@@ -222,7 +222,7 @@ func consumeThreadMessages(_: const *Threading.Thread)
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Swag.Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), Swag.IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     Swag.setContext(context)
@@ -233,7 +233,7 @@ func consumeThreadMessages(_: const *Threading.Thread)
     scope
     {
         var thread: Threading.Thread
-        expect thread.init(&consumeThreadMessages)
+        expect thread.init(ref consumeThreadMessages)
         expect thread.start()
         thread.wait()
     }
@@ -249,7 +249,7 @@ struct OwnedThreadError
     error: Swag.Error
 }
 
-func publishOwnedThreadError(thread: const *Threading.Thread)
+func publishOwnedThreadError(thread: *const Threading.Thread)
 {
     let state = cast(*OwnedThreadError, unwrap thread.userParam)
 
@@ -257,9 +257,9 @@ func publishOwnedThreadError(thread: const *Threading.Thread)
     let message = Errors.mkString("the public error owner retains text beyond producer exit")
     catch {
         fail Errors.BadParameterError{message}
-    }
+    } as e
     {
-        state.error.capture(Swag.err)
+        state.error.capture(e)
     }
 }
 
@@ -279,7 +279,7 @@ func publishOwnedThreadError(thread: const *Threading.Thread)
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Swag.Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), Swag.IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     Swag.setContext(context)
@@ -290,7 +290,7 @@ func publishOwnedThreadError(thread: const *Threading.Thread)
     scope
     {
         var thread: Threading.Thread
-        expect thread.init(&publishOwnedThreadError, &state)
+        expect thread.init(ref publishOwnedThreadError, ref state)
         expect thread.start()
         thread.wait()
     }
@@ -301,7 +301,7 @@ func publishOwnedThreadError(thread: const *Threading.Thread)
     scope
     {
         var errorOutcome: Swag.Error
-        catch copied.raise() as errorOutcome
+        catch copied.raise() into errorOutcome
         let error = errorOutcome.value()
         copied.reset()
         valid = (error is Errors.BadParameterError) and Errors.message(error) == "the public error owner retains text beyond producer exit"

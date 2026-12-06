@@ -82,7 +82,7 @@ impl PictureStream
     // access units of the track. `kind` selects the codec and its configuration format.
     // `prefix` is what the container took off the front of every stored frame, if it did.
     // VP8 checks the dimensions from the container against the raw pictures.
-    mtd open(kind: u32, config: const [..] u8, frames: const [..] SampleEntry, prefix: const [..] u8, width = 0_s32, height = 0_s32, undisplayed: const [..] SampleEntry = []) fail
+    mtd open(kind: u32, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = []) fail
     {
         var owned: Array!{SampleEntry}
         owned.add(frames)
@@ -119,7 +119,7 @@ impl PictureStream
     }
 
     // Extends the container window with access units the reader has since indexed.
-    mtd appendFrames(frames: const [..] SampleEntry, undisplayed: const [..] SampleEntry = []) fail
+    mtd appendFrames(frames: [..] const SampleEntry, undisplayed: [..] const SampleEntry = []) fail
     {
         switch .kind
         {
@@ -132,7 +132,7 @@ impl PictureStream
     }
 
     // Replaces the container window while keeping the configured decoder.
-    mtd replaceFrames(frames: const [..] SampleEntry, undisplayed: const [..] SampleEntry = []) fail
+    mtd replaceFrames(frames: [..] const SampleEntry, undisplayed: [..] const SampleEntry = []) fail
     {
         var owned: Array!{SampleEntry}
         owned.add(frames)

@@ -54,7 +54,7 @@ func day1A()
     var last = Swag.S32.Max
     for l in lines
     {
-        let cur = expect StrConv.toS32(l[])
+        let cur = expect StrConv.toS32(deref l)
         if cur > last
         {
             total += 1

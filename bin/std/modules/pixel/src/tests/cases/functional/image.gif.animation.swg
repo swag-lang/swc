@@ -136,7 +136,7 @@ func gifRgbMeanSquaredError(decoded: Image, source: Image)->u64
     return error / (cast(u64, source.width) * cast(u64, source.height) * 3)
 }
 
-func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
+func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 {
     var result: #returntype
     let packed = bytes[10]
@@ -325,7 +325,7 @@ func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
     let frame  = animationFrame(2, Color.fromArgb(255, 220, 40, 40))
     var writer = expect Gif.AnimationWriter.create(path, 40, 30)
     var rejected: Swag.Error
-    discard catch writer.addFrame(frame, Swag.U64.Max) as rejected
+    discard catch writer.addFrame(frame, Swag.U64.Max) into rejected
     Swag.require((rejected.value() is OverflowError))
     expect writer.addFrame(frame, 100_000)
     expect writer.end()
@@ -349,13 +349,13 @@ func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
     frame.pixels.free()
     var writer = expect Gif.AnimationWriter.create(path, 1, 1)
     var error: Swag.Error
-    discard catch writer.addFrame(frame, 100_000) as error
+    discard catch writer.addFrame(frame, 100_000) into error
     Swag.require(error.value() != null)
 
     var truncated = Image.create(1, 1, .RGB8)
     truncated.pixels.count = 0
     var truncatedError: Swag.Error
-    discard catch writer.addFrame(truncated, 100_000) as truncatedError
+    discard catch writer.addFrame(truncated, 100_000) into truncatedError
     Swag.require(truncatedError.value() != null)
 
     let valid = Image.create(1, 1, .RGB8)

@@ -85,15 +85,15 @@ private func decodePanasonicC6Block(output: [*] u16, high, low: u64)
 }
 
 #[Swag.Inline]
-internal func readPanasonicC6Block(source: const [*] u8, position: u64, output: [*] u16)
+internal func readPanasonicC6Block(source: [*] const u8, position: u64, output: [*] u16)
 {
-    let input = cast(const [*] u64, source + position)
+    let input = cast([*] const u64, source + position)
     let low   = Math.littleEndianToNative(input[0])
     let high  = Math.littleEndianToNative(input[1])
     decodePanasonicC6Block(output, high, low)
 }
 
-internal func decodePanasonicC6(output: [..] u16, data: const [..] u8, width, height: u32, decodedRows: const [..] bool = []) fail
+internal func decodePanasonicC6(output: [..] u16, data: [..] const u8, width, height: u32, decodedRows: [..] const bool = []) fail
 {
     let blocks = width / 14
     let stride = cast(u64, blocks) * 16

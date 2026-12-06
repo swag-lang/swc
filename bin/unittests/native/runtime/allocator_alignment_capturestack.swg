@@ -7,22 +7,22 @@ func makeAlignmentCaptureAllocator(alloc: *Allocator, captureStack: bool = false
 {
     alloc.setup()
     alloc.configure(false, false, captureStack, false, true)
-    return Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+    return Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
 }
 
 #test
 {
     var alloc: Allocator
-    let itf = makeAlignmentCaptureAllocator(&alloc)
+    let itf = makeAlignmentCaptureAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size      = 257
     req.alignment = 128
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(cast(u64, req.address) % 128 == 0)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }
@@ -30,26 +30,26 @@ func makeAlignmentCaptureAllocator(alloc: *Allocator, captureStack: bool = false
 #test
 {
     var alignedAlloc: Allocator
-    let alignedItf = makeAlignmentCaptureAllocator(&alignedAlloc)
+    let alignedItf = makeAlignmentCaptureAllocator(ref alignedAlloc)
 
     var aligned: AllocatorRequest
     aligned.size      = 257
     aligned.alignment = 128
-    alignedItf.alloc(&aligned)
+    alignedItf.alloc(ref aligned)
     Swag.require(aligned.address != null)
     Swag.require(cast(u64, aligned.address) % 128 == 0)
 
-    alignedItf.free(&aligned)
+    alignedItf.free(ref aligned)
     Swag.require(aligned.address == null)
     alignedAlloc.releaseAll()
 
     var captureAlloc: Allocator
-    let captureItf = makeAlignmentCaptureAllocator(&captureAlloc, captureStack: true)
+    let captureItf = makeAlignmentCaptureAllocator(ref captureAlloc, captureStack: true)
 
     var captured: AllocatorRequest
     captured.size = 112
     captured.hint = "alignment-then-capture"
-    captureItf.alloc(&captured)
+    captureItf.alloc(ref captured)
     Swag.require(captured.address != null)
 
     let header   = cast(*AllocatorHeader, (cast([*] u8, captured.address) - #sizeof(AllocatorHeader)))
@@ -57,7 +57,7 @@ func makeAlignmentCaptureAllocator(alloc: *Allocator, captureStack: bool = false
     Swag.require(header.magic == Allocator.MagicAlloc)
     Swag.require(tracking.stackCount <= tracking.stack.count)
 
-    captureItf.free(&captured)
+    captureItf.free(ref captured)
     Swag.require(captured.address == null)
     captureAlloc.releaseAll()
 }
@@ -65,21 +65,21 @@ func makeAlignmentCaptureAllocator(alloc: *Allocator, captureStack: bool = false
 #test
 {
     var alloc: Allocator
-    let itf = makeAlignmentCaptureAllocator(&alloc, captureStack: true)
+    let itf = makeAlignmentCaptureAllocator(ref alloc, captureStack: true)
 
     var reqs: [6] AllocatorRequest
     for i in 6
     {
         reqs[i].size      = 64 + cast(u64, i) * 41
         reqs[i].alignment = 128
-        itf.alloc(&reqs[i])
+        itf.alloc(ref reqs[i])
         Swag.require(reqs[i].address != null)
         Swag.require(cast(u64, reqs[i].address) % 128 == 0)
     }
 
     for i in 6
     {
-        itf.free(&reqs[i])
+        itf.free(ref reqs[i])
         Swag.require(reqs[i].address == null)
     }
 

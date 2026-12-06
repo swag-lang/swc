@@ -24,7 +24,7 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
     var scan = Package.Scanner.create(relationships)
     var token:  Package.Token
     var linked: Array!{SlideReference}
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind != .Start or not token.isElement("Relationship")
         {
@@ -58,7 +58,7 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
 
     scan = Package.Scanner.create(source)
     var result: #returntype
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind != .Start or not token.isElement("sldId")
         {
@@ -72,7 +72,7 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
         }
 
         var found = false
-        for &slide in linked where slide.id == id
+        for ref slide in linked where slide.id == id
         {
             result.add(slide)
             found = true
@@ -104,13 +104,13 @@ impl Presentation
     func load(fileName: string)->Presentation fail
     {
         let archive = try Archive.Zip.load(fileName)
-        let parts   = Package.PartReader{fileName, &archive, texts().err_Invalid, texts().err_TooLarge}
+        let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let source  = try parts.text("ppt/presentation.xml")
         let order   = try readSlides(source, try parts.text("ppt/_rels/presentation.xml.rels"))
         var result: #returntype
         var scan    = Package.Scanner.create(source)
         var token:  Package.Token
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("sldSz")
             {
@@ -129,7 +129,7 @@ impl Presentation
         var textBytes = 0_u64
         for slide in order
         {
-            let page = try SlidePage.load(&parts, slide.path, result.width)
+            let page = try SlidePage.load(ref parts, slide.path, result.width)
             textBytes += page.notesHtml.count
             for shape in page.shapes
             {
@@ -144,7 +144,7 @@ impl Presentation
             }
         }
 
-        result.properties = Package.DocumentProperties.read(fileName, &archive)
+        result.properties = Package.DocumentProperties.read(fileName, ref archive)
         return result
     }
 }

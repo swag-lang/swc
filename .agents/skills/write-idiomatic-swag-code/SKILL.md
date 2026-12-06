@@ -350,13 +350,13 @@ func createWindow(options: WindowOptions)->Window fail
   interface type when inference would otherwise retain the concrete pointer:
 
 ```swag
-let renderer: IRenderer = &cpu
+let renderer: IRenderer = ref cpu
 ```
 
 - Do not write `cast(IRenderer)`, or another interface cast, when assignment, argument, or return
   context already names that interface.
 - Pass the address of the concrete instance when the interface must borrow that instance. A
-  contextual conversion replaces the interface cast, not the required `&`. Keep an explicit
+  contextual conversion replaces the interface cast, not the required `ref`. Keep an explicit
   interface cast for the rarer value-to-interface construction when no borrowed pointer is the
   intended representation.
 - Use `Swag.makeInterface` only for genuinely reflective construction, such as a generic interface value
@@ -383,7 +383,7 @@ let renderer: IRenderer = &cpu
   conditional whose branches have no target type (`cond ? text : "--"` is rejected), or a call
   chained on the result. `String.toLower(Path.extension(name))` already accepts a nullable
   `string`, so no `orelse ""` or `String.from` is needed. Compare with the `String` on the left
-  (`string == String` is rejected), and dereference a loop binding (`path[]`), which is a pointer
+  (`string == String` is rejected), and dereference a loop binding (`deref path`), which is a pointer
   to the `String`.
 - A `string` converts to `const [..] u8` wherever the target names that type: a parameter
   (`File.writeAllBytes(path, text)`, `Utf8.startsWith(argument, prefix)`), a return value, or a
@@ -425,7 +425,7 @@ let renderer: IRenderer = &cpu
 - In a `fail` function, put what only a failure must undo in `defer #fail`, right after the
   change it undoes: a window hidden for a screen grab is shown again, a half-written file is
   removed. It replaces the success flag when the success path needs no rollback at all.
-- The command that starts a user action reports its failure (`catch action() { report(Swag.err) }`, with a message
+- The command that starts a user action reports its failure (`catch action() as e { report(e) }`, with a message
   naming what failed). A bare `catch action()` makes a failed save, load, or capture look like
   nothing happened.
 - Call the operation directly when its result is part of the logic — a commit whose failure must
@@ -434,20 +434,20 @@ let renderer: IRenderer = &cpu
 ## Borrow Through Pointers
 
 `*T` is the only borrowed indirection: it is non-null, member access and method calls read
-through it directly, and only a whole-value read or write opens the place with the postfix `[]`.
+through it directly, and only a whole-value read or write opens the place with the prefix `deref`.
 
 - Over struct elements, `for v in items` binds `const *T` — never
-  a copy — and `for &v in items` binds `*T`. Access members and call methods through the binding
+  a copy — and `for ref v in items` binds `*T`. Access members and call methods through the binding
   directly. Scalar elements, including `string`, bind by value in `for v in items`; use that value
-  directly, without `[]`. Use `for &v` to mutate an element and `v[] = value` to replace it.
+  directly, without `deref`. Use `for ref v` to mutate an element and `deref v = value` to replace it.
 - Pass structs by value. The ABI hands the callee a const address, so a by-value struct
   parameter costs no copy, and the compiler treats the value as fixed for the whole call: it may
   read a field once and keep it across stores and calls. Take `*T` when the callee mutates the
   caller's value, and `const *T` when it must see changes made to that value while it runs, such
-  as a thread body polling its stop flag. Write the whole pointee with `[]`.
-- `me` is a non-null pointer to the receiver. Pass `me` itself where a `*T` is expected; `&me`
+  as a thread body polling its stop flag. Write the whole pointee with `deref`.
+- `me` is a non-null pointer to the receiver. Pass `me` itself where a `*T` is expected; `ref me`
   is the address of the receiver slot, never the object.
-- Index places directly: `items[i].field = x` and `&items[i]` route through the container's
+- Index places directly: `items[i].field = x` and `ref items[i]` route through the container's
   `opIndexPtr`. Reach for `frontPtr`/`backPtr`/`peekPtr` when a borrowed element must outlive
   the expression, and the value forms (`front`, `back`, `peek`) otherwise.
 
@@ -579,11 +579,11 @@ author can group by meaning. Reduce both walls of code and unrelated fragments s
   where each exit point matters to the reader.
 - When reading a caught result, write its replacement with `catch operation() orelse value`
   or leave the surrounding flow from a handler in `catch operation() { ... }`.
-  Use `discard catch operation()` when ignoring a result. `Swag.err` is the borrowed error inside
-  the handler or replacement. A successful null stays null. To replace it too, use an ordinary
+  Use `discard catch operation()` when ignoring a result. `as e` after the operand names the borrowed error inside
+  the handler or replacement, and nowhere else. A successful null stays null. To replace it too, use an ordinary
   `orelse` after the parenthesized `catch` expression. For delayed inspection, declare a
-  `Swag.Error` owner and write `as owner` after the operand and before its fallback. Use
-  `discard catch operation() as owner` to keep just the error. The owner is empty on success and retains
+  `Swag.Error` owner and write `into owner` after the operand and before its fallback. Use
+  `discard catch operation() into owner` to keep just the error. The owner is empty on success and retains
   the error on failure. Borrow `.value()` only while that owner is alive and has not been
   replaced or reset. The operand binds tightly: `catch f() == 0` compares the caught result.
 - Use `assume operation()` only when the caller guarantees success. `.Assume` safety checks

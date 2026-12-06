@@ -123,7 +123,7 @@ impl CurveWall
             path.lineTo(plot.x + t * plot.width, plotY(plot, easing.evaluate(t)))
         }
 
-        painter.drawPath(&path, colors.signature, 2)
+        painter.drawPath(ref path, colors.signature, 2)
 
         let eased   = easing.evaluate(.phase)
         let markerX = plot.x + .phase * plot.width

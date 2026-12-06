@@ -55,7 +55,7 @@ private func run(op: *Array!{s64}, input: s64)->s64
     }
 
     #[Swag.Mixin]
-    func addr(offset: u64)->s64 => addrp(offset)[]
+    func addr(offset: u64)->s64 => deref addrp(offset)
 
     #[Swag.Mixin]
     func readParameter(offset, mode: s64)->s64
@@ -94,15 +94,15 @@ private func run(op: *Array!{s64}, input: s64)->s64
         switch inst
         {
         case 1:
-            addrp(op[ip + 3] + (mode2 == 2 ? base : 0))[] = param0 + param1
+            deref addrp(op[ip + 3] + (mode2 == 2 ? base : 0)) = param0 + param1
             ip += 4
 
         case 2:
-            addrp(op[ip + 3] + (mode2 == 2 ? base : 0))[] = param0 * param1
+            deref addrp(op[ip + 3] + (mode2 == 2 ? base : 0)) = param0 * param1
             ip += 4
 
         case 3:
-            addrp(op[ip + 1] + (mode0 == 2 ? base : 0))[] = input
+            deref addrp(op[ip + 1] + (mode0 == 2 ? base : 0)) = input
             ip += 2
 
         case 4:
@@ -116,11 +116,11 @@ private func run(op: *Array!{s64}, input: s64)->s64
             ip = not param0 ? param1 : ip + 3
 
         case 7:
-            addrp(op[ip + 3] + (mode2 == 2 ? base : 0))[] = param0 < param1 ? 1 : 0
+            deref addrp(op[ip + 3] + (mode2 == 2 ? base : 0)) = param0 < param1 ? 1 : 0
             ip += 4
 
         case 8:
-            addrp(op[ip + 3] + (mode2 == 2 ? base : 0))[] = param0 == param1 ? 1 : 0
+            deref addrp(op[ip + 3] + (mode2 == 2 ? base : 0)) = param0 == param1 ? 1 : 0
             ip += 4
 
         case 9:
@@ -143,7 +143,7 @@ func day9A()
         prg.add(expect StrConv.toS64(v))
     }
 
-    let total = run(&prg, 1)
+    let total = run(ref prg, 1)
 
     Swag.assert(total == 3013554615)
 }

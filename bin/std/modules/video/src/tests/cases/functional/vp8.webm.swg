@@ -35,13 +35,13 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     var picture: PlanarFrame
     for rank in [7_u64, 0, 5, 1, 6, 2, 4, 3]
     {
-        checkPicture(&reader, &picture, rank, Reference[rank])
+        checkPicture(ref reader, ref picture, rank, Reference[rank])
     }
 
     Swag.require(reader.frameCount() == Reference.count)
     Swag.require(reader.frameAtTime(0.19) == 4)
     var expectedRgb: Image
-    picture.view().convertToRgb(&expectedRgb)
+    picture.view().convertToRgb(ref expectedRgb)
     let rgb = expect reader.decodeFrame(3)
     Swag.require(Slice.equals(rgb.pixels.toSlice(), expectedRgb.pixels.toSlice()))
 }
@@ -55,7 +55,7 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     var picture: PlanarFrame
     for rank in Reference.count
     {
-        checkPicture(&reader, &picture, rank, Reference[rank])
+        checkPicture(ref reader, ref picture, rank, Reference[rank])
     }
 }
 
@@ -76,8 +76,8 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 15_360)
     Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
     var picture: PlanarFrame
-    checkPicture(&reader, &picture, 6, Reference[6])
-    checkPicture(&reader, &picture, 0, Reference[0])
+    checkPicture(ref reader, ref picture, 6, Reference[6])
+    checkPicture(ref reader, ref picture, 0, Reference[0])
 }
 
 // Truncated and corrupted raw VP8 packets fail before a picture is published.
@@ -93,11 +93,11 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     var decoder: Pixel.Vp8.Decoder
     var outcome: Swag.Error
 
-    discard catch decoder.decodeFrame(body, 80, 53) as outcome
+    discard catch decoder.decodeFrame(body, 80, 53) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     for count in [0_u64, 3, 9, 20, body.count - 32]
     {
-        discard catch decoder.decodeFrame(body[until count], 79, 53) as outcome
+        discard catch decoder.decodeFrame(body[until count], 79, 53) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
@@ -107,7 +107,7 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     for flag in [0x08_u8, 0x10]
     {
         mutated[0] = body[0] ^ flag
-        discard catch decoder.decodeFrame(mutated.toSlice(), 79, 53) as outcome
+        discard catch decoder.decodeFrame(mutated.toSlice(), 79, 53) into outcome
         Swag.require(outcome.value() is UnsupportedFormatError)
     }
 
@@ -131,13 +131,13 @@ const InterReference: [8] [3] u32 = [
     var picture: PlanarFrame
     for rank in InterReference.count
     {
-        checkPicture(&memory, &picture, rank, InterReference[rank])
+        checkPicture(ref memory, ref picture, rank, InterReference[rank])
     }
 
     var file = expect Reader.open(path, pictureOnly: true)
     for rank in [7_u64, 1, 5, 4, 3, 0, 6, 2, 2, 7]
     {
-        checkPicture(&file, &picture, rank, InterReference[rank])
+        checkPicture(ref file, ref picture, rank, InterReference[rank])
     }
 }
 
@@ -156,14 +156,14 @@ const InterReference: [8] [3] u32 = [
 
     var decoder: Pixel.Vp8.Decoder
     var outcome: Swag.Error
-    discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+    discard catch decoder.decodeFrame(inter, 79, 53) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     discard expect decoder.decodeFrame(key, 79, 53)
     discard expect decoder.decodeFrame(inter, 79, 53)
-    discard catch decoder.decodeFrame(inter[until 8], 79, 53) as outcome
+    discard catch decoder.decodeFrame(inter[until 8], 79, 53) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
-    discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+    discard catch decoder.decodeFrame(inter, 79, 53) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     let controlBytes = (cast(u64, inter[0]) >> 5) | (cast(u64, inter[1]) << 3) | (cast(u64, inter[2]) << 11)
@@ -175,11 +175,11 @@ const InterReference: [8] [3] u32 = [
     for coefficientBytes in [1_u64, 8, 64]
     {
         discard expect decoder.decodeFrame(key, 79, 53)
-        discard catch decoder.decodeFrame(inter[until 3 + controlBytes + coefficientBytes], 79, 53) as outcome
+        discard catch decoder.decodeFrame(inter[until 3 + controlBytes + coefficientBytes], 79, 53) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
-        let details = cast(const *InvalidFormatError, unwrap outcome.value().buffer)
+        let details = cast(*const InvalidFormatError, unwrap outcome.value().buffer)
         Swag.require(details.message == "VP8 data ends inside a coefficient partition")
-        discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+        discard catch decoder.decodeFrame(inter, 79, 53) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
@@ -204,7 +204,7 @@ const InterReference: [8] [3] u32 = [
     var picture: PlanarFrame
     for rank in [9_u64, 2, 1, 4, 7, 0, 3, 5, 6, 8, 8]
     {
-        checkPicture(&reader, &picture, rank, Crcs[rank])
+        checkPicture(ref reader, ref picture, rank, Crcs[rank])
     }
 }
 
@@ -223,7 +223,7 @@ const InterReference: [8] [3] u32 = [
     var picture: PlanarFrame
     for rank in [2_u64, 0, 1]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(picture.isValid())
         Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == Crcs[rank][0])
         Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == Crcs[rank][1])
@@ -244,7 +244,7 @@ const InterReference: [8] [3] u32 = [
     var picture: PlanarFrame
     for rank in [0_u64, 1, 2, 0, 2]
     {
-        checkPicture(&reader, &picture, rank, Crcs[rank])
+        checkPicture(ref reader, ref picture, rank, Crcs[rank])
     }
 }
 
@@ -278,7 +278,7 @@ const InterReference: [8] [3] u32 = [
         var reader = expect Reader.open(videoFixturePath(fixture), pictureOnly: true)
         for rank in [9_u64, 2, 1, 4, 7, 0, 3, 5, 6, 8, 8]
         {
-            checkPicture(&reader, &picture, rank, Crcs[index][rank])
+            checkPicture(ref reader, ref picture, rank, Crcs[index][rank])
         }
     }
 }
@@ -316,12 +316,12 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     var picture: PlanarFrame
     for rank in Crcs.count
     {
-        checkLargeVp8Picture(&reader, &picture, rank, Crcs[rank])
+        checkLargeVp8Picture(ref reader, ref picture, rank, Crcs[rank])
     }
 
     for rank in [11_u64, 0, 7, 1, 10, 4]
     {
-        checkLargeVp8Picture(&reader, &picture, rank, Crcs[rank])
+        checkLargeVp8Picture(ref reader, ref picture, rank, Crcs[rank])
     }
 }
 
@@ -343,13 +343,13 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     var picture: PlanarFrame
     for rank in Crcs.count
     {
-        checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
+        checkPicture(ref memory, ref picture, rank, Crcs[rank], Times[rank])
     }
 
     var reader = expect Reader.open(path)
     for rank in [7_u64, 1, 6, 3, 0, 2, 5, 4, 7]
     {
-        checkPicture(&reader, &picture, rank, Crcs[rank], Times[rank])
+        checkPicture(ref reader, ref picture, rank, Crcs[rank], Times[rank])
     }
 
     var tries = 0
@@ -385,7 +385,7 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     var picture: PlanarFrame
     for rank in [5_u64, 0, 3, 1, 4, 2]
     {
-        checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
+        checkPicture(ref memory, ref picture, rank, Crcs[rank], Times[rank])
     }
 
     var reader         = expect Reader.open(path)
@@ -394,7 +394,7 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     Swag.require(Slice.equals(first.pixels.toSlice(), firstDisplayed.pixels.toSlice()))
     for rank in [5_u64, 0, 3, 1, 4, 2]
     {
-        checkPicture(&reader, &picture, rank, Crcs[rank], Times[rank])
+        checkPicture(ref reader, ref picture, rank, Crcs[rank], Times[rank])
     }
 
     Swag.require(reader.frameCount() == Crcs.count)
@@ -402,24 +402,24 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     let second = expect reader.decodeKeyPicture(0.18)
     let secondDisplayed = expect reader.decodeFrame(3)
     Swag.require(Slice.equals(second.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
-    checkPicture(&reader, &picture, 1, Crcs[1], Times[1])
+    checkPicture(ref reader, ref picture, 1, Crcs[1], Times[1])
 
     var previewer = expect Reader.open(path, pictureOnly: true)
     let fresh     = expect previewer.decodeKeyPicture(0.18)
     Swag.require(Slice.equals(fresh.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
-    checkPicture(&previewer, &picture, 0, Crcs[0], Times[0])
+    checkPicture(ref previewer, ref picture, 0, Crcs[0], Times[0])
 
     var source = expect ByteSource.openFile(path.toString())
     var decoder:  Matroska.Decoder
-    let pictures: IPictureOnlyDecoder = &decoder
-    let video:    IDecoder            = &decoder
-    let key:      IKeyPictureDecoder  = &decoder
-    let planes:   IPlanarDecoder      = &decoder
+    let pictures: IPictureOnlyDecoder = ref decoder
+    let video:    IDecoder            = ref decoder
+    let key:      IKeyPictureDecoder  = ref decoder
+    let planes:   IPlanarDecoder      = ref decoder
     pictures.skipOtherTracks()
-    discard expect video.open(&source)
-    Swag.require(expect key.seekKeyPicture(&source, 0.18))
+    discard expect video.open(ref source)
+    Swag.require(expect key.seekKeyPicture(ref source, 0.18))
     Swag.require(decoder.keyWindow and decoder.presentationOrigin == 40_000_000)
-    expect planes.decodeFramePlanes(&source, &picture)
+    expect planes.decodeFramePlanes(ref source, ref picture)
     Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == Crcs[3][0])
     Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == Crcs[3][1])
     Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == Crcs[3][2])
@@ -462,7 +462,7 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     for 2
     {
         var outcome: Swag.Error
-        discard catch reader.decodeKeyPicture(0.18) as outcome
+        discard catch reader.decodeKeyPicture(0.18) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }

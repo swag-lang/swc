@@ -33,7 +33,7 @@ public func pixelType()->Guid128 => expect Guid128.parse(PixelsId)
 private func blockId(bytes: [16] u8)->Guid128
 {
     var result: Guid128
-    Memory.copy(&result, bytes.buffer, bytes.count)
+    Memory.copy(ref result, bytes.buffer, bytes.count)
     return result
 }
 
@@ -42,7 +42,7 @@ private func blockId(bytes: [16] u8)->Guid128
 // `options` selects the descriptor's identity, role, codec and flags. The pixel blocks use the
 // same codec and hold at most 16 MiB of decoded bytes each. The image is borrowed for this call.
 // Failure can leave some pixel blocks staged in the writer.
-public func add(writer: *Scc.Writer, image: const *Image, options: Scc.ChunkOptions)->Guid128 fail
+public func add(writer: *Scc.Writer, image: *const Image, options: Scc.ChunkOptions)->Guid128 fail
 {
     if not image.isValid() or image.byteCount > MaxImageBytes
     {
@@ -68,7 +68,7 @@ public func add(writer: *Scc.Writer, image: const *Image, options: Scc.ChunkOpti
         offset += length
     }
 
-    let encoded = try TagBin.encodeTyped(&descriptor, #typeof(Descriptor))
+    let encoded = try TagBin.encodeTyped(ref descriptor, #typeof(Descriptor))
     if encoded.count > TagBin.MaxValueBytes
     {
         fail Errors.InvalidFormatError{"SCC image descriptor exceeds the size limit"}
@@ -94,7 +94,7 @@ private func readDescriptor(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->{d
 
     let bytes = try reader.readChunk(id)
     var descriptor: Descriptor
-    try TagBin.decodeTyped(bytes.toSlice(), &descriptor, #typeof(Descriptor))
+    try TagBin.decodeTyped(bytes.toSlice(), ref descriptor, #typeof(Descriptor))
     if descriptor.width <= 0 or
        descriptor.height <= 0 or
        not descriptor.format.isPacked() or

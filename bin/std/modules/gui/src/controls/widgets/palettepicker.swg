@@ -178,7 +178,7 @@ impl PalettePicker
 {
     // Creates an empty palette picker.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*PalettePicker
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*PalettePicker
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{PalettePicker}(parent, null, position, id)
@@ -230,7 +230,7 @@ impl PalettePicker
         }
 
         .selectedIndex = Swag.S32.Max
-        Swag.init(&.selectedColor, 1)
+        Swag.init(ref .selectedColor, 1)
         .invalidate()
         if notify
         {
@@ -245,7 +245,7 @@ impl PalettePicker
         .itemRects.clear()
         .hotIndex      = Swag.S32.Max
         .selectedIndex = Swag.S32.Max
-        Swag.init(&.selectedColor, 1)
+        Swag.init(ref .selectedColor, 1)
         .invalidate()
     }
 

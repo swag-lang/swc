@@ -82,22 +82,22 @@ impl Document
         var data: ConcatBuffer
         for path in paths.paths
         {
-            appendContour(&data, path, quality)
+            appendContour(ref data, path, quality)
         }
 
-        .addShape(&data, color, rule)
+        .addShape(ref data, color, rule)
     }
 
     // Appends one filled shape built from a single contour.
     mtd addPath(path: LinePath, color: Color, rule = FillRule.NonZero, quality = PaintQuality.Normal)
     {
         var data: ConcatBuffer
-        appendContour(&data, &path, quality)
-        .addShape(&data, color, rule)
+        appendContour(ref data, ref path, quality)
+        .addShape(ref data, color, rule)
     }
 
     // Assembles one shape element from its already formatted commands.
-    private mtd addShape(data: const *ConcatBuffer, color: Color, rule: FillRule)
+    private mtd addShape(data: *const ConcatBuffer, color: Color, rule: FillRule)
     {
         if data.count() == 0
         {
@@ -183,7 +183,7 @@ impl Document
 }
 
 // Appends the SVG commands of one path.
-private func appendContour(data: *ConcatBuffer, path: const *LinePath, quality: PaintQuality)
+private func appendContour(data: *ConcatBuffer, path: *const LinePath, quality: PaintQuality)
 {
     if usesExactCommands(path)
     {
@@ -196,9 +196,9 @@ private func appendContour(data: *ConcatBuffer, path: const *LinePath, quality: 
 }
 
 // Reports whether every segment of the path has a direct SVG command.
-private func usesExactCommands(path: const *LinePath)->bool
+private func usesExactCommands(path: *const LinePath)->bool
 {
-    for &element in path.elements
+    for ref element in path.elements
     {
         if element.type == .Arc or element.type == .Curve
         {
@@ -209,11 +209,11 @@ private func usesExactCommands(path: const *LinePath)->bool
     return true
 }
 
-private func appendExactContour(data: *ConcatBuffer, path: const *LinePath)
+private func appendExactContour(data: *ConcatBuffer, path: *const LinePath)
 {
     data.addNative('M'_u8)
     appendPoint(data, path.startPoint)
-    for &element in path.elements
+    for ref element in path.elements
     {
         switch element.type
         {
@@ -246,9 +246,9 @@ private func appendExactContour(data: *ConcatBuffer, path: const *LinePath)
     }
 }
 
-private func appendFlattenedContour(data: *ConcatBuffer, path: const *LinePath, quality: PaintQuality)
+private func appendFlattenedContour(data: *ConcatBuffer, path: *const LinePath, quality: PaintQuality)
 {
-    var copy = path[]
+    var copy = deref path
     copy.flatten(quality)
     let polygon = copy.flattenedPolygon()
     if polygon.points.count < 2
@@ -256,10 +256,10 @@ private func appendFlattenedContour(data: *ConcatBuffer, path: const *LinePath, 
         return
     }
 
-    for &point, i in polygon.points
+    for ref point, i in polygon.points
     {
         data.addNative(i == 0 ? 'M'_u8 : 'L'_u8)
-        appendPoint(data, point[])
+        appendPoint(data, deref point)
     }
 
     data.addNative('Z'_u8)
@@ -294,7 +294,7 @@ private func appendCoordinate(data: *ConcatBuffer, value: f32)
 private func coordinateText(value: f32)->String
 {
     var data: ConcatBuffer
-    appendCoordinate(&data, value)
+    appendCoordinate(ref data, value)
     return data.toString()
 }
 
@@ -302,7 +302,7 @@ private func opacityText(alpha: u8)->String
 {
     let value = cast(f32, alpha) / 255.0
     var data: ConcatBuffer
-    StrConv.Dtoa.appendInvariant(&data, value, 'f'_u8, 3, false)
+    StrConv.Dtoa.appendInvariant(ref data, value, 'f'_u8, 3, false)
     return data.toString()
 }
 

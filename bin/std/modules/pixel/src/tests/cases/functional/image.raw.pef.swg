@@ -11,7 +11,7 @@ func writePefField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeBigEndian(value)
 }
 
-func pefFixture(large, medium, small: const [..] u8, shortenNote = false)->Array!{u8}
+func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array!{u8}
 {
     const RootOffset         = 8_u32
     const ExifOffset         = RootOffset + 2 + 3 * 12 + 4
@@ -26,20 +26,20 @@ func pefFixture(large, medium, small: const [..] u8, shortenNote = false)->Array
     let largeJpeg  = smallJpeg + cast(u32, small.count)
 
     var result: #returntype
-    var writer = ByteStream.openWrite(&result)
-    writer.writeBytes(cast(const [..] u8, "MM"))
+    var writer = ByteStream.openWrite(ref result)
+    writer.writeBytes(cast([..] const u8, "MM"))
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(RootOffset)
     writer.writeBigEndian(3_u16)
-    writePefField(&writer, 271, 2, 8, MakeOffset)
-    writePefField(&writer, 274, 3, 1, 6_u32 << 16)
-    writePefField(&writer, 34665, 4, 1, ExifOffset)
+    writePefField(ref writer, 271, 2, 8, MakeOffset)
+    writePefField(ref writer, 274, 3, 1, 6_u32 << 16)
+    writePefField(ref writer, 34665, 4, 1, ExifOffset)
     writer.writeBigEndian(smallIfd)
 
     writer.writeBigEndian(1_u16)
-    writePefField(&writer, 37500, 7, noteLength - (shortenNote ? 1 : 0), NoteOffset)
+    writePefField(ref writer, 37500, 7, noteLength - (shortenNote ? 1 : 0), NoteOffset)
     writer.writeBigEndian(0_u32)
-    writer.writeBytes(cast(const [..] u8, "PENTAX\0\0"))
+    writer.writeBytes(cast([..] const u8, "PENTAX\0\0"))
 
     // The local note is little-endian and addresses its JPEG from the start of the outer TIFF.
     writer.writeBytes(NoteHeader)
@@ -56,12 +56,12 @@ func pefFixture(large, medium, small: const [..] u8, shortenNote = false)->Array
     writer.writeBytes(medium)
 
     writer.writeBigEndian(2_u16)
-    writePefField(&writer, 513, 4, 1, smallJpeg)
-    writePefField(&writer, 514, 4, 1, cast(u32, small.count))
+    writePefField(ref writer, 513, 4, 1, smallJpeg)
+    writePefField(ref writer, 514, 4, 1, cast(u32, small.count))
     writer.writeBigEndian(largeIfd)
     writer.writeBigEndian(2_u16)
-    writePefField(&writer, 513, 4, 1, largeJpeg)
-    writePefField(&writer, 514, 4, 1, cast(u32, large.count))
+    writePefField(ref writer, 513, 4, 1, largeJpeg)
+    writePefField(ref writer, 514, 4, 1, cast(u32, large.count))
     writer.writeBigEndian(0_u32)
     writer.writeBytes(small)
     writer.writeBytes(large)

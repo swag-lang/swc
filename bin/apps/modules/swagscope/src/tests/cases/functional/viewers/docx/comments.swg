@@ -23,15 +23,15 @@ using Core, Viewers
 #test
 {
     var rootError: Swag.Error
-    discard catch Docx.CommentCatalog.parse("<document/>") as rootError
+    discard catch Docx.CommentCatalog.parse("<document/>") into rootError
     Swag.require(rootError.value() is Errors.InvalidFormatError)
 
     var duplicateError: Swag.Error
-    discard catch Docx.CommentCatalog.parse("<comments><comment id=\"1\"/><comment id=\"1\"/></comments>") as duplicateError
+    discard catch Docx.CommentCatalog.parse("<comments><comment id=\"1\"/><comment id=\"1\"/></comments>") into duplicateError
     Swag.require(duplicateError.value() is Errors.InvalidFormatError)
 
     var negativeError: Swag.Error
-    discard catch Docx.CommentCatalog.parse("<comments><comment id=\"-1\"/></comments>") as negativeError
+    discard catch Docx.CommentCatalog.parse("<comments><comment id=\"-1\"/></comments>") into negativeError
     Swag.require(negativeError.value() is Errors.InvalidFormatError)
 }
 

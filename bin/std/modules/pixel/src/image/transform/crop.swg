@@ -4,9 +4,9 @@ impl Image
 {
     mtd const doCrop(dstImage: *Image, x, y, w, h: s32)
     {
-        let self: const *Image = me
+        let self: *const Image = me
         var f = {x: x, y: .height - y - h, self: self}
-        dstImage.visitPixels(&f, stride: w)
+        dstImage.visitPixels(ref f, stride: w)
         {
             let params = cast(*#decltype(f), unwrap userData)
             var srcPix = params.self.pixels.storage() + (y + params.y) * params.self.rowStride
@@ -50,7 +50,7 @@ impl Image
         Swag.assert(cw > 0 and ch > 0)
 
         var result: #returntype = create(cw, ch, .pixelFormat, alphaMode: me.alphaMode)
-        .doCrop(&result, cx, cy, cw, ch)
+        .doCrop(ref result, cx, cy, cw, ch)
         result.metadata = .metadata
         return result
     }

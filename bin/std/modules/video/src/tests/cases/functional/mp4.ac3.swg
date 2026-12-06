@@ -21,14 +21,14 @@ using Core, Audio
     }
 
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(samples: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
         decoded.add(samples)
         return true
     })
 
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-ac3.pcm"))
-    let wanted    = cast(const [*] s16, reference.storage())
+    let wanted    = cast([*] const s16, reference.storage())
     Swag.require(decoded.count == sound.sampleFrameCount() * sound.numChannels())
     Swag.require(reference.count / #sizeof(s16) == decoded.count)
 

@@ -6,7 +6,7 @@ enum CompressionLevel: u32
     BestSpeed
 }
 
-func(T) minLike(x, y: T)->T => x
+func minLike!{T}(x, y: T)->T => x
 func minLike(x, y: u32)->u32 { discard y; return x }
 
 #test
@@ -14,7 +14,7 @@ func minLike(x, y: u32)->u32 { discard y; return x }
     minLike(10_u32, CompressionLevel.BestSpeed)     // swc-expected-error {{sema_err_generic_function_instantiation_failed}}
 }
 
-func(const N: s32) zipLike(lhs: [N] s32, rhs: [N] s32) {}
+func zipLike!{N: s32}(lhs: [N] s32, rhs: [N] s32) {}
 func zipLike(lhs, rhs: s32) { discard lhs, rhs }
 
 #test
@@ -24,7 +24,7 @@ func zipLike(lhs, rhs: s32) { discard lhs, rhs }
     zipLike(lhs, rhs)     // swc-expected-error {{sema_err_generic_function_instantiation_failed}}
 }
 
-func(T) ping()->s32        => 1
+func ping!{T}()->s32        => 1
 func ping(value: s32)->s32 => value
 
 #test
@@ -32,7 +32,7 @@ func ping(value: s32)->s32 => value
     ping()     // swc-expected-error {{sema_err_generic_function_instantiation_failed}}
 }
 
-func(T) severityLike(value: T)->u8
+func severityLike!{T}(value: T)->u8
     where T == s32 or T == s64
 {
     return 1

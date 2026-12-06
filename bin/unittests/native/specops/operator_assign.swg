@@ -18,7 +18,7 @@ impl RuntimeAssignBox
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(value: s32)
+    mtd opAssign!{op: Swag.Operator}(value: s32)
         where op == .AddAssign or op == .MulAssign
     {
         #static switch op
@@ -33,14 +33,14 @@ impl RuntimeAssignBox
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(value: u32)
+    mtd opAssign!{op: Swag.Operator}(value: u32)
         where op == .ShlAssign
     {
         .setPair(.a << value, .b << value)
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(other: RuntimeAssignBox)
+    mtd opAssign!{op: Swag.Operator}(other: RuntimeAssignBox)
         where op == .AddAssign
     {
         .setPair(.a + other.a, .b + other.b)
@@ -106,8 +106,8 @@ struct RuntimeAssignHolder
 #test
 {
     var box = RuntimeAssignBox{a: 10, b: 20}
-    let ptr = &box
-    ptr[] += 5_s32
+    let ptr = ref box
+    deref ptr += 5_s32
 
     Swag.require(box.a == 15)
     Swag.require(box.b == 25)

@@ -2,7 +2,7 @@
 
 using Core
 
-func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
+func renderDashPattern(pattern: [..] const f32, blankScale: f32 = 1)->Image
 {
     var pen = Pen.createDash(.Pattern, Color.fromArgb(Argb.White), 6)
     pen.begCapStyle    = .None
@@ -23,8 +23,8 @@ func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
 
     var renderer: RenderCpu
     renderer.begin(160, 48)
-    let render: IRenderer = &renderer
-    expect render.draw(&painter)
+    let render: IRenderer = ref renderer
+    expect render.draw(ref painter)
     render.end()
     return renderer.surfaceImage()
 }
@@ -51,13 +51,13 @@ func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
     {
         var cpu: RenderCpu
         cpu.begin(176, 100)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
         var outputs:  [2] Image
         var contours: [2] u64
         for index in outputs.count
         {
-            var painter = Painter.createScanline(&cpu)
+            var painter = Painter.createScanline(ref cpu)
             painter.begin()
             painter.setColorMaskFull()
             painter.clear(Color.fromArgb(Argb.White))
@@ -88,11 +88,11 @@ func renderDashPattern(pattern: const [..] f32, blankScale: f32 = 1)->Image
             pen.joinStyle        = .Round
             pen.dashFitPerimeter = false
             pen.pattern.add([dash, 3.0_f32])
-            painter.drawPath(&path, pen)
+            painter.drawPath(ref path, pen)
             painter.end()
 
             contours[index] = painter.scanContourEnds.count
-            expect renderer.draw(&painter)
+            expect renderer.draw(ref painter)
             outputs[index] = cpu.surfaceImage()
         }
 

@@ -8,7 +8,7 @@ using Core, Gui, Win32
 func assertViewerNativeBounds(surface: *Surface)
 {
     var bounds: RECT
-    let measured = GetWindowRect(surface.win32Handle(), &bounds)
+    let measured = GetWindowRect(surface.win32Handle(), ref bounds)
     Swag.require(measured)
     Swag.require(bounds.left == cast(s32, surface.position.x) and
                  bounds.top == cast(s32, surface.position.y) and
@@ -40,7 +40,7 @@ func observeViewerPlacement(app: *Application)
 #test
 {
     var app: Application
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(80, 50, ViewerWindow.MinWidth, 680, surfaceId: "scope-placement-test")
     app.theme.setDark()
     app.notifyThemeChanged()
@@ -70,14 +70,14 @@ func observeViewerPlacement(app: *Application)
     Swag.require(not expect cast(*Markdown.View, window.currentView).isLoading())
     let normal = surface.position
     Swag.require(not surface.isMaximized)
-    observeViewerPlacement(&app)
+    observeViewerPlacement(ref app)
 
     for fromMaximized in [false, true, false, true, false, true]
     {
         if fromMaximized
         {
             surface.showMaximized()
-            observeViewerPlacement(&app)
+            observeViewerPlacement(ref app)
         }
 
         let previous = surface.position
@@ -85,7 +85,7 @@ func observeViewerPlacement(app: *Application)
         Swag.require(window.fullScreen and not surface.isMaximized)
         Swag.require(surface.position == Env.monitorForRectangle(normal).physicalBounds)
         Swag.require(IsWindowVisible(surface.win32Handle()))
-        observeViewerPlacement(&app)
+        observeViewerPlacement(ref app)
         assertViewerNativeBounds(surface)
         Swag.require(window.currentView!.padding.y == 0 and window.documentHost.padding.y == 0)
         Swag.require(expect Testing.verifyNativePresentation(surface))
@@ -94,12 +94,12 @@ func observeViewerPlacement(app: *Application)
         Swag.require(not window.fullScreen and surface.isMaximized == fromMaximized)
         Swag.require(surface.position == previous)
         Swag.require(IsWindowVisible(surface.win32Handle()))
-        observeViewerPlacement(&app)
+        observeViewerPlacement(ref app)
         assertViewerNativeBounds(surface)
         Swag.require(window.currentView.padding.y == window.stripInset())
         Swag.require(expect Testing.verifyNativePresentation(surface))
         surface.showNormal()
         Swag.require(surface.position == normal)
-        observeViewerPlacement(&app)
+        observeViewerPlacement(ref app)
     }
 }

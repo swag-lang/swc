@@ -18,8 +18,8 @@ using Swag, Core
 
     var renderer: RenderCpu
     renderer.begin(8, 8)
-    let render: IRenderer = &renderer
-    expect render.draw(&painter)
+    let render: IRenderer = ref renderer
+    expect render.draw(ref painter)
     render.end()
 
     let image = renderer.surfaceImage()

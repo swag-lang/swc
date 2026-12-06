@@ -125,7 +125,7 @@ impl Decoder
             sep = try .readU8()
         }
 
-        indexed[] = try .readImage()
+        deref indexed = try .readImage()
         return true
     }
 }

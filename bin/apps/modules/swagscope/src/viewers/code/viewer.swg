@@ -45,7 +45,7 @@ private func languageOverrideDirectory()->String
 internal func languageOverridePath(fileName: string)->String
 {
     let absolute = catch Path.absolute(fileName) { return "" }
-    let digest   = Hash.Sha256.compute(cast(const [..] u8, absolute.toString()))
+    let digest   = Hash.Sha256.compute(cast([..] const u8, absolute.toString()))
     var name: String
     for word in digest
     {
@@ -66,7 +66,7 @@ internal func languageOverrideIdentity(fileName: string)->String
                                    info.size,
                                    Hash.hash64(info.creationTime),
                                    Hash.hash64(info.lastWriteTime))
-    let digest = Hash.Sha256.compute(cast(const [..] u8, material.toString()))
+    let digest = Hash.Sha256.compute(cast([..] const u8, material.toString()))
     var result: String
     for word in digest
     {
@@ -179,11 +179,11 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "code"
         .staticName   = "Code"
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Code)
-        .create       = &createViewer
-        .probe        = &pluginProbe
+        .create       = ref createViewer
+        .probe        = ref pluginProbe
         .textual      = true
         .smokeFixture = "sample.cpp"
         .addSelectors([
@@ -228,9 +228,9 @@ struct Panel
     // pairing brackets needs and a jump between brackets would otherwise redo every time.
     lexed: bool
 
-    info:              *Wnd?
-    optionsButton:     *IconButton?
-    zoomLabel:         *IconButton?
+    info:              maybe *Wnd
+    optionsButton:     maybe *IconButton
+    zoomLabel:         maybe *IconButton
     zoomPercent:       u32 = 100
     swagLexer:         RichEditLexerSwag
     codeLexer:         GenericLexer
@@ -246,7 +246,7 @@ struct Panel
     residentStart:     u64
     residentOffsetY:   f32
     virtualHeight:     f32
-    loadTimer:         *Timer?
+    loadTimer:         maybe *Timer
     hasText:           bool
     pauseStreaming:    bool
     pendingSeek:       bool
@@ -332,7 +332,7 @@ impl Panel
 
     mtd stopLoading()
     {
-        .stopTimer(&.loadTimer)
+        .stopTimer(ref .loadTimer)
 
         .stream.close()
     }
@@ -379,9 +379,9 @@ impl Panel
         }
 
         let oldPosition = .editor.scrollPosition()
-        let chunk       = catch .stream.readTextChunk(StreamChunkSize, .encoding)
+        let chunk       = catch .stream.readTextChunk(StreamChunkSize, .encoding) as e
         {
-            .showReadError(Viewer.failureText(Swag.err))
+            .showReadError(Viewer.failureText(e))
             return
         }
 
@@ -401,7 +401,7 @@ impl Panel
         .lexed = false
         var positionErrorOutcome: Swag.Error
         var position: #decltype(expect .stream.position())
-        catch { position = try .stream.position() } as positionErrorOutcome
+        catch { position = try .stream.position() } into positionErrorOutcome
         let positionError = positionErrorOutcome.value()
         if positionError == null
         {
@@ -629,7 +629,7 @@ impl Panel
         let start    = .statisticsStart
         let encoding = .statisticsEncoding
         .statisticsTask.submit(func|view, start, encoding|()->TextStatistics fail => try TextStatisticsCounter.countFile(view.fileName, start, encoding),
-                               .taskNotifier(&.statisticsTask),
+                               .taskNotifier(ref .statisticsTask),
                                .Background)
     }
 
@@ -689,7 +689,7 @@ impl Panel
         var depth = 0_u64
         while true
         {
-            if not (forward ? .stepForward(&cp) : .stepBackward(&cp))
+            if not (forward ? .stepForward(ref cp) : .stepBackward(ref cp))
             {
                 .services.showDetails(me, Format.toString(texts().ui_DelimiterUnavailable, .languageName))
                 return false
@@ -735,13 +735,13 @@ impl Panel
     private mtd stepForward(cp: *RichEditCursor)->bool
     {
         cp.charPosInLine += 1
-        if .editor.runeAt(cp[]).char
+        if .editor.runeAt(deref cp).char
         {
             return true
         }
 
-        cp[] = {cp.lineIndex + 1, 0}
-        return .editor.runeAt(cp[]).char != 0
+        deref cp = {cp.lineIndex + 1, 0}
+        return .editor.runeAt(deref cp).char != 0
     }
 
     // Moves `cp` to the previous rune of the text; the end of a line reads as a line feed.
@@ -758,7 +758,7 @@ impl Panel
             return false
         }
 
-        cp[] = {cp.lineIndex - 1, 0}
+        deref cp = {cp.lineIndex - 1, 0}
         .editor.moveCursorEndLine(cp)
         return true
     }
@@ -837,7 +837,7 @@ impl Panel
     //
     // `info` receives the zoom control when the view is hosted with an information group, and
     // `services` hear about read errors discovered once text is already shown.
-    func create(contentParent: *Wnd, fileName: string, services: Viewer.HostServices = {}, info: *Wnd? = null)->*Panel
+    func create(contentParent: *Wnd, fileName: string, services: Viewer.HostServices = {}, info: maybe *Wnd = null)->*Panel
     {
         with let result = Wnd.create!{Panel}(contentParent, "scope.code")
         {
@@ -979,7 +979,7 @@ impl Panel
             if savedName == "Swag"
             {
                 .languageName = "Swag"
-                .editor.setLexer(&.swagLexer)
+                .editor.setLexer(ref .swagLexer)
                 return
             }
 
@@ -987,7 +987,7 @@ impl Panel
             {
                 .languageName = displayName(.PlainText)
                 .codeLexer.configure(.PlainText)
-                .editor.setLexer(&.codeLexer)
+                .editor.setLexer(ref .codeLexer)
                 return
             }
 
@@ -995,7 +995,7 @@ impl Panel
             {
                 .languageName = displayName(language)
                 .codeLexer.configure(language)
-                .editor.setLexer(&.codeLexer)
+                .editor.setLexer(ref .codeLexer)
                 return
             }
         }
@@ -1005,7 +1005,7 @@ impl Panel
         {
             .languageName     = "Swag"
             .languageEvidence = Format.toString(texts().ui_ExtensionEvidence, extension)
-            .editor.setLexer(&.swagLexer)
+            .editor.setLexer(ref .swagLexer)
         }
         else
         {
@@ -1013,7 +1013,7 @@ impl Panel
             .languageName     = displayName(language)
             .languageEvidence = detectionEvidence(.fileName)
             .codeLexer.configure(language)
-            .editor.setLexer(&.codeLexer)
+            .editor.setLexer(ref .codeLexer)
         }
     }
 
@@ -1025,14 +1025,14 @@ impl Panel
         {
             .languageName     = "Swag"
             .languageEvidence = "manual selection"
-            .editor.setLexer(&.swagLexer)
+            .editor.setLexer(ref .swagLexer)
         }
         else
         {
             .languageName     = displayName(language)
             .languageEvidence = "manual selection"
             .codeLexer.configure(language)
-            .editor.setLexer(&.codeLexer)
+            .editor.setLexer(ref .codeLexer)
         }
 
         .editor.lexAll()
@@ -1063,7 +1063,7 @@ impl Panel
             switch evt
             {
             case PaintEvent as paintEvt:
-                Viewer.paintResidentText(paintEvt, &view.repositioning)
+                Viewer.paintResidentText(paintEvt, ref view.repositioning)
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and
@@ -1119,22 +1119,22 @@ impl Panel
     // Opens the source stream and reads its first chunk, or records why it cannot be read.
     private mtd startReading()
     {
-        .stream = catch File.openReadLive(.fileName)
+        .stream = catch File.openReadLive(.fileName) as e
         {
-            .showReadError(Viewer.failureText(Swag.err))
+            .showReadError(Viewer.failureText(e))
             return
         }
 
-        let size = catch .stream.size()
+        let size = catch .stream.size() as e
         {
-            .showReadError(Viewer.failureText(Swag.err))
+            .showReadError(Viewer.failureText(e))
             return
         }
 
         .fileSize = size
-        let probe = catch Viewer.probeTextStream(&.stream)
+        let probe = catch Viewer.probeTextStream(ref .stream) as e
         {
-            .showReadError(Viewer.failureText(Swag.err))
+            .showReadError(Viewer.failureText(e))
             return
         }
 
@@ -1143,9 +1143,9 @@ impl Panel
         .contentStart  = probe.contentStart
         .residentStart = .contentStart
         .bytesRead     = .contentStart
-        catch .stream.seek(.Begin, .contentStart)
+        catch .stream.seek(.Begin, .contentStart) as e
         {
-            .showReadError(Viewer.failureText(Swag.err))
+            .showReadError(Viewer.failureText(e))
             return
         }
 
@@ -1166,14 +1166,14 @@ impl IWnd for Panel
     // The count of the whole file arrives: the sheet can give its lines and how they end.
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task != &.statisticsTask or not .statisticsTask.isDone()
+        if evt.task != ref .statisticsTask or not .statisticsTask.isDone()
         {
             return
         }
 
         let cancelled = .statisticsTask.isCancelled()
         var countError: Swag.Error
-        catch { .statistics = try .statisticsTask.take() } as countError
+        catch { .statistics = try .statisticsTask.take() } into countError
         if .retiring
         {
             return
@@ -1235,7 +1235,7 @@ impl IWnd for Panel
             return
         }
 
-        .stopTimer(&.loadTimer)
+        .stopTimer(ref .loadTimer)
         if .pendingSeek
         {
             let offset = .pendingSeekOffset
@@ -1268,7 +1268,7 @@ impl Panel
         data.add(.Encoding, Viewer.encodingName(.encoding))
         if .hasStatistics
         {
-            data.addTextStatistics(&.statistics, withWords: false)
+            data.addTextStatistics(ref .statistics, withWords: false)
         }
 
         data.describe(sheet)

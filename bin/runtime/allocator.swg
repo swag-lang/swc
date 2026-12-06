@@ -106,8 +106,8 @@ private const AllocatorInvalidTlsId = Swag.U64.Max
 struct AllocatorTracking
 {
     loc:        SourceCodeLocation
-    hint:       string?
-    stack:      [16] (*void?)
+    hint:       maybe string
+    stack:      [16] maybe *void
     stackCount: u32
     allocId:    u32
 }
@@ -117,7 +117,7 @@ struct AllocatorTracking
 // A page-path block has none of this: its size and owner are recovered from the page table.
 struct AllocatorHeader
 {
-    allocAddr: [*] void?
+    allocAddr: maybe [*] void
 
     // Bytes reserved at 'allocAddr', and the leading part of them that is committed. Only a
     // block of the cached path, and a freed electric block, commit less than they reserve.
@@ -129,9 +129,9 @@ struct AllocatorHeader
     userAddr:  u64
     userSize:  u64
     blockSize: u64
-    prev:      *AllocatorHeader?
-    next:      *AllocatorHeader?
-    tracking:  *AllocatorTracking?
+    prev:      maybe *AllocatorHeader
+    next:      maybe *AllocatorHeader
+    tracking:  maybe *AllocatorTracking
     alignment: u32
     isTracked: bool
 
@@ -195,25 +195,25 @@ struct AllocatorThreadClass
 {
     // The page the fast path serves from, plus every other page this heap owns for the class that
     // may still have a block to give.
-    page:  *AllocatorPage?
-    first: *AllocatorPage?
-    last:  *AllocatorPage?
+    page:  maybe *AllocatorPage
+    first: maybe *AllocatorPage
+    last:  maybe *AllocatorPage
 
     // Pages found exhausted, which the slow path no longer scans. A local free moves its page
     // back; a remote free queues it on the allocator's revisit stack.
-    full: *AllocatorPage?
+    full: maybe *AllocatorPage
 
     // One emptied page kept on the heap, linked like the others, instead of given back: a live set
     // that spans two pages of a class would otherwise release its second page and claim it again
     // under the segment mutex every time it empties.
-    spare: *AllocatorPage?
+    spare: maybe *AllocatorPage
 }
 
 struct AllocatorThreadHeap
 {
-    allocator: *void?
-    nextHeap:  *AllocatorThreadHeap?
-    prevHeap:  *AllocatorThreadHeap?
+    allocator: maybe *void
+    nextHeap:  maybe *AllocatorThreadHeap
+    prevHeap:  maybe *AllocatorThreadHeap
     threadId:  u64
     retired:   u32
 
@@ -233,7 +233,7 @@ struct AllocatorThreadHeap
 struct AllocatorHeaderShard
 {
     mutex: MutexRW
-    first: *AllocatorHeader?
+    first: maybe *AllocatorHeader
 }
 
 // Fiber-local storage gives both real per-thread isolation and a destructor that runs on a thread
@@ -266,17 +266,17 @@ struct Allocator
     // Guards the segment list, the thread-heap list, and the abandoned pages.
     segmentMutex: MutexRW
 
-    firstSegment:   *AllocatorSegment?
-    firstHeap:      *AllocatorThreadHeap?
-    firstAbandoned: *AllocatorPage?
+    firstSegment:   maybe *AllocatorSegment
+    firstHeap:      maybe *AllocatorThreadHeap
+    firstAbandoned: maybe *AllocatorPage
 
     // Every live header belongs to one list so bulk release can discover it. Only tracked blocks
     // enter firstAlloc and supply detailed leak reports; ordinary headers enter the shard their
     // address selects.
-    firstAlloc:      *AllocatorHeader?
+    firstAlloc:      maybe *AllocatorHeader
     shards:          [AllocatorHeaderShardCount] AllocatorHeaderShard
-    firstQuarantine: *AllocatorHeader?
-    lastQuarantine:  *AllocatorHeader?
+    firstQuarantine: maybe *AllocatorHeader
+    lastQuarantine:  maybe *AllocatorHeader
 
     // Bytes live through the header path, which the block cache budget follows; the live headers
     // themselves are counted by walking their lists, so an operation moves one counter only.
@@ -332,7 +332,7 @@ struct Allocator
 private var g_DefaultAllocator: Allocator
 
 #[Swag.CallingConvention(.C)]
-private func retireAllocatorThreadHeap(value: *void?)
+private func retireAllocatorThreadHeap(value: maybe *void)
 {
     if not value
     {
@@ -347,7 +347,7 @@ private func retireAllocatorThreadHeap(value: *void?)
         setFastThreadHeap(null)
     }
 
-    let allocator = cast(*Allocator?, heap.allocator)
+    let allocator = cast(maybe *Allocator, heap.allocator)
     if allocator and allocator.installed()
     {
         allocator.retireThreadHeap(heap)
@@ -356,16 +356,16 @@ private func retireAllocatorThreadHeap(value: *void?)
 
 private func allocatorThreadHeapFlsId()->u64
 {
-    let id = atomicGet(&g_AllocatorThreadHeapFlsId)
+    let id = atomicGet(ref g_AllocatorThreadHeapFlsId)
     if id != AllocatorInvalidFlsId
     {
         return id
     }
 
-    let candidate = __hostThreadStorageAlloc(&retireAllocatorThreadHeap)
+    let candidate = __hostThreadStorageAlloc(ref retireAllocatorThreadHeap)
     Swag.assert(candidate != 0)
 
-    let previous = Swag.atomicCompareExchange(&g_AllocatorThreadHeapFlsId, AllocatorInvalidFlsId, candidate)
+    let previous = Swag.atomicCompareExchange(ref g_AllocatorThreadHeapFlsId, AllocatorInvalidFlsId, candidate)
     if previous != AllocatorInvalidFlsId
     {
         __hostThreadStorageFree(candidate)
@@ -379,7 +379,7 @@ private func allocatorThreadHeapFlsId()->u64
 // thread-local slots is not an error: the fiber-local slot alone still answers.
 private func allocatorThreadHeapTlsId()->u64
 {
-    let id = atomicGet(&g_AllocatorThreadHeapTlsId)
+    let id = atomicGet(ref g_AllocatorThreadHeapTlsId)
     if id != AllocatorInvalidTlsId
     {
         return id
@@ -391,7 +391,7 @@ private func allocatorThreadHeapTlsId()->u64
         return AllocatorInvalidTlsId
     }
 
-    let previous = Swag.atomicCompareExchange(&g_AllocatorThreadHeapTlsId, AllocatorInvalidTlsId, candidate)
+    let previous = Swag.atomicCompareExchange(ref g_AllocatorThreadHeapTlsId, AllocatorInvalidTlsId, candidate)
     if previous != AllocatorInvalidTlsId
     {
         __hostTlsFree(candidate)
@@ -402,13 +402,13 @@ private func allocatorThreadHeapTlsId()->u64
 }
 
 #[Swag.Inline]
-private func fastThreadHeap()->*AllocatorThreadHeap?
+private func fastThreadHeap()->maybe *AllocatorThreadHeap
 {
-    let id = atomicGet(&g_AllocatorThreadHeapTlsId)
-    return id != AllocatorInvalidTlsId ? cast(*AllocatorThreadHeap?, __tlsGetValue(id)) : null
+    let id = atomicGet(ref g_AllocatorThreadHeapTlsId)
+    return id != AllocatorInvalidTlsId ? cast(maybe *AllocatorThreadHeap, __tlsGetValue(id)) : null
 }
 
-private func setFastThreadHeap(heap: *AllocatorThreadHeap?)
+private func setFastThreadHeap(heap: maybe *AllocatorThreadHeap)
 {
     let id = allocatorThreadHeapTlsId()
     if id != AllocatorInvalidTlsId
@@ -418,7 +418,7 @@ private func setFastThreadHeap(heap: *AllocatorThreadHeap?)
 }
 
 #[Swag.Inline]
-func currentAllocatorThreadHeap()->*AllocatorThreadHeap?
+func currentAllocatorThreadHeap()->maybe *AllocatorThreadHeap
 {
     let heap = fastThreadHeap()
     if heap
@@ -426,10 +426,10 @@ func currentAllocatorThreadHeap()->*AllocatorThreadHeap?
         return heap
     }
 
-    return cast(*AllocatorThreadHeap?, __hostThreadStorageGet(allocatorThreadHeapFlsId()))
+    return cast(maybe *AllocatorThreadHeap, __hostThreadStorageGet(allocatorThreadHeapFlsId()))
 }
 
-private func setCurrentAllocatorThreadHeap(heap: *AllocatorThreadHeap?)
+private func setCurrentAllocatorThreadHeap(heap: maybe *AllocatorThreadHeap)
 {
     let installed = __hostThreadStorageSet(allocatorThreadHeapFlsId(), heap)
     Swag.assert(installed)
@@ -444,19 +444,19 @@ private func currentThreadId()->u64 => __hostCurrentThreadId()
 // a heap can retire at any moment while a page's metadata lives as long as its segment.
 func allocatorQueueRevisit(page: *AllocatorPage)
 {
-    if Swag.atomicCompareExchange(&page.revisitQueued, 0, 1) != 0
+    if Swag.atomicCompareExchange(ref page.revisitQueued, 0, 1) != 0
     {
         return
     }
 
-    let allocator = cast(*Allocator?, allocatorSegmentOf(page).allocator)
+    let allocator = cast(maybe *Allocator, allocatorSegmentOf(page).allocator)
     if not allocator
     {
-        discard Swag.atomicExchange(&page.revisitQueued, 0)
+        discard Swag.atomicExchange(ref page.revisitQueued, 0)
         return
     }
 
-    let stack = &allocator.revisitPages
+    let stack = ref allocator.revisitPages
     var head  = atomicGet(stack)
     while true
     {
@@ -646,7 +646,7 @@ impl Allocator
     // Reserves 'reserveSize' bytes and commits the first 'commitSize' of them.
     //
     // A reservation whose commit is refused is released again, so a failure leaves nothing behind.
-    mtd osAllocPartial(reserveSize: u64, commitSize: u64)->[*] u8?
+    mtd osAllocPartial(reserveSize: u64, commitSize: u64)->maybe [*] u8
     {
         let address = allocatorOsReserve(reserveSize)
         if not address
@@ -663,7 +663,7 @@ impl Allocator
         return address
     }
 
-    mtd osAlloc(size: u64)->[*] u8?
+    mtd osAlloc(size: u64)->maybe [*] u8
     {
         let rounded = memAlign(size, cast(u32, AllocatorCommitGranularity))
         if rounded == 0
@@ -678,7 +678,7 @@ impl Allocator
     //
     // Electric mode places the aligned payload immediately before it, leaving only the slack required by
     // alignment.
-    mtd osAllocGuarded(commitBytes: u64)->[*] u8?
+    mtd osAllocGuarded(commitBytes: u64)->maybe [*] u8
     {
         #static if AllocatorHasDiagnostics
         {
@@ -693,7 +693,7 @@ impl Allocator
         return null
     }
 
-    mtd osFree(address: *void?, reservedSize, committedSize: u64)
+    mtd osFree(address: maybe *void, reservedSize, committedSize: u64)
     {
         if not address
         {
@@ -705,15 +705,15 @@ impl Allocator
         let roundedCommitted = memAlign(committedSize, cast(u32, AllocatorCommitGranularity))
         allocatorHostPageRelease(address, roundedReserved, roundedCommitted)
 
-        atomicSubU64(&g_AllocatorCommittedBytes, roundedCommitted)
-        atomicAddU64(&g_AllocatorOsDecommitCount, 1)
+        atomicSubU64(ref g_AllocatorCommittedBytes, roundedCommitted)
+        atomicAddU64(ref g_AllocatorOsDecommitCount, 1)
     }
 
     // ###################################################################################
     // Thread heaps
     // ###################################################################################
 
-    mtd allocateThreadHeap()->*AllocatorThreadHeap?
+    mtd allocateThreadHeap()->maybe *AllocatorThreadHeap
     {
         let address = .osAlloc(#sizeof(AllocatorThreadHeap))
         if not address
@@ -740,7 +740,7 @@ impl Allocator
     }
 
     #[Swag.Inline]
-    mtd threadHeap()->*AllocatorThreadHeap?
+    mtd threadHeap()->maybe *AllocatorThreadHeap
     {
         // 'retired' is only ever set from the owning thread, so reading it needs no barrier here.
         let heap = currentAllocatorThreadHeap()
@@ -753,14 +753,14 @@ impl Allocator
     }
 
     // Gives the calling thread a heap of this allocator, the first time it allocates or after the slot was handed to another allocator.
-    mtd installThreadHeap(heap: *AllocatorThreadHeap?)->*AllocatorThreadHeap?
+    mtd installThreadHeap(heap: maybe *AllocatorThreadHeap)->maybe *AllocatorThreadHeap
     {
         // The slot holds another allocator's heap, which happens when a program installs a second
         // allocator on a thread that already allocated. Give the old one back before replacing it.
         if heap
         {
             setCurrentAllocatorThreadHeap(null)
-            let oldAllocator = cast(*Allocator?, heap.allocator)
+            let oldAllocator = cast(maybe *Allocator, heap.allocator)
             oldAllocator?.retireThreadHeap(heap)
         }
 
@@ -780,7 +780,7 @@ impl Allocator
     // still mapped.
     mtd retireThreadHeap(heap: *AllocatorThreadHeap)
     {
-        if Swag.atomicExchange(&heap.retired, 1) != 0
+        if Swag.atomicExchange(ref heap.retired, 1) != 0
         {
             return
         }
@@ -790,7 +790,7 @@ impl Allocator
 
         for i in AllocatorClassCount
         {
-            let cls = &heap.classes[i]
+            let cls = ref heap.classes[i]
             for list in [cls.first, cls.full]
             {
                 var scan = list
@@ -856,7 +856,7 @@ impl Allocator
 
     mtd linkPage(heap: *AllocatorThreadHeap, page: *AllocatorPage)
     {
-        let cls = &heap.classes[page.classIndex]
+        let cls = ref heap.classes[page.classIndex]
         page.prevPage = cls.last
         page.nextPage = null
         if cls.last
@@ -873,7 +873,7 @@ impl Allocator
 
     mtd linkPageFront(heap: *AllocatorThreadHeap, page: *AllocatorPage)
     {
-        let cls = &heap.classes[page.classIndex]
+        let cls = ref heap.classes[page.classIndex]
         page.prevPage = null
         page.nextPage = cls.first
         if cls.first
@@ -891,7 +891,7 @@ impl Allocator
     // Unlinks a page from whichever of its class's lists holds it.
     mtd unlinkPage(heap: *AllocatorThreadHeap, page: *AllocatorPage)
     {
-        let cls = &heap.classes[page.classIndex]
+        let cls = ref heap.classes[page.classIndex]
         if page.inFull
         {
             if page.prevPage
@@ -943,7 +943,7 @@ impl Allocator
     // Adopts an abandoned page of the class, or carves a new one out of a segment.
     //
     // The caller must not hold the segment mutex.
-    mtd acquirePageForClass(heap: *AllocatorThreadHeap, classIndex: u32)->*AllocatorPage?
+    mtd acquirePageForClass(heap: *AllocatorThreadHeap, classIndex: u32)->maybe *AllocatorPage
     {
         let blockSize = cast(u32, classSize(classIndex))
         let unitShift = classUnitShift(classIndex)
@@ -951,8 +951,8 @@ impl Allocator
         .segmentMutex.lock()
         defer .segmentMutex.unlock()
 
-        var prev: *AllocatorPage?
-        var scan: *AllocatorPage? = .firstAbandoned
+        var prev: maybe *AllocatorPage
+        var scan: maybe *AllocatorPage = .firstAbandoned
         while scan
         {
             let next = scan.nextPage
@@ -980,7 +980,7 @@ impl Allocator
             scan = next
         }
 
-        var segment: *AllocatorSegment? = .firstSegment
+        var segment: maybe *AllocatorSegment = .firstSegment
         while segment
         {
             if segment.unitShift == unitShift
@@ -1033,15 +1033,15 @@ impl Allocator
     mtd parkFullPage(heap: *AllocatorThreadHeap, page: *AllocatorPage)->bool
     {
         .unlinkPage(heap, page)
-        discard Swag.atomicExchange(&page.inFull, 1)
-        if atomicGet(&page.remoteFree) != 0
+        discard Swag.atomicExchange(ref page.inFull, 1)
+        if atomicGet(ref page.remoteFree) != 0
         {
-            discard Swag.atomicExchange(&page.inFull, 0)
+            discard Swag.atomicExchange(ref page.inFull, 0)
             .linkPageFront(heap, page)
             return false
         }
 
-        let cls = &heap.classes[page.classIndex]
+        let cls = ref heap.classes[page.classIndex]
         page.prevPage = null
         page.nextPage = cls.full
         if cls.full
@@ -1068,17 +1068,17 @@ impl Allocator
     // Pages of other heaps go back on the stack for their owners.
     mtd reviveFullPages(heap: *AllocatorThreadHeap)
     {
-        if atomicGet(&.revisitPages) == 0
+        if atomicGet(ref .revisitPages) == 0
         {
             return
         }
 
-        var list = Swag.atomicExchange(&.revisitPages, 0)
+        var list = Swag.atomicExchange(ref .revisitPages, 0)
         while list
         {
             let page = cast(*AllocatorPage, list)
             list = page.revisitNext
-            discard Swag.atomicExchange(&page.revisitQueued, 0)
+            discard Swag.atomicExchange(ref page.revisitQueued, 0)
             if page.ownerHeap == heap
             {
                 if page.inFull
@@ -1086,7 +1086,7 @@ impl Allocator
                     .unparkFullPage(heap, page)
                 }
             }
-            else if page.ownerHeap and atomicGet(&page.inFull)
+            else if page.ownerHeap and atomicGet(ref page.inFull)
             {
                 allocatorQueueRevisit(page)
             }
@@ -1099,32 +1099,32 @@ impl Allocator
     // read per check while idle memory exists, and nothing otherwise.
     mtd maybePurge()
     {
-        var delay = atomicGet(&g_AllocatorPurgeDelayTicks)
+        var delay = atomicGet(ref g_AllocatorPurgeDelayTicks)
         if delay == 0
         {
             delay = Swag.max(__hostMonotonicFrequency() * AllocatorPurgeDelayMs / 1000, 1)
-            discard Swag.atomicExchange(&g_AllocatorPurgeDelayTicks, delay)
+            discard Swag.atomicExchange(ref g_AllocatorPurgeDelayTicks, delay)
         }
 
         // An armed deadline is the common case while idle memory exists; only arming it reads the
         // counters other threads keep writing.
         let heap     = currentAllocatorThreadHeap()
         let own      = heap and heap.allocator == me and heap.retired == 0 ? heap : null
-        let deadline = atomicGet(&.purgeDeadline)
+        let deadline = atomicGet(ref .purgeDeadline)
         if deadline == 0
         {
             if allocatorIdleBytes() != 0 or
-               atomicGet(&.cachedBlockCount) != 0 or
+               atomicGet(ref .cachedBlockCount) != 0 or
                (own and own.frontCount != 0)
             {
-                discard Swag.atomicCompareExchange(&.purgeDeadline, 0, __hostMonotonicTicks() + delay)
+                discard Swag.atomicCompareExchange(ref .purgeDeadline, 0, __hostMonotonicTicks() + delay)
             }
 
             return
         }
 
         let now = __hostMonotonicTicks()
-        if now < deadline or Swag.atomicCompareExchange(&.purgeDeadline, deadline, 0) != deadline
+        if now < deadline or Swag.atomicCompareExchange(ref .purgeDeadline, deadline, 0) != deadline
         {
             return
         }
@@ -1136,7 +1136,7 @@ impl Allocator
         }
 
         .segmentMutex.lock()
-        var segment: *AllocatorSegment? = .firstSegment
+        var segment: maybe *AllocatorSegment = .firstSegment
         while segment
         {
             segment.decommitIdlePages()
@@ -1174,7 +1174,7 @@ impl Allocator
     // a growing live set is not rescanned page after page, then asks for a new one.
     mtd acquireBlockSlow(heap: *AllocatorThreadHeap, classIndex: u32)->u64
     {
-        let cls = &heap.classes[classIndex]
+        let cls = ref heap.classes[classIndex]
         .reviveFullPages(heap)
 
         // A page runs out every few hundred allocations; one in 64 is often enough to notice that
@@ -1258,7 +1258,7 @@ impl Allocator
     // the operating system.
     mtd retirePage(heap: *AllocatorThreadHeap, page: *AllocatorPage)
     {
-        let cls = &heap.classes[page.classIndex]
+        let cls = ref heap.classes[page.classIndex]
         if cls.page == page or cls.spare == page
         {
             return
@@ -1302,7 +1302,7 @@ impl Allocator
     func adjacentHeaderOf(address: u64)->*AllocatorHeader => cast(*AllocatorHeader, (address - #sizeof(AllocatorHeader)))
 
     // The electric header of the region holding 'address', or null when no such region holds it.
-    mtd electricHeaderOf(address: u64)->*AllocatorHeader?
+    mtd electricHeaderOf(address: u64)->maybe *AllocatorHeader
     {
         #static if AllocatorHasDiagnostics
         {
@@ -1464,36 +1464,36 @@ impl Allocator
         let pageNumber = cast(u64, header) / AllocatorCommitGranularity
         let mixed      = pageNumber * 0x9E37_79B9_7F4A_7C15_u64
         let index      = ((mixed >> 32) * AllocatorHeaderShardCount) >> 32
-        return &.shards[index]
+        return ref .shards[index]
     }
 
     mtd linkAllocated(header: *AllocatorHeader)
     {
         let shard = .shardOf(header)
-        let mutex = (AllocatorHasDiagnostics and header.isTracked) ? &.headerMutex : &shard.mutex
-        let first = (AllocatorHasDiagnostics and header.isTracked) ? &.firstAlloc : &shard.first
+        let mutex = (AllocatorHasDiagnostics and header.isTracked) ? ref .headerMutex : ref shard.mutex
+        let first = (AllocatorHasDiagnostics and header.isTracked) ? ref .firstAlloc : ref shard.first
         mutex.lock()
         defer mutex.unlock()
         header.prev = null
-        header.next = first[]
+        header.next = deref first
         if header.next
         {
             header.next.prev = header
         }
 
-        first[] = header
+        deref first = header
     }
 
     mtd unlinkAllocated(header: *AllocatorHeader)
     {
         let shard = .shardOf(header)
-        let mutex = (AllocatorHasDiagnostics and header.isTracked) ? &.headerMutex : &shard.mutex
-        let first = (AllocatorHasDiagnostics and header.isTracked) ? &.firstAlloc : &shard.first
+        let mutex = (AllocatorHasDiagnostics and header.isTracked) ? ref .headerMutex : ref shard.mutex
+        let first = (AllocatorHasDiagnostics and header.isTracked) ? ref .firstAlloc : ref shard.first
         mutex.lock()
         defer mutex.unlock()
         if not header.prev
         {
-            first[] = header.next
+            deref first = header.next
         }
         else
         {
@@ -1584,9 +1584,9 @@ impl Allocator
     // while a miss costs a reservation, a commit, and a page fault per page. Also returns
     // the reserved and committed sizes of the selected block.
     #[Swag.Safety(.Overflow, false)]
-    mtd popCachedBlock(size: u64, blockSize: *u64, commitSize: *u64)->[*] u8?
+    mtd popCachedBlock(size: u64, blockSize: *u64, commitSize: *u64)->maybe [*] u8
     {
-        if atomicGet(&.cachedBlockCount) == 0
+        if atomicGet(ref .cachedBlockCount) == 0
         {
             return null
         }
@@ -1594,7 +1594,7 @@ impl Allocator
         .mutex.lock()
         defer .mutex.unlock()
 
-        let count = atomicGet(&.cachedBlockCount)
+        let count = atomicGet(ref .cachedBlockCount)
         if count == 0
         {
             return null
@@ -1627,18 +1627,18 @@ impl Allocator
 
         let entry = .cachedBlocks[best]
         .removeCachedBlock(best)
-        blockSize[]  = entry.reserved
-        commitSize[] = entry.committed
+        deref blockSize  = entry.reserved
+        deref commitSize = entry.committed
         return cast([*] u8, entry.address)
     }
 
     // Removes entry 'index' by moving the last entry into its place. The caller holds the mutex.
     mtd removeCachedBlock(index: u64)
     {
-        let count = atomicGet(&.cachedBlockCount)
+        let count = atomicGet(ref .cachedBlockCount)
         .cachedBlockBytes    -= .cachedBlocks[index].committed
         .cachedBlocks[index] = .cachedBlocks[count - 1]
-        atomicSubU64(&.cachedBlockCount, 1)
+        atomicSubU64(ref .cachedBlockCount, 1)
     }
 
     // Sets the committed-byte budget to the live header-path bytes, within fixed bounds.
@@ -1647,7 +1647,7 @@ impl Allocator
     // they are done. The floor absorbs cycles involving a few large buffers.
     mtd blockCacheBudget()->u64
     {
-        let live = atomicGet(&.headerBytes)
+        let live = atomicGet(ref .headerBytes)
         return Swag.min(Swag.max(live, AllocatorBlockCacheMinBytes), AllocatorBlockCacheMaxBytes)
     }
 
@@ -1655,7 +1655,7 @@ impl Allocator
     //
     // Beyond the budget the oldest cached blocks go back to the operating system first, so the resident cost
     // of the cache stays bounded whatever the churn. The budget counts committed bytes.
-    mtd cacheFreedBlock(address: [*] void?, size: u64, committed: u64)
+    mtd cacheFreedBlock(address: maybe [*] void, size: u64, committed: u64)
     {
         if not address
         {
@@ -1672,7 +1672,7 @@ impl Allocator
                heap.retired == 0 and
                heap.frontCount < AllocatorBlockFrontCount
             {
-                let entry = &heap.front[heap.frontCount]
+                let entry = ref heap.front[heap.frontCount]
                 entry.address   = cast(u64, address)
                 entry.reserved  = size
                 entry.committed = committed
@@ -1687,7 +1687,7 @@ impl Allocator
         // frame for instance, would otherwise reserve, fault in and release that buffer on every
         // cycle: one block above the budget may wait in the cache alone.
         let budget = .blockCacheBudget()
-        if committed > budget and (committed > AllocatorBlockCacheMaxBytes or atomicGet(&.cachedBlockCount) != 0)
+        if committed > budget and (committed > AllocatorBlockCacheMaxBytes or atomicGet(ref .cachedBlockCount) != 0)
         {
             .osFree(cast(*void, address), size, committed)
             return
@@ -1696,7 +1696,7 @@ impl Allocator
         // Read before taking the lock, which every thread cycling large blocks contends for.
         let now = __hostMonotonicTicks()
         .mutex.lock()
-        var count = atomicGet(&.cachedBlockCount)
+        var count = atomicGet(ref .cachedBlockCount)
         while count != 0 and
               (count >= AllocatorBlockCacheMaxCount or .cachedBlockBytes + committed > budget)
         {
@@ -1712,25 +1712,25 @@ impl Allocator
             let evicted = .cachedBlocks[oldest]
             .removeCachedBlock(oldest)
             .osFree(cast(*void, evicted.address), evicted.reserved, evicted.committed)
-            count = atomicGet(&.cachedBlockCount)
+            count = atomicGet(ref .cachedBlockCount)
         }
 
         .cachedBlockStamp += 1
-        let appendIndex = atomicGet(&.cachedBlockCount)
-        let entry       = &.cachedBlocks[appendIndex]
+        let appendIndex = atomicGet(ref .cachedBlockCount)
+        let entry       = ref .cachedBlocks[appendIndex]
         entry.address     = cast(u64, address)
         entry.reserved    = size
         entry.committed   = committed
         entry.stamp       = .cachedBlockStamp
         entry.freedAt     = now
         .cachedBlockBytes += committed
-        atomicAddU64(&.cachedBlockCount, 1)
+        atomicAddU64(ref .cachedBlockCount, 1)
         .mutex.unlock()
     }
 
     // Serves the block of the thread's front that fits 'size' best, by the cache's fit rule, or null.
     #[Swag.Safety(.Overflow, false)]
-    mtd popFrontBlock(heap: *AllocatorThreadHeap, size: u64, blockSize: *u64, commitSize: *u64)->[*] u8?
+    mtd popFrontBlock(heap: *AllocatorThreadHeap, size: u64, blockSize: *u64, commitSize: *u64)->maybe [*] u8
     {
         let limit     = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
         var best      = heap.frontCount
@@ -1757,8 +1757,8 @@ impl Allocator
         let entry = heap.front[best]
         heap.frontCount  -= 1
         heap.front[best] = heap.front[heap.frontCount]
-        blockSize[]      = entry.reserved
-        commitSize[]     = entry.committed
+        deref blockSize      = entry.reserved
+        deref commitSize     = entry.committed
         return cast([*] u8, entry.address)
     }
 
@@ -1786,14 +1786,14 @@ impl Allocator
     // Gives every cached block back to the operating system. The caller holds the mutex.
     mtd drainBlockCache()
     {
-        let count = atomicGet(&.cachedBlockCount)
+        let count = atomicGet(ref .cachedBlockCount)
         for i in count
         {
             .osFree(cast(*void, .cachedBlocks[i].address), .cachedBlocks[i].reserved, .cachedBlocks[i].committed)
         }
 
         .cachedBlockBytes = 0
-        Swag.atomicStore(&.cachedBlockCount, 0)
+        Swag.atomicStore(ref .cachedBlockCount, 0)
     }
 
     mtd allocateHeaderBlock(request: *AllocatorRequest, classIndex: u32)
@@ -1822,7 +1822,7 @@ impl Allocator
             return
         }
 
-        var base:       [*] u8?
+        var base:       maybe [*] u8
         var userAddr:   u64
         var commitSize: u64 = allocSize
 
@@ -1848,12 +1848,12 @@ impl Allocator
                 let heap = currentAllocatorThreadHeap()
                 if heap and heap.allocator == me and heap.retired == 0
                 {
-                    base = .popFrontBlock(heap, allocSize, &allocSize, &commitSize)
+                    base = .popFrontBlock(heap, allocSize, ref allocSize, ref commitSize)
                 }
 
                 if not base
                 {
-                    base = .popCachedBlock(allocSize, &allocSize, &commitSize)
+                    base = .popCachedBlock(allocSize, ref allocSize, ref commitSize)
                 }
 
                 if base and commitSize < needed
@@ -1939,8 +1939,8 @@ impl Allocator
             {
                 tracking.loc        = request.callerLoc
                 tracking.hint       = request.hint
-                tracking.stackCount = .captureAllocStack ? __captureStack(2, Swag.makeSlice(&tracking.stack[0], tracking.stack.count)) : 0
-                tracking.allocId    = Swag.atomicAdd(&.nextId, 1_u32) + 1_u32
+                tracking.stackCount = .captureAllocStack ? __captureStack(2, Swag.makeSlice(ref tracking.stack[0], tracking.stack.count)) : 0
+                tracking.allocId    = Swag.atomicAdd(ref .nextId, 1_u32) + 1_u32
                 #[Swag.Safety(.Assert, true)]
                 {
                     if tracking.allocId == .breakOnAllocId
@@ -1958,7 +1958,7 @@ impl Allocator
             header.blockSize = cast(u64, base) + commitSize - AllocatorFooterSize - userAddr
         }
 
-        atomicAddU64(&.headerBytes, header.blockSize)
+        atomicAddU64(ref .headerBytes, header.blockSize)
         .linkAllocated(header)
 
         request.address = cast(*void, userAddr)
@@ -1997,7 +1997,7 @@ impl Allocator
         }
 
         let blockSize = base + commitEnd - AllocatorFooterSize - userAddr
-        atomicAddU64(&.headerBytes, blockSize - header.blockSize)
+        atomicAddU64(ref .headerBytes, blockSize - header.blockSize)
         header.commitSize = commitEnd
         header.blockSize  = blockSize
     }
@@ -2019,12 +2019,12 @@ impl Allocator
 
         #static if AllocatorHasSafety
         {
-            __valueBorrowWrite(cast(*void, address), header.userSize, &callerLoc)
+            __valueBorrowWrite(cast(*void, address), header.userSize, ref callerLoc)
         }
 
         .unlinkAllocated(header)
 
-        atomicSubU64(&.headerBytes, header.blockSize)
+        atomicSubU64(ref .headerBytes, header.blockSize)
 
         if AllocatorHasDiagnostics and .fillFree
         {
@@ -2161,7 +2161,7 @@ impl Allocator
         #static if AllocatorHasSafety
         {
             let location = #curlocation
-            __valueBorrowWrite(cast(*void, address), page.blockSize, &location)
+            __valueBorrowWrite(cast(*void, address), page.blockSize, ref location)
         }
 
         let heap  = fastThreadHeap()
@@ -2345,7 +2345,7 @@ impl Allocator
                 {
                     if request.size < oldSize
                     {
-                        __valueBorrowWrite(cast(*void, oldAddress + request.size), oldSize - request.size, &request.callerLoc)
+                        __valueBorrowWrite(cast(*void, oldAddress + request.size), oldSize - request.size, ref request.callerLoc)
                     }
                 }
 
@@ -2374,7 +2374,7 @@ impl Allocator
             {
                 if request.size < oldBlockSize
                 {
-                    __valueBorrowWrite(cast(*void, oldAddress + request.size), oldBlockSize - request.size, &request.callerLoc)
+                    __valueBorrowWrite(cast(*void, oldAddress + request.size), oldBlockSize - request.size, ref request.callerLoc)
                 }
             }
 
@@ -2384,12 +2384,12 @@ impl Allocator
 
         #static if AllocatorHasSafety
         {
-            __valueBorrowWrite(cast(*void, oldAddress), oldCopySize, &request.callerLoc)
+            __valueBorrowWrite(cast(*void, oldAddress), oldCopySize, ref request.callerLoc)
         }
 
-        var allocReq = request[]
+        var allocReq = deref request
         allocReq.address = null
-        .allocate(&allocReq)
+        .allocate(ref allocReq)
         if not allocReq.address
         {
             request.address = null
@@ -2398,9 +2398,9 @@ impl Allocator
 
         Swag.memcpy(allocReq.address, cast(*void, oldAddress), Swag.min(oldCopySize, request.size))
 
-        var freeReq = request[]
+        var freeReq = deref request
         freeReq.address = cast(*void, oldAddress)
-        .freeBlock(&freeReq)
+        .freeBlock(ref freeReq)
 
         request.address = allocReq.address
     }
@@ -2460,7 +2460,7 @@ impl Allocator
 
         #static if AllocatorHasSafety
         {
-            __valueBorrowWrite(cast(*void, address), page.blockSize, &request.callerLoc)
+            __valueBorrowWrite(cast(*void, address), page.blockSize, ref request.callerLoc)
         }
 
         if AllocatorHasDiagnostics and .fillFree
@@ -2487,7 +2487,7 @@ impl Allocator
         }
     }
 
-    mtd assertIsAllocated(addr: *void?, callerLoc = #callerlocation)
+    mtd assertIsAllocated(addr: maybe *void, callerLoc = #callerlocation)
     {
         #static if (AllocatorHasSafety or AllocatorHasDiagnostics)
         {
@@ -2538,7 +2538,7 @@ impl Allocator
             .headerMutex.unlock()
         }
 
-        for &shard in .shards
+        for ref shard in .shards
         {
             shard.mutex.lock()
             var scan = shard.first
@@ -2565,13 +2565,13 @@ impl Allocator
         .segmentMutex.lock()
         defer .segmentMutex.unlock()
 
-        var segment: *AllocatorSegment? = .firstSegment
+        var segment: maybe *AllocatorSegment = .firstSegment
         while segment
         {
             result.countSegment += 1
             for i in segment.pageCount
             {
-                let page = &segment.pages[i]
+                let page = ref segment.pages[i]
                 if page.state == AllocatorPageState.Free
                 {
                     continue
@@ -2579,7 +2579,7 @@ impl Allocator
 
                 // Page retirement can reset the carved extent while statistics are read.
                 // Bound one live sample by one carved sample before subtracting them.
-                let carved = (atomicGet(&page.carved) - page.areaStart) / page.blockSize
+                let carved = (atomicGet(ref page.carved) - page.areaStart) / page.blockSize
                 let live   = Swag.min(cast(u64, page.liveCount()), carved)
                 result.countPage  += 1
                 result.countAlloc += live
@@ -2592,17 +2592,17 @@ impl Allocator
         }
 
         result.countAlloc += .liveHeaderCount()
-        result.sizeAlloc  += atomicGet(&.headerBytes)
+        result.sizeAlloc  += atomicGet(ref .headerBytes)
         #static if AllocatorHasDiagnostics
         {
             result.countFree  += .quarantineCount
             result.sizeCached += .quarantineBytes
         }
 
-        result.sizeCommitted   = atomicGet(&g_AllocatorCommittedBytes)
-        result.countOsCommit   = atomicGet(&g_AllocatorOsCommitCount)
-        result.countOsDecommit = atomicGet(&g_AllocatorOsDecommitCount)
-        result.countOsReserve  = atomicGet(&g_AllocatorOsReserveCount)
+        result.sizeCommitted   = atomicGet(ref g_AllocatorCommittedBytes)
+        result.countOsCommit   = atomicGet(ref g_AllocatorOsCommitCount)
+        result.countOsDecommit = atomicGet(ref g_AllocatorOsDecommitCount)
+        result.countOsReserve  = atomicGet(ref g_AllocatorOsReserveCount)
         return result
     }
 
@@ -2618,7 +2618,7 @@ impl Allocator
             .reviveFullPages(heap)
             for i in AllocatorClassCount
             {
-                let cls = &heap.classes[i]
+                let cls = ref heap.classes[i]
                 for list in [cls.first, cls.full]
                 {
                     var scan = list
@@ -2634,7 +2634,7 @@ impl Allocator
                             }
 
                             .unlinkPage(heap, scan)
-                            discard Swag.atomicExchange(&scan.inFull, 0)
+                            discard Swag.atomicExchange(ref scan.inFull, 0)
                             allocatorSegmentOf(scan).releasePage(scan)
                         }
 
@@ -2646,8 +2646,8 @@ impl Allocator
 
         .segmentMutex.lock()
 
-        var prevAbandoned: *AllocatorPage?
-        var abandoned:     *AllocatorPage? = .firstAbandoned
+        var prevAbandoned: maybe *AllocatorPage
+        var abandoned:     maybe *AllocatorPage = .firstAbandoned
         while abandoned
         {
             let next = abandoned.nextPage
@@ -2675,7 +2675,7 @@ impl Allocator
 
         // Emptied pages may have stayed committed as idle pages, in segments that still carry
         // live ones too.
-        var segment: *AllocatorSegment? = .firstSegment
+        var segment: maybe *AllocatorSegment = .firstSegment
         while segment
         {
             segment.decommitIdlePages()
@@ -2701,7 +2701,7 @@ impl Allocator
     // Returns every segment without a live page. The caller holds the segment mutex.
     mtd releaseEmptySegments()
     {
-        var segment: *AllocatorSegment? = .firstSegment
+        var segment: maybe *AllocatorSegment = .firstSegment
         while segment
         {
             let next = segment.nextSegment
@@ -2749,21 +2749,21 @@ impl Allocator
             .osFree(other, #sizeof(AllocatorThreadHeap), #sizeof(AllocatorThreadHeap))
         }
 
-        var revisit = Swag.atomicExchange(&.revisitPages, 0)
+        var revisit = Swag.atomicExchange(ref .revisitPages, 0)
         while revisit
         {
             let page = cast(*AllocatorPage, revisit)
             revisit = page.revisitNext
-            discard Swag.atomicExchange(&page.revisitQueued, 0)
+            discard Swag.atomicExchange(ref page.revisitQueued, 0)
         }
 
-        var segment: *AllocatorSegment? = .firstSegment
+        var segment: maybe *AllocatorSegment = .firstSegment
         while segment
         {
             let next = segment.nextSegment
             for i in segment.pageCount
             {
-                let page = &segment.pages[i]
+                let page = ref segment.pages[i]
                 if page.state != AllocatorPageState.Free
                 {
                     page.used = 0
@@ -2800,7 +2800,7 @@ impl Allocator
             }
         }
 
-        for &shard in .shards
+        for ref shard in .shards
         {
             while shard.first
             {
@@ -2818,7 +2818,7 @@ impl Allocator
         // The callers hold the mutex.
         .drainBlockCache()
 
-        atomicSubU64(&.headerBytes, atomicGet(&.headerBytes))
+        atomicSubU64(ref .headerBytes, atomicGet(ref .headerBytes))
     }
 
     mtd checkAllMemory()
@@ -2894,7 +2894,7 @@ impl Allocator
                 Swag.print(tracking.loc.fileName, ":", tracking.loc.lineStart, "\n")
                 if tracking.stackCount
                 {
-                    __logStackTrace(Swag.makeSlice(&tracking.stack[0], tracking.stackCount), &tracking.loc, false)
+                    __logStackTrace(Swag.makeSlice(ref tracking.stack[0], tracking.stackCount), ref tracking.loc, false)
                 }
 
                 Swag.print("---------------------------------------\n")
@@ -3044,7 +3044,7 @@ impl IAllocator for Allocator
     }
 }
 
-func defaultAllocator()->*Allocator => &g_DefaultAllocator
+func defaultAllocator()->*Allocator => ref g_DefaultAllocator
 
 // A job can borrow a short-lived allocator. Drop its thread cache before the caller can
 // observe completion and release that allocator. The process allocator stays cached.
@@ -3069,7 +3069,7 @@ func releaseAllocatorThreadCache()
 
     setCurrentAllocatorThreadHeap(null)
 
-    let alloc = cast(*Allocator?, heap.allocator)
+    let alloc = cast(maybe *Allocator, heap.allocator)
     alloc?.retireThreadHeap(heap)
 }
 
@@ -3098,7 +3098,7 @@ func installAllocator(electricMode: bool = false,
 {
     let cxt = Swag.getContext()
 
-    let alloc = &g_DefaultAllocator
+    let alloc = ref g_DefaultAllocator
     if not alloc.installed()
     {
         alloc.setup()
@@ -3108,7 +3108,7 @@ func installAllocator(electricMode: bool = false,
 
     if installInContext
     {
-        cxt.allocator        = Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+        cxt.allocator        = Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
         cxt.defaultAllocator = cxt.allocator
     }
 

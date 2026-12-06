@@ -62,7 +62,7 @@ struct Image
 
     // Reusable scratch image owned by this image, allocated on demand by the transforms.
     #[Core.Serialization.NoSerialize]
-    workingBuffer: *Image?
+    workingBuffer: maybe *Image
 }
 
 // One logical pixel in the representation used between storage formats.
@@ -148,7 +148,7 @@ internal func normalizedToU16(value: f32)->u16
 }
 
 #[Swag.Inline]
-internal func readPixelValue(source: const [*] u8, format: PixelFormat)->PixelValue
+internal func readPixelValue(source: [*] const u8, format: PixelFormat)->PixelValue
 {
     var result: #returntype
     switch #complete format
@@ -162,16 +162,16 @@ internal func readPixelValue(source: const [*] u8, format: PixelFormat)->PixelVa
         result = PixelValue{value, value, value, cast(f32, source[1]) / 255.0}
 
     case .Gray16, .GrayAlpha16:
-        let value = cast(f32, cast(const *u16, source)[]) / 65535.0
-        result = PixelValue{value, value, value, format == .GrayAlpha16 ? cast(f32, cast(const *u16, (source + 2))[]) / 65535.0 : 1}
+        let value = cast(f32, deref cast(*const u16, source)) / 65535.0
+        result = PixelValue{value, value, value, format == .GrayAlpha16 ? cast(f32, deref cast(*const u16, (source + 2))) / 65535.0 : 1}
 
     case .GrayF16, .GrayAlphaF16:
-        let value = halfToFloat(cast(const *u16, source)[])
-        result = PixelValue{value, value, value, format == .GrayAlphaF16 ? halfToFloat(cast(const *u16, (source + 2))[]) : 1}
+        let value = halfToFloat(deref cast(*const u16, source))
+        result = PixelValue{value, value, value, format == .GrayAlphaF16 ? halfToFloat(deref cast(*const u16, (source + 2))) : 1}
 
     case .GrayF32, .GrayAlphaF32:
-        let value = cast(const *f32, source)[]
-        result = PixelValue{value, value, value, format == .GrayAlphaF32 ? cast(const *f32, (source + 4))[] : 1}
+        let value = deref cast(*const f32, source)
+        result = PixelValue{value, value, value, format == .GrayAlphaF32 ? deref cast(*const f32, (source + 4)) : 1}
 
     case .BGR8:
         result = PixelValue{cast(f32, source[2]) / 255.0, cast(f32, source[1]) / 255.0, cast(f32, source[0]) / 255.0, 1}
@@ -186,39 +186,39 @@ internal func readPixelValue(source: const [*] u8, format: PixelFormat)->PixelVa
         result = PixelValue{cast(f32, source[0]) / 255.0, cast(f32, source[1]) / 255.0, cast(f32, source[2]) / 255.0, cast(f32, source[3]) / 255.0}
 
     case .RGB16:
-        let samples = cast(const [*] u16, source)
+        let samples = cast([*] const u16, source)
         result = PixelValue{cast(f32, samples[0]) / 65535.0,
                             cast(f32, samples[1]) / 65535.0,
                             cast(f32, samples[2]) / 65535.0,
                             1}
 
     case .RGBA16:
-        let samples = cast(const [*] u16, source)
+        let samples = cast([*] const u16, source)
         result = PixelValue{cast(f32, samples[0]) / 65535.0,
                             cast(f32, samples[1]) / 65535.0,
                             cast(f32, samples[2]) / 65535.0,
                             cast(f32, samples[3]) / 65535.0}
 
     case .RGBF16:
-        let samples = cast(const [*] u16, source)
+        let samples = cast([*] const u16, source)
         result = PixelValue{halfToFloat(samples[0]),
                             halfToFloat(samples[1]),
                             halfToFloat(samples[2]),
                             1}
 
     case .RGBAF16:
-        let samples = cast(const [*] u16, source)
+        let samples = cast([*] const u16, source)
         result = PixelValue{halfToFloat(samples[0]),
                             halfToFloat(samples[1]),
                             halfToFloat(samples[2]),
                             halfToFloat(samples[3])}
 
     case .RGBF32:
-        let samples = cast(const [*] f32, source)
+        let samples = cast([*] const f32, source)
         result = PixelValue{samples[0], samples[1], samples[2], 1}
 
     case .RGBAF32:
-        let samples = cast(const [*] f32, source)
+        let samples = cast([*] const f32, source)
         result = PixelValue{samples[0], samples[1], samples[2], samples[3]}
 
     case .Yuv420, .Yuv422, .Yuv444:
@@ -241,24 +241,24 @@ internal func writePixelValue(destination: [*] u8, format: PixelFormat, value: P
         }
 
     case .Gray16, .GrayAlpha16:
-        cast(*u16, destination)[] = normalizedToU16(value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722)
+        deref cast(*u16, destination) = normalizedToU16(value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722)
         if format == .GrayAlpha16
         {
-            cast(*u16, (destination + 2))[] = normalizedToU16(value.a)
+            deref cast(*u16, (destination + 2)) = normalizedToU16(value.a)
         }
 
     case .GrayF16, .GrayAlphaF16:
-        cast(*u16, destination)[] = floatToHalf(value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722)
+        deref cast(*u16, destination) = floatToHalf(value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722)
         if format == .GrayAlphaF16
         {
-            cast(*u16, (destination + 2))[] = floatToHalf(value.a)
+            deref cast(*u16, (destination + 2)) = floatToHalf(value.a)
         }
 
     case .GrayF32, .GrayAlphaF32:
-        cast(*f32, destination)[] = value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
+        deref cast(*f32, destination) = value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
         if format == .GrayAlphaF32
         {
-            cast(*f32, (destination + 4))[] = value.a
+            deref cast(*f32, (destination + 4)) = value.a
         }
 
     case .BGR8:
@@ -282,30 +282,30 @@ internal func writePixelValue(destination: [*] u8, format: PixelFormat, value: P
         }
 
     case .RGB16, .RGBA16:
-        cast(*u16, destination)[]       = normalizedToU16(value.r)
-        cast(*u16, (destination + 2))[] = normalizedToU16(value.g)
-        cast(*u16, (destination + 4))[] = normalizedToU16(value.b)
+        deref cast(*u16, destination)       = normalizedToU16(value.r)
+        deref cast(*u16, (destination + 2)) = normalizedToU16(value.g)
+        deref cast(*u16, (destination + 4)) = normalizedToU16(value.b)
         if format == .RGBA16
         {
-            cast(*u16, (destination + 6))[] = normalizedToU16(value.a)
+            deref cast(*u16, (destination + 6)) = normalizedToU16(value.a)
         }
 
     case .RGBF16, .RGBAF16:
-        cast(*u16, destination)[]       = floatToHalf(value.r)
-        cast(*u16, (destination + 2))[] = floatToHalf(value.g)
-        cast(*u16, (destination + 4))[] = floatToHalf(value.b)
+        deref cast(*u16, destination)       = floatToHalf(value.r)
+        deref cast(*u16, (destination + 2)) = floatToHalf(value.g)
+        deref cast(*u16, (destination + 4)) = floatToHalf(value.b)
         if format == .RGBAF16
         {
-            cast(*u16, (destination + 6))[] = floatToHalf(value.a)
+            deref cast(*u16, (destination + 6)) = floatToHalf(value.a)
         }
 
     case .RGBF32, .RGBAF32:
-        cast(*f32, destination)[]       = value.r
-        cast(*f32, (destination + 4))[] = value.g
-        cast(*f32, (destination + 8))[] = value.b
+        deref cast(*f32, destination)       = value.r
+        deref cast(*f32, (destination + 4)) = value.g
+        deref cast(*f32, (destination + 8)) = value.b
         if format == .RGBAF32
         {
-            cast(*f32, (destination + 12))[] = value.a
+            deref cast(*f32, (destination + 12)) = value.a
         }
 
     case .Yuv420, .Yuv422, .Yuv444:
@@ -314,7 +314,7 @@ internal func writePixelValue(destination: [*] u8, format: PixelFormat, value: P
 }
 
 #[Swag.Inline]
-internal func readLogicalPixelValue(source: const [*] u8, format: PixelFormat, alphaMode: AlphaMode)->PixelValue
+internal func readLogicalPixelValue(source: [*] const u8, format: PixelFormat, alphaMode: AlphaMode)->PixelValue
 {
     var result: #returntype = readPixelValue(source, format)
     if alphaMode == .Premultiplied
@@ -400,7 +400,7 @@ impl Image
     // let pixels: [4] u8 = [255, 0, 0, 255]
     // let image = Image.create(1, 1, .RGBA8, pixels)
     // ```
-    func create(width, height: s32, pixelFormat: PixelFormat, buffer: const [..] u8? = null, alphaMode = AlphaMode.Straight)->Image
+    func create(width, height: s32, pixelFormat: PixelFormat, buffer: maybe [..] const u8 = null, alphaMode = AlphaMode.Straight)->Image
     {
         var result: #returntype
         result.init(width, height, pixelFormat, alphaMode)
@@ -449,7 +449,7 @@ impl Image
     // The injected `pixel` value is the address of the current pixel and `index` is
     // its zero-based ordinal in the buffer, bottom row first.
     #[Swag.Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(var pixel, var index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(var pixel, var index: u64))
     {
         var scan = pixels.buffer
         for idx in width * height
@@ -537,7 +537,7 @@ impl Image
 
         .freeWorkingBuffer()
         .workingBuffer   = Memory.new!{Image}()
-        .workingBuffer[] = Image.create(newWidth, newHeight, newPixelFormat, alphaMode: newAlphaMode)
+        deref .workingBuffer = Image.create(newWidth, newHeight, newPixelFormat, alphaMode: newAlphaMode)
     }
 
     // Returns the allocated working image.
@@ -554,7 +554,7 @@ impl Image
 
     // Visits every complete 16-byte block of the pixel buffer in parallel.
     #[Swag.Macro]
-    internal mtd visitVectorBytes(contextData: *void? = null, stmt: #code(var block, data))
+    internal mtd visitVectorBytes(contextData: maybe *void = null, stmt: #code(var block, data))
     {
         const VectorSize = #sizeof(Math.Simd.U8x16)
         let bytes  = cast([*] u8, .pixels.storage())
@@ -573,15 +573,15 @@ impl Image
     internal mtd applyWorkingBuffer()
     {
         let wb = unwrap .workingBuffer
-        swap(&.pixelFormat, &wb.pixelFormat)
-        swap(&.alphaMode, &wb.alphaMode)
-        swap(&.pixels, &wb.pixels)
-        swap(&.width, &wb.width)
-        swap(&.height, &wb.height)
-        swap(&.bitsPerPixel, &wb.bitsPerPixel)
-        swap(&.bytesPerPixel, &wb.bytesPerPixel)
-        swap(&.byteCount, &wb.byteCount)
-        swap(&.rowStride, &wb.rowStride)
+        swap(ref .pixelFormat, ref wb.pixelFormat)
+        swap(ref .alphaMode, ref wb.alphaMode)
+        swap(ref .pixels, ref wb.pixels)
+        swap(ref .width, ref wb.width)
+        swap(ref .height, ref wb.height)
+        swap(ref .bitsPerPixel, ref wb.bitsPerPixel)
+        swap(ref .bytesPerPixel, ref wb.bytesPerPixel)
+        swap(ref .byteCount, ref wb.byteCount)
+        swap(ref .rowStride, ref wb.rowStride)
     }
 
     // Visits pixel indexes `0`, `stride`, `2 * stride`, and so on while they remain in the image.
@@ -595,7 +595,7 @@ impl Image
     // - `userData`, the `pixelUserData` passed to the macro.
     // Panics if the image storage is invalid or `stride` is not positive.
     #[Swag.Macro]
-    mtd visitPixels(pixelUserData: *void? = null, stride: s32 = 1, stmt: #code(var pix, image, index: u64, x: s32, y: s32, userData))
+    mtd visitPixels(pixelUserData: maybe *void = null, stride: s32 = 1, stmt: #code(var pix, image, index: u64, x: s32, y: s32, userData))
     {
         if stride <= 0
         {
@@ -604,7 +604,7 @@ impl Image
 
         // This validation is expanded at the call site with the macro, so keep the checks here
         // instead of calling an internal helper that would not be visible to the caller module.
-        let checked: const *Image = me
+        let checked: *const Image = me
         if not checked.pixels.buffer or
            checked.width <= 0 or
            checked.height <= 0 or
@@ -624,7 +624,7 @@ impl Image
             Swag.panic("image pixel storage does not match its geometry", #curlocation)
         }
 
-        let self: const *Image = me
+        let self: *const Image = me
         let step               = cast(u64, .bytesPerPixel) * cast(u64, stride)
         let base               = cast([*] u8, self.pixels.storage())
         let pixelCount         = self.pixels.count / self.bytesPerPixel
@@ -661,20 +661,20 @@ impl Image
     // format and alpha association. This is the common scalar fallback for filters whose packed
     // 8-bit specialization cannot represent a high-precision or grayscale image.
     #[Swag.Macro]
-    internal mtd transformLogicalPixels(pixelUserData: *void? = null,
+    internal mtd transformLogicalPixels(pixelUserData: maybe *void = null,
                                         stmt: #code(value: *PixelValue, image: *Image, x: s32, y: s32, userData))
     {
         var context = {image: me, userData: pixelUserData}
-        parallel for |&context| parIndex in cast(u64, .height)
+        parallel for |ref context| parIndex in cast(u64, .height)
         {
             let row    = cast(u32, parIndex)
-            let params = &context
+            let params = ref context
             let image  = cast(*Image, params.image)
             var pixel  = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
             for column in image.width
             {
                 var logical = readLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode)
-                #inject(stmt, value = &logical, image = image, x = column, y = cast(s32, row), userData = params.userData)
+                #inject(stmt, value = ref logical, image = image, x = column, y = cast(s32, row), userData = params.userData)
                 writeLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode, logical)
                 pixel += image.bytesPerPixel
             }
@@ -698,16 +698,16 @@ impl Image
 
     // Copies one 24-bit or 32-bit pixel between non-null addresses.
     #[Swag.Inline]
-    internal func(BPP: u8) copyPixelDirect(pixDst, pixSrc: [*] u8)
+    internal func copyPixelDirect!{BPP: u8}(pixDst, pixSrc: [*] u8)
     {
         #static switch BPP
         {
         case 24:
-            cast(*u16, pixDst)[] = cast(const *u16, pixSrc)[]
+            deref cast(*u16, pixDst) = deref cast(*const u16, pixSrc)
             pixDst[2] = pixSrc[2]
 
         case 32:
-            cast(*u32, pixDst)[] = cast(const *u32, pixSrc)[]
+            deref cast(*u32, pixDst) = deref cast(*const u32, pixSrc)
 
         default:
             #assert("invalid pixelCopy BPP")
@@ -723,13 +723,13 @@ impl Image
     }
 
     // Applies one lookup table per color channel while preserving any alpha channel.
-    internal mtd applyColorLuts(channel0, channel1, channel2: const [*] u8)
+    internal mtd applyColorLuts(channel0, channel1, channel2: [*] const u8)
     {
         var context = {image: me, channel0: channel0, channel1: channel1, channel2: channel2}
-        parallel for |&context| parIndex in cast(u64, .height)
+        parallel for |ref context| parIndex in cast(u64, .height)
         {
             let row    = cast(u32, parIndex)
-            let params = &context
+            let params = ref context
             let image  = cast(*Image, params.image)
             let pixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
             for x in image.width
@@ -743,7 +743,7 @@ impl Image
     }
 
     // Writes RGBA components to `pixDst` using the compile-time pixel format.
-    internal func(PF: PixelFormat) convertToRGBA8(pixDst: [*] u8, r, g, b, a: u8)
+    internal func convertToRGBA8!{PF: PixelFormat}(pixDst: [*] u8, r, g, b, a: u8)
     {
         #static if PF == .BGR8
         {
@@ -778,7 +778,7 @@ impl Image
 
     // Reads one clamped pixel using the compile-time pixel format.
     #[Swag.Inline]
-    internal mtd(PF: PixelFormat) const pixelColorDirect(pixX, pixY: s32)->Color
+    internal mtd const pixelColorDirect!{PF: PixelFormat}(pixX, pixY: s32)->Color
     {
         var result: #returntype
         let x = Math.clamp(pixX, 0, .width - 1)

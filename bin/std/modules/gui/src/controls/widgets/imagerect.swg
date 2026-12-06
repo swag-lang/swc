@@ -54,7 +54,7 @@ impl IWnd for ImageRect
             break
 
         case .SpriteSheet:
-            let icon = Icon.from(&.movie.imgList, .movie.frameIndex, rect.width, rect.height)
+            let icon = Icon.from(ref .movie.imgList, .movie.frameIndex, rect.width, rect.height)
             icon.paint(painter, rect.x, rect.y, color)
 
         case .Gif, .ImageSet:
@@ -72,13 +72,13 @@ impl ImageRect
 {
     internal mtd updateUploadedFrame()
     {
-        let frame = &.movie.frame
+        let frame = ref .movie.frame
         if not .uploadedTexture.isValid() or
            .uploadedTexture.width != frame.width or
            .uploadedTexture.height != frame.height or
            .uploadedTexture.pixelFormat != frame.pixelFormat
         {
-            let uploaded = .app().renderer.addImage(frame[])
+            let uploaded = .app().renderer.addImage(deref frame)
             if not uploaded.isValid()
             {
                 return
@@ -86,7 +86,7 @@ impl ImageRect
 
             if .uploadedTexture.isValid()
             {
-                .app().renderer.removeTexture(&.uploadedTexture)
+                .app().renderer.removeTexture(ref .uploadedTexture)
             }
 
             .uploadedTexture = uploaded
@@ -95,14 +95,14 @@ impl ImageRect
         {
             if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(frame.pixels.buffer))
             {
-                .app().renderer.removeTexture(&.uploadedTexture)
+                .app().renderer.removeTexture(ref .uploadedTexture)
             }
         }
     }
 
     // Creates an empty image window.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*ImageRect
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ImageRect
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{ImageRect}(parent, null, position, id)
@@ -120,7 +120,7 @@ impl ImageRect
     {
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
         .movie.clear()
@@ -232,10 +232,10 @@ impl ImageRect
 
         if .uploadedTexture.isValid()
         {
-            .app().renderer.removeTexture(&.uploadedTexture)
+            .app().renderer.removeTexture(ref .uploadedTexture)
         }
 
-        swap(&.movie, &movie)
+        swap(ref .movie, ref movie)
         .uploadedTexture = uploaded
         .invalidate()
     }

@@ -60,14 +60,14 @@ public func murmur3(a, b: u64)->u64
 //
 // The byte hash is MurmurHash64A, which reads little-endian eight-byte blocks.
 #[Safety(.All, false)]
-public func murmur3(key: const [*] u8, len: u64, seed: u64)->u64
+public func murmur3(key: [*] const u8, len: u64, seed: u64)->u64
 {
     const m = 0xC6A4A7935BD1E995_u64
     const r = 47
 
     var h = seed ^ (len * m)
 
-    var words = cast(const [*] u64, key)
+    var words = cast([*] const u64, key)
     let end   = words + len / 8
     while words != end
     {
@@ -80,7 +80,7 @@ public func murmur3(key: const [*] u8, len: u64, seed: u64)->u64
         words += 1
     }
 
-    let tail = cast(const [*] u8, words)
+    let tail = cast([*] const u8, words)
     switch len & 7
     {
     case 7:
@@ -97,7 +97,7 @@ public func murmur3(key: const [*] u8, len: u64, seed: u64)->u64
 
     case 4:
         var low: u32
-        Swag.memcpy(&low, tail, #sizeof(low))
+        Swag.memcpy(ref low, tail, #sizeof(low))
         h ^= cast(u64, Math.littleEndianToNative(low))
         h *= m
 

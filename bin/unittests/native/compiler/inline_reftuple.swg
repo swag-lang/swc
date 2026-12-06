@@ -1,6 +1,6 @@
 #global private
 
-// A reference parameter to an anonymous aggregate (`const *{x, y}`) is excluded from the
+// A reference parameter to an anonymous aggregate (`*const {x, y}`) is excluded from the
 // auto-inline heuristic: resolving a member access on that ephemeral tuple type in the
 // auto-inline clone races with the type's own member-symbol population (intermittent
 // spurious "unknown symbol"). These functions must still compile and run correctly — they

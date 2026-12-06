@@ -31,7 +31,7 @@ internal impl MappedRegion
         }
 
         var systemInfo: SYSTEM_INFO
-        GetSystemInfo(&systemInfo)
+        GetSystemInfo(ref systemInfo)
         let granularity   = cast(u64, systemInfo.dwAllocationGranularity)
         let alignedOffset = offset / granularity * granularity
         let prefix        = offset - alignedOffset
@@ -53,7 +53,7 @@ internal impl MappedRegion
         try DuplicateHandle(currentProcess,
                             cast(HANDLE, sourceHandle),
                             currentProcess,
-                            &duplicate,
+                            ref duplicate,
                             0,
                             FALSE,
                             DUPLICATE_SAME_ACCESS)
@@ -107,12 +107,12 @@ internal impl MappedRegion
     mtd flushNative() fail
     {
         try FlushViewOfFile(.view, .length)
-        catch FlushFileBuffers(cast(HANDLE, .fileHandle)) { try Errors.transformWinErrors(Swag.err) }
+        catch FlushFileBuffers(cast(HANDLE, .fileHandle)) as e { try Errors.transformWinErrors(e) }
     }
 
     // Unlocking pages that were never locked is the documented way to remove them from the
     // working set; the call reports an error for that case, which is the outcome wanted here.
-    func releasePagesNative(bytes: const [..] u8)
+    func releasePagesNative(bytes: [..] const u8)
     {
         discard VirtualUnlock(cast #unconst (LPVOID, bytes.buffer), bytes.count)
     }

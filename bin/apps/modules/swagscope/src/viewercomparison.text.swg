@@ -44,21 +44,21 @@ impl TextComparison
         .align()
     }
 
-    mtd compareBytes(left, right: const [..] u8)
+    mtd compareBytes(left, right: [..] const u8)
     {
         .left  = .hexLines(left)
         .right = .hexLines(right)
         .align()
     }
 
-    mtd compareReports(left, right: const *Viewers.Binary.Report)
+    mtd compareReports(left, right: *const Viewers.Binary.Report)
     {
         .left  = reportLines(left)
         .right = reportLines(right)
         .align()
         .changes.clear()
         var previousChanged = false
-        for &row, index in .rows
+        for ref row, index in .rows
         {
             if row.left != Swag.U32.Max and row.right != Swag.U32.Max
             {
@@ -134,7 +134,7 @@ impl TextComparison
         return result
     }
 
-    private mtd hexLines(bytes: const [..] u8)->Array!{ComparisonLine}
+    private mtd hexLines(bytes: [..] const u8)->Array!{ComparisonLine}
     {
         const Digits = "0123456789ABCDEF"
         var result: #returntype
@@ -315,11 +315,11 @@ impl TextComparison
     }
 }
 
-private func reportLines(report: const *Viewers.Binary.Report)->Array!{ComparisonLine}
+private func reportLines(report: *const Viewers.Binary.Report)->Array!{ComparisonLine}
 {
     var result: #returntype
     var groups: Array!{String}
-    for &row in report.rows
+    for ref row in report.rows
     {
         groups.resize(row.level)
         var key: String
@@ -367,14 +367,14 @@ struct ComparisonLoad
 
 impl ComparisonLoad
 {
-    mtd start(parent: *Wnd, paths: [2] String, options: ComparisonOptions, kind: ComparisonKind, reports: [2] (*Viewers.Binary.Report?) = [null, null])
+    mtd start(parent: *Wnd, paths: [2] String, options: ComparisonOptions, kind: ComparisonKind, reports: [2] maybe *Viewers.Binary.Report = [null, null])
     {
         .paths   = paths
         .options = options
         .kind    = kind
         for report, side in reports
         {
-            .reports[side] = report ? report[] : Viewers.Binary.Report{}
+            .reports[side] = report ? deref report : Viewers.Binary.Report{}
         }
 
         .error.clear()
@@ -383,18 +383,18 @@ impl ComparisonLoad
         {
             if request.kind == .Structured
             {
-                request.text.compareReports(&request.reports[0], &request.reports[1])
-                for &report in request.reports
+                request.text.compareReports(ref request.reports[0], ref request.reports[1])
+                for ref report in request.reports
                 {
-                    report[] = {}
+                    deref report = {}
                 }
 
                 return
             }
 
-            catch request.read()
+            catch request.read() as e
             {
-                request.error = Viewer.failureText(Swag.err)
+                request.error = Viewer.failureText(e)
                 if request.error.isEmpty()
                 {
                     request.error = appStrings().ui_OpenStopped

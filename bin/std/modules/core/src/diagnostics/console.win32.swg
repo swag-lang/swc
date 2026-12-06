@@ -41,7 +41,7 @@ var g_StdOutputCurAttr:  u16
     g_StdOutputHandle = GetStdHandle(STD_OUTPUT_HANDLE)
 
     var csbi: CONSOLE_SCREEN_BUFFER_INFO
-    catch GetConsoleScreenBufferInfo(g_StdOutputHandle, &csbi)
+    catch GetConsoleScreenBufferInfo(g_StdOutputHandle, ref csbi)
     g_StdOutputInitAttr = csbi.wAttributes
     g_StdOutputCurAttr  = g_StdOutputInitAttr
 }
@@ -86,7 +86,7 @@ internal func writeNative(message: string)
         let succeeded = catch WriteFile(g_StdOutputHandle,
                                         message.buffer + offset,
                                         length,
-                                        &written,
+                                        ref written,
                                         null)
         {
             return
@@ -116,7 +116,7 @@ public func prompt()->String
     let h = GetStdHandle(STD_INPUT_HANDLE)
     for
     {
-        if not ReadFile(h, &buffer[0], BufSize, &dwRead, null)
+        if not ReadFile(h, ref buffer[0], BufSize, ref dwRead, null)
         {
             break
         }

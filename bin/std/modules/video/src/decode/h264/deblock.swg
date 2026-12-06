@@ -53,14 +53,14 @@ func deblockPicture(dec: *Decoder)
     var rowProgress: Array!{u32}
     rowProgress.resize(cast(u64, sps.mbHeight))
     var context = DeblockContext{dec, rowProgress.storage(), 0}
-    parallel for |&context| _ in cast(u64, laneCount)
+    parallel for |ref context| _ in cast(u64, laneCount)
     {
-        let state  = &context
+        let state  = ref context
         let width  = state.decoder.sps!.mbWidth
         let height = cast(u32, state.decoder.sps.mbHeight)
         for
         {
-            let row = Atomic.add(&state.nextRow, 1)
+            let row = Atomic.add(ref state.nextRow, 1)
             if row >= height
             {
                 break
@@ -117,14 +117,14 @@ private func deblockMotion(dec: *Decoder, mbIndex, blockIndex: u64)->Simd.S16x8
         return deblockJobMotion(dec, mbIndex)
     }
 
-    return deblockGridMotion(cast(const [*] u64, dec.motionL0.storage()), cast(const [*] u64, dec.motionL1.storage()), blockIndex)
+    return deblockGridMotion(cast([*] const u64, dec.motionL0.storage()), cast([*] const u64, dec.motionL1.storage()), blockIndex)
 }
 
 // Reports whether a macroblock's motion lives in its compact job rather than in the grid.
 #[Swag.Inline]
 private func deblockMotionFromJob(dec: *Decoder, mbIndex: u64)->bool
 {
-    let info = &dec.mbInfo[mbIndex]
+    let info = ref dec.mbInfo[mbIndex]
     return info.skipped and not info.direct
 }
 
@@ -135,7 +135,7 @@ private func deblockJobMotion(dec: *Decoder, mbIndex: u64)->Simd.S16x8 => dec.sk
 // The lanes of one block published in the grid, whose two lists `grid0` and `grid1` hold one
 // `BlockMotion` record per block.
 #[Swag.Inline]
-private func deblockGridMotion(grid0, grid1: const [*] u64, blockIndex: u64)->Simd.S16x8
+private func deblockGridMotion(grid0, grid1: [*] const u64, blockIndex: u64)->Simd.S16x8
 {
     return cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.splat(grid0[blockIndex]), Simd.splat(grid1[blockIndex])))
 }
@@ -199,8 +199,8 @@ private func edgeStrengths(dec: *Decoder, pMbIndex, qMbIndex, pFirst, qFirst, st
     }
 
     let coded    = dec.codedLuma.storage()
-    let grid0    = cast(const [*] u64, dec.motionL0.storage())
-    let grid1    = cast(const [*] u64, dec.motionL1.storage())
+    let grid0    = cast([*] const u64, dec.motionL0.storage())
+    let grid1    = cast([*] const u64, dec.motionL1.storage())
     let pFromJob = deblockMotionFromJob(dec, pMbIndex)
     let qFromJob = deblockMotionFromJob(dec, qMbIndex)
     let pJob     = pFromJob ? deblockJobMotion(dec, pMbIndex) : Simd.splat(0_s16)
@@ -240,11 +240,11 @@ const WeakStrengths = cast(Simd.U8x16, [0_u8, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0
 // lanes its segment covers: a strength is at most four, so it indexes the first five bytes of
 // a table row and one shuffle turns the row into per-lane values.
 #[Swag.Inline]
-private func weakStrengthLanes(strengths: const *EdgeStrength, repeat: u64)->Simd.U8x16
+private func weakStrengthLanes(strengths: *const EdgeStrength, repeat: u64)->Simd.U8x16
 {
     const ByFour = cast(Simd.U8x16, [0_u8, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12])
     const ByTwo  = cast(Simd.U8x16, [0_u8, 0, 4, 4, 8, 8, 12, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
-    return Simd.shuffle(Simd.load(cast(const [*] u8, strengths)), repeat == 4 ? ByFour : ByTwo)
+    return Simd.shuffle(Simd.load(cast([*] const u8, strengths)), repeat == 4 ? ByFour : ByTwo)
 }
 
 // Filters every edge of one macroblock.
@@ -262,7 +262,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
     let sps     = unwrap dec.sps
     let frame   = unwrap dec.current
     let mbIndex = cast(u64, (mbY * sps.mbWidth + mbX))
-    let info    = &dec.mbInfo[mbIndex]
+    let info    = ref dec.mbInfo[mbIndex]
     if info.deblockIdc == 1
     {
         return
@@ -306,7 +306,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                 continue
             }
 
-            let leftInfo = &dec.mbInfo[cast(u64, (mbY * sps.mbWidth + mbX - 1))]
+            let leftInfo = ref dec.mbInfo[cast(u64, (mbY * sps.mbWidth + mbX - 1))]
             if info.deblockIdc == 2 and leftInfo.sliceId != info.sliceId
             {
                 continue
@@ -344,7 +344,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             let qFirst   = cast(u64, (mbY * 4 * gw + mbX * 4 + edge))
             let pMbIndex = edge == 0 ? mbIndex - 1 : mbIndex
             let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].class != MbClassInter : qIntra
-            hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - 1, qFirst, cast(u64, gw), edge == 0, pIntra, qIntra, &strengths)
+            hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - 1, qFirst, cast(u64, gw), edge == 0, pIntra, qIntra, ref strengths)
         }
 
         if not hasAny
@@ -371,7 +371,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         if alpha != 0 and beta != 0
         {
             let pix = frame.pixLuma(mbX * 16 + edge * 4, mbY * 16)
-            filterLumaVertical(pix, frame.strideLuma, &strengths, indexA, alpha, beta)
+            filterLumaVertical(pix, frame.strideLuma, ref strengths, indexA, alpha, beta)
         }
 
         // A 4:4:4 colour plane carries the same edges as luma and is filtered as luma is, with
@@ -394,7 +394,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             {
                 for plane in 2_u32
                 {
-                    filterLumaVertical(frame.pixChroma(plane, mbX * 16 + edge * 4, mbY * 16), frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                    filterLumaVertical(frame.pixChroma(plane, mbX * 16 + edge * 4, mbY * 16), frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                 }
             }
 
@@ -406,7 +406,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         {
             if is422
             {
-                filterChroma422Edge!{true}(dec, frame, info, &strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
+                filterChroma422Edge!{true}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
                 continue
             }
 
@@ -427,11 +427,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                        strengths.bs[2] < 4 and
                        strengths.bs[3] < 4
                     {
-                        filterChromaWeakVertical(pix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                        filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                     }
                     else
                     {
-                        filterChromaStrongVertical(pix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                        filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                     }
                 }
             }
@@ -449,7 +449,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                 continue
             }
 
-            let topInfo = &dec.mbInfo[cast(u64, ((mbY - 1) * sps.mbWidth + mbX))]
+            let topInfo = ref dec.mbInfo[cast(u64, ((mbY - 1) * sps.mbWidth + mbX))]
             if info.deblockIdc == 2 and topInfo.sliceId != info.sliceId
             {
                 continue
@@ -487,7 +487,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             let qFirst   = cast(u64, ((mbY * 4 + edge) * gw + mbX * 4))
             let pMbIndex = edge == 0 ? mbIndex - cast(u64, sps.mbWidth) : mbIndex
             let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].class != MbClassInter : qIntra
-            hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - cast(u64, gw), qFirst, 1, edge == 0, pIntra, qIntra, &strengths)
+            hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - cast(u64, gw), qFirst, 1, edge == 0, pIntra, qIntra, ref strengths)
         }
 
         if not hasAny
@@ -518,11 +518,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                strengths.bs[2] < 4 and
                strengths.bs[3] < 4
             {
-                filterLumaWeakHorizontal(pix, frame.strideLuma, &strengths, indexA, alpha, beta)
+                filterLumaWeakHorizontal(pix, frame.strideLuma, ref strengths, indexA, alpha, beta)
             }
             else
             {
-                filterLumaStrongHorizontal(pix, frame.strideLuma, &strengths, indexA, alpha, beta)
+                filterLumaStrongHorizontal(pix, frame.strideLuma, ref strengths, indexA, alpha, beta)
             }
         }
 
@@ -551,11 +551,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                     let planePix = frame.pixChroma(plane, mbX * 16, mbY * 16 + edge * 4)
                     if weak
                     {
-                        filterLumaWeakHorizontal(planePix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                        filterLumaWeakHorizontal(planePix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                     }
                     else
                     {
-                        filterLumaStrongHorizontal(planePix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                        filterLumaStrongHorizontal(planePix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                     }
                 }
             }
@@ -565,7 +565,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         if is422
         {
-            filterChroma422Edge!{false}(dec, frame, info, &strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
+            filterChroma422Edge!{false}(dec, frame, info, ref strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
             continue
         }
 
@@ -588,11 +588,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                        strengths.bs[2] < 4 and
                        strengths.bs[3] < 4
                     {
-                        filterChromaWeakHorizontal(pix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                        filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                     }
                     else
                     {
-                        filterChromaStrongHorizontal(pix, frame.strideChroma, &strengths, cIndexA, cAlpha, cBeta)
+                        filterChromaStrongHorizontal(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
                     }
                 }
             }
@@ -603,7 +603,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 // A 4:2:2 vertical edge spans sixteen rows, and a horizontal one spans eight columns.
 // Each chroma plane uses its own QP offset even though their strengths come from luma.
 #[Swag.NoInline]
-private func(const Vertical: bool) filterChroma422Edge(dec: *Decoder, frame: *Frame, info: const *MbInfo, strengths: const *EdgeStrength, x, y, qpP: s32)
+private func filterChroma422Edge!{Vertical: bool}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
 {
     for plane in 2_u32
     {
@@ -705,7 +705,7 @@ private func pullOuter(outer, beyond, middle, clip: Simd.U8x16)->Simd.U8x16
 
 // Filters one complete horizontal weak luma edge. The four strengths apply to four lanes
 // each; zero-strength lanes remain unchanged, while strong edges keep the scalar path.
-func filterLumaWeakHorizontal(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterLumaWeakHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let p2 = Simd.load(pix - 3 * stride)
     let p1 = Simd.load(pix - 2 * stride)
@@ -749,7 +749,7 @@ func filterLumaWeakHorizontal(pix: [*] u8, stride: u64, strengths: const *EdgeSt
 
 // Filters the eight samples of one horizontal weak chroma edge. Each luma strength maps
 // to two chroma lanes; strong edges retain their separate scalar formula.
-func filterChromaWeakHorizontal(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaWeakHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let p0    = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix - stride)))
     let q0    = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(pix)))
@@ -764,7 +764,7 @@ func filterChromaWeakHorizontal(pix: [*] u8, stride: u64, strengths: const *Edge
 // The amount the weak chroma filter adds to p0 and takes from q0 on eight lines of an edge,
 // zero on the lines it leaves alone, section 8.7.2.3.
 #[Swag.Inline]
-private func chromaWeakDelta(p1, p0, q0, q1: Simd.S16x8, strengths: const *EdgeStrength, indexA, alpha, beta: s32)->Simd.S16x8
+private func chromaWeakDelta(p1, p0, q0, q1: Simd.S16x8, strengths: *const EdgeStrength, indexA, alpha, beta: s32)->Simd.S16x8
 {
     // Two samples carry one strength. A lane the strength leaves unfiltered is masked off
     // below, so its clip may be anything; a filtered one clips at tC0 + 1.
@@ -782,7 +782,7 @@ private func chromaWeakDelta(p1, p0, q0, q1: Simd.S16x8, strengths: const *EdgeS
 
 // Filters every strong luma lane of one horizontal edge. Weak lanes are applied first when
 // present; the strong mask then leaves them untouched while sharing the same packed rows.
-func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let bs0 = cast(s16, strengths.bs[0])
     let bs1 = cast(s16, strengths.bs[1])
@@ -867,7 +867,7 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: const *Edge
 }
 
 // Filters every strong chroma lane of one horizontal edge, preserving zero and weak lanes.
-func filterChromaStrongHorizontal(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let bs0 = cast(s16, strengths.bs[0])
     let bs1 = cast(s16, strengths.bs[1])
@@ -906,7 +906,7 @@ private func storeLines4(dst: [*] u8, stride: u64, columns: Simd.U32x4)
 // transposed through a tile so that every sample position p3..q3 becomes one sixteen-lane
 // row, the horizontal kernel filters that tile in place, and its changed rows are transposed
 // back into the lines. `pix` sits on the first q sample of the first line.
-func filterLumaVertical(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterLumaVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     const TileStride = 16_u64
     var tile: [8 * TileStride] u8
@@ -1022,7 +1022,7 @@ func filterLumaVertical(pix: [*] u8, stride: u64, strengths: const *EdgeStrength
 // are transposed into four registers, one per sample position, as FFmpeg's TRANSPOSE_8x4B
 // does, the weak chroma kernel runs on them, and the two positions it changed come back as
 // one word per line. Nothing goes through memory between the loads and the stores.
-func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     let r0 = Simd.load(pix - 2)
     let r1 = Simd.load(pix - 2 + stride)
@@ -1071,7 +1071,7 @@ func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: const *EdgeSt
 // per segment. It stays a call, as its horizontal twin is, so the edge loop of
 // [[deblockMb]] does not carry the inlined line filter and the values it keeps live.
 #[Swag.NoInline]
-func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: const *EdgeStrength, indexA, alpha, beta: s32)
+func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
     var line = pix
     for segment in 4_u64

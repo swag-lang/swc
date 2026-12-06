@@ -33,7 +33,7 @@ impl Image
 
         var context = {
             dst: dstImage,
-            src: &srcImage,
+            src: ref srcImage,
             dstX: left,
             dstY: top,
             srcX: cast(s32, (left64 - x64)),
@@ -41,11 +41,11 @@ impl Image
             width: right - left,
             mode: mode}
 
-        parallel for |&context| parIndex in cast(u64, (bottom - top))
+        parallel for |ref context| parIndex in cast(u64, (bottom - top))
         {
             let row    = cast(u32, parIndex)
             let dst    = cast(*Image, context.dst)
-            let src    = cast(const *Image, context.src)
+            let src    = cast(*const Image, context.src)
             let dstRow = dst.pixels.storage() + cast(u64, (context.dstY + row)) * cast(u64, dst.rowStride) + cast(u64, context.dstX) * dst.bytesPerPixel
             let srcRow = src.pixels.storage() + cast(u64, (context.srcY + row)) * cast(u64, src.rowStride) + cast(u64, context.srcX) * src.bytesPerPixel
 
@@ -107,7 +107,7 @@ impl Image
         Swag.assert(.pixels.buffer != null)
         Swag.assert(.pixelFormat.isPacked() and srcImage.pixelFormat.isPacked(), "mixing planar images is unsupported")
         var result: #returntype = create(.width, .height, .pixelFormat, alphaMode: me.alphaMode)
-        .doMix(&result, srcImage, x, y, mode)
+        .doMix(ref result, srcImage, x, y, mode)
         result.metadata = .metadata
         return result
     }

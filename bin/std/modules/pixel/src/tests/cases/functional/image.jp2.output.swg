@@ -16,7 +16,7 @@ using Core, Core.Errors
         {samples53: A, precision: 8}]
     var blank: [48] u8
     var image = Image.create(4, 3, expect Jp2.outputFormat(planes), blank)
-    expect Jp2.writeReconstructedTile(&image, planes, .Reversible, 1, 1, 2, 1)
+    expect Jp2.writeReconstructedTile(ref image, planes, .Reversible, 1, 1, 2, 1)
     let p = image.pixelColor(1, 1)
     Swag.require(p.r == 133 and p.g == 129 and p.b == 124 and p.a == 255)
     let q = image.pixelColor(2, 1)
@@ -41,7 +41,7 @@ using Core, Core.Errors
         {samples97: chroma, precision: 8},
         {samples97: chroma, precision: 8}]
     var image = Image.create(Width, 1, expect Jp2.outputFormat(planes))
-    expect Jp2.writeReconstructedTile(&image, planes, .Irreversible, 0, 0, Width, 1)
+    expect Jp2.writeReconstructedTile(ref image, planes, .Irreversible, 0, 0, Width, 1)
     for x in Width
     {
         let pixel = image.pixelColor(cast(s32, x), 0)
@@ -51,7 +51,7 @@ using Core, Core.Errors
 
     let gray: [1] Jp2.OutputPlane = [planes[0]]
     var grayImage = Image.create(Width, 1, .Gray8)
-    expect Jp2.writeReconstructedTile(&grayImage, gray, .None, 0, 0, Width, 1)
+    expect Jp2.writeReconstructedTile(ref grayImage, gray, .None, 0, 0, Width, 1)
     for x in Width
     {
         Swag.require(grayImage.pixelColor(cast(s32, x), 0).r == Expected[x % Expected.count])
@@ -65,7 +65,7 @@ using Core, Core.Errors
 
     let four: [4] Jp2.OutputPlane = [planes[0], planes[1], planes[2], {samples97: alpha, precision: 8}]
     var rgba = Image.create(Width, 1, .RGBA8)
-    expect Jp2.writeReconstructedTile(&rgba, four, .Irreversible, 0, 0, Width, 1)
+    expect Jp2.writeReconstructedTile(ref rgba, four, .Irreversible, 0, 0, Width, 1)
     for x in Width
     {
         let color = image.pixelColor(cast(s32, x), 0)
@@ -75,7 +75,7 @@ using Core, Core.Errors
     }
 
     var error: Swag.Error
-    discard catch Jp2.writeReconstructedTile(&image, planes, .Reversible, 0, 0, Width, 1) as error
+    discard catch Jp2.writeReconstructedTile(ref image, planes, .Reversible, 0, 0, Width, 1) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -90,7 +90,7 @@ using Core, Core.Errors
         {samples53: cb, precision: 8},
         {samples53: cr, precision: 8}]
     var image = Image.create(Width, 1, .RGB8)
-    expect Jp2.writeReconstructedTile(&image, planes, .Reversible, 0, 0, Width, 1)
+    expect Jp2.writeReconstructedTile(ref image, planes, .Reversible, 0, 0, Width, 1)
     let overflow = image.pixelColor(17, 0)
     Swag.require(overflow.r == 255 and overflow.g == 129 and overflow.b == 0)
     let before = image.pixelColor(16, 0)
@@ -108,8 +108,8 @@ using Core, Core.Errors
         {samples97: Alpha, precision: 16}]
     var image = Image.create(1, 2, expect Jp2.outputFormat(planes))
     Swag.require(image.pixelFormat == .GrayAlpha16)
-    expect Jp2.writeReconstructedTile(&image, planes, .None, 0, 0, 1, 2)
-    let pixels = cast(const [*] u16, image.pixels.storage())
+    expect Jp2.writeReconstructedTile(ref image, planes, .None, 0, 0, 1, 2)
+    let pixels = cast([*] const u16, image.pixels.storage())
 
     // Pixel buffers are stored with the bottom row first.
     Swag.require(pixels[0] == 34952 and pixels[1] == 0)
@@ -120,10 +120,10 @@ using Core, Core.Errors
 {
     const Steps: [3] u8 = [0x41, 0x4C, 0]
     let quantization = expect Jp2.readQuantization(Steps)
-    let ll           = expect Jp2.bandQuantization(&quantization, 0, 8)
-    let hl           = expect Jp2.bandQuantization(&quantization, 1, 8)
-    let hh           = expect Jp2.bandQuantization(&quantization, 3, 8)
-    let next         = expect Jp2.bandQuantization(&quantization, 4, 8)
+    let ll           = expect Jp2.bandQuantization(ref quantization, 0, 8)
+    let hl           = expect Jp2.bandQuantization(ref quantization, 1, 8)
+    let hh           = expect Jp2.bandQuantization(ref quantization, 3, 8)
+    let next         = expect Jp2.bandQuantization(ref quantization, 4, 8)
     Swag.require(ll.magnitudeBits == 10 and ll.halfStep == 0.375)
     Swag.require(hl.magnitudeBits == 10 and hl.halfStep == 0.75)
     Swag.require(hh.magnitudeBits == 10 and hh.halfStep == 1.5)

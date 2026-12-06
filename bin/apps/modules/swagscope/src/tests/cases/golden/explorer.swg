@@ -9,7 +9,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     let window   = archivePage(host, light)
     let explorer = unwrap window.explorer
     Swag.require(explorer.extractAll.isLocallyVisible() and explorer.extractAll.name.text == appStrings().cmd_ExtractAll)
-    for &entry in explorer.entries
+    for ref entry in explorer.entries
     {
         Swag.require(entry.directory and entry.modified.length == 16)
     }
@@ -21,7 +21,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     explorer.address.breadcrumb.addItem("viewer.archive.zip")
     explorer.address.breadcrumb.addItem("docs", hasArrow: false)
     explorer.address.refreshPath()
-    for &entry in explorer.entries
+    for ref entry in explorer.entries
     {
         entry.attempted = true
     }
@@ -42,11 +42,11 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
 #test
 {
     var host: Testing.HeadlessHost
-    let window = archiveSheetPage(&host, false)
+    let window = archiveSheetPage(ref host, false)
     var image  = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, "explorer.archive")
-    var frame = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&frame, "explorer.frame.encre")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.archive")
+    var frame = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref frame, "explorer.frame.encre")
 }
 
 // A listing failure uses the page's readable center instead of the narrow status line.
@@ -59,10 +59,10 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(Path.combine(testSourceRoot(#curlocation), "datas"))
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setStatus("")
     explorer.failure.setReason("The filename, directory name, or volume label syntax is incorrect.")
     explorer.list.hide()
@@ -72,5 +72,5 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     window.applyLayout()
 
     var image = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, "explorer.failure.paper")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.failure.paper")
 }

@@ -360,7 +360,7 @@ impl Capture
         }
 
         // Touching any group member with the lasso selects the whole group.
-        .expandGroups(&newSel)
+        .expandGroups(ref newSel)
 
         let selChanged = not Slice.equals(newSel.toSlice(), .selection.toSlice())
 
@@ -413,10 +413,10 @@ impl Capture
         if .isSnapping()
         {
             let targets = .snapTargets(0, null)
-            .snapTo(targets, &nx, &ny, true, true)
+            .snapTo(targets, ref nx, ref ny, true, true)
             saveSnapX = .snapX
             saveSnapY = .snapY
-            .snapTo(targets, &nx1, &ny1, false, false)
+            .snapTo(targets, ref nx1, ref ny1, false, false)
         }
 
         if Math.abs(nx - newPosX) > Math.abs(nx1 - newPosX)

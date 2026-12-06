@@ -10,7 +10,7 @@ func unaryBangInt(a: s32)->bool
     return not a
 }
 
-func unaryBangPointer(a: *void?)->bool
+func unaryBangPointer(a: maybe *void)->bool
 {
     return not a
 }

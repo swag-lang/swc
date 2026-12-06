@@ -5,10 +5,10 @@
 func runMacro(count: u32)->u32
 {
     var sum = 0_u32
-    InlineMacroParamShadowing.visitTwice(count, &sum) #code(index, data)
+    InlineMacroParamShadowing.visitTwice(count, ref sum) #code(index, data)
     {
         let total = cast(*u32, unwrap data)
-        total[] += index
+        deref total += index
     }
     return sum
 }

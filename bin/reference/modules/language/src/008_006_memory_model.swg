@@ -49,7 +49,7 @@ the code after a join reads what the partitions wrote.
 {
     var squares: [8] u64
 
-    parallel for |&squares| index in 8
+    parallel for |ref squares| index in 8
     {
         squares[index] = index * index
     }
@@ -90,7 +90,7 @@ always sequentially consistent.
     var ready: Swag.AtomicValue!{u32}
     var task:  Swag.Task
 
-    task.submit(func|&data, &ready|()
+    task.submit(func|ref data, ref ready|()
     {
         // An ordinary write, published by the release write that follows it.
         data = 42
@@ -130,7 +130,7 @@ atomic operation.
 {
     var visited: Swag.AtomicValue!{u32}
 
-    parallel for |&visited| 16
+    parallel for |ref visited| 16
     {
         visited.add(1)
     }

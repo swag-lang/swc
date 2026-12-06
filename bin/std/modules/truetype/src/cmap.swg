@@ -22,7 +22,7 @@ func scoreCMapFormat(format: u16)->s32
 }
 
 // Format 0: a flat 256-entry byte map, still used by small and very old faces.
-func lookupCMap0(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap0(cmap: [..] const u8, charCode: u32)->u32
 {
     if charCode > 0xFF
     {
@@ -43,7 +43,7 @@ private struct CMap4Layout
 }
 
 #[Swag.Inline]
-private func cmap4Layout(cmap: const [..] u8)->CMap4Layout
+private func cmap4Layout(cmap: [..] const u8)->CMap4Layout
 {
     let segmentCount = cast(u64, peekU16(cmap, 6) / 2)
     let segmentBytes = segmentCount * 2
@@ -53,7 +53,7 @@ private func cmap4Layout(cmap: const [..] u8)->CMap4Layout
 }
 
 #[Swag.Inline]
-private func cmap4Glyph(cmap: const [..] u8, code, start: u32, delta: s16, rangePosition: u64, rangeOffset: u16)->u32
+private func cmap4Glyph(cmap: [..] const u8, code, start: u32, delta: s16, rangePosition: u64, rangeOffset: u16)->u32
 {
     if not rangeOffset
     {
@@ -70,7 +70,7 @@ private func cmap4Glyph(cmap: const [..] u8, code, start: u32, delta: s16, range
     return glyph ? cast(u32, (cast(s32, glyph) + delta) & 0xFFFF) : 0
 }
 
-func lookupCMap4(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap4(cmap: [..] const u8, charCode: u32)->u32
 {
     if charCode > 0xFFFF
     {
@@ -114,7 +114,7 @@ func lookupCMap4(cmap: const [..] u8, charCode: u32)->u32
 
 // Format 6: one contiguous run of codes, which is how a face covering a single
 // script block stays small.
-func lookupCMap6(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap6(cmap: [..] const u8, charCode: u32)->u32
 {
     let firstCode  = cast(u32, peekU16(cmap, 6))
     let entryCount = cast(u32, peekU16(cmap, 8))
@@ -127,7 +127,7 @@ func lookupCMap6(cmap: const [..] u8, charCode: u32)->u32
 }
 
 // Format 10: a trimmed array of glyph IDs indexed by Unicode scalar value.
-func lookupCMap10(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap10(cmap: [..] const u8, charCode: u32)->u32
 {
     let firstCode = peekU32(cmap, 12)
     if charCode < firstCode
@@ -146,7 +146,7 @@ func lookupCMap10(cmap: const [..] u8, charCode: u32)->u32
 }
 
 // Format 8 mixes single UTF-16 units with packed surrogate pairs in its groups.
-func lookupCMap8(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap8(cmap: [..] const u8, charCode: u32)->u32
 {
     if charCode > 0x10FFFF or (charCode >= 0xD800 and charCode <= 0xDFFF)
     {
@@ -195,7 +195,7 @@ func lookupCMap8(cmap: const [..] u8, charCode: u32)->u32
     return 0
 }
 
-func lookupCMap12(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap12(cmap: [..] const u8, charCode: u32)->u32
 {
     let numGroups = peekU32(cmap, 12)
     var left      = 0_u32
@@ -227,7 +227,7 @@ func lookupCMap12(cmap: const [..] u8, charCode: u32)->u32
 
 // Format 13: the same group array as format 12, except every code in a group maps
 // to the one glyph the group names. This is what a last-resort face is made of.
-func lookupCMap13(cmap: const [..] u8, charCode: u32)->u32
+func lookupCMap13(cmap: [..] const u8, charCode: u32)->u32
 {
     let numGroups = peekU32(cmap, 12)
     var left      = 0_u32
@@ -259,7 +259,7 @@ func lookupCMap13(cmap: const [..] u8, charCode: u32)->u32
 
 // Returns the offset of the format-14 selector record for 'selector', or zero when
 // the face registers no sequence for it. Records are sorted by selector value.
-func findVariationSelector(cmap: const [..] u8, selector: u32)->u64
+func findVariationSelector(cmap: [..] const u8, selector: u32)->u64
 {
     let recordCount = peekU32(cmap, 6)
     var left        = 0_u32
@@ -290,7 +290,7 @@ func findVariationSelector(cmap: const [..] u8, selector: u32)->u64
 
 // Returns whether the default-UVS range list registers 'charCode'. Such a sequence
 // resolves through the ordinary map, so the selector only confirms the default glyph.
-func isDefaultVariation(cmap: const [..] u8, listOffset, charCode: u32)->bool
+func isDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->bool
 {
     let rangeCount = peekU32(cmap, cast(u64, listOffset))
     var left       = 0_u32
@@ -322,7 +322,7 @@ func isDefaultVariation(cmap: const [..] u8, listOffset, charCode: u32)->bool
 }
 
 // Returns the glyph the non-default-UVS list assigns to 'charCode', or zero.
-func lookupNonDefaultVariation(cmap: const [..] u8, listOffset, charCode: u32)->u32
+func lookupNonDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->u32
 {
     let mappingCount = peekU32(cmap, cast(u64, listOffset))
     var left         = 0_u32
@@ -406,7 +406,7 @@ func hasVariationSequence(faceData: *FaceImpl, charCode, selector: u32)->bool fa
     return nonDefaultOffset != 0 and lookupNonDefaultVariation(cmap, nonDefaultOffset, charCode) != 0
 }
 
-func lookupGlyphIndex(faceData: const *FaceImpl, charCode: u32)->u32 fail
+func lookupGlyphIndex(faceData: *const FaceImpl, charCode: u32)->u32 fail
 {
     // A bare CFF or Type 1 program declares no character map; the one derived from its
     // built-in encoding answers in its place.
@@ -434,7 +434,7 @@ func lookupGlyphIndex(faceData: const *FaceImpl, charCode: u32)->u32 fail
 }
 
 // The group ends are ordered and were validated with this face's glyph count.
-private func(sequential: bool) visitCMapGroups(cmap: const [..] u8, first: u32, visitor: func||(rune, u32)->bool)
+private func visitCMapGroups!{sequential: bool}(cmap: [..] const u8, first: u32, visitor: func||(rune, u32)->bool)
 {
     let numGroups = peekU32(cmap, 12)
     var lower     = 0_u32
@@ -485,7 +485,7 @@ private func(sequential: bool) visitCMapGroups(cmap: const [..] u8, first: u32, 
 }
 
 // Stable end codes let the visitor match the first segment that lookup would use.
-private func visitCMap4(cmap: const [..] u8, first, glyphCount: u32, visitor: func||(rune, u32)->bool)->bool
+private func visitCMap4(cmap: [..] const u8, first, glyphCount: u32, visitor: func||(rune, u32)->bool)->bool
 {
     if first > 0xFFFF
     {
@@ -544,7 +544,7 @@ private func visitCMap4(cmap: const [..] u8, first, glyphCount: u32, visitor: fu
     return true
 }
 
-func visitMappedCharacters(faceData: const *FaceImpl, first: u32, visitor: func||(rune, u32)->bool)
+func visitMappedCharacters(faceData: *const FaceImpl, first: u32, visitor: func||(rune, u32)->bool)
 {
     const ScalarLimit = 0x110000_u64
     if first >= ScalarLimit
@@ -554,9 +554,9 @@ func visitMappedCharacters(faceData: const *FaceImpl, first: u32, visitor: func|
 
     if not faceData.hasCMap
     {
-        let cmap = &faceData.charstringTables().cmap
+        let cmap = ref faceData.charstringTables().cmap
         var codes: Array!{u32}
-        for code, glyph in cmap[]
+        for code, glyph in deref cmap
         {
             if code >= first and
                code < ScalarLimit and

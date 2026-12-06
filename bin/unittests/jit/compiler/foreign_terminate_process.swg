@@ -8,9 +8,9 @@
 struct StartupInfoW
 {
     cb:              u32
-    lpReserved:      *void?
-    lpDesktop:       *void?
-    lpTitle:         *void?
+    lpReserved:      maybe *void
+    lpDesktop:       maybe *void
+    lpTitle:         maybe *void
     dwX:             u32
     dwY:             u32
     dwXSize:         u32
@@ -21,37 +21,37 @@ struct StartupInfoW
     dwFlags:         u32
     wShowWindow:     u16
     cbReserved2:     u16
-    lpReserved2:     *void?
-    hStdInput:       *void?
-    hStdOutput:      *void?
-    hStdError:       *void?
+    lpReserved2:     maybe *void
+    hStdInput:       maybe *void
+    hStdOutput:      maybe *void
+    hStdError:       maybe *void
 }
 
 struct ProcessInformation
 {
-    hProcess:    *void?
-    hThread:     *void?
+    hProcess:    maybe *void
+    hThread:     maybe *void
     dwProcessId: u32
     dwThreadId:  u32
 }
 
 #[Swag.Foreign("kernel32", "CreateProcessW", callconv: Swag.CallConv.C)]
-func CreateProcessW(applicationName: const *u16?, commandLine: *u16?, processAttributes: *void?, threadAttributes: *void?, inheritHandles: s32, creationFlags: u32, environment: *void?, currentDirectory: const *u16?, startupInfo: *StartupInfoW, processInformation: *ProcessInformation)->s32
+func CreateProcessW(applicationName: maybe *const u16, commandLine: maybe *u16, processAttributes: maybe *void, threadAttributes: maybe *void, inheritHandles: s32, creationFlags: u32, environment: maybe *void, currentDirectory: maybe *const u16, startupInfo: *StartupInfoW, processInformation: *ProcessInformation)->s32
 
 #[Swag.Foreign("kernel32", "TerminateProcess", callconv: Swag.CallConv.C)]
-func TerminateProcess(process: *void?, exitCode: u32)->s32
+func TerminateProcess(process: maybe *void, exitCode: u32)->s32
 
 #[Swag.Foreign("kernel32", "WaitForSingleObject", callconv: Swag.CallConv.C)]
-func WaitForSingleObject(handle: *void?, milliseconds: u32)->u32
+func WaitForSingleObject(handle: maybe *void, milliseconds: u32)->u32
 
 #[Swag.Foreign("kernel32", "GetExitCodeProcess", callconv: Swag.CallConv.C)]
-func GetExitCodeProcess(process: *void?, exitCode: *u32)->s32
+func GetExitCodeProcess(process: maybe *void, exitCode: *u32)->s32
 
 #[Swag.Foreign("kernel32", "CloseHandle", callconv: Swag.CallConv.C)]
-func CloseHandle(handle: *void?)->s32
+func CloseHandle(handle: maybe *void)->s32
 
 #[Swag.Foreign("kernel32", "MultiByteToWideChar", callconv: Swag.CallConv.C)]
-func MultiByteToWideChar(codePage: u32, flags: u32, src: const *u8, srcCount: s32, dst: *u16?, dstCount: s32)->s32
+func MultiByteToWideChar(codePage: u32, flags: u32, src: *const u8, srcCount: s32, dst: maybe *u16, dstCount: s32)->s32
 
 #test
 {
@@ -64,7 +64,7 @@ func MultiByteToWideChar(codePage: u32, flags: u32, src: const *u8, srcCount: s3
     // process that was about to exit on its own. It is also detached from the console, so a
     // failure here leaves nothing behind that could hold the output of the suite open.
     var commandLine: [32] u16
-    let converted = MultiByteToWideChar(CodePageUtf8, 0_u32, ("cmd.exe").buffer, 7, &commandLine[0], 32)
+    let converted = MultiByteToWideChar(CodePageUtf8, 0_u32, ("cmd.exe").buffer, 7, ref commandLine[0], 32)
     Swag.require(converted == 7)
     commandLine[converted] = 0
 
@@ -72,13 +72,13 @@ func MultiByteToWideChar(codePage: u32, flags: u32, src: const *u8, srcCount: s3
     startup.cb = #sizeof(StartupInfoW)
 
     var information: ProcessInformation
-    Swag.require(CreateProcessW(null, &commandLine[0], null, null, 0, CreateSuspended | DetachedProcess, null, null, &startup, &information) != 0)
+    Swag.require(CreateProcessW(null, ref commandLine[0], null, null, 0, CreateSuspended | DetachedProcess, null, null, ref startup, ref information) != 0)
 
     Swag.require(TerminateProcess(information.hProcess, 3_u32) != 0)
     Swag.require(WaitForSingleObject(information.hProcess, 5000_u32) == WaitObject0)
 
     var exitCode: u32
-    Swag.require(GetExitCodeProcess(information.hProcess, &exitCode) != 0)
+    Swag.require(GetExitCodeProcess(information.hProcess, ref exitCode) != 0)
     Swag.require(exitCode == 3_u32)
 
     discard CloseHandle(information.hThread)

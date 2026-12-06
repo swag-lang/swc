@@ -54,7 +54,7 @@ func anyIsPair(value: any)->bool
 func anyDataS32(value: any)->s32
 {
     let ptr = cast(*s32, value.buffer)
-    return ptr[]
+    return deref ptr
 }
 
 func relayAny(value: any)->any
@@ -210,7 +210,7 @@ func variadicFirstAnyDataS32(values: ...)->s32
     func boxedAnyDataThroughVariadic()->s32
     {
         var value: s32 = 1234
-        let boxed: any = Swag.makeAny(&value, s32)
+        let boxed: any = Swag.makeAny(ref value, s32)
         return variadicFirstAnyDataS32(boxed)
     }
 
@@ -298,7 +298,7 @@ func variadicFirstAnyDataS32(values: ...)->s32
     func strictAnyViewThroughVariadic()->bool
     {
         var raw: any = 42_s32
-        let boxed    = cast(const *VariadicStrictAny, (&raw))[]
+        let boxed    = deref cast(*const VariadicStrictAny, (ref raw))
         return variadicFirstAnyIsS32(boxed)
     }
 
@@ -323,8 +323,8 @@ func variadicFirstAnyDataS32(values: ...)->s32
     func strictAnyDataThroughVariadic()->s32
     {
         var value: s32 = 1234
-        var raw:   any = Swag.makeAny(&value, s32)
-        let boxed      = cast(const *VariadicStrictAny, (&raw))[]
+        var raw:   any = Swag.makeAny(ref value, s32)
+        let boxed      = deref cast(*const VariadicStrictAny, (ref raw))
         return variadicFirstAnyDataS32(boxed)
     }
 

@@ -13,9 +13,9 @@ internal struct TiffPreviewProfile
 
 // ICC v2 and v4 profiles store tag offsets and fixed-point values in network order.
 #[Swag.Inline]
-private func profileWord(data: const [*] u8, offset: u64)->u32 => Tiff.rd32(data + offset, false)
+private func profileWord(data: [*] const u8, offset: u64)->u32 => Tiff.rd32(data + offset, false)
 
-private func profileGamma(tag: const [..] u8)->f32 fail
+private func profileGamma(tag: [..] const u8)->f32 fail
 {
     if tag.count >= 12 and profileWord(tag.buffer, 0) == 0x63757276     // curv
     {
@@ -39,7 +39,7 @@ private func profileGamma(tag: const [..] u8)->f32 fail
     fail UnsupportedFormatError{"camera RAW preview needs simple ICC gamma curves"}
 }
 
-internal func readTiffPreviewProfile(bytes: const [..] u8)->TiffPreviewProfile fail
+internal func readTiffPreviewProfile(bytes: [..] const u8)->TiffPreviewProfile fail
 {
     if bytes.count < 132
     {
@@ -143,7 +143,7 @@ internal func readTiffPreviewProfile(bytes: const [..] u8)->TiffPreviewProfile f
     return {cameraXyzToSrgb(matrix, 1.0), gamma, true}
 }
 
-internal func convertTiffPreviewToSrgb(image: *Image, profile: const *TiffPreviewProfile)
+internal func convertTiffPreviewToSrgb(image: *Image, profile: *const TiffPreviewProfile)
 {
     var curves: [3, 256] f32
     for channel in 3

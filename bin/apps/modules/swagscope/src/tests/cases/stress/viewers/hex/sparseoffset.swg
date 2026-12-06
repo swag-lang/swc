@@ -21,7 +21,7 @@ using Core, Pixel, Gui, Viewers
                 let handle = expect Win32.CreateFileW(path.buffer, Win32.GENERIC_WRITE, 0, null, Win32.CREATE_NEW, Win32.FILE_ATTRIBUTE_NORMAL, null)
                 defer Win32.CloseHandle(handle)
                 var returned: Win32.DWORD
-                let sparse = Win32.DeviceIoControl(handle, Win32.FSCTL_SET_SPARSE, null, 0, null, 0, &returned, null)
+                let sparse = Win32.DeviceIoControl(handle, Win32.FSCTL_SET_SPARSE, null, 0, null, 0, ref returned, null)
                 Swag.require(sparse != 0)
             }
         }
@@ -35,7 +35,7 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, file, 900, 560)
+    let view = hexTestViewer(ref host, file, 900, 560)
     let grid = view.grid
     Swag.require(grid.doc.fileSize == FarOffset + 4 and grid.offsetDigits == 16)
     Swag.require(grid.goToTypedOffset("0x100000100") and grid.caret == FarOffset)

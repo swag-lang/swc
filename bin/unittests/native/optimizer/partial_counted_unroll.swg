@@ -95,7 +95,7 @@ func stridedReference(seed: u32)->u32
             actual[i] = i * 0x1234567 + seed
         }
         var expected = actual
-        Swag.require(mix(&actual[0], seed) == reference(&expected[0], seed))
+        Swag.require(mix(ref actual[0], seed) == reference(ref expected[0], seed))
         for i in 65
         {
             Swag.require(actual[i] == expected[i])

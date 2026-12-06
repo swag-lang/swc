@@ -1,6 +1,6 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
@@ -15,7 +15,7 @@ impl Box
 
 struct Point {}
 
-func(T) readBox(value: T)->T
+func readBox!{T}(value: T)->T
 {
     let box: Box!{T} = Box!{T}{value}     // swc-expected-note {{sema_note_generic_requested_here}}
     return box.read()

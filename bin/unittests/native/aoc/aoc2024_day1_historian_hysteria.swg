@@ -41,7 +41,7 @@ struct HistorianReport
 
 interface IHistorianMetric
 {
-    mtd solve(bytes: const [..] u8)->u64
+    mtd solve(bytes: [..] const u8)->u64
 }
 
 struct DistanceMetric {}
@@ -57,46 +57,46 @@ func isSpacing(ch: u8)->bool
     return ch == ' '_u8 or ch == '\t'_u8 or ch == '\n'_u8 or ch == '\r'_u8
 }
 
-func skipSpacing(bytes: const [..] u8, index: *u32)
+func skipSpacing(bytes: [..] const u8, index: *u32)
 {
-    while index[] < bytes.count and isSpacing(bytes[index[]])
+    while deref index < bytes.count and isSpacing(bytes[deref index])
     {
-        index[] += 1
+        deref index += 1
     }
 }
 
-func parseNumber(bytes: const [..] u8, index: *u32)->u32
+func parseNumber(bytes: [..] const u8, index: *u32)->u32
 {
-    Swag.assert(index[] < bytes.count)
-    Swag.assert(isDigit(bytes[index[]]))
+    Swag.assert(deref index < bytes.count)
+    Swag.assert(isDigit(bytes[deref index]))
 
     var result: u32
-    while index[] < bytes.count and isDigit(bytes[index[]])
+    while deref index < bytes.count and isDigit(bytes[deref index])
     {
-        result  = result * 10_u32 + cast(u32, (bytes[index[]] - '0'))
-        index[] += 1
+        result  = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
+        deref index += 1
     }
 
     return result
 }
 
-func parseLocationLists(bytes: const [..] u8)->LocationLists
+func parseLocationLists(bytes: [..] const u8)->LocationLists
 {
     var result: LocationLists
     var index:  u32
 
     while true
     {
-        skipSpacing(bytes, &index)
+        skipSpacing(bytes, ref index)
         if index >= bytes.count
         {
             break
         }
 
         Swag.assert(result.count < MaxLocationPairs)
-        result.left[result.count] = parseNumber(bytes, &index)
-        skipSpacing(bytes, &index)
-        result.right[result.count] = parseNumber(bytes, &index)
+        result.left[result.count] = parseNumber(bytes, ref index)
+        skipSpacing(bytes, ref index)
+        result.right[result.count] = parseNumber(bytes, ref index)
         Swag.assert(result.left[result.count] <= MaxLocationId)
         Swag.assert(result.right[result.count] <= MaxLocationId)
         result.count += 1
@@ -123,7 +123,7 @@ func buildFrequencies(leftFreq, rightFreq: [..] u32, lists: LocationLists)
     }
 }
 
-func computeSimilarityFromFrequencies(leftFreq, rightFreq: const [..] u32)->u64
+func computeSimilarityFromFrequencies(leftFreq, rightFreq: [..] const u32)->u64
 {
     var result: u64
 
@@ -180,7 +180,7 @@ func solveClean(lists: LocationLists)->HistorianReport
     return result
 }
 
-func copyValues(outValues: [..] u32, sourceValues: const [..] u32)
+func copyValues(outValues: [..] u32, sourceValues: [..] const u32)
 {
     Swag.assert(outValues.count == sourceValues.count)
 
@@ -212,7 +212,7 @@ func sortValues(values: [..] u32)
     }
 }
 
-func lowerBound(sortedValues: const [..] u32, value: u32)->u32
+func lowerBound(sortedValues: [..] const u32, value: u32)->u32
 {
     var first: u32
     var last = cast(u32, sortedValues.count)
@@ -233,7 +233,7 @@ func lowerBound(sortedValues: const [..] u32, value: u32)->u32
     return first
 }
 
-func upperBound(sortedValues: const [..] u32, value: u32)->u32
+func upperBound(sortedValues: [..] const u32, value: u32)->u32
 {
     var first: u32
     var last = cast(u32, sortedValues.count)
@@ -254,7 +254,7 @@ func upperBound(sortedValues: const [..] u32, value: u32)->u32
     return first
 }
 
-func countSortedOccurrences(sortedValues: const [..] u32, value: u32)->u32
+func countSortedOccurrences(sortedValues: [..] const u32, value: u32)->u32
 {
     let first = lowerBound(sortedValues, value)
     let count = cast(u32, sortedValues.count)
@@ -309,7 +309,7 @@ func computeSimilarityBySorting(lists: LocationLists)->u64
 
 impl IHistorianMetric for DistanceMetric
 {
-    mtd impl solve(bytes: const [..] u8)->u64
+    mtd impl solve(bytes: [..] const u8)->u64
     {
         let lists = parseLocationLists(bytes)
         return computeDistanceBySorting(lists)
@@ -318,19 +318,19 @@ impl IHistorianMetric for DistanceMetric
 
 impl IHistorianMetric for SimilarityMetric
 {
-    mtd impl solve(bytes: const [..] u8)->u64
+    mtd impl solve(bytes: [..] const u8)->u64
     {
         let lists = parseLocationLists(bytes)
         return computeSimilarityBySorting(lists)
     }
 }
 
-func runMetric(metric: IHistorianMetric, bytes: const [..] u8)->u64
+func runMetric(metric: IHistorianMetric, bytes: [..] const u8)->u64
 {
     return metric.solve(bytes)
 }
 
-func solveWithLanguageFeatures(bytes: const [..] u8)->HistorianReport
+func solveWithLanguageFeatures(bytes: [..] const u8)->HistorianReport
 {
     let lists = parseLocationLists(bytes)
 
@@ -344,15 +344,15 @@ func solveWithLanguageFeatures(bytes: const [..] u8)->HistorianReport
     return result
 }
 
-const SampleLanguageReport:   HistorianReport = #run solveWithLanguageFeatures(cast(const [..] u8, SampleInput))
-const DenseLanguageReport:    HistorianReport = #run solveWithLanguageFeatures(cast(const [..] u8, DenseInput))
-const CoverageLanguageReport: HistorianReport = #run solveWithLanguageFeatures(cast(const [..] u8, CoverageInput))
+const SampleLanguageReport:   HistorianReport = #run solveWithLanguageFeatures(cast([..] const u8, SampleInput))
+const DenseLanguageReport:    HistorianReport = #run solveWithLanguageFeatures(cast([..] const u8, DenseInput))
+const CoverageLanguageReport: HistorianReport = #run solveWithLanguageFeatures(cast([..] const u8, CoverageInput))
 
 #test
 {
-    let sampleLists    = parseLocationLists(cast(const [..] u8, SampleInput))
+    let sampleLists    = parseLocationLists(cast([..] const u8, SampleInput))
     let sampleClean    = solveClean(sampleLists)
-    let sampleFeatures = solveWithLanguageFeatures(cast(const [..] u8, SampleInput))
+    let sampleFeatures = solveWithLanguageFeatures(cast([..] const u8, SampleInput))
 
     Swag.require(sampleClean.pairCount == 6_u32)
     Swag.require(sampleClean.totalDistance == 11_u64)
@@ -369,7 +369,7 @@ const CoverageLanguageReport: HistorianReport = #run solveWithLanguageFeatures(c
 
 #test
 {
-    let denseLists = parseLocationLists(cast(const [..] u8, DenseInput))
+    let denseLists = parseLocationLists(cast([..] const u8, DenseInput))
     let denseClean = solveClean(denseLists)
 
     Swag.require(DenseLanguageReport.pairCount == 4_u32)
@@ -382,7 +382,7 @@ const CoverageLanguageReport: HistorianReport = #run solveWithLanguageFeatures(c
 
 #test
 {
-    let coverageLists = parseLocationLists(cast(const [..] u8, CoverageInput))
+    let coverageLists = parseLocationLists(cast([..] const u8, CoverageInput))
     let coverageClean = solveClean(coverageLists)
 
     Swag.require(CoverageLanguageReport.pairCount == 8_u32)

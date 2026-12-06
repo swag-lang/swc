@@ -62,9 +62,9 @@ private impl ChunkDecoder
         .outputSize = 0
     }
 
-    mtd append(frame: const *PreparedFrame, payload: const [..] u8)
+    mtd append(frame: *const PreparedFrame, payload: [..] const u8)
     {
-        .entries.add(ChunkEntry{frame[], .mainData.count, payload.count, frame.header.frameSamples})
+        .entries.add(ChunkEntry{deref frame, .mainData.count, payload.count, frame.header.frameSamples})
         .mainData.add(payload)
     }
 
@@ -73,14 +73,14 @@ private impl ChunkDecoder
         var at = 0_u64
         for index in .entries.count
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if not entry.frame.header.frameSamples
             {
                 continue
             }
 
             let payload = .mainData.toSlice()[entry.offset until entry.offset + entry.size]
-            .codec.decodeFrame(&entry.frame, payload)
+            .codec.decodeFrame(ref entry.frame, payload)
             if index >= .warmCount
             {
                 .codec.writePcm16(.samples.storage() + at, entry.frames)
@@ -96,14 +96,14 @@ private impl ChunkDecoder
         var at       = 0_u64
         for index in .warmCount until .entries.count
         {
-            let entry  = &.entries[index]
+            let entry  = ref .entries[index]
             let frames = cast(u64, entry.frames)
-            let skip   = Math.min(discardFrames[], frames)
-            discardFrames[] -= skip
-            let count = Math.min(remaining[], frames - skip)
+            let skip   = Math.min(deref discardFrames, frames)
+            deref discardFrames -= skip
+            let count = Math.min(deref remaining, frames - skip)
             if count
             {
-                var pcm: const [..] s16
+                var pcm: [..] const s16
                 if entry.frame.header.frameSamples
                 {
                     let from = at + skip * channels
@@ -116,8 +116,8 @@ private impl ChunkDecoder
                     pcm = gap.toSlice()
                 }
 
-                remaining[] -= count
-                if not consumer(pcm) or not remaining[]
+                deref remaining -= count
+                if not consumer(pcm) or not deref remaining
                 {
                     return false
                 }
@@ -158,20 +158,20 @@ private impl ChunkPlanner
         }
 
         let first = (.next + 2 - count) & 1
-        let seed  = &.history[first].preceding
+        let seed  = ref .history[first].preceding
         chunk.codec.mainData.add(seed.bytes[until seed.size])
         chunk.codec.reservoirSize = seed.size
 
         for i in count
         {
-            let entry = &.history[(first + i) & 1]
-            chunk.append(&entry.frame, entry.payload[until entry.size])
+            let entry = ref .history[(first + i) & 1]
+            chunk.append(ref entry.frame, entry.payload[until entry.size])
         }
 
         chunk.warmCount = count
     }
 
-    mtd read(packet: SoundPacket, sampleRate, channels: u32, chunk: *ChunkDecoder?) fail
+    mtd read(packet: SoundPacket, sampleRate, channels: u32, chunk: maybe *ChunkDecoder) fail
     {
         if not packet.byteSize
         {
@@ -199,17 +199,17 @@ private impl ChunkPlanner
         let payload = bytes[frame.payloadOffset until frame.header.frameBytes]
         if chunk
         {
-            chunk.append(&frame, payload)
+            chunk.append(ref frame, payload)
             chunk.outputSize += samples
         }
 
-        let history = &.history[.next]
+        let history = ref .history[.next]
         history.preceding = .reservoir
         history.frame     = frame
         history.size      = payload.count
         if payload.count
         {
-            Memory.copy(&history.payload[0], payload.buffer, payload.count)
+            Memory.copy(ref history.payload[0], payload.buffer, payload.count)
         }
 
         .next  = (.next + 1) & 1
@@ -238,12 +238,12 @@ private impl ChunkPlanner
         let fromHistory = kept - fromPayload
         if fromHistory
         {
-            Memory.copyOverlapping(&.reservoir.bytes[0], &.reservoir.bytes[.reservoir.size - fromHistory], fromHistory)
+            Memory.copyOverlapping(ref .reservoir.bytes[0], ref .reservoir.bytes[.reservoir.size - fromHistory], fromHistory)
         }
 
         if fromPayload
         {
-            Memory.copy(&.reservoir.bytes[fromHistory], payload.buffer + payload.count - fromPayload, fromPayload)
+            Memory.copy(ref .reservoir.bytes[fromHistory], payload.buffer + payload.count - fromPayload, fromPayload)
         }
 
         .reservoir.size = kept
@@ -252,7 +252,7 @@ private impl ChunkPlanner
 
 // Handles a large audible range with independent decoder states. False leaves the
 // range untouched for the sequential path.
-func decodeParallel(sound: const *SoundFile, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer)->bool fail
+func decodeParallel(sound: *const SoundFile, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer)->bool fail
 {
     if not frameCount
     {
@@ -290,7 +290,7 @@ func decodeParallel(sound: const *SoundFile, firstFrame, frameCount: u64, consum
 }
 
 // Decodes a validated range of bounded packets. Each lane owns all state it mutates.
-func decodeChunks(sound: const *SoundFile, firstFrame, frameCount, lanes: u64, consumer: SoundPcm16Consumer) fail
+func decodeChunks(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, consumer: SoundPcm16Consumer) fail
 {
     let decodedTarget = sound.leadingTrim + firstFrame
     let firstPacket   = sound.packetAtDecodedFrame(decodedTarget)
@@ -321,15 +321,15 @@ func decodeChunks(sound: const *SoundFile, firstFrame, frameCount, lanes: u64, c
                 break
             }
 
-            let chunk = &chunks[lane]
+            let chunk = ref chunks[lane]
             planner.startChunk(chunk, sampleRate, channels)
             for Math.min(ChunkPackets, endPacket - index)
             {
                 // Keep a later packet's error until all earlier available PCM has been
                 // delivered. Cancellation can leave that error unobservable, as in serial.
-                catch planner.read(sound.packets[index], sampleRate, channels, chunk)
+                catch planner.read(sound.packets[index], sampleRate, channels, chunk) as e
                 {
-                    pending.capture(Swag.err)
+                    pending.capture(e)
                     break
                 }
 
@@ -354,7 +354,7 @@ func decodeChunks(sound: const *SoundFile, firstFrame, frameCount, lanes: u64, c
         group.wait()
         for lane in count
         {
-            if not chunks[lane].deliver(&discardFrames, &remaining, &gap, consumer)
+            if not chunks[lane].deliver(ref discardFrames, ref remaining, ref gap, consumer)
             {
                 return
             }

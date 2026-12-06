@@ -22,6 +22,6 @@ using Core
     Swag.require(catalog.toSlice().count == 2)
     Swag.require((unwrap catalog.findFace("Segoe UI", .Bold)).faceIndex == 1)
     var outcome: Swag.Error
-    discard catch catalog.addDirectory(Path.combine(root, "absent")) as outcome
+    discard catch catalog.addDirectory(Path.combine(root, "absent")) into outcome
     Swag.require(outcome.value() != null and catalog.toSlice().count == 2)
 }

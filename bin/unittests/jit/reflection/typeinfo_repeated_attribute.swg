@@ -7,7 +7,7 @@ attr Label(value: s32)
 #[Label(3)]
 struct Labeled {}
 
-const LabeledInfo = cast(const *Swag.TypeInfoStruct, #typeof(Labeled))
+const LabeledInfo = cast(*const Swag.TypeInfoStruct, #typeof(Labeled))
 
 #test
 {

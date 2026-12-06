@@ -17,9 +17,9 @@ public impl Image
         if .pixelFormat.isGrayscale() or .pixelFormat.bitDepth() != 8 or .alphaMode == .Premultiplied
         {
             var context = inverseGamma
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let exponent = cast(const *f32, unwrap userData)[]
+                let exponent = deref cast(*const f32, unwrap userData)
                 value.r = Math.pow(Math.max(value.r, 0.0), exponent)
                 value.g = Math.pow(Math.max(value.g, 0.0), exponent)
                 value.b = Math.pow(Math.max(value.b, 0.0), exponent)
@@ -34,7 +34,7 @@ public impl Image
             channelLut[i] = cast(u8, (Math.pow(i / 255.0, inverseGamma) * 255))
         }
 
-        let table = cast(const [*] u8, &channelLut[0])
+        let table = cast([*] const u8, ref channelLut[0])
         .applyColorLuts(table, table, table)
     }
 }

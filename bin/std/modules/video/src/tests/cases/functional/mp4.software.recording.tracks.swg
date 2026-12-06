@@ -12,12 +12,12 @@ using Swag, Core, Core.Errors, Audio, Pixel
     Memory.set(image.pixels.storage(), 110, image.pixels.count)
     let configs: [2] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice},
                                                 {48_000, 2, .Full}]
-    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 32, 16, 90_000, Swag.makeSlice(&configs[0], configs.count))
+    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 32, 16, 90_000, Swag.makeSlice(ref configs[0], configs.count))
     Swag.require(recorder.audioTrackCount() == 2 and recorder.videoPrerollTicks() == 1_920)
     let pacer = expect FramePacer.create(expect FrameRate.create(60, 1), 48_000, 90_000)
     for frame in 13_u64
     {
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
     }
 
     var microphone: [10 * 1_024] s16
@@ -37,8 +37,8 @@ using Swag, Core, Core.Errors, Audio, Pixel
 
     for block in 10_u64
     {
-        expect recorder.addAudioFrames(Swag.makeSlice(&microphone[block * 1_024], 1_024), 0)
-        expect recorder.addAudioFrames(Swag.makeSlice(&system[block * 2 * 1_024], 2 * 1_024), 1)
+        expect recorder.addAudioFrames(Swag.makeSlice(ref microphone[block * 1_024], 1_024), 0)
+        expect recorder.addAudioFrames(Swag.makeSlice(ref system[block * 2 * 1_024], 2 * 1_024), 1)
     }
 
     Swag.require(expect recorder.audioInputFrameCountOf(0) == 10 * 1_024)
@@ -60,7 +60,7 @@ using Swag, Core, Core.Errors, Audio, Pixel
         Swag.require(sound.sampleFrameCount() == 10 * 1_024)
         Swag.require(Math.abs(sound.timelineStartSeconds()) < 0.000001)
         var pcm: Array!{s16}
-        expect sound.decodePcm16(func|pcm = &pcm|(part: const [..] s16)->bool
+        expect sound.decodePcm16(func|pcm = ref pcm|(part: [..] const s16)->bool
         {
             pcm.add(part)
             return true
@@ -97,18 +97,18 @@ using Swag, Core, Core.Errors, Audio, Pixel
     defer discard catch File.delete(path)
     const MixedRates: [2] Mp4.SoftwareAudioConfig = [{48_000, 1}, {44_100, 2}]
     var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(&MixedRates[0], MixedRates.count)) as rejected
+    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref MixedRates[0], MixedRates.count)) into rejected
     Swag.require(rejected.value() is BadParameterError)
     let configs: [2] Mp4.SoftwareAudioConfig = [{48_000, 1}, {48_000, 2}]
-    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(&configs[0], configs.count))
+    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref configs[0], configs.count))
     const Pair: [2] s16 = [10, 20]
-    discard catch recorder.addAudioFrames(Swag.makeSlice(&Pair[0], Pair.count), 2) as rejected
+    discard catch recorder.addAudioFrames(Swag.makeSlice(ref Pair[0], Pair.count), 2) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(expect recorder.audioInputFrameCountOf(0) == 0)
     Swag.require(expect recorder.audioInputFrameCountOf(1) == 0)
     let image = Image.create(16, 16, .BGRA8)
     let pacer = expect FramePacer.create(expect FrameRate.create(60, 1), 48_000, 90_000)
-    expect recorder.addFrame(&image, expect pacer.slotAt(0))
+    expect recorder.addFrame(ref image, expect pacer.slotAt(0))
     expect recorder.end()
 }
 
@@ -121,7 +121,7 @@ using Swag, Core, Core.Errors, Audio, Pixel
     const TooMany: [5] Mp4.SoftwareAudioConfig = [{48_000, 1}, {48_000, 1},
                                                   {48_000, 1}, {48_000, 1},
                                                   {48_000, 1}]
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(&TooMany[0], TooMany.count)) as rejected
+    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref TooMany[0], TooMany.count)) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -138,11 +138,11 @@ using Swag, Core, Core.Errors, Audio, Pixel
     let pacer = expect FramePacer.create(expect FrameRate.create(60, 1), 1_000_000, 90_000)
     for frame in 4_u64
     {
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
     }
 
     var rejected: Swag.Error
-    discard catch recorder.addAudioFrames([]) as rejected
+    discard catch recorder.addAudioFrames([]) into rejected
     Swag.require(rejected.value() is BadParameterError)
     expect recorder.end()
     Swag.require(recorder.videoFrameCount() == 4)
@@ -151,9 +151,9 @@ using Swag, Core, Core.Errors, Audio, Pixel
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 4 and reader.audioTrackCount() == 0)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 3)
+    expect reader.decodeFramePlanesInto(ref decoded, 3)
     var expected: Nv12Frame
-    expect expected.convertFrom(&image)
+    expect expected.convertFrom(ref image)
     Swag.require(Slice.equals(decoded.luma.toSlice(), expected.luma()))
 }
 
@@ -168,7 +168,7 @@ using Swag, Core, Core.Errors, Audio, Pixel
     let pacer = expect FramePacer.create(expect FrameRate.create(60, 1), 44_100, 90_000)
     for frame in 14_u64
     {
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
     }
 
     var signal: [10 * 1_024] s16
@@ -179,14 +179,14 @@ using Swag, Core, Core.Errors, Audio, Pixel
                                                            1_000.0 * frame / 44_100.0)))
     }
 
-    expect recorder.addAudioFrames(Swag.makeSlice(&signal[0], signal.count))
+    expect recorder.addAudioFrames(Swag.makeSlice(ref signal[0], signal.count))
     expect recorder.end()
     var reader = expect Reader.open(path)
     let sound  = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleFrameCount() == signal.count)
     Swag.require(Math.abs(sound.timelineStartSeconds()) < 0.000012)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -213,6 +213,6 @@ using Swag, Core, Core.Errors, Audio, Pixel
     let path = videoTempPath("mp4-software-coarse-clock", "mp4")
     defer discard catch File.delete(path)
     var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.create(path, 16, 16, 1, 44_100, 1) as rejected
+    discard catch Mp4.SoftwareRecording.create(path, 16, 16, 1, 44_100, 1) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }

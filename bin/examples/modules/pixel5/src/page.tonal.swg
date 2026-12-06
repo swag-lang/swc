@@ -37,14 +37,14 @@ func buildInvertImage(source: Image)->Image
 
 func buildTonalCards(source: Image)
 {
-    setTextureCard(&g_TonalCards[0], "Original load", "Image.decode + addImage", g_SourceTexture)
-    setImageCard(&g_TonalCards[1], "Grayscale", "grayscale()", buildGrayScaleImage(source, 1.0))
-    setImageCard(&g_TonalCards[2], "Gray blend", "grayscale(0.55)", buildGrayScaleImage(source, 0.55))
-    setImageCard(&g_TonalCards[3], "Contrast +", "contrast(0.22)", buildContrastImage(source, 0.22))
-    setImageCard(&g_TonalCards[4], "Contrast -", "contrast(-0.18)", buildContrastImage(source, -0.18))
-    setImageCard(&g_TonalCards[5], "Lightness +", "lightness(0.18)", buildLightnessImage(source, 0.18))
-    setImageCard(&g_TonalCards[6], "Gamma 1.60", "gamma(1.60)", buildGammaImage(source, 1.60))
-    setImageCard(&g_TonalCards[7], "Invert", "invert()", buildInvertImage(source))
+    setTextureCard(ref g_TonalCards[0], "Original load", "Image.decode + addImage", g_SourceTexture)
+    setImageCard(ref g_TonalCards[1], "Grayscale", "grayscale()", buildGrayScaleImage(source, 1.0))
+    setImageCard(ref g_TonalCards[2], "Gray blend", "grayscale(0.55)", buildGrayScaleImage(source, 0.55))
+    setImageCard(ref g_TonalCards[3], "Contrast +", "contrast(0.22)", buildContrastImage(source, 0.22))
+    setImageCard(ref g_TonalCards[4], "Contrast -", "contrast(-0.18)", buildContrastImage(source, -0.18))
+    setImageCard(ref g_TonalCards[5], "Lightness +", "lightness(0.18)", buildLightnessImage(source, 0.18))
+    setImageCard(ref g_TonalCards[6], "Gamma 1.60", "gamma(1.60)", buildGammaImage(source, 1.60))
+    setImageCard(ref g_TonalCards[7], "Invert", "invert()", buildInvertImage(source))
 }
 
 func drawTonalPage(painter: *Pixel.Painter)

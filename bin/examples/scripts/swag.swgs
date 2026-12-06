@@ -72,7 +72,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
             path.flatten()
             let flattened = path.flattenedPolygon()
             flattened.subdivideEdges(10)
-            for &el in flattened.points
+            for ref el in flattened.points
             {
                 var c: C
                 c.pos    = Vector2{el.x, el.y}
@@ -92,7 +92,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
         // Every point starts scattered around the place it is heading for, which is what the
         // opening frames gather up.
-        for &c in g_Points
+        for ref c in g_Points
         {
             c.target.x += dx
             c.target.y += dy
@@ -106,7 +106,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
         painter.fillRect(rect, Argb.Black)
 
-        for &p in g_Points
+        for ref p in g_Points
         {
             p.update(wnd)
             let v = p.target - p.pos
@@ -123,5 +123,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(650, 420, title: "Swag (move mouse on me!)", hook: &onEvent)
+    try runExample(650, 420, title: "Swag (move mouse on me!)", hook: ref onEvent)
 }

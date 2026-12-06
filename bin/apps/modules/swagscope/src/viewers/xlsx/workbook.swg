@@ -21,12 +21,12 @@ struct Workbook
     omittedFormats: u64
 }
 
-private func readSheets(source: string, relations: const [..] Package.Relationship)->Array!{SheetReference} fail
+private func readSheets(source: string, relations: [..] const Package.Relationship)->Array!{SheetReference} fail
 {
     var scan = Package.Scanner.create(source)
     var token:  Package.Token
     var result: #returntype
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind != .Start or not token.isElement("sheet")
         {
@@ -75,7 +75,7 @@ private func readSharedStrings(source: string)->Array!{String} fail
     var value:  String
     var inItem = false
     var inText = false
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Start
         {
@@ -115,7 +115,7 @@ private func readSharedStrings(source: string)->Array!{String} fail
     return result
 }
 
-private func appendCell(result: *Sheet, value, kind: string, shared: const *Array!{String}, formats: const *CellFormats, style: u32, numeric = true, formula: string = "") fail
+private func appendCell(result: *Sheet, value, kind: string, shared: *const Array!{String}, formats: *const CellFormats, style: u32, numeric = true, formula: string = "") fail
 {
     var display: String
     let numericCell = numeric and (kind == "" or kind == "n") and value.count
@@ -177,7 +177,7 @@ private func appendCell(result: *Sheet, value, kind: string, shared: const *Arra
     }
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: const *Array!{String}, formats: const *CellFormats, cellBudget, htmlBudget: u64) fail
+private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, cellBudget, htmlBudget: u64) fail
 {
     let defaults       = try SheetStyleDefaults.parse(source)
     var rowStyle       = 0_u32
@@ -197,7 +197,7 @@ private func appendSheet(result: *Sheet, source: string, shared: const *Array!{S
     var kind:    String
     var value:   String
     var formula: String
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if result.cells > cellBudget or result.readingBytes > htmlBudget
         {
@@ -390,7 +390,7 @@ impl Workbook
     func load(fileName: string)->Workbook fail
     {
         let archive     = try Archive.Zip.load(fileName)
-        let parts       = Package.PartReader{fileName, &archive, texts().err_Invalid, texts().err_TooLarge}
+        let parts       = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let source      = try parts.text("xl/workbook.xml")
         let relations   = try parts.relationships("xl/workbook.xml")
         let sheets      = try readSheets(source, relations.toSlice())
@@ -398,7 +398,7 @@ impl Workbook
         var date1904    = false
         var scan        = Package.Scanner.create(source)
         var token: Package.Token
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("workbookPr")
             {
@@ -440,15 +440,15 @@ impl Workbook
 
         var result: #returntype
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
-        result.styles      = try CellStyles.parse(styleSource, &theme)
+        result.styles      = try CellStyles.parse(styleSource, ref theme)
         var htmlBytes = 0_u64
-        for &reference in sheets
+        for ref reference in sheets
         {
             var sheet: Sheet
             sheet.name   = reference.name
             sheet.hidden = reference.hidden
             let source = try parts.text(reference.path)
-            try appendSheet(&sheet, source, &shared, &formats, 100_000 - result.cells, 32 * 1024 * 1024 - htmlBytes)
+            try appendSheet(ref sheet, source, ref shared, ref formats, 100_000 - result.cells, 32 * 1024 * 1024 - htmlBytes)
             try sheet.readGeometry(source)
             for row in sheet.rows
             {

@@ -2,7 +2,7 @@
 #global #[Swag.Safety(.Overflow, false)]
 
 #[Swag.NoInline]
-func sumBytes(values: const [*] u8, count: u64, total: u32)->u32
+func sumBytes(values: [*] const u8, count: u64, total: u32)->u32
 {
     var result = total
     for index in count
@@ -13,7 +13,7 @@ func sumBytes(values: const [*] u8, count: u64, total: u32)->u32
 }
 
 #[Swag.NoInline]
-func sumWords(values: const [*] u32, count: u64, total: u64)->u64
+func sumWords(values: [*] const u32, count: u64, total: u64)->u64
 {
     var result = total
     for index in count
@@ -24,7 +24,7 @@ func sumWords(values: const [*] u32, count: u64, total: u64)->u64
 }
 
 #[Swag.NoInline]
-func sumQwords(values: const [*] u64, count: u64, total: u64)->u64
+func sumQwords(values: [*] const u64, count: u64, total: u64)->u64
 {
     var result = total
     for index in count
@@ -35,7 +35,7 @@ func sumQwords(values: const [*] u64, count: u64, total: u64)->u64
 }
 
 #[Swag.NoInline]
-func sumSignedBytes(values: const [*] u8, origin, count: s32, total: u32)->u32
+func sumSignedBytes(values: [*] const u8, origin, count: s32, total: u32)->u32
 {
     var result = total
     for index in count
@@ -64,9 +64,9 @@ func sumSignedBytes(values: const [*] u8, origin, count: s32, total: u32)->u32
     var qwordSum = WordSeed
     for count in words.count + 1
     {
-        Swag.require(sumBytes(&bytes[0], count, ByteSeed) == byteSum)
-        Swag.require(sumWords(&words[0], count, WordSeed) == wordSum)
-        Swag.require(sumQwords(&qwords[0], count, WordSeed) == qwordSum)
+        Swag.require(sumBytes(ref bytes[0], count, ByteSeed) == byteSum)
+        Swag.require(sumWords(ref words[0], count, WordSeed) == wordSum)
+        Swag.require(sumQwords(ref qwords[0], count, WordSeed) == qwordSum)
         if count < words.count
         {
             byteSum  += bytes[count + 1]
@@ -79,13 +79,13 @@ func sumSignedBytes(values: const [*] u8, origin, count: s32, total: u32)->u32
 #test
 {
     var bytes: [129] u8
-    for &value, index in bytes
+    for ref value, index in bytes
     {
-        value[] = cast(u8, index * 29 + 17)
+        deref value = cast(u8, index * 29 + 17)
     }
 
     const Seed = 0xFFFF_FFF0_u32
-    let center = &bytes[48]
+    let center = ref bytes[48]
     for origin in -16_s32 until 17
     {
         Swag.require(sumSignedBytes(center, origin, 0, Seed) == Seed)

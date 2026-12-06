@@ -33,7 +33,7 @@ impl Decoder
 {
     // Returns the motion of the four-sample block covering `(x, y)` in the current picture.
     #[Swag.Inline]
-    mtd const motionAt(x, y: s32)->const *PuMotion => &.motion[.blockIndex(x, y)]
+    mtd const motionAt(x, y: s32)->*const PuMotion => ref .motion[.blockIndex(x, y)]
 
     // Reports whether no reference picture of either list follows the current one.
     //
@@ -72,7 +72,7 @@ impl Decoder
     // Derives the motion of one merge-coded prediction block, clause 8.5.3.2.2.
     mtd deriveMergeMotion(xCb, yCb, nCbS, xPb, yPb, nPbW, nPbH: s32, partIdx, partMode, mergeIdx: u32)->PuMotion
     {
-        let header = &.header
+        let header = ref .header
         let pps    = unwrap .activePps
 
         // Every prediction block of a small coding unit shares one candidate list, so a decoder
@@ -99,7 +99,7 @@ impl Decoder
 
         var candidates: [5 + 1 + 12 + 16] PuMotion
         var count = 0_u32
-        .gatherSpatialMergeCandidates(&candidates[0], &count, xCb, yCb, nCbS, xP, yP, wP, hP, effectivePartIdx, effectivePartMode)
+        .gatherSpatialMergeCandidates(ref candidates[0], ref count, xCb, yCb, nCbS, xP, yP, wP, hP, effectivePartIdx, effectivePartMode)
 
         if header.temporalMvpEnabled
         {
@@ -138,10 +138,10 @@ impl Decoder
         let originalCount = count
         if header.sliceType == SliceTypeB and originalCount > 1
         {
-            .addCombinedMergeCandidates(&candidates[0], &count, originalCount)
+            .addCombinedMergeCandidates(ref candidates[0], ref count, originalCount)
         }
 
-        .addZeroMergeCandidates(&candidates[0], &count)
+        .addZeroMergeCandidates(ref candidates[0], ref count)
 
         var result = candidates[Math.min(mergeIdx, header.maxNumMergeCand - 1)]
 
@@ -158,7 +158,7 @@ impl Decoder
     // Collects the five spatial merge candidates, clause 8.5.3.2.3.
     private mtd gatherSpatialMergeCandidates(candidates: [*] PuMotion, count: *u32, xCb, yCb, nCbS, xPb, yPb, nPbW, nPbH: s32, partIdx, partMode: u32)
     {
-        let header = &.header
+        let header = ref .header
         let level  = .activePps!.log2ParallelMergeLevel
 
         var found:  [5] bool
@@ -181,7 +181,7 @@ impl Decoder
         if availableA1
         {
             found[0]  = true
-            motion[0] = .motionAt(xA1, yA1)[]
+            motion[0] = deref .motionAt(xA1, yA1)
         }
 
         // B1, above the right of the block.
@@ -198,10 +198,10 @@ impl Decoder
             availableB1 = false
         }
 
-        if availableB1 and not (found[0] and .sameMotion(&motion[0], .motionAt(xB1, yB1)))
+        if availableB1 and not (found[0] and .sameMotion(ref motion[0], .motionAt(xB1, yB1)))
         {
             found[1]  = true
-            motion[1] = .motionAt(xB1, yB1)[]
+            motion[1] = deref .motionAt(xB1, yB1)
         }
 
         // B0, above and to the right of the block.
@@ -216,7 +216,7 @@ impl Decoder
         if availableB0 and not (availableB1 and .sameMotion(.motionAt(xB1, yB1), .motionAt(xB0, yB0)))
         {
             found[2]  = true
-            motion[2] = .motionAt(xB0, yB0)[]
+            motion[2] = deref .motionAt(xB0, yB0)
         }
 
         // A0, below and to the left of the block.
@@ -231,7 +231,7 @@ impl Decoder
         if availableA0 and not (availableA1 and .sameMotion(.motionAt(xA1, yA1), .motionAt(xA0, yA0)))
         {
             found[3]  = true
-            motion[3] = .motionAt(xA0, yA0)[]
+            motion[3] = deref .motionAt(xA0, yA0)
         }
 
         // B2, diagonally above and to the left, which only fills a list the others left short.
@@ -261,19 +261,19 @@ impl Decoder
         if availableB2
         {
             found[4]  = true
-            motion[4] = .motionAt(xB2, yB2)[]
+            motion[4] = deref .motionAt(xB2, yB2)
         }
 
         // The list order of equation 8-119.
         for slot in 5_u32
         {
-            if not found[slot] or count[] >= header.maxNumMergeCand
+            if not found[slot] or deref count >= header.maxNumMergeCand
             {
                 continue
             }
 
-            candidates[count[]] = motion[slot]
-            count[] += 1
+            candidates[deref count] = motion[slot]
+            deref count += 1
         }
     }
 
@@ -281,7 +281,7 @@ impl Decoder
     private mtd const sameMergeRegion(x0, y0, x1, y1: s32, level: u32)->bool => (x0 >> level) == (x1 >> level) and (y0 >> level) == (y1 >> level)
 
     // Reports whether two prediction blocks carry identical motion.
-    private mtd const sameMotion(left, right: const *PuMotion)->bool
+    private mtd const sameMotion(left, right: *const PuMotion)->bool
     {
         if left.predFlags != right.predFlags
         {
@@ -312,7 +312,7 @@ impl Decoder
     // Adds the combined bi-predictive merge candidates, clause 8.5.3.2.4.
     private mtd addCombinedMergeCandidates(candidates: [*] PuMotion, count: *u32, originalCount: u32)
     {
-        let header = &.header
+        let header = ref .header
         if originalCount >= header.maxNumMergeCand
         {
             return
@@ -320,10 +320,10 @@ impl Decoder
 
         let limit   = originalCount * (originalCount - 1)
         var combIdx = 0_u32
-        while combIdx < limit and count[] < header.maxNumMergeCand and combIdx < 12
+        while combIdx < limit and deref count < header.maxNumMergeCand and combIdx < 12
         {
-            let first  = &candidates[CombinedCandL0[combIdx]]
-            let second = &candidates[CombinedCandL1[combIdx]]
+            let first  = ref candidates[CombinedCandL0[combIdx]]
+            let second = ref candidates[CombinedCandL1[combIdx]]
             combIdx += 1
 
             if (first.predFlags & 1) == 0 or (second.predFlags & 2) == 0
@@ -351,20 +351,20 @@ impl Decoder
                 .predFlags = 3
             }
 
-            candidates[count[]] = combined
-            count[] += 1
+            candidates[deref count] = combined
+            deref count += 1
         }
     }
 
     // Fills the merge list with zero-motion candidates, clause 8.5.3.2.5.
     private mtd addZeroMergeCandidates(candidates: [*] PuMotion, count: *u32)
     {
-        let header = &.header
+        let header = ref .header
         let bi     = header.sliceType == SliceTypeB
         let usable = bi ? Math.min(.refList.count[0], .refList.count[1]) : .refList.count[0]
 
         var zeroIdx = 0_u32
-        while count[] < header.maxNumMergeCand
+        while deref count < header.maxNumMergeCand
         {
             var candidate: PuMotion
             let index = zeroIdx < usable ? cast(s8, zeroIdx) : 0_s8
@@ -376,8 +376,8 @@ impl Decoder
                 candidate.predFlags = 3
             }
 
-            candidates[count[]] = candidate
-            count[] += 1
+            candidates[deref count] = candidate
+            deref count += 1
             zeroIdx += 1
         }
     }
@@ -386,7 +386,7 @@ impl Decoder
     mtd temporalMotion(xPb, yPb, nPbW, nPbH: s32, list: u32, refIdx: s32)->TemporalMotion
     {
         var result: #returntype
-        let header = &.header
+        let header = ref .header
         if not header.temporalMvpEnabled
         {
             return result
@@ -499,10 +499,10 @@ impl Decoder
         let isScaled    = availableA0 or availableA1
 
         var mvA: [2] s16
-        var foundA = .neighbourPredictor(&mvA[0], xA0, yA0, availableA0, xA1, yA1, availableA1, list, refIdx, allowScaling: false)
+        var foundA = .neighbourPredictor(ref mvA[0], xA0, yA0, availableA0, xA1, yA1, availableA1, list, refIdx, allowScaling: false)
         if not foundA
         {
-            foundA = .neighbourPredictor(&mvA[0], xA0, yA0, availableA0, xA1, yA1, availableA1, list, refIdx, allowScaling: true)
+            foundA = .neighbourPredictor(ref mvA[0], xA0, yA0, availableA0, xA1, yA1, availableA1, list, refIdx, allowScaling: true)
         }
 
         let xB0         = xPb + nPbW
@@ -516,7 +516,7 @@ impl Decoder
         let availableB2 = .isAvailablePrediction(xCb, yCb, nCbS, xPb, yPb, nPbW, nPbH, partIdx, xB2, yB2)
 
         var mvB: [2] s16
-        var foundB = .neighbourPredictorB(&mvB[0], xB0, yB0, availableB0, xB1, yB1, availableB1, xB2, yB2, availableB2, list, refIdx, allowScaling: false)
+        var foundB = .neighbourPredictorB(ref mvB[0], xB0, yB0, availableB0, xB1, yB1, availableB1, xB2, yB2, availableB2, list, refIdx, allowScaling: false)
 
         // With nothing to the left, the above candidate takes the left slot and the above one is
         // derived again, this time allowed to scale, clause 8-186.
@@ -528,7 +528,7 @@ impl Decoder
                 mvA    = mvB
             }
 
-            foundB = .neighbourPredictorB(&mvB[0], xB0, yB0, availableB0, xB1, yB1, availableB1, xB2, yB2, availableB2, list, refIdx, allowScaling: true)
+            foundB = .neighbourPredictorB(ref mvB[0], xB0, yB0, availableB0, xB1, yB1, availableB1, xB2, yB2, availableB2, list, refIdx, allowScaling: true)
         }
 
         if foundA
@@ -673,7 +673,7 @@ impl Decoder
     }
 
     // Records the motion of one prediction block over the blocks it covers.
-    mtd storeMotion(xPb, yPb, nPbW, nPbH: s32, motion: const *PuMotion)
+    mtd storeMotion(xPb, yPb, nPbW, nPbH: s32, motion: *const PuMotion)
     {
         let blocksX = cast(u32, nPbW) >> MinBlockLog2
         let blocksY = cast(u32, nPbH) >> MinBlockLog2
@@ -683,7 +683,7 @@ impl Decoder
             let line = origin + cast(u64, row) * cast(u64, .gridWidth)
             for column in blocksX
             {
-                .motion[line + cast(u64, column)] = motion[]
+                .motion[line + cast(u64, column)] = deref motion
             }
         }
     }

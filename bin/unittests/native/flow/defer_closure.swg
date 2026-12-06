@@ -9,7 +9,7 @@ var plainValue: u32
 #test
 {
     var value = 0_u32
-    let body  = func|&value|()
+    let body  = func|ref value|()
     {
         defer value += 1
         value += 10
@@ -22,7 +22,7 @@ var plainValue: u32
 #test
 {
     var value = 0_u32
-    invoke(func|&value|()
+    invoke(func|ref value|()
     {
         defer value = value * 10 + 1
         scope
@@ -48,7 +48,7 @@ var plainValue: u32
 #test
 {
     var value = 0_u32
-    invoke(func|&value|()
+    invoke(func|ref value|()
     {
         defer value += 1
         value += 10

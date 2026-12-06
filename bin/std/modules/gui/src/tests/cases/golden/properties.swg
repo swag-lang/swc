@@ -11,9 +11,9 @@ struct PropAngleEditor {}
 
 impl IPropertyEditor for PropAngleEditor
 {
-    mtd impl canEdit(type: typeinfo?)->bool => type == PropHeadlessAngle
+    mtd impl canEdit(type: maybe typeinfo)->bool => type == PropHeadlessAngle
 
-    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem
+    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem
     {
         g_PropAngleEditorCalls += 1
 
@@ -59,16 +59,16 @@ func assertPropertyViewMenuAnchor(light: bool)
 
     host.notify(.ThemeChanged)
 
-    let panel = Wnd.create!{Wnd}(&host.root, {36, 40, 440, 280})
+    let panel = Wnd.create!{Wnd}(ref host.root, {36, 40, 440, 280})
     let ctrl  = PropertiesCtrl.create(panel, flags: .SearchBar)
     ctrl.dockStyle = .Center
     host.root.applyLayout()
     host.pump()
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, ctrl, light, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, ctrl, light, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -83,8 +83,8 @@ func assertPropertyViewMenuAnchor(light: bool)
         Swag.require(origin.x + body.x <= anchor.x)
         Swag.require(origin.x + body.right() >= anchor.right())
         let image = host.render()
-        Pixel.Testing.assertImageGolden(&image, light ? "properties.menu.light" : "properties.menu.dark")
-        checked[] = true
+        Pixel.Testing.assertImageGolden(ref image, light ? "properties.menu.light" : "properties.menu.dark")
+        deref checked = true
         popup.setEndModal("property-view-modified-only")
     }
 
@@ -122,7 +122,7 @@ func assertPropertyPresentationGolden(kind: PropertiesKind, name: string, light:
     data.opacity    = 0.4
     data.caption    = "Main card of the dashboard, in its long version"
 
-    let ctrl = PropertiesCtrl.create(&host.root, kind: kind, flags: .SearchBar)
+    let ctrl = PropertiesCtrl.create(ref host.root, kind: kind, flags: .SearchBar)
     ctrl.dockStyle = .Center
     ctrl.properties.setEditorWidth(280)
     if ctrl.properties.isGridLike()
@@ -137,7 +137,7 @@ func assertPropertyPresentationGolden(kind: PropertiesKind, name: string, light:
     ctrl.properties.setSelItem(findFieldItem(ctrl.properties, #nameof(PropGoldenData.visible)))
     ctrl.properties.focusNavigation()
     let image = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&image, Format.toString("%.%", name, light ? "paper" : "ink").toString())
+    Pixel.Testing.assertImageGolden(ref image, Format.toString("%.%", name, light ? "paper" : "ink").toString())
 }
 
 #[Swag.TestTag("golden")]
@@ -164,7 +164,7 @@ func assertPropertyPresentationGolden(kind: PropertiesKind, name: string, light:
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let prop = Properties.create(&host.root, {12, 12, 496, 436}, .Condensed)
+    let prop = Properties.create(ref host.root, {12, 12, 496, 436}, .Condensed)
     prop.addStruct(data, "Settings")
     host.root.applyLayout()
     host.pump()
@@ -182,7 +182,7 @@ func assertPropertyPresentationGolden(kind: PropertiesKind, name: string, light:
     Swag.require(combo.isHot)
 
     let image = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&image, "properties.condensed.editing.paper")
+    Pixel.Testing.assertImageGolden(ref image, "properties.condensed.editing.paper")
 }
 
 // The section list with its counts, the search and the presentation menu open over the grid,
@@ -199,7 +199,7 @@ func assertPropertiesCtrlGolden(light: bool)
 
     var data: PropCtrlGoldenData
     data.opacity = 0.6
-    let ctrl = PropertiesCtrl.create(&host.root, kind: .Grid, flags: .SectionNavigation | .SearchBar)
+    let ctrl = PropertiesCtrl.create(ref host.root, kind: .Grid, flags: .SectionNavigation | .SearchBar)
     ctrl.dockStyle = .Center
     ctrl.addStruct(data)
     host.root.applyLayout()
@@ -209,17 +209,17 @@ func assertPropertiesCtrlGolden(light: bool)
     host.settleAnimations(ctrl, 6)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, light, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, light, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
         let popup = unwrap host.capturedPopupMenu()
         let image = host.render()
-        Pixel.Testing.assertImageGolden(&image, light ? "properties.ctrl.paper" : "properties.ctrl.ink")
-        checked[] = true
+        Pixel.Testing.assertImageGolden(ref image, light ? "properties.ctrl.paper" : "properties.ctrl.ink")
+        deref checked = true
         popup.setEndModal("property-view-panel")
     }
 

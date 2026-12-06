@@ -423,12 +423,11 @@ namespace
 
     void appendOpaqueStringStorage(Utf8& result, const OpaqueStringSlot& slot, std::string_view eol)
     {
-        result += std::format("    internal swagOpaqueString{}: string", slot.offset);
         if (!slot.value.ptr)
-            result += "? = null";
+            result += std::format("    internal swagOpaqueString{}: maybe string = null", slot.offset);
         else
         {
-            result += " = ";
+            result += std::format("    internal swagOpaqueString{}: string = ", slot.offset);
             appendModuleApiStringLiteral(result, {slot.value.ptr, slot.value.length});
         }
 

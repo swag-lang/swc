@@ -16,7 +16,7 @@ using Swag, Core
         samples[i] = 0.9
     }
 
-    let {a: low, b: high} = Image.estimatePercentiles(&samples, 5000, 0, 1)
+    let {a: low, b: high} = Image.estimatePercentiles(ref samples, 5000, 0, 1)
     Swag.require(low == 0.1 and high == 0.9)
 
     for i in 0 to 903
@@ -29,11 +29,11 @@ using Swag, Core
         samples[i] = 0.1
     }
 
-    let {a: reversedLow, b: reversedHigh} = Image.estimatePercentiles(&samples, 5000, 0, 1)
+    let {a: reversedLow, b: reversedHigh} = Image.estimatePercentiles(ref samples, 5000, 0, 1)
     Swag.require(reversedLow == 0.1 and reversedHigh == 0.9)
 
     var smallSamples: Array!{f32}   = [0.8, 0.2, 0.5]
-    let {a: smallLow, b: smallHigh} = Image.estimatePercentiles(&smallSamples, 3, 0, 1)
+    let {a: smallLow, b: smallHigh} = Image.estimatePercentiles(ref smallSamples, 3, 0, 1)
     Swag.require(smallLow == 0.2 and smallHigh == 0.8)
 }
 

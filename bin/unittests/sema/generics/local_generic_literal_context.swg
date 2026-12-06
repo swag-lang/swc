@@ -1,8 +1,8 @@
 #global private
 
-func(U) localStructExplicitLiteral()->u16
+func localStructExplicitLiteral!{U}()->u16
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -11,9 +11,9 @@ func(U) localStructExplicitLiteral()->u16
     return data.value
 }
 
-func(U) localStructImplicitLiteral(value: U)->U
+func localStructImplicitLiteral!{U}(value: U)->U
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -22,9 +22,9 @@ func(U) localStructImplicitLiteral(value: U)->U
     return data.value
 }
 
-func(U) localUnionExplicitLiteral()->u16
+func localUnionExplicitLiteral!{U}()->u16
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32
@@ -34,9 +34,9 @@ func(U) localUnionExplicitLiteral()->u16
     return data.value
 }
 
-func(U) localUnionImplicitLiteral(value: U)->U
+func localUnionImplicitLiteral!{U}(value: U)->U
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32

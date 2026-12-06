@@ -18,7 +18,7 @@ impl RuntimeIndexAssignBox
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
         where op == .AddAssign or op == .MulAssign
     {
         .writes += 1
@@ -34,7 +34,7 @@ impl RuntimeIndexAssignBox
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: u32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: u32)
         where op == .ShlAssign
     {
         .shifts        += 1
@@ -52,7 +52,7 @@ struct RuntimeWriteOnlyIndexAssignBox
 impl RuntimeWriteOnlyIndexAssignBox
 {
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
         where op == .AddAssign
     {
         .writes += 1
@@ -80,11 +80,11 @@ impl RuntimeRefIndexAssignBox
     mtd opIndexPtr(index: s32)->*s32
     {
         .reads += 1
-        return &.values[index]
+        return ref .values[index]
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
         where op == .AddAssign
     {
         .writes        += 1
@@ -105,11 +105,11 @@ impl RuntimeMultiIndexAssignBox
     mtd opIndexPtr(row: s32, col: s32)->*s32
     {
         .reads += 1
-        return &.values[row * 2 + col]
+        return ref .values[row * 2 + col]
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opIndexAssign(row: s32, col: s32, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(row: s32, col: s32, value: s32)
         where op == .AddAssign
     {
         .writes += 1

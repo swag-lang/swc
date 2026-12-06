@@ -31,7 +31,7 @@ func encoderFrame(width, height: s32, changeX = -1_s32, changeY = -1_s32)->Nv12F
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -54,7 +54,7 @@ func encoderScrolledFrame(width, height, shiftX, shiftY: s32)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -71,7 +71,7 @@ func encoderSolidFrame(width, height: s32, red, green, blue: u8)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -95,7 +95,7 @@ func encoderBrightnessTiles(width, height, bright: s32)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -117,7 +117,7 @@ func encoderGrayPixel(x, y: s32)->Nv12Frame fail
 
     let image = Image.create(16, 16, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -139,11 +139,11 @@ func encoderGrayNoise(seed: u64)->Nv12Frame fail
 
     let image = Image.create(32, 32, .RGB8, rgb.toSlice())
     var frame: Nv12Frame
-    try frame.convertFrom(&image)
+    try frame.convertFrom(ref image)
     return frame
 }
 
-func requireEncodedNv12(original: const *Nv12Frame, decoded: const *PlanarFrame)
+func requireEncodedNv12(original: *const Nv12Frame, decoded: *const PlanarFrame)
 {
     Swag.require(decoded.width == original.width and decoded.height == original.height)
     Swag.require(decoded.chromaShift == 1)
@@ -262,24 +262,24 @@ private impl Nv12Frame
     reversed.encoderTint(-1, 1)
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let positive = expect encoder.encode(&tint, 3_000, 3_000)
+    let positive = expect encoder.encode(ref tint, 3_000, 3_000)
     Swag.require(positive.bytes.count < key.bytes.count / 4)
     expect writer.addPacket(positive)
-    let negative = expect encoder.encode(&reversed, 6_000, 3_000)
+    let negative = expect encoder.encode(ref reversed, 6_000, 3_000)
     Swag.require(negative.bytes.count < key.bytes.count / 4)
     expect writer.addPacket(negative)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&tint, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&reversed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref tint, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref reversed, ref decoded)
 }
 
 // Chroma DC combines with a luma DC fade; an isolated nonuniform chroma edit falls back to PCM.
@@ -294,24 +294,24 @@ private impl Nv12Frame
     nonuniform.encoderChangeFirstChroma()
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let combined = expect encoder.encode(&mixed, 3_000, 3_000)
+    let combined = expect encoder.encode(ref mixed, 3_000, 3_000)
     Swag.require(combined.bytes.count < key.bytes.count / 2)
     expect writer.addPacket(combined)
-    let fallback = expect encoder.encode(&nonuniform, 6_000, 3_000)
+    let fallback = expect encoder.encode(ref nonuniform, 6_000, 3_000)
     Swag.require(fallback.bytes.count > combined.bytes.count)
     expect writer.addPacket(fallback)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&mixed, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&nonuniform, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref mixed, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref nonuniform, ref decoded)
 }
 
 // All four chroma DC coefficients can be nonzero when color changes by 4x4 quadrant.
@@ -324,24 +324,24 @@ private impl Nv12Frame
     changed.encoderTintQuadrants()
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let quadrant = expect encoder.encode(&changed, 3_000, 3_000)
+    let quadrant = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(quadrant.bytes.count < key.bytes.count / 2)
     expect writer.addPacket(quadrant)
-    let back = expect encoder.encode(&base, 6_000, 3_000)
+    let back = expect encoder.encode(ref base, 6_000, 3_000)
     Swag.require(back.bytes.count < key.bytes.count / 2)
     expect writer.addPacket(back)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&changed, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&base, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref changed, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref base, ref decoded)
 }
 
 // Isolated chroma changes use AC when their inverse transform is exact, and PCM otherwise.
@@ -352,20 +352,20 @@ private impl Nv12Frame
     let base    = expect encoderFrame(16, 16)
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
     for delta in 1_u32 until 9
     {
         var changed = expect encoderFrame(16, 16)
         changed.encoderChangeFirstChroma(cast(s32, delta))
-        let packet = expect encoder.encode(&changed, cast(u64, delta * 2 - 1) * 3_000, 3_000)
+        let packet = expect encoder.encode(ref changed, cast(u64, delta * 2 - 1) * 3_000, 3_000)
         if delta == 2 or delta == 3 or delta == 4 or delta == 6 or delta == 7 or delta == 8
         {
             Swag.require(packet.bytes.count < key.bytes.count / 2)
         }
 
         expect writer.addPacket(packet)
-        let back = expect encoder.encode(&base, cast(u64, delta * 2) * 3_000, 3_000)
+        let back = expect encoder.encode(ref base, cast(u64, delta * 2) * 3_000, 3_000)
         expect writer.addPacket(back)
     }
 
@@ -375,16 +375,16 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 17_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
         if index % 2 == 0
         {
-            requireEncodedNv12(&base, &decoded)
+            requireEncodedNv12(ref base, ref decoded)
         }
         else
         {
             var changed = expect encoderFrame(16, 16)
             changed.encoderChangeFirstChroma(cast(s32, (index + 1) / 2))
-            requireEncodedNv12(&changed, &decoded)
+            requireEncodedNv12(ref changed, ref decoded)
         }
     }
 }
@@ -399,24 +399,24 @@ private impl Nv12Frame
     changed.encoderChangeEachMbChroma(2)
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let partial = expect encoder.encode(&changed, 3_000, 3_000)
+    let partial = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(partial.bytes.count < key.bytes.count / 4)
     expect writer.addPacket(partial)
-    let back = expect encoder.encode(&base, 6_000, 3_000)
+    let back = expect encoder.encode(ref base, 6_000, 3_000)
     Swag.require(back.bytes.count < key.bytes.count / 4)
     expect writer.addPacket(back)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&changed, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&base, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref changed, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref base, ref decoded)
 }
 
 // Luma and chroma AC coexist in one inter macroblock without changing the reference.
@@ -429,22 +429,22 @@ private impl Nv12Frame
     mixed.encoderChangeFirstChroma(2)
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let changed = expect encoder.encode(&mixed, 3_000, 3_000)
+    let changed = expect encoder.encode(ref mixed, 3_000, 3_000)
     Swag.require(changed.bytes.count < key.bytes.count / 2)
     expect writer.addPacket(changed)
-    expect writer.addPacket(expect encoder.encode(&base, 6_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref base, 6_000, 3_000))
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&mixed, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&base, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref mixed, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref base, ref decoded)
 }
 
 // Strong but uniform 4x4 deltas must retain their compact DC residuals.
@@ -457,19 +457,19 @@ private impl Nv12Frame
     changed.encoderAlternatingBlockDc(80)
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let dc = expect encoder.encode(&changed, 3_000, 3_000)
+    let dc = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(dc.bytes.count < key.bytes.count)
     expect writer.addPacket(dc)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&changed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref changed, ref decoded)
 }
 
 // A repeated high-frequency 4x4 pattern can still be cheaper than I_PCM.
@@ -482,19 +482,19 @@ private impl Nv12Frame
     changed.encoderCheckerboardAc(80)
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     expect writer.addPacket(key)
-    let ac = expect encoder.encode(&changed, 3_000, 3_000)
+    let ac = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(ac.bytes.count < key.bytes.count)
     expect writer.addPacket(ac)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&changed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref changed, ref decoded)
 }
 
 // PCM, unchanged P-skip, a changed edge macroblock, and a new IDR all round-trip exactly.
@@ -507,20 +507,20 @@ private impl Nv12Frame
     var encoder = expect H264.Encoder.create(34, 18, keyInterval: 3)
     var writer  = expect Mp4.FragmentedWriter.create(path, 34, 18, 90_000, encoder.decoderConfig())
 
-    let firstPacket = expect encoder.encode(&first, 0, 3_000)
+    let firstPacket = expect encoder.encode(ref first, 0, 3_000)
     Swag.require(firstPacket.isKeyFrame)
     let firstSize = firstPacket.bytes.count
     expect writer.addPacket(firstPacket)
 
-    let still = expect encoder.encode(&first, 3_000, 3_000)
+    let still = expect encoder.encode(ref first, 3_000, 3_000)
     Swag.require(not still.isKeyFrame and still.bytes.count < firstSize / 20)
     expect writer.addPacket(still)
 
-    let partial = expect encoder.encode(&changed, 6_000, 3_000)
+    let partial = expect encoder.encode(ref changed, 6_000, 3_000)
     Swag.require(not partial.isKeyFrame and partial.bytes.count < firstSize / 2)
     expect writer.addPacket(partial)
 
-    let refreshed = expect encoder.encode(&changed, 9_000, 3_000)
+    let refreshed = expect encoder.encode(ref changed, 9_000, 3_000)
     Swag.require(refreshed.isKeyFrame and refreshed.bytes.count > partial.bytes.count)
     expect writer.addPacket(refreshed)
     expect writer.end()
@@ -531,8 +531,8 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 4_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        requireEncodedNv12(index < 2 ? &first : &changed, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        requireEncodedNv12(index < 2 ? ref first : ref changed, ref decoded)
     }
 }
 
@@ -542,26 +542,26 @@ private impl Nv12Frame
     var encoder   = expect H264.Encoder.create(32, 16)
     let frame     = expect encoderFrame(32, 16)
     let wrong     = expect encoderFrame(34, 16)
-    let first     = expect encoder.encode(&frame, 0, 1_000)
+    let first     = expect encoder.encode(ref frame, 0, 1_000)
     let firstSize = first.bytes.count
     var rejected: Swag.Error
-    discard catch encoder.encode(&wrong, 1_000, 1_000) as rejected
+    discard catch encoder.encode(ref wrong, 1_000, 1_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch encoder.encode(&frame, 500, 1_000) as rejected
+    discard catch encoder.encode(ref frame, 500, 1_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch encoder.encode(&frame, 1_000, 0) as rejected
+    discard catch encoder.encode(ref frame, 1_000, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch encoder.encode(&frame, Swag.U64.Max, 1) as rejected
+    discard catch encoder.encode(ref frame, Swag.U64.Max, 1) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(first.bytes.count == firstSize)
-    let next = expect encoder.encode(&frame, 1_000, 1_000)
+    let next = expect encoder.encode(ref frame, 1_000, 1_000)
     Swag.require(not next.isKeyFrame and next.bytes.count < firstSize / 20)
 
-    discard catch H264.Encoder.create(31, 16) as rejected
+    discard catch H264.Encoder.create(31, 16) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(32, 16, keyInterval: 0) as rejected
+    discard catch H264.Encoder.create(32, 16, keyInterval: 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(4096, 4096) as rejected
+    discard catch H264.Encoder.create(4096, 4096) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -575,30 +575,30 @@ private impl Nv12Frame
     let middle    = expect encoderFrame(50, 34, 24, 20)
     var encoder   = expect H264.Encoder.create(50, 34, keyInterval: 10)
     var writer    = expect Mp4.FragmentedWriter.create(path, 50, 34, 90_000, encoder.decoderConfig())
-    let first     = expect encoder.encode(&base, 0, 3_000)
+    let first     = expect encoder.encode(ref base, 0, 3_000)
     let firstSize = first.bytes.count
     expect writer.addPacket(first)
-    let changedStart = expect encoder.encode(&start, 3_000, 3_000)
+    let changedStart = expect encoder.encode(ref start, 3_000, 3_000)
     Swag.require(changedStart.bytes.count < firstSize / 2)
     expect writer.addPacket(changedStart)
-    let changedMiddle = expect encoder.encode(&middle, 6_000, 3_000)
+    let changedMiddle = expect encoder.encode(ref middle, 6_000, 3_000)
     let changedSize   = changedMiddle.bytes.count
     expect writer.addPacket(changedMiddle)
-    let unchanged = expect encoder.encode(&middle, 9_000, 3_000)
+    let unchanged = expect encoder.encode(ref middle, 9_000, 3_000)
     Swag.require(unchanged.bytes.count < changedSize / 20)
     expect writer.addPacket(unchanged)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&start, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&middle, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 3)
-    requireEncodedNv12(&middle, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref start, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref middle, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 3)
+    requireEncodedNv12(ref middle, ref decoded)
 }
 
 // The smallest cropped picture survives the PCM and skip paths.
@@ -609,15 +609,15 @@ private impl Nv12Frame
     let frame   = expect encoderFrame(2, 2)
     var encoder = expect H264.Encoder.create(2, 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 2, 2, 1_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&frame, 0, 40))
-    expect writer.addPacket(expect encoder.encode(&frame, 80, 40))
+    expect writer.addPacket(expect encoder.encode(ref frame, 0, 40))
+    expect writer.addPacket(expect encoder.encode(ref frame, 80, 40))
     expect writer.end()
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 2)
     Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(1), 0.08, 0.000001))
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&frame, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref frame, ref decoded)
 }
 
 // An IDR before the eight-bit frame number wraps leaves later pictures independently seekable.
@@ -630,7 +630,7 @@ private impl Nv12Frame
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 30_000, encoder.decoderConfig())
     for index in 257_u64
     {
-        let packet = expect encoder.encode(&frame, index * 1_000, 1_000)
+        let packet = expect encoder.encode(ref frame, index * 1_000, 1_000)
         Swag.require(packet.isKeyFrame == (index == 0 or index == 255))
         expect writer.addPacket(packet)
     }
@@ -640,10 +640,10 @@ private impl Nv12Frame
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 257)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 254)
-    requireEncodedNv12(&frame, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 256)
-    requireEncodedNv12(&frame, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 254)
+    requireEncodedNv12(ref frame, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 256)
+    requireEncodedNv12(ref frame, ref decoded)
 }
 
 // Vertical and horizontal screen scrolls use exact inter prediction for most blocks.
@@ -657,35 +657,35 @@ private impl Nv12Frame
     let smallScroll = expect encoderScrolledFrame(128, 128, 16, 18)
     var encoder     = expect H264.Encoder.create(128, 128, keyInterval: 10)
     var writer      = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
-    let key         = expect encoder.encode(&first, 0, 3_000)
+    let key         = expect encoder.encode(ref first, 0, 3_000)
     let keySize     = key.bytes.count
     expect writer.addPacket(key)
-    let movedDown = expect encoder.encode(&vertical, 3_000, 3_000)
+    let movedDown = expect encoder.encode(ref vertical, 3_000, 3_000)
     Swag.require(movedDown.bytes.count < keySize / 3)
     expect writer.addPacket(movedDown)
-    let movedRight = expect encoder.encode(&diagonal, 6_000, 3_000)
+    let movedRight = expect encoder.encode(ref diagonal, 6_000, 3_000)
     Swag.require(movedRight.bytes.count < keySize / 3)
     expect writer.addPacket(movedRight)
-    let still = expect encoder.encode(&diagonal, 9_000, 3_000)
+    let still = expect encoder.encode(ref diagonal, 9_000, 3_000)
     Swag.require(still.bytes.count < keySize / 20)
     expect writer.addPacket(still)
-    let twoPixels = expect encoder.encode(&smallScroll, 12_000, 3_000)
+    let twoPixels = expect encoder.encode(ref smallScroll, 12_000, 3_000)
     Swag.require(twoPixels.bytes.count < keySize / 3)
     expect writer.addPacket(twoPixels)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&first, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&vertical, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&diagonal, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 3)
-    requireEncodedNv12(&diagonal, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 4)
-    requireEncodedNv12(&smallScroll, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref first, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref vertical, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref diagonal, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 3)
+    requireEncodedNv12(ref diagonal, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 4)
+    requireEncodedNv12(ref smallScroll, ref decoded)
 }
 
 // When there is no exact whole-pixel match, a changed P picture retains exact samples.
@@ -697,17 +697,17 @@ private impl Nv12Frame
     let changed = expect encoderScrolledFrame(64, 64, 1, 1)
     var encoder = expect H264.Encoder.create(64, 64)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&first, 0, 3_000)
+    let key     = expect encoder.encode(ref first, 0, 3_000)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
-    let fallback = expect encoder.encode(&changed, 3_000, 3_000)
+    let fallback = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(fallback.bytes.count > keySize / 2)
     expect writer.addPacket(fallback)
     expect writer.end()
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&changed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref changed, ref decoded)
 }
 
 // A flat-color key picture and a full-screen color change avoid raw PCM beyond the first block.
@@ -719,25 +719,25 @@ private impl Nv12Frame
     let changed = expect encoderSolidFrame(128, 128, 200, 50, 30)
     var encoder = expect H264.Encoder.create(128, 128, keyInterval: 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&first, 0, 3_000)
+    let key     = expect encoder.encode(ref first, 0, 3_000)
     Swag.require(key.bytes.count < 2_000)
     expect writer.addPacket(key)
-    let recolored = expect encoder.encode(&changed, 3_000, 3_000)
+    let recolored = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(recolored.bytes.count < 2_000)
     expect writer.addPacket(recolored)
-    let newKey = expect encoder.encode(&changed, 6_000, 3_000)
+    let newKey = expect encoder.encode(ref changed, 6_000, 3_000)
     Swag.require(newKey.isKeyFrame and newKey.bytes.count < 2_000)
     expect writer.addPacket(newKey)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireEncodedNv12(&first, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&changed, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&changed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireEncodedNv12(ref first, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref changed, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref changed, ref decoded)
 }
 
 // A screen-wide luma brightness change uses quantized DC residuals without reference drift.
@@ -751,22 +751,22 @@ private impl Nv12Frame
     let highlight = expect encoderBrightnessTiles(128, 128, 20)
     var encoder   = expect H264.Encoder.create(128, 128, keyInterval: 5)
     var writer    = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
-    let key       = expect encoder.encode(&base, 0, 3_000)
+    let key       = expect encoder.encode(ref base, 0, 3_000)
     let keySize   = key.bytes.count
     expect writer.addPacket(key)
-    let fade = expect encoder.encode(&brighter, 3_000, 3_000)
+    let fade = expect encoder.encode(ref brighter, 3_000, 3_000)
     Swag.require(fade.bytes.count < keySize / 3)
     expect writer.addPacket(fade)
-    let secondFade = expect encoder.encode(&brightest, 6_000, 3_000)
+    let secondFade = expect encoder.encode(ref brightest, 6_000, 3_000)
     Swag.require(secondFade.bytes.count < keySize / 3)
     expect writer.addPacket(secondFade)
-    let boosted = expect encoder.encode(&highlight, 9_000, 3_000)
+    let boosted = expect encoder.encode(ref highlight, 9_000, 3_000)
     Swag.require(boosted.bytes.count < keySize / 3)
     expect writer.addPacket(boosted)
-    let dimmed = expect encoder.encode(&base, 12_000, 3_000)
+    let dimmed = expect encoder.encode(ref base, 12_000, 3_000)
     Swag.require(dimmed.bytes.count < keySize / 3)
     expect writer.addPacket(dimmed)
-    let refreshed = expect encoder.encode(&base, 15_000, 3_000)
+    let refreshed = expect encoder.encode(ref base, 15_000, 3_000)
     Swag.require(refreshed.isKeyFrame)
     expect writer.addPacket(refreshed)
     expect writer.end()
@@ -775,10 +775,10 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 6_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        let source = index == 1 ? &brighter :
-                     (index == 2 ? &brightest : (index == 3 ? &highlight : &base))
-        requireEncodedNv12(source, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        let source = index == 1 ? ref brighter :
+                     (index == 2 ? ref brightest : (index == 3 ? ref highlight : ref base))
+        requireEncodedNv12(source, ref decoded)
     }
 }
 
@@ -791,23 +791,23 @@ private impl Nv12Frame
     let light   = expect encoderSolidFrame(16, 16, 255, 255, 255)
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&dark, 0, 3_000)
+    let key     = expect encoder.encode(ref dark, 0, 3_000)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
-    let up = expect encoder.encode(&light, 3_000, 3_000)
+    let up = expect encoder.encode(ref light, 3_000, 3_000)
     Swag.require(up.bytes.count < keySize / 2)
     expect writer.addPacket(up)
-    let down = expect encoder.encode(&dark, 6_000, 3_000)
+    let down = expect encoder.encode(ref dark, 6_000, 3_000)
     Swag.require(down.bytes.count < keySize / 2)
     expect writer.addPacket(down)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&light, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&dark, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref light, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref dark, ref decoded)
 }
 
 // A changed pixel exercises AC transform coefficients and CAVLC without a reference drift.
@@ -820,23 +820,23 @@ private impl Nv12Frame
     let next    = expect encoderGrayPixel(12, 4)
     var encoder = expect H264.Encoder.create(16, 16)
     var writer  = expect Mp4.FragmentedWriter.create(path, 16, 16, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 3_000)
+    let key     = expect encoder.encode(ref base, 0, 3_000)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
-    let partial = expect encoder.encode(&first, 3_000, 3_000)
+    let partial = expect encoder.encode(ref first, 3_000, 3_000)
     Swag.require(partial.bytes.count < keySize / 2)
     expect writer.addPacket(partial)
-    let moved = expect encoder.encode(&next, 6_000, 3_000)
+    let moved = expect encoder.encode(ref next, 6_000, 3_000)
     Swag.require(moved.bytes.count < keySize / 2)
     expect writer.addPacket(moved)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireEncodedNv12(&first, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireEncodedNv12(&next, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireEncodedNv12(ref first, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireEncodedNv12(ref next, ref decoded)
 }
 
 // Alternating textured gray pictures mix exact AC residuals and PCM fallback across IDRs.
@@ -849,7 +849,7 @@ private impl Nv12Frame
     for index in 16_u64
     {
         let frame = expect encoderGrayNoise(index)
-        expect writer.addPacket(expect encoder.encode(&frame, index * 3_000, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref frame, index * 3_000, 3_000))
     }
 
     expect writer.end()
@@ -860,7 +860,7 @@ private impl Nv12Frame
     for index in 16_u64
     {
         let original = expect encoderGrayNoise(index)
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        requireEncodedNv12(&original, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        requireEncodedNv12(ref original, ref decoded)
     }
 }

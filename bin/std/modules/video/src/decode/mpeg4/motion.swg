@@ -89,7 +89,7 @@ func wrapVector(value: s32, fcode: u32)->s32
 //
 // The sum is divided by twice the number of contributing blocks, and what the division leaves
 // over rounds through the table for that count.
-func chromaVector(vectors: const [..] Vector)->Vector
+func chromaVector(vectors: [..] const Vector)->Vector
 {
     let count = vectors.count
     var sum: Vector
@@ -99,7 +99,7 @@ func chromaVector(vectors: const [..] Vector)->Vector
         sum.y += vector.y
     }
 
-    let table: const [..] u8 = count == 4 ? ChromaRoundFourBlocks
+    let table: [..] const u8 = count == 4 ? ChromaRoundFourBlocks
                                : (count == 3 ? ChromaRoundThreeBlocks
                                   : (count == 2 ? ChromaRoundTwoBlocks : ChromaRoundOneBlock))
     let span = 4_s32 * cast(s32, count)
@@ -114,7 +114,7 @@ func chromaVector(vectors: const [..] Vector)->Vector
 //
 // The residue has to stay positive for a vector pointing up or left, so the division floors
 // rather than truncating.
-private func reduceChroma(sum, span: s32, table: const [..] u8)->s32
+private func reduceChroma(sum, span: s32, table: [..] const u8)->s32
 {
     var whole   = sum / span
     var residue = sum % span
@@ -131,9 +131,9 @@ private func reduceChroma(sum, span: s32, table: const [..] u8)->s32
 private const BlockSize = 8_u64
 
 #[Swag.Inline]
-func loadPixels(source: const [*] u8)->Math.Simd.U8x16
+func loadPixels(source: [*] const u8)->Math.Simd.U8x16
 {
-    return cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u64, source)[0]))
+    return cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u64, source)[0]))
 }
 
 #[Swag.Inline]
@@ -150,7 +150,7 @@ private func interpolatePair(a, b: Math.Simd.U8x16, rounding: u32)->Math.Simd.U8
 //
 // Rounding control shifts every average by half a level, which is what keeps a long chain of
 // predicted pictures from drifting.
-func compensate(destination: [*] u8, destinationStride: u64, source: const [*] u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
+func compensate(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
 {
     // A vector may point outside the picture. Clamp to where the replicated edge still
     // supplies a whole block and the extra sample needed for half-sample interpolation.
@@ -166,7 +166,7 @@ func compensate(destination: [*] u8, destinationStride: u64, source: const [*] u
     {
         for row in BlockSize
         {
-            cast([*] u64, destination + row * destinationStride)[0] = cast(const [*] u64, first + row * sourceStride)[0]
+            cast([*] u64, destination + row * destinationStride)[0] = cast([*] const u64, first + row * sourceStride)[0]
         }
 
         return
@@ -202,7 +202,7 @@ func compensate(destination: [*] u8, destinationStride: u64, source: const [*] u
 // Averages a second prediction into a block that already holds the first.
 //
 // A bidirectional block is the mean of what its two references say, rounded up, clause 7.6.7.
-func blendInto(destination: [*] u8, destinationStride: u64, source: const [*] u8, sourceStride: u64)
+func blendInto(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceStride: u64)
 {
     for row in BlockSize
     {

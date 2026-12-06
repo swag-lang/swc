@@ -7,7 +7,7 @@ internal impl NativeRenderOgl
     // Creates a rendering context for a window handle.
     //
     // When `mainRC` is provided, it is borrowed instead of creating a new context.
-    mtd createWindowContext(hWnd: const *void?, width, height: s32, mainRC: const *void? = null)->OglContext fail
+    mtd createWindowContext(hWnd: maybe *const void, width, height: s32, mainRC: maybe *const void = null)->OglContext fail
     {
         var nativeWindow = cast(HWND, hWnd)
         let ownsWindow   = not nativeWindow or (GetWindowLongPtrW(nativeWindow, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
@@ -31,27 +31,27 @@ internal impl NativeRenderOgl
 
         let dc = GetDC(nativeWindow)
         defer #fail ReleaseDC(nativeWindow, dc)
-        var result = try .createContextForDeviceContext(cast(const *void?, dc), width, height, mainRC)
-        result.hWnd       = cast(const *void?, nativeWindow)
+        var result = try .createContextForDeviceContext(cast(maybe *const void, dc), width, height, mainRC)
+        result.hWnd       = cast(maybe *const void, nativeWindow)
         result.ownsDC     = true
         result.ownsWindow = ownsWindow
         return result
     }
 
     // Creates a rendering context for an environment window.
-    mtd createContext(window: *Env.Window, width, height: s32, mainRC: HGLRC = null)->OglContext fail => try .createWindowContext(window.nativeRenderHandle(), width, height, cast(const *void?, mainRC))
+    mtd createContext(window: *Env.Window, width, height: s32, mainRC: HGLRC = null)->OglContext fail => try .createWindowContext(window.nativeRenderHandle(), width, height, cast(maybe *const void, mainRC))
 
     // Creates a rendering context for an existing device context.
     //
     // The device context remains caller-owned. A supplied `mainRC` is borrowed.
-    mtd createDeviceContext(hdc: HDC, width, height: s32, mainRC: HGLRC = null)->OglContext fail => try .createContextForDeviceContext(cast(const *void?, hdc), width, height, cast(const *void?, mainRC))
+    mtd createDeviceContext(hdc: HDC, width, height: s32, mainRC: HGLRC = null)->OglContext fail => try .createContextForDeviceContext(cast(maybe *const void, hdc), width, height, cast(maybe *const void, mainRC))
 
     // Establishes the pixel format and the rendering context of a device context.
     //
     // 'HWND' and 'HDC' are the same handle type, so the two public overloads above cannot be
     // told apart at a call site. Everything that needs this work calls it here by its own name
     // instead of picking between them.
-    private mtd createContextForDeviceContext(hdc: const *void?, width, height: s32, mainRC: const *void?)->OglContext fail
+    private mtd createContextForDeviceContext(hdc: maybe *const void, width, height: s32, mainRC: maybe *const void)->OglContext fail
     {
         var result: #returntype
         result.hDC    = hdc
@@ -72,10 +72,10 @@ internal impl NativeRenderOgl
         pfd.cColorBits   = 24
         pfd.cAlphaBits   = 8
         let nativeDC = cast(HDC, hdc)
-        let pf       = try ChoosePixelFormat(nativeDC, &pfd)
-        try SetPixelFormat(nativeDC, pf, &pfd)
+        let pf       = try ChoosePixelFormat(nativeDC, ref pfd)
+        try SetPixelFormat(nativeDC, pf, ref pfd)
 
-        result.hRC    = mainRC orelse cast(const *void?, try .createSharedContext(nativeDC))
+        result.hRC    = mainRC orelse cast(maybe *const void, try .createSharedContext(nativeDC))
         result.ownsRC = mainRC == null
 
         return result
@@ -125,7 +125,7 @@ internal impl NativeRenderOgl
     // Replaces the lost shared context of `contexts` and returns the new one.
     //
     // Makes the replacement current before publishing it to the drawables.
-    mtd replaceLostContext(contexts: const [..] *OglContext, lost: const *void?)->const *void? fail
+    mtd replaceLostContext(contexts: [..] const (*OglContext), lost: maybe *const void)->maybe *const void fail
     {
         let dc = cast(HDC, contexts[0].hDC)
         let previousNotifiesReset = .notifiesReset
@@ -136,10 +136,10 @@ internal impl NativeRenderOgl
         catch Ogl.wglDeleteContext(cast(HGLRC, lost))
         for index in contexts.count
         {
-            contexts[index].hRC = cast(const *void?, replacement)
+            contexts[index].hRC = cast(maybe *const void, replacement)
         }
 
-        return cast(const *void?, replacement)
+        return cast(maybe *const void, replacement)
     }
 
     // Releases native resources owned by `rc`.
@@ -163,7 +163,7 @@ internal impl NativeRenderOgl
     }
 
     // Deletes a renderer-owned shared OpenGL context after its last drawable is gone.
-    mtd deleteContextHandle(hRC: const *void?)
+    mtd deleteContextHandle(hRC: maybe *const void)
     {
         catch wglDeleteContext(cast(HGLRC, hRC))
     }

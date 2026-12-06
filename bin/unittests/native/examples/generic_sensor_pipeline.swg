@@ -8,14 +8,14 @@ struct Celsius {}
 struct PercentHumidity {}
 struct Kilopascal {}
 
-struct(T) SafeBand
+struct SafeBand!{T}
     where T == f32 or T == f64
 {
     low:  T
     high: T
 }
 
-func(T) clampToBand(value: T, band: SafeBand!{T})->T
+func clampToBand!{T}(value: T, band: SafeBand!{T})->T
     where T == f32 or T == f64
 {
     if value < band.low
@@ -29,14 +29,14 @@ func(T) clampToBand(value: T, band: SafeBand!{T})->T
     return value
 }
 
-func(T, U = T) interpolate(a: T, b: U, ratio: T)->T
+func interpolate!{T, U = T}(a: T, b: U, ratio: T)->T
     where T == U
     where T == f32 or T == f64
 {
     return a + (b - a) * ratio
 }
 
-struct(Unit, T, Count: s32) TelemetrySeries
+struct TelemetrySeries!{Unit, T, Count: s32}
     where Count >= 2
     where T == f32 or T == f64
 {
@@ -63,7 +63,7 @@ impl TelemetrySeries
         return calibrated
     }
 
-    func(const Index: s32) sample(const me)->T
+    func sample!{Index: s32}(const me)->T
         where Index >= 0
         where Index < Count
     {
@@ -89,19 +89,19 @@ impl TelemetrySeries
         return interpolate!{T}(.samples[oldestIndex], .samples[newestIndex], cast(T, 0.5))
     }
 
-    func(U = Unit) sameUnit(const me, other: U)->bool
+    func sameUnit!{U = Unit}(const me, other: U)->bool
         where Unit == U
     {
         return true
     }
 
-    func(U = T) drift(const me, baseline: U)->T
+    func drift!{U = T}(const me, baseline: U)->T
         where T == U
     {
         return .average() - baseline
     }
 
-    func(U = T) midpoint(const me, left: U, right: U)->T
+    func midpoint!{U = T}(const me, left: U, right: U)->T
         where T == U
     {
         return interpolate!{T}(left, right, cast(T, 0.5))

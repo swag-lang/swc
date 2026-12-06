@@ -17,8 +17,8 @@ using Core, Pixel, Pdf
     {
         let samples = expect Base64.decode(encoded)
         var extra: Array!{u8}
-        addStreamObject(&extra, 5, Dictionary, samples.toSlice())
-        let bytes    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice(), "[0 0 399 400]")
+        addStreamObject(ref extra, 5, Dictionary, samples.toSlice())
+        let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), extra.toSlice(), "[0 0 399 400]")
         let document = expect Document.decode(bytes.toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         Swag.require(image.width == 399 and image.height == 400 and image.pixelFormat == .Gray8)

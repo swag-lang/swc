@@ -4,7 +4,7 @@ alias Words = #simd [8] s16
 alias Sums  = #simd [4] s32
 
 #[Swag.NoInline]
-func filterRows(input: const [*] Words, weights: Words, output: [*] Sums, count: u64)
+func filterRows(input: [*] const Words, weights: Words, output: [*] Sums, count: u64)
 {
     for row in count
     {
@@ -13,7 +13,7 @@ func filterRows(input: const [*] Words, weights: Words, output: [*] Sums, count:
 }
 
 #[Swag.NoInline]
-func filterBeforeStore(input: const [*] Words, destination: [*] Words, weights, next: Words)->Sums
+func filterBeforeStore(input: [*] const Words, destination: [*] Words, weights, next: Words)->Sums
 {
     let samples = input[0]
     destination[0] = next

@@ -501,6 +501,34 @@ namespace
         return SemaHelpers::ensureRuntimeStorageDeclaredAndCompleted(sema, *ownerSym, parameterType.payloadTypeRef());
     }
 
+    // 'as name' declares a new name. When a variable already carries it, the program most
+    // likely meant the former retention spelling, which is 'into name' now.
+    Result checkCatchBindingIsNewName(Sema& sema, const AstNode& node, TokenRef errNameTokRef)
+    {
+        const SourceCodeRef nameRef{node.srcViewRef(), errNameTokRef};
+
+        MatchContext lookUpCxt;
+        lookUpCxt.codeRef                = nameRef;
+        lookUpCxt.noWaitOnEmpty          = true;
+        lookUpCxt.noWaitOnPendingSymbols = true;
+        if (Match::match(sema, lookUpCxt, SemaHelpers::resolveIdentifier(sema, nameRef)) != Result::Continue)
+            return Result::Continue;
+
+        for (const Symbol* other : lookUpCxt.symbols())
+        {
+            if (!other->isVariable())
+                continue;
+
+            auto diag = SemaError::report(sema, DiagnosticId::sema_err_catch_as_names_variable, nameRef);
+            diag.addNote(DiagnosticId::sema_note_other_definition);
+            diag.last().addSpan(other->codeRange(sema.ctx()));
+            diag.report(sema.ctx());
+            return Result::Error;
+        }
+
+        return Result::Continue;
+    }
+
     // The public any is a view. Its hidden owner lives only for this failure handler.
     Result registerCatchErrCapture(Sema& sema, const AstNode& node, TokenRef errNameTokRef)
     {
@@ -540,7 +568,7 @@ namespace
         return SemaHelpers::requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::ClearErr, node.codeRef());
     }
 
-    // 'as owner' names the 'Swag.Error' place itself; the runtime stores through its address.
+    // 'into owner' names the 'Swag.Error' place itself; the runtime stores through its address.
     Result checkPersistentCatchOwner(Sema& sema, AstNodeRef captureRef)
     {
         if (captureRef.isInvalid())
@@ -1821,7 +1849,11 @@ Result AstErrorManagementExpr::semaPreNodeChild(Sema& sema, const AstNodeRef& ch
     }
 
     if (childRef == nodeExprRef)
+    {
+        if (errNameTokRef.isValid())
+            SWC_RESULT(checkCatchBindingIsNewName(sema, *this, errNameTokRef));
         SWC_RESULT(checkPersistentCatchOwner(sema, nodeCaptureRef));
+    }
     return semaErrorManagementPreNodeChildCommon(sema, nodeExprRef, childRef);
 }
 
@@ -1917,7 +1949,11 @@ Result AstErrorManagementStmt::semaPreNodeChild(Sema& sema, const AstNodeRef& ch
     }
 
     if (childRef == nodeBodyRef)
+    {
+        if (errNameTokRef.isValid())
+            SWC_RESULT(checkCatchBindingIsNewName(sema, *this, errNameTokRef));
         SWC_RESULT(checkPersistentCatchOwner(sema, nodeCaptureRef));
+    }
     return semaErrorManagementPreNodeChildCommon(sema, nodeBodyRef, childRef);
 }
 

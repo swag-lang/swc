@@ -42,7 +42,7 @@ impl HeaderFooterReader
         var token:  Package.Token
         var reader: HeaderFooterReader
         var roots = 0
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -89,7 +89,7 @@ impl HeaderFooterReader
             }
             else if token.kind == .Text and reader.inParagraph and reader.inText
             {
-                Package.appendHtmlEscaped(&reader.paragraph, token.text)
+                Package.appendHtmlEscaped(ref reader.paragraph, token.text)
             }
             else if token.kind == .End
             {

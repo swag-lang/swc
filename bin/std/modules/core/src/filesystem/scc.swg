@@ -193,10 +193,10 @@ interface ICodec
     mtd id()->Guid128
 
     // Encodes one complete payload into owned stored bytes.
-    mtd encode(source: const [..] u8)->Array!{u8} fail
+    mtd encode(source: [..] const u8)->Array!{u8} fail
 
     // Decodes one complete payload and returns exactly `decodedSize` bytes.
-    mtd decode(source: const [..] u8, decodedSize: u64)->Array!{u8} fail
+    mtd decode(source: [..] const u8, decodedSize: u64)->Array!{u8} fail
 }
 
 // Options used when adding a chunk.
@@ -239,11 +239,11 @@ private const SccV2MetadataTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0005"
 private const SccV2ChunkTypeId    = "1f1b3f84-608d-4c64-94cf-8095b9df0006"
 private const SccV2DateTimeTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0007"
 
-private func sccV2Bytes(value: const [..] u8)->Value => Value.fromBytes(value)
+private func sccV2Bytes(value: [..] const u8)->Value => Value.fromBytes(value)
 
 private func sccV2Text(value: String)->Value fail => try Value.fromText(value.toString())
 
-private func sccV2Guid(value: Guid128)->Value => sccV2Bytes(cast(const [..] u8, value.bytes))
+private func sccV2Guid(value: Guid128)->Value => sccV2Bytes(cast([..] const u8, value.bytes))
 
 private func sccV2Add(record: *Value, id: u32, value: Value) fail
 {
@@ -283,9 +283,9 @@ private func sccV2Append(array: *Value, value: Value) fail
     try array.appendMove(#move owned)
 }
 
-private func sccV2AppendUnknownFields(record: *Value, fields: const [..] Serialization.UnknownField) fail
+private func sccV2AppendUnknownFields(record: *Value, fields: [..] const Serialization.UnknownField) fail
 {
-    for &unknown in fields
+    for ref unknown in fields
     {
         if unknown.ownsStringView
         {
@@ -301,11 +301,11 @@ private func sccV2AppendUnknownFields(record: *Value, fields: const [..] Seriali
     }
 }
 
-private func sccV2CaptureUnknownFields(value: const *Value, knownIds: const [..] u32)->Array!{Serialization.UnknownField} fail
+private func sccV2CaptureUnknownFields(value: *const Value, knownIds: [..] const u32)->Array!{Serialization.UnknownField} fail
 {
     var result: Array!{Serialization.UnknownField}
     let fields = try value.recordFields()
-    for &field in fields
+    for ref field in fields
     {
         var known = false
         for id in knownIds
@@ -326,156 +326,156 @@ private func sccV2CaptureUnknownFields(value: const *Value, knownIds: const [..]
     return result
 }
 
-private func sccV2EncodeDateTime(value: Time.DateTime, unknownFields: const [..] Serialization.UnknownField)->Value fail
+private func sccV2EncodeDateTime(value: Time.DateTime, unknownFields: [..] const Serialization.UnknownField)->Value fail
 {
     var result = try Value.record(sccV2TypeId(SccV2DateTimeTypeId), 1)
-    try sccV2Add(&result, 1, Value.fromU64(value.year))
-    try sccV2Add(&result, 2, Value.fromU64(value.month))
-    try sccV2Add(&result, 3, Value.fromU64(value.day))
-    try sccV2Add(&result, 4, Value.fromU64(value.hour))
-    try sccV2Add(&result, 5, Value.fromU64(value.minute))
-    try sccV2Add(&result, 6, Value.fromU64(value.second))
-    try sccV2Add(&result, 7, Value.fromU64(value.millisecond))
-    try sccV2AppendUnknownFields(&result, unknownFields)
+    try sccV2Add(ref result, 1, Value.fromU64(value.year))
+    try sccV2Add(ref result, 2, Value.fromU64(value.month))
+    try sccV2Add(ref result, 3, Value.fromU64(value.day))
+    try sccV2Add(ref result, 4, Value.fromU64(value.hour))
+    try sccV2Add(ref result, 5, Value.fromU64(value.minute))
+    try sccV2Add(ref result, 6, Value.fromU64(value.second))
+    try sccV2Add(ref result, 7, Value.fromU64(value.millisecond))
+    try sccV2AppendUnknownFields(ref result, unknownFields)
     return result
 }
 
-private func sccV2EncodeMetadata(value: const *MetadataValue)->Value fail
+private func sccV2EncodeMetadata(value: *const MetadataValue)->Value fail
 {
     var result = try Value.record(sccV2TypeId(SccV2MetadataTypeId), 1)
-    try sccV2Add(&result, 1, Value.fromU64(cast(u64, value.kind)))
-    try sccV2Add(&result, 2, try sccV2Text(value.textValue))
-    try sccV2Add(&result, 3, Value.fromS64(value.signedValue))
-    try sccV2Add(&result, 4, Value.fromU64(value.unsignedValue))
-    try sccV2Add(&result, 5, Value.fromF64(value.floatValue))
-    try sccV2Add(&result, 6, Value.fromBool(value.booleanValue))
-    try sccV2Add(&result, 7, sccV2Bytes(value.bytesValue.toSlice()))
-    try sccV2AppendUnknownFields(&result, value.tagBinUnknownFields.toSlice())
+    try sccV2Add(ref result, 1, Value.fromU64(cast(u64, value.kind)))
+    try sccV2Add(ref result, 2, try sccV2Text(value.textValue))
+    try sccV2Add(ref result, 3, Value.fromS64(value.signedValue))
+    try sccV2Add(ref result, 4, Value.fromU64(value.unsignedValue))
+    try sccV2Add(ref result, 5, Value.fromF64(value.floatValue))
+    try sccV2Add(ref result, 6, Value.fromBool(value.booleanValue))
+    try sccV2Add(ref result, 7, sccV2Bytes(value.bytesValue.toSlice()))
+    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeProperty(value: const *Property)->Value fail
+private func sccV2EncodeProperty(value: *const Property)->Value fail
 {
     var result = try Value.record(sccV2TypeId(SccV2PropertyTypeId), 1)
-    try sccV2Add(&result, 1, try sccV2Text(value.name))
-    try sccV2Add(&result, 2, try sccV2EncodeMetadata(&value.value))
-    try sccV2AppendUnknownFields(&result, value.tagBinUnknownFields.toSlice())
+    try sccV2Add(ref result, 1, try sccV2Text(value.name))
+    try sccV2Add(ref result, 2, try sccV2EncodeMetadata(ref value.value))
+    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeEntry(value: const *Entry)->Value fail
+private func sccV2EncodeEntry(value: *const Entry)->Value fail
 {
     var result = try Value.record(sccV2TypeId(SccV2EntryTypeId), 1)
-    try sccV2Add(&result, 1, sccV2Guid(value.id))
-    try sccV2Add(&result, 2, sccV2Guid(value.parentId))
-    try sccV2Add(&result, 3, Value.fromU64(cast(u64, value.kind)))
-    try sccV2Add(&result, 4, try sccV2Text(value.name))
+    try sccV2Add(ref result, 1, sccV2Guid(value.id))
+    try sccV2Add(ref result, 2, sccV2Guid(value.parentId))
+    try sccV2Add(ref result, 3, Value.fromU64(cast(u64, value.kind)))
+    try sccV2Add(ref result, 4, try sccV2Text(value.name))
 
     var tags = Value.array()
     for tag in value.tags
     {
-        try sccV2Append(&tags, try sccV2Text(tag))
+        try sccV2Append(ref tags, try sccV2Text(tag))
     }
 
-    try sccV2Add(&result, 5, tags)
-    try sccV2Add(&result, 6, sccV2Guid(value.primaryChunk))
+    try sccV2Add(ref result, 5, tags)
+    try sccV2Add(ref result, 6, sccV2Guid(value.primaryChunk))
 
     var variants = Value.array()
     for variant in value.variantChunks
     {
-        try sccV2Append(&variants, sccV2Guid(variant))
+        try sccV2Append(ref variants, sccV2Guid(variant))
     }
 
-    try sccV2Add(&result, 7, variants)
+    try sccV2Add(ref result, 7, variants)
 
     var properties = Value.array()
-    for &property in value.properties
+    for ref property in value.properties
     {
-        try sccV2Append(&properties, try sccV2EncodeProperty(property))
+        try sccV2Append(ref properties, try sccV2EncodeProperty(property))
     }
 
-    try sccV2Add(&result, 8, properties)
-    try sccV2AppendUnknownFields(&result, value.tagBinUnknownFields.toSlice())
+    try sccV2Add(ref result, 8, properties)
+    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeManifest(value: const *Manifest)->Value fail
+private func sccV2EncodeManifest(value: *const Manifest)->Value fail
 {
     var result = try Value.record(sccV2TypeId(SccV2ManifestTypeId), 1)
-    try sccV2Add(&result, 1, Value.fromU64(value.version))
-    try sccV2Add(&result, 2, Value.fromU64(value.profileVersion))
-    try sccV2Add(&result, 3, try sccV2Text(value.name))
-    try sccV2Add(&result, 4, try sccV2Text(value.description))
-    try sccV2Add(&result, 5, try sccV2EncodeDateTime(value.createdAt, value.tagBinCreatedAtUnknownFields.toSlice()))
-    try sccV2Add(&result, 6, try sccV2EncodeDateTime(value.modifiedAt, value.tagBinModifiedAtUnknownFields.toSlice()))
+    try sccV2Add(ref result, 1, Value.fromU64(value.version))
+    try sccV2Add(ref result, 2, Value.fromU64(value.profileVersion))
+    try sccV2Add(ref result, 3, try sccV2Text(value.name))
+    try sccV2Add(ref result, 4, try sccV2Text(value.description))
+    try sccV2Add(ref result, 5, try sccV2EncodeDateTime(value.createdAt, value.tagBinCreatedAtUnknownFields.toSlice()))
+    try sccV2Add(ref result, 6, try sccV2EncodeDateTime(value.modifiedAt, value.tagBinModifiedAtUnknownFields.toSlice()))
 
     var tags = Value.array()
     for tag in value.tags
     {
-        try sccV2Append(&tags, try sccV2Text(tag))
+        try sccV2Append(ref tags, try sccV2Text(tag))
     }
 
-    try sccV2Add(&result, 7, tags)
+    try sccV2Add(ref result, 7, tags)
 
     var entries = Value.array()
-    for &entry in value.entries
+    for ref entry in value.entries
     {
-        try sccV2Append(&entries, try sccV2EncodeEntry(entry))
+        try sccV2Append(ref entries, try sccV2EncodeEntry(entry))
     }
 
-    try sccV2Add(&result, 8, entries)
+    try sccV2Add(ref result, 8, entries)
 
     var properties = Value.array()
-    for &property in value.properties
+    for ref property in value.properties
     {
-        try sccV2Append(&properties, try sccV2EncodeProperty(property))
+        try sccV2Append(ref properties, try sccV2EncodeProperty(property))
     }
 
-    try sccV2Add(&result, 9, properties)
-    try sccV2Add(&result, 10, sccV2Bytes(value.profileData.toSlice()))
-    try sccV2AppendUnknownFields(&result, value.tagBinUnknownFields.toSlice())
+    try sccV2Add(ref result, 9, properties)
+    try sccV2Add(ref result, 10, sccV2Bytes(value.profileData.toSlice()))
+    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeChunk(value: const *ChunkInfo)->Value fail
+private func sccV2EncodeChunk(value: *const ChunkInfo)->Value fail
 {
     var result = try Value.record(sccV2TypeId(SccV2ChunkTypeId), 1)
-    try sccV2Add(&result, 1, sccV2Guid(value.id))
-    try sccV2Add(&result, 2, sccV2Guid(value.typeId))
-    try sccV2Add(&result, 3, sccV2Guid(value.roleId))
-    try sccV2Add(&result, 4, sccV2Guid(value.codecId))
-    try sccV2Add(&result, 5, Value.fromU64(value.schemaVersion))
-    try sccV2Add(&result, 6, Value.fromU64(cast(u64, value.flags)))
-    try sccV2Add(&result, 7, Value.fromU64(value.offset))
-    try sccV2Add(&result, 8, Value.fromU64(value.storedSize))
-    try sccV2Add(&result, 9, Value.fromU64(value.decodedSize))
-    try sccV2Add(&result, 10, Value.fromU64(value.storedChecksum))
-    try sccV2Add(&result, 11, Value.fromU64(value.decodedChecksum))
-    try sccV2AppendUnknownFields(&result, value.tagBinUnknownFields.toSlice())
+    try sccV2Add(ref result, 1, sccV2Guid(value.id))
+    try sccV2Add(ref result, 2, sccV2Guid(value.typeId))
+    try sccV2Add(ref result, 3, sccV2Guid(value.roleId))
+    try sccV2Add(ref result, 4, sccV2Guid(value.codecId))
+    try sccV2Add(ref result, 5, Value.fromU64(value.schemaVersion))
+    try sccV2Add(ref result, 6, Value.fromU64(cast(u64, value.flags)))
+    try sccV2Add(ref result, 7, Value.fromU64(value.offset))
+    try sccV2Add(ref result, 8, Value.fromU64(value.storedSize))
+    try sccV2Add(ref result, 9, Value.fromU64(value.decodedSize))
+    try sccV2Add(ref result, 10, Value.fromU64(value.storedChecksum))
+    try sccV2Add(ref result, 11, Value.fromU64(value.decodedChecksum))
+    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeHeader(value: const *Header)->Array!{u8} fail
+private func sccV2EncodeHeader(value: *const Header)->Array!{u8} fail
 {
     var result = try Value.record(sccV2TypeId(SccV2HeaderTypeId), 1)
-    try sccV2Add(&result, 1, sccV2Guid(value.containerKind))
-    try sccV2Add(&result, 2, sccV2Guid(value.containerId))
-    try sccV2Add(&result, 3, Value.fromU64(value.generation))
-    try sccV2Add(&result, 4, Value.fromU64(value.declaredFileSize))
-    try sccV2Add(&result, 5, try sccV2EncodeManifest(&value.manifest))
+    try sccV2Add(ref result, 1, sccV2Guid(value.containerKind))
+    try sccV2Add(ref result, 2, sccV2Guid(value.containerId))
+    try sccV2Add(ref result, 3, Value.fromU64(value.generation))
+    try sccV2Add(ref result, 4, Value.fromU64(value.declaredFileSize))
+    try sccV2Add(ref result, 5, try sccV2EncodeManifest(ref value.manifest))
 
     var chunks = Value.array()
-    for &chunk in value.chunks
+    for ref chunk in value.chunks
     {
-        try sccV2Append(&chunks, try sccV2EncodeChunk(chunk))
+        try sccV2Append(ref chunks, try sccV2EncodeChunk(chunk))
     }
 
-    try sccV2Add(&result, 6, chunks)
-    try sccV2AppendUnknownFields(&result, value.tagBinUnknownFields.toSlice())
-    return try TagBin.encode(&result)
+    try sccV2Add(ref result, 6, chunks)
+    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    return try TagBin.encode(ref result)
 }
 
-private func sccV2RequireRecord(value: const *Value, typeIdText: string)->u32 fail
+private func sccV2RequireRecord(value: *const Value, typeIdText: string)->u32 fail
 {
     if value.valueKind() != .Record or
        try value.getTypeId() != sccV2TypeId(typeIdText)
@@ -495,7 +495,7 @@ private func sccV2RequireRecord(value: const *Value, typeIdText: string)->u32 fa
     return version
 }
 
-private func sccV2Field(value: const *Value, id: u32)->const *Value fail
+private func sccV2Field(value: *const Value, id: u32)->*const Value fail
 {
     let field = value.findField(id)
     if not field
@@ -506,9 +506,9 @@ private func sccV2Field(value: const *Value, id: u32)->const *Value fail
     return field
 }
 
-private func sccV2U64(value: const *Value)->u64 fail => try value.asU64()
+private func sccV2U64(value: *const Value)->u64 fail => try value.asU64()
 
-private func sccV2U32(value: const *Value)->u32 fail
+private func sccV2U32(value: *const Value)->u32 fail
 {
     let result = try value.asU64()
     if result > Swag.U32.Max
@@ -519,7 +519,7 @@ private func sccV2U32(value: const *Value)->u32 fail
     return cast(u32, result)
 }
 
-private func sccV2U16(value: const *Value)->u16 fail
+private func sccV2U16(value: *const Value)->u16 fail
 {
     let result = try value.asU64()
     if result > Swag.U16.Max
@@ -530,9 +530,9 @@ private func sccV2U16(value: const *Value)->u16 fail
     return cast(u16, result)
 }
 
-private func sccV2TextValue(value: const *Value)->String fail => try value.asText()
+private func sccV2TextValue(value: *const Value)->String fail => try value.asText()
 
-private func sccV2BytesValue(value: const *Value)->Array!{u8} fail
+private func sccV2BytesValue(value: *const Value)->Array!{u8} fail
 {
     if value.valueKind() != .Bytes
     {
@@ -542,7 +542,7 @@ private func sccV2BytesValue(value: const *Value)->Array!{u8} fail
     return try value.asBytes()
 }
 
-private func sccV2DecodeGuid(value: const *Value)->Guid128 fail
+private func sccV2DecodeGuid(value: *const Value)->Guid128 fail
 {
     let bytes = try sccV2BytesValue(value)
     if bytes.count != 16
@@ -551,18 +551,18 @@ private func sccV2DecodeGuid(value: const *Value)->Guid128 fail
     }
 
     var result: Guid128
-    for &byte, index in result.bytes
+    for ref byte, index in result.bytes
     {
-        byte[] = bytes[index]
+        deref byte = bytes[index]
     }
 
     return result
 }
 
-private func sccV2DecodeDateTime(value: const *Value, unknownFields: *Array!{Serialization.UnknownField})->Time.DateTime fail
+private func sccV2DecodeDateTime(value: *const Value, unknownFields: *Array!{Serialization.UnknownField})->Time.DateTime fail
 {
     discard try sccV2RequireRecord(value, SccV2DateTimeTypeId)
-    unknownFields[] = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
+    deref unknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
     return Time.DateTime{
         year: try sccV2U16(try sccV2Field(value, 1)),
         month: try sccV2U16(try sccV2Field(value, 2)),
@@ -573,7 +573,7 @@ private func sccV2DecodeDateTime(value: const *Value, unknownFields: *Array!{Ser
         millisecond: try sccV2U16(try sccV2Field(value, 7))}
 }
 
-private func sccV2DecodeMetadata(value: const *Value)->MetadataValue fail
+private func sccV2DecodeMetadata(value: *const Value)->MetadataValue fail
 {
     discard try sccV2RequireRecord(value, SccV2MetadataTypeId)
     let kind = try sccV2U64(try sccV2Field(value, 1))
@@ -607,7 +607,7 @@ private func sccV2DecodeMetadata(value: const *Value)->MetadataValue fail
     return result
 }
 
-private func sccV2DecodeProperty(value: const *Value)->Property fail
+private func sccV2DecodeProperty(value: *const Value)->Property fail
 {
     discard try sccV2RequireRecord(value, SccV2PropertyTypeId)
     var name     = try sccV2TextValue(try sccV2Field(value, 1))
@@ -617,7 +617,7 @@ private func sccV2DecodeProperty(value: const *Value)->Property fail
     return result
 }
 
-private func sccV2DecodeEntry(value: const *Value)->Entry fail
+private func sccV2DecodeEntry(value: *const Value)->Entry fail
 {
     discard try sccV2RequireRecord(value, SccV2EntryTypeId)
     let rawKind = try sccV2U64(try sccV2Field(value, 3))
@@ -631,21 +631,21 @@ private func sccV2DecodeEntry(value: const *Value)->Entry fail
     var name      = try sccV2TextValue(try sccV2Field(value, 4))
     var tags: Array!{String}
     let tagValues = try (sccV2Field(value, 5)).arrayItems()
-    for &tag in tagValues
+    for ref tag in tagValues
     {
         tags.add(try tag.asText())
     }
 
     var variants: Array!{Guid128}
     let variantValues = try (sccV2Field(value, 7)).arrayItems()
-    for &variant in variantValues
+    for ref variant in variantValues
     {
         variants.add(try sccV2DecodeGuid(variant))
     }
 
     var properties: Array!{Property}
     let propertyValues = try (sccV2Field(value, 8)).arrayItems()
-    for &property in propertyValues
+    for ref property in propertyValues
     {
         properties.add(try sccV2DecodeProperty(property))
     }
@@ -663,7 +663,7 @@ private func sccV2DecodeEntry(value: const *Value)->Entry fail
     return result
 }
 
-private func sccV2DecodeManifest(value: const *Value)->Manifest fail
+private func sccV2DecodeManifest(value: *const Value)->Manifest fail
 {
     discard try sccV2RequireRecord(value, SccV2ManifestTypeId)
     var name        = try sccV2TextValue(try sccV2Field(value, 3))
@@ -671,21 +671,21 @@ private func sccV2DecodeManifest(value: const *Value)->Manifest fail
 
     var tags: Array!{String}
     let tagValues = try (sccV2Field(value, 7)).arrayItems()
-    for &tag in tagValues
+    for ref tag in tagValues
     {
         tags.add(try tag.asText())
     }
 
     var entries: Array!{Entry}
     let entryValues = try (sccV2Field(value, 8)).arrayItems()
-    for &entry in entryValues
+    for ref entry in entryValues
     {
         entries.add(try sccV2DecodeEntry(entry))
     }
 
     var properties: Array!{Property}
     let propertyValues = try (sccV2Field(value, 9)).arrayItems()
-    for &property in propertyValues
+    for ref property in propertyValues
     {
         properties.add(try sccV2DecodeProperty(property))
     }
@@ -693,8 +693,8 @@ private func sccV2DecodeManifest(value: const *Value)->Manifest fail
     var profileData = try sccV2BytesValue(try sccV2Field(value, 10))
     var createdAtUnknownFields:  Array!{Serialization.UnknownField}
     var modifiedAtUnknownFields: Array!{Serialization.UnknownField}
-    var createdAt   = try sccV2DecodeDateTime(try sccV2Field(value, 5), &createdAtUnknownFields)
-    var modifiedAt  = try sccV2DecodeDateTime(try sccV2Field(value, 6), &modifiedAtUnknownFields)
+    var createdAt   = try sccV2DecodeDateTime(try sccV2Field(value, 5), ref createdAtUnknownFields)
+    var modifiedAt  = try sccV2DecodeDateTime(try sccV2Field(value, 6), ref modifiedAtUnknownFields)
     var result      = Manifest{
         version: try sccV2U32(try sccV2Field(value, 1)),
         profileVersion: try sccV2U32(try sccV2Field(value, 2)),
@@ -712,7 +712,7 @@ private func sccV2DecodeManifest(value: const *Value)->Manifest fail
     return result
 }
 
-private func sccV2DecodeChunk(value: const *Value)->ChunkInfo fail
+private func sccV2DecodeChunk(value: *const Value)->ChunkInfo fail
 {
     discard try sccV2RequireRecord(value, SccV2ChunkTypeId)
     let rawFlags = try sccV2U64(try sccV2Field(value, 6))
@@ -737,26 +737,26 @@ private func sccV2DecodeChunk(value: const *Value)->ChunkInfo fail
     return result
 }
 
-private func sccV2DecodeHeader(bytes: const [..] u8)->Header fail
+private func sccV2DecodeHeader(bytes: [..] const u8)->Header fail
 {
     var value = try TagBin.decode(bytes)
-    discard try sccV2RequireRecord(&value, SccV2HeaderTypeId)
+    discard try sccV2RequireRecord(ref value, SccV2HeaderTypeId)
     var chunks: Array!{ChunkInfo}
-    let chunkValues = try (sccV2Field(&value, 6)).arrayItems()
-    for &chunk in chunkValues
+    let chunkValues = try (sccV2Field(ref value, 6)).arrayItems()
+    for ref chunk in chunkValues
     {
         chunks.add(try sccV2DecodeChunk(chunk))
     }
 
-    let manifest = try sccV2DecodeManifest(try sccV2Field(&value, 5))
+    let manifest = try sccV2DecodeManifest(try sccV2Field(ref value, 5))
     var result   = Header{
-        containerKind: try sccV2DecodeGuid(try sccV2Field(&value, 1)),
-        containerId: try sccV2DecodeGuid(try sccV2Field(&value, 2)),
-        generation: try sccV2U64(try sccV2Field(&value, 3)),
-        declaredFileSize: try sccV2U64(try sccV2Field(&value, 4)),
+        containerKind: try sccV2DecodeGuid(try sccV2Field(ref value, 1)),
+        containerId: try sccV2DecodeGuid(try sccV2Field(ref value, 2)),
+        generation: try sccV2U64(try sccV2Field(ref value, 3)),
+        declaredFileSize: try sccV2U64(try sccV2Field(ref value, 4)),
         manifest: manifest,
         chunks: chunks}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(&value, [1_u32, 2, 3, 4, 5, 6])
+    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(ref value, [1_u32, 2, 3, 4, 5, 6])
     return result
 }
 
@@ -809,7 +809,7 @@ private func writeU32(buffer: *Array!{u8}, value: u32)
     }
 }
 
-private func readU32(buffer: const [..] u8, offset: u64)->u32
+private func readU32(buffer: [..] const u8, offset: u64)->u32
 {
     var result: u32
     for i in 4
@@ -847,7 +847,7 @@ func deflateCodecId()->Guid128
     func makeId(text: string)->Guid128
     {
         var result: Guid128
-        let valid = Guid128.tryParse(text, &result)
+        let valid = Guid128.tryParse(text, ref result)
         Swag.assert(valid)
         return result
     }
@@ -855,7 +855,7 @@ func deflateCodecId()->Guid128
     return makeId("21bf86c9-55f7-4c90-a454-2f070a0f6e9b")
 }
 
-private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
+private func findCodec(codecs: Array!{ICodec}, id: Guid128)->maybe ICodec
 {
     for codec in codecs where codec.id() == id
     {
@@ -865,7 +865,7 @@ private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
     return null
 }
 
-private func validateManifest(manifest: const *Manifest, chunkIndices: const *HashTable!{Guid128, u64}) fail
+private func validateManifest(manifest: *const Manifest, chunkIndices: *const HashTable!{Guid128, u64}) fail
 {
     let count = manifest.entries.count
     if not count
@@ -875,7 +875,7 @@ private func validateManifest(manifest: const *Manifest, chunkIndices: const *Ha
 
     var entryIndices: HashTable!{Guid128, u64}
     entryIndices.reserve(count * 2)
-    for &entry, index in manifest.entries
+    for ref entry, index in manifest.entries
     {
         if entry.id.isNull() or entryIndices.contains(entry.id)
         {
@@ -902,7 +902,7 @@ private func validateManifest(manifest: const *Manifest, chunkIndices: const *Ha
     const NoParent = Swag.U64.Max
     var parents: Array!{u64}
     parents.reserve(count)
-    for &entry in manifest.entries
+    for ref entry in manifest.entries
     {
         if entry.parentId.isNull()
         {
@@ -979,7 +979,7 @@ impl Writer
     mtd const id()->Guid128 => .header.containerId
 
     // Returns mutable header metadata to populate before saving.
-    mtd manifest()->*Manifest => &.header.manifest
+    mtd manifest()->*Manifest => ref .header.manifest
 
     // Replaces the persistent identity and generation when rewriting an existing container.
     mtd setIdentity(id: Guid128, generation: u64)
@@ -1002,9 +1002,9 @@ impl Writer
     }
 
     // Adds an independently addressable payload and returns its stable chunk identifier.
-    mtd addChunk(source: const [..] u8, options: ChunkOptions)->Guid128 fail
+    mtd addChunk(source: [..] const u8, options: ChunkOptions)->Guid128 fail
     {
-        func encodePayload(codecs: Array!{ICodec}, codecId: Guid128, source: const [..] u8)->Array!{u8} fail
+        func encodePayload(codecs: Array!{ICodec}, codecId: Guid128, source: [..] const u8)->Array!{u8} fail
         {
             if codecId.isNull()
             {
@@ -1098,7 +1098,7 @@ impl Writer
     // bytes. The stored size and checksum must match `info`; the writer copies the bytes and
     // assigns a new offset on [[Core.Scc.Writer.saveAtomic]]. All other chunk metadata,
     // including an unknown codec identifier, is preserved.
-    mtd addStoredChunk(source: const [..] u8, info: const *ChunkInfo) fail
+    mtd addStoredChunk(source: [..] const u8, info: *const ChunkInfo) fail
     {
         if .chunks.count >= .limits.maxChunkCount
         {
@@ -1146,7 +1146,7 @@ impl Writer
         }
 
         var pending: PendingChunk
-        pending.info      = info[]
+        pending.info      = deref info
         pending.alignment = 8
         pending.bytes.add(source)
         .chunkIndices.add(info.id, .chunks.count)
@@ -1173,12 +1173,12 @@ impl Writer
 
         .header.chunks.clear()
         .header.chunks.reserve(.chunks.count)
-        for &chunk in .chunks
+        for ref chunk in .chunks
         {
             .header.chunks.add(chunk.info)
         }
 
-        try validateManifest(&.header.manifest, &.chunkIndices)
+        try validateManifest(ref .header.manifest, ref .chunkIndices)
 
         if .chunks.count > .limits.maxChunkCount
         {
@@ -1199,7 +1199,7 @@ impl Writer
         let maxIterations = (.chunks.count + 1) * 9 + 1
         for maxIterations
         {
-            let encoded = try sccV2EncodeHeader(&.header)
+            let encoded = try sccV2EncodeHeader(ref .header)
             headerBytes.clear()
             headerBytes.addBytes(encoded.toSlice())
             if headerBytes.count() > Swag.U64.Max - PrefixSize
@@ -1275,13 +1275,13 @@ impl Writer
         }
 
         var prefix: Array!{u8}
-        prefix.add(cast(const [..] u8, Magic))
-        writeU16(&prefix, FormatMajor)
-        writeU16(&prefix, FormatMinor)
-        writeU32(&prefix, 0)
-        writeU64(&prefix, headerSize)
-        writeU32(&prefix, checksum.value())
-        writeU32(&prefix, 0)
+        prefix.add(cast([..] const u8, Magic))
+        writeU16(ref prefix, FormatMajor)
+        writeU16(ref prefix, FormatMinor)
+        writeU32(ref prefix, 0)
+        writeU64(ref prefix, headerSize)
+        writeU32(ref prefix, checksum.value())
+        writeU32(ref prefix, 0)
         Swag.assert(prefix.count == PrefixSize)
 
         let temporary     = Format.toString("%.scc-tmp-%", fileName, Guid64.random())
@@ -1297,12 +1297,12 @@ impl Writer
         var output = try File.open(temporary, .CreateNew, .Write, .Delete)
         ownsTemporary = true
         try output.writeAll(prefix.toSlice())
-        try output.writeBuckets(&headerBytes)
+        try output.writeBuckets(ref headerBytes)
 
         var spans: [File.WriteSpanBatchSize] File.WriteSpan
         var spanCount = 0_u64
         var position  = finalHeaderEnd
-        for &chunk in .chunks where chunk.bytes.count
+        for ref chunk in .chunks where chunk.bytes.count
         {
             if position < chunk.info.offset
             {
@@ -1350,9 +1350,9 @@ impl Reader
     // A failed initialization leaves the previous file and metadata available.
     mtd initialize(fileName: string, limits: ReadLimits = {}) fail
     {
-        func readU16(buffer: const [..] u8, offset: u64)->u16 => Math.make16(buffer[offset + 1], buffer[offset])
+        func readU16(buffer: [..] const u8, offset: u64)->u16 => Math.make16(buffer[offset + 1], buffer[offset])
 
-        func readU64(buffer: const [..] u8, offset: u64)->u64
+        func readU64(buffer: [..] const u8, offset: u64)->u64
         {
             var result: u64
             for i in 8
@@ -1371,7 +1371,7 @@ impl Reader
             fail InvalidFormatError{"SCC prefix is truncated"}
         }
 
-        if Swag.memcmp(&prefix[0], Magic.buffer, Magic.count) != 0
+        if Swag.memcmp(ref prefix[0], Magic.buffer, Magic.count) != 0
         {
             fail InvalidFormatError{"file does not contain an SCC signature"}
         }
@@ -1441,7 +1441,7 @@ impl Reader
         var chunkIndices: HashTable!{Guid128, u64}
         chunkIndices.reserve(header.chunks.count * 2)
         var previousEnd = PrefixSize + headerSize
-        for &chunk, index in header.chunks
+        for ref chunk, index in header.chunks
         {
             if chunk.id.isNull() or chunkIndices.contains(chunk.id)
             {
@@ -1488,7 +1488,7 @@ impl Reader
             }
         }
 
-        try validateManifest(&header.manifest, &chunkIndices)
+        try validateManifest(ref header.manifest, ref chunkIndices)
         .stream.close()
         .stream       = #move stream
         .header       = #move header
@@ -1534,13 +1534,13 @@ impl Reader
     mtd const generation()->u64 => .header.generation
 
     // Returns borrowed metadata valid until the next successful initialization or destruction.
-    mtd const manifest()->const *Manifest => &.header.manifest
+    mtd const manifest()->*const Manifest => ref .header.manifest
 
     // Returns borrowed chunk entries valid until the next successful initialization or destruction.
-    mtd const chunks()->const [..] ChunkInfo => .header.chunks.toSlice()
+    mtd const chunks()->[..] const ChunkInfo => .header.chunks.toSlice()
 
     // Finds a chunk by identifier, or returns `null` when it is absent.
-    mtd const findChunk(id: Guid128)->const *ChunkInfo?
+    mtd const findChunk(id: Guid128)->maybe *const ChunkInfo
     {
         let found = .chunkIndices.tryFind(id)
         if not found
@@ -1552,7 +1552,7 @@ impl Reader
     }
 
     // Finds the first chunk carrying `roleId`, or returns `null` when it is absent.
-    mtd const findRole(roleId: Guid128)->const *ChunkInfo?
+    mtd const findRole(roleId: Guid128)->maybe *const ChunkInfo
     {
         for chunk in .header.chunks where chunk.roleId == roleId
         {
@@ -1574,7 +1574,7 @@ impl Reader
         return try .readStoredPayload(info)
     }
 
-    private mtd readStoredPayload(info: const *ChunkInfo)->Array!{u8} fail
+    private mtd readStoredPayload(info: *const ChunkInfo)->Array!{u8} fail
     {
         if not .stream.isOpen()
         {
@@ -1601,7 +1601,7 @@ impl Reader
     // Reads, verifies, and decompresses one chunk into owned bytes.
     mtd readChunk(id: Guid128)->Array!{u8} fail
     {
-        func decodePayload(codecs: Array!{ICodec}, info: const *ChunkInfo, source: const [..] u8)->Array!{u8} fail
+        func decodePayload(codecs: Array!{ICodec}, info: *const ChunkInfo, source: [..] const u8)->Array!{u8} fail
         {
             if info.codecId == deflateCodecId()
             {
@@ -1655,7 +1655,7 @@ impl Writer
 {
     // Copies decoded metadata for a read/edit/write operation. The writer emits an SCC v2 header.
     // Payload chunks must still be supplied with addStoredChunk or addChunk.
-    mtd copyHeaderFrom(reader: const *Reader)
+    mtd copyHeaderFrom(reader: *const Reader)
     {
         .header = reader.header
         .chunks.clear()
@@ -1673,5 +1673,5 @@ func hasSignature(fileName: string)->bool fail
         return false
     }
 
-    return Swag.memcmp(&magic[0], Magic.buffer, Magic.count) == 0
+    return Swag.memcmp(ref magic[0], Magic.buffer, Magic.count) == 0
 }

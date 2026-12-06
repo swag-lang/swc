@@ -5,34 +5,34 @@ struct RefIndexContainer
     values: [2] s32
 }
 
-struct(T) GenericRefIndexContainer
+struct GenericRefIndexContainer!{T}
 {
     values: [2] T
 }
 
 impl RefIndexContainer
 {
-    mtd const opIndexPtr(index: u64)->const *s32
+    mtd const opIndexPtr(index: u64)->*const s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexPtr(index: u64)->*s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
 impl GenericRefIndexContainer
 {
-    mtd const opIndexPtr(index: u64)->const *T
+    mtd const opIndexPtr(index: u64)->*const T
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexPtr(index: u64)->*T
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
@@ -59,14 +59,14 @@ struct LoopRefIndexContainer
 
 impl LoopRefIndexContainer
 {
-    mtd const opIndexPtr(index: u64)->const *s32
+    mtd const opIndexPtr(index: u64)->*const s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexPtr(index: u64)->*s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexSet(index: u64, value: s32)
@@ -78,27 +78,27 @@ impl LoopRefIndexContainer
 #test
 {
     var values = RefIndexContainer{values: [11, 99]}
-    Swag.require(arrayRefFirst(&values) == 11)
+    Swag.require(arrayRefFirst(ref values) == 11)
 }
 
 #test
 {
     var values = RefIndexContainer{values: [12, 99]}
-    Swag.require(arrayRefDouble(&values) == 24)
+    Swag.require(arrayRefDouble(ref values) == 24)
 }
 
 #test
 {
     var values = RefIndexContainer{values: [1, 2]}
-    arrayRefWrite(&values)
+    arrayRefWrite(ref values)
     Swag.require(values[0] == 42)
 }
 
 #test
 {
     var all = [RefIndexContainer{values: [7, 0]}, RefIndexContainer{values: [13, 0]}]
-    Swag.require(arrayRefFirst(&all[0]) == 7)
-    Swag.require(arrayRefFirst(&all[1]) == 13)
+    Swag.require(arrayRefFirst(ref all[0]) == 7)
+    Swag.require(arrayRefFirst(ref all[1]) == 13)
 }
 
 #test
@@ -109,16 +109,16 @@ impl LoopRefIndexContainer
     }
 
     var values = GenericRefIndexContainer!{s32}{values: [21, 34]}
-    Swag.require(genericFirst(&values) == 21)
+    Swag.require(genericFirst(ref values) == 21)
 }
 
 func refIndexSentinelSum(values: *LoopRefIndexContainer, index: *s32)->s32
 {
     var result = 0
-    while values[index[]] != 99
+    while values[deref index] != 99
     {
-        result  += values[index[] + 1]
-        index[] += 2
+        result  += values[deref index + 1]
+        deref index += 2
     }
 
     return result
@@ -126,19 +126,19 @@ func refIndexSentinelSum(values: *LoopRefIndexContainer, index: *s32)->s32
 
 func refIndexAssignAt(values: *LoopRefIndexContainer, index: *s32, value: s32)
 {
-    values[index[]] = value
+    values[deref index] = value
 }
 
 func refNestedIndexAssign(values: *LoopRefIndexContainer, index: *s32, value: s32)
 {
-    values[values[index[] + 1]] = value
+    values[values[deref index + 1]] = value
 }
 
 #test
 {
     var values = LoopRefIndexContainer{values: [7, 11, 13, 17, 99, 0]}
     var index  = 0
-    Swag.require(refIndexSentinelSum(&values, &index) == 28)
+    Swag.require(refIndexSentinelSum(ref values, ref index) == 28)
     Swag.require(index == 4)
 }
 
@@ -146,7 +146,7 @@ func refNestedIndexAssign(values: *LoopRefIndexContainer, index: *s32, value: s3
 {
     var values = LoopRefIndexContainer{values: [5, 8, 13, 21, 34, 55]}
     var index  = 1
-    refIndexAssignAt(&values, &index, 42)
+    refIndexAssignAt(ref values, ref index, 42)
     Swag.require(values[1] == 42)
     Swag.require(index == 1)
 }
@@ -155,7 +155,7 @@ func refNestedIndexAssign(values: *LoopRefIndexContainer, index: *s32, value: s3
 {
     var values = LoopRefIndexContainer{values: [0, 4, 2, 3, 1, 5]}
     var index  = 0
-    refNestedIndexAssign(&values, &index, 42)
+    refNestedIndexAssign(ref values, ref index, 42)
     Swag.require(values[4] == 42)
     Swag.require(index == 0)
 }

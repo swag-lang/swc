@@ -6,7 +6,7 @@
 {
     var seen: [16] u32
 
-    parallel for |&seen| index in 16
+    parallel for |ref seen| index in 16
     {
         seen[index] += 1
     }
@@ -21,7 +21,7 @@
 {
     var total = 0_u64
 
-    parallel for |&total| index in 10 until 20
+    parallel for |ref total| index in 10 until 20
     {
         total += index
     }
@@ -34,7 +34,7 @@
 {
     var total = 0_u64
 
-    parallel for |&total| index in 1 to 4
+    parallel for |ref total| index in 1 to 4
     {
         total += index
     }
@@ -47,14 +47,14 @@
 {
     var ran = false
 
-    parallel for |&ran| 0
+    parallel for |ref ran| 0
     {
         ran = true
     }
 
     Swag.require(not ran)
 
-    parallel for |&ran| 5 until 5
+    parallel for |ref ran| 5 until 5
     {
         ran = true
     }
@@ -68,7 +68,7 @@
     let count = 6_s32
     var total = 0_u64
 
-    parallel for |&total, count| index in count
+    parallel for |ref total, count| index in count
     {
         total += index * cast(u64, count)
     }
@@ -81,7 +81,7 @@
 {
     var total = 0_u64
 
-    parallel for |&total| index in 10
+    parallel for |ref total| index in 10
     {
         if index & 1
         {
@@ -97,11 +97,11 @@
 #test
 {
     var visited = 0_u32
-    let counter = &visited
+    let counter = ref visited
 
     parallel for |counter| 4
     {
-        counter[] += 1
+        deref counter += 1
     }
 
     Swag.require(visited == 4)
@@ -112,9 +112,9 @@
 {
     var grid: [4] u32
 
-    parallel for |&grid| row in 4
+    parallel for |ref grid| row in 4
     {
-        parallel for |&grid, row| 3
+        parallel for |ref grid, row| 3
         {
             grid[row] += 1
         }

@@ -8,10 +8,10 @@
 // neither resolves standalone at codegen. The padding fields keep every
 // interesting offset non-zero, so resolving against the wrong base address
 // reads garbage instead of accidentally working.
-struct(T) VisitBag
+struct VisitBag!{T}
 {
     count:  u64
-    buffer: [*] T?
+    buffer: maybe [*] T
 }
 
 impl VisitBag
@@ -23,7 +23,7 @@ impl VisitBag
     }
 
     #[Swag.Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
     {
         if not .count
         {
@@ -84,9 +84,9 @@ impl VisitKeeper
 
     mtd scale(k: u64)
     {
-        for &v in .header.bag
+        for ref v in .header.bag
         {
-            v[] *= k
+            deref v *= k
         }
     }
 }

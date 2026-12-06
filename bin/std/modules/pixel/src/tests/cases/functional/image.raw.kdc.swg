@@ -14,7 +14,7 @@ func writeKdcNumber(bytes: [..] u8, offset, size: u64, value: u32, littleEndian:
 
 const SmallKdcPixels: [6] u8 = [255, 0, 0, 0, 255, 0]
 
-func makeKdcPreview(jpeg: const [..] u8)->Array!{u8}
+func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
 {
     const Ifd           = 8_u32
     const Count         = 14_u32

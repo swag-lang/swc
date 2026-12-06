@@ -108,7 +108,7 @@ func aliasWithConfig(cfg: MacroScopeConfig, stmt: #code(single: s32, doubled: s3
 }
 
 #[Swag.Macro]
-func(T) genericAliasFold(values: [..] T, delta: T, sumPtr: *T, stmt: #code(value, out))
+func genericAliasFold!{T}(values: [..] T, delta: T, sumPtr: *T, stmt: #code(value, out))
 {
     for index in values.count
     {
@@ -147,7 +147,7 @@ impl MemberMacroWalker
 namespace QualifiedMacroScope
 {
     #[Swag.Macro]
-    public func(T) fold(values: [..] T, delta: T, sumPtr: *T, stmt: #code(item, out))
+    public func fold!{T}(values: [..] T, delta: T, sumPtr: *T, stmt: #code(item, out))
     {
         for index in values.count
         {
@@ -328,9 +328,9 @@ namespace QualifiedMacroScope
 {
     let values = [1, 2, 3]
     var sum    = 0
-    genericAliasFold(values, 10, &sum)
+    genericAliasFold(values, 10, ref sum)
     {
-        out[] += value
+        deref out += value
     }
 
     Swag.require(sum == 36)
@@ -362,9 +362,9 @@ namespace QualifiedMacroScope
     walker.values[2] = 3
 
     var sum = 0
-    walker.visitWithData(&sum, scale: 2)
+    walker.visitWithData(ref sum, scale: 2)
     {
-        out[] += item
+        deref out += item
     }
 
     Swag.require(sum == 12)
@@ -375,9 +375,9 @@ namespace QualifiedMacroScope
 {
     let values = [1, 2, 3]
     var sum    = 0
-    QualifiedMacroScope.fold(values, 10, &sum)
+    QualifiedMacroScope.fold(values, 10, ref sum)
     {
-        out[] += item
+        deref out += item
     }
 
     Swag.require(sum == 36)
@@ -390,12 +390,12 @@ namespace QualifiedMacroScope
 //   2. cloneAstPreservingResolvedIdentifierSymbols prevents circular substitute chains that
 //      caused wrong JIT runtime values (hit by any typed-variadic clone).
 #[Swag.Macro]
-func(T) variadicSameName(values: [..] T, sumPtr: *T)
+func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 {
     for index in values.count
     {
         let item = values[index]
-        sumPtr[] += item
+        deref sumPtr += item
     }
 }
 
@@ -404,7 +404,7 @@ func(T) variadicSameName(values: [..] T, sumPtr: *T)
 {
     let values: [3] s32 = [1, 2, 3]
     var sum:    s32     = 0
-    variadicSameName(values, &sum)
+    variadicSameName(values, ref sum)
     Swag.require(sum == 6)
 }
 
@@ -413,7 +413,7 @@ func(T) variadicSameName(values: [..] T, sumPtr: *T)
 {
     var sum: s32 = 0
     let values   = [1_s32, 2, 3]
-    variadicSameName(values, &sum)
+    variadicSameName(values, ref sum)
     Swag.require(sum == 6)
 }
 
@@ -422,7 +422,7 @@ func(T) variadicSameName(values: [..] T, sumPtr: *T)
 {
     let arr: [3] s32 = [1, 2, 3]
     var sum: s32     = 0
-    variadicSameName(arr, &sum)
+    variadicSameName(arr, ref sum)
     Swag.require(sum == 6)
 }
 
@@ -431,7 +431,7 @@ func(T) variadicSameName(values: [..] T, sumPtr: *T)
 {
     let values: [3] s32 = [10, 20, 30]
     var sum:    s32     = 0
-    variadicSameName(values, &sum)
+    variadicSameName(values, ref sum)
     Swag.require(sum == 60)
 }
 
@@ -440,7 +440,7 @@ func(T) variadicSameName(values: [..] T, sumPtr: *T)
 {
     let values: [3] s64 = [10, 20, 30]
     var sum:    s64     = 0
-    variadicSameName(values, &sum)
+    variadicSameName(values, ref sum)
     Swag.require(sum == 60)
 }
 
@@ -449,6 +449,6 @@ func(T) variadicSameName(values: [..] T, sumPtr: *T)
 {
     let values: [1] s32 = [42]
     var sum:    s32     = 0
-    variadicSameName(values, &sum)
+    variadicSameName(values, ref sum)
     Swag.require(sum == 42)
 }

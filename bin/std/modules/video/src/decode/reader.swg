@@ -11,7 +11,7 @@ using Core, Core.Errors, Pixel, Audio
 internal struct DecoderDesc
 {
     format: StreamFormat
-    type:   const *Swag.TypeInfoStruct
+    type:   *const Swag.TypeInfoStruct
 }
 
 // Decodes one video format, one frame at a time, from a byte source.
@@ -84,7 +84,7 @@ interface IAudioDecoder
     mtd audioTrackCount()->u32
 
     // Returns a sound track owned by the decoder, or `null` past the end.
-    mtd audioTrack(index: u32)->const *SoundFile?
+    mtd audioTrack(index: u32)->maybe *const SoundFile
 }
 
 // Optional decoder capability exposing timed text tracks carried by a video container.
@@ -94,7 +94,7 @@ interface ISubtitleDecoder
     mtd const subtitleTrackCount()->u32
 
     // Returns a subtitle track owned by the decoder, or `null` past the end.
-    mtd const subtitleTrack(index: u32)->const *Subtitle.Track?
+    mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track
 }
 
 // Optional decoder capability handing pictures over without converting them to RGB.
@@ -164,14 +164,14 @@ struct Reader
         source:            ByteSource                      // Bytes of the encoded stream.
         info:              StreamInfo                      // What the decoder reported when opening.
         format:            StreamFormat                    // Format claimed by the selected decoder.
-        decoder:           IDecoder?                       // Decoder instance owned by this reader.
-        audioDecoder:      IAudioDecoder?                  // Optional sound-track capability.
-        subtitleDecoder:   ISubtitleDecoder?               // Optional timed-text capability.
-        planarDecoder:     IPlanarDecoder?                 // Optional unconverted-picture capability.
-        timedDecoder:      ITimedDecoder?                  // Optional exact-timestamp capability.
-        keyPictureDecoder: IKeyPictureDecoder?             // Optional clean-point-by-time capability.
-        deferred:          IDeferredDecoder?               // Optional deferred sample-index capability.
-        decoderType:       const *Swag.TypeInfoStruct?     // Concrete decoder type, used to release it.
+        decoder:           maybe IDecoder                       // Decoder instance owned by this reader.
+        audioDecoder:      maybe IAudioDecoder                  // Optional sound-track capability.
+        subtitleDecoder:   maybe ISubtitleDecoder               // Optional timed-text capability.
+        planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
+        timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
+        keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
+        deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
+        decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
     }
 }
 
@@ -183,7 +183,7 @@ impl Reader
     //
     // `T` must implement [[Video.IDecoder]]. Registration stores its format and its type;
     // instances are created on demand, one per open reader.
-    func(T) registerDecoder()
+    func registerDecoder!{T}()
     {
         #assert(Reflection.hasInterface(#typeof(T), IDecoder))
 
@@ -193,7 +193,7 @@ impl Reader
     // Non-generic bridge used by registerDecoder after its body is instantiated in the caller's
     // module. The registry itself remains module-internal.
     #[Swag.NoDoc]
-    func registerDecoderImplementation(type: const *Swag.TypeInfoStruct, itf: IDecoder)
+    func registerDecoderImplementation(type: *const Swag.TypeInfoStruct, itf: IDecoder)
     {
         for decoder in decoders where decoder.type == type
         {
@@ -223,7 +223,7 @@ impl Reader
     func canOpen(fileName: string)->bool => findDecoder(fileName) != null
 
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
-    internal func findDecoder(fileName: string)->const *DecoderDesc?
+    internal func findDecoder(fileName: string)->maybe *const DecoderDesc
     {
         for decoder in decoders where decoder.format.matches(fileName)
         {
@@ -271,7 +271,7 @@ impl Reader
     // `fileName` selects the decoder by extension; no file is opened. `bytes` is borrowed and
     // must stay valid and unchanged until the reader is closed. `pictureOnly` has the meaning
     // it has for [[Video.Reader.open]].
-    func openMemory(fileName: string, bytes: const [..] u8, pictureOnly: bool = false)->Reader fail
+    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = ByteSource.openMemory(bytes)
@@ -309,7 +309,7 @@ impl Reader
             .subtitleDecoder = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
         }
 
-        .info = try .decoder.open(&.source)
+        .info = try .decoder.open(ref .source)
     }
 
     // Releases the decoder instance and the source when the reader leaves scope.
@@ -397,7 +397,7 @@ impl Reader
     // Returns sound track `index`, owned by this reader, or `null` past the end.
     //
     // The track streams from its own file cursor and remains valid until the reader is closed.
-    mtd const audioTrack(index: u32)->const *SoundFile? => .audioDecoder ? .audioDecoder.audioTrack(index) : null
+    mtd const audioTrack(index: u32)->maybe *const SoundFile => .audioDecoder ? .audioDecoder.audioTrack(index) : null
 
     // Returns the number of decoded subtitle tracks carried by the opened stream.
     mtd const subtitleTrackCount()->u32 => .subtitleDecoder ? .subtitleDecoder.subtitleTrackCount() : 0
@@ -406,7 +406,7 @@ impl Reader
     //
     // The returned track remains valid until the reader is closed. Its cues use the same media
     // timeline as [[Video.Reader.frameTimestamp]].
-    mtd const subtitleTrack(index: u32)->const *Subtitle.Track? => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
+    mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
 
     // Returns the exact presentation time of frame `index` in seconds.
     //
@@ -513,9 +513,9 @@ impl Reader
             fail BadParameterError{"video frame index exceeds the stream frame count"}
         }
 
-        try .decoder.seekFrame(&.source, index)
+        try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
-        try .planarDecoder.decodeFramePlanes(&.source, target)
+        try .planarDecoder.decodeFramePlanes(ref .source, target)
     }
 
     // Decodes the picture that stands for `seconds` at the least cost: a clean decode point near it.
@@ -533,10 +533,10 @@ impl Reader
         }
 
         var result: #returntype
-        if .keyPictureDecoder and (try .keyPictureDecoder.seekKeyPicture(&.source, seconds))
+        if .keyPictureDecoder and (try .keyPictureDecoder.seekKeyPicture(ref .source, seconds))
         {
             .refreshDeferredInfo()
-            try .decoder.decodeFrame(&.source, &result)
+            try .decoder.decodeFrame(ref .source, ref result)
             return result
         }
 
@@ -551,7 +551,7 @@ impl Reader
         if sync >= index and (not count or sync < count)
         {
             let indexed = Swag.makeInterface((.decoder).buffer, unwrap .decoderType, ISyncPictureDecoder)
-            if indexed and (try indexed.decodeSyncPicture(&.source, sync, &result))
+            if indexed and (try indexed.decodeSyncPicture(ref .source, sync, ref result))
             {
                 return result
             }
@@ -559,7 +559,7 @@ impl Reader
             index = sync
         }
 
-        try .decodeFrameInto(&result, index)
+        try .decodeFrameInto(ref result, index)
         return result
     }
 
@@ -592,7 +592,7 @@ impl Reader
     mtd decodeFrame(index: u64)->Image fail
     {
         var result: #returntype
-        try .decodeFrameInto(&result, index)
+        try .decodeFrameInto(ref result, index)
         return result
     }
 
@@ -616,9 +616,9 @@ impl Reader
             fail BadParameterError{"video frame index exceeds the stream frame count"}
         }
 
-        try .decoder.seekFrame(&.source, index)
+        try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
-        try .decoder.decodeFrame(&.source, target)
+        try .decoder.decodeFrame(ref .source, target)
     }
 
     private mtd refreshDeferredInfo()

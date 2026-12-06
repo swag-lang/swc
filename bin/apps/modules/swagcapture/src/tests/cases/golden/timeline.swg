@@ -9,7 +9,7 @@ using Swag, Core, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -61,7 +61,7 @@ using Swag, Core, Pixel
     Swag.require(panel.surfaceRect().right() <= main.inspector.surfaceRect().x - metrics.floating_Inset)
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.timeline")
+    Pixel.Testing.assertImageGolden(ref image, "edit.timeline")
 }
 
 // The timeline's additional commands are anchored at the far end of the bar and group its edits.
@@ -69,7 +69,7 @@ using Swag, Core, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -103,9 +103,9 @@ using Swag, Core, Pixel
 
     let bar = unwrap main.timeline
     var captured: bool
-    host.app.sigFrame += func|host = &host, main, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, main, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -114,9 +114,9 @@ using Swag, Core, Pixel
         Swag.require(menu.items[3]!.separator and menu.items[7]!.separator)
         host.finishAnimations()
         var image = host.render(main)
-        Pixel.Testing.assertImageGolden(&image, "edit.timeline.actions.papier")
+        Pixel.Testing.assertImageGolden(ref image, "edit.timeline.actions.papier")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     host.click(bar.localToSurface(bar.trackRect().center()), button: .Right)

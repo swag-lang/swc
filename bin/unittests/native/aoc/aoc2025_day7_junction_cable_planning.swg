@@ -32,14 +32,14 @@ func absDiff(lhs, rhs: u32)->u32
     return lhs > rhs ? lhs - rhs : rhs - lhs
 }
 
-func parseNumber(bytes: const [..] u8, index: *u32)->u32
+func parseNumber(bytes: [..] const u8, index: *u32)->u32
 {
     var result: u32
 
-    while index[] < bytes.count and bytes[index[]] >= '0' and bytes[index[]] <= '9'
+    while deref index < bytes.count and bytes[deref index] >= '0' and bytes[deref index] <= '9'
     {
-        result  = result * 10_u32 + cast(u32, (bytes[index[]] - '0'))
-        index[] += 1
+        result  = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
+        deref index += 1
     }
 
     return result
@@ -47,16 +47,16 @@ func parseNumber(bytes: const [..] u8, index: *u32)->u32
 
 func parsePoint(text: string)->Point3
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
 
     var index:  u32
     var result: Point3
 
-    result.x = parseNumber(bytes, &index)
+    result.x = parseNumber(bytes, ref index)
     index    += 1
-    result.y = parseNumber(bytes, &index)
+    result.y = parseNumber(bytes, ref index)
     index    += 1
-    result.z = parseNumber(bytes, &index)
+    result.z = parseNumber(bytes, ref index)
     return result
 }
 
@@ -68,7 +68,7 @@ func squaredDistance(lhs, rhs: Point3)->u64
     return dx * dx + dy * dy + dz * dz
 }
 
-func findRoot(parents: const [..] u32, value: u32)->u32
+func findRoot(parents: [..] const u32, value: u32)->u32
 {
     var result = value
 
@@ -82,26 +82,26 @@ func findRoot(parents: const [..] u32, value: u32)->u32
 
 func registerCluster(size: u32, largest: *u32, second: *u32, third: *u32)
 {
-    if size > largest[]
+    if size > deref largest
     {
-        third[]   = second[]
-        second[]  = largest[]
-        largest[] = size
+        deref third   = deref second
+        deref second  = deref largest
+        deref largest = size
         return
     }
-    if size > second[]
+    if size > deref second
     {
-        third[]  = second[]
-        second[] = size
+        deref third  = deref second
+        deref second = size
         return
     }
-    if size > third[]
+    if size > deref third
     {
-        third[] = size
+        deref third = size
     }
 }
 
-func planCables(pointLines: const [..] string, attemptedLinks: u32)->CablePlan
+func planCables(pointLines: [..] const string, attemptedLinks: u32)->CablePlan
 {
     Swag.assert(pointLines.count <= 24)
 
@@ -188,7 +188,7 @@ func planCables(pointLines: const [..] string, attemptedLinks: u32)->CablePlan
         clusterSizes[clusterIndex] = sizes[clusterIndex]
         if clusterSizes[clusterIndex] > 0
         {
-            registerCluster(clusterSizes[clusterIndex], &result.largestCluster, &result.secondCluster, &result.thirdCluster)
+            registerCluster(clusterSizes[clusterIndex], ref result.largestCluster, ref result.secondCluster, ref result.thirdCluster)
         }
     }
 

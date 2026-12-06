@@ -8,14 +8,14 @@
 func monotonicTicks()->u64
 {
     var counter: u64
-    Win32.QueryPerformanceCounter(cast(*Win32.LARGE_INTEGER, &counter))
+    Win32.QueryPerformanceCounter(cast(*Win32.LARGE_INTEGER, ref counter))
     return counter
 }
 
 func monotonicFrequency()->u64
 {
     var frequency: u64
-    Win32.QueryPerformanceFrequency(cast(*Win32.LARGE_INTEGER, &frequency))
+    Win32.QueryPerformanceFrequency(cast(*Win32.LARGE_INTEGER, ref frequency))
     return frequency
 }
 
@@ -25,7 +25,7 @@ struct Block { values: [128] u64 }
 #[Swag.NoInline]
 func smallCall(value: Small, output: *u64)->u64
 {
-    output[] = value.first + 1
+    deref output = value.first + 1
     return value.first + value.second
 }
 
@@ -37,7 +37,7 @@ func blockCall(value: Block, output: *u64)->u64
     {
         total += value.values[index]
     }
-    output[] = total
+    deref output = total
     return total
 }
 
@@ -51,7 +51,7 @@ func blockCall(value: Block, output: *u64)->u64
         let start = monotonicTicks()
         for 2_000_000
         {
-            checksum += smallCall(value, &output)
+            checksum += smallCall(value, ref output)
         }
         let elapsed = monotonicTicks() - start
         Swag.print("small ticks=", elapsed, " frequency=", monotonicFrequency(), "\n")
@@ -76,7 +76,7 @@ func blockCall(value: Block, output: *u64)->u64
         let start = monotonicTicks()
         for 50_000
         {
-            checksum += blockCall(value, &output)
+            checksum += blockCall(value, ref output)
         }
         let elapsed = monotonicTicks() - start
         Swag.print("block ticks=", elapsed, " frequency=", monotonicFrequency(), "\n")
@@ -88,7 +88,7 @@ func blockCall(value: Block, output: *u64)->u64
 }
 
 #[Swag.NoInline]
-func scalarStore(output: *u64, value: u64) { output[] = value }
+func scalarStore(output: *u64, value: u64) { deref output = value }
 
 #[Swag.NoInline]
 func activeStores(value: Small, output: *u64)->u64
@@ -97,7 +97,7 @@ func activeStores(value: Small, output: *u64)->u64
     {
         scalarStore(output, index)
     }
-    return value.first + value.second + output[]
+    return value.first + value.second + deref output
 }
 
 #test
@@ -108,7 +108,7 @@ func activeStores(value: Small, output: *u64)->u64
         let start = monotonicTicks()
         for index in 2_000_000
         {
-            scalarStore(&output, index)
+            scalarStore(ref output, index)
         }
         let elapsed = monotonicTicks() - start
         Swag.print("empty-write ticks=", elapsed, " frequency=", monotonicFrequency(), "\n")
@@ -126,7 +126,7 @@ func activeStores(value: Small, output: *u64)->u64
         var value:  Small = Small{17, 19}
         var output: u64
         let start         = monotonicTicks()
-        let checksum      = activeStores(value, &output)
+        let checksum      = activeStores(value, ref output)
         let elapsed       = monotonicTicks() - start
         Swag.print("active-write ticks=", elapsed, " frequency=", monotonicFrequency(), "\n")
         if checksum != 2_000_035 or output != 1_999_999

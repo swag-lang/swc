@@ -14,7 +14,7 @@ private func assertBreadcrumbGolden(ancestors: bool)
     }
 
     host.root.backgroundStyle = .Dialog
-    let bar = PathBar.create(&host.root)
+    let bar = PathBar.create(ref host.root)
     bar.setPosition({28, 28, 584, 34})
 
     // Use host-defined levels so the rendering fixture has the same labels on every OS.
@@ -48,10 +48,10 @@ private func assertBreadcrumbGolden(ancestors: bool)
     }
 
     let image = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&image, ancestors ? "breadcrumb.overflow.paper" : "breadcrumb.path.encre")
+    Pixel.Testing.assertImageGolden(ref image, ancestors ? "breadcrumb.overflow.paper" : "breadcrumb.path.encre")
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, &captured, ancestors|(_)
+    host.app.sigFrame += func|host = ref host, ref captured, ancestors|(_)
     {
         if captured
         {
@@ -68,14 +68,14 @@ private func assertBreadcrumbGolden(ancestors: bool)
         let anchor = menu.popupAnchorButton.surfaceRect()
         Swag.require(Math.abs(menu.surfaceRect().y + menu.getPopupBodyRect().y - anchor.bottom() - menu.themeMetrics().menuPopup_AnchorGap) < 0.5)
         let image = host.renderSettled()
-        Pixel.Testing.assertImageGolden(&image, ancestors ? "breadcrumb.ancestors.paper" : "breadcrumb.children.encre")
+        Pixel.Testing.assertImageGolden(ref image, ancestors ? "breadcrumb.ancestors.paper" : "breadcrumb.children.encre")
         captured = true
         menu.setEndModal(null)
     }
 
     let target = ancestors ? path.overflowRect : path.items[1].arrowRect
     var point  = path.localToSurface(target.center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(captured)
 }

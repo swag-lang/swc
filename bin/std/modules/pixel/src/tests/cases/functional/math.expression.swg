@@ -16,7 +16,7 @@ private func assertMathParses(source: string)
 private func assertMathSyntaxError(source: string, contains: string, seek: u64)
 {
     var errOutcome: Swag.Error
-    discard catch MathExpression.parse(source) as errOutcome
+    discard catch MathExpression.parse(source) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require((err is Errors.SyntaxError))
@@ -73,7 +73,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font     = makeMathTestFont(&cache)
+    let font     = makeMathTestFont(ref cache)
     var plain    = expect MathExpression.parse("x")
     var scripted = expect MathExpression.parse(#raw "x_i^2")
 
@@ -89,7 +89,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font     = makeMathTestFont(&cache)
+    let font     = makeMathTestFont(ref cache)
     var original = expect MathExpression.parse(#raw "\frac{x_1+1}{\sqrt{y}}")
     discard original.measure(font)
     var copied = original
@@ -126,7 +126,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font     = makeMathTestFont(&cache)
+    let font     = makeMathTestFont(ref cache)
     var simple   = expect MathExpression.parse("ab")
     var fraction = expect MathExpression.parse(#raw "\frac{a+b}{c-d}")
     var binomial = expect MathExpression.parse(#raw "\binom{n}{k}")
@@ -145,7 +145,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font    = makeMathTestFont(&cache)
+    let font    = makeMathTestFont(ref cache)
     var square  = expect MathExpression.parse(#raw "\sqrt{x+1}")
     var indexed = expect MathExpression.parse(#raw "\sqrt[3]{x+1}")
 
@@ -162,7 +162,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font     = makeMathTestFont(&cache)
+    let font     = makeMathTestFont(ref cache)
     var fixed    = expect MathExpression.parse("(x)")
     var stretchy = expect MathExpression.parse(#raw "\left(\frac{a}{b}\right)")
 
@@ -181,7 +181,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font = makeMathTestFont(&cache)
+    let font = makeMathTestFont(ref cache)
     assertMathDelimiterPaths(font, #raw "\left[\frac{a}{b}\right]", .LeftBracket, .RightBracket)
     assertMathDelimiterPaths(font, #raw "\left\lbrace\frac{a}{b}\right\rbrace", .LeftBrace, .RightBrace)
     assertMathDelimiterPaths(font, #raw "\left\langle\frac{a}{b}\right\rangle", .LeftAngle, .RightAngle)
@@ -194,7 +194,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font     = makeMathTestFont(&cache)
+    let font     = makeMathTestFont(ref cache)
     var display  = expect MathExpression.parse(#raw "\sum_{i=0}^{n} i^2")
     var text     = expect MathExpression.parse(#raw "\sum_{i=0}^{n} i^2")
     var integral = expect MathExpression.parse(#raw "\int_{0}^{1} x\,dx")
@@ -215,7 +215,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font     = makeMathTestFont(&cache)
+    let font     = makeMathTestFont(ref cache)
     var tight    = expect MathExpression.parse("ab")
     var binary   = expect MathExpression.parse("a+b")
     var relation = expect MathExpression.parse("a=b")
@@ -236,7 +236,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font          = makeMathTestFont(&cache)
+    let font          = makeMathTestFont(ref cache)
     var matrix        = expect MathExpression.parse(#raw "\begin{matrix}a&b\\c&d\end{matrix}")
     var parenthesized = expect MathExpression.parse(#raw "\begin{pmatrix}1&0\\0&1\end{pmatrix}")
     var cases         = expect MathExpression.parse(#raw "\begin{cases}x&x>0\\-x&x\le0\end{cases}")
@@ -274,7 +274,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font         = makeMathTestFont(&cache)
+    let font         = makeMathTestFont(ref cache)
     var plain        = expect MathExpression.parse("x")
     var accents      = expect MathExpression.parse(#raw "\hat{x}+\tilde{y}+\vec{v}+\dot{x}+\ddot{x}+\bar{q}+\overline{AB}+\underline{z}")
     let plainMetrics = plain.measure(font)
@@ -319,7 +319,7 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache: FontCache
-    let font    = makeMathTestFont(&cache)
+    let font    = makeMathTestFont(ref cache)
     var styled  = expect MathExpression.parse(#raw "\mathrm{d}x+\mathit{ABC}+\mathbf{x}+\boldsymbol{\alpha}+\text{for all }x")
     let metrics = styled.measure(font)
     Swag.require(metrics.width > 0)
@@ -375,11 +375,11 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache:   FontCache
-    let font       = makeMathTestFont(&cache)
+    let font       = makeMathTestFont(ref cache)
     var expression = expect MathExpression.parse(#raw "\left(\frac{x_i^2}{\sqrt{1+x}}\right)")
     var painter: Painter
     painter.begin()
-    let metrics = painter.drawMath(20, 30, &expression, font, Argb.MidnightBlue)
+    let metrics = painter.drawMath(20, 30, ref expression, font, Argb.MidnightBlue)
     painter.end()
 
     Swag.require(metrics.width > 0 and metrics.height() > 0)
@@ -404,14 +404,14 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
         #raw "\vec{}"]
 
     var cache:   FontCache
-    let font = makeMathTestFont(&cache)
+    let font = makeMathTestFont(ref cache)
     var painter: Painter
     painter.begin()
     for source, idx in PathOnlyExpressions
     {
         var expression     = expect MathExpression.parse(source)
         let oldVertexCount = painter.vertexBuffer.count
-        painter.drawMath(0, cast(f32, idx) * 48, &expression, font, Argb.Black)
+        painter.drawMath(0, cast(f32, idx) * 48, ref expression, font, Argb.Black)
         Swag.require(painter.vertexBuffer.count > oldVertexCount)
     }
 
@@ -421,12 +421,12 @@ private func assertMathDelimiterPaths(font: *Font, source: string, leftKind, rig
 #test
 {
     var cache:   FontCache
-    let font = makeMathTestFont(&cache)
+    let font = makeMathTestFont(ref cache)
     var painter: Painter
     painter.begin()
     var errOutcome: Swag.Error
     var metrics:    #decltype(expect painter.drawMathLatex(0, 0, #raw "\frac{1}{2}", font, Argb.Black))
-    catch { metrics = try painter.drawMathLatex(0, 0, #raw "\frac{1}{2}", font, Argb.Black) } as errOutcome
+    catch { metrics = try painter.drawMathLatex(0, 0, #raw "\frac{1}{2}", font, Argb.Black) } into errOutcome
     let err = errOutcome.value()
     painter.end()
 

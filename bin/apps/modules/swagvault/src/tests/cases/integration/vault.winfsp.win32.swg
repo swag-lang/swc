@@ -5,7 +5,7 @@ using Core, Gui, Win32
 namespace Integration
 {
     #[Swag.CallingConvention(.C)]
-    alias FspSxsIdentFn = func()->const [*] u16
+    alias FspSxsIdentFn = func()->[*] const u16
 
     // A harness step that did not go as planned, with the sentence its report prints.
     struct HarnessError
@@ -58,13 +58,13 @@ namespace Integration
 
         let payload = "VISIBLE"
         var writeErrorOutcome: Swag.Error
-        discard catch File.writeAllText(args[2], payload) as writeErrorOutcome
+        discard catch File.writeAllText(args[2], payload) into writeErrorOutcome
         let writeError = writeErrorOutcome.value()
         return writeError == null ? 0 : 1
     }
 
     #[Swag.Propagate]
-    func shellRenameItems(paths: const [..] String, name: string) fail
+    func shellRenameItems(paths: [..] const String, name: string) fail
     {
         verify(Win32.CoInitializeEx(null, Win32.COINIT_APARTMENTTHREADED) >= 0, "the Shell rename test needs a COM apartment")
         defer Win32.CoUninitialize()
@@ -72,7 +72,7 @@ namespace Integration
         var classId     = Win32.GUID{0x3AD05575, 0x8857, 0x4850, [0x92, 0x77, 0x11, 0xB8, 0x5B, 0xDB, 0x8E, 0x09]}
         var interfaceId = Win32.GUID{0x947AAB5F, 0x0A5C, 0x4C13, [0xB4, 0xD6, 0x4B, 0xF7, 0x83, 0x6F, 0xC9, 0xF8]}
         var raw: Win32.LPVOID
-        verify(Win32.CoCreateInstance(&classId, null, Win32.CLSCTX_INPROC_SERVER, &interfaceId, &raw) >= 0, "Windows must create the Shell file operation")
+        verify(Win32.CoCreateInstance(ref classId, null, Win32.CLSCTX_INPROC_SERVER, ref interfaceId, ref raw) >= 0, "Windows must create the Shell file operation")
         let operation = cast(*IFileOperation, unwrap raw)
         defer discard (operation.lpVtbl.base.Release)(cast(*Win32.IUnknown, unwrap raw))
 
@@ -88,17 +88,17 @@ namespace Integration
         for path in paths
         {
             // Shell parsing does not perform the slash conversion accepted by Win32 file APIs.
-            var shellPath = String.from(path[])
+            var shellPath = String.from(deref path)
             shellPath.replace('/', "\\")
             let path16 = Utf16.toZeroTerminated(shellPath)
             var idList: PIDLIST_ABSOLUTE
-            let status = SHParseDisplayName(path16.storage(), null, &idList, 0, null)
+            let status = SHParseDisplayName(path16.storage(), null, ref idList, 0, null)
             verify(status >= 0, Format.toString("the Shell cannot resolve [[%]] (HRESULT 0x%{X})", shellPath, cast #bit (u32, status)))
             idLists.add(idList)
         }
 
-        var items: *IShellItemArray?
-        verify(SHCreateShellItemArrayFromIDLists(cast(u32, idLists.count), cast(const [*] PCIDLIST_ABSOLUTE, idLists.storage()), &items) >= 0, "the Shell must collect the batch rename sources")
+        var items: maybe *IShellItemArray
+        verify(SHCreateShellItemArrayFromIDLists(cast(u32, idLists.count), cast([*] const PCIDLIST_ABSOLUTE, idLists.storage()), ref items) >= 0, "the Shell must collect the batch rename sources")
         defer discard (items!.lpVtbl.Release)(cast(*IUnknown, cast(*void, items)))
 
         // Suppress UI, stop on errors, and let Windows choose numbered names while keeping extensions.
@@ -108,11 +108,11 @@ namespace Integration
         verify((operation.lpVtbl.RenameItems)(operation, cast(*IUnknown, cast(*void, unwrap items)), name16.storage()) >= 0, "the Shell must queue every file under the same requested name")
         verify((operation.lpVtbl.PerformOperations)(operation) >= 0, "the Shell must complete the batch rename")
         var aborted: s32
-        verify((operation.lpVtbl.GetAnyOperationsAborted)(operation, &aborted) >= 0 and not aborted, "the Shell must not skip any batch rename")
+        verify((operation.lpVtbl.GetAnyOperationsAborted)(operation, ref aborted) >= 0 and not aborted, "the Shell must not skip any batch rename")
     }
 
-    func password()->const [..] u8      => PasswordText
-    func wrongPassword()->const [..] u8 => WrongPasswordText
+    func password()->[..] const u8      => PasswordText
+    func wrongPassword()->[..] const u8 => WrongPasswordText
 
     func verify(condition: bool, message: string) fail
     {
@@ -124,7 +124,7 @@ namespace Integration
         g_CheckCount += 1
     }
 
-    func allZero(bytes: const [..] u8)->bool
+    func allZero(bytes: [..] const u8)->bool
     {
         for byte in bytes where byte != 0
         {
@@ -137,7 +137,7 @@ namespace Integration
     func driveRoot(mountPoint: string)->String
         => Format.toString("%\\", mountPoint)
 
-    func containsDriveLetter(letters: const [..] rune, expected: rune)->bool
+    func containsDriveLetter(letters: [..] const rune, expected: rune)->bool
     {
         for letter in letters where letter == expected
         {
@@ -166,7 +166,7 @@ namespace Integration
     {
         let existing16    = Utf16.toZeroTerminated(existing)
         let replacement16 = Utf16.toZeroTerminated(replacement)
-        catch MoveFileExW(existing16.buffer, replacement16.buffer, replace ? MoveReplaceExisting : 0) { fail harnessError(Format.toString("Cannot rename [[%]] to [[%]]: %.", existing, replacement, Errors.message(Swag.err))) }
+        catch MoveFileExW(existing16.buffer, replacement16.buffer, replace ? MoveReplaceExisting : 0) as e { fail harnessError(Format.toString("Cannot rename [[%]] to [[%]]: %.", existing, replacement, Errors.message(e))) }
     }
 
     func setAttributes(path: string, attributes: u32) fail
@@ -183,7 +183,7 @@ namespace Integration
         let path16 = Utf16.toZeroTerminated(path)
         var errorOutcome: Swag.Error
         var attributes:   #decltype(expect GetFileAttributesW(path16.buffer))
-        catch { attributes = try GetFileAttributesW(path16.buffer) } as errorOutcome
+        catch { attributes = try GetFileAttributesW(path16.buffer) } into errorOutcome
         let error = errorOutcome.value()
         return error != null ? INVALID_FILE_ATTRIBUTES : attributes
     }
@@ -218,7 +218,7 @@ namespace Integration
     {
         let path16 = Utf16.toZeroTerminated(path)
         var data: WIN32_FIND_DATAW
-        let handle = FindFirstFileW(path16.buffer, &data)
+        let handle = FindFirstFileW(path16.buffer, ref data)
         defer discard FindClose(handle)
         let name = WinFsp.stringFromWide(data.cFileName.buffer)
         verify(name == expected, Format.toString("Windows listed [[%]] as [[%]] instead of [[%]]", path, name, expected))
@@ -227,7 +227,7 @@ namespace Integration
     func removeDirectory(path: string) fail
     {
         let path16 = Utf16.toZeroTerminated(path)
-        catch RemoveDirectoryW(path16.buffer) { fail harnessError(Format.toString("Cannot remove directory [[%]]: %.", path, Errors.message(Swag.err))) }
+        catch RemoveDirectoryW(path16.buffer) as e { fail harnessError(Format.toString("Cannot remove directory [[%]]: %.", path, Errors.message(e))) }
     }
 
     #[Swag.Propagate]
@@ -250,13 +250,13 @@ namespace Integration
         let changed = watcher.next(3000)
         verify(changed.changes.count == 1 and changed.changes[0].kind == .Renamed,
                "Windows must announce the folder rename")
-        let change = &changed.changes[0]
+        let change = ref changed.changes[0]
         verify(Path.fileName(change.oldPath) == "New Folder" and Path.fileName(change.path) == "xxxx",
                Format.toString("Windows announced the rename from [[%]] to [[%]]", change.oldPath, change.path))
         removeDirectory(renamed)
     }
 
-    func containsEntry(entries: const [..] File.FileInfo, name: string)->bool
+    func containsEntry(entries: [..] const File.FileInfo, name: string)->bool
     {
         for entry in entries where (Path.fileName(entry.fullName) orelse "") == name
         {
@@ -292,7 +292,7 @@ namespace Integration
         source:        String
         recovered:     String
         mountPoint:    String
-        mounted:       *WinFsp.MountedVolume?
+        mounted:       maybe *WinFsp.MountedVolume
         mountedActive: bool
     }
 
@@ -316,7 +316,7 @@ namespace Integration
             return result
         }
 
-        mtd mountVolume(passwordBytes: const [..] u8, protectionPassword: const [..] u8 = "") fail
+        mtd mountVolume(passwordBytes: [..] const u8, protectionPassword: [..] const u8 = "") fail
         {
             if .mountedActive
             {
@@ -324,10 +324,10 @@ namespace Integration
             }
 
             let mounted = Memory.new!{WinFsp.MountedVolume}()
-            discard catch mounted.open(.container, passwordBytes, .mountPoint, protectionPassword: protectionPassword)
+            discard catch mounted.open(.container, passwordBytes, .mountPoint, protectionPassword: protectionPassword) as e
             {
                 Memory.delete(mounted)
-                fail Swag.err
+                fail e
             }
 
             .mounted       = mounted
@@ -416,7 +416,7 @@ namespace Integration
     }
 
     #[Swag.Propagate]
-    func runFilesystemScenarios(box: *Sandbox, original: const [..] u8)->Array!{String} fail
+    func runFilesystemScenarios(box: *Sandbox, original: [..] const u8)->Array!{String} fail
     {
         let root      = driveRoot(box.mountPoint)
         let documents = Path.combine(root, "Documents")
@@ -467,7 +467,7 @@ namespace Integration
 
         var appendStream     = File.open(overwrite, .Append, .Write, .Zero)
         let appended: [4] u8 = [6, 5, 4, 3]
-        discard appendStream.write(&appended[0], #sizeof(appended))
+        discard appendStream.write(ref appended[0], #sizeof(appended))
         appendStream.close()
         let afterAppend = File.readAllBytes(overwrite)
         let expectedAppend: [7] u8 = [9, 8, 7, 6, 5, 4, 3]
@@ -478,12 +478,12 @@ namespace Integration
         var sparseStream = File.open(sparse, .CreateNew, .Write, .Zero)
         sparseStream.seek(.Begin, 128 * 1024 + 17)
         let marker: [5] u8 = [0x51, 0x52, 0x53, 0x54, 0x55]
-        discard sparseStream.write(&marker[0], #sizeof(marker))
+        discard sparseStream.write(ref marker[0], #sizeof(marker))
         sparseStream.close()
         let sparseData = File.readAllBytes(sparse)
         verify(sparseData.count == 128 * 1024 + 17 + #sizeof(marker), "a sparse write must extend the file to the requested offset")
         verify(allZero(Swag.makeSlice(sparseData.buffer, 128 * 1024 + 17)), "sparse holes must read back as zero")
-        verify(Swag.memcmp(sparseData.storage() + 128 * 1024 + 17, &marker[0], #sizeof(marker)) == 0, "the sparse tail must retain its data")
+        verify(Swag.memcmp(sparseData.storage() + 128 * 1024 + 17, ref marker[0], #sizeof(marker)) == 0, "the sparse tail must retain its data")
 
         let renamed = Path.combine(documents, "renamed.bin")
         trace("FS: file and directory rename")
@@ -532,7 +532,7 @@ namespace Integration
         setAttributes(readOnlyPath, FileAttributeReadOnly)
         verify((attributes(readOnlyPath) & FileAttributeReadOnly) != 0, "read-only attributes must be reported")
         var readonlyErrorOutcome: Swag.Error
-        discard catch File.writeAllBytes(readOnlyPath, second) as readonlyErrorOutcome
+        discard catch File.writeAllBytes(readOnlyPath, second) into readonlyErrorOutcome
         let readonlyError = readonlyErrorOutcome.value()
         verify(readonlyError != null, "writes to read-only files must be rejected")
         setAttributes(readOnlyPath, FileAttributeNormal)
@@ -574,7 +574,7 @@ namespace Integration
             let source   = Path.combine(bulk, Format.toString("item-%.bin", index))
             let source16 = Utf16.toZeroTerminated(source)
             var collisionOutcome: Swag.Error
-            catch MoveFileExW(source16.buffer, occupied16.buffer, 0) as collisionOutcome
+            catch MoveFileExW(source16.buffer, occupied16.buffer, 0) into collisionOutcome
             let collision = collisionOutcome.value()
             var error: u64
             if collision is Swag.SystemError as system
@@ -597,9 +597,9 @@ namespace Integration
 
         // Seed the first number, as an Explorer batch rename does; the Shell chooses the rest.
         shellRenameItems(renamePaths.toSlice(), "video (1).mp4")
-        for &path in renamePaths
+        for ref path in renamePaths
         {
-            verify(not File.exists(path[]), "the Shell batch rename must remove every old file name")
+            verify(not File.exists(deref path), "the Shell batch rename must remove every old file name")
         }
 
         verifyNumberedBatch(bulk)
@@ -609,7 +609,7 @@ namespace Integration
         verify(numberedEntries.count == BatchRenameCount + 1 and containsEntry(numberedEntries.toSlice(), "occupied.bin"),
                "the renamed directory must contain the numbered files and the collision target")
         var batchNames: Array!{String}
-        for &entry in numberedEntries
+        for ref entry in numberedEntries
         {
             batchNames.add(unwrap Path.fileName(entry.fullName))
         }
@@ -623,14 +623,14 @@ namespace Integration
     }
 
     #[Swag.Propagate]
-    func runPersistenceScenarios(box: *Sandbox, original: const [..] u8, batchNames: const [..] String) fail
+    func runPersistenceScenarios(box: *Sandbox, original: [..] const u8, batchNames: [..] const String) fail
     {
         box.unmountVolume()
         verify(not Directory.exists(driveRoot(box.mountPoint)), "the drive letter must disappear after unmount")
 
         var rejected: WinFsp.MountedVolume
         var passwordErrorOutcome: Swag.Error
-        discard catch rejected.open(box.container, wrongPassword(), box.mountPoint) as passwordErrorOutcome
+        discard catch rejected.open(box.container, wrongPassword(), box.mountPoint) into passwordErrorOutcome
         let passwordError = passwordErrorOutcome.value()
         rejected.close()
         verify(passwordError != null, "a wrong password must not mount the container")
@@ -649,9 +649,9 @@ namespace Integration
         let bulk    = Path.combine(root, "Documents", "Bulk")
         let entries = Directory.enumerateFiles(bulk)
         verify(entries.count == batchNames.count, "the renamed directory must keep its file count across remount")
-        for &name in batchNames
+        for ref name in batchNames
         {
-            verify(containsEntry(entries.toSlice(), name[]), Format.toString("remount must preserve the exact file name [[%]]", name[]))
+            verify(containsEntry(entries.toSlice(), deref name), Format.toString("remount must preserve the exact file name [[%]]", deref name))
         }
 
         verifyNumberedBatch(bulk)
@@ -767,10 +767,10 @@ namespace Integration
         File.writeAllText(path, text)
         var file   = File.MappedFile.open(path)
         var region = file.mapAll()
-        verify(Slice.equals(region.bytes(), cast(const [..] u8, text)), "Windows must read the mapped file")
+        verify(Slice.equals(region.bytes(), cast([..] const u8, text)), "Windows must read the mapped file")
         file.close()
         var busy: Swag.Error
-        catch box.unmountVolume() as busy
+        catch box.unmountVolume() into busy
         verify(isBusyError(busy.value()), "ordinary unmount must still refuse an active mapped file")
         region.close()
 
@@ -790,18 +790,18 @@ namespace Integration
         var opened  = File.open(path, .Open, .ReadWrite, .ReadWrite)
         let mounted = unwrap box.mounted
         var error: Swag.Error
-        catch mounted.close() as error
+        catch mounted.close() into error
         verify(isBusyError(error.value()), "ordinary unmount must report an open native file as busy")
         verify(mounted.volumeOpen and mounted.mount.fileSystem != null, "busy unmount must retain the filesystem and its keys")
         var buffer: [22] u8
         verify(opened.readExact(buffer), "a file must remain readable after refused unmount")
-        verify(Slice.equals(buffer, cast(const [..] u8, "retained after refusal")), "busy unmount must preserve file contents")
+        verify(Slice.equals(buffer, cast([..] const u8, "retained after refusal")), "busy unmount must preserve file contents")
         opened.flush()
         mounted.close(force: true)
         verify(not mounted.volumeOpen and mounted.mount.fileSystem == null, "force must stop callbacks before closing the volume")
         verify(not Directory.exists(driveRoot(box.mountPoint)), "force must remove the exposed drive")
         var flushError: Swag.Error
-        catch opened.flush() as flushError
+        catch opened.flush() into flushError
         verify(flushError.value() != null, "an invalidated native file handle must reject a flush")
         opened.close()
         box.unmountVolume()
@@ -836,28 +836,28 @@ namespace Integration
 
         var host: Testing.HeadlessHost
         host.setup(cast(f32, MainWindow.MinWidth), cast(f32, MainWindow.MinHeight))
-        host.bindApplication(&g_App)
-        registerAppStrings(&g_App.resources)
+        host.bindApplication(ref g_App)
+        registerAppStrings(ref g_App.resources)
         g_App.setStatePath(Path.combine(box.root, "launch-settings.scc"))
-        let window = MainWindow.create(&host.surfaceWnd)
+        let window = MainWindow.create(ref host.surfaceWnd)
         window.preferPortableWinFsp = true
 
         window.queueAutomaticMount(path)
-        verifyAutomaticMount(&host, window, path)
+        verifyAutomaticMount(ref host, window, path)
 
         let effect = host.dropFilesOnWnd(window, [path.toString()])
         verify(effect == .Copy, "the window must accept a dropped vault")
-        verifyAutomaticMount(&host, window, path)
+        verifyAutomaticMount(ref host, window, path)
 
         host.acceptModalFileDialog(path)
         verify(window.runCommand(VaultCommands.OpenFile) and host.autoHandled, "the open command must accept the selected vault")
-        verifyAutomaticMount(&host, window, path)
+        verifyAutomaticMount(ref host, window, path)
 
         window.privacyMode = false
         window.addVault(path)
         window.refreshVaults()
         host.clickWnd(unwrap window.list.rowOf(path))
-        verifyAutomaticMount(&host, window, path)
+        verifyAutomaticMount(ref host, window, path)
     }
 
     #[Swag.Propagate]
@@ -926,15 +926,15 @@ namespace Integration
     func run()->bool
     {
         g_Failure.clear()
-        var box = catch Sandbox.create()
+        var box = catch Sandbox.create() as e
         {
-            g_Failure = errorMessage(Swag.err)
+            g_Failure = errorMessage(e)
             return false
         }
 
-        discard catch runInSandbox(&box)
+        discard catch runInSandbox(ref box) as e
         {
-            g_Failure = errorMessage(Swag.err)
+            g_Failure = errorMessage(e)
             trace(Format.toString("FAIL-EARLY: %", g_Failure))
             return false
         }
@@ -942,7 +942,7 @@ namespace Integration
         return true
     }
 
-    func errorMessage(err: any?)->String
+    func errorMessage(err: maybe any)->String
     {
         switch err
         {

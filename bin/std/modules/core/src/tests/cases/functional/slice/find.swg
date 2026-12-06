@@ -8,7 +8,7 @@ using Swag
 
 #test
 {
-    var empty:  [..] s32? = null
+    var empty:  maybe [..] s32 = null
     let values: [6] s32   = [1, 3, 5, 7, 9, 11]
 
     Swag.require(Slice.findSorted(empty, 1) == Swag.U64.Max)
@@ -22,8 +22,8 @@ using Swag
 
 #test
 {
-    var emptyNumbers: [..] s32? = null
-    var emptyBytes:   [..] u8?  = null
+    var emptyNumbers: maybe [..] s32 = null
+    var emptyBytes:   maybe [..] u8  = null
     let duplicates:   [5] s32   = [1, 3, 3, 3, 7]
 
     Swag.require(Slice.findLinear(emptyNumbers, 1) == Swag.U64.Max)
@@ -84,9 +84,9 @@ using Swag
     Swag.require(Slice.findSubslice(empty, tooLong) == Swag.U64.Max)
 
     var values: [24] u8
-    for &value in values
+    for ref value in values
     {
-        value[] = 0x11
+        deref value = 0x11
     }
 
     let needle: [5] u8 = [1, 2, 3, 4, 5]
@@ -100,8 +100,8 @@ using Swag
 
 #test
 {
-    var emptyA: [..] s32? = null
-    var emptyB: [..] s32? = null
+    var emptyA: maybe [..] s32 = null
+    var emptyB: maybe [..] s32 = null
     let left:   [4] s32   = [1, 2, 3, 4]
     let same:   [4] s32   = [1, 2, 3, 4]
     let other:  [4] s32   = [1, 2, 4, 3]
@@ -119,9 +119,9 @@ using Swag
     var values: [96] u8
     for position in 96
     {
-        for &value in values
+        for ref value in values
         {
-            value[] = 0x11
+            deref value = 0x11
         }
 
         values[position] = 0xE7
@@ -132,9 +132,9 @@ using Swag
 
     for position in 96
     {
-        for &value in values
+        for ref value in values
         {
-            value[] = 0x11
+            deref value = 0x11
         }
 
         values[position] = 0xE7
@@ -145,9 +145,9 @@ using Swag
     let needle: [5] u8 = [1, 2, 3, 4, 5]
     for position in 80
     {
-        for &value in values
+        for ref value in values
         {
-            value[] = 0
+            deref value = 0
         }
 
         for i in needle.count
@@ -159,9 +159,9 @@ using Swag
     }
 
     // Several candidate starts in one vector must be checked until the full needle matches.
-    for &value in values
+    for ref value in values
     {
-        value[] = 0
+        deref value = 0
     }
 
     values[0]  = 1
@@ -175,9 +175,9 @@ using Swag
 
     Swag.require(Slice.findSubslice(values, needle) == 31)
 
-    for &value in values
+    for ref value in values
     {
-        value[] = 0x11
+        deref value = 0x11
     }
 
     Swag.require(Slice.findSubslice(values, [0x11_u8, 0x12]) == Swag.U64.Max)
@@ -199,7 +199,7 @@ using Swag
 // and every needle length up to past a vector are compared with a direct search.
 #test
 {
-    func directSearch(values, needle: const [..] u8)->u64
+    func directSearch(values, needle: [..] const u8)->u64
     {
         if needle.count > values.count
         {
@@ -229,9 +229,9 @@ using Swag
         let pattern = needle[until length]
         for position in 0_u64 to 80 - length
         {
-            for &value in values
+            for ref value in values
             {
-                value[] = 'a'_u8
+                deref value = 'a'_u8
             }
 
             // A decoy every seven bytes matches the first and last bytes only.
@@ -261,9 +261,9 @@ using Swag
 
     let twins: [3] u8 = ['x', 'y', 'x']
     var text:  [40] u8
-    for &value in text
+    for ref value in text
     {
-        value[] = 'x'_u8
+        deref value = 'x'_u8
     }
 
     Swag.require(Slice.findSubslice(text, twins) == Swag.U64.Max)

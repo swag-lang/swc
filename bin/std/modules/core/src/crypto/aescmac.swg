@@ -26,7 +26,7 @@ struct AesCmac
 impl AesCmac
 {
     // Creates an initialized AES-CMAC sequence for a 16, 24, or 32-byte AES key.
-    func create(key: const [..] u8)->AesCmac fail
+    func create(key: [..] const u8)->AesCmac fail
     {
         var result: #returntype
         try result.reset(key)
@@ -34,7 +34,7 @@ impl AesCmac
     }
 
     // Replaces previous state and starts a new sequence for `key`.
-    mtd reset(key: const [..] u8) fail
+    mtd reset(key: [..] const u8) fail
     {
         .clear()
         try .aes.reset(key)
@@ -44,9 +44,9 @@ impl AesCmac
             if .aes.usesHardwareRounds()
             {
                 .seedSubKeyHardware()
-                aesDoubleBigEndianBlock(&.subKey1)
+                aesDoubleBigEndianBlock(ref .subKey1)
                 .subKey2 = .subKey1
-                aesDoubleBigEndianBlock(&.subKey2)
+                aesDoubleBigEndianBlock(ref .subKey2)
                 .initialized = true
                 return
             }
@@ -55,9 +55,9 @@ impl AesCmac
         var zero:  [AesBlockSize] u8
         var value: [AesBlockSize] u8
         try .aes.encryptBlock(zero, value)
-        aesDoubleBigEndianBlock(&value)
+        aesDoubleBigEndianBlock(ref value)
         .subKey1 = value
-        aesDoubleBigEndianBlock(&value)
+        aesDoubleBigEndianBlock(ref value)
         .subKey2     = value
         .initialized = true
         Crypto.secureClear(value)
@@ -66,11 +66,11 @@ impl AesCmac
     #[Swag.NoInline]
     private mtd seedSubKeyHardware()
     {
-        store(&.subKey1[0], .aes.encryptBlockHardware(Swag.vecSplat(0_u8)))
+        store(ref .subKey1[0], .aes.encryptBlockHardware(Swag.vecSplat(0_u8)))
     }
 
     // Includes `data` in the running message authentication code.
-    mtd update(data: const [..] u8) fail
+    mtd update(data: [..] const u8) fail
     {
         Swag.assert(.initialized, "AES-CMAC needs an initialized sequence")
         if .aes.usesHardwareRounds() and data.count > AesBlockSize - .bufferCount
@@ -88,7 +88,7 @@ impl AesCmac
             }
 
             let count = Math.min(AesBlockSize - .bufferCount, data.count - offset)
-            Swag.memcpy(&.buffer[.bufferCount], data.buffer + offset, count)
+            Swag.memcpy(ref .buffer[.bufferCount], data.buffer + offset, count)
             .bufferCount += count
             offset       += count
         }
@@ -111,14 +111,14 @@ impl AesCmac
         return result
     }
 
-    internal mtd appendAndFinishKeepingKey(data: const [..] u8)->AesCmacTag fail
+    internal mtd appendAndFinishKeepingKey(data: [..] const u8)->AesCmacTag fail
     {
         Swag.assert(.initialized, "AES-CMAC needs an initialized sequence")
         if .bufferCount == 0 and data.count <= AesBlockSize
         {
             if data.count
             {
-                Swag.memcpy(&.buffer[0], data.buffer, data.count)
+                Swag.memcpy(ref .buffer[0], data.buffer, data.count)
             }
 
             .bufferCount = data.count
@@ -141,18 +141,18 @@ impl AesCmac
                 var tag: AesCmacTag
                 if .bufferCount == AesBlockSize
                 {
-                    .finishTagHardware(&.buffer, &.subKey1, &tag)
+                    .finishTagHardware(ref .buffer, ref .subKey1, ref tag)
                 }
                 else
                 {
                     var padded: [AesBlockSize] u8
                     if .bufferCount
                     {
-                        Swag.memcpy(&padded[0], &.buffer[0], .bufferCount)
+                        Swag.memcpy(ref padded[0], ref .buffer[0], .bufferCount)
                     }
 
                     padded[.bufferCount] = 0x80
-                    .finishTagHardware(&padded, &.subKey2, &tag)
+                    .finishTagHardware(ref padded, ref .subKey2, ref tag)
                     Crypto.secureClear(padded)
                 }
 
@@ -172,7 +172,7 @@ impl AesCmac
         {
             if .bufferCount
             {
-                Swag.memcpy(&finalBlock[0], &.buffer[0], .bufferCount)
+                Swag.memcpy(ref finalBlock[0], ref .buffer[0], .bufferCount)
             }
 
             finalBlock[.bufferCount] = 0x80
@@ -194,10 +194,10 @@ impl AesCmac
     }
 
     #[Swag.NoInline]
-    private mtd finishTagHardware(block, subKey: const *[AesBlockSize] u8, tag: *AesCmacTag)
+    private mtd finishTagHardware(block, subKey: *const ([AesBlockSize] u8), tag: *AesCmacTag)
     {
-        let input = load(&block[][0]) ^ load(&subKey[][0]) ^ load(&.state[0])
-        store(&tag[][0], .aes.encryptBlockHardware(input))
+        let input = load(ref (deref block)[0]) ^ load(ref (deref subKey)[0]) ^ load(ref .state[0])
+        store(ref (deref tag)[0], .aes.encryptBlockHardware(input))
     }
 
     // Clears the expanded key, subkeys, and buffered message state.
@@ -224,14 +224,14 @@ impl AesCmac
     }
 
     // Computes AES-CMAC for `data` in one operation.
-    func compute(key, data: const [..] u8)->AesCmacTag fail
+    func compute(key, data: [..] const u8)->AesCmacTag fail
     {
         var cmac = try AesCmac.create(key)
         if data.count <= AesBlockSize
         {
             if data.count
             {
-                Swag.memcpy(&cmac.buffer[0], data.buffer, data.count)
+                Swag.memcpy(ref cmac.buffer[0], data.buffer, data.count)
             }
 
             cmac.bufferCount = data.count
@@ -244,21 +244,21 @@ impl AesCmac
         return try cmac.finalize()
     }
 
-    private mtd updateHardware(data: const [..] u8)
+    private mtd updateHardware(data: [..] const u8)
     {
         #static if #safety(Swag.SafetyWhat.ValueBorrow)
         {
             var offset = 0_u64
-            var chained: [1] U8x16 = [load(&.state[0])]
+            var chained: [1] U8x16 = [load(ref .state[0])]
             if .bufferCount
             {
                 offset = AesBlockSize - .bufferCount
                 if offset
                 {
-                    Swag.memcpy(&.buffer[.bufferCount], data.buffer, offset)
+                    Swag.memcpy(ref .buffer[.bufferCount], data.buffer, offset)
                 }
 
-                chained[0] = .aes.encryptBlockHardware(chained[0] ^ load(&.buffer[0]))
+                chained[0] = .aes.encryptBlockHardware(chained[0] ^ load(ref .buffer[0]))
                 Crypto.secureClear(.buffer)
             }
 
@@ -270,10 +270,10 @@ impl AesCmac
             }
 
             offset += fullBlockBytes
-            store(&.state[0], chained[0])
+            store(ref .state[0], chained[0])
             Crypto.secureClear(chained)
             .bufferCount = data.count - offset
-            Swag.memcpy(&.buffer[0], data.buffer + offset, .bufferCount)
+            Swag.memcpy(ref .buffer[0], data.buffer + offset, .bufferCount)
         }
         else
         {
@@ -283,10 +283,10 @@ impl AesCmac
                 offset = AesBlockSize - .bufferCount
                 if offset
                 {
-                    Swag.memcpy(&.buffer[.bufferCount], data.buffer, offset)
+                    Swag.memcpy(ref .buffer[.bufferCount], data.buffer, offset)
                 }
 
-                .aes.encryptCbcMacBlocksHardware(&.state, &.buffer[0], 1)
+                .aes.encryptCbcMacBlocksHardware(ref .state, ref .buffer[0], 1)
                 Crypto.secureClear(.buffer)
             }
 
@@ -294,12 +294,12 @@ impl AesCmac
             let fullBlockBytes = (data.count - offset - 1) & ~15_u64
             if fullBlockBytes
             {
-                .aes.encryptCbcMacBlocksHardware(&.state, data.buffer + offset, fullBlockBytes / AesBlockSize)
+                .aes.encryptCbcMacBlocksHardware(ref .state, data.buffer + offset, fullBlockBytes / AesBlockSize)
             }
 
             offset       += fullBlockBytes
             .bufferCount = data.count - offset
-            Swag.memcpy(&.buffer[0], data.buffer + offset, .bufferCount)
+            Swag.memcpy(ref .buffer[0], data.buffer + offset, .bufferCount)
         }
     }
 

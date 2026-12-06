@@ -15,7 +15,7 @@ using Core, Gui
     let file   = journey.copyData("viewer.html", "dropped.html")
     let window = journey.window
     window.privacy.scan.executor.start(.Background)
-    held.submit(func|gate = &release|() { gate.wait() }, executor: &window.privacy.scan.executor)
+    held.submit(func|gate = ref release|() { gate.wait() }, executor: ref window.privacy.scan.executor)
     defer release.signal()
 
     window.recent.add(Path.combine(journey.root, "unavailable", "old.html"))

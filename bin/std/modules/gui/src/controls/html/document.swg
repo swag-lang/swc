@@ -185,14 +185,14 @@ struct HtmlNode
 // a node while one of these is being walked.
 struct HtmlChildren
 {
-    document: const *HtmlDocument
+    document: *const HtmlDocument
     first = HtmlNoNode
 }
 
 impl HtmlChildren
 {
     #[Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
         where not ptr
     {
         var node  = .first
@@ -614,7 +614,7 @@ impl HtmlDocument
     {
         var result: #returntype
         result.start = cast(u32, .builtText.length) | HtmlBuiltText
-        htmlDecodeInto(&.builtText, text, inAttribute)
+        htmlDecodeInto(ref .builtText, text, inAttribute)
         result.count = cast(u32, .builtText.length) - (result.start ^ HtmlBuiltText)
         return result
     }
@@ -725,9 +725,9 @@ impl HtmlDocument
         }
     }
 
-    mtd node(index: u32)->*HtmlNode => &.nodes[index]
+    mtd node(index: u32)->*HtmlNode => ref .nodes[index]
 
-    mtd const constNode(index: u32)->const *HtmlNode => &.nodes[index]
+    mtd const constNode(index: u32)->*const HtmlNode => ref .nodes[index]
 
     // Appends an element under `parent` and returns its index.
     //
@@ -857,7 +857,7 @@ impl HtmlDocument
     // range already ends; nothing else may take an attribute in between.
     mtd addAttribute(element: u32, name: HtmlRange, value: HtmlRange)
     {
-        let node = &.nodes[element]
+        let node = ref .nodes[element]
         Swag.assert(node.attributes.start + node.attributes.count == cast(u32, .attributePool.count), "an element's attributes must stay contiguous")
 
         // The length rejects every other attribute before a byte of it is read.
@@ -904,7 +904,7 @@ impl HtmlDocument
     // tag this engine does not know.
     mtd const name(element: u32)->string
     {
-        let node = &.nodes[element]
+        let node = ref .nodes[element]
         if node.kind != .Element
         {
             return ""
@@ -917,14 +917,14 @@ impl HtmlDocument
     mtd const id(element: u32)->string => .attribute(element, "id")
 
     // Returns the attributes an element carries, in source order.
-    mtd const attributes(element: u32)->const [..] HtmlAttribute
+    mtd const attributes(element: u32)->[..] const HtmlAttribute
     {
         let range = .nodes[element].attributes
         return .attributePool.toSlice()[range.start until range.start + range.count]
     }
 
     // Returns the classes an element carries, in source order.
-    mtd const classes(element: u32)->const [..] HtmlRange
+    mtd const classes(element: u32)->[..] const HtmlRange
     {
         let range = .nodes[element].classes
         return .classPool.toSlice()[range.start until range.start + range.count]
@@ -955,7 +955,7 @@ impl HtmlDocument
     // Reports whether an element carries a class.
     mtd const hasClass(element: u32, name: string)->bool
     {
-        for value in .classes(element) where .text(value[]) == name
+        for value in .classes(element) where .text(deref value) == name
         {
             return true
         }
@@ -993,16 +993,16 @@ impl HtmlDocument
     mtd const textContent(root: u32)->String
     {
         var result: #returntype
-        .appendTextContent(&result, root)
+        .appendTextContent(ref result, root)
         return result
     }
 
     mtd const appendTextContent(output: *String, index: u32)
     {
-        let node = &.nodes[index]
+        let node = ref .nodes[index]
         if node.kind == .Text
         {
-            output[] += .text(node.text)
+            deref output += .text(node.text)
             return
         }
 

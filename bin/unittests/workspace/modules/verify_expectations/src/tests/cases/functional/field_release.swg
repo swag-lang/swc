@@ -33,11 +33,11 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     let oldData  = node.data
     let oldOther = node.other
     depUafConsumerWrappedWriteDataThenReleaseOther(node)
-    let dataValue = oldData[]
+    let dataValue = deref oldData
     discard dataValue
-    let otherValue = node.other[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let otherValue = deref node.other     // swc-expected-error {{sanity_err_use_after_free}}
     discard otherValue
-    let oldOtherValue = oldOther[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldOtherValue = deref oldOther     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldOtherValue
 }
 
@@ -50,9 +50,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.other   = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafConsumerNoWriteThenRelease(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -66,11 +66,11 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     let oldData  = node.data
     let oldOther = node.other
     depUafConsumerWriteDataThenReleaseOther(node)
-    let dataValue = oldData[]
+    let dataValue = deref oldData
     discard dataValue
-    let otherValue = node.other[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let otherValue = deref node.other     // swc-expected-error {{sanity_err_use_after_free}}
     discard otherValue
-    let oldOtherValue = oldOther[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldOtherValue = deref oldOther     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldOtherValue
 }
 
@@ -82,7 +82,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafReleaseField(node)
     let pointer = node.data
-    let value   = pointer[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value   = deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -94,9 +94,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReleaseProjected(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -110,9 +110,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     left.data     = cast(*s32, Memory.alloc(#sizeof(s32)))
     right.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReadFirstThenReleaseSecond(left, right)
-    let leftValue = left.data[]
+    let leftValue = deref left.data
     discard leftValue
-    let rightValue = right.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let rightValue = deref right.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard rightValue
 }
 
@@ -124,9 +124,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReadThenReleaseProjectedWrapper(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -138,9 +138,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReadThenReleaseProjected(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -152,7 +152,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let original = node.data
     depUafInferredRefillThenRelease(node)
-    let originalValue = original[]
+    let originalValue = deref original
     discard originalValue
 }
 
@@ -164,7 +164,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let original = node.data
     depUafInferredRefillThenReleaseWrapper(node)
-    let originalValue = original[]
+    let originalValue = deref original
     discard originalValue
 }
 
@@ -176,9 +176,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReleaseProjectedAliasChain(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -190,9 +190,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReleaseProjectedAlias(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -204,9 +204,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReleaseProjectedWrapper(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -218,9 +218,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReplaceWrapper(node)
-    let value = node.data[]
+    let value = deref node.data
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -232,9 +232,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldData = node.data
     depUafInferredReplaceWrapper2(node)
-    let value = node.data[]
+    let value = deref node.data
     discard value
-    let oldValue = oldData[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldValue = deref oldData     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldValue
 }
 
@@ -245,7 +245,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReleaseWrapper(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -259,9 +259,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     right.padding = 0
     right.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReleaseSecond(left, right)
-    let leftValue = left.data[]
+    let leftValue = deref left.data
     discard leftValue
-    let rightValue = right.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let rightValue = deref right.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard rightValue
 }
 
@@ -274,11 +274,11 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.other   = cast(*s32, Memory.alloc(#sizeof(s32)))
     let oldOther = node.other
     depUafInferredReleaseOther(node)
-    let dataValue = node.data[]
+    let dataValue = deref node.data
     discard dataValue
-    let otherValue = node.other[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let otherValue = deref node.other     // swc-expected-error {{sanity_err_use_after_free}}
     discard otherValue
-    let oldOtherValue = oldOther[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let oldOtherValue = deref oldOther     // swc-expected-error {{sanity_err_use_after_free}}
     discard oldOtherValue
 }
 
@@ -292,9 +292,9 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     right.padding = 0
     right.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReleaseProjectedSecond(left, right)
-    let leftValue = left.data[]
+    let leftValue = deref left.data
     discard leftValue
-    let rightValue = right.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let rightValue = deref right.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard rightValue
 }
 
@@ -305,7 +305,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReleaseWrapper2(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -316,7 +316,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredAliasReleaseField(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -327,7 +327,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReplaceField(node)
-    let value = node.data[]
+    let value = deref node.data
     discard value
 }
 
@@ -337,8 +337,8 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     let node = cast(*DepUafNode, Memory.alloc(#sizeof(DepUafNode)))
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
-    depUafInferredReleaseThenCallback(node, &depUafRefillField)
-    let value = node.data[]
+    depUafInferredReleaseThenCallback(node, ref depUafRefillField)
+    let value = deref node.data
     discard value
 }
 
@@ -349,7 +349,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReleaseThenRefill(node)
-    let value = node.data[]
+    let value = deref node.data
     discard value
 }
 
@@ -360,7 +360,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.padding = 0
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafInferredReleaseField(node)
-    let value = node.data[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -372,7 +372,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     node.other   = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafReleaseField(node)
-    let value = node.other[]
+    let value = deref node.other
     discard value
 }
 
@@ -381,8 +381,8 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
 {
     var pointer = cast(*s32, Memory.alloc(#sizeof(s32)))
     let copy    = pointer
-    depUafReleaseIndirect(&pointer)
-    let value = copy[]     // swc-expected-error {{sanity_err_use_after_free}}
+    depUafReleaseIndirect(ref pointer)
+    let value = deref copy     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -394,7 +394,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let pointer = node.data
     depUafReleaseField(node)
-    let value = pointer[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }
 
@@ -406,7 +406,7 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     depUafReplaceField(node)
     let pointer = node.data
-    let value   = pointer[]
+    let value   = deref pointer
     discard value
 }
 
@@ -418,6 +418,6 @@ func depUafConsumerWrappedWriteDataThenReleaseOther(node: *DepUafNode)
     node.data    = cast(*s32, Memory.alloc(#sizeof(s32)))
     let pointer = node.data
     depUafReplaceField(node)
-    let value = pointer[]     // swc-expected-error {{sanity_err_use_after_free}}
+    let value = deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
     discard value
 }

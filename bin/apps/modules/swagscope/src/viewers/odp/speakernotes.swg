@@ -4,7 +4,7 @@
 using Core
 
 // A notes frame contains the prose; notes-page images and page-number fields stay out.
-func readSpeakerNotes(source: string, styles: const *Odf.StyleCatalog)->String fail
+func readSpeakerNotes(source: string, styles: *const Odf.StyleCatalog)->String fail
 {
     var result: String
     var scan    = Package.Scanner.create(source)
@@ -15,7 +15,7 @@ func readSpeakerNotes(source: string, styles: const *Odf.StyleCatalog)->String f
     while true
     {
         let at = scan.offset
-        if not scan.next(&token)
+        if not scan.next(ref token)
         {
             break
         }

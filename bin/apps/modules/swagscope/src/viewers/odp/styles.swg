@@ -20,7 +20,7 @@ struct Paint
 
 private impl Paint
 {
-    internal mtd overlay(other: const *Paint)
+    internal mtd overlay(other: *const Paint)
     {
         if other.mask & 1
         {
@@ -71,7 +71,7 @@ private impl Paint
         .limited = .limited or other.limited
     }
 
-    mtd read(token: const *Package.Token)
+    mtd read(token: *const Package.Token)
     {
         if let value = token.attribute("background-objects-visible")
         {
@@ -222,7 +222,7 @@ impl Styles
         while true
         {
             let at = scan.offset
-            if not scan.next(&token)
+            if not scan.next(ref token)
             {
                 break
             }
@@ -246,7 +246,7 @@ impl Styles
                 }
                 else if inStyle and (token.isElement("graphic-properties") or token.isElement("drawing-page-properties"))
                 {
-                    current.paint.read(&token)
+                    current.paint.read(ref token)
                 }
 
                 if token.isElement("page-layout")
@@ -290,7 +290,7 @@ impl Styles
                     {
                         if let entry = .defaults.tryFind(current.family)
                         {
-                            entry.value.overlay(&current.paint)
+                            entry.value.overlay(ref current.paint)
                         }
                         else
                         {
@@ -392,7 +392,7 @@ impl Styles
 
         for offset in chain.count
         {
-            result.overlay(&.paints[chain[chain.count - offset - 1]].paint)
+            result.overlay(ref .paints[chain[chain.count - offset - 1]].paint)
         }
 
         return result

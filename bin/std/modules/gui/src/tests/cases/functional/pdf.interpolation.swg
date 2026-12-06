@@ -15,10 +15,10 @@ using Core, Pixel, Pdf
         q 8 0 0 8 44 0 cm /C Do Q
         """
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Image, Pattern)
-    addStreamObject(&objects, 6, Format.toString("% /Interpolate false", Image).toString(), Pattern)
-    addStreamObject(&objects, 7, Format.toString("% /Interpolate true", Image).toString(), Pattern)
-    let bytes  = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>", cast(const [..] u8, Marks), objects.toSlice(), "[0 0 52 12]")
+    addStreamObject(ref objects, 5, Image, Pattern)
+    addStreamObject(ref objects, 6, Format.toString("% /Interpolate false", Image).toString(), Pattern)
+    addStreamObject(ref objects, 7, Format.toString("% /Interpolate true", Image).toString(), Pattern)
+    let bytes  = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>", cast([..] const u8, Marks), objects.toSlice(), "[0 0 52 12]")
     let source = expect Document.decode(bytes.toSlice())
     var page   = source.pages[0]
     let pixels = expect page.render({scale: 1})

@@ -16,7 +16,7 @@ using Swag, Core
     image.pixels.resize(1)
 
     var errorOutcome: Swag.Error
-    catch { discard try image.encodeToBytes("truncated.qoi") } as errorOutcome
+    catch { discard try image.encodeToBytes("truncated.qoi") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -169,7 +169,7 @@ using Swag, Core
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("wide-row.qoi", Bytes, options) } as errorOutcome
+    catch { image = try Image.decode("wide-row.qoi", Bytes, options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -181,28 +181,28 @@ using Swag, Core
     bytes[0] = 'x'
     var image: Image
     var signatureErrorOutcome: Swag.Error
-    catch { image = try Image.decode("bad.qoi", bytes, {}) } as signatureErrorOutcome
+    catch { image = try Image.decode("bad.qoi", bytes, {}) } into signatureErrorOutcome
     let signatureError = signatureErrorOutcome.value()
     Swag.require(signatureError != null)
 
     bytes     = Valid
     bytes[12] = 2
     var channelErrorOutcome: Swag.Error
-    catch { image = try Image.decode("bad.qoi", bytes, {}) } as channelErrorOutcome
+    catch { image = try Image.decode("bad.qoi", bytes, {}) } into channelErrorOutcome
     let channelError = channelErrorOutcome.value()
     Swag.require(channelError != null)
 
     bytes     = Valid
     bytes[14] = 0xC1
     var runErrorOutcome: Swag.Error
-    catch { image = try Image.decode("bad.qoi", bytes, {}) } as runErrorOutcome
+    catch { image = try Image.decode("bad.qoi", bytes, {}) } into runErrorOutcome
     let runError = runErrorOutcome.value()
     Swag.require(runError != null)
 
     bytes     = Valid
     bytes[22] = 0
     var markerErrorOutcome: Swag.Error
-    catch { image = try Image.decode("bad.qoi", bytes, {}) } as markerErrorOutcome
+    catch { image = try Image.decode("bad.qoi", bytes, {}) } into markerErrorOutcome
     let markerError = markerErrorOutcome.value()
     Swag.require(markerError != null)
 }

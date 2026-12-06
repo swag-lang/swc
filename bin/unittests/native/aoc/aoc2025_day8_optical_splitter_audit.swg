@@ -11,7 +11,7 @@ struct SplitterAudit
     survivingBeamCount: u32
 }
 
-func countActive(flags: const [..] bool)->u32
+func countActive(flags: [..] const bool)->u32
 {
     var result: u32
 
@@ -26,9 +26,9 @@ func countActive(flags: const [..] bool)->u32
     return result
 }
 
-func findStartColumn(plan: const [..] string)->u32
+func findStartColumn(plan: [..] const string)->u32
 {
-    let firstRow = cast(const [..] u8, plan[0])
+    let firstRow = cast([..] const u8, plan[0])
 
     for column in firstRow.count
     {
@@ -42,18 +42,18 @@ func findStartColumn(plan: const [..] string)->u32
     return 0
 }
 
-func auditSplitterRack(plan: const [..] string)->SplitterAudit
+func auditSplitterRack(plan: [..] const string)->SplitterAudit
 {
     Swag.assert(plan.count > 0)
 
-    let firstRow = cast(const [..] u8, plan[0])
+    let firstRow = cast([..] const u8, plan[0])
     let width    = cast(u32, firstRow.count)
 
     Swag.assert(width <= 96)
 
     for line in plan
     {
-        Swag.assert(cast(const [..] u8, line).count == width)
+        Swag.assert(cast([..] const u8, line).count == width)
     }
 
     var current: [96] bool
@@ -66,7 +66,7 @@ func auditSplitterRack(plan: const [..] string)->SplitterAudit
 
     for row in 1 to plan.count - 1
     {
-        let bytes = cast(const [..] u8, plan[row])
+        let bytes = cast([..] const u8, plan[row])
 
         for column in width
         {

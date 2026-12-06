@@ -95,7 +95,7 @@ struct Frame
 impl Frame
 {
     // Allocates or reuses storage for a picture of the sequence `sps` describes.
-    mtd prepare(sps: const *Sps, monochrome = false)
+    mtd prepare(sps: *const Sps, monochrome = false)
     {
         .width         = sps.width
         .height        = sps.height
@@ -152,14 +152,14 @@ impl Frame
             .progressEvent.init(manual: true)
         }
 
-        Atomic.exchange(&.heldByCaller, 0)
-        Atomic.exchange(&.reconstructionHolds, 0)
-        Atomic.exchange(&.progressRows, 0)
+        Atomic.exchange(ref .heldByCaller, 0)
+        Atomic.exchange(ref .reconstructionHolds, 0)
+        Atomic.exchange(ref .progressRows, 0)
     }
 
     // Returns a pointer to luma sample `(x, y)`, which may sit in the padding.
     #[Swag.Inline]
-    mtd const lumaAt(x, y: s32)->const [*] u16? => .luma.storage() + cast(u64, (y + cast(s32, FramePadding))) * .strideLuma + cast(u64, (x + cast(s32, FramePadding)))
+    mtd const lumaAt(x, y: s32)->maybe [*] const u16 => .luma.storage() + cast(u64, (y + cast(s32, FramePadding))) * .strideLuma + cast(u64, (x + cast(s32, FramePadding)))
 
     #[Swag.Inline]
     mtd lumaAtMutable(x, y: s32)->[*] u16 => .luma.storage() + cast(u64, (y + cast(s32, FramePadding))) * .strideLuma + cast(u64, (x + cast(s32, FramePadding)))
@@ -187,7 +187,7 @@ impl Frame
     mtd publishProgress(rows: s32)
     {
         .progressLock.lock()
-        Atomic.exchange(&.progressRows, rows)
+        Atomic.exchange(ref .progressRows, rows)
 
         // Only pay for the wake-up when a waiter registered itself: a picture nobody predicts
         // from would otherwise signal on every row.
@@ -203,7 +203,7 @@ impl Frame
     // observed, which is [[FrameProgressFailed]] when the picture will never produce them.
     mtd waitProgress(rows: s32)->s32
     {
-        var observed = Atomic.get(&.progressRows)
+        var observed = Atomic.get(ref .progressRows)
         if observed >= rows or observed == FrameProgressFailed
         {
             return observed
@@ -213,7 +213,7 @@ impl Frame
         .progressWaiters += 1
         for
         {
-            observed = Atomic.get(&.progressRows)
+            observed = Atomic.get(ref .progressRows)
             if observed >= rows or observed == FrameProgressFailed
             {
                 break
@@ -391,7 +391,7 @@ impl Frame
         }
     }
 
-    private mtd const reducePlane(destination: [*] u8, destinationStride: u64, source: const [*] u16, sourceStride: u64, left, top, width, height: s32, shift: u32)
+    private mtd const reducePlane(destination: [*] u8, destinationStride: u64, source: [*] const u16, sourceStride: u64, left, top, width, height: s32, shift: u32)
     {
         let origin = source + cast(u64, (top + cast(s32, FramePadding))) * sourceStride + cast(u64, (left + cast(s32, FramePadding)))
         if not shift

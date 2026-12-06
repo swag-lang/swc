@@ -67,7 +67,7 @@ using Core
     rich.compute()
     var format: RichStringFormat
     format.font.regular = font
-    Painter.computeLayout({0, 0, 300, 300}, &rich, format)
+    Painter.computeLayout({0, 0, 300, 300}, ref rich, format)
     Swag.require(rich.boundRect.height >= Painter.measureString("A\u2192V", font).height * 2)
     cache.setFallbackTypeFaces(empty.toSlice(), false)
     Swag.require(font.resolveRune('\u2192'_rune) == font)
@@ -85,7 +85,7 @@ using Core
     for mode in [FontRenderMode.Bitmap, FontRenderMode.Msdf]
     {
         let target  = cache.createFont(primary, 38, mode, true, true)
-        let rebuilt = Painter.shapeRunForFont(&run, target)
+        let rebuilt = Painter.shapeRunForFont(ref run, target)
         let direct  = Painter.shapeRun("A\u2192 V\t\U0001F680", target, 8, 1.5, 3)
         Swag.require(Math.isEqualEpsilon(rebuilt.metrics.width, direct.metrics.width, 0.001))
         for glyph, index in rebuilt.glyphs
@@ -101,6 +101,6 @@ using Core
     {
         let drawFont = Painter.computeTextDrawInfo(font, 1, scale).drawFont
         let resolved = Painter.shapeRun("A\u2192 V\t\U0001F680", drawFont, 8, 1.5, 3)
-        Swag.require(Math.isEqualEpsilon(Painter.measureStringSnapped(&run, deviceScale: scale), Painter.measureStringSnapped(&resolved, deviceScale: scale), 0.001))
+        Swag.require(Math.isEqualEpsilon(Painter.measureStringSnapped(ref run, deviceScale: scale), Painter.measureStringSnapped(ref resolved, deviceScale: scale), 0.001))
     }
 }

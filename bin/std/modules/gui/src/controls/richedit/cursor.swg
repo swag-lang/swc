@@ -71,7 +71,7 @@ impl RichEditCtrl
     }
 
     // Advances the cached horizontal position by one rune.
-    mtd advanceRuneX(line: *RichEditLine?, i: u64, x: f32)->f32
+    mtd advanceRuneX(line: maybe *RichEditLine, i: u64, x: f32)->f32
     {
         if not line
         {
@@ -102,7 +102,7 @@ impl RichEditCtrl
     }
 
     // Returns the advance of rune `i` of `line` drawn from `x`, and the line height.
-    mtd runeSize(line: *RichEditLine?, i: u64, x: f32)->Math.Point
+    mtd runeSize(line: maybe *RichEditLine, i: u64, x: f32)->Math.Point
     {
         var size: #returntype
         size.x = .advanceRuneX(line, i, x) - x
@@ -191,7 +191,7 @@ impl RichEditCtrl
     // Returns the distance from `x` to the next tab stop, in logical pixels.
     //
     // When `numBlanks` is not null, it receives how many space advances `x` lies past the previous stop.
-    mtd tabAdvance(x: s32, numBlanks: *s32? = null)->s32
+    mtd tabAdvance(x: s32, numBlanks: maybe *s32 = null)->s32
     {
         let of        = cast(s32, (x - .leftMargin()))
         let fontR     = .font().getFont(.styles[0].fontMode)
@@ -203,7 +203,7 @@ impl RichEditCtrl
         tab = of - tab
         if numBlanks
         {
-            numBlanks[] = cast(s32, (tab / sizeBlank.x))
+            deref numBlanks = cast(s32, (tab / sizeBlank.x))
         }
 
         tab = sx - tab
@@ -391,12 +391,12 @@ impl RichEditCtrl
         // Check visibility
         if not .lines[cp.lineIndex]!.isVisible()
         {
-            .moveCursorDown(&cp)
+            .moveCursorDown(ref cp)
         }
 
         if not .lines[cp.lineIndex]!.isVisible()
         {
-            .moveCursorUp(&cp)
+            .moveCursorUp(ref cp)
         }
 
         return cp

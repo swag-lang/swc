@@ -35,7 +35,7 @@ public struct NameSpan
 }
 
 // Compares names for a consumer-defined ordering, returning negative, zero or positive.
-public alias NameCompare = func||(const [..] u8, const [..] u8)->s32
+public alias NameCompare = func||([..] const u8, [..] const u8)->s32
 
 // Selects the shared textual ordering for names.
 public struct NameOrderOptions
@@ -44,7 +44,7 @@ public struct NameOrderOptions
     {
         matchCase: bool = false     // Whether letter case affects the order.
         natural:   bool = true      // Whether ASCII digit runs compare by numeric value.
-        compare:   NameCompare?     // Overrides the built-in order for consumer-specific or typed text.
+        compare:   maybe NameCompare     // Overrides the built-in order for consumer-specific or typed text.
     }
 }
 
@@ -71,7 +71,7 @@ public struct NameMatcher
         query:              String
         options:            NameMatchOptions
         expression:         Parser.RegExp
-        borrowedExpression: *Parser.RegExp?
+        borrowedExpression: maybe *Parser.RegExp
     }
 }
 
@@ -82,7 +82,7 @@ public impl NameMatcher
     // `expression` can reuse a compiled regular expression owned by the caller. The caller keeps it
     // alive and unchanged until the matcher is no longer used, and compiles it with the same case
     // behavior selected by `options`.
-    func create(query: string, options: NameMatchOptions = {}, expression: *Parser.RegExp? = null)->NameMatcher fail
+    func create(query: string, options: NameMatchOptions = {}, expression: maybe *Parser.RegExp = null)->NameMatcher fail
     {
         var result: #returntype
         result.query   = query
@@ -249,7 +249,7 @@ private impl NameMatcher
             return .borrowedExpression
         }
 
-        return &.expression
+        return ref .expression
     }
 }
 
@@ -257,7 +257,7 @@ private impl NameMatcher
 //
 // For a domain-specific order, compare the consumer's typed keys first and use this operation as
 // a textual tie-breaker. This keeps dates, sizes and other typed values out of name heuristics.
-func compareNames(left, right: const [..] u8, options: NameOrderOptions = {})->s32
+func compareNames(left, right: [..] const u8, options: NameOrderOptions = {})->s32
 {
     if options.compare
     {

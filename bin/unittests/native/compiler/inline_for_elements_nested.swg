@@ -8,7 +8,7 @@ struct Visits
 impl Visits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32))
         where not ptr
     {
         for idx in (.values).count

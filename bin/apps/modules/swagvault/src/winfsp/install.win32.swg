@@ -25,7 +25,7 @@ namespace WinFsp
     {
         let keyName   = Utf16.toZeroTerminated("Software\\WinFsp")
         var key: HKEY = null
-        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyName.buffer, 0, KEY_READ | KEY_WOW64_32KEY, &key) != 0
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyName.buffer, 0, KEY_READ | KEY_WOW64_32KEY, ref key) != 0
         {
             return ""
         }
@@ -36,7 +36,7 @@ namespace WinFsp
         var directory: [MAX_PATH + 1] u16
         var size      = cast(u32, (MAX_PATH * #sizeof(u16)))
         var kind:      u32
-        if RegQueryValueExW(key, valueName.buffer, null, &kind, cast(*u8, directory.buffer), &size) != 0 or kind != REG_SZ
+        if RegQueryValueExW(key, valueName.buffer, null, ref kind, cast(*u8, directory.buffer), ref size) != 0 or kind != REG_SZ
         {
             return ""
         }

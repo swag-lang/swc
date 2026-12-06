@@ -1,7 +1,7 @@
 #global private
 using Swag
 
-func selectArrayTypeInfo(flag: bool)->const *Swag.TypeInfoArray
+func selectArrayTypeInfo(flag: bool)->*const Swag.TypeInfoArray
 {
     if flag
     {
@@ -15,8 +15,8 @@ func selectArrayTypeInfo(flag: bool)->const *Swag.TypeInfoArray
     let infoTrue  = selectArrayTypeInfo(true)
     let infoFalse = selectArrayTypeInfo(false)
 
-    Swag.require(infoTrue == #type const [2] f32)
-    Swag.require(infoFalse == #type const [2] f32)
+    Swag.require(infoTrue == #type [2] const f32)
+    Swag.require(infoFalse == #type [2] const f32)
     Swag.require(infoTrue.pointedType == f32)
     Swag.require(infoFalse.totalCount == 2)
 }

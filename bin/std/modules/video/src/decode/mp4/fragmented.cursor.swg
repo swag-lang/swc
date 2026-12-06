@@ -68,13 +68,13 @@ impl FragmentedPacketCursor
         result.source = try ByteSource.openFile(fileName)
         while result.source.position() < result.source.size()
         {
-            let box = try readBox(&result.source, result.source.size())
+            let box = try readBox(ref result.source, result.source.size())
             if box.kind == MovieId
             {
                 var hasMovieExtends = false
                 while result.source.position() < box.end
                 {
-                    let child = try readBox(&result.source, box.end)
+                    let child = try readBox(ref result.source, box.end)
                     if child.kind == CursorMovieExtendsId
                     {
                         hasMovieExtends = true
@@ -89,7 +89,7 @@ impl FragmentedPacketCursor
                 }
 
                 try result.source.seek(box.data)
-                try result.layout.parseMovie(&result.source, box.end)
+                try result.layout.parseMovie(ref result.source, box.end)
                 if not result.layout.hasVideo or
                    not result.layout.track.isAvc or
                    result.layout.audioTracks.count > 4
@@ -139,7 +139,7 @@ impl FragmentedPacketCursor
             fail BadParameterError{"fragmented MP4 audio track is outside the movie"}
         }
 
-        let track = &.layout.audioTracks[index]
+        let track = ref .layout.audioTracks[index]
         if not track.hasSingleEdit or not .layout.movieTimescale or track.editMediaTime < 0
         {
             return false
@@ -152,12 +152,12 @@ impl FragmentedPacketCursor
 
         let scaled = track.editDuration * track.sampleRate
         let count  = scaled / .layout.movieTimescale + cast(u64, scaled % .layout.movieTimescale != 0)
-        range[] = {cast(u64, track.editMediaTime), count}
+        deref range = {cast(u64, track.editMediaTime), count}
         return true
     }
 
     // Borrows the AVC decoder configuration until the cursor closes.
-    mtd const avcConfig()->const [..] u8 => .layout.track.videoConfig.toSlice()
+    mtd const avcConfig()->[..] const u8 => .layout.track.videoConfig.toSlice()
 
     // Returns the number of AAC-LC tracks, including empty tracks.
     mtd const audioTrackCount()->u64 => .layout.audioTracks.count
@@ -182,7 +182,7 @@ impl FragmentedPacketCursor
             fail BadParameterError{"fragmented MP4 cursor audio track index is outside the movie"}
         }
 
-        let track = &.layout.audioTracks[index]
+        let track = ref .layout.audioTracks[index]
         return {track.sampleRate, cast(u16, track.channelCount), track.aacConfig.toSlice()}
     }
 
@@ -203,7 +203,7 @@ impl FragmentedPacketCursor
         let sample = .current[.scan.currentIndex]
         let number = cast(u32, .scan.currentIndex + 1)
         .scan.currentIndex += 1
-        packet[] = {FragmentedPacketInfo{sample.offset, sample.size, sample.decodeTime,
+        deref packet = {FragmentedPacketInfo{sample.offset, sample.size, sample.decodeTime,
                                          sample.presentationTime, sample.duration, sample.isKeyFrame},
                     .scan.currentFragmentOffset, number, .scan.currentIsVideo, .scan.currentTrackIndex}
         return true
@@ -243,9 +243,9 @@ impl FragmentedPacketCursor
 
         .scan = CursorScanState{offset}
         .current.clear()
-        for &seen in .audioSeen
+        for ref seen in .audioSeen
         {
-            seen[] = false
+            deref seen = false
         }
     }
 
@@ -258,7 +258,7 @@ impl FragmentedPacketCursor
     mtd trySeekVideoAtOrBefore(index: *FragmentedIndex, decodeTime: u64)->bool fail
     {
         var point: FragmentedSeekPoint
-        if not try index.tryFindAtOrBefore(decodeTime, &point)
+        if not try index.tryFindAtOrBefore(decodeTime, ref point)
         {
             return false
         }
@@ -270,7 +270,7 @@ impl FragmentedPacketCursor
 
         try .seekFragment(point.moofOffset)
         var packet: FragmentedCursorPacket
-        if not try .nextPacket(&packet) or
+        if not try .nextPacket(ref packet) or
            not packet.isVideo or
            not packet.info.isKeyFrame or
            packet.info.decodeTime != point.decodeTime
@@ -326,7 +326,7 @@ private impl FragmentedPacketCursor
             }
 
             try .source.seek(offset)
-            let box = try readBox(&.source, .source.size())
+            let box = try readBox(ref .source, .source.size())
             if box.kind == FragmentRandomAccessId
             {
                 .scan.isEnded = true
@@ -339,7 +339,7 @@ private impl FragmentedPacketCursor
                 continue
             }
 
-            var fragment = try .layout.parseFragment(&.source, offset, box.end)
+            var fragment = try .layout.parseFragment(ref .source, offset, box.end)
             if box.end > .source.size() - BoxHeaderSize
             {
                 if .scan.hasVideo
@@ -373,7 +373,7 @@ private impl FragmentedPacketCursor
             }
 
             try .source.seek(box.end)
-            let mediaData = try readBox(&.source, .source.size())
+            let mediaData = try readBox(ref .source, .source.size())
             for sample in fragment.samples
             {
                 try .layout.validateFragmentSample(sample, mediaData)

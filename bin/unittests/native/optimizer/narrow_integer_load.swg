@@ -1,13 +1,13 @@
 #global private
 
 #[Swag.NoInline, Swag.Optimize(false), Swag.Safety(.Overflow, false)]
-func reference(words: const [*] u64, index, seed: u64)->[3] u64
+func reference(words: [*] const u64, index, seed: u64)->[3] u64
 {
     return [(seed + words[index]) & 0xFFFFFFFF, (seed - words[index + 1]) & 0xFFFF, (seed * words[index + 2]) & 0xFFFFFFFF]
 }
 
 #[Swag.NoInline, Swag.Optimize(true), Swag.Safety(.Overflow, false)]
-func optimized(words: const [*] u64, index, seed: u64)->[3] u64
+func optimized(words: [*] const u64, index, seed: u64)->[3] u64
 {
     return [(seed + words[index]) & 0xFFFFFFFF, (seed - words[index + 1]) & 0xFFFF, (seed * words[index + 2]) & 0xFFFFFFFF]
 }

@@ -1,6 +1,6 @@
 #global private
 
-func(T) genericIdentity(value: T)->T => value
+func genericIdentity!{T}(value: T)->T => value
 
 #test
 {

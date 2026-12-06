@@ -16,7 +16,7 @@ const HistoryLimit = 128_u64
 //
 // Both directions are bounded: beyond [[Viewer.HistoryLimit]] places, the oldest one is
 // forgotten.
-struct(T) History
+struct History!{T}
 {
     backVisits:    Array!{T}
     forwardVisits: Array!{T}
@@ -35,7 +35,7 @@ impl History
     // A new jump starts a new branch: the places a return had left ahead are forgotten.
     mtd visit(current: T)
     {
-        push(&.backVisits, current)
+        push(ref .backVisits, current)
         .forwardVisits.clear()
     }
 
@@ -45,7 +45,7 @@ impl History
     mtd back(current: T)->T
     {
         let result = .backVisits.popBack()
-        push(&.forwardVisits, current)
+        push(ref .forwardVisits, current)
         return result
     }
 
@@ -55,7 +55,7 @@ impl History
     mtd forward(current: T)->T
     {
         let result = .forwardVisits.popBack()
-        push(&.backVisits, current)
+        push(ref .backVisits, current)
         return result
     }
 
@@ -78,7 +78,7 @@ impl History
 }
 
 // Returns the direction a history key asks for: -1 for Alt Left, 1 for Alt Right, zero otherwise.
-func historyKeyDirection(key: const *Gui.KeyEvent)->s32
+func historyKeyDirection(key: *const Gui.KeyEvent)->s32
 {
     if key.kind != .Pressed or key.modifiers != .Alt
     {

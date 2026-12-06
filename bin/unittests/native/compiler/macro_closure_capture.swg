@@ -42,7 +42,7 @@ func macroClosureCaptureRunTwice(cb: func||()->s32)->s32
 #[Swag.Macro]
 func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
-    let cb = func|&payload|()->s32
+    let cb = func|ref payload|()->s32
     {
         payload.total += 2
         return payload.total
@@ -62,7 +62,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
 {
     var payload = MacroClosurePayload{40}
     macroInjectClosureCapture(#code {
-        Swag.require(macroClosureCaptureRunTwice(func|&payload|()->s32
+        Swag.require(macroClosureCaptureRunTwice(func|ref payload|()->s32
         {
             payload.total += 2
             return payload.total

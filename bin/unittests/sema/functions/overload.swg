@@ -13,8 +13,8 @@ impl S
 func semaTest001()
 {
     var s: S
-    S.foo(&s)
-    S.foo(&s, 10)
+    S.foo(ref s)
+    S.foo(ref s, 10)
 }
 
 struct ConstMethodOverload {}
@@ -41,7 +41,7 @@ func semaTest003()
 func preferConcrete(x, _: u64)->u64 => x
 
 #[Swag.ConstExpr]
-func(T) preferConcrete(x, y: T)->T => y
+func preferConcrete!{T}(x, y: T)->T => y
 
 #[Swag.ConstExpr]
 func preferFloatLiteral(_, y: f32)->f32 => y
@@ -50,7 +50,7 @@ func preferFloatLiteral(_, y: f32)->f32 => y
 func preferFloatLiteral(_, y: f64)->f64 => y
 
 #[Swag.ConstExpr]
-func(T) preferFloatLiteral(x, y: T)->T => y
+func preferFloatLiteral!{T}(x, y: T)->T => y
 
 #assert(preferConcrete(1_u64, 2_u64) == 1_u64)
 #assert(preferConcrete(1_u8, 2_u8) == 2_u8)

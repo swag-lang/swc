@@ -7,13 +7,13 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 {
     alloc.setup()
     alloc.configure(electricMode, true, false, trackAllocations, fillMemory)
-    return Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+    return Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
 }
 
 #test
 {
     var alloc: Allocator
-    Swag.memset(cast([*] void, &alloc), 0xCD, #sizeof(Allocator))
+    Swag.memset(cast([*] void, ref alloc), 0xCD, #sizeof(Allocator))
 
     alloc.setup()
     Swag.require(alloc.installed())
@@ -41,12 +41,12 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 #test
 {
     var alloc: Allocator
-    let itf = makeDebugModeAllocator(&alloc)
+    let itf = makeDebugModeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 144
     req.hint = "debug-no-stack"
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(alloc.stats().countAlloc == 1)
     Swag.require(alloc.firstAlloc != null)
@@ -58,9 +58,9 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 
     var assertReq: AllocatorRequest
     assertReq.address = req.address
-    itf.assertAllocated(&assertReq)
+    itf.assertAllocated(ref assertReq)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     Swag.require(alloc.stats().countAlloc == 0)
     Swag.require(alloc.stats().countFree == 1)
@@ -79,25 +79,25 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 #test
 {
     var alloc: Allocator
-    let itf = makeDebugModeAllocator(&alloc, electricMode: true)
+    let itf = makeDebugModeAllocator(ref alloc, electricMode: true)
 
     var first: AllocatorRequest
     first.size = 64
-    itf.alloc(&first)
+    itf.alloc(ref first)
     Swag.require(first.address != null)
     let firstAddress = first.address
 
-    itf.free(&first)
+    itf.free(ref first)
     Swag.require(first.address == null)
 
     var second: AllocatorRequest
     second.size = 64
-    itf.alloc(&second)
+    itf.alloc(ref second)
     Swag.require(second.address != null)
     Swag.require(second.address != firstAddress)
 
     var freeAll: AllocatorRequest
-    itf.freeAll(&freeAll)
+    itf.freeAll(ref freeAll)
     Swag.require(alloc.stats().countAlloc == 0)
     Swag.require(alloc.stats().countFree == 0)
 }
@@ -105,13 +105,13 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 #test
 {
     var alloc: Allocator
-    let itf = makeDebugModeAllocator(&alloc, trackAllocations: true, fillMemory: false)
+    let itf = makeDebugModeAllocator(ref alloc, trackAllocations: true, fillMemory: false)
 
     var reqs: [8] AllocatorRequest
     for i in 8
     {
         reqs[i].size = 32 + cast(u64, i) * 23
-        itf.alloc(&reqs[i])
+        itf.alloc(ref reqs[i])
         Swag.require(reqs[i].address != null)
     }
 
@@ -121,7 +121,7 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 
     for i in 8
     {
-        itf.free(&reqs[i])
+        itf.free(ref reqs[i])
         Swag.require(reqs[i].address == null)
     }
 
@@ -134,11 +134,11 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 #test
 {
     var alloc: Allocator
-    let itf = makeDebugModeAllocator(&alloc, trackAllocations: false, fillMemory: true)
+    let itf = makeDebugModeAllocator(ref alloc, trackAllocations: false, fillMemory: true)
 
     var req: AllocatorRequest
     req.size = 96
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
 
     let ptr = cast([*] u8, req.address)
@@ -147,7 +147,7 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
         Swag.require(ptr[i] == Allocator.AllocByte)
     }
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }
@@ -155,11 +155,11 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 #test
 {
     var alloc: Allocator
-    let itf = makeDebugModeAllocator(&alloc, trackAllocations: false, fillMemory: true)
+    let itf = makeDebugModeAllocator(ref alloc, trackAllocations: false, fillMemory: true)
 
     var untracked: AllocatorRequest
     untracked.size = 80
-    itf.alloc(&untracked)
+    itf.alloc(ref untracked)
     Swag.require(untracked.address != null)
     Swag.require(alloc.stats().countAlloc == 1)
     Swag.require(alloc.firstAlloc == null)
@@ -168,19 +168,19 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
 
     var tracked: AllocatorRequest
     tracked.size = 96
-    itf.alloc(&tracked)
+    itf.alloc(ref tracked)
     Swag.require(tracked.address != null)
 
     let trackedHeader = cast(*AllocatorHeader, (cast([*] u8, tracked.address) - #sizeof(AllocatorHeader)))
     Swag.require(alloc.firstAlloc == trackedHeader)
     alloc.checkAllMemory()
 
-    itf.free(&untracked)
+    itf.free(ref untracked)
     Swag.require(untracked.address == null)
     Swag.require(alloc.firstAlloc == trackedHeader)
     alloc.checkAllMemory()
 
-    itf.free(&tracked)
+    itf.free(ref tracked)
     Swag.require(tracked.address == null)
     Swag.require(alloc.firstAlloc == null)
 
@@ -192,11 +192,11 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
     #test
     {
         var alloc: Allocator
-        let itf = makeDebugModeAllocator(&alloc, trackAllocations: true, fillMemory: false)
+        let itf = makeDebugModeAllocator(ref alloc, trackAllocations: true, fillMemory: false)
 
         var req: AllocatorRequest
         req.size = 512
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
 
         // A diagnostic block is its own operating-system region, which is what lets its tracking
@@ -208,11 +208,11 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
         Swag.require(header.tracking == cast(*AllocatorTracking, header.allocAddr))
         Swag.require(allocatorPageOf(cast(u64, req.address)) == null)
 
-        itf.free(&req)
+        itf.free(ref req)
         Swag.require(req.address == null)
 
         var freeAll: AllocatorRequest
-        itf.freeAll(&freeAll)
+        itf.freeAll(ref freeAll)
         Swag.require(alloc.stats().countAlloc == 0)
         Swag.require(alloc.stats().countFree == 0)
     }

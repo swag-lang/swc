@@ -8,12 +8,12 @@ struct FontFamily
 {
     public
     {
-        regular:    *Font?     // Regular face, when available.
-        bold:       *Font?     // Bold face, when available.
-        italic:     *Font?     // Italic face, when available.
-        boldItalic: *Font?     // Combined bold and italic face, when available.
-        light:      *Font?     // Light face, for a large figure read at a glance, when available.
-        semiBold:   *Font?     // Semibold face, for a name that leads a row, when available.
+        regular:    maybe *Font     // Regular face, when available.
+        bold:       maybe *Font     // Bold face, when available.
+        italic:     maybe *Font     // Italic face, when available.
+        boldItalic: maybe *Font     // Combined bold and italic face, when available.
+        light:      maybe *Font     // Light face, for a large figure read at a glance, when available.
+        semiBold:   maybe *Font     // Semibold face, for a name that leads a row, when available.
     }
 }
 
@@ -39,7 +39,7 @@ impl FontFamily
     // Bold-italic falls back to italic, then bold, then regular; semibold falls back to bold,
     // then regular; bold, italic and light fall back to regular. Returns `null` when no candidate
     // slot is set.
-    mtd const getFont(style: FontFamilyStyle)->*Font?
+    mtd const getFont(style: FontFamilyStyle)->maybe *Font
     {
         switch style
         {

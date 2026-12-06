@@ -8,15 +8,15 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     fillPictureList(window)
 
     host.theme.setDark()
     host.notify(.ThemeChanged)
     let panel = unwrap ResidentMenu.open(window)
-    panel.stopTimer(&panel.watch)
+    panel.stopTimer(ref panel.watch)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(&image, "resident.menu.encre")
+    Pixel.Testing.assertImageGolden(ref image, "resident.menu.encre")
     panel.close()
 }
 
@@ -25,7 +25,7 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host, 1.25)
+    let window = testSetupMainWindow(ref host, 1.25)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     host.theme.setLight()
     expect g_App.setLanguage("fr")
@@ -38,9 +38,9 @@ using Core, Gui, Pixel
     window.showPage(.Options, animate: false)
     window.applyLayout()
     window.optionsPage.scroll.setScrollPos(0, window.optionsPage.scroll.scrollSize.y)
-    let image = host.renderSettled(&host.surfaceWnd)
+    let image = host.renderSettled(ref host.surfaceWnd)
     Gui.Testing.assertContentFits(window.optionsPage)
-    Pixel.Testing.assertImageGolden(&image, "resident.options.papier")
+    Pixel.Testing.assertImageGolden(ref image, "resident.options.papier")
 }
 
 // Force is a separate warning with a safe default and an explicit destructive action.
@@ -48,7 +48,7 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     window.resident.showWindow()
     fillPictureList(window)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
@@ -58,9 +58,9 @@ using Core, Gui, Pixel
     host.theme.setLight()
     host.notify(.ThemeChanged)
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -69,9 +69,9 @@ using Core, Gui, Pixel
         {
             if surface.view() is MessageDlg as dialog
             {
-                captured[] = true
+                deref captured = true
                 var image = host.renderSurface(surface)
-                Pixel.Testing.assertImageGolden(&image, "resident.force.papier")
+                Pixel.Testing.assertImageGolden(ref image, "resident.force.papier")
                 dialog.closeWithResult(Dialog.BtnCancel)
                 return
             }

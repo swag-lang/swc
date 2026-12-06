@@ -20,7 +20,7 @@ func semaTest001()
     var a: A
     a.toto(1)
     a.titi(10)
-    var b: *A = &a
+    var b: *A = ref a
     b.toto(2)
 }
 
@@ -107,7 +107,7 @@ func multiplyUfcs(c: *UfcsComplex, other: *UfcsComplex)
 
 func shadowedUfcsAdd(value: *u32, rhs: u32)
 {
-    value[] += rhs
+    deref value += rhs
 }
 
 func callShadowedUfcsAdd(shadowedUfcsAdd: u32)->u32
@@ -135,7 +135,7 @@ func semaTest005()
     var c1 = UfcsComplex{2.0, 3.0}
     var c2 = UfcsComplex{4.0, 5.0}
     c1.multiplyUfcs(2.0)
-    c1.multiplyUfcs(&c2)
+    c1.multiplyUfcs(ref c2)
 }
 
 func semaTest006()

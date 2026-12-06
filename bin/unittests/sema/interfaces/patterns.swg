@@ -28,7 +28,7 @@ interface IDispatch
 
 struct Base
 {
-    itf:   IDispatch?
+    itf:   maybe IDispatch
     value: s32 = 10
 }
 
@@ -69,9 +69,9 @@ func semaTest002()
 {
     var base: Base
     base.itf = cast(IDispatch, base)
-    discard dispatch(&base)
+    discard dispatch(ref base)
 
     var child: Child
     child.itf = cast(IDispatch, child)
-    discard dispatch(&child.base)
+    discard dispatch(ref child.base)
 }

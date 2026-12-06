@@ -247,8 +247,8 @@ func intrinsicArrayCountInfo()->IntrinsicInfo
     resetLifecycleHooks()
     var arr:   [3] Tracked = [Tracked{1}, Tracked{2}, Tracked{3}]
     var count: u64         = 2
-    Swag.postMove(&arr[0], count)
-    Swag.drop(&arr[0], count)
+    Swag.postMove(ref arr[0], count)
+    Swag.drop(ref arr[0], count)
     return IntrinsicInfo{arr[0].value, arr[1].value, arr[2].value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -282,10 +282,10 @@ func intrinsicInitInfo()->InitInfo
     Swag.init(y)(3.14)
 
     var arr = [1, 2]
-    Swag.init(&arr[0], 2)
+    Swag.init(ref arr[0], 2)
     let arrDefaultTrace = arr[0] * 10 + arr[1]
 
-    Swag.init(&arr[0], 2)(555)
+    Swag.init(ref arr[0], 2)(555)
     let arrExplicitTrace = arr[0] * 1000 + arr[1]
 
     var rgb = InitRgb{10, 20, 30}
@@ -296,7 +296,7 @@ func intrinsicInitInfo()->InitInfo
     let rgbExplicitTrace = rgb.r * 100 + rgb.g * 10 + rgb.b
 
     var rgbArr: [4] InitRgb
-    Swag.init(&rgbArr[0], 4)(5, 6, 7)
+    Swag.init(ref rgbArr[0], 4)(5, 6, 7)
     let rgbArrayCountTrace = rgbArr[3].r * 100 + rgbArr[3].g * 10 + rgbArr[3].b
 
     Swag.init(rgbArr)(50, 60, 70)
@@ -308,8 +308,8 @@ func intrinsicInitInfo()->InitInfo
 func intrinsicDropThenInitArrayInfo()->s32
 {
     var rgb: [4] InitRgb
-    Swag.drop(&rgb[0], 4)
-    Swag.init(&rgb[0], 4)(5, 6, 7)
+    Swag.drop(ref rgb[0], 4)
+    Swag.init(ref rgb[0], 4)(5, 6, 7)
     return rgb[3].r * 100 + rgb[3].g * 10 + rgb[3].b
 }
 
@@ -430,9 +430,9 @@ func intrinsicAutoDropErrorInfo()->IntrinsicInfo
         .postMove  = 0
     }
 
-    catch intrinsicAutoDropErrorImpl()
+    catch intrinsicAutoDropErrorImpl() as e
     {
-        let err = assume cast(IntrinsicLifecycleErr, Swag.err)
+        let err = assume cast(IntrinsicLifecycleErr, e)
         result.first  = err.code
         result.second = 1
     }
@@ -598,9 +598,9 @@ func intrinsicAutoDropCatchResumeInfo()->IntrinsicInfo
     scope
     {
         var outer = AutoCompactPair{CompactDropTracked{8}, CompactDropTracked{9}}
-        catch intrinsicAutoDropCatchResumeImpl(55)
+        catch intrinsicAutoDropCatchResumeImpl(55) as e
         {
-            let err = assume cast(IntrinsicLifecycleErr, Swag.err)
+            let err = assume cast(IntrinsicLifecycleErr, e)
             first  = err.code
             second = outer.second.value
             third  = 1

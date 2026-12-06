@@ -23,9 +23,9 @@ using Core, Gui, Pixel
 
     var canceled: bool
     defer app.sigFrame.clear()
-    app.sigFrame += func|main, canceled = &canceled|(_)
+    app.sigFrame += func|main, canceled = ref canceled|(_)
     {
-        if canceled[]
+        if deref canceled
         {
             return
         }
@@ -35,7 +35,7 @@ using Core, Gui, Pixel
             if candidate.view() is CaptureRectWnd as overlay
             {
                 var tab = KeyEvent{kind: .Pressed, key: .Tab}
-                overlay.sendEvent(&tab)
+                overlay.sendEvent(ref tab)
                 Swag.require(g_CaptureMedia == .Picture)
 
                 let hints = unwrap overlay.hints
@@ -46,16 +46,16 @@ using Core, Gui, Pixel
                     let rect  = hints.line.surfaceRect()
                     var first = rect.topLeft()
                     var last  = rect.bottomRight()
-                    candidate.surfaceToScreen(&first)
-                    candidate.surfaceToScreen(&last)
+                    candidate.surfaceToScreen(ref first)
+                    candidate.surfaceToScreen(ref last)
                     let work = monitor.physicalWorkArea
                     Swag.require(first.x >= work.x and first.y >= work.y)
                     Swag.require(last.x <= work.right() and last.y <= work.bottom())
                 }
 
                 var escape = KeyEvent{kind: .Pressed, key: .Escape, modifiers: .None}
-                overlay.sendEvent(&escape)
-                canceled[] = true
+                overlay.sendEvent(ref escape)
+                deref canceled = true
                 return
             }
         }

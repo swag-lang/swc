@@ -14,7 +14,7 @@ struct Grid
 
     late scroll:          *ScrollWnd
     late styles:          *CellStyles
-    sheet:                *Sheet?
+    sheet:                maybe *Sheet
     rowOffsets:           Array!{f64}
     columnOffsets:        Array!{f32}
     originY:              f64
@@ -412,7 +412,7 @@ impl Grid
         }
     }
 
-    mtd drawCell(painter: *Painter, rect: Math.Rectangle, cell: const *Cell, textWidth = -1.0_f32)
+    mtd drawCell(painter: *Painter, rect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32)
     {
         if rect.width <= 0 or rect.height <= 0 or cell.covered
         {
@@ -467,7 +467,7 @@ impl Grid
         }
 
         .scratch.compute()
-        for &chunk in .scratch.chunks
+        for ref chunk in .scratch.chunks
         {
             chunk.under = look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
         }
@@ -492,7 +492,7 @@ impl Grid
 
         let content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
-        painter.drawRichString(content, &.scratch, format, forceCompute: true)
+        painter.drawRichString(content, ref .scratch, format, forceCompute: true)
     }
 
     mtd paintFills(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32)
@@ -780,8 +780,8 @@ impl IWnd for Grid
             let index = sheet.findRow(row)
             if index < sheet.rows.count and sheet.rows[index].index == row
             {
-                let cells = &sheet.rows[index].cells
-                for &cell, position in cells[] where cell.column >= firstColumn and
+                let cells = ref sheet.rows[index].cells
+                for ref cell, position in deref cells where cell.column >= firstColumn and
                                                      cell.column <= lastColumn and
                                                      cell.merge == Swag.U32.Max
                 {
@@ -861,7 +861,7 @@ impl IWnd for Grid
                 let index = sheet.findRow(row)
                 if index < sheet.rows.count and sheet.rows[index].index == row
                 {
-                    for &cell in sheet.rows[index].cells where cell.merge == Swag.U32.Max and
+                    for ref cell in sheet.rows[index].cells where cell.merge == Swag.U32.Max and
                                                                (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
                                                                cell.column <= lastColumn
                     {
@@ -904,7 +904,7 @@ impl IWnd for Grid
                 let index = sheet.findRow(row)
                 if index < sheet.rows.count and sheet.rows[index].index == row
                 {
-                    for &cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
+                    for ref cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
                     {
                         let cellRect = .cellRect({row, cell.column}, {row, cell.column})
                         let look     = .styles.look(cell.style)

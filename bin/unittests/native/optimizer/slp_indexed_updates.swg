@@ -69,7 +69,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
                 actual[i] = cast(u32, (i * 0x10001 + 17))
             }
             var expected = actual
-            indexedXor4(&actual[0], offset, mask)
+            indexedXor4(ref actual[0], offset, mask)
             for i in 4
             {
                 expected[offset + i] ^= mask
@@ -79,7 +79,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
                 Swag.require(actual[i] == expected[i])
             }
 
-            indexedChain4(&actual[0], offset)
+            indexedChain4(ref actual[0], offset)
             expected[offset]     += #wrap expected[offset + 1]
             expected[offset + 1] ^= expected[offset + 2]
             expected[offset + 2] += #wrap expected[offset + 3]
@@ -89,7 +89,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
                 Swag.require(actual[i] == expected[i])
             }
 
-            indexedMixedWidth4(&actual[0], offset, mask)
+            indexedMixedWidth4(ref actual[0], offset, mask)
             expected[offset]     ^= mask
             expected[offset + 1] = (expected[offset + 1] & 0xFFFF_FF00) | 0xA7
             for i in 3
@@ -111,7 +111,7 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
             actual[i] = cast(u32, (i * 0x10001 + 17))
         }
         var expected = actual
-        indexedAlias4(&actual[0], &actual[displacement], 2)
+        indexedAlias4(ref actual[0], ref actual[displacement], 2)
         for i in 4
         {
             expected[2 + i] ^= expected[displacement + i]
@@ -135,12 +135,12 @@ func indexedMixedWidth4(values: [*] u32, index: u64, mask: u32)
                 actual[i] = cast(u32, (i * 0x10001 + 17))
             }
             var expected = actual
-            indexedXor16(&actual[0], offset, mask)
+            indexedXor16(ref actual[0], offset, mask)
             for i in 16
             {
                 expected[offset + i] ^= mask
             }
-            indexedAddImmediate4(&actual[0], offset)
+            indexedAddImmediate4(ref actual[0], offset)
             for i in 4
             {
                 expected[offset + i] += #wrap 3
@@ -200,7 +200,7 @@ func indexedEscapedFrame(source: [*] u32, seed: u32)->[8] u32
         values[1] ^= local[1]
         values[2] ^= local[2]
         values[3] ^= local[3]
-        values    = indexedBorrow(&local[1])
+        values    = indexedBorrow(ref local[1])
     }
     return local
 }
@@ -215,7 +215,7 @@ func indexedEscapedFrame(source: [*] u32, seed: u32)->[8] u32
             actual[i] = cast(u32, (i * 0x10001 + 17))
         }
         var expected = actual
-        indexedXorBlocks(&actual[1], count, 0xAABB_CCDD)
+        indexedXorBlocks(ref actual[1], count, 0xAABB_CCDD)
         for i in count
         {
             expected[i + 1] ^= 0xAABB_CCDD
@@ -224,7 +224,7 @@ func indexedEscapedFrame(source: [*] u32, seed: u32)->[8] u32
         {
             Swag.require(actual[i] == expected[i])
         }
-        indexedCapturedBlocks(&actual[1], count, 0x1122_3344)
+        indexedCapturedBlocks(ref actual[1], count, 0x1122_3344)
         for i in count
         {
             expected[i + 1] ^= 0x1122_3344
@@ -251,7 +251,7 @@ func indexedEscapedFrame(source: [*] u32, seed: u32)->[8] u32
         {
             expected[i + 1] ^= expected[i]
         }
-        let actual = indexedEscapedFrame(&source[0], seed)
+        let actual = indexedEscapedFrame(ref source[0], seed)
         for i in 8
         {
             Swag.require(actual[i] == expected[i])
@@ -315,7 +315,7 @@ func indexedCopiedState(input: [*] u32, count: u64, seed: u32)->u32
         actual[i] = cast(u32, (i * 0x10001 + 17))
     }
     var expected = actual
-    Swag.require(indexedCopiedState(&actual[0], 64, 37) == 101)
+    Swag.require(indexedCopiedState(ref actual[0], 64, 37) == 101)
     for block in 4
     {
         for lane in 16

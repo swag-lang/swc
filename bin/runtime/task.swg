@@ -9,7 +9,7 @@
 struct CancelScope
 {
     stop:   AtomicFlag        // Raised by a cancellation request; never lowered while work runs.
-    parent: *CancelScope?     // Outer scope whose requests this one also observes.
+    parent: maybe *CancelScope     // Outer scope whose requests this one also observes.
 }
 
 impl CancelScope
@@ -17,7 +17,7 @@ impl CancelScope
     // Returns whether this scope or any scope it chains to was asked to stop.
     mtd const isRaised()->bool
     {
-        var cancelScope: const *CancelScope? = me
+        var cancelScope: maybe *const CancelScope = me
         while cancelScope
         {
             if cancelScope.stop.isRaised()
@@ -45,7 +45,7 @@ public func isCancelled()->bool
 }
 
 // Runs `body` with `scope` as the cancellation state of this thread, then restores the previous one.
-private func runInScope(cancelScope: *CancelScope?, body: func||())
+private func runInScope(cancelScope: maybe *CancelScope, body: func||())
 {
     let context  = Swag.getContext()
     let previous = context.cancelScope
@@ -68,8 +68,8 @@ enum TaskPriority
 struct TaskState
 {
     using node:  WorkNode
-    run:         (func||())?      // Runs the body and stores its outcome; set at each submission.
-    notify:      (func||())?      // Told the outcome exists, before the task reads as done.
+    run:         maybe func||()      // Runs the body and stores its outcome; set at each submission.
+    notify:      maybe func||()      // Told the outcome exists, before the task reads as done.
     cancelScope: CancelScope      // The cancellation state the body observes.
     priority:    TaskPriority     // How urgently the body runs.
     submission:  u64              // Counts the submissions, so a notification names the one it reports.
@@ -91,7 +91,7 @@ impl TaskState
     {
         if .submission == submission
         {
-            waitWork(cast #unconst (*WorkNode, &.node))
+            waitWork(cast #unconst (*WorkNode, ref .node))
         }
     }
 }
@@ -129,7 +129,7 @@ impl TaskState
 // let total = try task.take()
 // ```
 #[Swag.NoCopy]
-struct(T = void) Task
+struct Task!{T = void}
 {
     // Scheduler and cancellation state shared by every result type.
     using state: TaskState
@@ -137,10 +137,10 @@ struct(T = void) Task
     // The work itself, owned by this task between submission and completion. A body that
     // cannot fail is kept apart: calling it needs no error frame, so tasks run inside one another
     // nest without consuming the bounded error stack.
-    plainBody: (func||()->T)?
+    plainBody: maybe func||()->T
 
     // The work itself, when it can fail.
-    fallibleBody: (func||()->T fail)?
+    fallibleBody: maybe func||()->T fail
 
     // The error the last run raised, if it failed.
     failure: Error
@@ -181,7 +181,7 @@ impl Task
     //
     // The task must not already be in flight. A task may be submitted again after it finished;
     // an outcome nobody took is released then.
-    mtd submit(body: func||()->T, notify: (func||())? = null, priority = TaskPriority.Normal, executor: *Executor? = null)
+    mtd submit(body: func||()->T, notify: maybe func||() = null, priority = TaskPriority.Normal, executor: maybe *Executor = null)
     {
         .prepare(notify, priority)
         .plainBody    = body
@@ -193,7 +193,7 @@ impl Task
     }
 
     // Submits a `body` that can fail for one execution; [[Swag.Task.take]] raises its error.
-    mtd submit(body: func||()->T fail, notify: (func||())? = null, priority = TaskPriority.Normal, executor: *Executor? = null)
+    mtd submit(body: func||()->T fail, notify: maybe func||() = null, priority = TaskPriority.Normal, executor: maybe *Executor = null)
     {
         .prepare(notify, priority)
         .plainBody    = null
@@ -238,14 +238,14 @@ impl Task
     // The waiting thread can run this task if it is still queued; it does not run unrelated
     // ready tasks. Descendant-only joins therefore progress even when every worker is busy.
     // Waiting on a task that was never submitted returns immediately.
-    mtd wait() => waitWork(&.node)
+    mtd wait() => waitWork(ref .node)
 
     // Waits like [[Swag.Task.wait]], but returns early when the work that waits is asked to stop
     // ([[Swag.isCancelled]]). Returns whether this task has finished.
     //
     // The waiting thread never runs this task itself, so it stays free to notice the request; the
     // task keeps going on its own, and its owner still has to wait for it or cancel it.
-    mtd waitUnlessCancelled()->bool => waitWorkUnlessCancelled(&.node)
+    mtd waitUnlessCancelled()->bool => waitWorkUnlessCancelled(ref .node)
 
     // Waits for the work, then hands over its outcome: the value it produced, or the error it
     // raised, with its dynamic type.
@@ -276,30 +276,30 @@ impl Task
 private impl Task
 {
     // Readies a submission: the previous outcome and request no longer apply.
-    mtd prepare(notify: (func||())?, priority: TaskPriority)
+    mtd prepare(notify: maybe func||(), priority: TaskPriority)
     {
         Swag.assert(not .isPending())
         .failure.reset()
         .submission += 1
         .notify     = notify
         .priority   = priority
-        .node.entry = &taskEntry
+        .node.entry = ref taskEntry
         .cancelScope.stop.reset()
     }
 
     // Hands the prepared submission to `executor`, or to the pool.
-    mtd dispatch(executor: *Executor?)
+    mtd dispatch(executor: maybe *Executor)
     {
         if executor
         {
-            if not executor.post(&.node)
+            if not executor.post(ref .node)
             {
                 Swag.panic("cannot submit work while the executor is closing", #curlocation)
             }
         }
         else
         {
-            submitWork(&.node, .priority == .Background)
+            submitWork(ref .node, .priority == .Background)
         }
     }
 
@@ -333,11 +333,11 @@ private impl Task
 
         #static if T == void
         {
-            catch body() { .failure.capture(Swag.err) }
+            catch body() as e { .failure.capture(e) }
         }
         else
         {
-            catch { .result = try body() } { .failure.capture(Swag.err) }
+            catch { .result = try body() } as e { .failure.capture(e) }
         }
     }
 }
@@ -355,12 +355,12 @@ private func taskEntry(node: *WorkNode)
     if state.priority == .Background
     {
         let previous = __hostThreadEnterBackground()
-        runInScope(&state.cancelScope, safeRun)
+        runInScope(ref state.cancelScope, safeRun)
         __hostThreadLeaveBackground(previous)
     }
     else
     {
-        runInScope(&state.cancelScope, safeRun)
+        runInScope(ref state.cancelScope, safeRun)
     }
 
     if let notify = state.notify
@@ -409,9 +409,9 @@ private const GroupInlineCapacity = 4_u32
 struct GroupChild
 {
     using node:   WorkNode             // Scheduler state and dynamic identity.
-    body:         (func||())?          // The child's work, when it cannot fail.
-    fallibleBody: (func||() fail)?     // The child's work, when it can fail.
-    group:        *TaskGroup?          // The group the child belongs to.
+    body:         maybe func||()          // The child's work, when it cannot fail.
+    fallibleBody: maybe func||() fail     // The child's work, when it can fail.
+    group:        maybe *TaskGroup          // The group the child belongs to.
 }
 
 private const GroupBlockCapacity = cast(u32, ((AllocatorHostCommitGranularity - BootstrapAllocationHeaderSize - 2 * #sizeof(u64)) / #sizeof(GroupChild)))
@@ -419,7 +419,7 @@ private const GroupBlockCapacity = cast(u32, ((AllocatorHostCommitGranularity - 
 #[Swag.NoDoc]
 struct GroupBlock
 {
-    next:     *GroupBlock?     // Previously allocated block.
+    next:     maybe *GroupBlock     // Previously allocated block.
     used:     u32     // Children taken from this block.
     children: [GroupBlockCapacity] GroupChild     // Storage the scheduler borrows.
 }
@@ -471,7 +471,7 @@ struct TaskGroup
     inlinedUsed: u32
 
     // Blocks holding the children beyond the inline storage, most recent first.
-    blocks: *GroupBlock?
+    blocks: maybe *GroupBlock
 
     // Children spawned into this group.
     count: u32
@@ -504,7 +504,7 @@ impl TaskGroup
         let child = .prepareChild()
         child.body         = body
         child.fallibleBody = null
-        submitWork(&child.node)
+        submitWork(ref child.node)
     }
 
     // Creates a child task running `body`, which can fail, and submits it.
@@ -516,7 +516,7 @@ impl TaskGroup
         let child = .prepareChild()
         child.body         = null
         child.fallibleBody = body
-        submitWork(&child.node)
+        submitWork(ref child.node)
     }
 
     // Waits for every child, then raises the first error a child raised, if any.
@@ -541,7 +541,7 @@ impl TaskGroup
     {
         for index in .inlinedUsed
         {
-            waitWork(&.inlined[index].node)
+            waitWork(ref .inlined[index].node)
         }
 
         var block = .blocks
@@ -549,7 +549,7 @@ impl TaskGroup
         {
             for index in block.used
             {
-                waitWork(&block.children[index].node)
+                waitWork(ref block.children[index].node)
             }
 
             block = block.next
@@ -576,7 +576,7 @@ impl TaskGroup
 
         let child = .reserveChild()
         child.group      = me
-        child.node.entry = &groupChildEntry
+        child.node.entry = ref groupChildEntry
         .count           += 1
         return child
     }
@@ -602,8 +602,8 @@ impl TaskGroup
     {
         for index in .inlinedUsed
         {
-            Swag.drop(&.inlined[index])
-            Swag.init(&.inlined[index])
+            Swag.drop(ref .inlined[index])
+            Swag.init(ref .inlined[index])
         }
 
         var block = .blocks
@@ -612,10 +612,10 @@ impl TaskGroup
             let next = block.next
             for index in block.used
             {
-                Swag.drop(&block.children[index])
+                Swag.drop(ref block.children[index])
             }
 
-            __bootstrapFree(cast([*] void?, block))
+            __bootstrapFree(cast(maybe [*] void, block))
             block = next
         }
 
@@ -632,7 +632,7 @@ impl TaskGroup
     {
         if .inlinedUsed < GroupInlineCapacity
         {
-            let child = &.inlined[.inlinedUsed]
+            let child = ref .inlined[.inlinedUsed]
             .inlinedUsed += 1
             return child
         }
@@ -640,12 +640,12 @@ impl TaskGroup
         let head = .blocks
         if head and head.used < GroupBlockCapacity
         {
-            let child = &head.children[head.used]
+            let child = ref head.children[head.used]
             head.used += 1
             return child
         }
 
-        let block = cast(*GroupBlock?, __bootstrapAlloc(#sizeof(GroupBlock)))
+        let block = cast(maybe *GroupBlock, __bootstrapAlloc(#sizeof(GroupBlock)))
         if not block
         {
             Swag.panic("cannot allocate task group storage", #curlocation)
@@ -655,7 +655,7 @@ impl TaskGroup
         block.next = .blocks
         block.used = 1
         .blocks    = block
-        return &block.children[0]
+        return ref block.children[0]
     }
 }
 
@@ -670,12 +670,12 @@ private func groupChildEntry(node: *WorkNode)
 
     if let body = child.body
     {
-        runInScope(&group.cancelScope, body)
+        runInScope(ref group.cancelScope, body)
         return
     }
 
     // A body that can fail runs inside its own handler, so its error reaches the group.
-    runInScope(&group.cancelScope, func|child|() { runFallibleChild(child) })
+    runInScope(ref group.cancelScope, func|child|() { runFallibleChild(child) })
 }
 
 private func runFallibleChild(child: *GroupChild)
@@ -686,7 +686,7 @@ private func runFallibleChild(child: *GroupChild)
         return
     }
 
-    catch body() { child.group!.recordFailure(Swag.err) }
+    catch body() as e { child.group!.recordFailure(e) }
 }
 
 // Waits for every task of `tasks`. As soon as one of them fails, the others are asked to stop;
@@ -695,11 +695,11 @@ private func runFallibleChild(child: *GroupChild)
 //
 // The tasks keep their outcomes: take each value with [[Swag.Task.take]], which raises a failed
 // task's error again. Every task must be submitted, and its outcome not taken yet.
-public func(T) whenAll(tasks: [..] Task!{T}) fail
+public func whenAll!{T}(tasks: [..] Task!{T}) fail
 {
-    for &task in tasks
+    for ref task in tasks
     {
-        requestWork(&task.node)
+        requestWork(ref task.node)
     }
 
     waitWorkChange(func|tasks|()->bool
@@ -723,12 +723,12 @@ public func(T) whenAll(tasks: [..] Task!{T}) fail
 
     for task in tasks where task.hasFailed()
     {
-        for &other in tasks
+        for ref other in tasks
         {
             other.cancel()
         }
 
-        for &other in tasks
+        for ref other in tasks
         {
             other.wait()
         }
@@ -743,12 +743,12 @@ public func(T) whenAll(tasks: [..] Task!{T}) fail
 // The winner keeps its value for [[Swag.Task.take]]. The others still have to be waited for, or
 // destroyed, before what they borrow is released. Every task must be submitted, and its outcome
 // not taken yet.
-public func(T) whenAny(tasks: [..] Task!{T})->u64 fail
+public func whenAny!{T}(tasks: [..] Task!{T})->u64 fail
 {
     Swag.assert(tasks.count != 0, "whenAny needs at least one task")
-    for &task in tasks
+    for ref task in tasks
     {
-        requestWork(&task.node)
+        requestWork(ref task.node)
     }
 
     waitWorkChange(func|tasks|()->bool
@@ -777,7 +777,7 @@ public func(T) whenAny(tasks: [..] Task!{T})->u64 fail
         break
     }
 
-    for &task, index in tasks where index != winner
+    for ref task, index in tasks where index != winner
     {
         task.cancel()
     }

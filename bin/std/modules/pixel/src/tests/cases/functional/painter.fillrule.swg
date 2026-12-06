@@ -55,10 +55,10 @@ private func renderRing(outerClockwise, innerClockwise: bool, rule: PathFillRule
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
-    painter.fillPath(&paths, Color.fromArgb(Argb.Red), rule)
+    painter.fillPath(ref paths, Color.fromArgb(Argb.Red), rule)
     painter.end()
 
-    return renderCpu(40, 40, &painter)
+    return renderCpu(40, 40, ref painter)
 }
 
 private func renderConvexPolygon(clockwise: bool, usePolygonApi: bool)->Image
@@ -85,15 +85,15 @@ private func renderConvexPolygon(clockwise: bool, usePolygonApi: bool)->Image
     painter.clear(Color.fromArgb(Argb.Zero))
     if usePolygonApi
     {
-        painter.fillPolygon(&path, Argb.Red)
+        painter.fillPolygon(ref path, Argb.Red)
     }
     else
     {
-        painter.fillPath(&path, Argb.Red)
+        painter.fillPath(ref path, Argb.Red)
     }
 
     painter.end()
-    return renderCpu(36, 38, &painter)
+    return renderCpu(36, 38, ref painter)
 }
 
 private func renderTranslucentConvexQuad()->Image
@@ -109,10 +109,10 @@ private func renderTranslucentConvexQuad()->Image
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
-    painter.fillPath(&path, Color.fromArgb(128, Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(128, Argb.Red))
     painter.end()
 
-    return renderCpu(32, 32, &painter)
+    return renderCpu(32, 32, ref painter)
 }
 
 private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
@@ -145,15 +145,15 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
     painter.clear(Color.fromArgb(Argb.Zero))
     if usePolygonApi
     {
-        painter.fillPolygon(&path, Argb.Red)
+        painter.fillPolygon(ref path, Argb.Red)
     }
     else
     {
-        painter.fillPath(&path, Argb.Red)
+        painter.fillPath(ref path, Argb.Red)
     }
 
     painter.end()
-    return renderCpu(36, 36, &painter)
+    return renderCpu(36, 36, ref painter)
 }
 
 // Convex path fills produce the same antialiased silhouette regardless of contour winding.
@@ -163,11 +163,11 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
     {
         let clockwise     = renderConvexPolygon(true, usePolygonApi)
         let anticlockwise = renderConvexPolygon(false, usePolygonApi)
-        Testing.assertImagesNear(&clockwise, &anticlockwise, "fill.convex.winding", {maxChannelDelta: 1})
+        Testing.assertImagesNear(ref clockwise, ref anticlockwise, "fill.convex.winding", {maxChannelDelta: 1})
 
         let concaveClockwise     = renderConcavePolygon(true, usePolygonApi)
         let concaveAnticlockwise = renderConcavePolygon(false, usePolygonApi)
-        Testing.assertImagesNear(&concaveClockwise, &concaveAnticlockwise, "fill.concave.winding", {maxChannelDelta: 1})
+        Testing.assertImagesNear(ref concaveClockwise, ref concaveAnticlockwise, "fill.concave.winding", {maxChannelDelta: 1})
     }
 }
 
@@ -198,11 +198,11 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Argb.Zero)
-    painter.fillPolygon(&path, Argb.Red)
+    painter.fillPolygon(ref path, Argb.Red)
     painter.end()
 
     Swag.require(not path.polygon.isClockwise)
-    let image = renderCpu(40, 40, &painter)
+    let image = renderCpu(40, 40, ref painter)
     assertPixel(image, 8, 20, Argb.Red)
     assertPixel(image, 20, 20, Argb.Zero)
 }
@@ -225,18 +225,18 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
         path.lineTo(12, 28)
         path.lineTo(4, 28)
         path.close()
-        painter.fillPath(&path, Color.fromArgb(Argb.Red))
+        painter.fillPath(ref path, Color.fromArgb(Argb.Red))
         Swag.require(path.polygon.isSimple and not path.polygon.isConvex)
         Swag.require(path.triangles.vertices.count != 0)
         let cached = path.triangles.vertices.buffer
         let count  = path.triangles.vertices.count
-        painter.fillPath(&path, Color.fromArgb(Argb.Red))
+        painter.fillPath(ref path, Color.fromArgb(Argb.Red))
         Swag.require(path.triangles.vertices.buffer == cached)
         Swag.require(path.triangles.vertices.count == count)
     }
 
     painter.end()
-    let image = renderCpu(40, 40, &painter)
+    let image = renderCpu(40, 40, ref painter)
     assertPixel(image, 8, 20, Argb.Red)
     assertPixel(image, 20, 20, Argb.Zero)
 }
@@ -250,7 +250,7 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
     for 2
     {
         var paths = ringPathList(true, true)
-        preparer.prepare(&paths, 1, .EvenOdd)
+        preparer.prepare(ref paths, 1, .EvenOdd)
         let normalized = paths.normalizedFill(.EvenOdd, byDirection: false)
         var triangles  = 0_u64
         for path in normalized.paths
@@ -265,12 +265,12 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.Zero))
-        painter.fillPath(&paths, Color.fromArgb(Argb.Red), .EvenOdd)
+        painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .EvenOdd)
         painter.end()
         Swag.require(last.triangles.vertices.buffer == cached)
     }
 
-    let image = renderCpu(40, 40, &painter)
+    let image = renderCpu(40, 40, ref painter)
     assertPixel(image, 8, 20, Argb.Red)
     assertPixel(image, 20, 20, Argb.Zero)
 }
@@ -334,10 +334,10 @@ private func renderConcavePolygon(clockwise: bool, usePolygonApi: bool)->Image
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
-    painter.fillPath(&paths, Color.fromArgb(Argb.Red), .NonZero)
+    painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .NonZero)
     painter.end()
 
-    let image = renderCpu(80, 40, &painter)
+    let image = renderCpu(80, 40, ref painter)
     assertPixel(image, 8, 20, Argb.Red)
     assertPixel(image, 20, 20, Argb.Zero)
     assertPixel(image, 48, 20, Argb.Red)

@@ -24,7 +24,7 @@ using Swag, Core, Pixel
     }
 
     let wide  = expect Image.load(videoFixturePath("edited-unci-gray16.heif"))
-    let words = cast(const [*] u16, wide.pixels.storage())
+    let words = cast([*] const u16, wide.pixels.storage())
     Swag.require(wide.width == 17 and wide.height == 13 and wide.pixelFormat == .Gray16)
     for y in wide.height
     {

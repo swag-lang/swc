@@ -40,25 +40,25 @@ func noInlineWithInlineLocal(x: s32)->s32
 }
 
 #[Swag.Inline]
-func inlineWithPlainLocal()->const *Swag.TypeInfoFunc
+func inlineWithPlainLocal()->*const Swag.TypeInfoFunc
 {
     func plain(v: s32)->s32
     {
         return v
     }
 
-    return cast(const *Swag.TypeInfoFunc, #typeof(plain))
+    return cast(*const Swag.TypeInfoFunc, #typeof(plain))
 }
 
 #[Swag.NoInline]
-func noInlineWithPlainLocal()->const *Swag.TypeInfoFunc
+func noInlineWithPlainLocal()->*const Swag.TypeInfoFunc
 {
     func plain(v: s32)->s32
     {
         return v
     }
 
-    return cast(const *Swag.TypeInfoFunc, #typeof(plain))
+    return cast(*const Swag.TypeInfoFunc, #typeof(plain))
 }
 
 #test

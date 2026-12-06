@@ -79,7 +79,7 @@ private func planBlake2bSelections()->[48] Blake2bWordSelection
 private const Blake2bSelections = #run planBlake2bSelections()
 
 #[Swag.Inline]
-private func loadBlake2bRow(source: const [*] u64)->Blake2bRow => cast(const [*] Blake2bRow, source)[0]
+private func loadBlake2bRow(source: [*] const u64)->Blake2bRow => cast([*] const Blake2bRow, source)[0]
 
 #[Swag.Inline]
 private func storeBlake2bRow(destination: [*] u64, value: Blake2bRow)
@@ -87,12 +87,12 @@ private func storeBlake2bRow(destination: [*] u64, value: Blake2bRow)
     cast([*] Blake2bRow, destination)[0] = value
 }
 
-private func blake2bRounds(message: const [*] u64, state: *[4] Blake2bRow)
+private func blake2bRounds(message: [*] const u64, state: *[4] Blake2bRow)
 {
-    var a = state[][0]
-    var b = state[][1]
-    var c = state[][2]
-    var d = state[][3]
+    var a = (deref state)[0]
+    var b = (deref state)[1]
+    var c = (deref state)[2]
+    var d = (deref state)[3]
 
     #[Swag.Mixin]
     func mix(x, y: Blake2bRow)
@@ -113,12 +113,12 @@ private func blake2bRounds(message: const [*] u64, state: *[4] Blake2bRow)
         return cast #bit(Blake2bRow, Swag.vecShuffle(cast #bit(Blake2bShuffle, row), order))
     }
 
-    let blocks = cast(const [*] Blake2bShuffle, message)
+    let blocks = cast([*] const Blake2bShuffle, message)
 
     // Each selection plan is a compile-time constant, so a group gathers its words with
     // constant permutations and only the sources it actually reads.
     #[Swag.Inline]
-    func(Group: u64) loadWords(blocks: const [*] Blake2bShuffle)->Blake2bRow
+    func loadWords!{Group: u64}(blocks: [*] const Blake2bShuffle)->Blake2bRow
     {
         const Plan = Blake2bSelections[Group]
         #static if not Plan.lower
@@ -141,7 +141,7 @@ private func blake2bRounds(message: const [*] u64, state: *[4] Blake2bRow)
     const Right  = cast(Blake2bShuffle, [6, 7, 0, 1, 2, 3, 4, 5])
 
     #[Swag.Mixin]
-    func(Round: u64) runRound()
+    func runRound!{Round: u64}()
     {
         mix(loadWords!{Round * 4}(blocks), loadWords!{Round * 4 + 1}(blocks))
         a = shuffle(a, Right)
@@ -166,10 +166,10 @@ private func blake2bRounds(message: const [*] u64, state: *[4] Blake2bRow)
     runRound!{10}()
     runRound!{11}()
 
-    state[][0] = a
-    state[][1] = b
-    state[][2] = c
-    state[][3] = d
+    (deref state)[0] = a
+    (deref state)[1] = b
+    (deref state)[2] = c
+    (deref state)[3] = d
 }
 
 // Computes a BLAKE2b digest incrementally, in unkeyed or keyed mode.
@@ -203,7 +203,7 @@ public impl Blake2b
     //
     // `key` holds at most 64 bytes. A keyed sequence prepends one padded key
     // block, which is what separates it from hashing the key and the message.
-    func createKeyed(key: const [..] u8, digestSize: u64)->Blake2b fail
+    func createKeyed(key: [..] const u8, digestSize: u64)->Blake2b fail
     {
         var result: #returntype
         try result.resetKeyed(key, digestSize)
@@ -220,7 +220,7 @@ public impl Blake2b
     //
     // `key` holds at most 64 bytes. Fails with [[Core.Errors.BadParameterError]] for an invalid
     // digest length or key.
-    mtd resetKeyed(key: const [..] u8, digestSize: u64) fail
+    mtd resetKeyed(key: [..] const u8, digestSize: u64) fail
     {
         try .resetState(digestSize, key.count)
 
@@ -254,7 +254,7 @@ public impl Blake2b
     }
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         var offset = 0_u64
         while offset < data.count
@@ -263,7 +263,7 @@ public impl Blake2b
             // follow, because the last block takes the finalization flag.
             if .bufferCount == Blake2bBlockSize
             {
-                .compress(&.buffer[0], .bufferCount, false)
+                .compress(ref .buffer[0], .bufferCount, false)
                 .bufferCount = 0
             }
 
@@ -275,7 +275,7 @@ public impl Blake2b
             }
 
             let count = Math.min(data.count - offset, Blake2bBlockSize - .bufferCount)
-            Swag.memcpy(&.buffer[.bufferCount], data.buffer + offset, count)
+            Swag.memcpy(ref .buffer[.bufferCount], data.buffer + offset, count)
             .bufferCount += count
             offset       += count
         }
@@ -316,12 +316,12 @@ public impl Blake2b
                 words[index] = Math.nativeToLittleEndian(.state[index])
             }
 
-            Swag.memcpy(destination.buffer, &words[0], .digestSize)
+            Swag.memcpy(destination.buffer, ref words[0], .digestSize)
             Crypto.secureClear(words)
         }
         else
         {
-            Swag.memcpy(destination.buffer, &.state[0], .digestSize)
+            Swag.memcpy(destination.buffer, ref .state[0], .digestSize)
         }
 
         .clear()
@@ -348,7 +348,7 @@ public impl Blake2b
     // Computes an unkeyed BLAKE2b digest of `data` in one operation.
     //
     // The digest length is `destination.count`, from 1 to 64 bytes.
-    func compute(data: const [..] u8, destination: [..] u8) fail
+    func compute(data: [..] const u8, destination: [..] u8) fail
     {
         var hash = try Blake2b.create(destination.count)
         if data.count <= Blake2bBlockSize
@@ -364,7 +364,7 @@ public impl Blake2b
     // Computes a keyed BLAKE2b digest of `data` in one operation.
     //
     // The digest length is `destination.count`, from 1 to 64 bytes.
-    func computeKeyed(key, data: const [..] u8, destination: [..] u8) fail
+    func computeKeyed(key, data: [..] const u8, destination: [..] u8) fail
     {
         var hash = try Blake2b.createKeyed(key, destination.count)
         if data.count <= Blake2bBlockSize
@@ -378,7 +378,7 @@ public impl Blake2b
     }
 
     #[Swag.Inline]
-    private mtd computeFinalBlock(data: const [..] u8, destination: [..] u8)
+    private mtd computeFinalBlock(data: [..] const u8, destination: [..] u8)
     {
         // A pending key block needs its own compression before a nonempty message.
         if .bufferCount
@@ -411,9 +411,9 @@ public impl Blake2b
         .writeDigest(destination)
     }
 
-    private mtd compress(input: const [*] u8, count: u64, last: bool)
+    private mtd compress(input: [*] const u8, count: u64, last: bool)
     {
-        let words = cast(const [*] u64, input)
+        let words = cast([*] const u64, input)
         #static if BIG_ENDIAN
         {
             var converted: [16] u64
@@ -432,7 +432,7 @@ public impl Blake2b
     }
 
     #[Swag.Inline]
-    private mtd compressWords(m: const [*] u64, count: u64, last: bool)
+    private mtd compressWords(m: [*] const u64, count: u64, last: bool)
     {
         .counterLow += count
         if .counterLow < count
@@ -448,7 +448,7 @@ public impl Blake2b
             loadBlake2bRow(Iv.buffer),
             loadBlake2bRow(Iv.buffer + 4) ^ flags]
 
-        blake2bRounds(m, &work)
+        blake2bRounds(m, ref work)
         storeBlake2bRow(.state.buffer, loadBlake2bRow(.state.buffer) ^ work[0] ^ work[2])
         storeBlake2bRow(.state.buffer + 4, loadBlake2bRow(.state.buffer + 4) ^ work[1] ^ work[3])
         Crypto.secureClear(work)

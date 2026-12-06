@@ -4,14 +4,14 @@
 // Generic bool box with ! unary op
 // ============================================================================
 
-struct(T) BoolUnaryBox
+struct BoolUnaryBox!{T}
 {
     value: T
 }
 
 impl BoolUnaryBox
 {
-    func(op: Swag.Operator) opUnary(const me)->BoolUnaryBox!{T}
+    func opUnary!{op: Swag.Operator}(const me)->BoolUnaryBox!{T}
         where op == .Not
     {
         return {value: not me.value}

@@ -34,11 +34,11 @@ impl SelfRefPool
     }
 }
 
-// 'child' is handed out by 'root.pool' (part of 'root'); storing '&root' into it is a
+// 'child' is handed out by 'root.pool' (part of 'root'); storing 'ref root' into it is a
 // self-reference that dies with 'root'.
 func selfRefStore()
 {
     var root: SelfRefNode
     let child = root.pool.newPtr()
-    child.parent = &root
+    child.parent = ref root
 }

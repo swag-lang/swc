@@ -30,7 +30,7 @@ func assumeRuntimeType(target, source: typeinfo)
 func assumeWrongConstantDescriptor()
 {
     // swc-expected-error@(+1) {{safety_err_runtime}}
-    let type = assume cast(const *Swag.TypeInfoStruct, s32)
+    let type = assume cast(*const Swag.TypeInfoStruct, s32)
     discard type
 }
 

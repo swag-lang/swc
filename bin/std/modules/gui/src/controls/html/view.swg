@@ -193,7 +193,7 @@ struct HtmlView
         // Return true to consume the activation, including a deliberately blocked destination;
         // false retains normal navigation and the [[Gui.HtmlView.sigLinkActivated]] fallback.
         // The URL is borrowed for the call. Null keeps the default offline navigation policy.
-        linkHandler: HtmlLinkHandler?
+        linkHandler: maybe HtmlLinkHandler
 
         readonly
         {
@@ -235,7 +235,7 @@ struct HtmlView
         fileSize:    u64
         bytesRead:   u64
         sourceDone:  bool
-        loadTimer:   *Timer?
+        loadTimer:   maybe *Timer
         nextRefresh: u64
         embedded:    bool
 
@@ -532,8 +532,8 @@ img, video, table { max-width: 100% !important; }
         }
 
         .collectStyleSheets()
-        .resolver.resolve(&.document, &.sheet, &.pool, .styleDefaults(), viewport, .darkScheme())
-        .layout.build(&.document, &.resolver, .theme(), &.images)
+        .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme())
+        .layout.build(ref .document, ref .resolver, .theme(), ref .images)
         .applyLayout()
         .placeDocument()
         .restoreRegionScrolls(regionScrolls.toSlice())
@@ -634,7 +634,7 @@ img, video, table { max-width: 100% !important; }
         return result
     }
 
-    private mtd restoreRegionScrolls(states: const [..] HtmlRegionScrollState)
+    private mtd restoreRegionScrolls(states: [..] const HtmlRegionScrollState)
     {
         for state in states
         {
@@ -803,7 +803,7 @@ img, video, table { max-width: 100% !important; }
         .sheet.clear()
         .parsedStyleNodes.clear()
         .styleSheetWidth = -1
-        .parser.start(&.document)
+        .parser.start(ref .document)
         .layout.boxes.clear()
         .layout.root = HtmlNoNode
         .images.clear()
@@ -901,7 +901,7 @@ img, video, table { max-width: 100% !important; }
         if not .sourceDone
         {
             var readOutcome: Swag.Error
-            let chunk     = catch .stream.readTextChunk(HtmlStreamChunkSize, .encoding) as readOutcome orelse {}
+            let chunk     = catch .stream.readTextChunk(HtmlStreamChunkSize, .encoding) into readOutcome orelse {}
             let readError = readOutcome.value()
             if readError != null
             {
@@ -1267,7 +1267,7 @@ img, video, table { max-width: 100% !important; }
             return false
         }
 
-        Path.normalize(&fileName)
+        Path.normalize(ref fileName)
         if not File.exists(fileName.toString())
         {
             return false
@@ -1516,7 +1516,7 @@ img, video, table { max-width: 100% !important; }
     {
         var result: #returntype
         var painter = .painter()
-        painter.collectSelection(&result)
+        painter.collectSelection(ref result)
         return result
     }
 
@@ -1646,8 +1646,8 @@ img, video, table { max-width: 100% !important; }
         // offset puts every box into; the scroll position is kept separately because a sticky box
         // needs to know where the document really is.
         var result: #returntype
-        result.layout      = &.layout
-        result.images      = &.images
+        result.layout      = ref .layout
+        result.images      = ref .images
         result.renderer    = .app().renderer
         result.scrollY     = .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0)
         result.visible     = .scroll.view.paddedClientRect()
@@ -1735,12 +1735,12 @@ img, video, table { max-width: 100% !important; }
     {
         var local: Math.Rectangle
         var paint = .painter()
-        if not paint.searchMatchRect(&local)
+        if not paint.searchMatchRect(ref local)
         {
             return false
         }
 
-        result[] = .canvas.localToSurface(local)
+        deref result = .canvas.localToSurface(local)
         return not result.isEmpty()
     }
 
@@ -1806,7 +1806,7 @@ img, video, table { max-width: 100% !important; }
             .documentStyle   = documentStyle
             .nextRefresh     = HtmlFirstRefreshSize
             .document        = HtmlDocument.create()
-            .parser.start(&.document)
+            .parser.start(ref .document)
         }
 
         result.scroll = Wnd.create!{ScrollWnd}(result, "", {})
@@ -1914,7 +1914,7 @@ img, video, table { max-width: 100% !important; }
         .sheet.clear()
         .parsedStyleNodes.clear()
         .styleSheetWidth = -1
-        .parser.start(&.document)
+        .parser.start(ref .document)
         .layout.boxes.clear()
         .layout.root = HtmlNoNode
 
@@ -1953,9 +1953,9 @@ img, video, table { max-width: 100% !important; }
         .scroll.setScrollPos(0, 0)
         .sigDocumentChanged.call(me)
 
-        .stream = catch File.openReadLive(fileName)
+        .stream = catch File.openReadLive(fileName) as e
         {
-            .reportLoadFailure(Errors.message(Swag.err))
+            .reportLoadFailure(Errors.message(e))
             .finishSource("<p>Unable to read this HTML document.</p>")
             .rebuild()
             return
@@ -1963,7 +1963,7 @@ img, video, table { max-width: 100% !important; }
 
         var sizeErrorOutcome: Swag.Error
         var size: #decltype(expect .stream.size())
-        catch { size = try .stream.size() } as sizeErrorOutcome
+        catch { size = try .stream.size() } into sizeErrorOutcome
         let sizeError = sizeErrorOutcome.value()
         if sizeError == null
         {
@@ -2004,7 +2004,7 @@ img, video, table { max-width: 100% !important; }
     {
         var document = HtmlDocument.create()
         var parser: HtmlParser
-        parser.start(&document)
+        parser.start(ref document)
         parser.feed(source)
         parser.finish()
         return document.textContent(0)
@@ -2013,13 +2013,13 @@ img, video, table { max-width: 100% !important; }
     // Creates a complete HTML fragment that contributes its natural height to a parent document.
     // Embedded fragments leave keyboard focus with their host during progressive loading.
     // A supplied image cache is consumed before layout; it must not own uploaded textures.
-    func createEmbedded(contentParent: *Wnd, source: string, basePath: string, documentStyle: HtmlStyle = {}, preparedImages: *HtmlImageCache? = null)->*HtmlView
+    func createEmbedded(contentParent: *Wnd, source: string, basePath: string, documentStyle: HtmlStyle = {}, preparedImages: maybe *HtmlImageCache = null)->*HtmlView
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.embedded = true
         if preparedImages
         {
-            result.images = #move preparedImages[]
+            result.images = #move deref preparedImages
         }
 
         result.images.basePath     = basePath
@@ -2027,7 +2027,7 @@ img, video, table { max-width: 100% !important; }
 
         // Embedded content is a fragment: it is placed inside a document that already has a body,
         // and a second one would put a page's margins inside somebody else's box.
-        result.parser.start(&result.document, .Fragment)
+        result.parser.start(ref result.document, .Fragment)
         result.document.reserveForSource(source.count)
         result.parser.feed(source)
         result.parser.finish()

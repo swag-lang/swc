@@ -6,7 +6,7 @@
 using Swag, Core, Core.Errors
 
 #[Swag.Inline]
-private func(Sample, NativeWords: bool) plioValue(value: u32, unsigned: bool)->Sample fail
+private func plioValue!{Sample, NativeWords: bool}(value: u32, unsigned: bool)->Sample fail
 {
     #static if Sample == u8
     {
@@ -47,7 +47,7 @@ private func(Sample, NativeWords: bool) plioValue(value: u32, unsigned: bool)->S
 }
 
 #[Swag.Inline]
-private func(Sample) fillPlio(target: [*] Sample, count: u64, value: Sample)
+private func fillPlio!{Sample}(target: [*] Sample, count: u64, value: Sample)
 {
     #static if Sample == u8
     {
@@ -69,14 +69,14 @@ private func(Sample) fillPlio(target: [*] Sample, count: u64, value: Sample)
     }
 }
 
-private func(Sample, NativeWords: bool) decodePlioWords(target: [*] Sample, count: u64, packet: const [..] u8, unsigned: bool) fail
+private func decodePlioWords!{Sample, NativeWords: bool}(target: [*] Sample, count: u64, packet: [..] const u8, unsigned: bool) fail
 {
     if packet.count < 6
     {
         fail InvalidFormatError{"FITS PLIO line list is truncated"}
     }
 
-    let words     = cast(const [*] u16, packet.buffer)
+    let words     = cast([*] const u16, packet.buffer)
     let signature = Math.bigEndianToNative(words[2])
     var first     = 3_u64
     var end       = cast(u64, signature)
@@ -178,7 +178,7 @@ private func(Sample, NativeWords: bool) decodePlioWords(target: [*] Sample, coun
     }
 }
 
-internal func nativePlioFloats(layout: const *Layout)->bool
+internal func nativePlioFloats(layout: *const Layout)->bool
 {
     return layout.tile.compression == .Plio and
            layout.planes == 1 and
@@ -188,7 +188,7 @@ internal func nativePlioFloats(layout: const *Layout)->bool
            not layout.hasBlank
 }
 
-internal func decodePlio(target: [*] u8, count: u64, packet: const [..] u8, wordBytes: u64, unsigned, nativeWords: bool, floatWords = false) fail
+internal func decodePlio(target: [*] u8, count: u64, packet: [..] const u8, wordBytes: u64, unsigned, nativeWords: bool, floatWords = false) fail
 {
     switch wordBytes
     {

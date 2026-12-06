@@ -11,13 +11,13 @@ alias DepErasedUpdate = func||(*DepErasedBase, s32)
 
 struct DepErasedAnimator
 {
-    target: *DepErasedBase?
-    update: DepErasedUpdate?
+    target: maybe *DepErasedBase
+    update: maybe DepErasedUpdate
 }
 
 impl DepErasedAnimator
 {
-    mtd(T is DepErasedBase) start(target: *T, update: func||(*T, s32))
+    mtd start!{T is DepErasedBase}(target: *T, update: func||(*T, s32))
     {
         .target = target
         .update = cast(DepErasedUpdate, update)

@@ -60,10 +60,10 @@ func readAnsCounts(input: *BitInput, counts: *[256] u32, alphabet: u32) fail
         }
 
         let count = paired ? try input.read(AnsPrecision) : AnsRange
-        counts[][first] = count
+        (deref counts)[first] = count
         if paired
         {
-            counts[][second] = AnsRange - count
+            (deref counts)[second] = AnsRange - count
         }
 
         return
@@ -80,7 +80,7 @@ func readAnsCounts(input: *BitInput, counts: *[256] u32, alphabet: u32) fail
         let rest = AnsRange % count
         for symbol in count
         {
-            counts[][symbol] = AnsRange / count + cast(u32, symbol < rest)
+            (deref counts)[symbol] = AnsRange / count + cast(u32, symbol < rest)
         }
 
         return
@@ -143,10 +143,10 @@ func readAnsCounts(input: *BitInput, counts: *[256] u32, alphabet: u32) fail
         let run = repeats[symbol]
         if run
         {
-            let count = symbol ? counts[][symbol - 1] : 0_u32
+            let count = symbol ? (deref counts)[symbol - 1] : 0_u32
             for i in run
             {
-                counts[][symbol + i] = count
+                (deref counts)[symbol + i] = count
             }
 
             total  += run * count
@@ -162,7 +162,7 @@ func readAnsCounts(input: *BitInput, counts: *[256] u32, alphabet: u32) fail
             let bits      = Math.min(power, precision - Math.min(precision, bias))
             let remaining = try input.read(bits)
             let count     = (1_u32 << power) + (remaining << (power - bits))
-            counts[][symbol] = count
+            (deref counts)[symbol] = count
             total += count
         }
 
@@ -174,10 +174,10 @@ func readAnsCounts(input: *BitInput, counts: *[256] u32, alphabet: u32) fail
         fail InvalidFormatError{"JPEG XL ANS frequencies exceed the normalized range"}
     }
 
-    counts[][omitted] = AnsRange - total
+    (deref counts)[omitted] = AnsRange - total
 }
 
-func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
+func makeAnsTable(counts: *const ([256] u32), alphabet: u32)->AnsTable fail
 {
     var result: AnsTable
     result.slots.reserve(AnsRange)
@@ -186,7 +186,7 @@ func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
     var total: u32
     for symbol in alphabet
     {
-        let count = counts[][symbol]
+        let count = (deref counts)[symbol]
         if count == AnsRange
         {
             for at in AnsRange
@@ -210,7 +210,7 @@ func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
     var short, long: u32
     for symbol in alphabet
     {
-        let count = counts[][symbol]
+        let count = (deref counts)[symbol]
         kept[symbol] = count
         if count < bucket
         {
@@ -257,14 +257,14 @@ func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
         let keep  = kept[symbol]
         for at in keep
         {
-            table[start + at] = (symbol << 24) | (at << AnsPrecision) | (counts[][symbol] - 1)
+            table[start + at] = (symbol << 24) | (at << AnsPrecision) | ((deref counts)[symbol] - 1)
         }
 
         let alternate = borrowed[symbol]
         for at in keep until bucket
         {
             let index = origin[symbol] + at - keep
-            table[start + at] = (alternate << 24) | (index << AnsPrecision) | (counts[][alternate] - 1)
+            table[start + at] = (alternate << 24) | (index << AnsPrecision) | ((deref counts)[alternate] - 1)
         }
     }
 
@@ -274,6 +274,6 @@ func makeAnsTable(counts: const *[256] u32, alphabet: u32)->AnsTable fail
 func readAnsTable(input: *BitInput, alphabet: u32)->AnsTable fail
 {
     var counts: [256] u32
-    try readAnsCounts(input, &counts, alphabet)
-    return try makeAnsTable(&counts, alphabet)
+    try readAnsCounts(input, ref counts, alphabet)
+    return try makeAnsTable(ref counts, alphabet)
 }

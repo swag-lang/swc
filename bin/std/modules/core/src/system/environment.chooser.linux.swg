@@ -5,7 +5,7 @@
 private struct DesktopChooser
 {
     library:          NativeLibrary
-    bus:              *void?
+    bus:              maybe *void
     late openUser:    Linux.sd_bus_open_user_fn
     late freeBus:     Linux.sd_bus_unref_fn
     late isOpen:      Linux.sd_bus_is_open_fn
@@ -31,7 +31,7 @@ private impl DesktopChooser
 
     mtd opDrop() { .close() }
 
-    mtd(T) symbol(name: string)->T fail
+    mtd symbol!{T}(name: string)->T fail
     {
         let address = .library.symbol(name)
         if not address
@@ -55,7 +55,7 @@ private impl DesktopChooser
         result.read        = try result.symbol!{Linux.sd_bus_message_read_fn}("sd_bus_message_read")
         result.freeMessage = try result.symbol!{Linux.sd_bus_message_unref_fn}("sd_bus_message_unref")
         result.process     = try result.symbol!{Linux.sd_bus_process_fn}("sd_bus_process")
-        let connected = result.openUser(&result.bus)
+        let connected = result.openUser(ref result.bus)
         if connected < 0
         {
             try Errors.failLinuxError(-connected)
@@ -88,7 +88,7 @@ private impl DesktopChooser
         const ObjectPath  = "/org/freedesktop/portal/desktop"
         const Interface   = "org.freedesktop.portal.OpenURI"
         var version: u32
-        if .property(bus, Destination.buffer, ObjectPath.buffer, Interface.buffer, "version".buffer, null, 'u', &version) < 0 or
+        if .property(bus, Destination.buffer, ObjectPath.buffer, Interface.buffer, "version".buffer, null, 'u', ref version) < 0 or
            version < 3
         {
             return false
@@ -97,7 +97,7 @@ private impl DesktopChooser
         // Version 3 introduced ask=true. Older portals could silently use the default
         // application, which is not the Open With operation requested by this API.
         let parent = String.from("")
-        var reply: *void?
+        var reply: maybe *void
         defer discard .freeMessage(reply)
         let accepted = .call(bus,
                              Destination.buffer,
@@ -105,7 +105,7 @@ private impl DesktopChooser
                              Interface.buffer,
                              "OpenFile".buffer,
                              null,
-                             &reply,
+                             ref reply,
                              "sha{sv}".buffer,
                              parent.storage(),
                              descriptor,
@@ -118,8 +118,8 @@ private impl DesktopChooser
             return false
         }
 
-        var requestPath: const [*]u8?
-        return .read(reply, "o".buffer, &requestPath) > 0 and requestPath != null
+        var requestPath: maybe [*] const u8
+        return .read(reply, "o".buffer, ref requestPath) > 0 and requestPath != null
     }
 }
 
@@ -139,7 +139,7 @@ private var g_DesktopChooser:      DesktopChooser
 #[Swag.Discardable]
 public func openFileWith(path: string)->bool
 {
-    if isSandboxed() or not Utf8.isValid(cast(const [..]u8, path))
+    if isSandboxed() or not Utf8.isValid(cast([..] const u8, path))
     {
         return false
     }
@@ -164,7 +164,7 @@ public func openFileWith(path: string)->bool
     var info: Linux.stat
     for
     {
-        if Linux.fstat(descriptor, &info) == 0
+        if Linux.fstat(descriptor, ref info) == 0
         {
             break
         }
@@ -181,7 +181,7 @@ public func openFileWith(path: string)->bool
         return false
     }
 
-    Sync.scopedLock(&g_DesktopChooserMutex)
+    Sync.scopedLock(ref g_DesktopChooserMutex)
     if g_DesktopChooser.bus and g_DesktopChooser.isOpen(unwrap g_DesktopChooser.bus) <= 0
     {
         g_DesktopChooser.close()

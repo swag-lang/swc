@@ -10,7 +10,7 @@ const Chroma       = Luma / 4
 const PictureBytes = Luma + 2 * Chroma
 const PictureCount = 10_u64
 
-func requireLosslessPicture(reader: *Reader, picture: *PlanarFrame, nv12: const [..] u8, rank: u64)
+func requireLosslessPicture(reader: *Reader, picture: *PlanarFrame, nv12: [..] const u8, rank: u64)
 {
     expect reader.decodeFramePlanesInto(picture, rank)
     let offset = rank * PictureBytes
@@ -40,12 +40,12 @@ func requireLosslessPicture(reader: *Reader, picture: *PlanarFrame, nv12: const 
         var picture: PlanarFrame
         for rank in PictureCount
         {
-            requireLosslessPicture(&reader, &picture, input.toSlice(), rank)
+            requireLosslessPicture(ref reader, ref picture, input.toSlice(), rank)
         }
 
         for rank in [8_u64, 0, 9, 4, 5, 2]
         {
-            requireLosslessPicture(&reader, &picture, input.toSlice(), rank)
+            requireLosslessPicture(ref reader, ref picture, input.toSlice(), rank)
         }
     }
 }

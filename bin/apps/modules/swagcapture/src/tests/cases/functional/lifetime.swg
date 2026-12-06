@@ -20,7 +20,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard testSetupPropWnd(&f)
+    discard testSetupPropWnd(ref f)
 
     f.main.editMode = .Shape
     f.main.updateState()

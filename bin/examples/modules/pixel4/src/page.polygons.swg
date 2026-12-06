@@ -77,7 +77,7 @@ func drawPolygonHoleCard(painter: *Pixel.Painter, rect: Math.Rectangle)
     let body = drawPanel(painter, rect, "Winding and holes", "Outer ring filled, inner ring reversed to carve a hole.")
     var list = buildPolygonHoleList(body)
 
-    painter.fillPath(&list, Color.fromArgb(214, Argb.MediumPurple))
+    painter.fillPath(ref list, Color.fromArgb(214, Argb.MediumPurple))
 
     with var outlinePen = Pen.createSolid(Argb.Indigo, 4)
     {
@@ -86,7 +86,7 @@ func drawPolygonHoleCard(painter: *Pixel.Painter, rect: Math.Rectangle)
         .joinStyle   = .Round
     }
 
-    painter.drawPath(&list, outlinePen)
+    painter.drawPath(ref list, outlinePen)
 
     drawWrappedText(painter,
                     Math.Rectangle{body.x + 22, body.bottom() - 38, body.width - 44, 24},

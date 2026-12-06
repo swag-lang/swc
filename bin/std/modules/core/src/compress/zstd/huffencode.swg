@@ -16,21 +16,21 @@ struct HuffmanEncoder
 }
 
 #[Swag.Inline]
-private func takeNode(nodes: const [*] u32, leaves, count: u32, leafAt, branchAt: *u32)->u32
+private func takeNode(nodes: [*] const u32, leaves, count: u32, leafAt, branchAt: *u32)->u32
 {
-    if leafAt[] < leaves and (branchAt[] == count or nodes[leafAt[]] <= nodes[branchAt[]])
+    if deref leafAt < leaves and (deref branchAt == count or nodes[deref leafAt] <= nodes[deref branchAt])
     {
-        let index = leafAt[]
-        leafAt[] += 1
+        let index = deref leafAt
+        deref leafAt += 1
         return index
     }
 
-    let index = branchAt[]
-    branchAt[] += 1
+    let index = deref branchAt
+    deref branchAt += 1
     return index
 }
 
-private func countLiterals(counts: [*] u32, input: const [..] u8)
+private func countLiterals(counts: [*] u32, input: [..] const u8)
 {
     var cursor = 0_u64
     if input.count >= 2048
@@ -61,7 +61,7 @@ private func countLiterals(counts: [*] u32, input: const [..] u8)
 
 impl HuffmanEncoder
 {
-    private mtd makeCodes(input: const [..] u8)->{ width: u32, lastSymbol: u32 }
+    private mtd makeCodes(input: [..] const u8)->{ width: u32, lastSymbol: u32 }
     {
         var counts: [256] u32
         countLiterals(counts.buffer, input)
@@ -96,8 +96,8 @@ impl HuffmanEncoder
         var count    = leaves
         while count < leaves * 2 - 1
         {
-            let left  = takeNode(&nodes[0], leaves, count, &leafAt, &branchAt)
-            let right = takeNode(&nodes[0], leaves, count, &leafAt, &branchAt)
+            let left  = takeNode(ref nodes[0], leaves, count, ref leafAt, ref branchAt)
+            let right = takeNode(ref nodes[0], leaves, count, ref leafAt, ref branchAt)
             nodes[count]   = nodes[left] + nodes[right]
             parents[left]  = cast(u16, count)
             parents[right] = cast(u16, count)
@@ -139,7 +139,7 @@ impl HuffmanEncoder
             used -= 1
         }
 
-        Memory.clear(&.lengths[0], #sizeof(.lengths))
+        Memory.clear(ref .lengths[0], #sizeof(.lengths))
         var bits = 0_u32
         var leaf = 0_u32
         for index in width
@@ -203,7 +203,7 @@ impl HuffmanEncoder
 
         .encoded.add(0)
         var probabilities: ReverseWriter
-        probabilities.write(&.encoded, 1, 4)
+        probabilities.write(ref .encoded, 1, 4)
         var remaining = 65_u32
         var threshold = 64_u32
         var count     = 7_u32
@@ -213,12 +213,12 @@ impl HuffmanEncoder
             let maximum = 2 * threshold - 1 - remaining
             if actual < maximum
             {
-                probabilities.write(&.encoded, actual, count - 1)
+                probabilities.write(ref .encoded, actual, count - 1)
             }
             else
             {
                 let encoded = actual < threshold ? actual : actual + maximum
-                probabilities.write(&.encoded, encoded, count)
+                probabilities.write(ref .encoded, encoded, count)
             }
 
             remaining -= cast(u32, frequency)
@@ -229,7 +229,7 @@ impl HuffmanEncoder
             }
         }
 
-        probabilities.flush(&.encoded)
+        probabilities.flush(ref .encoded)
 
         var states:  [2] u32
         var weights: ReverseWriter
@@ -247,14 +247,14 @@ impl HuffmanEncoder
                 let next  = states[lane]
                 let state = WeightEncoding.inverse[weight, next]
                 let entry = WeightEncoding.entries[state]
-                weights.write(&.encoded, next - entry.base, entry.bits)
+                weights.write(ref .encoded, next - entry.base, entry.bits)
                 states[lane] = state
             }
         }
 
-        weights.write(&.encoded, states[1], WeightEncoding.log)
-        weights.write(&.encoded, states[0], WeightEncoding.log)
-        weights.finish(&.encoded)
+        weights.write(ref .encoded, states[1], WeightEncoding.log)
+        weights.write(ref .encoded, states[0], WeightEncoding.log)
+        weights.finish(ref .encoded)
 
         let size = .encoded.count - 1
         if size >= 128
@@ -266,7 +266,7 @@ impl HuffmanEncoder
         return true
     }
 
-    private mtd writeStream(input: const [..] u8)
+    private mtd writeStream(input: [..] const u8)
     {
         var writer: ReverseWriter
         var cursor = input.count
@@ -278,19 +278,19 @@ impl HuffmanEncoder
             let firstWidth = first >> MaxBits
             let pairWidth  = firstWidth + (second >> MaxBits)
             let pair       = (first & CodeMask) | ((second & CodeMask) << firstWidth)
-            writer.write(&.encoded, pair, pairWidth)
+            writer.write(ref .encoded, pair, pairWidth)
         }
 
         if cursor
         {
             let entry = .entries[input[0]]
-            writer.write(&.encoded, entry & CodeMask, entry >> MaxBits)
+            writer.write(ref .encoded, entry & CodeMask, entry >> MaxBits)
         }
 
-        writer.finish(&.encoded)
+        writer.finish(ref .encoded)
     }
 
-    mtd write(output: *Array!{u8}, input: const [..] u8)->bool
+    mtd write(output: *Array!{u8}, input: [..] const u8)->bool
     {
         let codes = .makeCodes(input)
         if not codes.width
@@ -313,7 +313,7 @@ impl HuffmanEncoder
         {
             let segment = (input.count + 3) / 4
             let jump    = .encoded.count
-            appendLittle(&.encoded, 0, 6)
+            appendLittle(ref .encoded, 0, 6)
             for stream in 4
             {
                 let start  = stream * segment

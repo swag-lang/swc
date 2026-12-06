@@ -38,7 +38,7 @@ struct xcb_screen_iterator_t
 {
     public
     {
-        data:  *xcb_screen_t?
+        data:  maybe *xcb_screen_t
         rem:   s32
         index: s32
     }
@@ -263,7 +263,7 @@ alias xcb_get_keyboard_mapping_cookie_t          = xcb_void_cookie_t
 alias xcb_intern_atom_cookie_t                   = xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_connect_fn                             = func(const [*] u8?, *s32?)->*void?
+alias xcb_connect_fn                             = func(maybe [*] const u8, maybe *s32)->maybe *void
 
 #[Swag.CallingConvention(.C)]
 alias xcb_disconnect_fn                          = func(*void)
@@ -272,10 +272,10 @@ alias xcb_disconnect_fn                          = func(*void)
 alias xcb_connection_has_error_fn                = func(*void)->s32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_setup_fn                           = func(*void)->const *xcb_setup_t
+alias xcb_get_setup_fn                           = func(*void)->*const xcb_setup_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_setup_roots_iterator_fn                = func(const *xcb_setup_t)->xcb_screen_iterator_t
+alias xcb_setup_roots_iterator_fn                = func(*const xcb_setup_t)->xcb_screen_iterator_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_screen_next_fn                         = func(*xcb_screen_iterator_t)
@@ -284,16 +284,16 @@ alias xcb_screen_next_fn                         = func(*xcb_screen_iterator_t)
 alias xcb_generate_id_fn                         = func(*void)->u32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_request_check_fn                       = func(*void, xcb_void_cookie_t)->*xcb_generic_error_t?
+alias xcb_request_check_fn                       = func(*void, xcb_void_cookie_t)->maybe *xcb_generic_error_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_flush_fn                               = func(*void)->s32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_poll_for_event_fn                      = func(*void)->*xcb_generic_event_t?
+alias xcb_poll_for_event_fn                      = func(*void)->maybe *xcb_generic_event_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_create_window_checked_fn               = func(*void, u8, u32, u32, s16, s16, u16, u16, u16, u16, u32, u32, const *void?)->xcb_void_cookie_t
+alias xcb_create_window_checked_fn               = func(*void, u8, u32, u32, s16, s16, u16, u16, u16, u16, u32, u32, maybe *const void)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_create_pixmap_checked_fn               = func(*void, u8, u32, u32, u16, u16)->xcb_void_cookie_t
@@ -314,61 +314,61 @@ alias xcb_map_window_checked_fn                  = func(*void, u32)->xcb_void_co
 alias xcb_unmap_window_checked_fn                = func(*void, u32)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_configure_window_checked_fn            = func(*void, u32, u16, const *void?)->xcb_void_cookie_t
+alias xcb_configure_window_checked_fn            = func(*void, u32, u16, maybe *const void)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_change_window_attributes_checked_fn    = func(*void, u32, u32, const *void?)->xcb_void_cookie_t
+alias xcb_change_window_attributes_checked_fn    = func(*void, u32, u32, maybe *const void)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_change_property_checked_fn             = func(*void, u8, u32, u32, u32, u8, u32, const *void?)->xcb_void_cookie_t
+alias xcb_change_property_checked_fn             = func(*void, u8, u32, u32, u32, u8, u32, maybe *const void)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_intern_atom_fn                         = func(*void, u8, u16, const [*] u8)->xcb_intern_atom_cookie_t
+alias xcb_intern_atom_fn                         = func(*void, u8, u16, [*] const u8)->xcb_intern_atom_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_intern_atom_reply_fn                   = func(*void, xcb_intern_atom_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_intern_atom_reply_t?
+alias xcb_intern_atom_reply_fn                   = func(*void, xcb_intern_atom_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_intern_atom_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_get_geometry_fn                        = func(*void, u32)->xcb_get_geometry_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_geometry_reply_fn                  = func(*void, xcb_get_geometry_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_geometry_reply_t?
+alias xcb_get_geometry_reply_fn                  = func(*void, xcb_get_geometry_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_geometry_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_get_property_fn                        = func(*void, u8, u32, u32, u32, u32, u32)->xcb_get_property_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_property_reply_fn                  = func(*void, xcb_get_property_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_property_reply_t?
+alias xcb_get_property_reply_fn                  = func(*void, xcb_get_property_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_property_reply_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_property_value_fn                  = func(const *xcb_get_property_reply_t)->*void
+alias xcb_get_property_value_fn                  = func(*const xcb_get_property_reply_t)->*void
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_property_value_length_fn           = func(const *xcb_get_property_reply_t)->s32
+alias xcb_get_property_value_length_fn           = func(*const xcb_get_property_reply_t)->s32
 
 #[Swag.CallingConvention(.C)]
 alias xcb_query_pointer_fn                       = func(*void, u32)->xcb_query_pointer_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_query_pointer_reply_fn                 = func(*void, xcb_query_pointer_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_query_pointer_reply_t?
+alias xcb_query_pointer_reply_fn                 = func(*void, xcb_query_pointer_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_query_pointer_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_query_keymap_fn                        = func(*void)->xcb_query_keymap_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_query_keymap_reply_fn                  = func(*void, xcb_query_keymap_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_query_keymap_reply_t?
+alias xcb_query_keymap_reply_fn                  = func(*void, xcb_query_keymap_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_query_keymap_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_get_keyboard_mapping_fn                = func(*void, u8, u8)->xcb_get_keyboard_mapping_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_keyboard_mapping_reply_fn          = func(*void, xcb_get_keyboard_mapping_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_keyboard_mapping_reply_t?
+alias xcb_get_keyboard_mapping_reply_fn          = func(*void, xcb_get_keyboard_mapping_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_keyboard_mapping_reply_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_keyboard_mapping_keysyms_fn        = func(const *xcb_get_keyboard_mapping_reply_t)->[*] u32
+alias xcb_get_keyboard_mapping_keysyms_fn        = func(*const xcb_get_keyboard_mapping_reply_t)->[*] u32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_keyboard_mapping_keysyms_length_fn = func(const *xcb_get_keyboard_mapping_reply_t)->s32
+alias xcb_get_keyboard_mapping_keysyms_length_fn = func(*const xcb_get_keyboard_mapping_reply_t)->s32
 
 #[Swag.CallingConvention(.C)]
 alias xcb_warp_pointer_checked_fn                = func(*void, u32, u32, s16, s16, u16, u16, s16, s16)->xcb_void_cookie_t
@@ -377,7 +377,7 @@ alias xcb_warp_pointer_checked_fn                = func(*void, u32, u32, s16, s1
 alias xcb_clear_area_checked_fn                  = func(*void, u8, u32, s16, s16, u16, u16)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_send_event_checked_fn                  = func(*void, u8, u32, u32, const [*] u8)->xcb_void_cookie_t
+alias xcb_send_event_checked_fn                  = func(*void, u8, u32, u32, [*] const u8)->xcb_void_cookie_t
 
 #assert(#sizeof(xcb_void_cookie_t) == 4)
 
@@ -427,7 +427,7 @@ struct xcb_extension_t
 {
     public
     {
-        name:      const [*]u8?
+        name:      maybe [*] const u8
         global_id: s32
     }
 }
@@ -449,7 +449,7 @@ struct xcb_query_extension_reply_t
 
 // The reply belongs to the connection; do not free it. The descriptor must remain loaded.
 #[Swag.CallingConvention(.C)]
-alias xcb_get_extension_data_fn = func(*void, *xcb_extension_t)->const *xcb_query_extension_reply_t?
+alias xcb_get_extension_data_fn = func(*void, *xcb_extension_t)->maybe *const xcb_query_extension_reply_t
 
 #assert(#sizeof(xcb_extension_t) == 16)
 #assert(#offsetof(xcb_extension_t.global_id) == 8)
@@ -474,13 +474,13 @@ alias xcb_get_modifier_mapping_cookie_t           = xcb_void_cookie_t
 alias xcb_get_modifier_mapping_fn                 = func(*void)->xcb_get_modifier_mapping_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_modifier_mapping_reply_fn           = func(*void, xcb_get_modifier_mapping_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_modifier_mapping_reply_t?
+alias xcb_get_modifier_mapping_reply_fn           = func(*void, xcb_get_modifier_mapping_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_modifier_mapping_reply_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_modifier_mapping_keycodes_fn        = func(const *xcb_get_modifier_mapping_reply_t)->[*]u8
+alias xcb_get_modifier_mapping_keycodes_fn        = func(*const xcb_get_modifier_mapping_reply_t)->[*]u8
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_modifier_mapping_keycodes_length_fn = func(const *xcb_get_modifier_mapping_reply_t)->s32
+alias xcb_get_modifier_mapping_keycodes_length_fn = func(*const xcb_get_modifier_mapping_reply_t)->s32
 
 #assert(#sizeof(xcb_get_modifier_mapping_reply_t) == 32)
 #assert(#offsetof(xcb_get_modifier_mapping_reply_t.keycodes_per_modifier) == 1)

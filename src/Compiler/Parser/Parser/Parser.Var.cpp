@@ -3,35 +3,117 @@
 
 SWC_BEGIN_NAMESPACE();
 
+// 'name!{' starts the generic list of a declaration, with the delimiter an instantiation uses.
+bool Parser::isGenericParamListStart() const
+{
+    return is(TokenId::SymBang) && !tok().flags.hasAny({TokenFlagsE::EolBefore, TokenFlagsE::BlankBefore}) && nextIs(TokenId::SymLeftCurly);
+}
+
+// Reads the generic list that follows the declared name: `name!{T, Count: s32 = 4}`.
+SpanRef Parser::parseGenericParamsAfterName()
+{
+    consume();
+    return parseCompoundContent(AstNodeId::GenericParamList, TokenId::SymLeftCurly);
+}
+
+// A generic list written between the keyword and the name ('func(T) name') is the previous
+// spelling. It is still read as a list so the rest of the declaration parses; the caller reports it
+// once the name is known.
+SpanRef Parser::parseLegacyGenericParams(TokenRef& outOpenRef, TokenRef& outCloseRef)
+{
+    outOpenRef  = TokenRef::invalid();
+    outCloseRef = TokenRef::invalid();
+    if (isNot(TokenId::SymLeftParen))
+        return SpanRef::invalid();
+
+    outOpenRef = ref();
+
+    const bool savedLegacy = legacyGenericParams_;
+    legacyGenericParams_   = true;
+    const SpanRef result   = parseCompoundContent(AstNodeId::GenericParamList, TokenId::SymLeftParen);
+    legacyGenericParams_   = savedLegacy;
+
+    outCloseRef = ref().offset(-1);
+    return result;
+}
+
+// The tokens of [firstRef, endRef) as source text, single-spaced where the source has blanks.
+// 'var' and 'const' that open a generic parameter are left out when 'dropMarkers' is set.
+Utf8 Parser::sourceTokensText(const TokenRef firstRef, const TokenRef endRef, const bool dropMarkers) const
+{
+    Utf8     result;
+    uint32_t depth          = 0;
+    bool     atElementStart = true;
+    for (uint32_t i = firstRef.get(); i < endRef.get(); ++i)
+    {
+        const TokenRef tokRef = TokenRef(i);
+        const Token&   token  = ast_->srcView().token(tokRef);
+        if (dropMarkers && atElementStart && (token.id == TokenId::KwdVar || token.id == TokenId::KwdConst))
+            continue;
+
+        if (!result.empty() && token.flags.hasAny({TokenFlagsE::EolBefore, TokenFlagsE::BlankBefore}))
+            result += ' ';
+        result += ast_->srcView().tokenString(tokRef);
+
+        atElementStart = false;
+        switch (token.id)
+        {
+            case TokenId::SymLeftParen:
+            case TokenId::SymLeftBracket:
+            case TokenId::SymLeftCurly:
+                depth++;
+                break;
+            case TokenId::SymRightParen:
+            case TokenId::SymRightBracket:
+            case TokenId::SymRightCurly:
+                depth--;
+                break;
+            case TokenId::SymComma:
+                atElementStart = depth == 0;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return result;
+}
+
+// Reports 'func(T) name' and shows the spelling with the list after the name.
+void Parser::reportLegacyGenericParams(const TokenRef keywordRef, const TokenRef openRef, const TokenRef closeRef, const TokenRef nameRef, const std::string_view modifiers, const bool isFunction)
+{
+    Utf8 spelling = ast_->srcView().tokenString(keywordRef);
+    spelling += ' ';
+    spelling += modifiers;
+    spelling += nameRef.isValid() ? ast_->srcView().tokenString(nameRef) : std::string_view{"name"};
+    spelling += "!{";
+    spelling += sourceTokensText(TokenRef(openRef.get() + 1), closeRef, true);
+    spelling += '}';
+    if (isFunction)
+        spelling += "(...)";
+
+    Diagnostic diag = reportError(DiagnosticId::parser_err_generic_params_before_name, openRef);
+    diag.addArgument(Diagnostic::ARG_VALUE, spelling);
+    diag.report(*ctx_);
+}
+
 AstNodeRef Parser::parseGenericParam()
 {
-    bool         isConstant  = false;
-    bool         isType      = false;
-    const Token& tknConstVar = tok();
-
-    if (consumeIf(TokenId::KwdConst).isValid())
-        isConstant = true;
-    else if (consumeIf(TokenId::KwdVar).isValid())
-        isType = true;
+    // 'var' and 'const' do not mark a generic parameter: a bare name is a type parameter and
+    // 'Name: Type' a value parameter. The marker is read so the rest of the list still parses.
+    const TokenRef tokMarker = isAny(TokenId::KwdVar, TokenId::KwdConst) ? consume() : TokenRef::invalid();
 
     const TokenRef tknName = expectAndConsume(TokenId::Identifier, DiagnosticId::parser_err_expected_token_fam_before);
 
     // 'T is Bound' declares an erased type parameter: one compiled body for every 'T'.
     AstNodeRef nodeBound = AstNodeRef::invalid();
-    if (!isConstant && consumeIf(TokenId::KwdIs).isValid())
+    if (consumeIf(TokenId::KwdIs).isValid())
         nodeBound = parseType();
 
-    AstNodeRef nodeType = AstNodeRef::invalid();
+    bool       isConstant = false;
+    AstNodeRef nodeType   = AstNodeRef::invalid();
     if (nodeBound.isInvalid() && consumeIf(TokenId::SymColon).isValid())
     {
-        if (isType)
-        {
-            Diagnostic diag = reportError(DiagnosticId::parser_err_gen_param_type, ref().offset(-1));
-            diag.last().addSpan(tknConstVar.codeRange(*ctx_, ast_->srcView()), DiagnosticId::parser_note_gen_param_type, DiagnosticSeverity::Note);
-            diag.addElement(DiagnosticId::parser_help_gen_param_type);
-            diag.report(*ctx_);
-        }
-
         isConstant = true;
         nodeType   = parseType();
     }
@@ -43,6 +125,14 @@ AstNodeRef Parser::parseGenericParam()
             nodeAssign = parseExpression();
         else
             nodeAssign = parseType();
+    }
+
+    // A list before the name is reported as a whole, with the markers already left out.
+    if (tokMarker.isValid() && !legacyGenericParams_)
+    {
+        Diagnostic diag = reportError(DiagnosticId::parser_err_generic_param_marker, tokMarker);
+        diag.addArgument(Diagnostic::ARG_VALUE, sourceTokensText(TokenRef(tokMarker.get() + 1), ref(), false));
+        diag.report(*ctx_);
     }
 
     if (isConstant)

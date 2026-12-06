@@ -11,13 +11,13 @@ struct LocalGenericShadowed
 func genericLocalFunctionSeesTypes()->s32
 {
     struct Plain { x: s32 }
-    struct(T) Box { value: T }
+    struct Box!{T} { value: T }
     enum Kind { A, B }
     alias Int = s32
 
-    func(U) fromPlain(v: Plain, u: U)->Int => v.x + cast(Int, u)
-    func(U) fromBox(v: Box!{U})->U         => v.value
-    func(U) fromBody(u: U)->s32
+    func fromPlain!{U}(v: Plain, u: U)->Int => v.x + cast(Int, u)
+    func fromBox!{U}(v: Box!{U})->U         => v.value
+    func fromBody!{U}(u: U)->s32
     {
         var box: Box!{s32} = {cast(s32, u)}
         return box.value + cast(s32, Kind.B)
@@ -31,8 +31,8 @@ func genericLocalFunctionSeesValues()->s32
 {
     const K = 4
     func helper()->s32 => 6
-    func(const N: s32) scaled()->s32 => N * K + helper()
-    func(U) countDown(u: U)->s32     => u <= 0 ? 0 : 1 + countDown(u - 1)
+    func scaled!{N: s32}()->s32 => N * K + helper()
+    func countDown!{U}(u: U)->s32     => u <= 0 ? 0 : 1 + countDown(u - 1)
 
     return scaled!{2}() + countDown(3_s32)
 }
@@ -41,7 +41,7 @@ func genericLocalStructSeesDeclarations()->s32
 {
     const K = 4
     struct Plain { y: s32 = 2 }
-    struct(T) Local
+    struct Local!{T}
     {
         x: T = K
         p: Plain
@@ -54,7 +54,7 @@ func genericLocalStructSeesDeclarations()->s32
 func genericLocalShadowsGlobal()->s32
 {
     struct LocalGenericShadowed { localValue: s32 = 7 }
-    func(U) read(u: U)->s32
+    func read!{U}(u: U)->s32
     {
         var v: LocalGenericShadowed
         return v.localValue + cast(s32, u)
@@ -69,7 +69,7 @@ func genericLocalInNestedScopes()->s32
     scope
     {
         struct Inner { y: s32 = 4 }
-        func(U) sum(u: U)->s32
+        func sum!{U}(u: U)->s32
         {
             var a: Outer
             var b: Inner
@@ -80,10 +80,10 @@ func genericLocalInNestedScopes()->s32
     }
 }
 
-func(V) genericLocalInGenericFunction()->V
+func genericLocalInGenericFunction!{V}()->V
 {
     struct Plain { x: s32 = 9 }
-    func(U) read(u: U)->V
+    func read!{U}(u: U)->V
     {
         var p: Plain
         return cast(V, p.x) + cast(V, u)

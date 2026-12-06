@@ -7,9 +7,9 @@ using Swag, Core
 {
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 144, 96)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
@@ -34,7 +34,7 @@ using Swag, Core
     Swag.require(Ogl.glIsTexture(cast(Ogl.GLuint, texture)) == Ogl.GL_FALSE)
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
     for algorithm in [BackdropBlur.Gaussian, .DualKawase]
     {
@@ -46,7 +46,7 @@ using Swag, Core
                 gpu.begin(context)
                 let expected = renderBackdropScene(reference, algorithm, scale)
                 let actual   = renderBackdropScene(gpu, algorithm, scale)
-                Testing.assertImagesNear(&expected, &actual, "backdrop.ogl", {maxChannelDelta: 4})
+                Testing.assertImagesNear(ref expected, ref actual, "backdrop.ogl", {maxChannelDelta: 4})
                 reference.end()
                 gpu.end()
             }

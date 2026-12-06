@@ -52,15 +52,15 @@ impl Painter
         {
             var cpu: RenderCpu
             cpu.begin(canvasWidth, 61)
-            let renderer: IRenderer = &cpu
-            var texture = cpu.addBorrowedImage(&source)
+            let renderer: IRenderer = ref cpu
+            var texture = cpu.addBorrowedImage(ref source)
             defer renderer.end()
-            defer renderer.removeTexture(&texture)
+            defer renderer.removeTexture(ref texture)
 
             var outputs: [2] Image
             for index in outputs.count
             {
-                var painter = Painter.createScanline(&cpu)
+                var painter = Painter.createScanline(ref cpu)
                 painter.begin()
                 painter.setColorMaskFull()
                 painter.clear(Color.fromArgb(177_u8, 41, 81, 146))
@@ -76,7 +76,7 @@ impl Painter
                     painter.splitFirstRectangle()
                 }
 
-                expect renderer.draw(&painter)
+                expect renderer.draw(ref painter)
                 outputs[index] = cpu.surfaceImage()
             }
 
@@ -107,15 +107,15 @@ impl Painter
             let source = picture.convertedTo(format)
             var cpu: RenderCpu
             cpu.begin(77, 61)
-            let renderer: IRenderer = &cpu
-            var texture = cpu.addBorrowedImage(&source)
+            let renderer: IRenderer = ref cpu
+            var texture = cpu.addBorrowedImage(ref source)
             defer renderer.end()
-            defer renderer.removeTexture(&texture)
+            defer renderer.removeTexture(ref texture)
 
             var outputs: [2] Image
             for index in outputs.count
             {
-                var painter = Painter.createScanline(&cpu)
+                var painter = Painter.createScanline(ref cpu)
                 painter.begin()
                 painter.setColorMaskFull()
                 painter.clear(background)
@@ -140,7 +140,7 @@ impl Painter
                 }
 
                 painter.end()
-                expect renderer.draw(&painter)
+                expect renderer.draw(ref painter)
                 outputs[index] = cpu.surfaceImage()
             }
 
@@ -172,20 +172,20 @@ impl Painter
         let source = picture.convertedTo(format)
         #static if not Core.BIG_ENDIAN
         {
-            Swag.require(CpuTexture.borrowedUniformRgb(&source) == 0xFF1C_4DA9_u32)
+            Swag.require(CpuTexture.borrowedUniformRgb(ref source) == 0xFF1C_4DA9_u32)
             var uneven = picture.convertedTo(format)
             uneven.pixels[uneven.byteCount - 4] ^= 1
-            Swag.require(CpuTexture.borrowedUniformRgb(&uneven) == 0)
+            Swag.require(CpuTexture.borrowedUniformRgb(ref uneven) == 0)
         }
 
         var cpu: RenderCpu
         cpu.begin(77, 61)
-        let renderer: IRenderer = &cpu
-        var borrowed = cpu.addBorrowedImage(&source)
+        let renderer: IRenderer = ref cpu
+        var borrowed = cpu.addBorrowedImage(ref source)
         var owned    = renderer.addImage(source)
         defer renderer.end()
-        defer renderer.removeTexture(&borrowed)
-        defer renderer.removeTexture(&owned)
+        defer renderer.removeTexture(ref borrowed)
+        defer renderer.removeTexture(ref owned)
 
         // Exercise both the cached and per-destination-row sampling paths.
         for height in [7.0_f32, 49.0_f32]
@@ -193,7 +193,7 @@ impl Painter
             var outputs: [2] Image
             for index in outputs.count
             {
-                var painter = Painter.createScanline(&cpu)
+                var painter = Painter.createScanline(ref cpu)
                 painter.begin()
                 painter.setColorMaskFull()
                 painter.clear(background)
@@ -204,7 +204,7 @@ impl Painter
                 painter.drawTexture({0, 0, 56, height}, index == 0 ? borrowed : owned)
                 painter.popClippingRect()
                 painter.end()
-                expect renderer.draw(&painter)
+                expect renderer.draw(ref painter)
                 outputs[index] = cpu.surfaceImage()
             }
 

@@ -43,7 +43,7 @@ const End:   u8 = 'E'
 
 struct Maze
 {
-    cells: [*] u8?
+    cells: maybe [*] u8
     w:     u32
     h:     u32
     sr:    u32
@@ -55,7 +55,7 @@ struct Maze
 func mazeInit()->Maze
 {
     var m: Maze
-    m.cells = cast([*] u8?, testAlloc(cast(u64, MaxCells)))
+    m.cells = cast(maybe [*] u8, testAlloc(cast(u64, MaxCells)))
     let cells = unwrap m.cells
     for index in MaxCells { cells[index] = 0 }
     return m
@@ -94,7 +94,7 @@ func parseMaze(text: string)->Maze
 {
     var m     = mazeInit()
     let cells = unwrap m.cells
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var row: u32
     var col: u32
 
@@ -159,7 +159,7 @@ func stateIdx(r: u32, c: u32, dir: u32)->u32 => (r * MaxDim + c) * 4 + dir
 func solve(text: string)->u64
 {
     var m = parseMaze(text)
-    defer mazeFree(&m)
+    defer mazeFree(ref m)
 
     let stateCount = MaxCells * 4
     let best       = cast([*] u64, unwrap testAlloc(cast(u64, stateCount) * #sizeof(u64)))
@@ -193,7 +193,7 @@ func solve(text: string)->u64
         if nr >= 0 and nc >= 0 and cast(u32, nr) < m.h and cast(u32, nc) < m.w
         {
             // Nested inline: isWall uses cellAt, both inline, with char comparison
-            if not isWall(&m, cast(u32, nr), cast(u32, nc))
+            if not isWall(ref m, cast(u32, nr), cast(u32, nc))
             {
                 let newCost = cur.cost + MoveCost
                 let si      = stateIdx(cast(u32, nr), cast(u32, nc), cur.dir)
@@ -250,30 +250,30 @@ func solve(text: string)->u64
 #test
 {
     var m = parseMaze(TinyInput)
-    defer mazeFree(&m)
+    defer mazeFree(ref m)
 
-    Swag.require(cellAt(&m, 0, 0) == Wall)
-    Swag.require(isWall(&m, 0, 0))
-    Swag.require(not isWall(&m, 1, 1))
-    Swag.require(isEnd(&m, 1, 3))
+    Swag.require(cellAt(ref m, 0, 0) == Wall)
+    Swag.require(isWall(ref m, 0, 0))
+    Swag.require(not isWall(ref m, 1, 1))
+    Swag.require(isEnd(ref m, 1, 3))
 }
 
 // Nested inline: isWall calls cellAt, both inline
 #test
 {
     var m = parseMaze(TinyInput)
-    defer mazeFree(&m)
+    defer mazeFree(ref m)
 
     // Row 2 has a wall at col 2
-    Swag.require(isWall(&m, 2, 2))
-    Swag.require(not isWall(&m, 2, 1))
+    Swag.require(isWall(ref m, 2, 2))
+    Swag.require(not isWall(ref m, 2, 1))
 }
 
 // Parse tiny maze
 #test
 {
     var m = parseMaze(TinyInput)
-    defer mazeFree(&m)
+    defer mazeFree(ref m)
 
     Swag.require(m.w == 5_u32)
     Swag.require(m.h == 5_u32)
@@ -287,7 +287,7 @@ func solve(text: string)->u64
 #test
 {
     var m = parseMaze(SampleInput)
-    defer mazeFree(&m)
+    defer mazeFree(ref m)
 
     Swag.require(m.w == 15_u32)
     Swag.require(m.h == 15_u32)
@@ -317,6 +317,6 @@ func solve(text: string)->u64
 #test
 {
     var m = parseMaze(TinyInput)
-    defer mazeFree(&m)
-    discard cellAt(&m, 0, 0)
+    defer mazeFree(ref m)
+    discard cellAt(ref m, 0, 0)
 }

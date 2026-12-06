@@ -11,7 +11,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let splitter = SplitterCtrl.create(&host.root, {20, 20, 280, 180}, vertical: true)
+    let splitter = SplitterCtrl.create(ref host.root, {20, 20, 280, 180}, vertical: true)
     splitter.backgroundStyle = .ToolBar
 
     let pane0 = Wnd.create!{Wnd}(splitter)
@@ -24,5 +24,5 @@ using Swag, Core
 
     Swag.require(splitter.themeMetrics().splitView_BarSize == 5)
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "splitter.panel-panes.vertical")
+    Pixel.Testing.assertImageGolden(ref image, "splitter.panel-panes.vertical")
 }

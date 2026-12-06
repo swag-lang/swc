@@ -5,26 +5,26 @@ using Swag
 
 func assertOrderedMapBorrowTypes(map: *OrderedMap!{s32, String})
 {
-    for &key, value in map[]
+    for ref key, value in deref map
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *String)
     }
 
-    for &key, value in map[].reversed()
+    for ref key, value in (deref map).reversed()
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *String)
     }
 }
 
-func assertConstOrderedMapBorrowTypes(map: const *OrderedMap!{s32, String})
+func assertConstOrderedMapBorrowTypes(map: *const OrderedMap!{s32, String})
 {
-    for &key, value in map[].reversed()
+    for ref key, value in (deref map).reversed()
     {
-        #assert(#typeof(key) == const *s32)
-        #assert(#typeof(value) == const *String)
-        Swag.require(map[].find(key[]).value == value[])
+        #assert(#typeof(key) == *const s32)
+        #assert(#typeof(value) == *const String)
+        Swag.require((deref map).find(deref key).value == deref value)
     }
 }
 
@@ -42,14 +42,14 @@ struct OrderedMapEquivalentKey
 #test
 {
     var map: OrderedMap!{s32, String}
-    map.initialize(func(left, right: const *s32)->s32 => left[] <=> right[])
+    map.initialize(func(left, right: *const s32)->s32 => deref left <=> deref right)
     map.add(30, "thirty")
     map.add(10, "ten")
     map.add(20, "twenty")
     map[20] = "TWENTY"
 
-    assertOrderedMapBorrowTypes(&map)
-    assertConstOrderedMapBorrowTypes(&map)
+    assertOrderedMapBorrowTypes(ref map)
+    assertConstOrderedMapBorrowTypes(ref map)
 
     var keyCode = 0
     for key, value, index in map
@@ -57,7 +57,7 @@ struct OrderedMapEquivalentKey
         keyCode = keyCode * 100 + key
         if index == 1
         {
-            Swag.require(value[] == "TWENTY")
+            Swag.require(deref value == "TWENTY")
         }
     }
 
@@ -80,7 +80,7 @@ struct OrderedMapEquivalentKey
 #test
 {
     var map: OrderedMap!{s32, s32}
-    map.initialize(func(left, right: const *s32)->s32 => right[] <=> left[])
+    map.initialize(func(left, right: *const s32)->s32 => deref right <=> deref left)
     map.add(1, 10)
     map.add(3, 30)
     map.add(2, 20)
@@ -104,7 +104,7 @@ struct OrderedMapEquivalentKey
 #test
 {
     var map: OrderedMap!{OrderedMapKey, s32}
-    map.initialize(func(left, right: const *OrderedMapKey)->s32 => left.rank <=> right.rank)
+    map.initialize(func(left, right: *const OrderedMapKey)->s32 => left.rank <=> right.rank)
     map.add({rank: 4}, 40)
     map.add({rank: 1}, 10)
 
@@ -118,7 +118,7 @@ struct OrderedMapEquivalentKey
 #test
 {
     var map: OrderedMap!{OrderedMapEquivalentKey, s32}
-    map.initialize(func(left, right: const *OrderedMapEquivalentKey)->s32 => left.rank <=> right.rank)
+    map.initialize(func(left, right: *const OrderedMapEquivalentKey)->s32 => left.rank <=> right.rank)
     map.add({rank: 1, label: 10}, 100)
     let entry = map.add({rank: 1, label: 20}, 200)
 
@@ -129,7 +129,7 @@ struct OrderedMapEquivalentKey
 // Reserving less storage preserves the elements and their existing capacity.
 #test
 {
-    var map = OrderedMap!{s32, String}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var map = OrderedMap!{s32, String}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     map.add(42, "kept")
     let capacity = map.capacity()
     map.reserve(0)
@@ -140,7 +140,7 @@ struct OrderedMapEquivalentKey
 // Clearing retains ordered-map capacity; freeing releases it while keeping the comparator.
 #test
 {
-    var map = OrderedMap!{s32, s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var map = OrderedMap!{s32, s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     map.reserve(8)
     map.add(2, 20)
     map.add(1, 10)

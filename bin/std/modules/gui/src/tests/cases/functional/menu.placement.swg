@@ -16,7 +16,7 @@ using Core
                 var host: Testing.HeadlessHost
                 host.setup(540, 300, 1.5)
                 let x      = edge == 0 ? 0_f32 : (edge == 1 ? 160_f32 : 540 - width)
-                let button = IconButton.createQuiet(&host.root)
+                let button = IconButton.createQuiet(ref host.root)
                 if width > 44
                 {
                     button.setQuietText("Projects")
@@ -29,14 +29,14 @@ using Core
                 button.setArrowPosition(up ? .RightUpward : .RightDownward)
                 button.setPosition({x, up ? 258 : 6, width, 34})
                 let original = button.surfaceRect()
-                let popup    = MenuCtrl.createPopup(&host.root)
+                let popup    = MenuCtrl.createPopup(ref host.root)
                 popup.addItem("Illustrations", "open", host.theme.icon(.Folder, 16))
                 popup.addItem("Documents", "documents", host.theme.icon(.Folder, 16))
                 let verifyIconCenter = width == 44 and edge == 1
                 var checked: bool
-                host.app.sigFrame += func|host = &host, popup, button, original, up, verifyIconCenter, checked = &checked|(_)
+                host.app.sigFrame += func|host = ref host, popup, button, original, up, verifyIconCenter, checked = ref checked|(_)
                 {
-                    if checked[]
+                    if deref checked
                     {
                         return
                     }
@@ -55,7 +55,7 @@ using Core
                         Swag.require(Math.abs(body.horzCenter() - original.horzCenter()) <= 0.5)
                     }
 
-                    checked[] = true
+                    deref checked = true
                     popup.setEndModal(null)
                 }
 
@@ -71,13 +71,13 @@ using Core
 {
     var host: Testing.HeadlessHost
     host.setup(540, 300)
-    let bar = FloatingPanel.create(&host.root, {120, 230, 180, 44})
+    let bar = FloatingPanel.create(ref host.root, {120, 230, 180, 44})
     bar.padding = 4
     let button = IconButton.createQuiet(bar)
     button.setQuietText("Options")
     button.setArrowPosition(.RightUpward)
     button.setPosition({4, 4, 100, 36})
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("First choice", "first")
     popup.addItem("Second choice", "second")
     host.app.sigFrame += func|popup, bar|(_)
@@ -107,13 +107,13 @@ using Core
                 caption += index % 2 == 0 ? "!" : "?"
             }
 
-            let popup = MenuCtrl.createPopup(&host.root)
+            let popup = MenuCtrl.createPopup(ref host.root)
             popup.addItem(caption.toString(), "open")
 
             var checked: bool
-            host.app.sigFrame += func|popup, checked = &checked|(_)
+            host.app.sigFrame += func|popup, checked = ref checked|(_)
             {
-                if checked[]
+                if deref checked
                 {
                     return
                 }
@@ -124,7 +124,7 @@ using Core
                 let textWidth = body.width - popup.padding.x - popup.padding.z - metrics.menuPopup_IconMargin - metrics.menuPopup_IconSize
                 Swag.require(item.pos + item.size <= body.bottom() - popup.padding.w)
                 Swag.require(item.name.boundRect.width <= textWidth)
-                checked[] = true
+                deref checked = true
                 popup.setEndModal(null)
             }
 

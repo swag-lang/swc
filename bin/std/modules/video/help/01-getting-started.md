@@ -12,7 +12,7 @@ pictures, and bounded decoding and audio buffers; they do not retain every decod
 var reader = try Video.Reader.open("clip.y4m")
 var frame: Pixel.Image
 for index in reader.frameCount() {
-    try reader.decodeFrameInto(&frame, index)}
+    try reader.decodeFrameInto(ref frame, index)}
 
 ```
 

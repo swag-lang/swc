@@ -1,6 +1,6 @@
 #global private
 
-union(T) ValueOrPtr
+union ValueOrPtr!{T}
 {
     value: T
     ptr:   *T
@@ -13,7 +13,7 @@ impl ValueOrPtr
         return #typeof(other) == T
     }
 
-    mtd(U) pair(other: U)->bool
+    mtd pair!{U}(other: U)->bool
     {
         return #typeof(.value) == T and #typeof(other) == U
     }
@@ -27,7 +27,7 @@ impl ValueOrPtr
 alias ValueOrPtrAlias  = ValueOrPtr
 alias ValueOrPtrAlias2 = ValueOrPtrAlias
 
-func(T) takeValue(boxed: ValueOrPtr!{T})->T
+func takeValue!{T}(boxed: ValueOrPtr!{T})->T
 {
     return boxed.value
 }

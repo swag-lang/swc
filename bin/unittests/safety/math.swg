@@ -54,7 +54,7 @@ func invalidConstantPow()->f64
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.Math ? true : false
     #assert(#safety(Swag.SafetyWhat.Math) == expected)
 }

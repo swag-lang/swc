@@ -26,7 +26,7 @@ var opaqueSparseUnionGlobal: StaticApi.OpaqueSparseUnion
     Swag.require(value.isDefault())
     var values: [2] StaticApi.OpaqueSparseUnion
     values[0].change()
-    Swag.init(&values)
+    Swag.init(ref values)
     Swag.require(values[0].isDefault())
     Swag.require(values[1].isDefault())
 }
@@ -43,7 +43,7 @@ var opaqueSparseUnionGlobal: StaticApi.OpaqueSparseUnion
     Swag.require(value.isDefault())
     var values: [2] StaticApi.OpaqueTextUnion
     values[1].change()
-    Swag.init(&values)
+    Swag.init(ref values)
     Swag.require(values[0].isDefault())
     Swag.require(values[1].isDefault())
 }
@@ -58,14 +58,14 @@ var opaqueSparseUnionGlobal: StaticApi.OpaqueSparseUnion
     value = {}
     Swag.require(value.isDefault())
     value.change()
-    Swag.init(&value)
+    Swag.init(ref value)
     Swag.require(value.isDefault())
 }
 
 #test
 {
-    let sparseInfo = cast(const *Swag.TypeInfoStruct, #typeof(StaticApi.OpaqueSparseUnion))
-    let textInfo   = cast(const *Swag.TypeInfoStruct, #typeof(StaticApi.OpaqueTextUnion))
+    let sparseInfo = cast(*const Swag.TypeInfoStruct, #typeof(StaticApi.OpaqueSparseUnion))
+    let textInfo   = cast(*const Swag.TypeInfoStruct, #typeof(StaticApi.OpaqueTextUnion))
     Swag.require(sparseInfo.opInit != null)
     Swag.require(textInfo.opInit != null)
     var sparse: StaticApi.OpaqueSparseUnion
@@ -74,8 +74,8 @@ var opaqueSparseUnionGlobal: StaticApi.OpaqueSparseUnion
     text.change()
     let initSparse = sparseInfo.opInit
     let initText   = textInfo.opInit
-    initSparse(&sparse)
-    initText(&text)
+    initSparse(ref sparse)
+    initText(ref text)
     Swag.require(sparse.isDefault())
     Swag.require(text.isDefault())
 }

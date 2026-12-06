@@ -134,7 +134,7 @@ struct xcb_format_iterator_t
 {
     public
     {
-        data:  *xcb_format_t?
+        data:  maybe *xcb_format_t
         rem:   s32
         index: s32
     }
@@ -144,7 +144,7 @@ struct xcb_depth_iterator_t
 {
     public
     {
-        data:  *xcb_depth_t?
+        data:  maybe *xcb_depth_t
         rem:   s32
         index: s32
     }
@@ -154,7 +154,7 @@ struct xcb_visualtype_iterator_t
 {
     public
     {
-        data:  *xcb_visualtype_t?
+        data:  maybe *xcb_visualtype_t
         rem:   s32
         index: s32
     }
@@ -170,67 +170,67 @@ alias xcb_xfixes_get_cursor_image_cookie_t               = xcb_void_cookie_t
 alias xcb_get_image_fn                                   = func(*void, u8, u32, s16, s16, u16, u16, u32)->xcb_get_image_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_image_reply_fn                             = func(*void, xcb_get_image_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_image_reply_t?
+alias xcb_get_image_reply_fn                             = func(*void, xcb_get_image_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_image_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_query_tree_fn                                  = func(*void, u32)->xcb_query_tree_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_query_tree_reply_fn                            = func(*void, xcb_query_tree_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_query_tree_reply_t?
+alias xcb_query_tree_reply_fn                            = func(*void, xcb_query_tree_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_query_tree_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_get_window_attributes_fn                       = func(*void, u32)->xcb_get_window_attributes_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_window_attributes_reply_fn                 = func(*void, xcb_get_window_attributes_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_window_attributes_reply_t?
+alias xcb_get_window_attributes_reply_fn                 = func(*void, xcb_get_window_attributes_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_window_attributes_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_translate_coordinates_fn                       = func(*void, u32, u32, s16, s16)->xcb_translate_coordinates_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_translate_coordinates_reply_fn                 = func(*void, xcb_translate_coordinates_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_translate_coordinates_reply_t?
+alias xcb_translate_coordinates_reply_fn                 = func(*void, xcb_translate_coordinates_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_translate_coordinates_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_xfixes_get_cursor_image_fn                     = func(*void)->xcb_xfixes_get_cursor_image_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_xfixes_get_cursor_image_reply_fn               = func(*void, xcb_xfixes_get_cursor_image_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_xfixes_get_cursor_image_reply_t?
+alias xcb_xfixes_get_cursor_image_reply_fn               = func(*void, xcb_xfixes_get_cursor_image_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_xfixes_get_cursor_image_reply_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_image_data_fn                              = func(const *xcb_get_image_reply_t)->[*] u8
+alias xcb_get_image_data_fn                              = func(*const xcb_get_image_reply_t)->[*] u8
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_image_data_length_fn                       = func(const *xcb_get_image_reply_t)->s32
+alias xcb_get_image_data_length_fn                       = func(*const xcb_get_image_reply_t)->s32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_query_tree_children_fn                         = func(const *xcb_query_tree_reply_t)->[*] u32
+alias xcb_query_tree_children_fn                         = func(*const xcb_query_tree_reply_t)->[*] u32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_query_tree_children_length_fn                  = func(const *xcb_query_tree_reply_t)->s32
+alias xcb_query_tree_children_length_fn                  = func(*const xcb_query_tree_reply_t)->s32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_setup_pixmap_formats_iterator_fn               = func(const *xcb_setup_t)->xcb_format_iterator_t
+alias xcb_setup_pixmap_formats_iterator_fn               = func(*const xcb_setup_t)->xcb_format_iterator_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_format_next_fn                                 = func(*xcb_format_iterator_t)
 
 #[Swag.CallingConvention(.C)]
-alias xcb_screen_allowed_depths_iterator_fn              = func(const *xcb_screen_t)->xcb_depth_iterator_t
+alias xcb_screen_allowed_depths_iterator_fn              = func(*const xcb_screen_t)->xcb_depth_iterator_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_depth_next_fn                                  = func(*xcb_depth_iterator_t)
 
 #[Swag.CallingConvention(.C)]
-alias xcb_depth_visuals_iterator_fn                      = func(const *xcb_depth_t)->xcb_visualtype_iterator_t
+alias xcb_depth_visuals_iterator_fn                      = func(*const xcb_depth_t)->xcb_visualtype_iterator_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_visualtype_next_fn                             = func(*xcb_visualtype_iterator_t)
 
 #[Swag.CallingConvention(.C)]
-alias xcb_xfixes_get_cursor_image_cursor_image_fn        = func(const *xcb_xfixes_get_cursor_image_reply_t)->[*] u32
+alias xcb_xfixes_get_cursor_image_cursor_image_fn        = func(*const xcb_xfixes_get_cursor_image_reply_t)->[*] u32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_xfixes_get_cursor_image_cursor_image_length_fn = func(const *xcb_xfixes_get_cursor_image_reply_t)->s32
+alias xcb_xfixes_get_cursor_image_cursor_image_length_fn = func(*const xcb_xfixes_get_cursor_image_reply_t)->s32
 
 #assert(#sizeof(xcb_format_t) == 8)
 #assert(#sizeof(xcb_visualtype_t) == 24)

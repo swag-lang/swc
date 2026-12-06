@@ -23,10 +23,10 @@ func semaTest003()
 func semaTest004()
 {
     var a: any   = 42
-    let refValue = assume cast(const *s32, a)
-    let ptrValue = assume cast(const *s32, a)
-    Swag.assert(refValue[] == 42)
-    Swag.assert(ptrValue[] == 42)
+    let refValue = assume cast(*const s32, a)
+    let ptrValue = assume cast(*const s32, a)
+    Swag.assert(deref refValue == 42)
+    Swag.assert(deref ptrValue == 42)
 }
 
 struct AnyCastBase
@@ -45,8 +45,8 @@ struct AnyCompareType {}
 func semaTest005()
 {
     var boxed: any = AnyCastDerived{base: AnyCastBase{value: 9}, extra: 2}
-    let baseRef    = assume cast(const *AnyCastBase, boxed)
-    let basePtr    = assume cast(const *AnyCastBase, boxed)
+    let baseRef    = assume cast(*const AnyCastBase, boxed)
+    let basePtr    = assume cast(*const AnyCastBase, boxed)
     Swag.assert(baseRef.value == 9)
     Swag.assert(basePtr.value == 9)
 }
@@ -61,13 +61,13 @@ func semaTest006()
     Swag.assert(x is AnyCompareType)
 }
 
-func acceptNullableStringFromAny(value: string?)
+func acceptNullableStringFromAny(value: maybe string)
 {
     Swag.assert(value == "desc")
 }
 
 func semaTest007()
 {
-    var value: any? = "desc"
-    acceptNullableStringFromAny(assume cast(string?, value))
+    var value: maybe any = "desc"
+    acceptNullableStringFromAny(assume cast(maybe string, value))
 }

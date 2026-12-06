@@ -15,5 +15,5 @@ func makeAnyEmptyBoxingJit(flag: bool)->AnyEmptyBoxingJit
 {
     let boxed: any = makeAnyEmptyBoxingJit(false)
     Swag.require(Swag.kindOf(boxed) == AnyEmptyBoxingJit)
-    Swag.require(assume cast(const *AnyEmptyBoxingJit, boxed) != null)
+    Swag.require(assume cast(*const AnyEmptyBoxingJit, boxed) != null)
 }

@@ -80,7 +80,7 @@ impl Button
     // Pass `null` for a button that shows only its icon. `text` is literal; style a label by
     // writing the runs of `name`, a [[Pixel.RichString]]. A button carrying no explicit width
     // follows its label, so re-labelling one after a language switch is enough to size it again.
-    mtd setText(text: string?)
+    mtd setText(text: maybe string)
     {
         .name.set(text)
         .invalidate()
@@ -152,7 +152,7 @@ impl Button
             // one and drawn at another, the run comes out wider than the width a caller sized
             // the button to, and the caption loses its last letter to the clip.
             .name.compute()
-            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &.name, format, .deviceScale())
+            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref .name, format, .deviceScale())
             result = .name.boundRect.width
         }
 

@@ -18,13 +18,13 @@ using Core, Pixel, Pdf
     for field, index in fields
     {
         let properties = Format.toString("% %", Dictionary, field)
-        addStreamObject(&objects, 5 + cast(u32, index), properties.toString(), jpeg.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, index), properties.toString(), jpeg.toSlice())
         resources.appendFormat(" /Im% % 0 R", index, 5 + index)
         content.appendFormat("q 48 0 0 32 % 0 cm /Im% Do Q ", 48 * index, index)
     }
 
     resources += " >>"
-    let pdf      = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice())
+    let pdf      = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice())
     let source   = expect Document.decode(pdf.toSlice())
     let bytes    = expect source.encode()
     let reopened = expect Document.decode(bytes.toSlice())

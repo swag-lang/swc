@@ -6,19 +6,19 @@
 // self-referential values stay valid, and the scratch value's lifetime ends at its final
 // relocation.
 #[Swag.Inline]
-func(T) swap(x, y: *T)
+func swap!{T}(x, y: *T)
 {
     var tmp: T
-    tmp = #relocate x[]
-    x[] = #relocate y[]
-    y[] = #relocate tmp
+    tmp = #relocate deref x
+    deref x = #relocate deref y
+    deref y = #relocate tmp
 }
 
 // Swaps the values that `x` and `y` point to when `x` is greater, so that `x` holds the smaller one.
 #[Swag.Inline]
-func(T) orderMinMax(x, y: *T)
+func orderMinMax!{T}(x, y: *T)
 {
-    if x[] > y[]
+    if deref x > deref y
     {
         swap(x, y)
     }
@@ -26,9 +26,9 @@ func(T) orderMinMax(x, y: *T)
 
 // Swaps the values that `x` and `y` point to when `x` is smaller, so that `x` holds the greater one.
 #[Swag.Inline]
-func(T) orderMaxMin(x, y: *T)
+func orderMaxMin!{T}(x, y: *T)
 {
-    if x[] < y[]
+    if deref x < deref y
     {
         swap(x, y)
     }

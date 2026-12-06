@@ -16,7 +16,7 @@ func paintProbe(gpu: IRenderer, target: *RenderTarget, font: *Font, texture: Tex
     painter.drawString(2, 18, "AV", font, Argb.White)
     painter.unbindRenderTarget()
     painter.end()
-    expect gpu.draw(&painter)
+    expect gpu.draw(ref painter)
     return gpu.readRenderTarget(target, 0, 0, 64, 48)
 }
 
@@ -31,9 +31,9 @@ func paintProbe(gpu: IRenderer, target: *RenderTarget, font: *Font, texture: Tex
     var window = expect Env.createWindow({identifier: "pixel-device-reset-test", title: "Pixel device reset test", width: 64, height: 48})
     expect window.showOffScreen()
     var renderer: RenderOgl
-    let gpu:      IRenderer = &renderer
+    let gpu:      IRenderer = ref renderer
     var context = expect gpu.createContext(window.nativeRenderHandle(), 64, 48)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     Swag.require(not expect renderer.recoverLostDevice(), "a healthy device reported a reset")
@@ -43,7 +43,7 @@ func paintProbe(gpu: IRenderer, target: *RenderTarget, font: *Font, texture: Tex
     let font    = makeTextTestFont(gpu.fontCache(), 18, .Bitmap)
     var texture = gpu.addImage(image)
     var target  = gpu.createRenderTarget(64, 48)
-    let before  = paintProbe(gpu, &target, font, texture)
+    let before  = paintProbe(gpu, ref target, font, texture)
     Swag.require(before.pixelColor(24, 6).argb == Argb.Lime)
 
     // Wait for the system to reset the device the hang stalls.
@@ -65,26 +65,26 @@ func paintProbe(gpu: IRenderer, target: *RenderTarget, font: *Font, texture: Tex
 
     // Releasing what the lost device held touches nothing of the replacement.
     let stale = texture
-    gpu.removeTexture(&texture)
-    gpu.deleteRenderTarget(&target)
+    gpu.removeTexture(ref texture)
+    gpu.deleteRenderTarget(ref target)
     Swag.require(not target.colorBuffer.isValid())
 
     // The replacement draws the same picture; a lost texture draws nothing.
     var fresh = gpu.addImage(image)
-    defer gpu.removeTexture(&fresh)
+    defer gpu.removeTexture(ref fresh)
     var replacement = gpu.createRenderTarget(64, 48)
-    defer gpu.deleteRenderTarget(&replacement)
-    let after = paintProbe(gpu, &replacement, font, fresh)
+    defer gpu.deleteRenderTarget(ref replacement)
+    let after = paintProbe(gpu, ref replacement, font, fresh)
     Swag.require(Slice.equals(after.pixels.toSlice(), before.pixels.toSlice()), "the restored renderer draws a different picture")
-    let lost = paintProbe(gpu, &replacement, font, stale)
+    let lost = paintProbe(gpu, ref replacement, font, stale)
     Swag.require(lost.pixelColor(24, 6).argb == Argb.Black)
 
     // An asynchronous readback of the replacement delivers the pixels just drawn.
     var readback: RenderOglReadback
     defer readback.release()
     var copy = Image.create(64, 48, .BGRA8)
-    discard paintProbe(gpu, &replacement, font, fresh)
-    Swag.require(readback.submit(&replacement, 0, 0, 64, 48))
+    discard paintProbe(gpu, ref replacement, font, fresh)
+    Swag.require(readback.submit(ref replacement, 0, 0, 64, 48))
     var copied:    bool
     var copyWatch: Time.Stopwatch
     copyWatch.start()

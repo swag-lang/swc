@@ -64,14 +64,14 @@ public struct Tessellate
         // point set. See 'dupRegister'.
         dupCells: HashTable!{u64, u32}     // Cell key to the first slot filed in it.
         dupNext:  Array!{u32}              // Slot to the next slot filed in the same cell.
-        dupPoint: Array!{*Point?}          // Slot to its point, or null once forgotten.
+        dupPoint: Array!{maybe *Point}          // Slot to its point, or null once forgotten.
 
         front:     AdvancingFront     // The advancing front itself.
-        head:      *Point?            // Left artificial point of the front.
-        tail:      *Point?            // Right artificial point of the front.
-        afHead:    *Node?             // Node holding 'head'.
-        afMiddle:  *Node?             // Node the sweep last searched from.
-        afTail:    *Node?             // Node holding 'tail'.
+        head:      maybe *Point            // Left artificial point of the front.
+        tail:      maybe *Point            // Right artificial point of the front.
+        afHead:    maybe *Node             // Node holding 'head'.
+        afMiddle:  maybe *Node             // Node the sweep last searched from.
+        afTail:    maybe *Node             // Node holding 'tail'.
         polyStart: u64                // Index the current polygon starts at in 'points'.
 
         failedSweep: bool     // A constrained edge could not be inserted safely.
@@ -89,7 +89,7 @@ struct Point
 {
     using v: Math.Vector2      // Point coordinates in path space.
     edges:   Array!{*Edge}     // Incident constrained edges.
-    border:  [2] (*Edge?)      // Up to two boundary edges.
+    border:  [2] maybe *Edge      // Up to two boundary edges.
 }
 
 // Connects two tessellation points with a constrained edge.
@@ -105,22 +105,22 @@ struct Triangle
     constrainedEdge: [3] bool             // Whether each opposite edge is constrained.
     delaunayEdge:    [3] bool             // Temporary Delaunay edge markers.
     points:          [3] *Point           // Counter-clockwise triangle vertices.
-    neighbors:       [3] (*Triangle?)     // Adjacent triangles opposite each point.
+    neighbors:       [3] maybe *Triangle     // Adjacent triangles opposite each point.
     idx:             u64                  // Result-local triangle index.
     interior:        bool                 // Whether the triangle belongs to the output interior.
 }
 
 struct EdgeEvent
 {
-    constrainedEdge: *Edge?
+    constrainedEdge: maybe *Edge
     right: bool
 }
 
 struct Basin
 {
-    leftNode:    *Node?
-    bottomNode:  *Node?
-    rightNode:   *Node?
+    leftNode:    maybe *Node
+    bottomNode:  maybe *Node
+    rightNode:   maybe *Node
     width:       f64
     leftHighest: bool
 }
@@ -129,23 +129,23 @@ struct Node
 {
     late point:    *Point
     late triangle: *Triangle
-    next:          *Node?
-    prev:          *Node?
+    next:          maybe *Node
+    prev:          maybe *Node
     value:         f64
 }
 
 struct AdvancingFront
 {
-    head: *Node?
-    tail: *Node?
+    head: maybe *Node
+    tail: maybe *Node
     late searchNode: *Node
 }
 
-func nnPoint(p: *Point?)->*Point => unwrap p
+func nnPoint(p: maybe *Point)->*Point => unwrap p
 
-func nnNode(n: *Node?)->*Node => unwrap n
+func nnNode(n: maybe *Node)->*Node => unwrap n
 
-func nnTriangle(t: *Triangle?)->*Triangle => unwrap t
+func nnTriangle(t: maybe *Triangle)->*Triangle => unwrap t
 
 impl Result
 {
@@ -301,7 +301,7 @@ impl Triangle
         return -1
     }
 
-    mtd neighborAcross(point: *Point)->*Triangle?
+    mtd neighborAcross(point: *Point)->maybe *Triangle
     {
         let idx = .index(point)
         if idx == 0
@@ -323,7 +323,7 @@ impl Triangle
         return null
     }
 
-    mtd neighborCW(point: *Point)->*Triangle?
+    mtd neighborCW(point: *Point)->maybe *Triangle
     {
         let idx = .index(point)
         if idx == 0
@@ -345,7 +345,7 @@ impl Triangle
         return null
     }
 
-    mtd neighborCCW(p: *Point)->*Triangle?
+    mtd neighborCCW(p: *Point)->maybe *Triangle
     {
         let idx = .index(p)
         if idx == 0
@@ -685,11 +685,11 @@ impl Triangle
 
 impl AdvancingFront
 {
-    mtd locatePoint(point: *Point)->*Node?
+    mtd locatePoint(point: *Point)->maybe *Node
     {
         let px           = point.x
         let start        = nnNode(.searchNode)
-        var node: *Node? = start
+        var node: maybe *Node = start
         let nx           = start.point.x
 
         if px == nx
@@ -748,7 +748,7 @@ impl AdvancingFront
     mtd locateNode(x: f32)->*Node
     {
         let start        = nnNode(.searchNode)
-        var node: *Node? = start
+        var node: maybe *Node = start
         if x < start.value
         {
             node = start.prev
@@ -857,7 +857,7 @@ impl Tessellate
                 target = cast(*Triangle, Memory.alloc(#sizeof(Triangle)))
             }
 
-            target[] = Triangle{points: [a, b, c]}
+            deref target = Triangle{points: [a, b, c]}
             return target
         }
 
@@ -887,8 +887,8 @@ impl Tessellate
     // Discards the registered polylines and the last triangulation, keeping pooled storage.
     public mtd clear()
     {
-        Swag.init(&.basin, 1)
-        Swag.init(&.edgeEvent, 1)
+        Swag.init(ref .basin, 1)
+        Swag.init(ref .edgeEvent, 1)
         .polyStart   = 0
         .failedSweep = false
 
@@ -1321,7 +1321,7 @@ impl Tessellate
         }
     }
 
-    mtd addEdgeEvent(ep, eq: *Point, triangle: *Triangle?, point: *Point)
+    mtd addEdgeEvent(ep, eq: *Point, triangle: maybe *Triangle, point: *Point)
     {
         if .failedSweep
         {
@@ -2204,7 +2204,7 @@ impl Tessellate
     mtd finalizationPolygon()
     {
         let headNext      = nnNode(nnNode(.front.head).next)
-        var t: *Triangle? = headNext.triangle
+        var t: maybe *Triangle = headNext.triangle
         let p             = headNext.point
         while t and not t.getConstrainedEdgeCW(p)
         {
@@ -2219,7 +2219,7 @@ impl Tessellate
 
     mtd meshClean(triangle: *Triangle)
     {
-        var stack: Array!{*Triangle?}
+        var stack: Array!{maybe *Triangle}
         stack.add(triangle)
 
         .triIndices.clear()
@@ -2313,7 +2313,7 @@ impl Tessellate
             return 0
         }
 
-        Slice.sort(.points.toSlice(), &cmp)
+        Slice.sort(.points.toSlice(), ref cmp)
     }
 
     mtd createAdvancingFront()

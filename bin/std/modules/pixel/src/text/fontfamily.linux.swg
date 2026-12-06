@@ -56,10 +56,10 @@ impl FontFamily
             return {}
         }
 
-        Sync.scopedLock(&g_LinuxFontFallbackLock)
+        Sync.scopedLock(ref g_LinuxFontFallbackLock)
         ensureSystemFontCatalog()
         var result: #returntype
-        for &face in g_LinuxFontFallback.catalog.toSlice()
+        for ref face in g_LinuxFontFallback.catalog.toSlice()
         {
             if result.isEmpty() or Utf8.compare(result.back().name.toString(), face.metadata.typographicFamilyName.toString(), .UnicodeNoCase) != 0
             {
@@ -69,12 +69,12 @@ impl FontFamily
             let family = result.backPtr()
             for i in FontFamilyStyle.count
             {
-                let slot  = &family.faces[i]
+                let slot  = ref family.faces[i]
                 let style = FontFamilyStyleValues[i]
-                if slot.face.path.isEmpty() or fontCatalogStyleScore(face, style) < fontCatalogStyleScore(&slot.face, style)
+                if slot.face.path.isEmpty() or fontCatalogStyleScore(face, style) < fontCatalogStyleScore(ref slot.face, style)
                 {
                     slot.name = face.metadata.typographicStyleName
-                    slot.face = face[]
+                    slot.face = deref face
                 }
             }
         }
@@ -94,7 +94,7 @@ impl FontFamily
             return {}
         }
 
-        Sync.scopedLock(&g_LinuxFontFallbackLock)
+        Sync.scopedLock(ref g_LinuxFontFallbackLock)
         ensureSystemFontCatalog()
         var result: #returntype
         for i in FontFamilyStyle.count
@@ -106,7 +106,7 @@ impl FontFamily
                     result.name = face.metadata.typographicFamilyName
                 }
 
-                result.faces[i] = SystemFontFaceInfo{face.metadata.typographicStyleName, face[]}
+                result.faces[i] = SystemFontFaceInfo{face.metadata.typographicStyleName, deref face}
             }
         }
 
@@ -119,7 +119,7 @@ impl FontFamily
     // Returns `null` for an empty descriptor. File and font decoding errors fail. Missing bold
     // and italic traits are synthesized without changing other cached styles. Never delete
     // the returned pointer; it remains valid until module shutdown. Invalid style values fail.
-    public func createTypeFace(fontFamily: SystemFontFamilyInfo, style: FontFamilyStyle)->*TypeFace? fail
+    public func createTypeFace(fontFamily: SystemFontFamilyInfo, style: FontFamilyStyle)->maybe *TypeFace fail
     {
         if cast(u64, style) >= FontFamilyStyle.count
         {
@@ -130,14 +130,14 @@ impl FontFamily
         if selected.path.isEmpty()
         {
             var score = 0xFFFFFFFF_u32
-            for &slot in fontFamily.faces
+            for ref slot in fontFamily.faces
             {
                 if slot.face.path.isEmpty()
                 {
                     continue
                 }
 
-                let candidate = fontCatalogStyleScore(&slot.face, style)
+                let candidate = fontCatalogStyleScore(ref slot.face, style)
                 if candidate < score
                 {
                     selected = slot.face
@@ -154,9 +154,9 @@ impl FontFamily
         return try TypeFace.loadStyledAt(selected.path.toString(), selected.faceIndex, style)
     }
 
-    internal func systemTypeFaceNative(fontFamily: string, style: FontFamilyStyle)->*TypeFace? fail
+    internal func systemTypeFaceNative(fontFamily: string, style: FontFamilyStyle)->maybe *TypeFace fail
     {
-        Sync.scopedLock(&g_LinuxFontFallbackLock)
+        Sync.scopedLock(ref g_LinuxFontFallbackLock)
         ensureSystemFontCatalog()
         let face = g_LinuxFontFallback.catalog.findFace(fontFamily, style)
         if not face
@@ -169,19 +169,19 @@ impl FontFamily
 
     internal func systemFontNamesNative()->Array!{String}
     {
-        Sync.scopedLock(&g_LinuxFontFallbackLock)
+        Sync.scopedLock(ref g_LinuxFontFallbackLock)
         ensureSystemFontCatalog()
         return g_LinuxFontFallback.catalog.familyNames()
     }
 
-    internal func findSystemFallback(c: rune, bold, italic: bool)->*TypeFace?
+    internal func findSystemFallback(c: rune, bold, italic: bool)->maybe *TypeFace
     {
         if not isFontFallbackRune(c) or not hasSystemFontAccess()
         {
             return null
         }
 
-        Sync.scopedLock(&g_LinuxFontFallbackLock)
+        Sync.scopedLock(ref g_LinuxFontFallbackLock)
         ensureSystemFontCatalog()
         let style = bold ? (italic ? FontFamilyStyle.BoldItalic : .Bold) : (italic ? FontFamilyStyle.Italic : .Regular)
         return g_LinuxFontFallback.find(c, style)

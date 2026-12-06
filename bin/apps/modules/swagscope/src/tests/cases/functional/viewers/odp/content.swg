@@ -8,7 +8,7 @@ using Core, Viewers
 {
     let presentation = expect Odp.load(scopeTestDataPath("viewer.watershed.odp"))
     Swag.require(presentation.slides.count == 3)
-    let slide = &presentation.slides[2]
+    let slide = ref presentation.slides[2]
     Swag.require(slide.title == "Field station status" and slide.shapes.count == 5)
     Swag.require(slide.shapes[1].round and slide.shapes[1].positioned)
     Swag.require(Utf8.contains(slide.shapes[1].plainText, "North Marsh"))
@@ -25,7 +25,7 @@ using Core, Viewers
     let path   = odpTestPackage("""<draw:page draw:name="Reading" draw:master-page-name="Master"><draw:frame svg:x="0.5in" svg:y="0.5in" svg:width="8in" svg:height="1in"><draw:text-box><text:p>Actual page text</text:p></draw:text-box></draw:frame></draw:page>""", styles)
     defer discard catch File.delete(path)
     let presentation = expect Odp.load(path)
-    let page         = &presentation.slides[0]
+    let page         = ref presentation.slides[0]
     Swag.require(Math.abs(presentation.width - 960) < 0.01 and Math.abs(presentation.height - 540) < 0.01)
     Swag.require(page.background == "dff1e8" and page.shapes.count == 2)
     Swag.require(page.shapes[0].fill == "216a56")
@@ -78,7 +78,7 @@ using Core, Viewers
     let path = odpTestPackage("""<draw:page draw:name="Grouped" presentation:visibility="hidden"><draw:g draw:transform="rotate(0.5)"><draw:frame svg:x="0in" svg:y="0in" svg:width="4in" svg:height="2in"><draw:text-box><text:p>Still readable</text:p></draw:text-box></draw:frame></draw:g></draw:page>""")
     defer discard catch File.delete(path)
     let presentation = expect Odp.load(path)
-    let page         = &presentation.slides[0]
+    let page         = ref presentation.slides[0]
     Swag.require(page.simplified and Utf8.contains(page.title, "hidden"))
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "Still readable"))
 }
@@ -91,14 +91,14 @@ using Core, Viewers
         let path = odpTestPackage(body)
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Odp.load(path) as error
+        discard catch Odp.load(path) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
     let path = odpTestPackage("<draw:page draw:name='Encrypted'/>", manifest: "<manifest><encryption-data/></manifest>")
     defer discard catch File.delete(path)
     var error: Swag.Error
-    discard catch Odp.load(path) as error
+    discard catch Odp.load(path) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 

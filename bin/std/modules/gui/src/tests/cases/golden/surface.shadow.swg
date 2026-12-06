@@ -18,7 +18,7 @@ using Swag, Core, Pixel
         host.surface.setPosition(Math.Rectangle{0, 0, 180 * scale, 120 * scale})
         host.root.setPosition(host.surfaceWnd.position)
         let image = host.render()
-        Pixel.Testing.assertImageGolden(&image, Format.toString("surface.shadow.%", index).toString())
+        Pixel.Testing.assertImageGolden(ref image, Format.toString("surface.shadow.%", index).toString())
 
         // A partial repaint can end inside any band or entirely inside the opaque body. Its
         // scissors must leave exactly the same pixels as the original complete frame.
@@ -26,9 +26,9 @@ using Swag, Core, Pixel
         for clip in clips
         {
             host.surface.invalidateRect(clip)
-            host.surface.paintWnd(&host.root)
-            let partial = host.app.renderer.readRenderTarget(&host.surface.rt, 0, 0, host.surface.rc.width, host.surface.rc.height)
-            Pixel.Testing.assertImagesNear(&image, &partial, "surface.shadow.partial")
+            host.surface.paintWnd(ref host.root)
+            let partial = host.app.renderer.readRenderTarget(ref host.surface.rt, 0, 0, host.surface.rc.width, host.surface.rc.height)
+            Pixel.Testing.assertImagesNear(ref image, ref partial, "surface.shadow.partial")
         }
     }
 }

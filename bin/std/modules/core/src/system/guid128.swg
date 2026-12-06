@@ -150,7 +150,7 @@ impl Guid128
     func parse(str: string)->Guid128 fail
     {
         var result: #returntype
-        if not tryParse(str, &result)
+        if not tryParse(str, ref result)
         {
             fail InvalidFormatError{"invalid 128-bit identifier"}
         }
@@ -193,7 +193,7 @@ impl Guid128
             sourceIndex += 2
         }
 
-        result[] = parsed
+        deref result = parsed
         return true
     }
 }
@@ -201,7 +201,7 @@ impl Guid128
 // Formats a [[Core.Guid128]] in its canonical lowercase UUID form.
 impl StrConv.IConvert for Guid128
 {
-    mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, _: string?)
+    mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, _: maybe string)
     {
         buf.addBytes(.toString())
     }
@@ -210,5 +210,5 @@ impl StrConv.IConvert for Guid128
 // Hashes the 16 bytes of a [[Core.Guid128]] with CRC-32, so it can key a hash table or a set.
 impl Hash.IHash32 for Guid128
 {
-    mtd const impl compute()->u32 => Hash.Crc32.compute(Swag.makeSlice(&.bytes[0], 16))
+    mtd const impl compute()->u32 => Hash.Crc32.compute(Swag.makeSlice(ref .bytes[0], 16))
 }

@@ -9,37 +9,37 @@ func contextPointerIsPresent()->bool
 func contextAllocatorFieldHasRuntimeShape()->bool
 {
     let context    = Swag.getContext()
-    let runtimeItf = cast(const *Swag.Interface, &context.allocator)
+    let runtimeItf = cast(*const Swag.Interface, ref context.allocator)
     return runtimeItf != null and runtimeItf.obj != null and runtimeItf.itable != null
 }
 
 func copiedContextAllocatorHasRuntimeShape()->bool
 {
     let allocator  = Swag.getContext().allocator
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
     return runtimeItf != null and runtimeItf.obj != null and runtimeItf.itable != null
 }
 
-func allocatorObject(allocator: IAllocator?)->*void?
+func allocatorObject(allocator: maybe IAllocator)->maybe *void
 {
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
     return runtimeItf.obj
 }
 
-func allocatorITable(allocator: IAllocator?)->const *void?
+func allocatorITable(allocator: maybe IAllocator)->maybe *const void
 {
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
-    return cast(const *void?, runtimeItf.itable)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
+    return cast(maybe *const void, runtimeItf.itable)
 }
 
 struct ContextTempAllocatorHolder
 {
-    allocator: IAllocator?
+    allocator: maybe IAllocator
 }
 
 func contextTempAllocatorObject()->*void
 {
-    return cast(*void, &Swag.getContext().tempAllocator)
+    return cast(*void, ref Swag.getContext().tempAllocator)
 }
 
 func makeContextTempAllocatorHolder()->ContextTempAllocatorHolder
@@ -61,13 +61,13 @@ func directContextAllocatorRoundtrip()->bool
     req.size = 16
 
     let directItf = unwrap Swag.getContext().allocator
-    directItf.alloc(&req)
+    directItf.alloc(ref req)
     if not req.address
     {
         return false
     }
 
-    directItf.free(&req)
+    directItf.free(ref req)
     return true
 }
 
@@ -77,13 +77,13 @@ func copiedContextAllocatorRoundtrip()->bool
     req.size = 16
 
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&req)
+    allocator.alloc(ref req)
     if not req.address
     {
         return false
     }
 
-    allocator.free(&req)
+    allocator.free(ref req)
     return true
 }
 
@@ -92,20 +92,20 @@ func coalescedContextAllocatorRoundtrip()->bool
     var req: AllocatorRequest
     req.size = 16
 
-    let allocator  = unwrap (cast(IAllocator?, null) orelse Swag.getContext().allocator)
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
+    let allocator  = unwrap (cast(maybe IAllocator, null) orelse Swag.getContext().allocator)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
     if runtimeItf == null or runtimeItf.obj == null or runtimeItf.itable == null
     {
         return false
     }
 
-    allocator.alloc(&req)
+    allocator.alloc(ref req)
     if not req.address
     {
         return false
     }
 
-    allocator.free(&req)
+    allocator.free(ref req)
     return true
 }
 

@@ -24,7 +24,7 @@ struct Document
     window:        Array!{u8}
     readFailed:    bool
     failureReason: String
-    reportFailure: (func||(string))?
+    reportFailure: maybe func||(string)
 }
 
 impl Document
@@ -55,15 +55,15 @@ impl Document
     {
         .close()
 
-        .stream = catch File.openReadLive(fileName)
+        .stream = catch File.openReadLive(fileName) as e
         {
-            .failRead(Viewer.failureText(Swag.err))
+            .failRead(Viewer.failureText(e))
             return false
         }
 
-        let size = catch .stream.size()
+        let size = catch .stream.size() as e
         {
-            .failRead(Viewer.failureText(Swag.err))
+            .failRead(Viewer.failureText(e))
             .stream.close()
             return false
         }
@@ -116,16 +116,16 @@ impl Document
         let start       = wantedStart / WindowAlign * WindowAlign
         let wanted      = Math.min(WindowSize, .fileSize - start)
         .window.resize(wanted)
-        catch .stream.seek(.Begin, start)
+        catch .stream.seek(.Begin, start) as e
         {
-            .failRead(Viewer.failureText(Swag.err))
+            .failRead(Viewer.failureText(e))
             .window.clear()
             return false
         }
 
-        let read = catch .stream.read(.window.toSlice())
+        let read = catch .stream.read(.window.toSlice()) as e
         {
-            .failRead(Viewer.failureText(Swag.err))
+            .failRead(Viewer.failureText(e))
             .window.clear()
             return false
         }
@@ -176,16 +176,16 @@ impl Document
 
         let wanted = Math.min(count, .fileSize - offset)
         result.resize(wanted)
-        catch .stream.seek(.Begin, offset)
+        catch .stream.seek(.Begin, offset) as e
         {
-            .failRead(Viewer.failureText(Swag.err))
+            .failRead(Viewer.failureText(e))
             result.clear()
             return result
         }
 
-        let read = catch .stream.read(result.toSlice())
+        let read = catch .stream.read(result.toSlice()) as e
         {
-            .failRead(Viewer.failureText(Swag.err))
+            .failRead(Viewer.failureText(e))
             result.clear()
             return result
         }

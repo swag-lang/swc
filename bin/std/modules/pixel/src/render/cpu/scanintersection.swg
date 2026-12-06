@@ -33,10 +33,10 @@ internal impl ScanIntersection
         }
 
         var hasCoverage: bool
-        for &sample, index in crossings
+        for ref sample, index in crossings
         {
-            let line     = &sample.crossings
-            let existing = &.rows[index].crossings
+            let line     = ref sample.crossings
+            let existing = ref .rows[index].crossings
             if line.count < 2
             {
                 existing.clear()
@@ -60,7 +60,7 @@ internal impl ScanIntersection
                 {
                     if first
                     {
-                        appendInterval(&.merged, previous, right)
+                        appendInterval(ref .merged, previous, right)
                     }
                     else
                     {
@@ -70,7 +70,7 @@ internal impl ScanIntersection
                             let left = Math.max(previous, existing[cursor].x)
                             if left < end
                             {
-                                appendInterval(&.merged, left, Math.min(end, right))
+                                appendInterval(ref .merged, left, Math.min(end, right))
                             }
 
                             if end > right
@@ -87,7 +87,7 @@ internal impl ScanIntersection
                 previous = right
             }
 
-            swap(existing, &.merged)
+            swap(existing, ref .merged)
             hasCoverage = hasCoverage or existing.count != 0
         }
 

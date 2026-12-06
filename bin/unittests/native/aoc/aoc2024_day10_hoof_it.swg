@@ -69,7 +69,7 @@ const NumDirections = countDirections()
 
 func parseGrid(text: string)->Grid
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var result: Grid
 
     var col: u32
@@ -137,7 +137,7 @@ func dfs(g: Grid, row, col: u32, vis: [..] bool, scoreOut: *u32)->u32
         if not vis[idx]
         {
             vis[idx]   = true
-            scoreOut[] += 1
+            deref scoreOut += 1
         }
         return 1
     }
@@ -192,7 +192,7 @@ func findTrails(grid: Grid)->TrailResult
                 }
             }
 
-            let rating = dfs(grid, row, col, visited, &totalScore)
+            let rating = dfs(grid, row, col, visited, ref totalScore)
             totalRating += rating
         }
     }
@@ -225,14 +225,14 @@ func analyzeTrails(text: string)->HikingReport
     {
         for col in grid.width
         {
-            if cellAt(&grid, row, col) == 0
+            if cellAt(ref grid, row, col) == 0
             {
                 result.trailheads += 1
             }
         }
     }
 
-    let trails = findTrails(&grid)
+    let trails = findTrails(ref grid)
     result.totalScore  = trails.score
     result.totalRating = trails.rating
 

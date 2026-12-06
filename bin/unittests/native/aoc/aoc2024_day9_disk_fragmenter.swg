@@ -27,7 +27,7 @@ namespace DiskLayout
 
     struct DiskMapData
     {
-        blocks:     [*] u16?
+        blocks:     maybe [*] u16
         blockCount: u32
         fileCount:  u16
     }
@@ -35,7 +35,7 @@ namespace DiskLayout
     func initDiskMap(capacity: u32 = MaxBlocks)->DiskMap
     {
         var result: DiskMap
-        result.blocks = cast([*] u16?, testAlloc(cast(u64, capacity) * cast(u64, #sizeof(u16))))
+        result.blocks = cast(maybe [*] u16, testAlloc(cast(u64, capacity) * cast(u64, #sizeof(u16))))
         Swag.assert(result.blocks != null)
         result.blockCount = 0
         result.fileCount  = 0
@@ -66,7 +66,7 @@ namespace DiskLayout
 
     func parseDiskMap(text: string)->DiskMap
     {
-        let bytes  = cast(const [..] u8, text)
+        let bytes  = cast([..] const u8, text)
         var result = initDiskMap()
         let blocks = unwrap result.blocks
         var currentFileId: u16
@@ -166,13 +166,13 @@ namespace Compaction
         {
             var fileStart: u32
             var fileLen:   u32
-            findFileSpan(dm, fileId, &fileStart, &fileLen)
+            findFileSpan(dm, fileId, ref fileStart, ref fileLen)
 
             if fileLen > 0
             {
                 var gapStart: u32
                 var gapLen:   u32
-                if findGap(dm, fileLen, fileStart, &gapStart, &gapLen)
+                if findGap(dm, fileLen, fileStart, ref gapStart, ref gapLen)
                 {
                     moveFileToGap(dm, fileStart, fileLen, gapStart)
                 }
@@ -188,17 +188,17 @@ namespace Compaction
 
     func findFileSpan(dm: DiskMap, fileId: u16, outStart: *u32, outLen: *u32)
     {
-        outStart[] = 0
-        outLen[]   = 0
+        deref outStart = 0
+        deref outLen   = 0
         let blocks = unwrap dm.blocks
         for var i = cast(s64, dm.blockCount) - 1; i >= 0; i -= 1
         {
             if blocks[cast(u32, i)] == fileId
             {
-                outStart[] = cast(u32, i)
-                outLen[]   += 1
+                deref outStart = cast(u32, i)
+                deref outLen   += 1
             }
-            else if outLen[] > 0
+            else if deref outLen > 0
             {
                 break
             }
@@ -227,8 +227,8 @@ namespace Compaction
 
             if gapLen >= minLen
             {
-                outStart[] = gapStart
-                outLen[]   = gapLen
+                deref outStart = gapStart
+                deref outLen   = gapLen
                 return true
             }
         }
@@ -294,15 +294,15 @@ func analyzeDisk(text: string)->DiskReport
     result.blockCount = original.blockCount
     result.fileCount  = original.fileCount
 
-    var blockCopy = copyDiskMap(&original)
+    var blockCopy = copyDiskMap(ref original)
     defer freeDiskMap(blockCopy)
-    compactBlocks(&blockCopy)
-    result.checksumBlocks = compute(&blockCopy)
+    compactBlocks(ref blockCopy)
+    result.checksumBlocks = compute(ref blockCopy)
 
-    var fileCopy = copyDiskMap(&original)
+    var fileCopy = copyDiskMap(ref original)
     defer freeDiskMap(fileCopy)
-    compactWholeFiles(&fileCopy)
-    result.checksumWholeFile = compute(&fileCopy)
+    compactWholeFiles(ref fileCopy)
+    result.checksumWholeFile = compute(ref fileCopy)
 
     return result
 }

@@ -11,11 +11,11 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(160, 68)
 
-    let metrics = &host.theme.metrics
+    let metrics = ref host.theme.metrics
     Swag.require(metrics.btnIcon_Padding == metrics.btnIcon_SpacingTextH)
     Swag.require(metrics.btnIcon_SpacingArrowH == metrics.btnIcon_SpacingTextH)
 
-    let btn = IconButton.create(&host.root, host.theme.icon(.Redo, 18), {20, 16, 120, 36}, flags: .CenterContent)
+    let btn = IconButton.create(ref host.root, host.theme.icon(.Redo, 18), {20, 16, 120, 36}, flags: .CenterContent)
     btn.setArrowPosition(.RightDownward)
     let iconOnly = btn.itf.measureContent({160, 68})
     Swag.require(iconOnly.x == 2 * metrics.btnIcon_Padding + 18 + metrics.btnIcon_SpacingArrowH + metrics.btnIcon_ArrowSize)
@@ -27,6 +27,6 @@ using Swag, Core, Pixel
     Swag.require(withText.x > iconOnly.x + metrics.btnIcon_SpacingTextH)
     Swag.require(withText.y == iconOnly.y)
 
-    var image = host.renderSettled(&host.root)
-    Pixel.Testing.assertImageGolden(&image, "iconbutton.menu-arrow")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "iconbutton.menu-arrow")
 }

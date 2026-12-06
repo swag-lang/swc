@@ -92,12 +92,12 @@
 
 #test
 {
-    func ifDeclMaybePtr(p: *s32)->*s32? => p
+    func ifDeclMaybePtr(p: *s32)->maybe *s32 => p
 
     func ifDeclNullablePointer()->s32
     {
         var base = 42
-        if var x: *s32? = ifDeclMaybePtr(&base) where x != null
+        if var x: maybe *s32 = ifDeclMaybePtr(ref base) where x != null
         {
             return 1
         }
@@ -113,7 +113,7 @@
 {
     func ifDeclNullableStringNull()->s32
     {
-        var x: string? = null
+        var x: maybe string = null
         if x == null
         {
             return 1
@@ -129,7 +129,7 @@
 {
     func ifDeclNullableSliceNull()->s32
     {
-        var x: [..] s32? = null
+        var x: maybe [..] s32 = null
         if x == null
         {
             return 1

@@ -7,7 +7,7 @@ func addOne(value: s32)->s32
     return value + 1
 }
 
-var GAddOne: UnaryFn = &addOne
+var GAddOne: UnaryFn = ref addOne
 
 #assert(#typeof(GAddOne) == UnaryFn)
 

@@ -27,11 +27,11 @@ struct sigaction_t
 {
     public
     {
-        handler:  *void?
+        handler:  maybe *void
         mask:     sigset_t
         flags:    s32
         padding:  u32
-        restorer: *void?
+        restorer: maybe *void
     }
 }
 
@@ -43,10 +43,10 @@ struct sigaction_t
 {
     func sigemptyset(set: *sigset_t)->s32
     func sigaddset(set: *sigset_t, signal: s32)->s32
-    func sigismember(set: const *sigset_t, signal: s32)->s32
+    func sigismember(set: *const sigset_t, signal: s32)->s32
     func sigpending(set: *sigset_t)->s32
-    func sigtimedwait(set: const *sigset_t, info: *siginfo_t?, timeout: const *timespec?)->s32
+    func sigtimedwait(set: *const sigset_t, info: maybe *siginfo_t, timeout: maybe *const timespec)->s32
     func kill(pid: s32, signal: s32)->s32
     func tgkill(pid: s32, tid: s32, signal: s32)->s32
-    func sigaction(signal: s32, action: const *sigaction_t?, previous: *sigaction_t?)->s32
+    func sigaction(signal: s32, action: maybe *const sigaction_t, previous: maybe *sigaction_t)->s32
 }

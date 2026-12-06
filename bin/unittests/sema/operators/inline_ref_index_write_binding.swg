@@ -13,29 +13,29 @@ struct InlineRefIndexWriteInfo
 
 impl InlineRefIndexWriteValues
 {
-    mtd const opIndexPtr(index: u64)->const *s32
+    mtd const opIndexPtr(index: u64)->*const s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexPtr(index: u64)->*s32
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
 #[Swag.Inline]
 func inlineRefIndexWriteAt(values: *InlineRefIndexWriteValues, index: *s32, value: s32)
 {
-    values[index[]] = value
-    index[]         += 1
+    values[deref index] = value
+    deref index         += 1
 }
 
 func inlineRefIndexWriteResult()->InlineRefIndexWriteInfo
 {
     var values = InlineRefIndexWriteValues{values: [11, 22]}
     var index  = 0
-    inlineRefIndexWriteAt(&values, &index, 42)
+    inlineRefIndexWriteAt(ref values, ref index, 42)
     return InlineRefIndexWriteInfo{values[0], index}
 }
 

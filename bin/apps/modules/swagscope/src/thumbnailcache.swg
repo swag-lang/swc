@@ -3,10 +3,10 @@
 using Core, Pixel
 
 // Online media details are refreshed after four months.
-func cachedMediaIsFresh(image: const *Image, nowTicks: u64)->bool
+func cachedMediaIsFresh(image: *const Image, nowTicks: u64)->bool
 {
-    for &record in image.metadata where record.isTag(cast(const [..] u8, MovieCachedAtTag)) or
-                                        record.isTag(cast(const [..] u8, MusicCachedAtTag))
+    for ref record in image.metadata where record.isTag(cast([..] const u8, MovieCachedAtTag)) or
+                                        record.isTag(cast([..] const u8, MusicCachedAtTag))
     {
         let cachedAt = catch StrConv.toU64(cast(string, record.toSlice())) { return false }
         return cachedAt != 0 and cachedAt <= nowTicks and nowTicks - cachedAt < 120 * Time.TicksPerDay
@@ -38,7 +38,7 @@ impl ViewerDisplayCache
 
     func read(path: string)->Image => ThumbnailCache.read(path)
 
-    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}) fail
+    func write(path: string, image: *const Image, source: string = "", privacy: File.MountPrivacy = {}) fail
     {
         let options = Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false}
         try ThumbnailCache.write(path, image, source, privacy, options)
@@ -84,14 +84,14 @@ private func mountCacheDirectoryName(name: string)->bool
     return true
 }
 
-private func isMountCacheDirectory(entry: const *File.FileInfo)->bool =>
+private func isMountCacheDirectory(entry: *const File.FileInfo)->bool =>
     entry.isDirectory() and
     not entry.attributes.has(.ReparsePoint) and
     mountCacheDirectoryName(Path.fileName(entry.fullName) orelse "")
 
 impl ThumbnailCache
 {
-    private func policyDirectory(policy: const *File.MountPrivacy)->String
+    private func policyDirectory(policy: *const File.MountPrivacy)->String
     {
         if policy.root.isEmpty()
         {
@@ -111,7 +111,7 @@ impl ThumbnailCache
         }
 
         let entries = try Directory.enumerate(root, {})
-        for &entry in entries where isMountCacheDirectory(entry)
+        for ref entry in entries where isMountCacheDirectory(entry)
         {
             let name = Path.fileName(entry.fullName) orelse ""
             if Utf8.startsWith(name, Format.toString("%.", channel))
@@ -134,7 +134,7 @@ impl ThumbnailCache
         }
 
         let files = try Directory.enumerate(root, {})
-        for &file in files
+        for ref file in files
         {
             if file.isDirectory()
             {
@@ -188,7 +188,7 @@ impl ThumbnailCache
 
         let files = try Directory.enumerate(root, {})
         var removed: u64
-        for &file in files
+        for ref file in files
         {
             if Swag.isCancelled()
             {
@@ -253,7 +253,7 @@ impl ThumbnailCache
                                        Hash.hash64(app.lastWriteTime),
                                        Hash.hash64(app.creationTime),
                                        settings)
-        let digest = Hash.Sha256.compute(cast(const [..] u8, identity.toString()))
+        let digest = Hash.Sha256.compute(cast([..] const u8, identity.toString()))
         var name: String
         for word in digest
         {
@@ -261,7 +261,7 @@ impl ThumbnailCache
         }
 
         name += ".png"
-        return Path.combine(policyDirectory(&policy), name)
+        return Path.combine(policyDirectory(ref policy), name)
     }
 
     func read(path: string)->Image
@@ -278,7 +278,7 @@ impl ThumbnailCache
             catch File.delete(path)
         }
 
-        if result.isValid() and not cachedMediaIsFresh(&result, Time.Timestamp.utcNow().ticks)
+        if result.isValid() and not cachedMediaIsFresh(ref result, Time.Timestamp.utcNow().ticks)
         {
             catch File.delete(path)
             return {}
@@ -288,7 +288,7 @@ impl ThumbnailCache
     }
 
     // Publish only complete PNGs. A competing process may already have published the same key.
-    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}, pngOptions: any? = null) fail
+    func write(path: string, image: *const Image, source: string = "", privacy: File.MountPrivacy = {}, pngOptions: maybe any = null) fail
     {
         if not path.count
         {
@@ -300,7 +300,7 @@ impl ThumbnailCache
         {
             policy = privacy.root.isEmpty() ? File.MountPrivacy.query(source) : privacy
             discard policy.refresh()
-            if policy.privateMode or not Path.equals(Path.directoryName(path) orelse "", policyDirectory(&policy))
+            if policy.privateMode or not Path.equals(Path.directoryName(path) orelse "", policyDirectory(ref policy))
             {
                 return
             }

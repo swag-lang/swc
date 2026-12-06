@@ -40,14 +40,14 @@ func day7B()
     var r0 = expect Parser.RegExp.create(#raw "(\l+) \((\d+)\)")
     for l in lines
     {
-        discard r0.partialMatch(l[])
+        discard r0.partialMatch(deref l)
         set.add(r0[1], Pile{expect StrConv.toS32(r0[2])})
     }
 
     var r1 = expect Parser.RegExp.create(#raw "\l+")
     for l in lines
     {
-        let n = r1.grepAll(l[])
+        let n = r1.grepAll(deref l)
         if n.count == 1
         {
             continue
@@ -62,7 +62,7 @@ func day7B()
 
     func sum(set: *HashTable!{string, Pile}, result: *s64, w: Pile)->s64
     {
-        if result[]
+        if deref result
         {
             return 0
         }
@@ -77,19 +77,19 @@ func day7B()
             total += s
         }
 
-        if sums.count > 1 and result[] == 0
+        if sums.count > 1 and deref result == 0
         {
             sums.sort(func(x, y) => x.total <=> y.total)
             if sums[sums.count - 2].total != sums[sums.count - 1].total
             {
                 let v = set.find(w.children[sums[sums.count - 1].rank])
-                result[] = sums[sums.count - 2].total - sums[sums.count - 1].total + v.value.val
+                deref result = sums[sums.count - 2].total - sums[sums.count - 1].total + v.value.val
             }
         }
 
         return w.val + total
     }
 
-    discard sum(&set, &result, set.find("eugwuhl").value)
+    discard sum(ref set, ref result, set.find("eugwuhl").value)
     Swag.assert(result == 420)
 }

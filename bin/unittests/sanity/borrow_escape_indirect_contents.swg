@@ -2,29 +2,29 @@
 
 struct IndirectContentsValue
 {
-    pointer: *s32?
+    pointer: maybe *s32
     count:   u64
 }
 
 var indirectContentsGlobal = 31
 var indirectContentsGlobalCarrier: IndirectContentsValue
 var indirectContentsSaved:         IndirectContentsValue
-var indirectContentsSavedSlot:     *IndirectContentsValue?
+var indirectContentsSavedSlot:     maybe *IndirectContentsValue
 
 #[Swag.NoInline]
 func indirectContentsCopy(destination: *IndirectContentsValue, source: *IndirectContentsValue)
 {
-    destination[] = source[]
+    deref destination = deref source
 }
 
 #[Swag.NoInline]
 func indirectContentsByValue(destination: *IndirectContentsValue, value: IndirectContentsValue)
 {
-    indirectContentsCopy(destination, &value)
+    indirectContentsCopy(destination, ref value)
 }
 
 #[Swag.NoInline]
-func indirectContentsRead(source: *IndirectContentsValue)->IndirectContentsValue => source[]
+func indirectContentsRead(source: *IndirectContentsValue)->IndirectContentsValue => deref source
 
 #[Swag.NoInline]
 func indirectContentsIdentity(source: *IndirectContentsValue)->*IndirectContentsValue => source
@@ -44,16 +44,16 @@ func indirectContentsKeepSlot(source: *IndirectContentsValue)
 // The intermediate parameter slot dies, while the copied field still names a global.
 #test
 {
-    indirectContentsGlobalCarrier = IndirectContentsValue{pointer: &indirectContentsGlobal, count: 2}
-    var value = IndirectContentsValue{pointer: &indirectContentsGlobal, count: 1}
-    indirectContentsByValue(&indirectContentsSaved, value)
-    Swag.require(indirectContentsSaved.pointer == &indirectContentsGlobal)
+    indirectContentsGlobalCarrier = IndirectContentsValue{pointer: ref indirectContentsGlobal, count: 2}
+    var value = IndirectContentsValue{pointer: ref indirectContentsGlobal, count: 1}
+    indirectContentsByValue(ref indirectContentsSaved, value)
+    Swag.require(indirectContentsSaved.pointer == ref indirectContentsGlobal)
     Swag.require(indirectContentsSaved.count == 1)
-    let copied = indirectContentsRead(&value)
-    Swag.require(copied.pointer == &indirectContentsGlobal)
+    let copied = indirectContentsRead(ref value)
+    Swag.require(copied.pointer == ref indirectContentsGlobal)
     var destination: IndirectContentsValue
-    indirectContentsCopy(&destination, &indirectContentsGlobalCarrier)
-    Swag.require(destination.pointer == &indirectContentsGlobal)
+    indirectContentsCopy(ref destination, ref indirectContentsGlobalCarrier)
+    Swag.require(destination.pointer == ref indirectContentsGlobal)
     Swag.require(destination.count == 2)
 }
 
@@ -61,28 +61,28 @@ func indirectContentsKeepSlot(source: *IndirectContentsValue)
 func indirectContentsRejectPointee()
 {
     var local = 7
-    var value = IndirectContentsValue{pointer: &local, count: 1}
-    indirectContentsByValue(&indirectContentsSaved, value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    var value = IndirectContentsValue{pointer: ref local, count: 1}
+    indirectContentsByValue(ref indirectContentsSaved, value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func indirectContentsRejectParameterSlot(value: IndirectContentsValue)
 {
-    indirectContentsKeepSlot(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    indirectContentsKeepSlot(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func indirectContentsRejectReturnedCopy()->IndirectContentsValue
 {
     var local = 7
-    var value = IndirectContentsValue{pointer: &local, count: 1}
-    let copy  = indirectContentsRead(&value)
+    var value = IndirectContentsValue{pointer: ref local, count: 1}
+    let copy  = indirectContentsRead(ref value)
     return copy     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func indirectContentsRejectNestedCopy()
 {
     var local = 7
-    var value = IndirectContentsValue{pointer: &local, count: 1}
-    indirectContentsKeepValue(indirectContentsRead(&value))     // swc-expected-error {{sanity_err_borrow_escape}}
+    var value = IndirectContentsValue{pointer: ref local, count: 1}
+    indirectContentsKeepValue(indirectContentsRead(ref value))     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Opaque pointer results retain a conservative input-lifetime bound: a may-alias
@@ -90,14 +90,14 @@ func indirectContentsRejectNestedCopy()
 func indirectContentsRejectNestedPointer()
 {
     var local = 7
-    var value = IndirectContentsValue{pointer: &local, count: 1}
-    indirectContentsCopy(&indirectContentsSaved, indirectContentsIdentity(&value))     // swc-expected-error {{sanity_err_borrow_escape}}
+    var value = IndirectContentsValue{pointer: ref local, count: 1}
+    indirectContentsCopy(ref indirectContentsSaved, indirectContentsIdentity(ref value))     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func indirectContentsRejectPointerSnapshot()
 {
     var local   = 7
-    var value   = IndirectContentsValue{pointer: &local, count: 1}
-    let pointer = indirectContentsIdentity(&value)
-    indirectContentsCopy(&indirectContentsSaved, pointer)     // swc-expected-error {{sanity_err_borrow_escape}}
+    var value   = IndirectContentsValue{pointer: ref local, count: 1}
+    let pointer = indirectContentsIdentity(ref value)
+    indirectContentsCopy(ref indirectContentsSaved, pointer)     // swc-expected-error {{sanity_err_borrow_escape}}
 }

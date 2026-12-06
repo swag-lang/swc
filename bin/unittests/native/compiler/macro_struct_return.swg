@@ -20,7 +20,7 @@ struct InvoiceTotals
 }
 
 #[Swag.Macro]
-func visitInvoiceLines(lines: const [..] InvoiceLine, stmt: #code(line, lineTotalCents: s32))
+func visitInvoiceLines(lines: [..] const InvoiceLine, stmt: #code(line, lineTotalCents: s32))
 {
     for index in lines.count
     {
@@ -28,7 +28,7 @@ func visitInvoiceLines(lines: const [..] InvoiceLine, stmt: #code(line, lineTota
     }
 }
 
-func buildInvoiceTotals(lines: const [..] InvoiceLine, expeditedShipping: bool)->InvoiceTotals
+func buildInvoiceTotals(lines: [..] const InvoiceLine, expeditedShipping: bool)->InvoiceTotals
 {
     var lineCount:            s32
     var taxableLineCount:     s32

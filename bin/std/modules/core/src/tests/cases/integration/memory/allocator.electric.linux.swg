@@ -12,7 +12,7 @@ func electricFaultPeer(stale: bool)
     g_ElectricFaultAllocator.setup()
     g_ElectricFaultAllocator.configure(true, false, false, false, false)
     var request = AllocatorRequest{size: 4096}
-    g_ElectricFaultAllocator.allocate(&request)
+    g_ElectricFaultAllocator.allocate(ref request)
     Swag.require(request.address != null)
 
     let address = cast(u64, request.address)
@@ -21,7 +21,7 @@ func electricFaultPeer(stale: bool)
 
     if stale
     {
-        g_ElectricFaultAllocator.freeBlock(&request)
+        g_ElectricFaultAllocator.freeBlock(ref request)
 
         // The reservation remains, but its payload pages are inaccessible after free.
         Swag.memset(cast(*void, address), 0x5A, 1)

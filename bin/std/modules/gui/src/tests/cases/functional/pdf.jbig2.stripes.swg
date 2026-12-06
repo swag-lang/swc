@@ -2,17 +2,17 @@
 
 using Core, Core.Errors, Pdf
 
-private func requireStripedSamples(samples: const [..] u8)
+private func requireStripedSamples(samples: [..] const u8)
 {
     let packed = expect decodeJbig2Bitmap(samples, 399, 400)
     Swag.require(packed.count == 20_000)
     Swag.require(Hash.Crc32.compute(packed.toSlice()) == 0x384729DA)
 }
 
-private func requireInvalidStripes(samples: const [..] u8)
+private func requireInvalidStripes(samples: [..] const u8)
 {
     var error: Swag.Error
-    discard catch decodeJbig2Bitmap(samples, 399, 400) as error
+    discard catch decodeJbig2Bitmap(samples, 399, 400) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 

@@ -28,7 +28,7 @@ impl SaoPicture
         .sps.bitDepthLuma   = 8
         .sps.bitDepthChroma = 8
         .sps.saoEnabled     = true
-        .frame.prepare(&.sps)
+        .frame.prepare(ref .sps)
 
         for y in 64_s32
         {
@@ -38,9 +38,9 @@ impl SaoPicture
             }
         }
 
-        .decoder.activeSps = &.sps
-        .decoder.activePps = &.pps
-        .decoder.current   = &.frame
+        .decoder.activeSps = ref .sps
+        .decoder.activePps = ref .pps
+        .decoder.current   = ref .frame
         .decoder.saoUsed   = true
         .decoder.sao.resize(4)
         .decoder.ctbRsToTs.add([0_u32, 1, 2, 3])
@@ -130,7 +130,7 @@ impl SaoPicture
     Swag.require(picture.frame.lumaAtMutable(28, 32)[0] == 100)
 }
 
-func requireSaoReferencePlane(actual: const [..] u8, expected: const [*] u8, main10: bool)
+func requireSaoReferencePlane(actual: [..] const u8, expected: [*] const u8, main10: bool)
 {
     if not main10
     {
@@ -166,7 +166,7 @@ func requireSaoReferencePlane(actual: const [..] u8, expected: const [*] u8, mai
             var picture: PlanarFrame
             for index in reader.frameCount()
             {
-                expect reader.decodeFramePlanesInto(&picture, index)
+                expect reader.decodeFramePlanesInto(ref picture, index)
                 let offset = expected.storage() + index * (Luma + 2 * Chroma) * bytesPerSample
                 requireSaoReferencePlane(picture.luma.toSlice(), offset, main10)
                 requireSaoReferencePlane(picture.chromaB.toSlice(), offset + Luma * bytesPerSample, main10)
@@ -176,7 +176,7 @@ func requireSaoReferencePlane(actual: const [..] u8, expected: const [*] u8, mai
     }
 }
 
-func requireNativeSaoFrame(picture: *Hevc.Frame, expected: const [..] u8, index: u64)
+func requireNativeSaoFrame(picture: *Hevc.Frame, expected: [..] const u8, index: u64)
 {
     Swag.require(picture.bitDepth == 10)
     var offset = index * 96 * 64 * 3
@@ -210,12 +210,12 @@ func requireNativeSaoFrame(picture: *Hevc.Frame, expected: const [..] u8, index:
     let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", name).toString()))
     var source    = ByteSource.openMemory(stream.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var decoder: Hevc.Decoder
     var unit:    AnnexBNal
     var index = 0_u64
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         let started = expect decoder.readNalUnit(stream.toSlice()[unit.payload until unit.payload + unit.size])
         if started and decoder.finishedFrame

@@ -27,7 +27,7 @@ impl CellFormats
         var inStyles = false
         var inBases  = false
         var bases:  Array!{u32}
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {

@@ -14,17 +14,17 @@ using Swag, Core, File
 
     var host: Testing.HeadlessHost
     host.setup(900, 700)
-    let dlg = FileDlg.create(&host.surface, {mode: .CreateFile, showLocationsPane: false, initialFolder: root.toString(), initialName: fileName})
+    let dlg = FileDlg.create(ref host.surface, {mode: .CreateFile, showLocationsPane: false, initialFolder: root.toString(), initialName: fileName})
     var browsed: bool
 
-    host.app.sigFrame += func|host = &host, dlg, folder = &folder, browsed = &browsed|(_)
+    host.app.sigFrame += func|host = ref host, dlg, folder = ref folder, browsed = ref browsed|(_)
     {
-        if browsed[]
+        if deref browsed
         {
             return
         }
 
-        browsed[] = true
+        deref browsed = true
 
         let browser = dlg.browser
         browser.listCtrl.setFocus()
@@ -33,7 +33,7 @@ using Swag, Core, File
         Swag.require(browser.hasValidSelection())
 
         host.keyPress(.Return)
-        Swag.require(not host.app.endModal and browser.currentFolder == folder[])
+        Swag.require(not host.app.endModal and browser.currentFolder == deref folder)
         Swag.require(browser.listCtrl.hasFocus())
 
         let clicked = host.clickModalButton(Dialog.BtnOk)

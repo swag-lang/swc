@@ -1,9 +1,9 @@
 #global private
 
-func(T) extract(source: any)->T => assume cast (T, source)
+func extract!{T}(source: any)->T => assume cast (T, source)
 
 #[Swag.Inline]
-func(T) extractInline(source: any)->T => assume cast (T, source)
+func extractInline!{T}(source: any)->T => assume cast (T, source)
 
 #test
 {

@@ -91,10 +91,10 @@ impl ConformanceRun
     }
 
     // Reads the decoded picture digests out of one supplemental enhancement information unit.
-    private mtd readHashMessages(unit: const [..] u8)
+    private mtd readHashMessages(unit: [..] const u8)
     {
         var payload: Array!{u8}
-        unescapeRbsp(&payload, unit[2 until unit.count])
+        unescapeRbsp(ref payload, unit[2 until unit.count])
         let bytes = payload.toSlice()
 
         var offset = 0_u64
@@ -145,7 +145,7 @@ impl ConformanceRun
     }
 
     // Reads one `decoded_picture_hash` message, clause D.2.19.
-    private mtd readPictureHash(payload: const [..] u8)
+    private mtd readPictureHash(payload: [..] const u8)
     {
         // Only the message digest form is read; the two checksum forms would need their own
         // implementations and no stream this suite carries uses them.
@@ -157,7 +157,7 @@ impl ConformanceRun
         var text: String
         for index in 1 until payload.count
         {
-            appendHexByte(&text, payload[index])
+            appendHexByte(ref text, payload[index])
         }
 
         .expected.add(#move text)

@@ -1,13 +1,13 @@
 #global private
 using Swag
 
-struct(T, N: s32) GenericBuffer
+struct GenericBuffer!{T, N: s32}
 {
     values: [N] T
 }
 
-const STRUCT_INFO = cast(const *Swag.TypeInfoStruct, #typeof(GenericBuffer!{u16, 7}))
-const COUNT_VALUE = cast(const *s32?, STRUCT_INFO.generics[1].value)
+const STRUCT_INFO = cast(*const Swag.TypeInfoStruct, #typeof(GenericBuffer!{u16, 7}))
+const COUNT_VALUE = cast(maybe *const s32, STRUCT_INFO.generics[1].value)
 
 #assert(STRUCT_INFO.fromGeneric != null)
 #assert(STRUCT_INFO.generics.count == 2)
@@ -15,7 +15,7 @@ const COUNT_VALUE = cast(const *s32?, STRUCT_INFO.generics[1].value)
 #assert(STRUCT_INFO.generics[0].pointedType == u16)
 #assert(STRUCT_INFO.generics[1].name == "N")
 #assert(STRUCT_INFO.generics[1].pointedType == s32)
-#assert(COUNT_VALUE[] == 7)
+#assert(deref COUNT_VALUE == 7)
 
 #test
 {
@@ -23,5 +23,5 @@ const COUNT_VALUE = cast(const *s32?, STRUCT_INFO.generics[1].value)
     Swag.require(STRUCT_INFO.generics.count == 2)
     Swag.require(STRUCT_INFO.generics[0].pointedType == u16)
     Swag.require(STRUCT_INFO.generics[1].pointedType == s32)
-    Swag.require(COUNT_VALUE[] == 7)
+    Swag.require(deref COUNT_VALUE == 7)
 }

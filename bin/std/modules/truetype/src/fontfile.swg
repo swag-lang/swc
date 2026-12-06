@@ -16,8 +16,8 @@ private struct FontTable
 private struct FontInput
 {
     length: u64
-    stream: *File.FileStream?
-    bytes:  const [..] u8?
+    stream: maybe *File.FileStream
+    bytes:  maybe [..] const u8
 }
 
 impl FontInput
@@ -45,7 +45,7 @@ impl FontInput
 }
 
 // Copies one SFNT into an owned buffer and adjusts the original directory offsets.
-private func compactSfnt(source: *FontInput, memberOffset: u64, header: const [..] u8, collection: bool)->Array!{u8} fail
+private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] const u8, collection: bool)->Array!{u8} fail
 {
     let trueType      = isTrueTypeSfnt(try readU32(header, 0))
     let tableCount    = try readU16(header, 4)
@@ -111,7 +111,7 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: const [.
         }
 
         let encodedOffset = Math.nativeToBigEndian(cast(u32, target))
-        Memory.copy(bytes + table.directoryOffset + 8, &encodedOffset, 4)
+        Memory.copy(bytes + table.directoryOffset + 8, ref encodedOffset, 4)
         let padding = (4 - (table.length & 3)) & 3
         if padding
         {
@@ -152,15 +152,15 @@ func readFontFile(path: string, faceIndex: u32)->{ bytes: Array!{u8}, faceIndex:
         if try stream.readExact(header)
         {
             let signature = try readU32(header, 0)
-            var source    = FontInput{length: length, stream: &stream}
+            var source    = FontInput{length: length, stream: ref stream}
             var member: Array!{u8}
             if signature == TAG_TTCF
             {
-                member = try readCollectionMember(&source, faceIndex, try readU32(header, 8))
+                member = try readCollectionMember(ref source, faceIndex, try readU32(header, 8))
             }
             else if not faceIndex and isTrueTypeSfnt(signature)
             {
-                member = try compactSfnt(&source, 0, header, collection: false)
+                member = try compactSfnt(ref source, 0, header, collection: false)
             }
 
             if not member.isEmpty()
@@ -172,14 +172,14 @@ func readFontFile(path: string, faceIndex: u32)->{ bytes: Array!{u8}, faceIndex:
         try stream.seek(.Begin, 0)
     }
 
-    var bytes = try readCompleteFont(&stream, length)
+    var bytes = try readCompleteFont(ref stream, length)
     return {bytes: #move bytes, faceIndex: faceIndex}
 }
 
 func readFontSnapshot(path: string)->Array!{u8} fail
 {
     var stream = try File.openRead(path)
-    return try readCompleteFont(&stream, try stream.size())
+    return try readCompleteFont(ref stream, try stream.size())
 }
 
 private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8} fail
@@ -197,7 +197,7 @@ private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8}
 }
 
 // Compacts a member when the caller already holds the collection bytes.
-func copyFontMember(bytes: const [..] u8, faceIndex: u32)->Array!{u8} fail
+func copyFontMember(bytes: [..] const u8, faceIndex: u32)->Array!{u8} fail
 {
     if bytes.count < MinFontCompactionSize
     {
@@ -208,12 +208,12 @@ func copyFontMember(bytes: const [..] u8, faceIndex: u32)->Array!{u8} fail
     var source    = FontInput{length: bytes.count, bytes: bytes}
     if signature == TAG_TTCF
     {
-        return try readCollectionMember(&source, faceIndex, try readU32(bytes, 8))
+        return try readCollectionMember(ref source, faceIndex, try readU32(bytes, 8))
     }
 
     if not faceIndex and isTrueTypeSfnt(signature)
     {
-        return try compactSfnt(&source, 0, try getSlice(bytes, 0, 12), collection: false)
+        return try compactSfnt(ref source, 0, try getSlice(bytes, 0, 12), collection: false)
     }
 
     return {}

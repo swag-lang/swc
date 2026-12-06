@@ -1,7 +1,7 @@
 #global private
 #global if #os == Swag.TargetOs.Windows
 
-alias HANDLE     = const [*] void
+alias HANDLE     = [*] const void
 alias DWORD      = u32
 alias BOOL       = s32
 #[Swag.CallingConvention(.C)]
@@ -12,7 +12,7 @@ const INFINITE      = 0xFFFFFFFF_u32
 
 #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
 {
-    func CreateThread(lpThreadAttributes: *void?, dwStackSize: u64, lpStartAddress: ThreadProc, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+    func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: u64, lpStartAddress: ThreadProc, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
     func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
     func CloseHandle(handle: HANDLE)->BOOL
 }
@@ -36,10 +36,10 @@ func runThreadCallback()->u64
     var data: CallbackData
     data.value = 0x12345678AABBCCDD_u64
 
-    let callback: ThreadProc = &threadCallback
+    let callback: ThreadProc = ref threadCallback
 
     var id     = 0_u32
-    let thread = CreateThread(null, 0, callback, &data, 0, &id)
+    let thread = CreateThread(null, 0, callback, ref data, 0, ref id)
     if thread == null
     {
         return 0

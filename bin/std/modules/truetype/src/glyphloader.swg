@@ -63,7 +63,7 @@ private const GlyphAxisChunks: [256] GlyphAxisChunk = #run
     return chunks
 }
 
-private func(horizontal: bool) decodeGlyphAxis(data: const [..] u8, first: u64, flags: [*] u8, points: [*] Vector, count: u32, scaler: const *PointScale)->u64 fail
+private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64, flags: [*] u8, points: [*] Vector, count: u32, scaler: *const PointScale)->u64 fail
 {
     const ShortShift = horizontal ? 1 : 2
     const SameShift  = horizontal ? 3 : 4
@@ -80,13 +80,13 @@ private func(horizontal: bool) decodeGlyphAxis(data: const [..] u8, first: u64, 
             let zero = Math.Simd.splat(0_u32)
             while count - index >= 4 and data.count - offset >= 16
             {
-                let packed = cast(const [*] u32, flags + index)[0]
+                let packed = cast([*] const u32, flags + index)[0]
                 let modes  = ((packed >> ShortShift) & 0x0101_0101) | ((packed >> SameShift) & 0x0202_0202)
 
                 // Collect the low pair of bits from each flag byte into one table index.
                 let key   = cast(u32, ((cast(u64, modes) * 0x0104_1040) >> 24) & 255)
-                let chunk = &GlyphAxisChunks[key]
-                let table = Math.Simd.load(&chunk.shuffle[0])
+                let chunk = ref GlyphAxisChunks[key]
+                let table = Math.Simd.load(ref chunk.shuffle[0])
                 let bytes = Math.Simd.load(data.buffer + offset)
                 let words = cast #bit(Math.Simd.S16x8, Math.Simd.shuffle(bytes, table))
                 let signs = cast #bit(Math.Simd.S16x8, Math.Simd.align(table, table, 8))
@@ -163,7 +163,7 @@ private const GlyfCoordinateBytes: [64] u8 = #run
     return sizes
 }
 
-func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPpem: u16) fail
+func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPpem: u16) fail
 {
     if glyphData.count < 10
     {
@@ -234,7 +234,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPp
     {
         if pointCount - i >= 4 and glyphData.count - offset >= 4
         {
-            let packed = cast(const [*] u32, input + offset)[0]
+            let packed = cast([*] const u32, input + offset)[0]
             if (packed & 0x0808_0808) == 0
             {
                 // Each axis uses one byte for a short delta, two for a long delta,
@@ -302,8 +302,8 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPp
     }
 
     let points  = faceData.outlinePoints.emplaceAddress(pointCount)
-    let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, pointCount, &faceData.pointScaleX)
-    discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, pointCount, &faceData.pointScaleY)
+    let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, pointCount, ref faceData.pointScaleX)
+    discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, pointCount, ref faceData.pointScaleY)
 
     let contours = faceData.outlineContours.emplaceAddress(contourCount)
     for index in contourCount
@@ -351,7 +351,7 @@ private func translateGlyphPoints(points: [*] Vector, count: u64, dx, dy: f64)
     }
 }
 
-func appendCompositeGlyph(faceData: *FaceImpl, glyphData: const [..] u8, xPpem, yPpem: u16, depth: u32) fail
+func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPpem: u16, depth: u32) fail
 {
     if depth >= MAX_RECURSE
     {
@@ -516,18 +516,18 @@ func appendCharstringGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u
     var builder = OutlineBuilder.create(faceData, xPpem, yPpem, faceData.unitsPerEm)
     if faceData.outlineSource == .Cff
     {
-        discard try runType2Charstring(faceData.cffFont(), glyphIndex, &builder)
+        discard try runType2Charstring(faceData.cffFont(), glyphIndex, ref builder)
     }
     else
     {
-        discard try runType1Charstring(faceData.type1Font(), glyphIndex, &builder)
+        discard try runType1Charstring(faceData.type1Font(), glyphIndex, ref builder)
     }
 }
 
 func loadGlyphInternal(face: *Face, glyphIndex: u32) fail
 {
     let faceData = try getFaceImpl(face)
-    let slot     = &face.glyph
+    let slot     = ref face.glyph
     clearOutline(slot)
     clearBitmap(slot)
 

@@ -40,15 +40,15 @@ namespace LinuxSelection
 
     struct Service
     {
-        library:                                   *void?
-        connection:                                *void?
+        library:                                   maybe *void
+        connection:                                maybe *void
         window:                                    u32
         root:                                      u32
         targets:                                   u32
         incr:                                      u32
         property:                                  u32
         clipboard:                                 u32
-        allocator:                                 IAllocator?
+        allocator:                                 maybe IAllocator
         thread:                                    Threading.Thread
         payloads:                                  Array!{Payload}
         transfers:                                 Array!{Transfer}
@@ -87,7 +87,7 @@ namespace LinuxSelection
     var mutex:   Swag.Mutex
     private var stopping: bool
 
-    private func(T) symbol(library: *void, name: string)->T fail
+    private func symbol!{T}(library: *void, name: string)->T fail
     {
         let address = Linux.dlsym(library, name.buffer)
         if not address
@@ -164,7 +164,7 @@ namespace LinuxSelection
                                                        2,
                                                        0,
                                                        1 << 11,
-                                                       &mask))
+                                                       ref mask))
         {
             return 0
         }
@@ -172,9 +172,9 @@ namespace LinuxSelection
         return id
     }
 
-    func find(selection, target: u32)->*Payload?
+    func find(selection, target: u32)->maybe *Payload
     {
-        for &payload in service.payloads where payload.selection == selection and payload.target == target
+        for ref payload in service.payloads where payload.selection == selection and payload.target == target
         {
             return payload
         }
@@ -199,7 +199,7 @@ namespace LinuxSelection
     {
         // SendEvent reads exactly 32 bytes; the native notification struct itself is only 24.
         var packet: [32] u8
-        let reply = cast(*Linux.xcb_selection_notify_event_t, cast(*void, &packet[0]))
+        let reply = cast(*Linux.xcb_selection_notify_event_t, cast(*void, ref packet[0]))
         reply.response_type = Linux.XCB_SELECTION_NOTIFY
         reply.time          = request.time
         reply.requestor     = request.requestor
@@ -287,7 +287,7 @@ namespace LinuxSelection
         }
 
         let mask = 1 << 22_u32
-        if not check(service.xcb_change_window_attributes_checked(unwrap service.connection, request.requestor, 1 << 11, &mask))
+        if not check(service.xcb_change_window_attributes_checked(unwrap service.connection, request.requestor, 1 << 11, ref mask))
         {
             notify(request, 0)
             return
@@ -313,7 +313,7 @@ namespace LinuxSelection
                                                               service.incr,
                                                               32,
                                                               1,
-                                                              &count))
+                                                              ref count))
         if ok
         {
             service.transfers.add(#move transfer)
@@ -331,7 +331,7 @@ namespace LinuxSelection
 
         for index in service.transfers.count
         {
-            let transfer = &service.transfers[index]
+            let transfer = ref service.transfers[index]
             if transfer.requestor != property.window or transfer.property != property.atom
             {
                 continue
@@ -358,11 +358,11 @@ namespace LinuxSelection
         case Linux.XCB_CLIENT_MESSAGE:
             if service.clientMessages.count < 64
             {
-                service.clientMessages.add(cast(*Linux.xcb_client_message_event_t, cast(*void, event))[])
+                service.clientMessages.add(deref cast(*Linux.xcb_client_message_event_t, cast(*void, event)))
             }
 
         case Linux.XCB_SELECTION_REQUEST:
-            serve(cast(*Linux.xcb_selection_request_event_t, cast(*void, event))[])
+            serve(deref cast(*Linux.xcb_selection_request_event_t, cast(*void, event)))
 
         case Linux.XCB_SELECTION_CLEAR:
             let cleared = cast(*Linux.xcb_selection_clear_event_t, cast(*void, event))
@@ -372,11 +372,11 @@ namespace LinuxSelection
             }
 
         case Linux.XCB_PROPERTY_NOTIFY:
-            advance(cast(*Linux.xcb_property_notify_event_t, cast(*void, event))[])
+            advance(deref cast(*Linux.xcb_property_notify_event_t, cast(*void, event)))
         }
     }
 
-    private func serviceThread(thread: const *Threading.Thread)
+    private func serviceThread(thread: *const Threading.Thread)
     {
         while not thread.requestEnd.isRaised()
         {
@@ -412,7 +412,7 @@ namespace LinuxSelection
             }
 
             var poll: Linux.pollfd = {fd: fd, events: Linux.POLLIN}
-            discard Linux.poll(&poll, 1, 100)
+            discard Linux.poll(ref poll, 1, 100)
         }
     }
 
@@ -469,7 +469,7 @@ namespace LinuxSelection
         service.xcb_delete_property_checked          = try symbol!{Linux.xcb_delete_property_checked_fn}(library, "xcb_delete_property_checked")
         service.xcb_get_file_descriptor              = try symbol!{Linux.xcb_get_file_descriptor_fn}(library, "xcb_get_file_descriptor")
         var screenIndex: s32
-        let connected = service.xcb_connect(null, &screenIndex)
+        let connected = service.xcb_connect(null, ref screenIndex)
         if not connected
         {
             fail Swag.SystemError{"cannot connect to the X11 selection server"}
@@ -485,7 +485,7 @@ namespace LinuxSelection
         var screens = service.xcb_setup_roots_iterator(service.xcb_get_setup(connection))
         for screenIndex
         {
-            service.xcb_screen_next(&screens)
+            service.xcb_screen_next(ref screens)
         }
 
         if not screens.data
@@ -511,7 +511,7 @@ namespace LinuxSelection
         service.transfers.allocator      = service.allocator
         service.requests.allocator       = service.allocator
         service.clientMessages.allocator = service.allocator
-        try service.thread.init(&serviceThread, tempAllocSize: 0)
+        try service.thread.init(ref serviceThread, tempAllocSize: 0)
         service.thread.context.allocator        = service.allocator
         service.thread.context.defaultAllocator = service.allocator
         try service.thread.start()
@@ -534,7 +534,7 @@ namespace LinuxSelection
                     targets.add(payload.target)
                 }
 
-                result.bytes.add(Swag.makeSlice(cast(const [*]u8, targets.storage()), targets.count * 4))
+                result.bytes.add(Swag.makeSlice(cast([*] const u8, targets.storage()), targets.count * 4))
                 result.type   = 4
                 result.format = 32
                 result.valid  = true
@@ -585,7 +585,7 @@ namespace LinuxSelection
             if not event
             {
                 var poll: Linux.pollfd = {fd: service.xcb_get_file_descriptor(unwrap service.connection), events: Linux.POLLIN}
-                discard Linux.poll(&poll, 1, 20)
+                discard Linux.poll(ref poll, 1, 20)
                 continue
             }
 
@@ -651,7 +651,7 @@ namespace LinuxSelection
                     return {}
                 }
 
-                let expected = cast(*u32, service.xcb_get_property_value(reply))[]
+                let expected = deref cast(*u32, service.xcb_get_property_value(reply))
                 if expected > MaxBytes
                 {
                     return {}
@@ -675,7 +675,7 @@ namespace LinuxSelection
                 result.format = reply.format
                 if count
                 {
-                    result.bytes.add(Swag.makeSlice(cast(const [*]u8, service.xcb_get_property_value(reply)), cast(u64, count)))
+                    result.bytes.add(Swag.makeSlice(cast([*] const u8, service.xcb_get_property_value(reply)), cast(u64, count)))
                 }
 
                 if not incremental or count == 0
@@ -693,7 +693,7 @@ namespace LinuxSelection
         }
     }
 
-    func publish(selection, target: u32, bytes: const [..]u8)->bool
+    func publish(selection, target: u32, bytes: [..] const u8)->bool
     {
         if bytes.count > MaxBytes
         {
@@ -720,7 +720,7 @@ namespace LinuxSelection
                     return false
                 }
 
-                let atoms     = cast(const [*]u32, targets.bytes.storage())
+                let atoms     = cast([*] const u32, targets.bytes.storage())
                 let multiple  = catch atom("MULTIPLE") orelse 0
                 let timestamp = catch atom("TIMESTAMP") orelse 0
                 for index in targets.bytes.count / 4
@@ -773,9 +773,9 @@ namespace LinuxSelection
             }
 
             forget(selection)
-            for &item in inherited
+            for ref item in inherited
             {
-                service.payloads.add(#move item[])
+                service.payloads.add(#move deref item)
             }
         }
 
@@ -817,7 +817,7 @@ namespace LinuxSelection
         return 0
     }
 
-    func complete(selection, target: u32, bytes: const [..]u8)
+    func complete(selection, target: u32, bytes: [..] const u8)
     {
         let published = owner(selection) == service.window and publish(selection, target, bytes)
         var index     = service.requests.count
@@ -966,7 +966,7 @@ namespace Clipboard
             return false
         }
 
-        let values = cast(const [*]u32, targets.bytes.storage())
+        let values = cast([*] const u32, targets.bytes.storage())
         for index in targets.bytes.count / 4 where values[index] == target
         {
             return true
@@ -990,7 +990,7 @@ namespace Clipboard
     }
 
     // Reports whether a typed payload matches `type`; a null type checks only format presence.
-    public func hasTypedData(fmt: ValueFormat, type: typeinfo?)->bool
+    public func hasTypedData(fmt: ValueFormat, type: maybe typeinfo)->bool
     {
         if g_Fake.enabled
         {
@@ -1019,7 +1019,7 @@ namespace Clipboard
     }
 
     // Publishes a copied typed payload without clearing other formats.
-    public func addTypedData(fmt: ValueFormat, type: typeinfo?, data: const [..]u8)
+    public func addTypedData(fmt: ValueFormat, type: maybe typeinfo, data: [..] const u8)
     {
         if g_Fake.enabled
         {
@@ -1037,7 +1037,7 @@ namespace Clipboard
     }
 
     // Returns a copied matching typed payload, or an empty array when the transfer fails or does not match.
-    public func getTypedData(fmt: ValueFormat, type: typeinfo?)->Array!{u8}
+    public func getTypedData(fmt: ValueFormat, type: maybe typeinfo)->Array!{u8}
     {
         if g_Fake.enabled
         {
@@ -1246,14 +1246,14 @@ namespace Clipboard
     }
 
     // Replaces the clipboard content with the files at `paths`, offered as a `text/uri-list`.
-    public func setFiles(paths: const [..] String)
+    public func setFiles(paths: [..] const String)
     {
         if g_Fake.enabled
         {
             fakeClear()
             for path in paths
             {
-                g_Fake.files.add(path[])
+                g_Fake.files.add(deref path)
             }
 
             return

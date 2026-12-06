@@ -4,7 +4,7 @@
 using Core
 
 // Speaker prose belongs to its slide. Notes-page thumbnails, footers and counters do not.
-func readSpeakerNotes(source: string, theme: const *SlideTheme)->String fail
+func readSpeakerNotes(source: string, theme: *const SlideTheme)->String fail
 {
     var result: String
     var scan   = Package.Scanner.create(source)
@@ -14,7 +14,7 @@ func readSpeakerNotes(source: string, theme: const *SlideTheme)->String fail
     while true
     {
         let at = scan.offset
-        if not scan.next(&token)
+        if not scan.next(ref token)
         {
             break
         }
@@ -36,7 +36,7 @@ func readSpeakerNotes(source: string, theme: const *SlideTheme)->String fail
             if not shape.hidden and (not shape.placeholder or shape.placeholderKind == "body")
             {
                 var images: Package.ImageCatalog
-                let text  = try SlideText.parse(shapeSource, &images, theme, 960, readerStyle: true)
+                let text  = try SlideText.parse(shapeSource, ref images, theme, 960, readerStyle: true)
                 var plain = text.plainText
                 plain.trim()
                 if not plain.isEmpty()

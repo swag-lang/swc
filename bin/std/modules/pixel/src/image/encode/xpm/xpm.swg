@@ -16,7 +16,7 @@ private struct Color
 
 internal struct Encoder {}
 
-private func colorKey(format: PixelFormat, pixel: const [*] u8)->u32 fail
+private func colorKey(format: PixelFormat, pixel: [*] const u8)->u32 fail
 {
     var red, green, blue: u8
     var transparent = false
@@ -88,7 +88,7 @@ private func colorKey(format: PixelFormat, pixel: const [*] u8)->u32 fail
 private func colorHash(key: u32)->u32 => (key * #wrap 0x9E3779B9_u32) >> 1
 
 #[Inline]
-private func findColorSlot(table: const [*] u64, mask: u64, key: u32)->u64
+private func findColorSlot(table: [*] const u64, mask: u64, key: u32)->u64
 {
     var slot  = cast(u64, colorHash(key)) & mask
     var entry = table[slot]
@@ -161,7 +161,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"X PixMap", ".xpm;.picon"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         if options
         {
@@ -212,7 +212,7 @@ internal impl IImageEncoder for Encoder
                 {
                     if colors.count * 2 >= indexTable.count
                     {
-                        growColorTable(&indexTable)
+                        growColorTable(ref indexTable)
                         slot = findColorSlot(indexTable.storage(), indexTable.count - 1, key)
                     }
 

@@ -7,13 +7,13 @@ using Core, Core.Errors
 //
 // The packet table comes from the file reader, so this proves the two halves agree: a frame the
 // index closed at the wrong byte does not decode.
-private func flacDecodeAll(sound: const *SoundFile)->Array!{u8} fail
+private func flacDecodeAll(sound: *const SoundFile)->Array!{u8} fail
 {
     let file  = try File.readAllBytes(sound.sourcePath())
     let bytes = file.toSlice()
 
     var codec: Flac.Codec
-    let itf:   IPacketCodec = &codec
+    let itf:   IPacketCodec = ref codec
     try itf.initialize(sound.decoderConfig.toSlice(), sound.sampleRateHz(), sound.numChannels())
 
     // The largest block a FLAC frame may carry, clause 8.
@@ -34,7 +34,7 @@ private func flacDecodeAll(sound: const *SoundFile)->Array!{u8} fail
     return result
 }
 
-private func flacTestHeaderCrc8(bytes: const [..] u8)->u8
+private func flacTestHeaderCrc8(bytes: [..] const u8)->u8
 {
     var crc = 0_u8
     for value in bytes
@@ -83,7 +83,7 @@ private func flacTestAppendBits(bytes: *Array!{u8}, bitCount: *u64, value: u64, 
 {
     for bit in count
     {
-        if not (bitCount[] & 7)
+        if not (deref bitCount & 7)
         {
             bytes.add(0)
         }
@@ -91,10 +91,10 @@ private func flacTestAppendBits(bytes: *Array!{u8}, bitCount: *u64, value: u64, 
         let shift = count - 1 - bit
         if (value >> shift) & 1
         {
-            bytes[bitCount[] >> 3] |= cast(u8, 1_u32 << (7 - cast(u32, bitCount[] & 7)))
+            bytes[deref bitCount >> 3] |= cast(u8, 1_u32 << (7 - cast(u32, deref bitCount & 7)))
         }
 
-        bitCount[] += 1
+        deref bitCount += 1
     }
 }
 
@@ -103,13 +103,13 @@ private func flacTestSetTotalSamples(bytes: *Array!{u8}, total: u64)
     var description = 0_u64
     for index in 18 until 26
     {
-        description = (description << 8) | bytes[][index]
+        description = (description << 8) | (deref bytes)[index]
     }
 
     let patched = (description & ~((1_u64 << 36) - 1)) | total
     for index in 8
     {
-        bytes[][18 + index] = cast(u8, (patched >> (56 - index * 8)) & 0xFF)
+        (deref bytes)[18 + index] = cast(u8, (patched >> (56 - index * 8)) & 0xFF)
     }
 }
 
@@ -203,18 +203,18 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
         frame.add(flacTestHeaderCrc8(frame.toSlice()))
 
         var bits = frame.count * 8
-        flacTestAppendBits(&frame, &bits, cast(u64, 0x10 + 2 * order), 8)
+        flacTestAppendBits(ref frame, ref bits, cast(u64, 0x10 + 2 * order), 8)
         var expected: [Frames] s16
         for sample in order
         {
             let value = Warmup[sample]
-            flacTestAppendBits(&frame, &bits, cast #bit(u16, value), 16)
+            flacTestAppendBits(ref frame, ref bits, cast #bit(u16, value), 16)
             expected[sample] = value
         }
 
-        flacTestAppendBits(&frame, &bits, 0, 2)     // Rice method 0.
-        flacTestAppendBits(&frame, &bits, 0, 4)     // One partition.
-        flacTestAppendBits(&frame, &bits, 0, 4)     // Rice parameter 0.
+        flacTestAppendBits(ref frame, ref bits, 0, 2)     // Rice method 0.
+        flacTestAppendBits(ref frame, ref bits, 0, 4)     // One partition.
+        flacTestAppendBits(ref frame, ref bits, 0, 4)     // Rice parameter 0.
         for sample in order until Frames
         {
             var value = 0_s64
@@ -235,12 +235,12 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
             }
 
             expected[sample] = cast(s16, value)
-            flacTestAppendBits(&frame, &bits, 1, 1)     // Zero residual.
+            flacTestAppendBits(ref frame, ref bits, 1, 1)     // Zero residual.
         }
 
         while bits & 7
         {
-            flacTestAppendBits(&frame, &bits, 0, 1)
+            flacTestAppendBits(ref frame, ref bits, 0, 1)
         }
 
         let checksum = Flac.frameCrc16(frame.toSlice())
@@ -248,11 +248,11 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
         frame.add(cast(u8, checksum & 0xFF))
 
         var codec:   Flac.Codec
-        let decoder: IPacketCodec = &codec
+        let decoder: IPacketCodec = ref codec
         let config = flacMonoTestConfig(cast(u8, Frames))
         expect decoder.initialize(config.toSlice(), 48_000, 1)
         var actual: [Frames] s16
-        let written = expect decoder.decodePacket(&actual[0], #sizeof(actual), frame.toSlice())
+        let written = expect decoder.decodePacket(ref actual[0], #sizeof(actual), frame.toSlice())
         Swag.require(written == #sizeof(actual))
         audioAssertSamples(cast([..] u8, actual), expected)
     }
@@ -296,13 +296,13 @@ private func flacLinearShiftFrame(shift: u32)->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
 
     var bitCount = frame.count * 8
-    flacTestAppendBits(&frame, &bitCount, 0x40, 8)     // Order-one linear predictor.
-    flacTestAppendBits(&frame, &bitCount, 1, 16)       // Warmup sample: 1.
+    flacTestAppendBits(ref frame, ref bitCount, 0x40, 8)     // Order-one linear predictor.
+    flacTestAppendBits(ref frame, ref bitCount, 1, 16)       // Warmup sample: 1.
     let fields = (1_u64 << 18) | (cast(u64, shift) << 13) | (1_u64 << 11) | 1
-    flacTestAppendBits(&frame, &bitCount, fields, 22)     // Precision 2, coefficient 1, zero residual.
+    flacTestAppendBits(ref frame, ref bitCount, fields, 22)     // Precision 2, coefficient 1, zero residual.
     while bitCount & 7
     {
-        flacTestAppendBits(&frame, &bitCount, 0, 1)
+        flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -324,25 +324,25 @@ private func flacOverflowingLinearShiftFrame()->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
 
     var bitCount = frame.count * 8
-    flacTestAppendBits(&frame, &bitCount, 0x7E, 8)     // Order-32 linear predictor.
+    flacTestAppendBits(ref frame, ref bitCount, 0x7E, 8)     // Order-32 linear predictor.
     for 32
     {
-        flacTestAppendBits(&frame, &bitCount, 0x7FFF_FFFF, 32)
+        flacTestAppendBits(ref frame, ref bitCount, 0x7FFF_FFFF, 32)
     }
 
-    flacTestAppendBits(&frame, &bitCount, 14, 4)           // Fifteen-bit coefficients.
-    flacTestAppendBits(&frame, &bitCount, 0b1_0000, 5)     // Signed QLP shift: -16.
+    flacTestAppendBits(ref frame, ref bitCount, 14, 4)           // Fifteen-bit coefficients.
+    flacTestAppendBits(ref frame, ref bitCount, 0b1_0000, 5)     // Signed QLP shift: -16.
     for 32
     {
-        flacTestAppendBits(&frame, &bitCount, 0x3FFF, 15)
+        flacTestAppendBits(ref frame, ref bitCount, 0x3FFF, 15)
     }
 
-    flacTestAppendBits(&frame, &bitCount, 0, 2)     // Rice residual coding.
-    flacTestAppendBits(&frame, &bitCount, 0, 4)     // One partition, Rice parameter 0.
-    flacTestAppendBits(&frame, &bitCount, 1, 1)     // Zero residual.
+    flacTestAppendBits(ref frame, ref bitCount, 0, 2)     // Rice residual coding.
+    flacTestAppendBits(ref frame, ref bitCount, 0, 4)     // One partition, Rice parameter 0.
+    flacTestAppendBits(ref frame, ref bitCount, 1, 1)     // Zero residual.
     while bitCount & 7
     {
-        flacTestAppendBits(&frame, &bitCount, 0, 1)
+        flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -360,30 +360,30 @@ private func flacOverflowingLinearAdditionFrame()->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
 
     var bitCount = frame.count * 8
-    flacTestAppendBits(&frame, &bitCount, 0x48, 8)     // Order-five linear predictor.
-    flacTestAppendBits(&frame, &bitCount, 1, 32)
+    flacTestAppendBits(ref frame, ref bitCount, 0x48, 8)     // Order-five linear predictor.
+    flacTestAppendBits(ref frame, ref bitCount, 1, 32)
     for 4
     {
-        flacTestAppendBits(&frame, &bitCount, 0x8000_0000, 32)
+        flacTestAppendBits(ref frame, ref bitCount, 0x8000_0000, 32)
     }
 
-    flacTestAppendBits(&frame, &bitCount, 14, 4)           // Fifteen-bit coefficients.
-    flacTestAppendBits(&frame, &bitCount, 0b1_0000, 5)     // Signed QLP shift: -16.
+    flacTestAppendBits(ref frame, ref bitCount, 14, 4)           // Fifteen-bit coefficients.
+    flacTestAppendBits(ref frame, ref bitCount, 0b1_0000, 5)     // Signed QLP shift: -16.
     for 4
     {
-        flacTestAppendBits(&frame, &bitCount, 0x4000, 15)     // Coefficient -16,384.
+        flacTestAppendBits(ref frame, ref bitCount, 0x4000, 15)     // Coefficient -16,384.
     }
 
-    flacTestAppendBits(&frame, &bitCount, 0x7FFF, 15)     // Coefficient -1.
+    flacTestAppendBits(ref frame, ref bitCount, 0x7FFF, 15)     // Coefficient -1.
 
     // The prediction is 2^63 - 65,536. The residual of 65,536 then overflows the signed sum.
-    flacTestAppendBits(&frame, &bitCount, 1, 2)     // Rice coding with a five-bit parameter.
-    flacTestAppendBits(&frame, &bitCount, 0, 4)     // One partition.
-    flacTestAppendBits(&frame, &bitCount, 17, 5)
-    flacTestAppendBits(&frame, &bitCount, 1 << 17, 19)
+    flacTestAppendBits(ref frame, ref bitCount, 1, 2)     // Rice coding with a five-bit parameter.
+    flacTestAppendBits(ref frame, ref bitCount, 0, 4)     // One partition.
+    flacTestAppendBits(ref frame, ref bitCount, 17, 5)
+    flacTestAppendBits(ref frame, ref bitCount, 1 << 17, 19)
     while bitCount & 7
     {
-        flacTestAppendBits(&frame, &bitCount, 0, 1)
+        flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -407,21 +407,21 @@ private func flac24BitStereoTestFrame()->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
 
     var bitCount = frame.count * 8
-    flacTestAppendBits(&frame, &bitCount, 0x02, 8)     // Verbatim left subframe.
+    flacTestAppendBits(ref frame, ref bitCount, 0x02, 8)     // Verbatim left subframe.
     for value in left
     {
-        flacTestAppendBits(&frame, &bitCount, cast(u64, cast #wrap (u32, value) & 0x00FF_FFFF), 24)
+        flacTestAppendBits(ref frame, ref bitCount, cast(u64, cast #wrap (u32, value) & 0x00FF_FFFF), 24)
     }
 
-    flacTestAppendBits(&frame, &bitCount, 0x02, 8)     // Verbatim right subframe.
+    flacTestAppendBits(ref frame, ref bitCount, 0x02, 8)     // Verbatim right subframe.
     for value in right
     {
-        flacTestAppendBits(&frame, &bitCount, cast(u64, cast #wrap (u32, value) & 0x00FF_FFFF), 24)
+        flacTestAppendBits(ref frame, ref bitCount, cast(u64, cast #wrap (u32, value) & 0x00FF_FFFF), 24)
     }
 
     while bitCount & 7
     {
-        flacTestAppendBits(&frame, &bitCount, 0, 1)
+        flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -442,13 +442,13 @@ private func flacWideMidSideFrame()->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
 
     var bitCount = frame.count * 8
-    flacTestAppendBits(&frame, &bitCount, 0, 8)                // Constant mid subframe.
-    flacTestAppendBits(&frame, &bitCount, 0xFFFF_FFFF, 32)     // Mid = -1.
-    flacTestAppendBits(&frame, &bitCount, 0, 8)                // Constant side subframe.
-    flacTestAppendBits(&frame, &bitCount, 0xFFFF_FFFF, 33)     // Side = 2^32 - 1.
+    flacTestAppendBits(ref frame, ref bitCount, 0, 8)                // Constant mid subframe.
+    flacTestAppendBits(ref frame, ref bitCount, 0xFFFF_FFFF, 32)     // Mid = -1.
+    flacTestAppendBits(ref frame, ref bitCount, 0, 8)                // Constant side subframe.
+    flacTestAppendBits(ref frame, ref bitCount, 0xFFFF_FFFF, 33)     // Side = 2^32 - 1.
     while bitCount & 7
     {
-        flacTestAppendBits(&frame, &bitCount, 0, 1)
+        flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -514,7 +514,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     Swag.require(sound.sampleEncoding() == .Flac)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
 
-    let decoded = expect flacDecodeAll(&sound)
+    let decoded = expect flacDecodeAll(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(sound.sampleFrameCount() * cast(u64, channels) * #sizeof(s16) == wanted.count)
     Swag.require(decoded.count == wanted.count)
@@ -562,26 +562,26 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
         // A zero-order fixed predictor leaves the Rice residuals as the output samples.
         var bitCount = frame.count * 8
-        flacTestAppendBits(&frame, &bitCount, 0x10, 8)
-        flacTestAppendBits(&frame, &bitCount, wide ? 1 : 0, 2)
-        flacTestAppendBits(&frame, &bitCount, 0, 4)     // One partition.
-        flacTestAppendBits(&frame, &bitCount, cast(u64, parameter), wide ? 5 : 4)
+        flacTestAppendBits(ref frame, ref bitCount, 0x10, 8)
+        flacTestAppendBits(ref frame, ref bitCount, wide ? 1 : 0, 2)
+        flacTestAppendBits(ref frame, ref bitCount, 0, 4)     // One partition.
+        flacTestAppendBits(ref frame, ref bitCount, cast(u64, parameter), wide ? 5 : 4)
         for sample in Samples
         {
             let twice = cast(u64, Math.abs(cast(s32, sample))) << (inputShift + 1)
             let code  = sample < 0 ? twice - 1 : twice
             for code >> parameter
             {
-                flacTestAppendBits(&frame, &bitCount, 0, 1)
+                flacTestAppendBits(ref frame, ref bitCount, 0, 1)
             }
 
-            flacTestAppendBits(&frame, &bitCount, 1, 1)
-            flacTestAppendBits(&frame, &bitCount, code & remainderMask, parameter)
+            flacTestAppendBits(ref frame, ref bitCount, 1, 1)
+            flacTestAppendBits(ref frame, ref bitCount, code & remainderMask, parameter)
         }
 
         while bitCount & 7
         {
-            flacTestAppendBits(&frame, &bitCount, 0, 1)
+            flacTestAppendBits(ref frame, ref bitCount, 0, 1)
         }
 
         let checksum = Flac.frameCrc16(frame.toSlice())
@@ -589,11 +589,11 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         frame.add(cast(u8, checksum & 0xFF))
 
         var codec:   Flac.Codec
-        let decoder: IPacketCodec = &codec
+        let decoder: IPacketCodec = ref codec
         let config = flacMonoTestConfig(cast(u8, Samples.count), depth: wide ? 24 : 16)
         expect decoder.initialize(config.toSlice(), 48_000, 1)
         var decoded: [Samples.count] s16
-        let bytes = expect decoder.decodePacket(cast([*] void, &decoded[0]), #sizeof(decoded), frame.toSlice())
+        let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice())
         Swag.require(bytes == #sizeof(decoded))
         for index in Samples.count
         {
@@ -601,7 +601,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         }
 
         var error: Swag.Error
-        discard catch decoder.decodePacket(cast([*] void, &decoded[0]), #sizeof(decoded), frame.toSlice()[until frame.count - 9]) as error
+        discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice()[until frame.count - 9]) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -610,13 +610,13 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacWideStereoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 2)
 
     var decoded: [2] s16
     let frame = flacWideMidSideFrame()
-    let bytes = expect decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), frame.toSlice())
+    let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice())
     Swag.require(bytes == 2 * #sizeof(s16))
     Swag.require(decoded[0] == Swag.S16.Max and decoded[1] == Swag.S16.Min)
 }
@@ -625,13 +625,13 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flac24BitStereoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 2)
 
     var decoded: [12] s16
     let frame = flac24BitStereoTestFrame()
-    let bytes = expect decoder.decodePacket(cast([*] void, &decoded[0]), 12 * #sizeof(s16), frame.toSlice())
+    let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), 12 * #sizeof(s16), frame.toSlice())
     Swag.require(bytes == 12 * #sizeof(s16))
     audioAssertSamples(cast([..] u8, decoded), [
         32767_s16, -32768_s16,
@@ -646,26 +646,26 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacMonoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 1)
 
     var decoded: [2] s16
     let frame = flacLinearShiftFrame(0b1_1111)     // -1.
-    let bytes = expect decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), frame.toSlice())
+    let bytes = expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice())
     Swag.require(bytes == 2 * #sizeof(s16))
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 2_s16])
 
     let rightShiftFrame = flacLinearShiftFrame(1)
-    discard expect decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), rightShiftFrame.toSlice())
+    discard expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), rightShiftFrame.toSlice())
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 0_s16])
 
     let minShiftFrame = flacLinearShiftFrame(0b1_0000)     // -16, the signed field's lower bound.
-    discard expect decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), minShiftFrame.toSlice())
+    discard expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), minShiftFrame.toSlice())
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 32767_s16])
 
     let maxShiftFrame = flacLinearShiftFrame(0b0_1111)     // +15, the signed field's upper bound.
-    discard expect decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), maxShiftFrame.toSlice())
+    discard expect decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), maxShiftFrame.toSlice())
     audioAssertSamples(cast([..] u8, decoded), [1_s16, 0_s16])
 }
 
@@ -681,30 +681,30 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     frame.add([0xFF_u8, 0xF9, 0x60, 0, 0, cast(u8, Frames - 1)])
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
     var bits = frame.count * 8
-    flacTestAppendBits(&frame, &bits, 0x46, 8)     // Order-four LPC subframe.
+    flacTestAppendBits(ref frame, ref bits, 0x46, 8)     // Order-four LPC subframe.
     for sample in Warmup
     {
-        flacTestAppendBits(&frame, &bits, cast #wrap(u64, sample) & 0xFF_FFFF, 24)
+        flacTestAppendBits(ref frame, ref bits, cast #wrap(u64, sample) & 0xFF_FFFF, 24)
     }
 
-    flacTestAppendBits(&frame, &bits, 4, 4)     // Five-bit coefficients.
-    flacTestAppendBits(&frame, &bits, 2, 5)     // Right shift by two.
+    flacTestAppendBits(ref frame, ref bits, 4, 4)     // Five-bit coefficients.
+    flacTestAppendBits(ref frame, ref bits, 2, 5)     // Right shift by two.
     for tap in Taps
     {
-        flacTestAppendBits(&frame, &bits, cast #wrap(u64, tap) & 31, 5)
+        flacTestAppendBits(ref frame, ref bits, cast #wrap(u64, tap) & 31, 5)
     }
 
-    flacTestAppendBits(&frame, &bits, 0, 6)      // Rice coding with one partition.
-    flacTestAppendBits(&frame, &bits, 15, 4)     // Escape to fixed-width residuals.
-    flacTestAppendBits(&frame, &bits, 8, 5)
+    flacTestAppendBits(ref frame, ref bits, 0, 6)      // Rice coding with one partition.
+    flacTestAppendBits(ref frame, ref bits, 15, 4)     // Escape to fixed-width residuals.
+    flacTestAppendBits(ref frame, ref bits, 8, 5)
     for value in Residual
     {
-        flacTestAppendBits(&frame, &bits, cast #wrap(u64, value) & 255, 8)
+        flacTestAppendBits(ref frame, ref bits, cast #wrap(u64, value) & 255, 8)
     }
 
     while bits & 7
     {
-        flacTestAppendBits(&frame, &bits, 0, 1)
+        flacTestAppendBits(ref frame, ref bits, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -712,11 +712,11 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     frame.add(cast(u8, checksum & 0xFF))
 
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacMonoTestConfig(cast(u8, Frames), depth: 24)
     expect decoder.initialize(config.toSlice(), 48_000, 1)
     var decoded: [Frames] s16
-    let written = expect decoder.decodePacket(cast([*] void, &decoded[0]), #sizeof(decoded), frame.toSlice())
+    let written = expect decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice())
     Swag.require(written == #sizeof(decoded))
     audioAssertSamples(cast([..] u8, decoded), [4687_s16, -2735, 7812, -3907, -6934, 829, -2735, -1355, 3680, 1080, 648, 1651, -907])
 }
@@ -740,28 +740,28 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var expected: [Frames * Channels] s16
     for channel in Channels
     {
-        flacTestAppendBits(&frame, &bits, 0x10, 8)     // Order-zero fixed predictor.
-        flacTestAppendBits(&frame, &bits, 1, 2)        // Rice2 residuals.
-        flacTestAppendBits(&frame, &bits, 0, 4)        // One partition.
-        flacTestAppendBits(&frame, &bits, Parameter, 5)
+        flacTestAppendBits(ref frame, ref bits, 0x10, 8)     // Order-zero fixed predictor.
+        flacTestAppendBits(ref frame, ref bits, 1, 2)        // Rice2 residuals.
+        flacTestAppendBits(ref frame, ref bits, 0, 4)        // One partition.
+        flacTestAppendBits(ref frame, ref bits, Parameter, 5)
         for sample in Frames
         {
             let value = channel ? cast(s64, channel * 10 + sample) - 20 : Wide[sample]
             let code  = value < 0 ? cast(u64, -value) * 2 - 1 : cast(u64, value) * 2
             for code >> Parameter
             {
-                flacTestAppendBits(&frame, &bits, 0, 1)
+                flacTestAppendBits(ref frame, ref bits, 0, 1)
             }
 
-            flacTestAppendBits(&frame, &bits, 1, 1)
-            flacTestAppendBits(&frame, &bits, code & Mask, Parameter)
+            flacTestAppendBits(ref frame, ref bits, 1, 1)
+            flacTestAppendBits(ref frame, ref bits, code & Mask, Parameter)
             expected[sample * Channels + channel] = cast(s16, Math.clamp(value, -32768_s64, 32767_s64))
         }
     }
 
     while bits & 7
     {
-        flacTestAppendBits(&frame, &bits, 0, 1)
+        flacTestAppendBits(ref frame, ref bits, 0, 1)
     }
 
     let checksum = Flac.frameCrc16(frame.toSlice())
@@ -769,10 +769,10 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     frame.add(cast(u8, checksum & 0xFF))
 
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     expect decoder.initialize(config.toSlice(), 48_000, Channels)
     var actual: [Frames * Channels] s16
-    let written = expect decoder.decodePacket(&actual[0], #sizeof(actual), frame.toSlice())
+    let written = expect decoder.decodePacket(ref actual[0], #sizeof(actual), frame.toSlice())
     Swag.require(written == #sizeof(actual))
     audioAssertSamples(cast([..] u8, actual), expected)
 }
@@ -787,7 +787,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var config = flacWideStereoTestConfig()
     config[1] = cast(u8, Frames)
     config[3] = cast(u8, Frames)
-    flacTestSetTotalSamples(&config, Frames)
+    flacTestSetTotalSamples(ref config, Frames)
 
     for assignment in [0x10_u8, 0x80]
     {
@@ -795,24 +795,24 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         frame.add([0xFF_u8, 0xF9, 0x60, assignment, 0, cast(u8, Frames - 1)])
         frame.add(flacTestHeaderCrc8(frame.toSlice()))
         var bits = frame.count * 8
-        flacTestAppendBits(&frame, &bits, 2, 8)     // Verbatim left subframe.
+        flacTestAppendBits(ref frame, ref bits, 2, 8)     // Verbatim left subframe.
         for sample in Left
         {
-            flacTestAppendBits(&frame, &bits, cast #wrap(u64, sample) & 0xFFFF_FFFF, 32)
+            flacTestAppendBits(ref frame, ref bits, cast #wrap(u64, sample) & 0xFFFF_FFFF, 32)
         }
 
-        flacTestAppendBits(&frame, &bits, 2, 8)
+        flacTestAppendBits(ref frame, ref bits, 2, 8)
         let width = assignment == 0x10 ? 32_u32 : 33
         let mask  = (1_u64 << width) - 1
         for index in Frames
         {
             let sample = assignment == 0x10 ? Right[index] : Left[index] - Right[index]
-            flacTestAppendBits(&frame, &bits, cast #wrap(u64, sample) & mask, width)
+            flacTestAppendBits(ref frame, ref bits, cast #wrap(u64, sample) & mask, width)
         }
 
         while bits & 7
         {
-            flacTestAppendBits(&frame, &bits, 0, 1)
+            flacTestAppendBits(ref frame, ref bits, 0, 1)
         }
 
         let checksum = Flac.frameCrc16(frame.toSlice())
@@ -820,10 +820,10 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         frame.add(cast(u8, checksum & 0xFF))
 
         var codec:   Flac.Codec
-        let decoder: IPacketCodec = &codec
+        let decoder: IPacketCodec = ref codec
         expect decoder.initialize(config.toSlice(), 48_000, 2)
         var decoded: [Frames * 2] s16
-        let written = expect decoder.decodePacket(&decoded[0], #sizeof(decoded), frame.toSlice())
+        let written = expect decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice())
         Swag.require(written == #sizeof(decoded))
         for index in Frames
         {
@@ -832,7 +832,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         }
 
         var errorOutcome: Swag.Error
-        discard catch decoder.decodePacket(&decoded[0], #sizeof(decoded), frame.toSlice()[until frame.count - 6]) as errorOutcome
+        discard catch decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice()[until frame.count - 6]) into errorOutcome
         Swag.require(errorOutcome.value() is InvalidFormatError)
     }
 }
@@ -852,32 +852,32 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     frame.add([0xFF_u8, 0xF8, 0x6A, 0x98, 0, 10])
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
     var bits = frame.count * 8
-    flacTestAppendBits(&frame, &bits, 0x44, 8)     // Order-three predictor on the 17-bit side channel.
+    flacTestAppendBits(ref frame, ref bits, 0x44, 8)     // Order-three predictor on the 17-bit side channel.
     for 3
     {
-        flacTestAppendBits(&frame, &bits, 0, 17)
+        flacTestAppendBits(ref frame, ref bits, 0, 17)
     }
 
-    flacTestAppendBits(&frame, &bits, 1, 4)     // Two-bit coefficients.
-    flacTestAppendBits(&frame, &bits, 0, 5)     // No prediction shift.
-    flacTestAppendBits(&frame, &bits, 1, 2)
-    flacTestAppendBits(&frame, &bits, 0, 4)
-    flacTestAppendBits(&frame, &bits, 0, 6)      // Rice method 0, one partition.
-    flacTestAppendBits(&frame, &bits, 15, 4)     // Raw residuals.
-    flacTestAppendBits(&frame, &bits, 17, 5)
+    flacTestAppendBits(ref frame, ref bits, 1, 4)     // Two-bit coefficients.
+    flacTestAppendBits(ref frame, ref bits, 0, 5)     // No prediction shift.
+    flacTestAppendBits(ref frame, ref bits, 1, 2)
+    flacTestAppendBits(ref frame, ref bits, 0, 4)
+    flacTestAppendBits(ref frame, ref bits, 0, 6)      // Rice method 0, one partition.
+    flacTestAppendBits(ref frame, ref bits, 15, 4)     // Raw residuals.
+    flacTestAppendBits(ref frame, ref bits, 17, 5)
     for delta in [1_u64, 1, 1, 1, 32764, 0, 0x18000, 8]
     {
-        flacTestAppendBits(&frame, &bits, delta, 17)
+        flacTestAppendBits(ref frame, ref bits, delta, 17)
     }
 
-    flacTestAppendBits(&frame, &bits, 0, 8)     // Constant right channel.
-    flacTestAppendBits(&frame, &bits, 0xC000, 16)
+    flacTestAppendBits(ref frame, ref bits, 0, 8)     // Constant right channel.
+    flacTestAppendBits(ref frame, ref bits, 0xC000, 16)
 
     var codec: Flac.Codec
-    let itf:   IPacketCodec = &codec
+    let itf:   IPacketCodec = ref codec
     expect itf.initialize(config.toSlice(), 48_000, 2)
     var pcm: [22] s16
-    let produced = expect itf.decodePacket(&pcm[0], #sizeof(pcm), frame.toSlice())
+    let produced = expect itf.decodePacket(ref pcm[0], #sizeof(pcm), frame.toSlice())
     Swag.require(produced == #sizeof(pcm))
     const Left: [11] s16 = [-16384, -16384, -16384, -16383, -16382, -16381, -16380, 16384, 16384, -16384, -16376]
     for index in Left.count
@@ -891,14 +891,14 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacLinearOverflowTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 1)
 
     var decoded:      [33] s16
     let frame = flacOverflowingLinearShiftFrame()
     var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, &decoded[0]), 33 * #sizeof(s16), frame.toSlice()) as errorOutcome
+    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 33 * #sizeof(s16), frame.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 
@@ -906,14 +906,14 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacLinearOverflowTestConfig(6)
     expect decoder.initialize(config.toSlice(), 48_000, 1)
 
     var decoded:      [6] s16
     let frame = flacOverflowingLinearAdditionFrame()
     var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, &decoded[0]), 6 * #sizeof(s16), frame.toSlice()) as errorOutcome
+    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 6 * #sizeof(s16), frame.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 
@@ -921,14 +921,14 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacWideStereoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 2)
 
     var decoded:      [2] s16
     let frame = flacFrameWithInvalidSampleNumberPrefix()
     var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), frame.toSlice()) as errorOutcome
+    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 
     // The container index must reject the same invalid prefix before exposing a packet.
@@ -945,7 +945,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     fileBytes.add(frame.toSlice())
     expect File.writeAllBytes(path.toString(), fileBytes.toSlice())
 
-    discard catch SoundFile.load(path.toString()) as errorOutcome
+    discard catch SoundFile.load(path.toString()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 
@@ -953,14 +953,14 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     var codec:   Flac.Codec
-    let decoder: IPacketCodec = &codec
+    let decoder: IPacketCodec = ref codec
     let config = flacWideStereoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 2)
 
     var decoded:      [2] s16
     let frame = flacFrameWithInvalidSampleNumberContinuation()
     var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, &decoded[0]), 2 * #sizeof(s16), frame.toSlice()) as errorOutcome
+    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
@@ -976,7 +976,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     fileBytes.add(frame.toSlice())
     expect File.writeAllBytes(path.toString(), fileBytes.toSlice())
 
-    discard catch SoundFile.load(path.toString()) as errorOutcome
+    discard catch SoundFile.load(path.toString()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 
@@ -1005,7 +1005,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     bytes.add("fLaC")
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) as errOutcome
+    discard catch SoundFile.load(path.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -1053,11 +1053,11 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     {
         var bytes: Array!{u8}
         bytes.add(source.toSlice())
-        flacTestSetTotalSamples(&bytes, total)
+        flacTestSetTotalSamples(ref bytes, total)
         expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
         var error: Swag.Error
-        discard catch SoundFile.load(path.toString()) as error
+        discard catch SoundFile.load(path.toString()) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -1075,7 +1075,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) as error
+    discard catch SoundFile.load(path.toString()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -1087,13 +1087,13 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size != 0)
 
     let wanted = expect File.readAllBytes(audioGetTestDataPath("flac-5.1-48000.pcm").toString())
-    let bytes  = cast(const [*] u8, unwrap decoded.buffer)
+    let bytes  = cast([*] const u8, unwrap decoded.buffer)
     let count  = Math.min(cast(u64, decoded.size), wanted.count)
     for index in count
     {
@@ -1139,12 +1139,12 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     Swag.require(sound.sampleFrameCount() == original.sampleFrameCount())
 
     var reference, decoded: Array!{s16}
-    expect original.decodePcm16(func|&reference|(part)
+    expect original.decodePcm16(func|ref reference|(part)
     {
         reference.add(part)
         return true
     })
-    expect sound.decodePcm16(func|&decoded|(part)
+    expect sound.decodePcm16(func|ref decoded|(part)
     {
         decoded.add(part)
         return true
@@ -1164,7 +1164,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         let frames   = cast(u64, packet.sampleFrameCount)
         let samples  = frames * channels
         var reference: Array!{s16}
-        expect original.decodePcm16(0, frames, func|&reference|(part)
+        expect original.decodePcm16(0, frames, func|ref reference|(part)
         {
             reference.add(part)
             return true
@@ -1190,7 +1190,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         var callbacks = 0_u64
         let caller    = Swag.getContext()
         let expected  = reference.toSlice()
-        expect source.decodePcm16(1, frames * packetCount - 2, func|&callbacks, caller, expected, channels, packetCount|(part)
+        expect source.decodePcm16(1, frames * packetCount - 2, func|ref callbacks, caller, expected, channels, packetCount|(part)
         {
             Swag.require(Swag.getContext() == caller)
             let first = callbacks == 0 ? cast(u64, channels) : 0
@@ -1211,7 +1211,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
                                                         packets.toSlice(),
                                                         original.decoderConfig.toSlice())
         callbacks = 0
-        expect indexed.decodePcm16(frames + 1, frames * (packetCount - 1) - 2, func|&callbacks, expected, channels, packetCount|(part)
+        expect indexed.decodePcm16(frames + 1, frames * (packetCount - 1) - 2, func|ref callbacks, expected, channels, packetCount|(part)
         {
             let first = callbacks == 0 ? cast(u64, channels) : 0
             let last  = callbacks + 2 == packetCount ? expected.count - channels : expected.count
@@ -1248,7 +1248,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
                                                    original.decoderConfig.toSlice())
 
     var callbacks = 0_u64
-    expect source.decodePcm16(func|&callbacks|(_)
+    expect source.decodePcm16(func|ref callbacks|(_)
     {
         callbacks += 1
         return callbacks == 1
@@ -1257,11 +1257,11 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 
     callbacks = 0
     var outcome: Swag.Error
-    catch source.decodePcm16(func|&callbacks|(_)
+    catch source.decodePcm16(func|ref callbacks|(_)
     {
         callbacks += 1
         return true
-    }) as outcome
+    }) into outcome
     Swag.require(callbacks == invalidAt)
     Swag.require(outcome.value() is InvalidFormatError)
 
@@ -1276,11 +1276,11 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
                                                     original.decoderConfig.toSlice())
     callbacks = 0
     var firstError: Swag.Error
-    catch invalid.decodePcm16(func|&callbacks|(_)
+    catch invalid.decodePcm16(func|ref callbacks|(_)
     {
         callbacks += 1
         return true
-    }) as firstError
+    }) into firstError
     Swag.require(callbacks == 0)
     Swag.require(firstError.value() is InvalidFormatError)
 }

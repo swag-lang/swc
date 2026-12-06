@@ -22,7 +22,7 @@ func writeBgraPixel(dst: [*] u8, b, g, r, a: u8)
     dst[3] = a
 }
 
-func writePalettePixel(dst: [*] u8, palette: const [*] u8, paletteEntrySize, index: u32)
+func writePalettePixel(dst: [*] u8, palette: [*] const u8, paletteEntrySize, index: u32)
 {
     let entry = palette + cast(u64, index) * paletteEntrySize
     writeBgrPixel(dst, entry[0], entry[1], entry[2])
@@ -43,7 +43,7 @@ func writeMaskedPixel(dst: [*] u8, pixel: u32, masks: Masks, hasAlpha: bool)
     }
 }
 
-func packedIndex(src: const [*] u8, bitCount: u16, x: s32)->u32
+func packedIndex(src: [*] const u8, bitCount: u16, x: s32)->u32
 {
     switch bitCount
     {
@@ -59,7 +59,7 @@ func packedIndex(src: const [*] u8, bitCount: u16, x: s32)->u32
     }
 }
 
-func makePackedPalette(palette: const [*] u8, entrySize, count: u32)->[256] u32
+func makePackedPalette(palette: [*] const u8, entrySize, count: u32)->[256] u32
 {
     var colors: [256] u32
     var entry = palette
@@ -75,11 +75,11 @@ func makePackedPalette(palette: const [*] u8, entrySize, count: u32)->[256] u32
 #[Swag.Inline]
 func writePackedBgr(destination: [*] u8, color: u32)
 {
-    cast(*u16, destination)[] = cast(u16, (color & 0xFFFF))
+    deref cast(*u16, destination) = cast(u16, (color & 0xFFFF))
     destination[2] = cast(u8, (color >> 16))
 }
 
-private func makeBinaryPatterns(colors: const [*] u32)->[16] Math.Simd.U8x16
+private func makeBinaryPatterns(colors: [*] const u32)->[16] Math.Simd.U8x16
 {
     var result: #returntype
     for pattern in 16
@@ -87,7 +87,7 @@ private func makeBinaryPatterns(colors: const [*] u32)->[16] Math.Simd.U8x16
         var bytes: [16] u8
         for pixel in 4
         {
-            writePackedBgr(cast([*] u8, &bytes[pixel * 3]), colors[(pattern >> (3 - pixel)) & 1])
+            writePackedBgr(cast([*] u8, ref bytes[pixel * 3]), colors[(pattern >> (3 - pixel)) & 1])
         }
 
         result[pattern] = cast(Math.Simd.U8x16, bytes)
@@ -96,7 +96,7 @@ private func makeBinaryPatterns(colors: const [*] u32)->[16] Math.Simd.U8x16
     return result
 }
 
-func makePalettePairs(colors: const [*] u32)->[256] u64
+func makePalettePairs(colors: [*] const u32)->[256] u64
 {
     var pairs: #returntype
     for value in 256
@@ -107,7 +107,7 @@ func makePalettePairs(colors: const [*] u32)->[256] u64
     return pairs
 }
 
-private func decodePalette1Row(source: const [*] u8, destination: [*] u8, count: u64, colors: const [*] u32, patterns: const [*] Math.Simd.U8x16)
+private func decodePalette1Row(source: [*] const u8, destination: [*] u8, count: u64, colors: [*] const u32, patterns: [*] const Math.Simd.U8x16)
 {
     var src  = source
     var dst  = destination
@@ -128,7 +128,7 @@ private func decodePalette1Row(source: const [*] u8, destination: [*] u8, count:
     }
 }
 
-func decodePalette4Row(source: const [*] u8, destination: [*] u8, count: u64, colors: const [*] u32, pairs: const [*] u64)
+func decodePalette4Row(source: [*] const u8, destination: [*] u8, count: u64, colors: [*] const u32, pairs: [*] const u64)
 {
     var src  = source
     var dst  = destination
@@ -136,10 +136,10 @@ func decodePalette4Row(source: const [*] u8, destination: [*] u8, count: u64, co
     while left >= 9
     {
         // Each following pair or tail pixel overwrites the extra two bytes.
-        cast(*u64, dst)[]        = pairs[src[0]]
-        cast(*u64, (dst + 6))[]  = pairs[src[1]]
-        cast(*u64, (dst + 12))[] = pairs[src[2]]
-        cast(*u64, (dst + 18))[] = pairs[src[3]]
+        deref cast(*u64, dst)        = pairs[src[0]]
+        deref cast(*u64, (dst + 6))  = pairs[src[1]]
+        deref cast(*u64, (dst + 12)) = pairs[src[2]]
+        deref cast(*u64, (dst + 18)) = pairs[src[3]]
         src                      += 4
         dst                      += 24
         left                     -= 8
@@ -148,7 +148,7 @@ func decodePalette4Row(source: const [*] u8, destination: [*] u8, count: u64, co
     while left >= 3
     {
         // The next pixel overwrites the two high bytes covered by this store.
-        cast(*u64, dst)[] = pairs[src[0]]
+        deref cast(*u64, dst) = pairs[src[0]]
         src  += 1
         dst  += 6
         left -= 2
@@ -165,7 +165,7 @@ func decodePalette4Row(source: const [*] u8, destination: [*] u8, count: u64, co
     }
 }
 
-func decodePalette8Row(source: const [*] u8, destination: [*] u8, count: u64, colors: const [*] u32)
+func decodePalette8Row(source: [*] const u8, destination: [*] u8, count: u64, colors: [*] const u32)
 {
     var src  = source
     var dst  = destination
@@ -176,8 +176,8 @@ func decodePalette8Row(source: const [*] u8, destination: [*] u8, count: u64, co
         let last  = cast(u64, colors[src[2]]) | (cast(u64, colors[src[3]]) << 24)
 
         // The next pixel overwrites the two bytes beyond this block.
-        cast(*u64, dst)[]       = first
-        cast(*u64, (dst + 6))[] = last
+        deref cast(*u64, dst)       = first
+        deref cast(*u64, (dst + 6)) = last
         src                     += 4
         dst                     += 12
         left                    -= 4
@@ -185,13 +185,13 @@ func decodePalette8Row(source: const [*] u8, destination: [*] u8, count: u64, co
 
     for pixel in left - 1
     {
-        cast(*u32, (dst + pixel * 3))[] = colors[src[pixel]]
+        deref cast(*u32, (dst + pixel * 3)) = colors[src[pixel]]
     }
 
     writePackedBgr(dst + (left - 1) * 3, colors[src[left - 1]])
 }
 
-private func makePaletteChannels(colors: const [*] u32)->[3] Math.Simd.U8x16
+private func makePaletteChannels(colors: [*] const u32)->[3] Math.Simd.U8x16
 {
     var bytes: [3][16] u8
     for index in 16
@@ -205,14 +205,14 @@ private func makePaletteChannels(colors: const [*] u32)->[3] Math.Simd.U8x16
     return [cast(Math.Simd.U8x16, bytes[0]), cast(Math.Simd.U8x16, bytes[1]), cast(Math.Simd.U8x16, bytes[2])]
 }
 
-private func decodePalette4Wide(source: const [*] u8, destination: [*] u8, width: u64, colors: const [*] u32, pairs: const [*] u64, channels: const [*] Math.Simd.U8x16)
+private func decodePalette4Wide(source: [*] const u8, destination: [*] u8, width: u64, colors: [*] const u32, pairs: [*] const u64, channels: [*] const Math.Simd.U8x16)
 {
     using Math.Simd
     var x: u64
     while width - x >= 16
     {
         var packed: u64
-        Memory.copy(&packed, source + x / 2, 8)
+        Memory.copy(ref packed, source + x / 2, 8)
         let bytes  = cast #bit(U8x16, splat(packed))
         let high   = cast #bit(U8x16, (cast #bit(U16x8, bytes) >> 4)) & 15_u8
         let low    = bytes & 15_u8
@@ -227,7 +227,7 @@ private func decodePalette4Wide(source: const [*] u8, destination: [*] u8, width
     decodePalette4Row(source + x / 2, destination + x * 3, width - x, colors, pairs)
 }
 
-func palette4RowFits(source: const [*] u8, count: u64, paletteCount: u32)->bool
+func palette4RowFits(source: [*] const u8, count: u64, paletteCount: u32)->bool
 {
     let pairs = count / 2
     let limit = Math.Simd.splat(cast(u8, paletteCount))
@@ -256,7 +256,7 @@ func palette4RowFits(source: const [*] u8, count: u64, paletteCount: u32)->bool
     return not (count & 1) or source[pairs] >> 4 < paletteCount
 }
 
-func palette8RowFits(source: const [*] u8, count: u64, paletteCount: u32)->bool
+func palette8RowFits(source: [*] const u8, count: u64, paletteCount: u32)->bool
 {
     let limit = Math.Simd.splat(cast(u8, paletteCount))
     var i     = 0_u64
@@ -278,7 +278,7 @@ func palette8RowFits(source: const [*] u8, count: u64, paletteCount: u32)->bool
     return true
 }
 
-private func palette1RowFits(source: const [*] u8, count: u64)->bool
+private func palette1RowFits(source: [*] const u8, count: u64)->bool
 {
     let bytes = count / 8
     for index in bytes where source[index]
@@ -290,7 +290,7 @@ private func palette1RowFits(source: const [*] u8, count: u64)->bool
     return not remaining or source[bytes] >> (8 - remaining) == 0
 }
 
-func decodePackedPalette(result: *Image, src, last: const [*] u8, palette: const [*] u8, paletteEntrySize, paletteCount: u32, bitCount: u16, topDown: bool) fail
+func decodePackedPalette(result: *Image, src, last: [*] const u8, palette: [*] const u8, paletteEntrySize, paletteCount: u32, bitCount: u16, topDown: bool) fail
 {
     let stride = rowStride(result.width, bitCount)
     try checkBuffer(src, last, stride * cast(u64, result.height))
@@ -322,7 +322,7 @@ func decodePackedPalette(result: *Image, src, last: const [*] u8, palette: const
     if cast(u64, result.width) * cast(u64, result.height) >= 512
     {
         let entries = makePackedPalette(palette, paletteEntrySize, paletteCount)
-        let colors  = cast(const [*] u32, &entries[0])
+        let colors  = cast([*] const u32, ref entries[0])
         var patterns: [16] Math.Simd.U8x16
         var pairs:    [256] u64
         var channels: [3] Math.Simd.U8x16
@@ -344,8 +344,8 @@ func decodePackedPalette(result: *Image, src, last: const [*] u8, palette: const
             let width  = cast(u64, result.width)
             switch bitCount
             {
-            case 1:  decodePalette1Row(srcRow, dst, width, colors, cast(const [*] Math.Simd.U8x16, &patterns[0]))
-            case 4:  decodePalette4Wide(srcRow, dst, width, colors, cast(const [*] u64, &pairs[0]), channels.buffer)
+            case 1:  decodePalette1Row(srcRow, dst, width, colors, cast([*] const Math.Simd.U8x16, ref patterns[0]))
+            case 4:  decodePalette4Wide(srcRow, dst, width, colors, cast([*] const u64, ref pairs[0]), channels.buffer)
             default: decodePalette8Row(srcRow, dst, width, colors)
             }
         }
@@ -366,7 +366,7 @@ func decodePackedPalette(result: *Image, src, last: const [*] u8, palette: const
     }
 }
 
-func decodeUncompressedDirect(result: *Image, src, last: const [*] u8, bitCount: u16, topDown: bool) fail
+func decodeUncompressedDirect(result: *Image, src, last: [*] const u8, bitCount: u16, topDown: bool) fail
 {
     let stride   = rowStride(result.width, bitCount)
     let rowBytes = cast(u64, result.width) * result.bytesPerPixel
@@ -379,7 +379,7 @@ func decodeUncompressedDirect(result: *Image, src, last: const [*] u8, bitCount:
     }
 }
 
-func decodeRegionRow(layout: const *Layout, region: ImageRegion, source: const [*] u8, target: [*] u8, width: s32) fail
+func decodeRegionRow(layout: *const Layout, region: ImageRegion, source: [*] const u8, target: [*] u8, width: s32) fail
 {
     let bits   = layout.header.biBitCount
     let direct = bits == 24 or (bits == 32 and layout.header.biCompression == BI_RGB)
@@ -410,12 +410,12 @@ func decodeRegionRow(layout: const *Layout, region: ImageRegion, source: const [
         }
         else if bits == 16
         {
-            let pixel = cast(const [*] u16, source)[x]
+            let pixel = cast([*] const u16, source)[x]
             writeMaskedPixel(destination, pixel, layout.masks, hasAlpha: false)
         }
         else
         {
-            let pixel = cast(const [*] u32, source)[x]
+            let pixel = cast([*] const u32, source)[x]
             writeMaskedPixel(destination, pixel, layout.masks, hasAlpha: true)
         }
 
@@ -471,7 +471,7 @@ func prepareRowDecoder16(masks: Masks)->RowDecoder16
     return {masks: masks}
 }
 
-func decode16Row(source: const [*] u8, destination: [*] u8, pixelCount: u64, decoder: const *RowDecoder16)
+func decode16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, decoder: *const RowDecoder16)
 {
     switch decoder.format
     {
@@ -490,8 +490,8 @@ func decode16Row(source: const [*] u8, destination: [*] u8, pixelCount: u64, dec
         let red   = decoder.red
         while count >= 16
         {
-            let first  = Math.Simd.load(cast(const [*] u16, src))
-            let second = Math.Simd.load(cast(const [*] u16, (src + 16)))
+            let first  = Math.Simd.load(cast([*] const u16, src))
+            let second = Math.Simd.load(cast([*] const u16, (src + 16)))
             let b      = packField16(first, second, blue)
             let g      = packField16(first, second, green)
             let r      = packField16(first, second, red)
@@ -503,7 +503,7 @@ func decode16Row(source: const [*] u8, destination: [*] u8, pixelCount: u64, dec
 
         for count
         {
-            let pixel = cast(const *u16, src)[]
+            let pixel = deref cast(*const u16, src)
             writeBgrPixel(dst, expandField16(pixel, blue), expandField16(pixel, green), expandField16(pixel, red))
             src += 2
             dst += 3
@@ -514,14 +514,14 @@ func decode16Row(source: const [*] u8, destination: [*] u8, pixelCount: u64, dec
         var dst = destination
         for pixelCount
         {
-            writeMaskedPixel(dst, cast(const *u16, src)[], decoder.masks, false)
+            writeMaskedPixel(dst, deref cast(*const u16, src), decoder.masks, false)
             src += 2
             dst += 3
         }
     }
 }
 
-func decode16(result: *Image, src, last: const [*] u8, masks: Masks, topDown: bool) fail
+func decode16(result: *Image, src, last: [*] const u8, masks: Masks, topDown: bool) fail
 {
     let stride = rowStride(result.width, 16)
     try checkBuffer(src, last, stride * cast(u64, result.height))
@@ -532,7 +532,7 @@ func decode16(result: *Image, src, last: const [*] u8, masks: Masks, topDown: bo
         let dstY   = topDown ? result.height - y - 1 : y
         let srcPix = src + stride * cast(u64, y)
         let dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
-        decode16Row(srcPix, dst, result.width, &decoder)
+        decode16Row(srcPix, dst, result.width, ref decoder)
     }
 }
 
@@ -619,7 +619,7 @@ private func byteFieldOrder(masks: Masks)->Math.Simd.U8x16
     return cast(Math.Simd.U8x16, order)
 }
 
-func decode32(result: *Image, src, last: const [*] u8, masks: Masks, topDown: bool) fail
+func decode32(result: *Image, src, last: [*] const u8, masks: Masks, topDown: bool) fail
 {
     let stride = rowStride(result.width, 32)
     try checkBuffer(src, last, stride * cast(u64, result.height))
@@ -660,7 +660,7 @@ func decode32(result: *Image, src, last: const [*] u8, masks: Masks, topDown: bo
         {
             while count >= 4
             {
-                let pixels = Math.Simd.load(cast(const [*] u32, srcPix))
+                let pixels = Math.Simd.load(cast([*] const u32, srcPix))
                 let b      = expandField32(pixels, blue)
                 let g      = expandField32(pixels, green) << 8
                 let r      = expandField32(pixels, red) << 16
@@ -674,7 +674,7 @@ func decode32(result: *Image, src, last: const [*] u8, masks: Masks, topDown: bo
 
         for count
         {
-            writeMaskedPixel(dst, cast(const *u32, srcPix)[], masks, true)
+            writeMaskedPixel(dst, deref cast(*const u32, srcPix), masks, true)
             srcPix += 4
             dst    += 4
         }

@@ -79,7 +79,7 @@ func day7B()
 
     for line in lines
     {
-        let handAndBid = Tokenize.split(line[], ' '_u8)
+        let handAndBid = Tokenize.split(deref line, ' '_u8)
 
         var hand: Card
         var mostFrequentRankCount = 0

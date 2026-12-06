@@ -103,7 +103,7 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
     return result
 }
 
-private func linearShadingComponents(source: const *LinearShadingFunction, value: f64)->[4] f64
+private func linearShadingComponents(source: *const LinearShadingFunction, value: f64)->[4] f64
 {
     let input = Math.clamp(value, source.domain[0], source.domain[1])
     var result: [4] f64
@@ -115,7 +115,7 @@ private func linearShadingComponents(source: const *LinearShadingFunction, value
     return result
 }
 
-private func linearShadingColor(source: const *LinearShadingFunction, value: f64)->Color
+private func linearShadingColor(source: *const LinearShadingFunction, value: f64)->Color
 {
     let result = linearShadingComponents(source, value)
     if source.channels == 1
@@ -131,7 +131,7 @@ private func linearShadingColor(source: const *LinearShadingFunction, value: f64
 }
 
 // A linear PDF function can acquire extra stops when its input or output reaches a clamp.
-private func addLinearShadingStops(brush: *Brush, source: const *LinearShadingFunction, first, last: f64)
+private func addLinearShadingStops(brush: *Brush, source: *const LinearShadingFunction, first, last: f64)
 {
     brush.addGradientStop(0, linearShadingColor(source, first))
     if first != last
@@ -263,7 +263,7 @@ private func clipShadingPolygon(polygon: *ShadingPolygon, nx, ny, offset: f64)
         before   = after
     }
 
-    polygon[] = clipped
+    deref polygon = clipped
 }
 
 // The brush owns display stops. The PDF values preserve the same continuous function on save.
@@ -473,12 +473,12 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
     let origin = nx * startX + ny * startY
     if not extend[0]
     {
-        clipShadingPolygon(&polygon, nx, ny, -origin)
+        clipShadingPolygon(ref polygon, nx, ny, -origin)
     }
 
     if not extend[1]
     {
-        clipShadingPolygon(&polygon, -nx, -ny, 1 + origin)
+        clipShadingPolygon(ref polygon, -nx, -ny, 1 + origin)
     }
 
     let bbox = parser.dictRaw(shading, "BBox")
@@ -492,10 +492,10 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
 
         let xOrigin = inverseX.x * tx + inverseX.y * ty
         let yOrigin = inverseY.x * tx + inverseY.y * ty
-        clipShadingPolygon(&polygon, inverseX.x, inverseX.y, -xOrigin - Math.min(box[0], box[2]))
-        clipShadingPolygon(&polygon, -inverseX.x, -inverseX.y, xOrigin + Math.max(box[0], box[2]))
-        clipShadingPolygon(&polygon, inverseY.x, inverseY.y, -yOrigin - Math.min(box[1], box[3]))
-        clipShadingPolygon(&polygon, -inverseY.x, -inverseY.y, yOrigin + Math.max(box[1], box[3]))
+        clipShadingPolygon(ref polygon, inverseX.x, inverseX.y, -xOrigin - Math.min(box[0], box[2]))
+        clipShadingPolygon(ref polygon, -inverseX.x, -inverseX.y, xOrigin + Math.max(box[0], box[2]))
+        clipShadingPolygon(ref polygon, inverseY.x, inverseY.y, -yOrigin - Math.min(box[1], box[3]))
+        clipShadingPolygon(ref polygon, -inverseY.x, -inverseY.y, yOrigin + Math.max(box[1], box[3]))
     }
 
     if polygon.count < 3
@@ -520,7 +520,7 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
     }
 
     path.close()
-    addLinearShadingStops(&brush, &source, domain[0], domain[1])
+    addLinearShadingStops(ref brush, ref source, domain[0], domain[1])
     result.shading.brush     = #move brush
     result.shading.isRadial  = radial
     result.shading.ctm       = ctm

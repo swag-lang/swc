@@ -10,7 +10,7 @@ using Net
 #main
 {
     var connection = try TcpStream.connect({address: [127, 0, 0, 1], port: 8080})
-    let request = cast(const [..] u8, "hello")
+    let request = cast([..] const u8, "hello")
     var offset = 0_u64
     while offset < request.count
     {
@@ -73,7 +73,7 @@ using Core, Net
 #main
 {
     var peer = try WebSocket.connect("example.com", 80, "/events")
-    try peer.sendFrame(.Text, cast(const [..] u8, "hello"))
+    try peer.sendFrame(.Text, cast([..] const u8, "hello"))
     let frame = try peer.receiveFrame()
     if frame.opcode == .Text {
         Console.println(cast(string, frame.payload.toSlice()))

@@ -23,7 +23,7 @@ public struct UnknownField
 //
 // The type must have a valid [[Core.Serialization.TagBinTypeId]] attribute or the call fails
 // with [[Core.Errors.SerializationError]].
-public func tagBinTypeId(type: const *Swag.TypeInfoStruct)->Guid128 fail
+public func tagBinTypeId(type: *const Swag.TypeInfoStruct)->Guid128 fail
 {
     let value = Reflection.attributeValue(type, Serialization.TagBinTypeId, "value")
     if value == null
@@ -33,7 +33,7 @@ public func tagBinTypeId(type: const *Swag.TypeInfoStruct)->Guid128 fail
 
     let text = assume cast (string, value)
     var result: Guid128
-    if not Guid128.tryParse(text, &result) or result.isNull()
+    if not Guid128.tryParse(text, ref result) or result.isNull()
     {
         fail SerializationError{"TagBin type ID must be a nonzero UUID"}
     }
@@ -45,7 +45,7 @@ public func tagBinTypeId(type: const *Swag.TypeInfoStruct)->Guid128 fail
 //
 // Fields excluded with Serialization.NoSerialize do not participate in the wire schema.
 // Missing, zero, or duplicate IDs fail with [[Core.Errors.SerializationError]].
-public func validateTagBinFieldIds(type: const *Swag.TypeInfoStruct) fail
+public func validateTagBinFieldIds(type: *const Swag.TypeInfoStruct) fail
 {
     var ids: Array!{u32}
     var unknownFieldSidecars = 0_u64
@@ -103,7 +103,7 @@ public func validateTagBinFieldIds(type: const *Swag.TypeInfoStruct) fail
 // Nested record schemas should also be validated with this helper. The returned ID is the
 // nonzero [[Core.Guid128]] written in the record envelope; invalid metadata fails with
 // [[Core.Errors.SerializationError]].
-public func validateTagBinSchema(type: const *Swag.TypeInfoStruct)->Guid128 fail
+public func validateTagBinSchema(type: *const Swag.TypeInfoStruct)->Guid128 fail
 {
     let typeId = try tagBinTypeId(type)
     try validateTagBinFieldIds(type)
@@ -115,7 +115,7 @@ public func validateTagBinSchema(type: const *Swag.TypeInfoStruct)->Guid128 fail
 // Each type must pass [[Core.Serialization.validateTagBinSchema]] and have a unique stable
 // [[Core.Serialization.TagBinTypeId]]. Invalid or duplicate schemas fail with
 // [[Core.Errors.SerializationError]].
-public func validateTagBinTypeSet(types: const [..] const *Swag.TypeInfoStruct) fail
+public func validateTagBinTypeSet(types: [..] const (*const Swag.TypeInfoStruct)) fail
 {
     var ids: Array!{Guid128}
     for type in types

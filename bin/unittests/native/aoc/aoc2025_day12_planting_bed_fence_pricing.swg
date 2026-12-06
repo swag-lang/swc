@@ -12,7 +12,7 @@ struct FencePricingReport
 
 func lineWidth(line: string)->u32
 {
-    return cast(u32, cast(const [..] u8, line).count)
+    return cast(u32, cast([..] const u8, line).count)
 }
 
 func cellIndex(x, y, width: u32)->u32
@@ -20,13 +20,13 @@ func cellIndex(x, y, width: u32)->u32
     return y * width + x
 }
 
-func cropAt(layout: const [..] string, x, y: u32)->u8
+func cropAt(layout: [..] const string, x, y: u32)->u8
 {
-    let row = cast(const [..] u8, layout[y])
+    let row = cast([..] const u8, layout[y])
     return row[x]
 }
 
-func analyzeFencePricing(layout: const [..] string)->FencePricingReport
+func analyzeFencePricing(layout: [..] const string)->FencePricingReport
 {
     let height     = cast(u32, layout.count)
     let width      = lineWidth(layout[0])

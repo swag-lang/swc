@@ -163,18 +163,18 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
     let descLength  = 12 + description.count + 1
     var profile: Array!{u8}
     profile.resize(descOffset + descLength)
-    putU32(&profile, 0, cast(u32, profile.count))
-    putAscii(&profile, 12, "mntr")
-    putAscii(&profile, 16, "RGB ")
-    putAscii(&profile, 20, "XYZ ")
-    putAscii(&profile, 36, "acsp")
-    putU32(&profile, 128, 1)
-    putAscii(&profile, 132, "desc")
-    putU32(&profile, 136, cast(u32, descOffset))
-    putU32(&profile, 140, cast(u32, descLength))
-    putAscii(&profile, descOffset, "desc")
-    putU32(&profile, descOffset + 8, cast(u32, description.count + 1))
-    putAscii(&profile, descOffset + 12, description)
+    putU32(ref profile, 0, cast(u32, profile.count))
+    putAscii(ref profile, 12, "mntr")
+    putAscii(ref profile, 16, "RGB ")
+    putAscii(ref profile, 20, "XYZ ")
+    putAscii(ref profile, 36, "acsp")
+    putU32(ref profile, 128, 1)
+    putAscii(ref profile, 132, "desc")
+    putU32(ref profile, 136, cast(u32, descOffset))
+    putU32(ref profile, 140, cast(u32, descLength))
+    putAscii(ref profile, descOffset, "desc")
+    putU32(ref profile, descOffset + 8, cast(u32, description.count + 1))
+    putAscii(ref profile, descOffset + 12, description)
 
     var record: ImageMetadata
     record.tag   = "ICC"
@@ -308,21 +308,21 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
     let fallbackTextLength = fallbackName.count * 2
     var fallbackProfile: Array!{u8}
     fallbackProfile.resize(fallbackTextOffset + fallbackTextLength)
-    putU32(&fallbackProfile, 0, cast(u32, fallbackProfile.count))
-    putAscii(&fallbackProfile, 12, "mntr")
-    putAscii(&fallbackProfile, 16, "RGB ")
-    putAscii(&fallbackProfile, 20, "XYZ ")
-    putAscii(&fallbackProfile, 36, "acsp")
-    putU32(&fallbackProfile, 128, 1)
-    putAscii(&fallbackProfile, 132, "desc")
-    putU32(&fallbackProfile, 136, 144)
-    putU32(&fallbackProfile, 140, cast(u32, fallbackProfile.count - 144))
-    putAscii(&fallbackProfile, 144, "mluc")
-    putU32(&fallbackProfile, 152, 1)
-    putU32(&fallbackProfile, 156, 12)
-    putAscii(&fallbackProfile, 160, "frFR")
-    putU32(&fallbackProfile, 164, cast(u32, fallbackTextLength))
-    putU32(&fallbackProfile, 168, cast(u32, fallbackTextOffset - 144))
+    putU32(ref fallbackProfile, 0, cast(u32, fallbackProfile.count))
+    putAscii(ref fallbackProfile, 12, "mntr")
+    putAscii(ref fallbackProfile, 16, "RGB ")
+    putAscii(ref fallbackProfile, 20, "XYZ ")
+    putAscii(ref fallbackProfile, 36, "acsp")
+    putU32(ref fallbackProfile, 128, 1)
+    putAscii(ref fallbackProfile, 132, "desc")
+    putU32(ref fallbackProfile, 136, 144)
+    putU32(ref fallbackProfile, 140, cast(u32, fallbackProfile.count - 144))
+    putAscii(ref fallbackProfile, 144, "mluc")
+    putU32(ref fallbackProfile, 152, 1)
+    putU32(ref fallbackProfile, 156, 12)
+    putAscii(ref fallbackProfile, 160, "frFR")
+    putU32(ref fallbackProfile, 164, cast(u32, fallbackTextLength))
+    putU32(ref fallbackProfile, 168, cast(u32, fallbackTextOffset - 144))
     for character, index in fallbackName
     {
         fallbackProfile[fallbackTextOffset + 2 * index]     = 0
@@ -374,7 +374,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
         malformedMlucTable.value = metadata.value
     }
 
-    putU32(&malformedMlucTable.value, 152, 65)     // More locale records than the inspection limit.
+    putU32(ref malformedMlucTable.value, 152, 65)     // More locale records than the inspection limit.
     var malformedMlucTableRecords: Array!{ImageMetadata}
     malformedMlucTableRecords.add(#move malformedMlucTable)
     var malformedMlucTableInfo: MediaInfoData
@@ -396,9 +396,9 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
 
     var badTableBytes: Array!{u8}
     badTableBytes.resize(132)
-    putU32(&badTableBytes, 0, 132)
-    putAscii(&badTableBytes, 36, "acsp")
-    putU32(&badTableBytes, 128, 1)     // The table claims an entry but has no 12-byte entry body.
+    putU32(ref badTableBytes, 0, 132)
+    putAscii(ref badTableBytes, 36, "acsp")
+    putU32(ref badTableBytes, 128, 1)     // The table claims an entry but has no 12-byte entry body.
     var badTableRecord: ImageMetadata
     badTableRecord.tag   = "ICC"
     badTableRecord.value = #move badTableBytes

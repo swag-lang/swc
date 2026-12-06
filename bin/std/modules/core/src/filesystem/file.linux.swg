@@ -8,7 +8,7 @@ internal func nativePathInfo(path: string, flags: s32 = 0)->Linux.stat fail
     var result: #returntype
     for
     {
-        if Linux.fstatat(Linux.AT_FDCWD, native.storage(), &result, flags) == 0
+        if Linux.fstatat(Linux.AT_FDCWD, native.storage(), ref result, flags) == 0
         {
             return result
         }
@@ -26,7 +26,7 @@ internal func nativeDescriptorInfo(descriptor: s32, path: string)->Linux.stat fa
     var result: #returntype
     for
     {
-        if Linux.fstat(descriptor, &result) == 0
+        if Linux.fstat(descriptor, ref result) == 0
         {
             return result
         }

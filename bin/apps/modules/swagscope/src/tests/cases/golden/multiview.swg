@@ -7,49 +7,49 @@ using Core, Gui, Pixel, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     workspace.openDocument(scopeTestDataPath("comprehensive.txt"))
-    openViews(&host, workspace)
-    host.paint(&host.surfaceWnd)
+    openViews(ref host, workspace)
+    host.paint(ref host.surfaceWnd)
     workspace.openDocument(scopeTestDataPath("sample.cpp"))
-    openViews(&host, workspace)
-    host.paint(&host.surfaceWnd)
+    openViews(ref host, workspace)
+    host.paint(ref host.surfaceWnd)
     workspace.cycleSwitcher(false)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.switcher.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.switcher.encre")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
     workspace.openScene(files, .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
     comparison.operation.task.wait()
     host.pump()
     Swag.require(workspace.comparisonVisible())
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.text.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.text.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("viewer.srt"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
     workspace.openScene(files, .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
     comparison.operation.task.wait()
     host.pump()
@@ -58,8 +58,8 @@ using Core, Gui, Pixel, Audio
     let document = workspace.activeDocument()
     document.searchBox.setText("value")
     Swag.require(document.searchMatches.count > 0)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.tabs.find.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.tabs.find.encre")
 }
 
 // A selected empty cell teaches its two local open commands and leaves the other readers in place.
@@ -67,50 +67,50 @@ using Core, Gui, Pixel, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 800, height: 540)
+    let workspace = testWorkspace(ref host, light: true, width: 800, height: 540)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png"), scopeTestDataPath("viewer.srt")], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3 and scene.views.count == 3)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.vacant.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.vacant.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 760, height: 480)
+    let workspace = testWorkspace(ref host, width: 760, height: 480)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png")], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let strip = host.surfaceWnd.captionContentRect()
     var point = host.surfaceWnd.localToSurface(strip.center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.focusOnGrid and not workspace.activeDocument().informationCaptionButton.isEnabled())
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.unselected.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.unselected.encre")
 }
 
 func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: bool)
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: light)
+    let workspace = testWorkspace(ref host, light: light)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("viewer.png"), scopeTestDataPath("viewer.progressive.jpg")]
     workspace.openScene(files, .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
     comparison.setPictureMode(mode)
     comparison.pointer = {503, 288}
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, name)
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, name)
 }
 
 #[Swag.TestTag("golden")]
@@ -134,7 +134,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let alternatePath = isolatedScopeFixture("ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
     defer discardIsolatedScopeFixture(alternatePath)
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
@@ -144,8 +144,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     workspace.openScene(files, .Grid2)
     let scene = unwrap workspace.scene()
     scene.linked = false
-    openViews(&host, workspace)
-    for &view in scene.views
+    openViews(ref host, workspace)
+    for ref view in scene.views
     {
         let film = assume cast(*Viewers.Film.Panel, view.document!.currentView)
         pinVideoFrame(film, 0)
@@ -158,22 +158,22 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let sheet = workspace.createMediaLinkSheet()
     var image:    Image
     var captured: bool
-    host.app.sigFrame += func|host = &host, sheet, image = &image, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, sheet, image = ref image, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
-        captured[] = true
-        image[]    = host.renderSettled(&host.surfaceWnd)
+        deref captured = true
+        deref image    = host.renderSettled(ref host.surfaceWnd)
         sheet.close()
     }
 
-    sheet.doModal(&workspace.mediaLinks.button, autoDestroy: true)
+    sheet.doModal(ref workspace.mediaLinks.button, autoDestroy: true)
     host.app.sigFrame.clear()
     Swag.require(captured)
-    assertScopeImageGolden(&image, "scene.grid.encre")
+    assertScopeImageGolden(ref image, "scene.grid.encre")
 }
 
 #[Swag.TestTag("golden")]
@@ -184,11 +184,11 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     let files = [picturePath, scopeTestDataPath("viewer.wav"), scopeTestDataPath("sample.cpp")]
     workspace.openScene(files, .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene   = unwrap workspace.scene()
     let picture = unwrap scene.views[0].document
     picture.revealViewerBar()
@@ -196,38 +196,38 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 
     var image:    Image
     var captured: bool
-    host.app.sigFrame += func|host = &host, image = &image, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, image = ref image, captured = ref captured|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if captured[] or not sheet
+        if deref captured or not sheet
         {
             return
         }
 
-        captured[] = true
-        image[]    = host.renderSettled(&host.surfaceWnd)
+        deref captured = true
+        deref image    = host.renderSettled(ref host.surfaceWnd)
         sheet.close()
     }
 
     host.clickWnd(workspace.mediaTransport)
     host.app.sigFrame.clear()
     Swag.require(captured)
-    assertScopeImageGolden(&image, "scene.controls.paper")
+    assertScopeImageGolden(ref image, "scene.controls.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: ViewerWindow.MinWidth)
+    let workspace = testWorkspace(ref host, light: true, width: ViewerWindow.MinWidth)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
     workspace.openScene(files, .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.activeDocument().lens.open(">grid")
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.layouts.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.layouts.paper")
 }
 
 #[Swag.TestTag("golden")]
@@ -236,19 +236,19 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let picturePath = isolatedScopeFixture("viewer.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"),
                  picturePath, scopeTestDataPath("viewer.srt")]
     workspace.openScene(files, .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.viewRect(scene, 3).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(host.dragFilesOver(point, [scopeTestDataPath("comprehensive.md").toString()]) == .Copy)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.drop.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.drop.encre")
 }
 
 #[Swag.TestTag("golden")]
@@ -257,14 +257,14 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("glint-aac-mjpeg.mp4"), scopeTestDataPath("ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
-    for &view in scene.views
+    for ref view in scene.views
     {
         let film = unwrap ScenePlayer.from(view.document).film
         pinVideoFrame(film, 0)
@@ -273,8 +273,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 
     workspace.activeDocument().toggleInformation()
     Swag.require(workspace.comparisonSheet!.facts.count > 4)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.sheet.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.sheet.paper")
 }
 
 #[Swag.TestTag("golden")]
@@ -285,15 +285,15 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("viewer.avi"), scopeTestDataPath("viewer.mp4"),
                  alternatePath, scopeTestDataPath("ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .Grid2)
     let scene = unwrap workspace.scene()
-    openViews(&host, workspace)
-    for &view in scene.views
+    openViews(ref host, workspace)
+    for ref view in scene.views
     {
         pinVideoFrame(unwrap ScenePlayer.from(view.document).film, 0)
     }
@@ -301,10 +301,10 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     workspace.playScene()
     Swag.require(workspace.anyMediaPlaying())
     var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
-    host.surface.surfaceToScreen(&pointer)
+    host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.playing.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.playing.encre")
 }
 
 #[Swag.TestTag("golden")]
@@ -313,12 +313,12 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let picturePath = isolatedScopeFixture("viewer.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     host.setReducedMotion(false)
     let files = [scopeTestDataPath("viewer.mp4"), picturePath]
     workspace.openScene(files, .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     let film     = unwrap ScenePlayer.from(document).film
     pinVideoFrame(film, 0)
@@ -327,24 +327,24 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     document.concealViewerBar()
     host.advanceAnimations(document.themeMetrics().motion_PanelSeconds * 0.4)
     Swag.require(not document.viewerBar.isVisible() and document.viewerBar.presentationOpacity > 0)
-    let image = host.render(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.chrome.fading.paper")
+    let image = host.render(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.chrome.fading.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
     let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("viewer.srt")]
     workspace.openScene(files, .Grid3)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.selectView(1)
     workspace.toggleMaximized()
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.maximized.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.maximized.paper")
 }
 
 #[Swag.TestTag("golden")]
@@ -353,24 +353,24 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: ViewerWindow.MinWidth, height: 480)
+    let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 480)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("pacman_beginning.wav"), scopeTestDataPath("viewer.png"),
                          scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.mp4")],
                         .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let audio = unwrap scene.views[0].document
     finishWaveform(unwrap ScenePlayer.from(audio).sound)
     pinVideoFrame(unwrap ScenePlayer.from(scene.views[3].document).film, 0)
     audio.concealViewerBar()
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.mixed.compact.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.mixed.compact.encre")
     audio.revealViewerBar()
-    let controls = host.renderSettled(&host.surfaceWnd)
+    let controls = host.renderSettled(ref host.surfaceWnd)
     let sound    = unwrap ScenePlayer.from(audio).sound
     Swag.require(sound.waveform.surfaceRect().bottom() <= audio.viewerBar.surfaceRect().y)
-    assertScopeImageGolden(&controls, "scene.sound.controls.encre")
+    assertScopeImageGolden(ref controls, "scene.sound.controls.encre")
 }
 
 #[Swag.TestTag("golden")]
@@ -379,48 +379,48 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let picturePath = isolatedScopeFixture("viewer.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: ViewerWindow.MinWidth, height: 480)
+    let workspace = testWorkspace(ref host, light: true, width: ViewerWindow.MinWidth, height: 480)
     defer host.shutdown()
     let root   = Testing.tempFilePath("scope-folder-pane-", "")
     let folder = Path.combine(root, "Notes")
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
     workspace.openScene([scopeTestDataPath("sample.cpp"), picturePath], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     document.openExplorer(folder)
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.entries.add({name: "Brief.txt", attempted: true})
     explorer.entries.add({name: "Draft.md", attempted: true})
-    showBoard(&host, document, "Projects", "Notes")
+    showBoard(ref host, document, "Projects", "Notes")
     explorer.listing.path = "/Projects/Notes"
     explorer.updateBreadcrumb()
     explorer.setMode(.Names)
     workspace.scene()!.split = 0.22
     workspace.layoutScene()
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.folder.narrow.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.folder.narrow.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 760, height: 520)
+    let workspace = testWorkspace(ref host, light: true, width: 760, height: 520)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("sample.cpp"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.newTab(.Grid2)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.tabs.empty.grid.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.tabs.empty.grid.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 980, height: 500)
+    let workspace = testWorkspace(ref host, width: 980, height: 500)
     defer host.shutdown()
     let root   = Testing.tempFilePath("scope-pane-focus-", "")
     let folder = Path.combine(root, "Design")
@@ -428,9 +428,9 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     defer discard catch Directory.delete(root, recurse: true)
     discard expect File.writeAllText(Path.combine(folder, "Notes.txt"), "Design notes")
     workspace.openScene([folder, scopeTestDataPath("viewer.console.exe")], .SideBySide, manual: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let explorer = unwrap workspace.activeDocument().explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.listing.path = "/Projects/Design"
     explorer.updateBreadcrumb()
     explorer.setMode(.Names)
@@ -438,28 +438,28 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     workspace.selectView(1)
     let view = assume cast(*Viewers.Binary.Panel, workspace.activeDocument().currentView)
     view.showPage(false)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.tabs.pane.focus.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.tabs.pane.focus.encre")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 1180, height: 520)
+    let workspace = testWorkspace(ref host, light: true, width: 1180, height: 520)
     defer host.shutdown()
     let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("viewer.srt")]
     workspace.openScene(files, .SideBySide)
-    openViews(&host, workspace)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.columns.paper")
+    openViews(ref host, workspace)
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.columns.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 1180, height: 520)
+    let workspace = testWorkspace(ref host, width: 1180, height: 520)
     defer host.shutdown()
     let root   = Testing.tempFilePath("scope-explorer-chain-", "")
     let nested = Path.combine(root, "Design")
@@ -468,7 +468,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     discard expect File.writeAllText(Path.combine(root, "Brief.txt"), "Brief")
     discard expect File.writeAllText(Path.combine(nested, "Notes.txt"), "Design notes")
     workspace.openScene([root, nested, scopeTestDataPath("sample.cpp")], .SideBySide, manual: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     scene.linked         = true
     scene.links.explorer = true
@@ -476,14 +476,14 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer
-        completeExplorer(&host, explorer)
+        completeExplorer(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Names)
     }
 
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.chain.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.chain.encre")
 }
 
 // Three columns hold their grid with two readers, and the selected third cell offers its open commands.
@@ -491,19 +491,19 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 1180, height: 520)
+    let workspace = testWorkspace(ref host, width: 1180, height: 520)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.setLayout(.Columns3)
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .Columns3 and scene.dimensions() == {3, 1})
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 2).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 2 and scene.views.count == 2)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.columns3.vacant.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.columns3.vacant.encre")
 }
 
 // The Explorer, Explorer and File setup shows two linked Explorers and the file they open.
@@ -511,7 +511,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 1180, height: 520)
+    let workspace = testWorkspace(ref host, light: true, width: 1180, height: 520)
     defer host.shutdown()
     let root   = Testing.tempFilePath("scope-explorer-setup-", "")
     let nested = Path.combine(root, "Design")
@@ -521,21 +521,21 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let notes = Path.combine(nested, "Notes.cpp")
     discard expect File.writeAllText(notes, "// Design notes\nint answer()\n{\n    return 42;\n}\n")
     workspace.openDocument(notes)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerExplorerFile))
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .Columns3 and scene.views.count == 3)
     for cell in 2
     {
         let explorer = unwrap scene.views[scene.viewInCell(cell)].document!.explorer
-        completeExplorer(&host, explorer)
+        completeExplorer(ref host, explorer)
         explorer.listing.path = "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Names)
     }
 
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.setup.explorers.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.setup.explorers.paper")
 }
 
 // A short text file in the narrow file cell of the Explorer, Explorer and File setup keeps its
@@ -544,7 +544,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 1500, height: 420)
+    let workspace = testWorkspace(ref host, width: 1500, height: 420)
     defer host.shutdown()
     let root = Testing.tempFilePath("scope-explorer-text-", "")
     expect Directory.create(root, recurse: true)
@@ -552,41 +552,41 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let notes = Path.combine(root, "Notes.txt")
     discard expect File.writeAllText(notes, "Short notes about the calibration run, written down while the sample labels were replaced.\nSecond line of plain words.\n")
     workspace.openDocument(notes)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerExplorerFile))
     let scene = unwrap workspace.scene()
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     for cell in 2
     {
         let explorer = unwrap scene.views[scene.viewInCell(cell)].document!.explorer
-        completeExplorer(&host, explorer)
+        completeExplorer(ref host, explorer)
         explorer.listing.path = "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Names)
     }
 
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.setup.explorerfile.text.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.setup.explorerfile.text.encre")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 960, height: 520)
+    let workspace = testWorkspace(ref host, light: true, width: 960, height: 520)
     defer host.shutdown()
     let first  = scopeTestDataPath("comprehensive.txt")
     let second = scopeTestDataPath("sample.cpp")
     let third  = scopeTestDataPath("viewer.txt")
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second, third], .Columns3)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second], .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second, third], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.newTab(.Auto)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "scene.tabs.layouts.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.tabs.layouts.paper")
 }

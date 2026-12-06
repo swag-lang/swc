@@ -15,7 +15,7 @@ using Core, Gui, Pixel
     let capture = unwrap main.editWnd.getCapture()
 
     var input = Gui.Testing.DesktopInput.create(journey.app, journey.surface)
-    var shapeButton: *IconButton?
+    var shapeButton: maybe *IconButton
     for button in main.dock.tools where button.id == ActionToolMode.Shape
     {
         shapeButton = button
@@ -26,10 +26,10 @@ using Core, Gui, Pixel
     Swag.require(not main.libraryMode, "the new capture did not open the editor")
     Swag.require(not shapeButton.wndFlags.has(.Disabled), "the Shape tool is disabled")
     Swag.require(not shapeButton.wndFlags.has(.Hidden), "the Shape tool is hidden")
-    input.click(&shapeButton.wnd)
+    input.click(ref shapeButton.wnd)
     journey.waitFor("desktop pointer selects Shape", func|main|()->bool => main.editMode == .Shape)
 
-    let canvas = &main.editWnd.editView.wnd
+    let canvas = ref main.editWnd.editView.wnd
     input.drag(canvas, journey.surfacePoint({25, 25}), journey.surfacePoint({120, 85}))
     journey.waitFor("desktop pointer draws a shape", func|capture|()->bool => capture.forms.count == 1)
     Swag.require(Swag.kindOf(capture.forms[0]) == FormShape)

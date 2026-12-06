@@ -48,42 +48,42 @@ func addZipFixtureEntry(bytes: *Array!{u8}, entry: *ZipFixtureEntry)
 func buildZipEntries(entries: [..] ZipFixtureEntry)->Array!{u8}
 {
     var result: #returntype
-    for &entry in entries
+    for ref entry in entries
     {
-        addZipFixtureEntry(&result, entry)
+        addZipFixtureEntry(ref result, entry)
     }
 
     let directoryAt = result.count
     for entry in entries
     {
-        zipFixtureU32(&result, 0x02014B50)
-        zipFixtureU16(&result, 20)
-        zipFixtureU16(&result, 20)
-        zipFixtureU16(&result, 1 << 11)
-        zipFixtureU16(&result, entry.method)
-        zipFixtureU16(&result, 0)
-        zipFixtureU16(&result, 0)
-        zipFixtureU32(&result, entry.crc32)
-        zipFixtureU32(&result, cast(u32, entry.packed.count))
-        zipFixtureU32(&result, cast(u32, entry.plain.count))
-        zipFixtureU16(&result, cast(u16, entry.name.length))
-        zipFixtureU16(&result, 0)
-        zipFixtureU16(&result, 0)
-        zipFixtureU16(&result, 0)
-        zipFixtureU16(&result, 0)
-        zipFixtureU32(&result, 0)
-        zipFixtureU32(&result, cast(u32, entry.local))
+        zipFixtureU32(ref result, 0x02014B50)
+        zipFixtureU16(ref result, 20)
+        zipFixtureU16(ref result, 20)
+        zipFixtureU16(ref result, 1 << 11)
+        zipFixtureU16(ref result, entry.method)
+        zipFixtureU16(ref result, 0)
+        zipFixtureU16(ref result, 0)
+        zipFixtureU32(ref result, entry.crc32)
+        zipFixtureU32(ref result, cast(u32, entry.packed.count))
+        zipFixtureU32(ref result, cast(u32, entry.plain.count))
+        zipFixtureU16(ref result, cast(u16, entry.name.length))
+        zipFixtureU16(ref result, 0)
+        zipFixtureU16(ref result, 0)
+        zipFixtureU16(ref result, 0)
+        zipFixtureU16(ref result, 0)
+        zipFixtureU32(ref result, 0)
+        zipFixtureU32(ref result, cast(u32, entry.local))
         result.add(entry.name.toSlice())
     }
 
     let directorySize = result.count - directoryAt
-    zipFixtureU32(&result, 0x06054B50)
-    zipFixtureU16(&result, 0)
-    zipFixtureU16(&result, 0)
-    zipFixtureU16(&result, cast(u16, entries.count))
-    zipFixtureU16(&result, cast(u16, entries.count))
-    zipFixtureU32(&result, cast(u32, directorySize))
-    zipFixtureU32(&result, cast(u32, directoryAt))
-    zipFixtureU16(&result, 0)
+    zipFixtureU32(ref result, 0x06054B50)
+    zipFixtureU16(ref result, 0)
+    zipFixtureU16(ref result, 0)
+    zipFixtureU16(ref result, cast(u16, entries.count))
+    zipFixtureU16(ref result, cast(u16, entries.count))
+    zipFixtureU32(ref result, cast(u32, directorySize))
+    zipFixtureU32(ref result, cast(u32, directoryAt))
+    zipFixtureU16(ref result, 0)
     return result
 }

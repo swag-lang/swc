@@ -308,7 +308,7 @@ struct Command
             case .ColorMask:                                   colorMask:       ColorMask
             case .BindRenderTarget, .ReleaseRenderTarget:      renderTgt:       struct{ tgt: *RenderTarget, paintAlpha: bool }
             case .SetDefaultShader:                            defaultShader:   struct{ id: DefaultShaderId, axis: s32, radius: f32, factor: s32 }
-            case .SetShader:                                   shader:          struct{ shader: *ShaderBase? }
+            case .SetShader:                                   shader:          struct{ shader: maybe *ShaderBase }
             case .SetShaderParam:                              shaderParam:     struct{ param: ShaderParamHandle, type: typeinfo, _f32: f32, _s32: s32 }
             case .SetFontEffect:                               fontEffect:      FontEffectParams
             case .CaptureBackdrop:                             backdropCapture: struct{ tgt: *RenderTarget, rect: Math.Rectangle }
@@ -339,7 +339,7 @@ struct Painter
 {
     // Optional backend selected for [[Pixel.Painter.render]]. It is borrowed and may
     // remain unset when the painter is used only to inspect recorded commands.
-    private rendererItf: IRenderer?
+    private rendererItf: maybe IRenderer
 
     // The recorded frame. A renderer, a golden test or a bounds pass reads it; only the
     // drawing methods append to it.
@@ -395,8 +395,8 @@ struct Painter
         stackState:     Array!{PaintState}     // States saved by [[Pixel.Painter.pushState]].
         stackTransform: Array!{Transform2}     // Transforms saved by [[Pixel.Painter.pushTransform]].
 
-        stackRT: Array!{*RenderTarget?}     // Nested off-screen render targets.
-        curRT:   *RenderTarget?             // Active off-screen target, or `null` for the surface.
+        stackRT: Array!{maybe *RenderTarget}     // Nested off-screen render targets.
+        curRT:   maybe *RenderTarget             // Active off-screen target, or `null` for the surface.
 
         // Whether the bound target rebuilds its alpha by replaying the recording, as the caller
         // asked when it bound. The target carries the same answer, but only once the renderer has
@@ -423,7 +423,7 @@ struct Painter
 
         // Currently bound glyph atlas, to skip redundant per-glyph BindTextureFont commands
         // (consecutive glyphs of a run share an atlas); this keeps their triangles in one batch.
-        curTextureFont:      *Font?       // Font owning the currently bound glyph atlas.
+        curTextureFont:      maybe *Font       // Font owning the currently bound glyph atlas.
         curTextureFontAtlas: s32 = -1     // Zero-based bound atlas index, or `-1`.
 
         drawingBegin:         bool            // Whether a `begin`/`end` recording scope is active.
@@ -683,7 +683,7 @@ impl Painter
 
         let cmd = .newCommand(.BindTexture0, true)
         cmd.op = .BindTexture0
-        let params = &cmd.texture0
+        let params = ref cmd.texture0
 
         // A brush normally covers the shape it fills, which is what a paint source local to the
         // shape means. A brush that states its own destination is anchored to the coordinate
@@ -861,14 +861,14 @@ impl Painter
             let last = .commandBuffer.storage() + .commandBuffer.count - 1
             if last.op is .DrawTriangles
             {
-                return &last.drawTriangles
+                return ref last.drawTriangles
             }
         }
 
         // An empty batch starts inverted, so the first point it takes in becomes both bounds.
         let cmd = .newCommand(.DrawTriangles)
         cmd.op = .DrawTriangles{start: cast(u32, .vertexBuffer.count), bbMin: Vector2{Swag.F32.Max, Swag.F32.Max}, bbMax: Vector2{-Swag.F32.Max, -Swag.F32.Max}}
-        return &cmd.drawTriangles
+        return ref cmd.drawTriangles
     }
 
     // Grows a batch's bounds to hold one more point, in the space its vertices are recorded in.
@@ -1260,7 +1260,7 @@ impl Painter
                 if command.op is .ReleaseTexture
                 {
                     var texture = command.texture0.texture
-                    renderer.removeTexture(&texture)
+                    renderer.removeTexture(ref texture)
                 }
                 else if command.op is .ReleaseRenderTarget
                 {
@@ -1847,7 +1847,7 @@ impl Painter
     // `null` is ignored. During recording, release waits for [[Pixel.Painter.end]]. After `end`,
     // the release is appended after the commands already recorded. Between submissions, the
     // target is returned to the renderer immediately.
-    mtd releaseRenderTarget(tgt: *RenderTarget?)
+    mtd releaseRenderTarget(tgt: maybe *RenderTarget)
     {
         if not tgt
         {
@@ -1871,7 +1871,7 @@ impl Painter
     // Selects a custom shader for subsequent drawing, or restores the built-in program with `null`.
     //
     // Custom shaders are OpenGL programs; submitting one to [[Pixel.RenderCpu]] is a programmer error.
-    mtd setShader(shader: *ShaderBase? = null)
+    mtd setShader(shader: maybe *ShaderBase = null)
     {
         .usesDefaultShader = shader == null
         .texture0Dirty     = true

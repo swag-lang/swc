@@ -102,7 +102,7 @@ struct FORMATETC
     public
     {
         cfFormat: CLIPFORMAT
-        ptd:      *DVTARGETDEVICE?
+        ptd:      maybe *DVTARGETDEVICE
         dwAspect: DWORD
         lindex:   LONG
         tymed:    DWORD
@@ -120,9 +120,9 @@ struct STGMEDIUM
         using DUMMYUNIONNAME: union
         {
             hGlobal: HANDLE        // Memory block, for `TYMED_HGLOBAL`.
-            pstm:    *IStream?     // Stream, for `TYMED_ISTREAM`.
+            pstm:    maybe *IStream     // Stream, for `TYMED_ISTREAM`.
         }
-        pUnkForRelease: *void?
+        pUnkForRelease: maybe *void
     }
 }
 
@@ -130,7 +130,7 @@ struct STATSTG
 {
     public
     {
-        pwcsName:          LPWSTR?
+        pwcsName:          maybe LPWSTR
         type:              DWORD
         cbSize:            ULARGE_INTEGER
         mtime:             FILETIME
@@ -159,7 +159,7 @@ struct IUnknownVtbl
 {
     public
     {
-        QueryInterface: func(*IUnknown, const *GUID, *LPVOID)->HRESULT
+        QueryInterface: func(*IUnknown, *const GUID, *LPVOID)->HRESULT
         AddRef:         func(*IUnknown)->ULONG
         Release:        func(*IUnknown)->ULONG
     }
@@ -178,16 +178,16 @@ struct IDataObjectVtbl
 
     late public
     {
-        QueryInterface:        func(*IDataObject, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:        func(*IDataObject, *const GUID, *LPVOID)->HRESULT
         AddRef:                func(*IDataObject)->ULONG
         Release:               func(*IDataObject)->ULONG
-        GetData:               func(*IDataObject, const *FORMATETC, *STGMEDIUM)->HRESULT
-        GetDataHere:           func(*IDataObject, const *FORMATETC, *STGMEDIUM)->HRESULT
-        QueryGetData:          func(*IDataObject, const *FORMATETC)->HRESULT
-        GetCanonicalFormatEtc: func(*IDataObject, const *FORMATETC, *FORMATETC)->HRESULT
-        SetData:               func(*IDataObject, const *FORMATETC, *STGMEDIUM, BOOL)->HRESULT
+        GetData:               func(*IDataObject, *const FORMATETC, *STGMEDIUM)->HRESULT
+        GetDataHere:           func(*IDataObject, *const FORMATETC, *STGMEDIUM)->HRESULT
+        QueryGetData:          func(*IDataObject, *const FORMATETC)->HRESULT
+        GetCanonicalFormatEtc: func(*IDataObject, *const FORMATETC, *FORMATETC)->HRESULT
+        SetData:               func(*IDataObject, *const FORMATETC, *STGMEDIUM, BOOL)->HRESULT
         EnumFormatEtc:         func(*IDataObject, DWORD, *LPVOID)->HRESULT
-        DAdvise:               func(*IDataObject, const *FORMATETC, DWORD, *void?, *DWORD)->HRESULT
+        DAdvise:               func(*IDataObject, *const FORMATETC, DWORD, maybe *void, *DWORD)->HRESULT
         DUnadvise:             func(*IDataObject, DWORD)->HRESULT
         EnumDAdvise:           func(*IDataObject, *LPVOID)->HRESULT
     }
@@ -207,14 +207,14 @@ struct IStreamVtbl
 {
     public
     {
-        QueryInterface: func(*IStream, const *GUID, *LPVOID)->HRESULT
+        QueryInterface: func(*IStream, *const GUID, *LPVOID)->HRESULT
         AddRef:         func(*IStream)->ULONG
         Release:        func(*IStream)->ULONG
-        Read:           func(*IStream, LPVOID, ULONG, *ULONG?)->HRESULT
-        Write:          func(*IStream, LPCVOID, ULONG, *ULONG?)->HRESULT
-        Seek:           func(*IStream, LARGE_INTEGER, DWORD, *ULARGE_INTEGER?)->HRESULT
+        Read:           func(*IStream, LPVOID, ULONG, maybe *ULONG)->HRESULT
+        Write:          func(*IStream, LPCVOID, ULONG, maybe *ULONG)->HRESULT
+        Seek:           func(*IStream, LARGE_INTEGER, DWORD, maybe *ULARGE_INTEGER)->HRESULT
         SetSize:        func(*IStream, ULARGE_INTEGER)->HRESULT
-        CopyTo:         func(*IStream, *IStream, ULARGE_INTEGER, *ULARGE_INTEGER?, *ULARGE_INTEGER?)->HRESULT
+        CopyTo:         func(*IStream, *IStream, ULARGE_INTEGER, maybe *ULARGE_INTEGER, maybe *ULARGE_INTEGER)->HRESULT
         Commit:         func(*IStream, DWORD)->HRESULT
         Revert:         func(*IStream)->HRESULT
         LockRegion:     func(*IStream, ULARGE_INTEGER, ULARGE_INTEGER, DWORD)->HRESULT
@@ -237,13 +237,13 @@ struct IDropTargetVtbl
 
     late public
     {
-        QueryInterface: func(*IDropTarget, const *GUID, *LPVOID)->HRESULT
+        QueryInterface: func(*IDropTarget, *const GUID, *LPVOID)->HRESULT
         AddRef:         func(*IDropTarget)->ULONG
         Release:        func(*IDropTarget)->ULONG
-        DragEnter:      func(*IDropTarget, *IDataObject?, DWORD, POINTL, *DWORD)->HRESULT
+        DragEnter:      func(*IDropTarget, maybe *IDataObject, DWORD, POINTL, *DWORD)->HRESULT
         DragOver:       func(*IDropTarget, DWORD, POINTL, *DWORD)->HRESULT
         DragLeave:      func(*IDropTarget)->HRESULT
-        Drop:           func(*IDropTarget, *IDataObject?, DWORD, POINTL, *DWORD)->HRESULT
+        Drop:           func(*IDropTarget, maybe *IDataObject, DWORD, POINTL, *DWORD)->HRESULT
     }
 }
 
@@ -260,7 +260,7 @@ struct IDropSourceVtbl
 
     late public
     {
-        QueryInterface:    func(*IDropSource, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:    func(*IDropSource, *const GUID, *LPVOID)->HRESULT
         AddRef:            func(*IDropSource)->ULONG
         Release:           func(*IDropSource)->ULONG
         QueryContinueDrag: func(*IDropSource, BOOL, DWORD)->HRESULT
@@ -281,10 +281,10 @@ struct IEnumFORMATETCVtbl
 
     late public
     {
-        QueryInterface: func(*IEnumFORMATETC, const *GUID, *LPVOID)->HRESULT
+        QueryInterface: func(*IEnumFORMATETC, *const GUID, *LPVOID)->HRESULT
         AddRef:         func(*IEnumFORMATETC)->ULONG
         Release:        func(*IEnumFORMATETC)->ULONG
-        Next:           func(*IEnumFORMATETC, ULONG, *FORMATETC, *ULONG?)->HRESULT
+        Next:           func(*IEnumFORMATETC, ULONG, *FORMATETC, maybe *ULONG)->HRESULT
         Skip:           func(*IEnumFORMATETC, ULONG)->HRESULT
         Reset:          func(*IEnumFORMATETC)->HRESULT
         Clone:          func(*IEnumFORMATETC, *LPVOID)->HRESULT
@@ -293,14 +293,14 @@ struct IEnumFORMATETCVtbl
 
 #[Foreign("ole32", callconv: Swag.CallConv.C)]
 {
-    func CoInitializeEx(pvReserved: *void?, dwCoInit: DWORD)->HRESULT
+    func CoInitializeEx(pvReserved: maybe *void, dwCoInit: DWORD)->HRESULT
     func CoUninitialize()
-    func CoCreateInstance(rclsid: const *GUID, pUnkOuter: *void?, dwClsContext: DWORD, riid: const *GUID, ppv: *LPVOID)->HRESULT
+    func CoCreateInstance(rclsid: *const GUID, pUnkOuter: maybe *void, dwClsContext: DWORD, riid: *const GUID, ppv: *LPVOID)->HRESULT
     func CreateStreamOnHGlobal(hGlobal: HGLOBAL, fDeleteOnRelease: BOOL, ppstm: *LPVOID)->HRESULT
     func GetHGlobalFromStream(pstm: *IStream, phglobal: *HGLOBAL)->HRESULT
-    func CoTaskMemAlloc(cb: SIZE_T)->[*] void?
-    func CoTaskMemFree(pv: *void?)
-    func OleInitialize(pvReserved: *void?)->HRESULT
+    func CoTaskMemAlloc(cb: SIZE_T)->maybe [*] void
+    func CoTaskMemFree(pv: maybe *void)
+    func OleInitialize(pvReserved: maybe *void)->HRESULT
     func OleUninitialize()
     func RegisterDragDrop(hwnd: HWND, pDropTarget: *IDropTarget)->HRESULT
     func RevokeDragDrop(hwnd: HWND)->HRESULT
@@ -311,8 +311,8 @@ struct IEnumFORMATETCVtbl
 // Reports whether two interface identifiers name the same interface.
 func isEqualGuid(a, b: GUID)->bool
 {
-    let tailA = cast(const *u64, (&a.Data4[0]))[]
-    let tailB = cast(const *u64, (&b.Data4[0]))[]
+    let tailA = deref cast(*const u64, (ref a.Data4[0]))
+    let tailB = deref cast(*const u64, (ref b.Data4[0]))
     return a.Data1 == b.Data1 and
            a.Data2 == b.Data2 and
            a.Data3 == b.Data3 and

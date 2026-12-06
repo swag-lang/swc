@@ -62,7 +62,7 @@ public struct SystemFontFamilyInfo
 // The process cache is protected by g_SystemFallbackLock; isolated caches need no shared state.
 struct SystemFontFallbackCache
 {
-    faces:          HashTable!{u64, *TypeFace?}
+    faces:          HashTable!{u64, maybe *TypeFace}
     families:       Array!{SystemFontFamilyInfo}
     preferredReady: bool
     complete:       bool
@@ -70,7 +70,7 @@ struct SystemFontFallbackCache
 
 impl SystemFontFallbackCache
 {
-    mtd find(c: rune, style: FontFamilyStyle)->*TypeFace?
+    mtd find(c: rune, style: FontFamilyStyle)->maybe *TypeFace
     {
         if not isFontFallbackRune(c)
         {
@@ -117,7 +117,7 @@ impl SystemFontFallbackCache
         return result
     }
 
-    private mtd findFace(c: rune, style: FontFamilyStyle, first: u64 = 0)->*TypeFace?
+    private mtd findFace(c: rune, style: FontFamilyStyle, first: u64 = 0)->maybe *TypeFace
     {
         for family in .families.toSlice()[first to]
         {
@@ -136,7 +136,7 @@ impl FontFamily
 {
     // Keep discovery and misses shared across renderer caches. TrueType answers character
     // coverage; Windows supplies family names and font data only when they are needed.
-    internal func findSystemFallback(c: rune, bold, italic: bool)->*TypeFace?
+    internal func findSystemFallback(c: rune, bold, italic: bool)->maybe *TypeFace
     {
         if not hasSystemFontAccess()
         {
@@ -160,12 +160,12 @@ impl FontFamily
             style = FontFamilyStyle.Italic
         }
 
-        Sync.scopedLock(&g_SystemFallbackLock)
+        Sync.scopedLock(ref g_SystemFallbackLock)
         return g_SystemFallback.find(c, style)
     }
 
     #[Swag.CallingConvention(.C)]
-    func enumSubFamily(fa: const *LOGFONTW, _: const *TEXTMETRICW, _: DWORD, lParam: LPARAM)->BOOL
+    func enumSubFamily(fa: *const LOGFONTW, _: *const TEXTMETRICW, _: DWORD, lParam: LPARAM)->BOOL
     {
         let len = Utf16.lengthUntilZero(fa.lfFaceName)
         if not len
@@ -173,18 +173,18 @@ impl FontFamily
             return TRUE
         }
 
-        let x = Utf8.fromUtf16(Swag.makeSlice(&fa.lfFaceName[0], len))
+        let x = Utf8.fromUtf16(Swag.makeSlice(ref fa.lfFaceName[0], len))
 
         let ret   = cast(*SystemFontFamilyInfo, cast #bit (u64, lParam))
         let style = classifySystemFontStyle(fa.lfWeight, fa.lfItalic != 0)
         let idx   = cast(u64, style)
         ret.faces[idx].name = x
-        ret.faces[idx].face = fa[]
+        ret.faces[idx].face = deref fa
         return TRUE
     }
 
     #[Swag.CallingConvention(.C)]
-    func enumFamily(fa: const *LOGFONTW, _: const *TEXTMETRICW, fontType: DWORD, lParam: LPARAM)->BOOL
+    func enumFamily(fa: *const LOGFONTW, _: *const TEXTMETRICW, fontType: DWORD, lParam: LPARAM)->BOOL
     {
         if fontType & TRUETYPE_FONTTYPE
         {
@@ -194,7 +194,7 @@ impl FontFamily
                 return TRUE
             }
 
-            let x = Utf8.fromUtf16(Swag.makeSlice(&fa.lfFaceName[0], len))
+            let x = Utf8.fromUtf16(Swag.makeSlice(ref fa.lfFaceName[0], len))
 
             // Ignore vertical aliases, which Windows prefixes with `@`.
             if x[0] == '@'
@@ -204,7 +204,7 @@ impl FontFamily
 
             // Already here ?
             let ret = cast(*Array!{SystemFontFamilyInfo}, cast #bit (u64, lParam))
-            for here in ret[]
+            for here in deref ret
             {
                 if here.name == x
                 {
@@ -217,7 +217,7 @@ impl FontFamily
 
             let hdc = GetDC(null)
             defer ReleaseDC(null, hdc)
-            EnumFontFamiliesExW(hdc, fa, &enumSubFamily, cast #bit (LPARAM, cast(u64, &v)), 0)
+            EnumFontFamiliesExW(hdc, fa, ref enumSubFamily, cast #bit (LPARAM, cast(u64, ref v)), 0)
 
             ret.add(v)
         }
@@ -225,7 +225,7 @@ impl FontFamily
         return TRUE
     }
 
-    internal func systemTypeFaceNative(fontFamily: string, style: FontFamilyStyle)->*TypeFace? fail
+    internal func systemTypeFaceNative(fontFamily: string, style: FontFamilyStyle)->maybe *TypeFace fail
     {
         let family = findSystemFont(fontFamily)
         return try createTypeFace(family, style)
@@ -258,7 +258,7 @@ impl FontFamily
 
         var logFont: LOGFONTW
         logFont.lfCharSet = DEFAULT_CHARSET
-        EnumFontFamiliesExW(hdc, &logFont, &enumFamily, cast #bit (LPARAM, cast(u64, &result)), 0)
+        EnumFontFamiliesExW(hdc, ref logFont, ref enumFamily, cast #bit (LPARAM, cast(u64, ref result)), 0)
 
         result.sort(func(a, b) => a.name <=> b.name)
         return result
@@ -280,7 +280,7 @@ impl FontFamily
 
         var arr: Array!{SystemFontFamilyInfo}
         let v = Utf16.toZeroTerminated(fontFamily)
-        EnumFontFamiliesW(hdc, v.buffer, &enumFamily, cast #bit (LPARAM, cast(u64, &arr)))
+        EnumFontFamiliesW(hdc, v.buffer, ref enumFamily, cast #bit (LPARAM, cast(u64, ref arr)))
 
         if arr.isEmpty()
         {
@@ -294,7 +294,7 @@ impl FontFamily
     //
     // Falls back to the closest available style and returns `null` when the
     // descriptor contains no usable face. Invalid style values fail.
-    public func createTypeFace(fontFamily: SystemFontFamilyInfo, style: FontFamilyStyle)->*TypeFace? fail
+    public func createTypeFace(fontFamily: SystemFontFamilyInfo, style: FontFamilyStyle)->maybe *TypeFace fail
     {
         if cast(u64, style) >= FontFamilyStyle.count
         {

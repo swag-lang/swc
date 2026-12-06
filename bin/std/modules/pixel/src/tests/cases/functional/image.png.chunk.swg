@@ -6,10 +6,10 @@ using Swag, Core
 #test
 {
     var failed = false
-    catch Png.validateChunkLength(0x80000000_u64)
+    catch Png.validateChunkLength(0x80000000_u64) as e
     {
         failed = true
-        Swag.require(Errors.message(Swag.err) == "PNG chunk exceeds the maximum supported size")
+        Swag.require(Errors.message(e) == "PNG chunk exceeds the maximum supported size")
     }
 
     Swag.require(failed)

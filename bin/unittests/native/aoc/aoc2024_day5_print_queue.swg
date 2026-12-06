@@ -24,13 +24,13 @@ impl Update
     mtd opIndexPtr(index: u32)->*s32
     {
         Swag.assert(index < .count)
-        return &.pages[index]
+        return ref .pages[index]
     }
 
-    mtd const opIndexPtr(index: u32)->const *s32
+    mtd const opIndexPtr(index: u32)->*const s32
     {
         Swag.assert(index < .count)
-        return &.pages[index]
+        return ref .pages[index]
     }
 
     mtd const middle()->s32
@@ -123,7 +123,7 @@ func clearUpdate(result: *Update)
 
 func writePage(result: *s32, value: s32)
 {
-    result[] = value
+    deref result = value
 }
 
 func copyUpdate(result: *Update, source: Update)
@@ -134,20 +134,20 @@ func copyUpdate(result: *Update, source: Update)
     for idx in source.count
     {
         let index = cast(u32, idx)
-        writePage(&result.pages[index], source[index])
+        writePage(ref result.pages[index], source[index])
     }
 }
 
 func findPageIndex(result: *u32, update: Update, page: s32)->bool
 {
-    result[] = 0_u32
+    deref result = 0_u32
 
     for idx in update.count
     {
         let index = cast(u32, idx)
         if update[index] == page
         {
-            result[] = index
+            deref result = index
             return true
         }
     }
@@ -159,7 +159,7 @@ func hasRule(scenario: PrintQueueScenario, before, after: s32)->bool
 {
     for index in scenario.ruleCount
     {
-        let rule = &scenario.rules[cast(u32, index)]
+        let rule = ref scenario.rules[cast(u32, index)]
         if rule.before == before and rule.after == after
         {
             return true
@@ -173,12 +173,12 @@ func isOrderedUpdate(scenario: PrintQueueScenario, update: Update)->bool
 {
     for index in scenario.ruleCount
     {
-        let rule = &scenario.rules[cast(u32, index)]
+        let rule = ref scenario.rules[cast(u32, index)]
 
         var beforeIndex: u32
         var afterIndex:  u32
-        let hasBefore = findPageIndex(&beforeIndex, update, rule.before)
-        let hasAfter  = findPageIndex(&afterIndex, update, rule.after)
+        let hasBefore = findPageIndex(ref beforeIndex, update, rule.before)
+        let hasAfter  = findPageIndex(ref afterIndex, update, rule.after)
 
         if hasBefore and hasAfter and beforeIndex > afterIndex
         {
@@ -234,7 +234,7 @@ func repairUpdate(result: *Update, scenario: PrintQueueScenario, source: Update)
                 continue
             }
 
-            writePage(&result.pages[writeIndex], source[candidateIndex])
+            writePage(ref result.pages[writeIndex], source[candidateIndex])
             used[candidateIndex] = true
             writeIndex += 1_u32
             found      = true
@@ -270,7 +270,7 @@ func auditQueue(result: *QueueAudit, scenario: PrintQueueScenario)
 
     for index in scenario.updateCount
     {
-        let update = &scenario.updates[cast(u32, index)]
+        let update = ref scenario.updates[cast(u32, index)]
 
         if isOrderedUpdate(scenario, update)
         {
@@ -280,7 +280,7 @@ func auditQueue(result: *QueueAudit, scenario: PrintQueueScenario)
         else
         {
             var repaired: Update
-            repairUpdate(&repaired, scenario, update)
+            repairUpdate(ref repaired, scenario, update)
             result.correctedMiddleSum += repaired.middle()
         }
     }
@@ -290,15 +290,15 @@ func auditQueue(result: *QueueAudit, scenario: PrintQueueScenario)
 {
     var update: Update = Update{count: 3_u32, pages: [75, 47, 61, 0, 0]}
     let first = update[0]
-    writePage(&update.pages[1], 53)
+    writePage(ref update.pages[1], 53)
 
     var copied: Update
-    copyUpdate(&copied, &update)
+    copyUpdate(ref copied, ref update)
 
     Swag.require(first == 75)
     Swag.require(update[1] == 53)
     Swag.require(update.middle() == 53)
-    Swag.require(sameUpdate(&copied, &update))
+    Swag.require(sameUpdate(ref copied, ref update))
 
     let frozen = update
     Swag.require(frozen[2] == 61)
@@ -308,49 +308,49 @@ func auditQueue(result: *QueueAudit, scenario: PrintQueueScenario)
 {
     var sample = SampleScenario
     var sampleAudit: QueueAudit
-    auditQueue(&sampleAudit, &sample)
+    auditQueue(ref sampleAudit, ref sample)
 
     var repaired0: Update
-    repairUpdate(&repaired0, &sample, &sample.updates[3])
+    repairUpdate(ref repaired0, ref sample, ref sample.updates[3])
     let expected0: Update = Update{count: 5_u32, pages: [97, 75, 47, 61, 53]}
 
     var repaired1: Update
-    repairUpdate(&repaired1, &sample, &sample.updates[4])
+    repairUpdate(ref repaired1, ref sample, ref sample.updates[4])
     let expected1: Update = Update{count: 3_u32, pages: [61, 29, 13, 0, 0]}
 
     var repaired2: Update
-    repairUpdate(&repaired2, &sample, &sample.updates[5])
+    repairUpdate(ref repaired2, ref sample, ref sample.updates[5])
     let expected2: Update = Update{count: 5_u32, pages: [97, 75, 47, 29, 13]}
 
-    Swag.require(isOrderedUpdate(&sample, &sample.updates[0]))
-    Swag.require(not isOrderedUpdate(&sample, &sample.updates[3]))
+    Swag.require(isOrderedUpdate(ref sample, ref sample.updates[0]))
+    Swag.require(not isOrderedUpdate(ref sample, ref sample.updates[3]))
     Swag.require(sampleAudit.updateCount == 6_u32)
     Swag.require(sampleAudit.validUpdateCount == 3_u32)
     Swag.require(sampleAudit.orderedMiddleSum == 143)
     Swag.require(sampleAudit.correctedMiddleSum == 123)
-    Swag.require(sameUpdate(&repaired0, &expected0))
-    Swag.require(sameUpdate(&repaired1, &expected1))
-    Swag.require(sameUpdate(&repaired2, &expected2))
+    Swag.require(sameUpdate(ref repaired0, ref expected0))
+    Swag.require(sameUpdate(ref repaired1, ref expected1))
+    Swag.require(sameUpdate(ref repaired2, ref expected2))
 }
 
 #test
 {
     var tieBreak = TieBreakScenario
     var tieBreakAudit: QueueAudit
-    auditQueue(&tieBreakAudit, &tieBreak)
+    auditQueue(ref tieBreakAudit, ref tieBreak)
 
     var repairedA: Update
-    repairUpdate(&repairedA, &tieBreak, &tieBreak.updates[1])
+    repairUpdate(ref repairedA, ref tieBreak, ref tieBreak.updates[1])
     let expectedA: Update = Update{count: 3_u32, pages: [20, 10, 30, 0, 0]}
 
     var repairedB: Update
-    repairUpdate(&repairedB, &tieBreak, &tieBreak.updates[2])
+    repairUpdate(ref repairedB, ref tieBreak, ref tieBreak.updates[2])
     let expectedB: Update = Update{count: 3_u32, pages: [10, 20, 30, 0, 0]}
 
     Swag.require(tieBreakAudit.updateCount == 3_u32)
     Swag.require(tieBreakAudit.validUpdateCount == 1_u32)
     Swag.require(tieBreakAudit.orderedMiddleSum == 20)
     Swag.require(tieBreakAudit.correctedMiddleSum == 30)
-    Swag.require(sameUpdate(&repairedA, &expectedA))
-    Swag.require(sameUpdate(&repairedB, &expectedB))
+    Swag.require(sameUpdate(ref repairedA, ref expectedA))
+    Swag.require(sameUpdate(ref repairedB, ref expectedB))
 }

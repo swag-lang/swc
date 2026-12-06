@@ -10,7 +10,7 @@ using Core, Gui, Gui.Testing, Viewers
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     Swag.require(panel.workbook.sheets[0].rows.count == 1)
@@ -32,7 +32,7 @@ using Core, Gui, Gui.Testing, Viewers
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, path, true)
+    let window = framedViewerWindow(ref host, path, true)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     Swag.require(grid.rowOffsets.back() == 40 and grid.rowAt(21) == 1048575)

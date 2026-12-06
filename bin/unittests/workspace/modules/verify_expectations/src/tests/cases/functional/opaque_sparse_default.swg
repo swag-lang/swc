@@ -23,7 +23,7 @@ var opaqueSparseGlobal: StaticApi.OpaqueSparseDefault
     value = {}
     Swag.require(value.isDefault())
     value.change()
-    Swag.init(&value)
+    Swag.init(ref value)
     Swag.require(value.isDefault())
 }
 
@@ -31,7 +31,7 @@ var opaqueSparseGlobal: StaticApi.OpaqueSparseDefault
 {
     var values: [2] StaticApi.OpaqueSparseDefault
     values[0].change()
-    Swag.init(&values)
+    Swag.init(ref values)
     Swag.require(values[0].isDefault())
     Swag.require(values[1].isDefault())
 }

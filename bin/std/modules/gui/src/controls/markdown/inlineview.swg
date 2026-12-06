@@ -66,7 +66,7 @@ private struct InlineTextBatch
 // A run of whitespace and a line ending are each rendered, searched, and copied as one character
 // whatever the author wrote, so both count as one; every other atom counts its own text, which is
 // the mathematical source for a formula.
-private func atomTextLength(atom: const *InlineAtom)->u64
+private func atomTextLength(atom: *const InlineAtom)->u64
 {
     if atom.isBreak or atom.isSpace
     {
@@ -77,7 +77,7 @@ private func atomTextLength(atom: const *InlineAtom)->u64
 }
 
 // Returns the text one atom contributes to the view's text.
-private func atomText(atom: const *InlineAtom)->string
+private func atomText(atom: *const InlineAtom)->string
 {
     if atom.isBreak
     {
@@ -212,7 +212,7 @@ struct InlineView
     textLength:      u64     // Total bytes of the view's text, the upper bound of every offset into it.
     layoutWidth:     f32
     layoutHeight:    f32
-    hotAtom:         *InlineAtom?
+    hotAtom:         maybe *InlineAtom
     standaloneImage: bool
     horizontalAlignment = StringHorzAlignment.Left
     searchStart         = Swag.U64.Max
@@ -260,7 +260,7 @@ impl InlineView
         var changed = .searchStart != Swag.U64.Max
         .searchStart = Swag.U64.Max
         .searchEnd   = 0
-        for &atom in .atoms where atom.searchHit
+        for ref atom in .atoms where atom.searchHit
         {
             atom.searchHit = false
             changed        = true
@@ -277,7 +277,7 @@ impl InlineView
     mtd text()->String
     {
         var result: #returntype
-        for &atom in .atoms
+        for ref atom in .atoms
         {
             result += atomText(atom)
         }
@@ -289,7 +289,7 @@ impl InlineView
     mtd textSlice(start, end: u64)->String
     {
         var result: #returntype
-        for &atom in .atoms
+        for ref atom in .atoms
         {
             let atomEnd = atom.textStart + atomTextLength(atom)
             if atomEnd <= start
@@ -366,7 +366,7 @@ impl InlineView
 
         .searchStart = match
         .searchEnd   = match + text.count
-        for &atom in .atoms where atom.textStart < .searchEnd and atom.textStart + atomTextLength(atom) > .searchStart
+        for ref atom in .atoms where atom.textStart < .searchEnd and atom.textStart + atomTextLength(atom) > .searchStart
         {
             atom.searchHit = true
         }
@@ -707,7 +707,7 @@ impl InlineView
         .textLength = 0
         var imageCount = 0_u32
         var hasText: bool
-        for &atom in .atoms
+        for ref atom in .atoms
         {
             atom.textStart = .textLength
             .textLength    += atomTextLength(atom)
@@ -817,7 +817,7 @@ impl InlineView
         return .Regular
     }
 
-    mtd font(atom: const *InlineAtom)->*Font
+    mtd font(atom: *const InlineAtom)->*Font
     {
         let style = .fontStyle(atom.flags)
         let size  = atom.flags.has(.Subscript) or atom.flags.has(.Superscript) ? Math.max(.fontSize() * 3 / 4, 8) : .fontSize()
@@ -881,19 +881,19 @@ impl InlineView
         let text    = atom.isSpace ? " " : atom.text.toString()
         let shaped  = Painter.shapeRun(text, font)
         let metrics = shaped.lineMetrics()
-        atom.position.width  = Painter.measureStringSnapped(&shaped, deviceScale: .deviceScale())
+        atom.position.width  = Painter.measureStringSnapped(ref shaped, deviceScale: .deviceScale())
         atom.position.height = metrics.height
         atom.ascent          = metrics.ascent
         atom.descent         = metrics.descent
     }
 
     // Atom bounds include taller fallback faces; Painter draws against the primary baseline.
-    private mtd textTop(atom: const *InlineAtom, font: *Font)->f32 => atom.ascent == font.ascent ? atom.position.y : atom.position.y + (atom.ascent - font.ascent)
+    private mtd textTop(atom: *const InlineAtom, font: *Font)->f32 => atom.ascent == font.ascent ? atom.position.y : atom.position.y + (atom.ascent - font.ascent)
 
     // Resolves explicit document line boxes before falling back to font-relative leading.
     mtd lineHeight()->f32
     {
-        let style  = &.owner.documentStyle
+        let style  = ref .owner.documentStyle
         var height = style.bodyLineHeight
         if .kind >= .Heading1 and .kind <= .Heading6
         {
@@ -1088,7 +1088,7 @@ impl InlineView
         var groupEnd         = 0_u64
         var groupWidth       = 0_f32
 
-        for &atom, index in .atoms
+        for ref atom, index in .atoms
         {
             atom.visible = false
 
@@ -1101,7 +1101,7 @@ impl InlineView
                 groupWidth = 0
                 while groupEnd < .atoms.count
                 {
-                    let next = &.atoms[groupEnd]
+                    let next = ref .atoms[groupEnd]
                     if groupEnd > index and
                        (atom.isSpace or
                         atom.isBreak or
@@ -1197,7 +1197,7 @@ impl InlineView
         var scratch: ShapedRun
         var right:   f32
         var current = Swag.U32.Max
-        for &atom, index in .atoms
+        for ref atom, index in .atoms
         {
             atom.textBatch = Swag.U32.Max
             if not atom.visible
@@ -1233,13 +1233,13 @@ impl InlineView
                 right = atom.position.x
             }
 
-            Painter.shapeRunInto(&scratch, atom.isSpace ? " " : atom.text.toString(), info.drawFont)
-            let batch = &.textBatches[current]
+            Painter.shapeRunInto(ref scratch, atom.isSpace ? " " : atom.text.toString(), info.drawFont)
+            let batch = ref .textBatches[current]
             var x     = atom.position.x
             for glyph in scratch.glyphs
             {
                 let step   = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
-                var placed = glyph[]
+                var placed = deref glyph
                 placed.offsetX = (step.glyphX - right) / info.scale
                 batch.shaped.glyphs.add(placed)
                 right = step.rightX
@@ -1250,7 +1250,7 @@ impl InlineView
         }
     }
 
-    mtd color(atom: const *InlineAtom)->Color
+    mtd color(atom: *const InlineAtom)->Color
     {
         let colors = .themeColors()
         if atom.flags.has(.Link)
@@ -1282,9 +1282,9 @@ impl InlineView
         }
     }
 
-    mtd atomAt(point: Math.Point)->*InlineAtom?
+    mtd atomAt(point: Math.Point)->maybe *InlineAtom
     {
-        for &atom in .atoms where atom.visible and atom.flags.has(.Link) and atom.position.contains(point)
+        for ref atom in .atoms where atom.visible and atom.flags.has(.Link) and atom.position.contains(point)
         {
             return atom
         }
@@ -1296,14 +1296,14 @@ impl InlineView
     //
     // A bullet, a task box and a formula all stand for their text without being it, so a point
     // inside one names its start or its end and never a position between two of its bytes.
-    private func isAtomOpaque(atom: const *InlineAtom)->bool => atom.isMath or
+    private func isAtomOpaque(atom: *const InlineAtom)->bool => atom.isMath or
                                                                 atom.imageLoaded or
                                                                 atom.flags.has(.ListBullet) or
                                                                 atom.flags.has(.ListUnchecked) or
                                                                 atom.flags.has(.ListChecked)
 
     // Returns how wide the first `bytes` of one atom are drawn.
-    private mtd prefixWidth(atom: const *InlineAtom, bytes: u64)->f32
+    private mtd prefixWidth(atom: *const InlineAtom, bytes: u64)->f32
     {
         let length = atomTextLength(atom)
         if bytes >= length
@@ -1325,7 +1325,7 @@ impl InlineView
     }
 
     // Returns the byte offset inside one atom nearest to `x`, measured from the atom's left edge.
-    private mtd byteAtWidth(atom: const *InlineAtom, x: f32)->u64
+    private mtd byteAtWidth(atom: *const InlineAtom, x: f32)->u64
     {
         let length = atomTextLength(atom)
         if atom.isBreak or atom.isSpace or isAtomOpaque(atom)
@@ -1369,14 +1369,14 @@ impl InlineView
             return
         }
 
-        for &line in .lines
+        for ref line in .lines
         {
             var left  = Swag.F32.Max
             var right = -Swag.F32.Max
 
             for index in line.first until line.last where .atoms[index].visible
             {
-                let atom    = &.atoms[index]
+                let atom    = ref .atoms[index]
                 let atomEnd = atom.textStart + atomTextLength(atom)
                 if selection.end <= atom.textStart or selection.start >= atomEnd
                 {
@@ -1403,13 +1403,13 @@ impl InlineView
         }
 
         var found: bool
-        for &line in .lines
+        for ref line in .lines
         {
             var left  = Swag.F32.Max
             var right = -Swag.F32.Max
             for index in line.first until line.last where .atoms[index].visible
             {
-                let atom    = &.atoms[index]
+                let atom    = ref .atoms[index]
                 let atomEnd = atom.textStart + atomTextLength(atom)
                 if .searchEnd <= atom.textStart or .searchStart >= atomEnd
                 {
@@ -1428,7 +1428,7 @@ impl InlineView
             let rect = Math.Rectangle{left, line.top, right - left, line.height}
             if not found
             {
-                result[] = rect
+                deref result = rect
                 found    = true
                 continue
             }
@@ -1447,19 +1447,19 @@ impl InlineView
     mtd searchMatchRect(result: *Math.Rectangle)->bool
     {
         var local: Math.Rectangle
-        if not .searchMatchRectLocal(&local)
+        if not .searchMatchRectLocal(ref local)
         {
             return false
         }
 
-        result[] = .localToSurface(local)
+        deref result = .localToSurface(local)
         return true
     }
 
     private mtd paintSearchHighlight(painter: *Painter)
     {
         var rect: Math.Rectangle
-        if .searchMatchRectLocal(&rect)
+        if .searchMatchRectLocal(ref rect)
         {
             painter.fillRect(rect, .themeColors().edit_SelectedBk)
         }
@@ -1475,7 +1475,7 @@ impl InlineView
         var result: #returntype
         result.distance = Swag.F32.Max
 
-        for &atom in .atoms where atom.visible
+        for ref atom in .atoms where atom.visible
         {
             let frame = atom.position
             if frame.contains(point)
@@ -1583,7 +1583,7 @@ impl InlineView
     {
         var widest = 0_f32
         var x      = 0_f32
-        for &atom in .atoms
+        for ref atom in .atoms
         {
             if atom.isBreak
             {
@@ -1749,7 +1749,7 @@ impl IWnd for InlineView
         // What a word carries under it comes first, then the reader's selection over all of it,
         // then the glyphs. Painting the selection per atom instead would break it at every word,
         // every space and every change of size, which reads as hatching rather than as a selection.
-        for &atom in .atoms where atom.visible and (atom.flags.has(.Code) or atom.flags.has(.Highlight))
+        for ref atom in .atoms where atom.visible and (atom.flags.has(.Code) or atom.flags.has(.Highlight))
         {
             let ground     = atom.flags.has(.Highlight) ? .themeColors().edit_SelectedBk : .themeColors().edit_Bk
             var background = atom.position
@@ -1764,15 +1764,15 @@ impl IWnd for InlineView
 
         .paintSelection(painter)
 
-        for &atom, index in .atoms where atom.visible
+        for ref atom, index in .atoms where atom.visible
         {
             let color = .color(atom)
             if atom.textBatch != Swag.U32.Max
             {
-                let batch = &.textBatches[atom.textBatch]
+                let batch = ref .textBatches[atom.textBatch]
                 if batch.firstAtom == index
                 {
-                    painter.drawShapedRun(batch.origin.x, batch.origin.y, &batch.shaped, batch.font, Brush.createSolid(color))
+                    painter.drawShapedRun(batch.origin.x, batch.origin.y, ref batch.shaped, batch.font, Brush.createSolid(color))
                 }
 
                 continue
@@ -1800,7 +1800,7 @@ impl IWnd for InlineView
             {
                 var options: MathLayoutOptions
                 options.style = .Text
-                painter.drawMath(atom.position.x, atom.position.y, &atom.expression, .owner.documentFont(.kind, .fontSize()), color, options)
+                painter.drawMath(atom.position.x, atom.position.y, ref atom.expression, .owner.documentFont(.kind, .fontSize()), color, options)
             }
             else
             {

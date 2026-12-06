@@ -3,10 +3,10 @@
 using Core, Core.Errors
 
 // Decodes a sound to interleaved PCM16 through the device-independent path.
-private func opusDecodeAll(sound: const *SoundFile)->Array!{s16} fail
+private func opusDecodeAll(sound: *const SoundFile)->Array!{s16} fail
 {
     var result: #returntype
-    try sound.decodePcm16(func|result = &result|(samples: const [..] s16)->bool
+    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
     {
         result.add(samples)
         return true
@@ -26,12 +26,12 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     Swag.require(sound.sampleRateHz() == 48_000 and sound.numChannels() == channels)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
 
-    let decoded = expect opusDecodeAll(&sound)
+    let decoded = expect opusDecodeAll(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
-    let wantedAt = cast(const [*] s16, wanted.storage())
+    let wantedAt = cast([*] const s16, wanted.storage())
     var energy   = 0.0_f64
     var worst    = 0.0_f64
     var worstAt  = 0_u64
@@ -77,7 +77,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     for toc, index in SilkTocs
     {
         var packet: [1] u8 = [toc]
-        Swag.require(Opus.packetFrames(Swag.makeSlice(&packet[0], packet.count)) == SilkFrames[index])
+        Swag.require(Opus.packetFrames(Swag.makeSlice(ref packet[0], packet.count)) == SilkFrames[index])
     }
 
     const HybridTocs:   [4] u8  = [0x60, 0x68, 0x70, 0x78]
@@ -85,7 +85,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     for toc, index in HybridTocs
     {
         var packet: [1] u8 = [toc]
-        Swag.require(Opus.packetFrames(Swag.makeSlice(&packet[0], packet.count)) == HybridFrames[index])
+        Swag.require(Opus.packetFrames(Swag.makeSlice(ref packet[0], packet.count)) == HybridFrames[index])
     }
 
     const CeltTocs: [16] u8 = [0x80, 0x88, 0x90, 0x98,
@@ -99,28 +99,28 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     for toc, index in CeltTocs
     {
         var packet: [1] u8 = [toc]
-        Swag.require(Opus.packetFrames(Swag.makeSlice(&packet[0], packet.count)) == CeltFrames[index])
+        Swag.require(Opus.packetFrames(Swag.makeSlice(ref packet[0], packet.count)) == CeltFrames[index])
     }
 
     var maximumPacket: [2] u8 = [0x1B, 0x02]
-    Swag.require(Opus.packetFrames(Swag.makeSlice(&maximumPacket[0], maximumPacket.count)) == 5_760)
+    Swag.require(Opus.packetFrames(Swag.makeSlice(ref maximumPacket[0], maximumPacket.count)) == 5_760)
     maximumPacket[1] = 0x03
-    Swag.require(not Opus.packetFrames(Swag.makeSlice(&maximumPacket[0], maximumPacket.count)))
+    Swag.require(not Opus.packetFrames(Swag.makeSlice(ref maximumPacket[0], maximumPacket.count)))
 }
 
 // The public packet-duration query reads the Opus TOC and rejects a truncated multi-frame header.
 #test
 {
     var packet: [2] u8 = [0x98, 0]
-    Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(&packet[0], packet.count)) == 960)
+    Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(ref packet[0], packet.count)) == 960)
 
     packet[0] = 0x0B
     packet[1] = 2
-    Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(&packet[0], packet.count)) == 1_920)
+    Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(ref packet[0], packet.count)) == 1_920)
 
     var truncated: [1] u8 = [0x0B]
     var outcome:   Swag.Error
-    discard catch packetFrameCount(.Opus, Swag.makeSlice(&truncated[0], truncated.count)) as outcome
+    discard catch packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -206,7 +206,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     for index in Frames.count
     {
         let offset = bytes.count
-        bytes.add(Swag.makeSlice(&Codes[index][0], Sizes[index]))
+        bytes.add(Swag.makeSlice(ref Codes[index][0], Sizes[index]))
         packets.add(SoundPacket{offset, Sizes[index], Frames[index]})
     }
 
@@ -215,7 +215,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     const TotalFrames = 6_720_u64
     let sound = expect SoundFile.openPacketStream(path.toString(), .Opus, 48_000, 1, TotalFrames, packets.toSlice(), configSound.decoderConfig.toSlice())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -294,7 +294,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
                                                   PacketStreamOptions{leadingTrimFrames: source.leadingTrim,
                                                                       trailingTrimFrames: source.trailingTrim})
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(samples: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
         decoded.add(samples)
         return true
@@ -319,15 +319,15 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     defer destroyEngine()
 
     var sound  = expect SoundFile.load(audioGetTestDataPath("opus-transient-48000.opus").toString())
-    let wanted = expect opusDecodeAll(&sound)
-    let voice  = expect Voice.create(&sound)
+    let wanted = expect opusDecodeAll(ref sound)
+    let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
 
     const Target = 30_000_u64
     expect voice.seekSampleFrame(Target)
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.buffer != null and decoded.size >= 32 * 2 * #sizeof(s16))
-    let samples = cast(const [*] s16, decoded.buffer)
+    let samples = cast([*] const s16, decoded.buffer)
     for index in 32 * 2
     {
         Swag.require(samples[index] == wanted[Target * 2 + index])
@@ -358,7 +358,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) as errOutcome
+    discard catch SoundFile.load(path.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require((err is Errors.UnsupportedFormatError))
 }
@@ -382,7 +382,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     }
 
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) as errOutcome
+    discard catch SoundFile.load(path.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err is Errors.UnsupportedFormatError)
     Swag.require(Errors.message(err) == "Opus stream uses a multistream channel mapping")

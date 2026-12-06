@@ -125,7 +125,7 @@ struct OptionsPage
     head:         PageHead
     timeoutIndex: u32 = MainWindow.IdleDefaultIndex     // Entry of `MainWindow.IdleChoices` the delay says.
     arranging:    bool
-    driverAction: *Label?
+    driverAction: maybe *Label
 }
 
 impl OptionsPage

@@ -7,9 +7,9 @@
         let info = #typeof([1, 2.5])
         switch info
         {
-        case #type const [2] f32:
+        case #type [2] const f32:
             return 42
-        case #type const [2] s32:
+        case #type [2] const s32:
             return -1
         default:
             return 0

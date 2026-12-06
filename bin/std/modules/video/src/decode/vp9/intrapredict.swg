@@ -3,7 +3,7 @@
 
 using Core
 
-func predictIntraDc8(dst: [*] u8, stride: u64, width, height: u32, above, left: const [..] u8)
+func predictIntraDc8(dst: [*] u8, stride: u64, width, height: u32, above, left: [..] const u8)
 {
     Swag.assert((not above.count or above.count == width) and (not left.count or left.count == height))
     let count = cast(u32, above.count + left.count)
@@ -38,7 +38,7 @@ private func interpolate3(a, b, c: u8)->u8
     return cast(u8, (cast(u32, a) + 2 * cast(u32, b) + c + 2) >> 2)
 }
 
-private func(Size: u32) predictIntraSample(mode: IntraMode, edge: const [*] u8, x, y: s32)->u8
+private func predictIntraSample!{Size: u32}(mode: IntraMode, edge: [*] const u8, x, y: s32)->u8
 {
     // The corner sits between the reversed left edge and the top edge.
     let last = cast(s32, Size) - 1
@@ -81,7 +81,7 @@ private func(Size: u32) predictIntraSample(mode: IntraMode, edge: const [*] u8, 
     }
 }
 
-func(Size: u32) predictIntraSquare(dst: [*] u8, stride, availableWidth, availableHeight: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool)
+func predictIntraSquare!{Size: u32}(dst: [*] u8, stride, availableWidth, availableHeight: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool)
 {
     if mode == .Dc and hasAbove and hasLeft and availableWidth >= Size and availableHeight >= Size
     {
@@ -89,12 +89,12 @@ func(Size: u32) predictIntraSquare(dst: [*] u8, stride, availableWidth, availabl
         var sum: u32
         #static if Size == 4
         {
-            let pixels: Math.Simd.U32x4 = [cast(const [*] u32, source)[0], 0, 0, 0]
+            let pixels: Math.Simd.U32x4 = [cast([*] const u32, source)[0], 0, 0, 0]
             sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
         }
         else if Size == 8
         {
-            let pixels: Math.Simd.U64x2 = [cast(const [*] u64, source)[0], 0]
+            let pixels: Math.Simd.U64x2 = [cast([*] const u64, source)[0], 0]
             sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
         }
         else if Size == 16
@@ -143,8 +143,8 @@ func(Size: u32) predictIntraSquare(dst: [*] u8, stride, availableWidth, availabl
 
     if mode == .Dc
     {
-        let top      = Swag.makeSlice(cast(const [*] u8, above), hasAbove ? cast(u64, Size) : 0_u64)
-        let leftEdge = Swag.makeSlice(cast(const [*] u8, edge.buffer), hasLeft ? cast(u64, Size) : 0_u64)
+        let top      = Swag.makeSlice(cast([*] const u8, above), hasAbove ? cast(u64, Size) : 0_u64)
+        let leftEdge = Swag.makeSlice(cast([*] const u8, edge.buffer), hasLeft ? cast(u64, Size) : 0_u64)
         predictIntraDc8(dst, stride, Size, Size, top, leftEdge)
         return
     }

@@ -4,7 +4,7 @@
 using Swag, Core
 
 // Encodes one stereo stream with an arbitrary maximum caller chunk and records packet boundaries.
-func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} fail
+func encodeStereoChunks(samples: [..] const s16, chunkFrames: u64)->Array!{u8} fail
 {
     var encoder     = try Aac.StreamEncoder.create(48_000, 2)
     var output: Array!{u8}
@@ -15,7 +15,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
     while cursor < frames
     {
         let offered  = Math.min(chunkFrames, frames - cursor)
-        let consumed = try encoder.push(samples[cursor * 2 until (cursor + offered) * 2], &packet)
+        let consumed = try encoder.push(samples[cursor * 2 until (cursor + offered) * 2], ref packet)
         Swag.require(consumed > 0 and consumed <= offered)
         cursor += consumed
         if packet.count
@@ -29,7 +29,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
         }
     }
 
-    while try encoder.finish(&packet)
+    while try encoder.finish(ref packet)
     {
         let expectedValid = packetIndex * 1_024 < frames ?
                             cast(u32, frames - packetIndex * 1_024) : 0_u32
@@ -43,7 +43,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
 
     Swag.require(encoder.inputFrameCount() == frames and
                  encoder.packetCount() == (frames + 1_023) / 1_024 + 1 and
-                 not (try encoder.finish(&packet)) and
+                 not (try encoder.finish(ref packet)) and
                  packet.isEmpty())
     return output
 }
@@ -59,7 +59,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
 
     for frames in [1_u64, 1_023, 1_024, 1_025, 2_048, 2_049, 4_097]
     {
-        let samples = Swag.makeSlice(&source[0], frames * 2)
+        let samples = Swag.makeSlice(ref source[0], frames * 2)
         let whole   = expect encodeStereoChunks(samples, frames)
         let single  = expect encodeStereoChunks(samples, 1)
         let uneven  = expect encodeStereoChunks(samples, 1_037)
@@ -84,7 +84,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
     while cursor < 1_025
     {
         let offered = Math.min(37_u64, 1_025_u64 - cursor)
-        cursor += expect encoder.push(Swag.makeSlice(&source[cursor * 2], offered * 2), &packet)
+        cursor += expect encoder.push(Swag.makeSlice(ref source[cursor * 2], offered * 2), ref packet)
         if packet.count
         {
             packets.add({encoded.count, cast(u32, packet.count), 1_024})
@@ -92,7 +92,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
         }
     }
 
-    while expect encoder.finish(&packet)
+    while expect encoder.finish(ref packet)
     {
         packets.add({encoded.count, cast(u32, packet.count), 1_024})
         encoded.add(packet.toSlice())
@@ -102,7 +102,7 @@ func encodeStereoChunks(samples: const [..] s16, chunkFrames: u64)->Array!{u8} f
     discard expect File.writeAllBytes(path.toString(), encoded.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 2, packets.count * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

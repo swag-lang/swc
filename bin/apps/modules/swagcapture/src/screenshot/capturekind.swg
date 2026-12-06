@@ -97,7 +97,7 @@ const RecordDotSize = 8.0
 // Returns the width of the Record button: the dot of a recording, small beside the word.
 func recordButtonWidth(theme: *Theme)->f32
 {
-    let metrics = &theme.metrics
+    let metrics = ref theme.metrics
     let font    = theme.createDefaultFont(metrics.defaultFontSize)
     return Math.ceil(Painter.measureString(appStrings().ui_AimRecord, font).width +
                      2 * metrics.btnPush_TextMargin + RecordDotSize + metrics.btnIcon_SpacingTextH)
@@ -120,7 +120,7 @@ func createRecordButton(parent: *Wnd)->*PushButton
 // Reserve the same content width before the preparation window creates its buttons.
 func recordOptionWidth(theme: *Theme, label: string)->f32
 {
-    let metrics = &theme.metrics
+    let metrics = ref theme.metrics
     let font    = theme.createDefaultFont(metrics.defaultFontSize)
     return Math.ceil(2 * metrics.btnIcon_Padding + metrics.menuPopup_IconSize +
                      metrics.btnIcon_SpacingTextH + Painter.measureString(label, font).width)

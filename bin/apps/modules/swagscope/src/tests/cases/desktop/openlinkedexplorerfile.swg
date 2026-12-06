@@ -29,11 +29,11 @@ using Core, Gui
     workspace.setSceneLink(MediaCommands.Explorer, true)
     workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
 
-    var input = Testing.DesktopInput.create(&journey.app, journey.surface)
+    var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
     let list  = explorer.list.listView
     var point = list.localToSurface(explorer.list.cellTextRect(0, 0).center())
     input.moveTo(list, point)
-    journey.surface.surfaceToScreen(&point)
+    journey.surface.surfaceToScreen(ref point)
     input.clickDesktopPoint(point)
 
     journey.waitForFile(selected, content)

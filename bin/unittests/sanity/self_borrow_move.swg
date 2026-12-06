@@ -3,43 +3,43 @@
 struct SelfBorrowMove
 {
     values: [4] s32
-    cursor: *s32?
+    cursor: maybe *s32
 }
 
 func readMovedSelfBorrow()->s32
 {
     var source = SelfBorrowMove{}
-    source.cursor = &source.values[0]
+    source.cursor = ref source.values[0]
     var target = #move source
-    return target.cursor![]     // swc-expected-error {{sanity_err_use_after_move}}
+    return deref unwrap target.cursor     // swc-expected-error {{sanity_err_use_after_move}}
 }
 
 struct PackedSelfBorrowMove
 {
     first, second: s32
-    cursor:        *s32?
+    cursor:        maybe *s32
 }
 
 func readPackedMovedSelfBorrow()->s32
 {
     var source = PackedSelfBorrowMove{}
-    source.cursor = &source.first
+    source.cursor = ref source.first
     var target = #move source
-    return target.cursor![]     // swc-expected-error {{sanity_err_use_after_move}}
+    return deref unwrap target.cursor     // swc-expected-error {{sanity_err_use_after_move}}
 }
 
 struct FirstFieldSelfBorrowMove
 {
-    cursor: *s32?
+    cursor: maybe *s32
     value:  s32
 }
 
 func readFirstFieldMovedSelfBorrow()->s32
 {
     var source = FirstFieldSelfBorrowMove{}
-    source.cursor = &source.value
+    source.cursor = ref source.value
     var target = #move source
-    return target.cursor![]     // swc-expected-error {{sanity_err_use_after_move}}
+    return deref unwrap target.cursor     // swc-expected-error {{sanity_err_use_after_move}}
 }
 
 #test
@@ -55,29 +55,29 @@ func readFirstFieldMovedSelfBorrow()->s32
 {
     var source = SelfBorrowMove{}
     source.values[0] = 7
-    source.cursor    = &source.values[0]
+    source.cursor    = ref source.values[0]
     var copied = source
-    Swag.require(copied.cursor![] == 7)
+    Swag.require(deref unwrap copied.cursor == 7)
 
     var independent: s32 = 11
-    copied.cursor = &independent
+    copied.cursor = ref independent
     var target = #move source
-    Swag.require(copied.cursor[] == 11)
-    target.cursor = &target.values[0]
-    Swag.require(target.cursor[] == 7)
+    Swag.require(deref copied.cursor == 11)
+    target.cursor = ref target.values[0]
+    Swag.require(deref target.cursor == 7)
 }
 
 struct RepairedSelfBorrowMove
 {
     value:  s32
-    cursor: *s32?
+    cursor: maybe *s32
 }
 
 impl RepairedSelfBorrowMove
 {
     mtd opPostMove()
     {
-        .cursor = &.value
+        .cursor = ref .value
     }
 }
 
@@ -85,9 +85,9 @@ impl RepairedSelfBorrowMove
 #test
 {
     var source = RepairedSelfBorrowMove{value: 13}
-    source.cursor = &source.value
+    source.cursor = ref source.value
     var target = #move source
-    Swag.require(target.cursor![] == 13)
-    target.cursor[] = 17
+    Swag.require(deref unwrap target.cursor == 13)
+    deref target.cursor = 17
     Swag.require(target.value == 17)
 }

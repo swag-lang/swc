@@ -109,6 +109,22 @@ namespace
             return model_->pieceOfToken(tokRef.get());
         }
 
+        // The generic list of a declaration, `name!{T, N: s32}`, uses the delimiters of an
+        // instantiation: its braces are not a block.
+        void markGenericParamList(const TokenRef nameRef) const
+        {
+            if (nameRef.isInvalid())
+                return;
+
+            const uint32_t bang = nextCodeIf(model_->pieceOfToken(nameRef.get()), TokenId::SymBang);
+            const uint32_t open = bang == INVALID_PIECE ? INVALID_PIECE : nextCodeIf(bang, TokenId::SymLeftCurly);
+            if (open != INVALID_PIECE && model_->piece(open).match != INVALID_PIECE)
+            {
+                addRole(open, FormatRoleE::GenericArgsOpen);
+                addRole(model_->piece(open).match, FormatRoleE::GenericArgsClose);
+            }
+        }
+
         bool isDestructuringAssignList(const AstNodeRef nodeRef) const
         {
             return nodeRef.isValid() &&
@@ -896,6 +912,7 @@ namespace
                 {
                     const auto& fn = node.cast<AstFunctionDecl>();
                     addRole(span.minPiece, FormatRoleE::FuncDeclStart);
+                    markGenericParamList(fn.tokNameRef);
 
                     const NodeSpan paramsSpan = spanOf(fn.nodeParamsRef);
                     if (paramsSpan.valid())
@@ -1025,25 +1042,26 @@ namespace
                     break;
                 }
 
-                case AstNodeId::QualifiedType:
-                {
-                    const auto& qualified = node.cast<AstQualifiedType>();
-                    if (qualified.hasFlag(AstQualifiedTypeFlagsE::Nullable) && span.valid())
-                        addRole(span.maxPiece, FormatRoleE::NullableTypeSuffix);
-                    break;
-                }
-
                 case AstNodeId::StructDecl:
                 case AstNodeId::UnionDecl:
                 case AstNodeId::InterfaceDecl:
                 {
                     AstNodeRef bodyRef;
                     if (node.is(AstNodeId::StructDecl))
+                    {
                         bodyRef = node.cast<AstStructDecl>().nodeBodyRef;
+                        markGenericParamList(node.cast<AstStructDecl>().tokNameRef);
+                    }
                     else if (node.is(AstNodeId::UnionDecl))
+                    {
                         bodyRef = node.cast<AstUnionDecl>().nodeBodyRef;
+                        markGenericParamList(node.cast<AstUnionDecl>().tokNameRef);
+                    }
                     else
+                    {
                         bodyRef = node.cast<AstInterfaceDecl>().nodeBodyRef;
+                        markGenericParamList(node.cast<AstInterfaceDecl>().tokNameRef);
+                    }
 
                     const FormatBlockKind kind = node.is(AstNodeId::InterfaceDecl) ? FormatBlockKind::Interface : FormatBlockKind::Struct;
                     addRole(span.minPiece, FormatRoleE::TypeDeclStart);
@@ -1396,8 +1414,7 @@ namespace
 
                 case AstNodeId::UnaryExpr:
                 {
-                    // The postfix place-deref 'expr[]' starts at its operand; only the
-                    // prefix spellings mark a unary operator piece.
+                    // Every unary expression is prefix: its operator piece precedes the operand.
                     const NodeSpan operandSpan = spanOf(node.cast<AstUnaryExpr>().nodeExprRef);
                     if (span.valid() && (!operandSpan.valid() || operandSpan.minPiece != span.minPiece))
                         addRole(span.minPiece, FormatRoleE::UnaryOp);

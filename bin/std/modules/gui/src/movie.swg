@@ -70,9 +70,9 @@ private impl Movie
         }
         else
         {
-            var frame = catch .reader.read(cast(u32, index))
+            var frame = catch .reader.read(cast(u32, index)) as e
             {
-                .failureReason = Errors.message(Swag.err)
+                .failureReason = Errors.message(e)
                 .isPaused      = true
                 .sigDecodeFailed.call(me)
                 return false
@@ -138,13 +138,13 @@ impl Movie
     // The playback settings, `isPaused` included, keep their values.
     mtd clear()
     {
-        Swag.drop(&.imgList, 1)
-        Swag.init(&.imgList, 1)
+        Swag.drop(ref .imgList, 1)
+        Swag.init(ref .imgList, 1)
         .reader.close()
-        Swag.drop(&.cachedFrames, 1)
-        Swag.init(&.cachedFrames, 1)
-        Swag.drop(&.frame, 1)
-        Swag.init(&.frame, 1)
+        Swag.drop(ref .cachedFrames, 1)
+        Swag.init(ref .cachedFrames, 1)
+        Swag.drop(ref .frame, 1)
+        Swag.init(ref .frame, 1)
 
         .source              = .None
         .frameCount          = 0
@@ -207,28 +207,28 @@ impl Movie
     //
     // The description belongs to the movie and stays valid until it loads another source or is
     // cleared.
-    mtd const frameInfo()->const *ImageFrameInfo?
+    mtd const frameInfo()->maybe *const ImageFrameInfo
     {
         if not .reader.isOpen()
         {
             return null
         }
 
-        return &.reader.info.frames[cast(u32, .frameIndex)]
+        return ref .reader.info.frames[cast(u32, .frameIndex)]
     }
 
     // Returns indexed image metadata without decoding that image's pixels.
     //
     // Readers use this for item selectors that must describe independent pages, variants, layers,
     // and texture subresources without eagerly decoding a collection.
-    mtd const frameInfo(index: s32)->const *ImageFrameInfo?
+    mtd const frameInfo(index: s32)->maybe *const ImageFrameInfo
     {
         if not .reader.isOpen() or index < 0 or index >= .frameCount
         {
             return null
         }
 
-        return &.reader.info.frames[cast(u32, index)]
+        return ref .reader.info.frames[cast(u32, index)]
     }
 
     // Returns how long the current frame is displayed, in seconds.

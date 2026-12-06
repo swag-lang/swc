@@ -3,7 +3,7 @@
 #test
 {
     var buf: [100] u8
-    let str = Swag.makeString(&buf[0], 10)
+    let str = Swag.makeString(ref buf[0], 10)
     #assert(#typeof(str) == string)
     Swag.require(str.count == 10)
 }
@@ -11,9 +11,9 @@
 #test
 {
     var buf: [8] u8 = ['s'_u8, 'w'_u8, 'a'_u8, 'g'_u8, '-'_u8, '4'_u8, '2'_u8, '!'_u8]
-    let head        = Swag.makeString(&buf[0], 4)
-    let tail        = Swag.makeString(&buf[4], 4)
-    let empty       = Swag.makeString(&buf[2], 0)
+    let head        = Swag.makeString(ref buf[0], 4)
+    let tail        = Swag.makeString(ref buf[4], 4)
+    let empty       = Swag.makeString(ref buf[2], 0)
 
     #assert(#typeof(head) == string)
     #assert(#typeof(tail) == string)
@@ -28,7 +28,7 @@
 #test
 {
     var buf: [5] u8 = ['h'_u8, 'e'_u8, 'l'_u8, 'l'_u8, 'o'_u8]
-    let str         = Swag.makeString(&buf[1], 3)
+    let str         = Swag.makeString(ref buf[1], 3)
 
     #assert(#typeof(str) == string)
     Swag.require(str == "ell")
@@ -40,7 +40,7 @@
 #test
 {
     var buf: [4] u8 = ['a'_u8, 'b'_u8, 'c'_u8, 'd'_u8]
-    let str         = Swag.makeString(&buf[2], 0)
+    let str         = Swag.makeString(ref buf[2], 0)
 
     #assert(#typeof(str) == string)
     Swag.require(str.count == 0)
@@ -49,10 +49,10 @@
 #test
 {
     var buf: [6] u8 = ['s'_u8, 'w'_u8, 'a'_u8, 'g'_u8, '4'_u8, '2'_u8]
-    let str         = Swag.makeString(&buf[0], 6)
-    let bytes       = cast(const [..] u8, str)
+    let str         = Swag.makeString(ref buf[0], 6)
+    let bytes       = cast([..] const u8, str)
 
-    #assert(#typeof(bytes) == const [..] u8)
+    #assert(#typeof(bytes) == [..] const u8)
     Swag.require(bytes.count == 6)
     Swag.require(bytes[0] == 's'_u8)
     Swag.require(bytes[5] == '2'_u8)
@@ -62,7 +62,7 @@
 #test
 {
     var buf: [4] u8    = ['t'_u8, 'e'_u8, 's'_u8, 't'_u8]
-    let ptr: const *u8 = &buf[0]
+    let ptr: *const u8 = ref buf[0]
     let str            = Swag.makeString(ptr, 4)
 
     #assert(#typeof(str) == string)

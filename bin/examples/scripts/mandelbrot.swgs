@@ -16,7 +16,7 @@ func updateFractal()
 
     let slider = g_Slider
     var bounds = {minimum: slider.lowerValue(), maximum: slider.upperValue()}
-    g_Image.visitPixels(&bounds)
+    g_Image.visitPixels(ref bounds)
     {
         let parameters = cast(*#decltype(bounds), unwrap userData)
         let minimum    = parameters.minimum
@@ -88,7 +88,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         // A failed upload may leave partial pixels, so replace the texture before drawing.
         if g_Texture.isValid() and not renderer.updateTexture(g_Texture, g_Image.pixels.storage())
         {
-            renderer.removeTexture(&g_Texture)
+            renderer.removeTexture(ref g_Texture)
         }
 
         if not g_Texture.isValid()
@@ -116,5 +116,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 #main
 {
     Swag.setWorkerCount(4)
-    try runExample(510, 550, title: "Mandelbrot", hook: &onEvent)
+    try runExample(510, 550, title: "Mandelbrot", hook: ref onEvent)
 }

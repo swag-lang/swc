@@ -26,12 +26,12 @@ impl StringRefIndexBox
 {
     mtd opIndex(index: s32)->*string
     {
-        return &.rows[index]
+        return ref .rows[index]
     }
 
-    mtd const opIndex(index: s32)->const *string
+    mtd const opIndex(index: s32)->*const string
     {
-        return &.rows[index]
+        return ref .rows[index]
     }
 }
 
@@ -192,7 +192,7 @@ impl StringRefIndexBox
     {
         var box = StringRefIndexBox{rows: ["10110", "00100"]}
         var sum = 0
-        for i in box[0][].count
+        for i in (deref box[0]).count
         {
             sum += cast(s32, i)
         }

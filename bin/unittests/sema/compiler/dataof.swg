@@ -9,7 +9,7 @@ impl DataOfSpecBuffer
 {
     mtd opData()->[*] s32
     {
-        return &.data[0]
+        return ref .data[0]
     }
 }
 
@@ -20,9 +20,9 @@ struct ConstDataOfSpecBuffer
 
 impl ConstDataOfSpecBuffer
 {
-    mtd const opData()->const [*] u8
+    mtd const opData()->[*] const u8
     {
-        return &.data[0]
+        return ref .data[0]
     }
 }
 
@@ -35,12 +35,12 @@ func semaTest001()
 
     var c: string = "x"
     var d         = c.buffer
-    #assert(#typeof(d) == const [*] u8)
+    #assert(#typeof(d) == [*] const u8)
 
     var ebuf: [2] u8  = ['x'_u8, 0]
-    var e:    cstring = cast(cstring, &ebuf[0])
+    var e:    cstring = cast(cstring, ref ebuf[0])
     var f = e.buffer
-    #assert(#typeof(f) == const [*] u8)
+    #assert(#typeof(f) == [*] const u8)
 
     var g: [5] s32
     var h = g.buffer
@@ -71,9 +71,9 @@ func semaTest003()
 
 func semaTest004()
 {
-    var s: string? = null
+    var s: maybe string = null
     var p = s.buffer
-    #assert(#typeof(p) == const [*] u8)
+    #assert(#typeof(p) == [*] const u8)
 }
 
 func semaTest005()
@@ -89,15 +89,15 @@ func semaTest006()
     const s: string = "abc"
     const p         = s.buffer
     #assert(p != null)
-    #assert(p[] == 'a'_u8)
+    #assert(deref p == 'a'_u8)
 }
 
 func semaTest007()
 {
-    const s: const [..] u8 = cast(const [..] u8, "abc")
+    const s: [..] const u8 = cast([..] const u8, "abc")
     const p = s.buffer
     #assert(p != null)
-    #assert(p[] == 'a'_u8)
+    #assert(deref p == 'a'_u8)
 }
 
 func semaTest008()
@@ -105,7 +105,7 @@ func semaTest008()
     const arr: [2] s32 = [7, 9]
     const p = arr.buffer
     #assert(p != null)
-    #assert(p[] == 7)
+    #assert(deref p == 7)
 }
 
 func semaTest009()
@@ -123,7 +123,7 @@ func semaTest010()
 {
     const value: ConstDataOfSpecBuffer = ConstDataOfSpecBuffer{data: [7_u8, 9_u8]}
     let p = value.buffer
-    #assert(#typeof(p) == const [*] u8)
-    Swag.assert(p[] == 7_u8)
+    #assert(#typeof(p) == [*] const u8)
+    Swag.assert(deref p == 7_u8)
     Swag.assert(p[1] == 9_u8)
 }

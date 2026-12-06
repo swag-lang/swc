@@ -27,15 +27,15 @@ using Swag, Core
 
     var destination: Array!{u8}
     destination.resize(original.count)
-    let complete = expect readParallelFontRange(&stream, 0, destination.toSlice(), 4)
+    let complete = expect readParallelFontRange(ref stream, 0, destination.toSlice(), 4)
     Swag.require(complete.ok and complete.count == original.count)
     Swag.require(Slice.equals(original.toSlice(), destination.toSlice()))
 
-    let partial = expect readParallelFontRange(&stream, Start, destination.toSlice(), 4)
+    let partial = expect readParallelFontRange(ref stream, Start, destination.toSlice(), 4)
     Swag.require(partial.ok and partial.count == original.count - Start)
     Swag.require(Slice.equals(original.toSlice()[Start to], destination.toSlice()[0 until partial.count]))
     destination.resize(original.count + 101)
-    let short = expect readParallelFontRange(&stream, 0, destination.toSlice(), 4)
+    let short = expect readParallelFontRange(ref stream, 0, destination.toSlice(), 4)
     Swag.require(short.ok and short.count == original.count)
     Swag.require(Slice.equals(original.toSlice(), destination.toSlice()[0 until short.count]))
     Swag.require(expect stream.position() == 11)

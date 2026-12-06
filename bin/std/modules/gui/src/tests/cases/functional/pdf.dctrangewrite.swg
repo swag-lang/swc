@@ -32,13 +32,13 @@ using Core, Pixel, Pdf
     for field, i in fields
     {
         let properties = Format.toString("% %", Dictionary, field)
-        addStreamObject(&objects, 5 + cast(u32, i), properties.toString(), jpeg.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, i), properties.toString(), jpeg.toSlice())
         resources.appendFormat(" /Im% % 0 R", i, 5 + i)
         content.appendFormat("q 32 0 0 16 % 0 cm /Im% Do Q ", Width * i, i)
     }
 
     resources += " >>"
-    let pdf      = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice())
+    let pdf      = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice())
     let source   = expect Document.decode(pdf.toSlice())
     let bytes    = expect source.encode()
     let reopened = expect Document.decode(bytes.toSlice())
@@ -80,16 +80,16 @@ using Core, Pixel, Pdf
     const Paint      = "q 48 0 0 32 0 0 cm /Im Do Q"
     const Form       = "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >>"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dictionary, jpeg.toSlice())
+    addStreamObject(ref objects, 5, Dictionary, jpeg.toSlice())
     let plain     = Format.toString("% >>", Form)
     let alternate = Format.toString("% /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 1.2 >>] >> >>", Form)
-    addStreamObject(&objects, 6, plain.toString(), cast(const [..] u8, Paint))
-    addStreamObject(&objects, 7, alternate.toString(), cast(const [..] u8, Paint))
+    addStreamObject(ref objects, 6, plain.toString(), cast([..] const u8, Paint))
+    addStreamObject(ref objects, 7, alternate.toString(), cast([..] const u8, Paint))
 
     const Resources = "/XObject << /Plain 6 0 R /Alternate 7 0 R >>"
     for order, i in ["/Plain Do /Alternate Do", "/Alternate Do /Plain Do"]
     {
-        let pdf      = singlePagePdf(Resources, cast(const [..] u8, order), objects.toSlice(), "[0 0 48 32]")
+        let pdf      = singlePagePdf(Resources, cast([..] const u8, order), objects.toSlice(), "[0 0 48 32]")
         let document = expect Document.decode(pdf.toSlice())
         let items    = document.pages[0].items
         Swag.require(items.count == 2)

@@ -318,9 +318,9 @@ impl Factory
 public func accept(
     label: string = "<&>",
     count: s32 = Factory.value(),
-    first: *Swag.TypeInfo? = null,
+    first: maybe *Swag.TypeInfo = null,
     // The comment is removed from the displayed declaration.
-    second: *TypeInfo? = null,
+    second: maybe *TypeInfo = null,
     mode: Kind = .TypeInfo)
 {
     discard label
@@ -665,7 +665,7 @@ func ordered(value: f32) { discard value }
 struct Counter
 {
     public value: s32           // Current counter value.
-    public next:  *Counter? // Optional next counter in a caller-owned chain.
+    public next:  maybe *Counter // Optional next counter in a caller-owned chain.
 
     public using storage: union // Active numeric storage.
     {
@@ -739,7 +739,7 @@ enum TestKey
 }
 
 // Keeps both generic type names local to this signature.
-func(T, K) genericSignature(value: T, other: K)->T { return value }
+func genericSignature!{T, K}(value: T, other: K)->T { return value }
 
 // An explicit enum reference still links to its real case.
 func selectedKey(value: TestKey = TestKey.T) { discard value }
@@ -778,7 +778,7 @@ func literal()->s32 => 123456789
 attr DocLabel(text: string)
 
 // A generic record whose declaration is documented without a concrete instance.
-struct(T) GenericBox
+struct GenericBox!{T}
 {
     public zeta: T // Last field alphabetically.
 

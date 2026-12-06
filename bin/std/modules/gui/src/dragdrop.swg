@@ -34,7 +34,7 @@ struct DragContent
     internal
     {
         bytes:    Array!{u8}     // Content, once it exists.
-        producer: (func||()->Array!{u8})?     // Produces the content on the first read.
+        producer: maybe func||()->Array!{u8}     // Produces the content on the first read.
         produced: bool           // Whether the producer already ran.
     }
 }
@@ -42,7 +42,7 @@ struct DragContent
 impl DragContent
 {
     // Builds one offered file whose content is already in hand.
-    internal func from(name: String, bytes: const [..] u8)->DragContent
+    internal func from(name: String, bytes: [..] const u8)->DragContent
     {
         var result: #returntype
         result.name     = name
@@ -65,7 +65,7 @@ impl DragContent
     // Every later call answers the same bytes, borrowed from this value. A producer that cannot
     // make them answers an empty slice from then on, which is what a target reads as a file it was
     // offered and cannot have.
-    mtd data()->const [..] u8
+    mtd data()->[..] const u8
     {
         if not .produced
         {
@@ -142,7 +142,7 @@ impl DragData
     // This is what a control accepting a single document asks: a drag of three files is not a
     // drop it can honour, and answering `null` says so without the caller counting first. The
     // returned string borrows the payload.
-    mtd const singleFile()->string?
+    mtd const singleFile()->maybe string
     {
         if .files.count != 1
         {
@@ -156,7 +156,7 @@ impl DragData
     //
     // The first call decodes and every later one returns the same value. A payload that fails to
     // decode answers `null` from then on. The image belongs to this payload and dies with it.
-    mtd image()->*Pixel.Image?
+    mtd image()->maybe *Pixel.Image
     {
         if not .imageDecoded
         {
@@ -172,7 +172,7 @@ impl DragData
             return null
         }
 
-        return &.imageValue
+        return ref .imageValue
     }
 
     // Empties the payload so the same storage can carry the next gesture.
@@ -194,7 +194,7 @@ impl DragData
     // Appends one file the payload carries by content, with the content already in hand.
     //
     // `name` is the file name the target creates, with no folder part, and `bytes` is copied.
-    mtd addContent(name: String, bytes: const [..] u8)
+    mtd addContent(name: String, bytes: [..] const u8)
     {
         .contents.add(DragContent.from(name, bytes))
     }
@@ -214,7 +214,7 @@ impl DragData
     // Returns the content of the offered file at `index`, producing it if that has not happened.
     //
     // The slice borrows the payload. See [[Gui.DragContent.data]].
-    mtd contentData(index: u64)->const [..] u8 => .contents[index].data()
+    mtd contentData(index: u64)->[..] const u8 => .contents[index].data()
 
     // Replaces the text of the payload.
     mtd setText(value: String)
@@ -226,7 +226,7 @@ impl DragData
     //
     // `name` only has to carry the extension that names the encoding, `"drag.png"` for PNG bytes
     // or `"drag.bmp"` for a device-independent bitmap. Nothing is decoded here.
-    mtd setImage(name: string, bytes: const [..] u8)
+    mtd setImage(name: string, bytes: [..] const u8)
     {
         .imageBytes.clear()
         .imageBytes.add(bytes)
@@ -254,7 +254,7 @@ impl DragData
     //
     // This is what a source hands a target that asked for the picture as a file rather than as a
     // bitmap. A picture that fails to encode answers an empty slice from then on.
-    internal mtd encodedImage()->const [..] u8
+    internal mtd encodedImage()->[..] const u8
     {
         if not .imageEncoded
         {
@@ -369,7 +369,7 @@ impl Application
         evt.modifiers  = modifiers
         evt.allowed    = allowed
         evt.target     = target
-        .sendEventPrivate(&evt, null)
+        .sendEventPrivate(ref evt, null)
         return evt.effect
     }
 
@@ -386,7 +386,7 @@ impl Application
     //
     // A harness driving a gesture without a desktop under it says which window the pointer is
     // over instead of hit-testing a surface it never registered.
-    internal mtd dragUpdateTo(target: *Wnd?, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
+    internal mtd dragUpdateTo(target: maybe *Wnd, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
     {
         .dragScreenPos = screenPos
 
@@ -434,7 +434,7 @@ impl Application
     // Releases the payload over `target`, already resolved, and returns the effect it performed.
     //
     // See [[Gui.Application.dragUpdateTo]] for why a harness resolves the target itself.
-    internal mtd dragDropTo(target: *Wnd?, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
+    internal mtd dragDropTo(target: maybe *Wnd, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
     {
         .dragScreenPos = screenPos
 

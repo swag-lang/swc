@@ -195,10 +195,10 @@ func buildMutationStressInput(repeats: u32)->String
     a.add("one")
     a.add("two")
     Swag.require(a.capacity == a.count)
-    a.addBorrowed(&a[0])
+    a.addBorrowed(ref a[0])
     Swag.require(a.count == 3 and a[0] == "one" and a[1] == "two" and a[2] == "one")
-    a.insertBorrowedAt(0, &a[1])
+    a.insertBorrowedAt(0, ref a[1])
     Swag.require(a.count == 4 and a[0] == "two" and a[1] == "one" and a[2] == "two" and a[3] == "one")
-    a.insertBorrowedAt(2, &a[3])
+    a.insertBorrowedAt(2, ref a[3])
     Swag.require(a.count == 5 and a[2] == "one" and a[3] == "two" and a[4] == "one")
 }

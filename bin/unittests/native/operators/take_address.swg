@@ -18,33 +18,33 @@ alias StrictAddressArray = [3] s32
     }
 
     var st: AA
-    var v:  *AA = &st
+    var v:  *AA = ref st
     #assert(#typeof(v) == *AA)
-    Swag.require(v == &st)
+    Swag.require(v == ref st)
 }
 
 #test
 {
     var A  = 10_s32
-    var PA = &A
+    var PA = ref A
     #assert(#typeof(PA) == *s32)
-    Swag.require(PA[] == 10)
+    Swag.require(deref PA == 10)
 }
 
 #test
 {
     var x: [4] s32
-    var px = &x
+    var px = ref x
     #assert(#typeof(px) == [*][4] s32)
-    Swag.require(px == &x)
+    Swag.require(px == ref x)
 }
 
 #test
 {
     var x: StrictAddressArray = cast(StrictAddressArray, [1, 2, 3])
-    var px = &x
+    var px = ref x
     #assert(#typeof(px) == [*]StrictAddressArray)
-    Swag.require(px == &x)
+    Swag.require(px == ref x)
 }
 
 #test
@@ -58,33 +58,33 @@ alias StrictAddressArray = [3] s32
 {
     struct AA { x: s32 }
     var st: AA
-    var z = &st.x
-    Swag.require(z == &st.x)
+    var z = ref st.x
+    Swag.require(z == ref st.x)
 }
 
 #test
 {
     var x: s32
-    var px = &x
+    var px = ref x
     #assert(#typeof(px) == *s32)
-    Swag.require(px == &x)
+    Swag.require(px == ref x)
 }
 
 #test
 {
     var x: s32
-    var px  = &x
-    var ppx = &px
+    var px  = ref x
+    var ppx = ref px
     #assert(#typeof(ppx) == **s32)
-    Swag.require(ppx[] == &x)
+    Swag.require(deref ppx == ref x)
 }
 
 #test
 {
     var a: [4] s32
-    var p = &a[0]
+    var p = ref a[0]
     #assert(#typeof(p) == *s32)
-    Swag.require(p == &a[0])
+    Swag.require(p == ref a[0])
 }
 
 #test
@@ -92,64 +92,64 @@ alias StrictAddressArray = [3] s32
     struct B { y: s32 }
     struct C { b: B }
     var c: C
-    var p = &c.b.y
+    var p = ref c.b.y
     #assert(#typeof(p) == *s32)
-    Swag.require(p == &c.b.y)
+    Swag.require(p == ref c.b.y)
 }
 
 #test
 {
     struct AA { x: s32 }
     var st: AA
-    var p1 = &st
+    var p1 = ref st
     #assert(#typeof(p1) == *AA)
-    Swag.require(p1 == &st)
+    Swag.require(p1 == ref st)
 }
 
 #test
 {
     var x: s32
     var y: s32
-    var px = &x
-    var py = &y
+    var px = ref x
+    var py = ref y
     px = py
     #assert(#typeof(px) == *s32)
     #assert(#typeof(py) == *s32)
-    Swag.require(px == &y)
-    Swag.require(py == &y)
+    Swag.require(px == ref y)
+    Swag.require(py == ref y)
 }
 
 #test
 {
     var A  = 10_s32
     var B  = 20_s32
-    var PA = &A
-    var PB = &B
+    var PA = ref A
+    var PB = ref B
     #assert(#typeof(PA) == *s32)
     #assert(#typeof(PB) == *s32)
-    Swag.require(PA[] + PB[] == 30)
+    Swag.require(deref PA + deref PB == 30)
 }
 
 #test
 {
     var x: s32
     var y: s32
-    var px  = &x
-    var py  = &y
-    var ppx = &px
-    var ppy = &py
+    var px  = ref x
+    var py  = ref y
+    var ppx = ref px
+    var ppy = ref py
     #assert(#typeof(ppx) == **s32)
     #assert(#typeof(ppy) == **s32)
-    Swag.require(ppx[] == &x)
-    Swag.require(ppy[] == &y)
+    Swag.require(deref ppx == ref x)
+    Swag.require(deref ppy == ref y)
 }
 
 #test
 {
     var x: s32
     var y  = x
-    var p1 = &x
-    var p2 = &y
+    var p1 = ref x
+    var p2 = ref y
     #assert(#typeof(p1) == *s32)
     #assert(#typeof(p2) == *s32)
     Swag.require(p1 != p2)
@@ -158,27 +158,27 @@ alias StrictAddressArray = [3] s32
 #test
 {
     var x: s32
-    var y = &(x)
+    var y = ref (x)
     #assert(#typeof(y) == *s32)
-    Swag.require(y == &x)
+    Swag.require(y == ref x)
 }
 
 #test
 {
     func mutateThroughRefPtr(x: *s32)
     {
-        x[] = 55
+        deref x = 55
     }
 
     func inspectConstRefPtr(x: s32, expected: s32)
     {
-        let p = &x
+        let p = ref x
         #assert(#typeof(p) == *s32)
-        Swag.assert(p[] == expected)
+        Swag.assert(deref p == expected)
     }
 
     var x: s32 = 10
-    mutateThroughRefPtr(&x)
+    mutateThroughRefPtr(ref x)
     Swag.require(x == 55)
 
     inspectConstRefPtr(x, 55)
@@ -186,67 +186,67 @@ alias StrictAddressArray = [3] s32
     inspectConstRefPtr(2 + 5, 7)
 
     var y: s32  = 91
-    var r: *s32 = &y
+    var r: *s32 = ref y
     let rebound = r
     #assert(#typeof(rebound) == *s32)
-    rebound[] = 123
+    deref rebound = 123
     Swag.require(x == 55)
     Swag.require(y == 123)
 
-    var cr: const *s32 = &x
+    var cr: *const s32 = ref x
     let constRefPtr    = cr
-    #assert(#typeof(constRefPtr) == const *s32)
-    Swag.require(constRefPtr[] == 55)
+    #assert(#typeof(constRefPtr) == *const s32)
+    Swag.require(deref constRefPtr == 55)
 }
 
 #test
 {
     var a: [4] s32
     var i = 1_s32
-    var p = &a[i]
+    var p = ref a[i]
     #assert(#typeof(p) == *s32)
-    Swag.require(p == &a[1])
+    Swag.require(p == ref a[1])
 }
 
 // Taking the address of a constant array element.
 #test
 {
     const a: [3] s32 = [10, 20, 30]
-    let p = &a[0]
-    #assert(#typeof(p) == const *s32)
-    let bp = cast(const [*] s32, p)
-    Swag.require(p[] == 10)
+    let p = ref a[0]
+    #assert(#typeof(p) == *const s32)
+    let bp = cast([*] const s32, p)
+    Swag.require(deref p == 10)
     Swag.require(bp[2] == 30)
 }
 
 #test
 {
     const a: [4] u8 = [1, 2, 3, 4]
-    let p = &a[2]
-    #assert(#typeof(p) == const *u8)
-    Swag.require(p[] == 3)
+    let p = ref a[2]
+    #assert(#typeof(p) == *const u8)
+    Swag.require(deref p == 3)
 }
 
 #test
 {
     const a: StrictAddressArray = cast(StrictAddressArray, [10, 20, 30])
-    let p = &a[0]
-    #assert(#typeof(p) == const *s32)
-    let bp = cast(const [*] s32, p)
-    Swag.require(p[] == 10)
+    let p = ref a[0]
+    #assert(#typeof(p) == *const s32)
+    let bp = cast([*] const s32, p)
+    Swag.require(deref p == 10)
     Swag.require(bp[2] == 30)
 }
 
 #test
 {
-    #assert(#typeof(&nativeFunctionAddressAsPointer) == #type func()->s32)
+    #assert(#typeof(ref nativeFunctionAddressAsPointer) == #type func()->s32)
     #assert(#typeof(cast(u64, nativeFunctionAddressAsPointer())) == u64)
-    let p = cast(const *void, &nativeFunctionAddressAsPointer)
-    #assert(#typeof(p) == const *void)
+    let p = cast(*const void, ref nativeFunctionAddressAsPointer)
+    #assert(#typeof(p) == *const void)
     Swag.require(p != null)
 
     var value = 77
-    let rp    = nativeFunctionAddressReturnedReference(&value)
+    let rp    = nativeFunctionAddressReturnedReference(ref value)
     #assert(#typeof(rp) == *s32)
-    Swag.require(rp == &value)
+    Swag.require(rp == ref value)
 }

@@ -3,15 +3,15 @@
 
 using Linux
 
-internal func resolveNative(host: string, service: const [*]u8?, port: u16, options: ResolveOptions)->Array!{SocketEndpoint} fail
+internal func resolveNative(host: string, service: maybe [*] const u8, port: u16, options: ResolveOptions)->Array!{SocketEndpoint} fail
 {
     let family = options.family == .IPv4 ? AF_INET : options.family == .IPv6 ? AF_INET6 : AF_UNSPEC
     var hints: addrinfo
     hints.ai_family   = family
     hints.ai_socktype = SOCK_STREAM
     hints.ai_protocol = IPPROTO_TCP
-    var result: *addrinfo?
-    let code = getaddrinfo(host.buffer, service, &hints, &result)
+    var result: maybe *addrinfo
+    let code = getaddrinfo(host.buffer, service, ref hints, ref result)
     if code != 0
     {
         fail NetworkError{"host name resolution failed", code: code}
@@ -21,7 +21,7 @@ internal func resolveNative(host: string, service: const [*]u8?, port: u16, opti
     defer freeaddrinfo(first)
 
     var endpoints: Array!{SocketEndpoint}
-    var current:   *addrinfo? = result
+    var current:   maybe *addrinfo = result
     while current
     {
         let item = current

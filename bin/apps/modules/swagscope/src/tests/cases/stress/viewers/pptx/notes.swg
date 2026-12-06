@@ -16,7 +16,7 @@ using Core, Viewers
     source += "</p:notes>"
     var theme = Pptx.SlideTheme.defaults()
     var error: Swag.Error
-    discard catch Pptx.readSpeakerNotes(source, &theme) as error
+    discard catch Pptx.readSpeakerNotes(source, ref theme) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -40,6 +40,6 @@ using Core, Viewers
     source += "</a:t></a:r></a:p></p:txBody></p:sp></p:notes>"
     var theme = Pptx.SlideTheme.defaults()
     var error: Swag.Error
-    discard catch Pptx.readSpeakerNotes(source, &theme) as error
+    discard catch Pptx.readSpeakerNotes(source, ref theme) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

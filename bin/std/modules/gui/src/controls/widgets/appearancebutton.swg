@@ -155,7 +155,7 @@ impl AppearanceButton
     // the theme choices also include Match Document. The host supplies the document's
     // preference through [[Gui.AppearanceButton.setDocumentTheme]].
     #[Swag.Discardable]
-    func create(surface: *Surface, id: WndId? = null, documentTheme = false)->*AppearanceButton
+    func create(surface: *Surface, id: maybe WndId = null, documentTheme = false)->*AppearanceButton
     {
         let parent      = assume cast (*SurfaceWnd, surface.wnd)
         with let result = Wnd.create!{AppearanceButton}(parent, null, {}, id)
@@ -271,7 +271,7 @@ impl AppearanceButton
                              discard catch button.setAppearanceLanguage("", notify: true)
                          })
 
-                         for &one in languages()
+                         for ref one in languages()
                          {
                              let tag = one.tag.toString()
                              choices.addChoice(one.nativeName.toString(), one.tag == button.language, func|button, tag|()
@@ -317,7 +317,7 @@ impl AppearanceButton
                         menuGroup: func()->string => strings().appearance_Language,
                         menuSection: 1,
                         inLens: false)
-        for &one in languages()
+        for ref one in languages()
         {
             lens.addCommand(func()->string => strings().lens_Application,
                             appearanceLanguageCommandId(one.tag),
@@ -331,7 +331,7 @@ impl AppearanceButton
     {
         let texts = strings()
 
-        var themes: *Lens.Section?
+        var themes: maybe *Lens.Section
         for theme in DocumentThemeValues where theme != .Document or .offersDocumentTheme
         {
             let name = appearanceThemeName(theme)
@@ -353,7 +353,7 @@ impl AppearanceButton
             }
         }
 
-        var choices: *Lens.Section?
+        var choices: maybe *Lens.Section
         if lensAnswers(results.folded, texts.appearance_SystemLanguage, texts.appearance_Language)
         {
             choices        = results.addSection(texts.appearance_Language)
@@ -365,7 +365,7 @@ impl AppearanceButton
             }
         }
 
-        for &one in languages()
+        for ref one in languages()
         {
             let name = one.nativeName.toString()
             if not lensAnswers(results.folded, name, texts.appearance_Language)
@@ -428,7 +428,7 @@ private func appearanceThemeCommandIndex(id: WndId)->u32
 
 private func appearanceLanguageCommandId(tag: string)->WndId
 {
-    for &choice in g_AppearanceLanguageCommands where choice.tag == tag
+    for ref choice in g_AppearanceLanguageCommands where choice.tag == tag
     {
         return choice.id
     }
@@ -438,9 +438,9 @@ private func appearanceLanguageCommandId(tag: string)->WndId
     return g_AppearanceLanguageCommands[g_AppearanceLanguageCommands.count - 1].id
 }
 
-private func appearanceLanguageForCommand(id: WndId)->const *AppearanceLanguageCommand?
+private func appearanceLanguageForCommand(id: WndId)->maybe *const AppearanceLanguageCommand
 {
-    for &choice in g_AppearanceLanguageCommands where choice.id == id
+    for ref choice in g_AppearanceLanguageCommands where choice.id == id
     {
         return choice
     }

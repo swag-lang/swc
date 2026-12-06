@@ -15,7 +15,7 @@ public impl Properties
     // ```swag
     // Gui.Properties.setFontNames(["Example Sans", "Example Serif"])
     // ```
-    func setFontNames(names: const [..] string)
+    func setFontNames(names: [..] const string)
     {
         g_PropSysFonts.clear()
         for name in names
@@ -32,7 +32,7 @@ internal impl Properties
         var data = cast(*String, unwrap item.data)
         if item.editBox != null
         {
-            data[] = item.editBox.text()
+            deref data = item.editBox.text()
         }
 
         .commitItemChange(item)
@@ -55,9 +55,9 @@ internal impl Properties
 
         let cur = cast(*String, unwrap item.data)
         var sel = 0_u32
-        for &fnt, idx in g_PropSysFonts
+        for ref fnt, idx in g_PropSysFonts
         {
-            if cur[] == fnt[]
+            if deref cur == deref fnt
             {
                 sel = cast(u32, idx) + 2
             }
@@ -81,13 +81,13 @@ internal impl Properties
         }
         else
         {
-            data[] = g_PropSysFonts[sel - 2]
+            deref data = g_PropSysFonts[sel - 2]
         }
 
         .commitItemChange(item)
     }
 
-    mtd constructFontName(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructFontName(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         let item = .addItem(value, data, parentItem)
 
@@ -96,7 +96,7 @@ internal impl Properties
             g_PropSysFonts = FontFamily.enumerateSystemFontNames()
         }
 
-        var combo: *ComboBox?
+        var combo: maybe *ComboBox
         if .kind == .Panel
         {
             if item.label != null
@@ -141,16 +141,16 @@ internal impl Properties
         item.assignComboBox(combon)
         combon.addItem(.theme().res.defaultTypeFaceR.familyName())
         combon.addSeparator()
-        for &fnt in g_PropSysFonts
+        for ref fnt in g_PropSysFonts
         {
-            combon.addItem(fnt[])
+            combon.addItem(deref fnt)
         }
 
         .refreshFontName(item)
         combon.sigChanged += func|prop = me, item|(_, _) { prop.validateFontName(item) }
     }
 
-    mtd constructDynamicString(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructDynamicString(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         if Reflection.hasAttribute(value, .FontName)
         {
@@ -165,7 +165,7 @@ internal impl Properties
             editWidth = me.listContentWidthFromUseful(editWidth)
         }
 
-        var ed: *EditBox?
+        var ed: maybe *EditBox
         if .kind == .Panel
         {
             if item.label != null
@@ -173,7 +173,7 @@ internal impl Properties
                 item.label.hide()
             }
 
-            with let ctrl = EditCtrl.create(item.line, itemDisplayName(value).toString(), cast(const *String, unwrap data)[], flags: .ReleaseFocusOnEnterOrEscape)
+            with let ctrl = EditCtrl.create(item.line, itemDisplayName(value).toString(), deref cast(*const String, unwrap data), flags: .ReleaseFocusOnEnterOrEscape)
             {
                 .anchorStyle = .Right
                 .setLayoutMetrics(.labelWidth, cast(f32, Reflection.attributeValue(value, me.EditSize, "size", 0)))
@@ -184,7 +184,7 @@ internal impl Properties
         }
         else
         {
-            ed = EditBox.create(item.line, cast(const *String, unwrap data)[])
+            ed = EditBox.create(item.line, deref cast(*const String, unwrap data))
         }
 
         with let edit: *EditBox = ed
@@ -241,7 +241,7 @@ internal impl Properties
         }
     }
 
-    mtd constructStaticString(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructStaticString(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         let item      = .addItem(value, data, parentItem)
         var editWidth = cast(f32, Reflection.attributeValue(value, me.EditSize, "size", me.editorWidth))
@@ -250,7 +250,7 @@ internal impl Properties
             editWidth = me.listContentWidthFromUseful(editWidth)
         }
 
-        var ed: *EditBox?
+        var ed: maybe *EditBox
         if .kind == .Panel
         {
             if item.label != null
@@ -258,7 +258,7 @@ internal impl Properties
                 item.label.hide()
             }
 
-            with let ctrl = EditCtrl.create(item.line, itemDisplayName(value).toString(), cast(const *string, unwrap data)[])
+            with let ctrl = EditCtrl.create(item.line, itemDisplayName(value).toString(), deref cast(*const string, unwrap data))
             {
                 .anchorStyle = .Right
                 .setLayoutMetrics(.labelWidth, cast(f32, Reflection.attributeValue(value, me.EditSize, "size", 0)))
@@ -269,7 +269,7 @@ internal impl Properties
         }
         else
         {
-            ed = EditBox.create(item.line, cast(const *string, unwrap data)[])
+            ed = EditBox.create(item.line, deref cast(*const string, unwrap data))
         }
 
         with let edit: *EditBox = ed

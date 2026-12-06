@@ -1,15 +1,15 @@
 #global private
 
-struct(T) GenericSizeEntry
+struct GenericSizeEntry!{T}
 {
     hash:   u32
     first:  T
     second: s32
 }
 
-struct(T) GenericSizeBox
+struct GenericSizeBox!{T}
 {
-    entries: [*] GenericSizeEntry?
+    entries: maybe [*] GenericSizeEntry
 }
 
 alias GenericSizeEntryAlias = GenericSizeEntry

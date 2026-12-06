@@ -44,7 +44,7 @@ func photoCdFixture(rotation: u8, withPixels = true)->Array!{u8}
     return result
 }
 
-func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
+func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
 {
     let w      = cast(u64, image.width)
     let h      = cast(u64, image.height)
@@ -61,9 +61,9 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
     Swag.require(image.pixels.isEmpty())
 
     var error: Swag.Error
-    catch { discard try Image.decode("scan.pcd", header.toSlice(), {maxPixels: 100}) } as error
+    catch { discard try Image.decode("scan.pcd", header.toSlice(), {maxPixels: 100}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("scan.pcd", header.toSlice()) } as error
+    catch { discard try Image.decode("scan.pcd", header.toSlice()) } into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -80,25 +80,25 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
         switch rotation
         {
         case 0:
-            Swag.require(matchesPixel(&image, 0, 0, [35_u8, 91, 5]))
-            Swag.require(matchesPixel(&image, 1, 0, [62_u8, 65, 72]))
-            Swag.require(matchesPixel(&image, 0, 1, [61_u8, 80, 44]))
-            Swag.require(matchesPixel(&image, 1, 1, [89_u8, 63, 69]))
+            Swag.require(matchesPixel(ref image, 0, 0, [35_u8, 91, 5]))
+            Swag.require(matchesPixel(ref image, 1, 0, [62_u8, 65, 72]))
+            Swag.require(matchesPixel(ref image, 0, 1, [61_u8, 80, 44]))
+            Swag.require(matchesPixel(ref image, 1, 1, [89_u8, 63, 69]))
 
         case 1:
-            Swag.require(matchesPixel(&image, 0, h - 1, [35_u8, 91, 5]))
-            Swag.require(matchesPixel(&image, 1, h - 2, [89_u8, 63, 69]))
+            Swag.require(matchesPixel(ref image, 0, h - 1, [35_u8, 91, 5]))
+            Swag.require(matchesPixel(ref image, 1, h - 2, [89_u8, 63, 69]))
 
         case 2:
-            Swag.require(matchesPixel(&image, w - 1, h - 1, [35_u8, 91, 5]))
-            Swag.require(matchesPixel(&image, w - 2, h - 2, [89_u8, 63, 69]))
+            Swag.require(matchesPixel(ref image, w - 1, h - 1, [35_u8, 91, 5]))
+            Swag.require(matchesPixel(ref image, w - 2, h - 2, [89_u8, 63, 69]))
 
         case 3:
-            Swag.require(matchesPixel(&image, w - 1, 0, [35_u8, 91, 5]))
-            Swag.require(matchesPixel(&image, w - 2, 1, [89_u8, 63, 69]))
+            Swag.require(matchesPixel(ref image, w - 1, 0, [35_u8, 91, 5]))
+            Swag.require(matchesPixel(ref image, w - 2, 1, [89_u8, 63, 69]))
         }
 
-        Swag.require(matchesPixel(&image, 10, 10, [128_u8, 128, 128]))
+        Swag.require(matchesPixel(ref image, 10, 10, [128_u8, 128, 128]))
     }
 }
 
@@ -107,12 +107,12 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
     var header = photoCdFixture(0, withPixels: false)
     header[2048] = 0
     var error: Swag.Error
-    catch { discard try Image.decode("bad.pcd", header.toSlice(), {decodePixels: false}) } as error
+    catch { discard try Image.decode("bad.pcd", header.toSlice(), {decodePixels: false}) } into error
     Swag.require(error.value() is InvalidFormatError)
 
     header[2048]   = 'P'
     header[0x0E09] = 2
-    catch { discard try Image.decode("audio.pcd", header.toSlice(), {decodePixels: false}) } as error
+    catch { discard try Image.decode("audio.pcd", header.toSlice(), {decodePixels: false}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -157,14 +157,14 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
     Swag.require(reader.info.frames.count == 2 and reader.info.representativeIndex == 0)
     let first  = expect reader.read(0)
     let second = expect reader.read(1)
-    Swag.require(reader.info.frames[0].kind == .Page and matchesPixel(&first, 0, 0, [50_u8, 50, 50]))
-    Swag.require(reader.info.frames[1].kind == .Page and matchesPixel(&second, 0, 0, [180_u8, 180, 180]))
+    Swag.require(reader.info.frames[0].kind == .Page and matchesPixel(ref first, 0, 0, [50_u8, 50, 50]))
+    Swag.require(reader.info.frames[1].kind == .Page and matchesPixel(ref second, 0, 0, [180_u8, 180, 180]))
 
     var error: Swag.Error
-    catch { discard try ImageReader.decode("album.pcd", bytes.toSlice(), {maxFrames: 1}) } as error
+    catch { discard try ImageReader.decode("album.pcd", bytes.toSlice(), {maxFrames: 1}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
     let cut = bytes[until bytes.count - 1]
-    catch { discard try ImageReader.decode("truncated.pcd", cut) } as error
+    catch { discard try ImageReader.decode("truncated.pcd", cut) } into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -224,14 +224,14 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
     Swag.require(reader.info.representativeIndex == 2 and reader.info.frames.count == 5)
     let base4  = expect reader.read(3)
     let base16 = expect reader.read(4)
-    Swag.require(base4.width == 1536 and base4.height == 1024 and matchesPixel(&base4, 16, 16, [138_u8, 138, 138]))
+    Swag.require(base4.width == 1536 and base4.height == 1024 and matchesPixel(ref base4, 16, 16, [138_u8, 138, 138]))
     Swag.require(base16.width == 3072 and
                  base16.height == 2048 and
-                 matchesPixel(&base16, 16, 16, [133_u8, 146, 160]))
+                 matchesPixel(ref base16, 16, 16, [133_u8, 146, 160]))
 
     target[Data4] = 0     // Break the first synchronization marker.
     var invalid = expect ImageReader.decode("broken-delta.pcd", bytes.toSlice())
     var error: Swag.Error
-    catch { discard try invalid.read(3) } as error
+    catch { discard try invalid.read(3) } into error
     Swag.require(error.value() is InvalidFormatError)
 }

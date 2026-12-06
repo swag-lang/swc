@@ -9,18 +9,18 @@ using Core, Ogl
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IRenderer = &renderer
+    let gpu: IRenderer = ref renderer
     var context        = expect gpu.createContext(null, 2, 2)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.begin(context)
     gpu.init()
 
     var target = gpu.createRenderTarget(2, 2)
-    defer gpu.deleteRenderTarget(&target)
+    defer gpu.deleteRenderTarget(ref target)
     Swag.require(target.colorBuffer.isValid())
     var readback: RenderOglReadback
     defer readback.release()
-    Swag.require(readback.submit(&target, 0, 0, 1, 2))
+    Swag.require(readback.submit(ref target, 0, 0, 1, 2))
 
     var destination: Array!{u8}
     destination.resize(4)
@@ -37,7 +37,7 @@ using Core, Ogl
     }
 
     readback.release()
-    Swag.require(readback.submit(&target, 0, 0, 1, 2))
+    Swag.require(readback.submit(ref target, 0, 0, 1, 2))
     let undersized = readback.tryCopyTo(destination.toSlice(), rowStride: 4)
     Swag.require(not undersized and readback.hasFailed())
     for byte in destination

@@ -65,7 +65,7 @@ const StreamedFileSize = Hex.WindowSize * 32 + 1234_u64
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(view.grid.doc.fileSize == StreamedFileSize)
     Swag.require(view.grid.topRow == 0 and view.grid.caret == 0)
     host.paint(view)
@@ -98,7 +98,7 @@ const StreamedFileSize = Hex.WindowSize * 32 + 1234_u64
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     let span = grid.scroll.scrollSize.y
 

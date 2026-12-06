@@ -30,7 +30,7 @@ struct Pair24
 #[Swag.Optimize(true), Swag.NoInline]
 func moveBodies(bodies: [..] Body, dt: f64)
 {
-    for &b in bodies
+    for ref b in bodies
     {
         b.x += dt * b.vx
         b.y += dt * b.vy
@@ -41,7 +41,7 @@ func moveBodies(bodies: [..] Body, dt: f64)
 #[Swag.Optimize(false), Swag.NoInline]
 func moveBodiesRef(bodies: [..] Body, dt: f64)
 {
-    for &b in bodies
+    for ref b in bodies
     {
         b.x += dt * b.vx
         b.y += dt * b.vy
@@ -50,7 +50,7 @@ func moveBodiesRef(bodies: [..] Body, dt: f64)
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumTriples(items: const [..] Triple)->u64
+func sumTriples(items: [..] const Triple)->u64
 {
     var acc: u64
     for t in items
@@ -61,7 +61,7 @@ func sumTriples(items: const [..] Triple)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func sumTriplesRef(items: const [..] Triple)->u64
+func sumTriplesRef(items: [..] const Triple)->u64
 {
     var acc: u64
     for t in items
@@ -73,7 +73,7 @@ func sumTriplesRef(items: const [..] Triple)->u64
 
 // Every other element, and the index itself mixed into the sum.
 #[Swag.Optimize(true), Swag.NoInline]
-func sumEveryOther(items: const [..] Pair24)->u64
+func sumEveryOther(items: [..] const Pair24)->u64
 {
     var acc: u64
     var i:   u64
@@ -86,7 +86,7 @@ func sumEveryOther(items: const [..] Pair24)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func sumEveryOtherRef(items: const [..] Pair24)->u64
+func sumEveryOtherRef(items: [..] const Pair24)->u64
 {
     var acc: u64
     var i:   u64
@@ -99,7 +99,7 @@ func sumEveryOtherRef(items: const [..] Pair24)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumDownwards(items: const [..] Pair24)->u64
+func sumDownwards(items: [..] const Pair24)->u64
 {
     var acc: u64
     var i = items.count
@@ -112,7 +112,7 @@ func sumDownwards(items: const [..] Pair24)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func sumDownwardsRef(items: const [..] Pair24)->u64
+func sumDownwardsRef(items: [..] const Pair24)->u64
 {
     var acc: u64
     var i = items.count

@@ -255,8 +255,8 @@ impl Explorer
         .kindChip.setLabel(.filterKindName())
         .queryChip.setLabel(query)
         let before = right
-        .placeChip(.queryChip, query.count != 0 and not open, &right, leftEdge)
-        .placeChip(.kindChip, .kindFilter != .All, &right, leftEdge)
+        .placeChip(.queryChip, query.count != 0 and not open, ref right, leftEdge)
+        .placeChip(.kindChip, .kindFilter != .All, ref right, leftEdge)
 
         // The path takes what remains and ellipsizes in it.
         let crumbRight = right < before ? right + ChipGap : right
@@ -269,7 +269,7 @@ impl Explorer
     // Stands `chip` at the end of the room left to the path when it is wanted and fits.
     private mtd placeChip(chip: *ExplorerChip, wanted: bool, right: *f32, leftEdge: f32)
     {
-        let room = right[] - leftEdge - ChipCrumbMinimum
+        let room = deref right - leftEdge - ChipCrumbMinimum
         let fits = wanted and room >= ChipMinimum
         chip.show(fits)
         if not fits
@@ -278,9 +278,9 @@ impl Explorer
         }
 
         let width = chip.widthFor(room)
-        right[] -= width
-        chip.place(right[], Math.round((HeaderHeight - ExplorerChip.Height) * 0.5), width)
-        right[] -= ChipGap
+        deref right -= width
+        chip.place(deref right, Math.round((HeaderHeight - ExplorerChip.Height) * 0.5), width)
+        deref right -= ChipGap
     }
 
     // Returns the width the first `count` buttons of the navigation take.
@@ -420,8 +420,8 @@ impl Explorer
     // Counts what is chosen: every file or folder, and the weight of the files.
     private mtd chosenTotals(count, weight: *u64)
     {
-        count[]  = 0
-        weight[] = 0
+        deref count  = 0
+        deref weight = 0
         let rows = .list.isLocallyVisible()
         for index, row in .shown
         {
@@ -431,10 +431,10 @@ impl Explorer
                 continue
             }
 
-            count[] += 1
+            deref count += 1
             if not .entries[index].directory
             {
-                weight[] += .entries[index].size
+                deref weight += .entries[index].size
             }
         }
     }
@@ -453,7 +453,7 @@ impl Explorer
         var count, weight: u64
         if not .footCount.isEmpty() and not .listing.isArchive
         {
-            .chosenTotals(&count, &weight)
+            .chosenTotals(ref count, ref weight)
             if count
             {
                 let chosen = weight ? Format.toString(text.explore_SelectedSize, count, StrConv.toDisplaySize(weight)) : Format.toString(text.explore_Selected, count)

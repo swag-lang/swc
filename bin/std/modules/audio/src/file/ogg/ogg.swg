@@ -44,14 +44,14 @@ impl PageHeader
     mtd const totalBytes()->u64 => .headerBytes + .bodyBytes
 }
 
-func readU32(bytes: const [..] u8, offset: u64)->u32
+func readU32(bytes: [..] const u8, offset: u64)->u32
 {
     return Math.make32(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset])
 }
 
 // Reads the page header at `offset`, which needs the capture pattern, the fixed header, and the
 // segment table to be inside `bytes`.
-func readPageHeader(bytes: const [..] u8, offset: u64)->PageHeader fail
+func readPageHeader(bytes: [..] const u8, offset: u64)->PageHeader fail
 {
     if offset > bytes.count
     {
@@ -106,7 +106,7 @@ func readPageHeader(bytes: const [..] u8, offset: u64)->PageHeader fail
 }
 
 // The checksum a page must carry, computed over the page with its own checksum field zeroed.
-internal func pageChecksum(page: const [..] u8)->u32
+internal func pageChecksum(page: [..] const u8)->u32
 {
     #static if not Core.BIG_ENDIAN
     {
@@ -134,14 +134,14 @@ internal func pageChecksum(page: const [..] u8)->u32
     return updateChecksum(page[afterChecksum until], crc)
 }
 
-private func updateChecksum(bytes: const [..] u8, initial: u32)->u32
+private func updateChecksum(bytes: [..] const u8, initial: u32)->u32
 {
     // The tables fold each byte's contribution after up to seven further bytes.
     var crc    = initial
     var offset = 0_u64
     while bytes.count - offset >= #sizeof(u64)
     {
-        let word  = Math.bigEndianToNative(cast(const [*] u64, bytes.buffer + offset)[0])
+        let word  = Math.bigEndianToNative(cast([*] const u64, bytes.buffer + offset)[0])
         let mixed = word ^ (cast(u64, crc) << 32)
         crc = ChecksumTable[7, mixed >> 56] ^
               ChecksumTable[6, (mixed >> 48) & 0xFF] ^
@@ -212,7 +212,7 @@ private struct StreamInfo
 }
 
 // Reads the identification packet at the start of a first page's body.
-private func identify(body: const [..] u8)->StreamInfo fail
+private func identify(body: [..] const u8)->StreamInfo fail
 {
     var result: #returntype
     if body.count >= 30 and
@@ -280,11 +280,11 @@ private func identify(body: const [..] u8)->StreamInfo fail
         return result
     }
 
-    if body.count >= 5 and body[0] == 0x7F and body[1 until 5] == cast(const [..] u8, "FLAC")
+    if body.count >= 5 and body[0] == 0x7F and body[1 until 5] == cast([..] const u8, "FLAC")
     {
         // The nine-byte mapping header is followed by the native marker and STREAMINFO block.
         if body.count != 51 or
-           body[9 until 13] != cast(const [..] u8, "fLaC") or
+           body[9 until 13] != cast([..] const u8, "fLaC") or
            (body[13] & 0x7F) != 0 or
            body[14] != 0 or
            body[15] != 0 or
@@ -320,7 +320,7 @@ private func identify(body: const [..] u8)->StreamInfo fail
 private struct Walker
 {
     source:  ByteSource
-    page:    const [..] u8?     // The last verified page, borrowed from source.
+    page:    maybe [..] const u8     // The last verified page, borrowed from source.
     offset:  u64     // Where the page being examined starts.
     packets: Array!{SoundPacket}
 }
@@ -338,7 +338,7 @@ private impl Walker
         try .source.seek(.offset)
         let remaining = .source.remaining()
         let head      = try .source.peek(Math.min(PageHeaderSize + MaxSegments, remaining))
-        header[] = try readPageHeader(head, 0)
+        deref header = try readPageHeader(head, 0)
         let total = header.totalBytes()
         if total > remaining
         {
@@ -375,7 +375,7 @@ private impl Walker
     // Returns the body of the page at `.offset`, whose header was just read.
     //
     // The slice borrows the source's window and is valid until the walk moves on.
-    mtd const body(header: const *PageHeader)->const [..] u8
+    mtd const body(header: *const PageHeader)->[..] const u8
         => (unwrap .page)[header.headerBytes until]
 }
 
@@ -383,14 +383,14 @@ private impl Walker
 private func findStream(walker: *Walker)->StreamInfo fail
 {
     var header: PageHeader
-    while try walker.next(&header)
+    while try walker.next(ref header)
     {
         if not (header.flags & FirstPage)
         {
             break
         }
 
-        let info = try identify(walker.body(&header))
+        let info = try identify(walker.body(ref header))
         if info.kind != .Unknown
         {
             var result = info
@@ -421,9 +421,9 @@ private func countFlacHeaders(walker: *Walker, serial: u32)->u32 fail
     var metadataBytes = 0_u64
     var last          = false
     var page: PageHeader
-    while try walker.nextStreamPage(serial, &page)
+    while try walker.nextStreamPage(serial, ref page)
     {
-        let body   = walker.body(&page)
+        let body   = walker.body(ref page)
         var offset = 0_u64
         for segment in page.segments
         {
@@ -487,7 +487,7 @@ private func skipHeaders(walker: *Walker, info: *StreamInfo)->HeaderEnd fail
     var hasSequence       = false
     var expectedContinued = false
     var header: PageHeader
-    while try walker.next(&header)
+    while try walker.next(ref header)
     {
         let pageOffset = walker.offset
         if header.serial == info.serial
@@ -551,24 +551,24 @@ private func skipHeaders(walker: *Walker, info: *StreamInfo)->HeaderEnd fail
 }
 
 // Reads the FLAC setup and identifies where audio starts on a page shared with metadata.
-func flacSetup(config: const [..] u8)->{streamInfo: const [..] u8, serial: u32, firstAudioSequence: u32, headerPacketsOnAudioPage: u32} fail
+func flacSetup(config: [..] const u8)->{streamInfo: [..] const u8, serial: u32, firstAudioSequence: u32, headerPacketsOnAudioPage: u32} fail
 {
     var walker: Walker
     walker.source = ByteSource.openMemory(config)
-    var info = try findStream(&walker)
+    var info = try findStream(ref walker)
     if info.kind != .Flac
     {
         fail InvalidFormatError{"Ogg FLAC configuration has no FLAC identification packet"}
     }
 
     var header: PageHeader
-    if not try walker.next(&header)
+    if not try walker.next(ref header)
     {
         fail InvalidFormatError{"Ogg FLAC configuration ends before the identification page"}
     }
 
     let start = walker.offset + header.headerBytes + 9
-    discard try skipHeaders(&walker, &info)
+    discard try skipHeaders(ref walker, ref info)
     return {config[start until start + 42], info.serial, info.firstAudioSequence, info.headerPacketsOnAudioPage}
 }
 
@@ -586,7 +586,7 @@ private struct Run
 // A run ends on a page that completes at least one packet and whose successor starts a fresh
 // packet, so a codec handed one run never needs a byte from the run before it. The first run and
 // the last one are trimmed by the granule positions as the formats require.
-private func indexRuns(walker: *Walker, info: const *StreamInfo)->u64 fail
+private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
 {
     var run:       Run
     var total             = 0_u64
@@ -597,7 +597,7 @@ private func indexRuns(walker: *Walker, info: const *StreamInfo)->u64 fail
     var firstRun          = true
     var header:    PageHeader
     var lookahead: PageHeader
-    if not (try walker.nextStreamPage(info.serial, &header))
+    if not (try walker.nextStreamPage(info.serial, ref header))
     {
         return 0
     }
@@ -640,7 +640,7 @@ private func indexRuns(walker: *Walker, info: const *StreamInfo)->u64 fail
 
         if info.kind == .Opus
         {
-            let body = walker.body(&header)
+            let body = walker.body(ref header)
             var at   = 0_u64
             var headersToSkip = header.sequence == info.firstAudioSequence ? info.headerPacketsOnAudioPage : 0_u32
             for index in header.segments
@@ -678,7 +678,7 @@ private func indexRuns(walker: *Walker, info: const *StreamInfo)->u64 fail
         // Keep the verified lookahead for the next iteration.
         let pageEnd = pageOffset + pageBytes
         walker.offset = pageEnd
-        let more      = try walker.nextStreamPage(info.serial, &lookahead)
+        let more      = try walker.nextStreamPage(info.serial, ref lookahead)
         let continues = more and (lookahead.flags & ContinuedPacket) != 0
         let last      = (header.flags & LastPage) != 0 or not more
 
@@ -767,7 +767,7 @@ private func indexRuns(walker: *Walker, info: const *StreamInfo)->u64 fail
 //
 // FLAC Ogg places its Vorbis comment block in the second packet. The setup pages
 // have already been checked, and a comment contained in one page can be read in place.
-private func readFlacQuadSpeakerMask(config: const [..] u8, serial: u32)->u32 fail
+private func readFlacQuadSpeakerMask(config: [..] const u8, serial: u32)->u32 fail
 {
     const MaxMetadataPacket = 0xFF_FFFF_u64 + 4
     var comment: Array!{u8}
@@ -832,10 +832,10 @@ func openFile(path: string)->SoundFile fail
     var walker: Walker
     walker.source = ByteSource.openFile(path)
 
-    var info      = findStream(&walker)
-    let headerEnd = skipHeaders(&walker, &info)
+    var info      = findStream(ref walker)
+    let headerEnd = skipHeaders(ref walker, ref info)
     walker.offset = headerEnd.audioStart
-    let total = indexRuns(&walker, &info)
+    let total = indexRuns(ref walker, ref info)
     if walker.packets.isEmpty()
     {
         fail InvalidFormatError{"Ogg stream carries no sound page"}

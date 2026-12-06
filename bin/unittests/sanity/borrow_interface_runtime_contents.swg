@@ -16,15 +16,15 @@ impl IRuntimeContentsBorrow for RuntimeContentsBorrowValue
 }
 
 #[Swag.NoInline]
-func runtimeContentsBorrowObject(value: IRuntimeContentsBorrow)->*void?
+func runtimeContentsBorrowObject(value: IRuntimeContentsBorrow)->maybe *void
 {
-    let runtimeValue = cast(*Swag.Interface, &value)
+    let runtimeValue = cast(*Swag.Interface, ref value)
     return runtimeValue.obj
 }
 
 // The representation copies the interface's object pointer, preserving its lifetime
 // even though the interface parameter's own slot is no longer part of that lifetime.
-func runtimeContentsBorrowRejectLocal()->*void?
+func runtimeContentsBorrowRejectLocal()->maybe *void
 {
     var object: RuntimeContentsBorrowValue
     var value:  IRuntimeContentsBorrow = object

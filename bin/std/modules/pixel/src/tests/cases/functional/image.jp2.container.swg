@@ -13,13 +13,13 @@ const NativeJp2Gray = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABD
     Swag.require(stream.geometry.count == 1 and stream.geometry.precisions[0] == 16)
     Swag.require(stream.coding.reversible and stream.coding.layers == 1)
     var input = Jp2.Cursor{stream.bytes, stream.tilesOffset}
-    let tile  = expect Jp2.readTilePart(&input, &stream)
+    let tile  = expect Jp2.readTilePart(ref input, ref stream)
     Swag.require(tile.index == 0 and tile.data.count != 0)
     Swag.require((expect input.marker()) == 0xFFD9 and not input.remaining())
 
     var error: Swag.Error
-    discard catch Jp2.readStream(bytes.toSlice(), {maxInputBytes: 32}) as error
+    discard catch Jp2.readStream(bytes.toSlice(), {maxInputBytes: 32}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Jp2.readStream(bytes.toSlice()[until bytes.count / 2], {}) as error
+    discard catch Jp2.readStream(bytes.toSlice()[until bytes.count / 2], {}) into error
     Swag.require(error.value() is InvalidFormatError)
 }

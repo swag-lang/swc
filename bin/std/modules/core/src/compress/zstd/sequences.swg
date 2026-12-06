@@ -38,7 +38,7 @@ const OffsetDistribution: [29] s16 = [
 private struct SequenceTable
 {
     entries: [512] u64
-    preset:  const [*] u64?     // Static table for predefined and repeated modes.
+    preset:  maybe [*] const u64     // Static table for predefined and repeated modes.
     log:     u32
     valid:   bool
 }
@@ -66,7 +66,7 @@ private const ExtraBitsShift = 24_u32
 private const ValueBaseShift = 32_u32
 
 #[Swag.Inline]
-private func(Field: SequenceField) packSequenceEntry(entry: FseEntry)->u64
+private func packSequenceEntry!{Field: SequenceField}(entry: FseEntry)->u64
 {
     var valueBase: u32
     var extraBits: u8
@@ -93,7 +93,7 @@ private func(Field: SequenceField) packSequenceEntry(entry: FseEntry)->u64
            (cast(u64, entry.bits) << StateBitsShift) | entry.base
 }
 
-private func(Field: SequenceField, Log: u32) buildSequencePreset(distribution: const [..] s16)->[1 << Log] u64
+private func buildSequencePreset!{Field: SequenceField, Log: u32}(distribution: [..] const s16)->[1 << Log] u64
 {
     var table: FseTable
     expect table.build(distribution, Log)
@@ -110,7 +110,7 @@ private const LiteralPreset = #run buildSequencePreset!{SequenceField.Literal, 6
 private const OffsetPreset  = #run buildSequencePreset!{SequenceField.Offset, 5}(OffsetDistribution)
 private const MatchPreset   = #run buildSequencePreset!{SequenceField.Match, 6}(MatchDistribution)
 
-private func(Field: SequenceField) loadTable(table: *SequenceTable, source: const [..] u8, mode: u8, preset: const [..] u64, defaultLog, maxSymbol, maxLog: u32)->u32 fail
+private func loadTable!{Field: SequenceField}(table: *SequenceTable, source: [..] const u8, mode: u8, preset: [..] const u64, defaultLog, maxSymbol, maxLog: u32)->u32 fail
 {
     if mode == 3
     {
@@ -210,7 +210,7 @@ impl SequenceDecoder
         return offset
     }
 
-    mtd decode(output: [..] u8, history, window: u64, literals, source: const [..] u8, limited: bool)->u64 fail
+    mtd decode(output: [..] u8, history, window: u64, literals, source: [..] const u8, limited: bool)->u64 fail
     {
         if not source.count
         {
@@ -266,9 +266,9 @@ impl SequenceDecoder
 
         cursor += 1
 
-        cursor += try loadTable!{SequenceField.Literal}(&.literal, source[cursor to], modes >> 6, LiteralPreset, 6, 35, 9)
-        cursor += try loadTable!{SequenceField.Offset}(&.offset, source[cursor to], (modes >> 4) & 3, OffsetPreset, 5, 31, 8)
-        cursor += try loadTable!{SequenceField.Match}(&.match, source[cursor to], (modes >> 2) & 3, MatchPreset, 6, 52, 9)
+        cursor += try loadTable!{SequenceField.Literal}(ref .literal, source[cursor to], modes >> 6, LiteralPreset, 6, 35, 9)
+        cursor += try loadTable!{SequenceField.Offset}(ref .offset, source[cursor to], (modes >> 4) & 3, OffsetPreset, 5, 31, 8)
+        cursor += try loadTable!{SequenceField.Match}(ref .match, source[cursor to], (modes >> 2) & 3, MatchPreset, 6, 52, 9)
 
         let litEntries   = .literal.preset orelse .literal.entries.buffer
         let offEntries   = .offset.preset orelse .offset.entries.buffer
@@ -352,11 +352,11 @@ impl SequenceDecoder
                 // Every match is at least three bytes, so one literal always allows four bytes.
                 if litBytes <= 4 and available >= 4
                 {
-                    cast([*] u32, target)[0] = cast(const [*] u32, input)[0]
+                    cast([*] u32, target)[0] = cast([*] const u32, input)[0]
                 }
                 else if litBytes <= 8 and available >= 8 and litBytes + matchBytes >= 8
                 {
-                    cast([*] u64, target)[0] = cast(const [*] u64, input)[0]
+                    cast([*] u64, target)[0] = cast([*] const u64, input)[0]
                 }
                 else if litBytes <= 16 and available >= 16 and litBytes + matchBytes >= 16
                 {

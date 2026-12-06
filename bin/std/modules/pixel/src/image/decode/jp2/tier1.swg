@@ -16,7 +16,7 @@ internal enum Orientation: u8
 // A complete coding segment; packet fragments that belong to one segment are concatenated.
 internal struct Segment
 {
-    bytes:  const [..] u8
+    bytes:  [..] const u8
     passes: u32
 }
 
@@ -220,7 +220,7 @@ internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, vert
 private impl Block
 {
     #[Swag.Inline]
-    mtd(RAW: bool) decision(context: u32)->u32
+    mtd decision!{RAW: bool}(context: u32)->u32
     {
         #static if RAW
         {
@@ -233,7 +233,7 @@ private impl Block
     }
 
     #[Swag.Inline]
-    mtd(RAW: bool) setSignificant(flag: [*] u16, coefficient: *s32, midpoint: s32, row: u32)
+    mtd setSignificant!{RAW: bool}(flag: [*] u16, coefficient: *s32, midpoint: s32, row: u32)
     {
         var negative: u32
         #static if RAW
@@ -246,7 +246,7 @@ private impl Block
             negative = .coder.read(sign & 31) ^ (sign >> 5)
         }
 
-        coefficient[] = negative ? -midpoint : midpoint
+        deref coefficient = negative ? -midpoint : midpoint
         updateSignificance(flag, negative, row, .stride, .verticalCausal)
     }
 
@@ -256,7 +256,7 @@ private impl Block
         return zeroCoding(.orientation, flags)
     }
 
-    mtd(RAW: bool, BLOCK64: bool) significancePass(midpoint: s32)
+    mtd significancePass!{RAW: bool, BLOCK64: bool}(midpoint: s32)
     {
         let width  = BLOCK64 ? 64_u32 : .width
         let height = BLOCK64 ? 64_u32 : .height
@@ -270,7 +270,7 @@ private impl Block
             for x in width
             {
                 let column = flagStart + x * 4
-                let group  = cast(const *u64, column)[]
+                let group  = deref cast(*const u64, column)
                 if not (group & GroupNeighbors) or ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
                     continue
@@ -287,7 +287,7 @@ private impl Block
 
                     if .decision!{RAW}(.zeroContext(state))
                     {
-                        .setSignificant!{RAW}(flag, &(sampleStart + x)[row * width], midpoint, cast(u32, row))
+                        .setSignificant!{RAW}(flag, ref (sampleStart + x)[row * width], midpoint, cast(u32, row))
                     }
 
                     flag[0] |= Visited
@@ -296,7 +296,7 @@ private impl Block
         }
     }
 
-    mtd(RAW: bool, BLOCK64: bool) refinementPass(half: s32)
+    mtd refinementPass!{RAW: bool, BLOCK64: bool}(half: s32)
     {
         let width  = BLOCK64 ? 64_u32 : .width
         let height = BLOCK64 ? 64_u32 : .height
@@ -309,7 +309,7 @@ private impl Block
             for x in width
             {
                 let column  = flagStart + x * 4
-                let group   = cast(const *u64, column)[]
+                let group   = deref cast(*const u64, column)
                 var pending = group & GroupSignificant & ~(group >> 1)
                 while pending
                 {
@@ -317,9 +317,9 @@ private impl Block
                     let flag    = column + row
                     let state   = flag[0]
                     let context = state & Refined ? 16 : (state & Neighbors ? 15 : 14)
-                    let value   = &(sampleStart + x)[row * width]
+                    let value   = ref (sampleStart + x)[row * width]
                     let set     = .decision!{RAW}(context) != 0
-                    value[] += set != (value[] < 0) ? half : -half
+                    deref value += set != (deref value < 0) ? half : -half
                     flag[0] |= Refined
                     pending &= pending - 1
                 }
@@ -327,7 +327,7 @@ private impl Block
         }
     }
 
-    mtd(BLOCK64: bool) cleanupPass(midpoint: s32, segmentation: bool) fail
+    mtd cleanupPass!{BLOCK64: bool}(midpoint: s32, segmentation: bool) fail
     {
         let width  = BLOCK64 ? 64_u32 : .width
         let height = BLOCK64 ? 64_u32 : .height
@@ -341,10 +341,10 @@ private impl Block
             for x in width
             {
                 let column = flagStart + x * 4
-                let group  = cast(const *u64, column)[]
+                let group  = deref cast(*const u64, column)
                 if ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
-                    cast(*u64, column)[] = group & ~GroupVisited
+                    deref cast(*u64, column) = group & ~GroupVisited
                     continue
                 }
 
@@ -358,7 +358,7 @@ private impl Block
 
                     let high = .coder.read(Uniform)
                     let row  = (high << 1) | .coder.read(Uniform)
-                    .setSignificant!{false}(column + row, &(sampleStart + x)[row * width], midpoint, cast(u32, row))
+                    .setSignificant!{false}(column + row, ref (sampleStart + x)[row * width], midpoint, cast(u32, row))
                     begin = row + 1
                 }
 
@@ -368,7 +368,7 @@ private impl Block
                     let state = flag[0]
                     if not (state & (Significant | Visited)) and .coder.read(.zeroContext(state))
                     {
-                        .setSignificant!{false}(flag, &(sampleStart + x)[row * width], midpoint, cast(u32, row))
+                        .setSignificant!{false}(flag, ref (sampleStart + x)[row * width], midpoint, cast(u32, row))
                     }
 
                     flag[0] &= ~Visited
@@ -399,7 +399,7 @@ private func isBypassed(codingStyle: u8, plane, bitPlanes, pass: u32)->bool
 
 // Writes signed raster-order coefficients in half-coefficient units, before ROI or dequantization.
 // This includes the midpoint of the quantization interval for a truncated sequence of passes.
-internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Orientation, bitPlanes: u32, codingStyle: u8, segments: const [..] Segment, roiShift = 0_u32) fail
+internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Orientation, bitPlanes: u32, codingStyle: u8, segments: [..] const Segment, roiShift = 0_u32) fail
 {
     let samples = cast(u64, width) * height
     if not width or
@@ -445,15 +445,15 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
         stride: (width + 2) * 4, orientation: orientation, verticalCausal: (codingStyle & Vertical) != 0, coder: {bytes: segments[0].bytes}}
     if width == 64 and height == 64
     {
-        try decodeSegments!{true}(&block, codingStyle, bitPlanes, planes, segments)
+        try decodeSegments!{true}(ref block, codingStyle, bitPlanes, planes, segments)
     }
     else
     {
-        try decodeSegments!{false}(&block, codingStyle, bitPlanes, planes, segments)
+        try decodeSegments!{false}(ref block, codingStyle, bitPlanes, planes, segments)
     }
 }
 
-private func(BLOCK64: bool) decodeSegments(block: *Block, codingStyle: u8, bitPlanes, planes: u32, segments: const [..] Segment) fail
+private func decodeSegments!{BLOCK64: bool}(block: *Block, codingStyle: u8, bitPlanes, planes: u32, segments: [..] const Segment) fail
 {
     block.coder.resetContexts()
     var plane = planes

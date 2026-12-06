@@ -50,18 +50,18 @@ struct ClipboardBytes
     Swag.require(back.width == 3 and back.height == 2)
 
     var v = 42_s32
-    Clipboard.addTypedValue(&v, s32)
+    Clipboard.addTypedValue(ref v, s32)
     var got: s32
     Swag.require(Clipboard.hasTypedValue(s32))
-    var found = Clipboard.getTypedValue(&got, s32)
+    var found = Clipboard.getTypedValue(ref got, s32)
     Swag.require(found)
     Swag.require(got == 42)
     Swag.require(Clipboard.hasImage())
 
     // Adding a value of a format already present replaces its payload.
     v = 1664
-    Clipboard.addTypedValue(&v, s32)
-    found = Clipboard.getTypedValue(&got, s32)
+    Clipboard.addTypedValue(ref v, s32)
+    found = Clipboard.getTypedValue(ref got, s32)
     Swag.require(found)
     Swag.require(got == 1664)
 
@@ -81,17 +81,17 @@ struct ClipboardBytes
     source.data.resize(Serialization.TagBin.MaxValueBytes + 1)
     source.data[0] = 4
     source.data[source.data.count - 1] = 192
-    Clipboard.addTypedValue(&source, ClipboardBytes)
+    Clipboard.addTypedValue(ref source, ClipboardBytes)
     var raw = Clipboard.getTypedData(Clipboard.g_ValueFormat, ClipboardBytes)
     Swag.require(Serialization.TagBin.hasSignature(raw.toSlice()))
 
     var restored: ClipboardBytes
-    Swag.require(Clipboard.getTypedValue(&restored, ClipboardBytes))
+    Swag.require(Clipboard.getTypedValue(ref restored, ClipboardBytes))
     Swag.require(Slice.equals(source.data.toSlice(), restored.data.toSlice()))
 
     raw[raw.count - #sizeof(u64) - 1] = 0
     Clipboard.addTypedData(Clipboard.g_ValueFormat, ClipboardBytes, raw.toSlice())
-    Swag.require(not Clipboard.getTypedValue(&restored, ClipboardBytes))
+    Swag.require(not Clipboard.getTypedValue(ref restored, ClipboardBytes))
 }
 
 // A standalone text copy replaces rich payloads, while adding text preserves them.
@@ -105,7 +105,7 @@ struct ClipboardBytes
     img.clear()
     Clipboard.addImage(img)
     var value = 42_s32
-    Clipboard.addTypedValue(&value, s32)
+    Clipboard.addTypedValue(ref value, s32)
     Clipboard.addString("old text")
     Swag.require(Clipboard.hasImage() and Clipboard.hasTypedValue(s32))
 

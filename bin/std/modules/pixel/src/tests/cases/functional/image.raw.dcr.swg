@@ -20,7 +20,7 @@ func putKodakInteger(bytes: [..] u8, offset, size: u64, value: u32, littleEndian
     }
 }
 
-func writeKodakDirectory(bytes: [..] u8, offset, next: u32, fields: const [..] [4] u32, littleEndian: bool)
+func writeKodakDirectory(bytes: [..] u8, offset, next: u32, fields: [..] const ([4] u32), littleEndian: bool)
 {
     putKodakInteger(bytes, offset, 2, cast(u32, fields.count), littleEndian)
     for field, index in fields
@@ -93,7 +93,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
     }
 
     var outcome: Swag.Error
-    discard catch Raw.unpackKodakBlock(Predictive[until 3], 3, values.buffer, false, true, false) as outcome
+    discard catch Raw.unpackKodakBlock(Predictive[until 3], 3, values.buffer, false, true, false) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -123,12 +123,12 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         Swag.require(thumb.orientation == 8 and thumb.encodedBytes == 6)
 
         var outcome: Swag.Error
-        discard catch Image.decode("preview.dcr", bytes, {maxPixels: 7}) as outcome
+        discard catch Image.decode("preview.dcr", bytes, {maxPixels: 7}) into outcome
         Swag.require(outcome.value() is UnsupportedFormatError)
 
         // The declared strip still fits, but its final block ends beyond the encoded bytes.
         putKodakInteger(bytes, KodakRoot + 2 + 13 * 12 + 8, 4, 9, littleEndian)
-        discard catch Image.decode("preview.dcr", bytes) as outcome
+        discard catch Image.decode("preview.dcr", bytes) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
@@ -162,8 +162,8 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
 
     let calibration: Raw.KodakCalibration
     var preview = Raw.KodakPreview{data: {0, Index}, width: Width, height: Height, layout: .RgbCompressed}
-    let serial  = expect Raw.decodeKodakPreview(bytes, &preview, &calibration, {})
+    let serial  = expect Raw.decodeKodakPreview(bytes, ref preview, ref calibration, {})
     preview.blockEnds = {Index, 4, Blocks}
-    let indexed = expect Raw.decodeKodakPreview(bytes, &preview, &calibration, {})
+    let indexed = expect Raw.decodeKodakPreview(bytes, ref preview, ref calibration, {})
     Swag.require(Memory.compare(serial.pixels.storage(), indexed.pixels.storage(), serial.byteCount) == 0)
 }

@@ -21,7 +21,7 @@ using Core
     surface.wnd.view.setFocus()
     var presses, releases: Array!{Input.Key}
     var characters:        String
-    surface.wnd.view.hookOnEvent = func|&presses, &releases, &characters|(_, event)->bool
+    surface.wnd.view.hookOnEvent = func|ref presses, ref releases, ref characters|(_, event)->bool
     {
         if event is KeyEvent as key
         {
@@ -66,7 +66,7 @@ using Core
     }
 
     Swag.require(not peer.isRunning() and peer.exitCode() == 0, peer.standardError())
-    let expected: const [..]Input.Key = [.Return, .Insert, .End, .Down, .PageDown, .Left, .Clear,
+    let expected: [..] const Input.Key = [.Return, .Insert, .End, .Down, .PageDown, .Left, .Clear,
                                          .Right, .Home, .Up, .PageUp, .Delete, .End,
                                          .NumPad0, .NumPad1, .NumPad2, .NumPad3, .NumPad4, .NumPad5,
                                          .NumPad6, .NumPad7, .NumPad8, .NumPad9, .Decimal, .End, .NumPad1]

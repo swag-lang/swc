@@ -26,7 +26,7 @@ private
         indexes:          Array!{u8}
     }
 
-    struct(T) HistogramCell
+    struct HistogramCell!{T}
     {
         count: T
         red, green, blue: T
@@ -56,7 +56,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"GIF - Graphics Interchange Format", ".gif"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
     {
         if image.width <= 0 or
            image.height <= 0 or
@@ -89,11 +89,11 @@ internal impl IImageEncoder for Encoder
         var palette:  PaletteData
         var literals: [256] u8
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
-        let uniform    = pixelCount >= 256 and tryBuildUniformPalette(&palette, image, pixelCount)
+        let uniform    = pixelCount >= 256 and tryBuildUniformPalette(ref palette, image, pixelCount)
         let fullGray   = not uniform and
                          image.pixelFormat == .Gray8 and
                          (image.width >= 256 or pixelCount >= 4096) and
-                         tryBuildFullGrayPalette(&palette, image, &literals)
+                         tryBuildFullGrayPalette(ref palette, image, ref literals)
         if not uniform and not fullGray
         {
             palette = buildPalette(image)
@@ -135,7 +135,7 @@ internal impl IImageEncoder for Encoder
         }
         else if fullGray
         {
-            compressed = lzwCompressGray(palette.indexes.toSlice(), &literals[0])
+            compressed = lzwCompressGray(palette.indexes.toSlice(), ref literals[0])
         }
         else
         {

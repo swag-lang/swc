@@ -61,7 +61,7 @@ struct ParsedFrameHeader
 
 struct BitReader
 {
-    bytes:    const [..] u8
+    bytes:    [..] const u8
     position: u64
 }
 
@@ -97,10 +97,10 @@ impl BitReader
     }
 }
 
-func parseFrameHeader(bytes: const [..] u8)->ParsedFrameHeader fail
+func parseFrameHeader(bytes: [..] const u8)->ParsedFrameHeader fail
 {
     var bits = BitReader{bytes: bytes}
-    return try readFrameHeader(&bits)
+    return try readFrameHeader(ref bits)
 }
 
 func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
@@ -142,9 +142,9 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
             fail InvalidFormatError{"invalid VP9 key picture sync code"}
         }
 
-        try readColorConfig(bits, &header)
-        try readFrameSize(bits, &header)
-        try readRenderSize(bits, &header)
+        try readColorConfig(bits, ref header)
+        try readFrameSize(bits, ref header)
+        try readRenderSize(bits, ref header)
         return header
     }
 
@@ -173,12 +173,12 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
         }
         else
         {
-            try readColorConfig(bits, &header)
+            try readColorConfig(bits, ref header)
         }
 
         header.refreshFrameFlags = cast(u8, try bits.read(8))
-        try readFrameSize(bits, &header)
-        try readRenderSize(bits, &header)
+        try readFrameSize(bits, ref header)
+        try readRenderSize(bits, ref header)
         return header
     }
 
@@ -204,10 +204,10 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
 
     if not header.sizeFromReference
     {
-        try readFrameSize(bits, &header)
+        try readFrameSize(bits, ref header)
     }
 
-    try readRenderSize(bits, &header)
+    try readRenderSize(bits, ref header)
     return header
 }
 
@@ -279,7 +279,7 @@ private func readRenderSize(bits: *BitReader, header: *ParsedFrameHeader) fail
     }
 }
 
-func parseKeyFrameHeader(bytes: const [..] u8)->FrameHeader fail
+func parseKeyFrameHeader(bytes: [..] const u8)->FrameHeader fail
 {
     let parsed = try parseFrameHeader(bytes)
     if parsed.kind != .Key

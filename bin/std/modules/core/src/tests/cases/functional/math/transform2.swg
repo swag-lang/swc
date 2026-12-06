@@ -105,7 +105,7 @@ func expectTransform(actual, expected: Math.Transform2)
     expectVec2(transform.transformPoint({1, 1}), {6, 8})
 
     var selfMul = Math.Transform2.createScale(2, 3, 0, 0)
-    selfMul.multiplyBorrowed(&selfMul)
+    selfMul.multiplyBorrowed(ref selfMul)
     expectTransform(selfMul, {4, 0, 0, 9, 0, 0})
     expectVec2(selfMul.transformPoint({1, 1}), {4, 9})
 }
@@ -157,13 +157,13 @@ func expectRect(actual, expected: Math.Rectangle)
 #test
 {
     var quarter = Math.Transform2.createRotation(Math.ConstF32.PiBy2, 0, 0)
-    quarter.multiplyBorrowed(&quarter)
+    quarter.multiplyBorrowed(ref quarter)
     expectTransform(quarter, Math.Transform2.createRotation(Math.ConstF32.Pi, 0, 0))
 
     var skew     = Math.Transform2{1, 0.5, 0.25, 1, 3, -2}
     var expected = skew
     expected.multiply({1, 0.5, 0.25, 1, 3, -2})
-    skew.multiplyBorrowed(&skew)
+    skew.multiplyBorrowed(ref skew)
     expectTransform(skew, expected)
 }
 

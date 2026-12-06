@@ -15,12 +15,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false, 900, 600)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 900, 600)
     let view   = assume cast(*Epub.Panel, window.currentView)
     window.sendCommandEvent(ViewerCommands.Outline)
     Swag.require(view.outline.rows.count == 3)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.epub.contents.encre")
+    assertScopeImageGolden(ref image, "viewer.epub.contents.encre")
 }

@@ -84,7 +84,7 @@ impl GraphicsState
 }
 
 // Returns the page-space rectangle enclosing a form's bounding box under `state`.
-private func transformedBounds(state: const *GraphicsState, page: const *Page, x0, y0, x1, y1: f32)->Math.Rectangle
+private func transformedBounds(state: *const GraphicsState, page: *const Page, x0, y0, x1, y1: f32)->Math.Rectangle
 {
     let corners: [4] Vector2 = [
         transformPoint(state, page, x0, y0),
@@ -107,7 +107,7 @@ private func transformedBounds(state: const *GraphicsState, page: const *Page, x
     return Math.Rectangle{minX, minY, maxX - minX, maxY - minY}
 }
 
-private func transformPoint(state: const *GraphicsState, page: const *Page, x, y: f32)->Vector2
+private func transformPoint(state: *const GraphicsState, page: *const Page, x, y: f32)->Vector2
 {
     let point = state.ctm.transformPoint(Math.Vector2{x, y})
     return Math.Vector2{point.x, page.height - point.y}
@@ -182,7 +182,7 @@ private func readContentOperator(content: *PdfParser)->string
     return Swag.makeString(bytes.buffer + start, content.pos - start)
 }
 
-private func prepareFormSyntax(bytes: const [..] u8)->FormSyntax
+private func prepareFormSyntax(bytes: [..] const u8)->FormSyntax
 {
     var content = PdfParser{bytes: bytes}
     var result: #returntype
@@ -203,7 +203,7 @@ private func prepareFormSyntax(bytes: const [..] u8)->FormSyntax
                 return {}
             }
 
-            result.operands.add({number: parseContentNumber(&content), node: InvalidNode})
+            result.operands.add({number: parseContentNumber(ref content), node: InvalidNode})
             continue
         }
 
@@ -214,7 +214,7 @@ private func prepareFormSyntax(bytes: const [..] u8)->FormSyntax
             return {}
         }
 
-        let token = readContentOperator(&content)
+        let token = readContentOperator(ref content)
         if token.count
         {
             if token == "BI" or result.commands.count == 64
@@ -232,7 +232,7 @@ private func prepareFormSyntax(bytes: const [..] u8)->FormSyntax
     return #move result
 }
 
-private func cachedFormSyntax(parser: *PdfParser, formId: u32, bytes: const [..] u8)->const *FormSyntax?
+private func cachedFormSyntax(parser: *PdfParser, formId: u32, bytes: [..] const u8)->maybe *const FormSyntax
 {
     if not bytes.count or bytes.count > 512
     {
@@ -248,7 +248,7 @@ private func cachedFormSyntax(parser: *PdfParser, formId: u32, bytes: const [..]
             entry.value.checked = true
         }
 
-        return entry.value.commands.count ? &entry.value : null
+        return entry.value.commands.count ? ref entry.value : null
     }
 
     if parser.formSyntaxCache.count < 128
@@ -259,7 +259,7 @@ private func cachedFormSyntax(parser: *PdfParser, formId: u32, bytes: const [..]
     return null
 }
 
-private func operandNumber(parser: *PdfParser, operands: const [..] ContentOperand, index: u64)->f32
+private func operandNumber(parser: *PdfParser, operands: [..] const ContentOperand, index: u64)->f32
 {
     if index >= operands.count
     {
@@ -277,7 +277,7 @@ private func operandNumber(parser: *PdfParser, operands: const [..] ContentOpera
 }
 
 // Returns the node of one operand, for the few operators that need more than a number.
-private func operandNode(operands: const [..] ContentOperand, index: u64)->u32
+private func operandNode(operands: [..] const ContentOperand, index: u64)->u32
 {
     if index >= operands.count
     {
@@ -288,7 +288,7 @@ private func operandNode(operands: const [..] ContentOperand, index: u64)->u32
 }
 
 // Returns one operand as a whole number, or reports that it is not one.
-private func operandInteger(parser: *PdfParser, operands: const [..] ContentOperand, index: u64)->{ value: s64, found: bool }
+private func operandInteger(parser: *PdfParser, operands: [..] const ContentOperand, index: u64)->{ value: s64, found: bool }
 {
     var result: #returntype
     if index >= operands.count
@@ -327,7 +327,7 @@ private func nodeNumber(parser: *PdfParser, nodeId: u32)->f32
 }
 
 // Collects the trailing numeric operands of a color operator.
-private func colorComponents(parser: *PdfParser, operands: const [..] ContentOperand, target: [..] f32)->u32
+private func colorComponents(parser: *PdfParser, operands: [..] const ContentOperand, target: [..] f32)->u32
 {
     var count = 0_u64
     while count < operands.count and count < target.count
@@ -353,11 +353,11 @@ private func colorComponents(parser: *PdfParser, operands: const [..] ContentOpe
     return cast(u32, count)
 }
 
-private func currentPath(path: *LinePathList, current: *(*LinePath?), start: Vector2)->*LinePath
+private func currentPath(path: *LinePathList, current: *maybe *LinePath, start: Vector2)->*LinePath
 {
     let result = path.newPath()
     result.start(start.x, start.y)
-    current[] = result
+    deref current = result
     return result
 }
 
@@ -365,7 +365,7 @@ private func currentPath(path: *LinePathList, current: *(*LinePath?), start: Vec
 private const RectangleEpsilon = 0.001_f32
 
 // Reports whether a path is one closed axis-aligned rectangle, the shape almost every clip is.
-private func isAxisAlignedRectangle(path: const *LinePathList)->bool
+private func isAxisAlignedRectangle(path: *const LinePathList)->bool
 {
     if path.count() != 1
     {
@@ -423,12 +423,12 @@ private func isAxisAlignedRectangle(path: const *LinePathList)->bool
 // Narrows the graphics state to the next path marked by a `W` or `W*` operator.
 private func applyPendingClip(page: *Page, state: *GraphicsState, path: *LinePathList, evenOdd: bool, pending: *bool, decode: PageDecode)
 {
-    if not pending[]
+    if not deref pending
     {
         return
     }
 
-    pending[] = false
+    deref pending = false
     if decode == .TextOnly or not path.count()
     {
         return
@@ -440,11 +440,11 @@ private func applyPendingClip(page: *Page, state: *GraphicsState, path: *LinePat
         return
     }
 
-    var shape: LinePathList = path[]
+    var shape: LinePathList = deref path
     state.clipPath = page.addClipPath(#move shape, evenOdd, state.clipPath)
 }
 
-private func makePathMark(state: const *GraphicsState, fill, stroke, evenOdd: bool)->Item
+private func makePathMark(state: *const GraphicsState, fill, stroke, evenOdd: bool)->Item
 {
     var result = Item.createPath()
     result.hasFill     = fill
@@ -460,7 +460,7 @@ private func makePathMark(state: const *GraphicsState, fill, stroke, evenOdd: bo
     return #move result
 }
 
-private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList, state: const *GraphicsState, fill, stroke, close: bool, depth: u32, decode: PageDecode, evenOdd = false)
+private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList, state: *const GraphicsState, fill, stroke, close: bool, depth: u32, decode: PageDecode, evenOdd = false)
 {
     if not path.count()
     {
@@ -487,7 +487,7 @@ private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList
     }
 
     var item = makePathMark(state, paintFill, paintStroke, evenOdd)
-    item.path = #move path[]
+    item.path = #move deref path
 
     appendPaintedItem(parser, page, state, #move item, depth, decode)
     Swag.init(path, 1)
@@ -565,7 +565,7 @@ private func placeTilingMark(matrix: Transform2, rect: Math.Rectangle, pageHeigh
 
 // PaintType 2 cells inherit their tint from the scn operator. Keep this parser
 // limited to one or two independently filled rectangles; reject all other operators.
-private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
+private func readUncoloredTilingCell(bytes: [..] const u8)->TilingCell
 {
     var content = PdfParser{bytes: bytes}
     var values:        [4] f32
@@ -600,7 +600,7 @@ private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
                 digit += 1
             }
 
-            let value = parseContentNumber(&content)
+            let value = parseContentNumber(ref content)
             if digit >= content.pos or
                not isDigit(bytes[digit]) or
                not Math.isFinite(value) or
@@ -614,7 +614,7 @@ private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
             continue
         }
 
-        let op = readContentOperator(&content)
+        let op = readContentOperator(ref content)
         if awaitingFill
         {
             if count or (op != "f" and op != "F" and op != "f*")
@@ -654,7 +654,7 @@ private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
 
 // Validates the whole cell before lowering it to a rectangle. A skipped paint operator
 // in the general content parser could otherwise make a complex cell look like this subset.
-private func readTilingCell(bytes: const [..] u8)->TilingCell
+private func readTilingCell(bytes: [..] const u8)->TilingCell
 {
     var content = PdfParser{bytes: bytes}
     var values: [4] f32
@@ -689,7 +689,7 @@ private func readTilingCell(bytes: const [..] u8)->TilingCell
                 digit += 1
             }
 
-            let value = parseContentNumber(&content)
+            let value = parseContentNumber(ref content)
             if digit >= content.pos or
                not isDigit(bytes[digit]) or
                not Math.isFinite(value) or
@@ -703,7 +703,7 @@ private func readTilingCell(bytes: const [..] u8)->TilingCell
             continue
         }
 
-        let op = readContentOperator(&content)
+        let op = readContentOperator(ref content)
         switch phase
         {
         case 0:
@@ -908,13 +908,13 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
     return {placed, placedSecond, placedExtent, cell.rectCount, scaledXStep, scaledYStep, cell.color, paintType == 2}
 }
 
-private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: const *GraphicsState, base: Transform2, path: const *LinePathList, cache: *HashTable!{u32, RectangularTilingPattern}, remaining: *u64)
+private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: *const GraphicsState, base: Transform2, path: *const LinePathList, cache: *HashTable!{u32, RectangularTilingPattern}, remaining: *u64)
 {
     if state.fillAlpha != 1 or
        state.blend != .Alpha or
        state.softMask.isActive() or
        state.clipPath != InvalidClipPath or
-       not remaining[] or
+       not deref remaining or
        not isAxisAlignedRectangle(path)
     {
         return
@@ -959,7 +959,7 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: con
     const MaxTileIndex = 1_000_000_000.0
     const MaxFillTiles = 512_u64
     if not (left >= -MaxTileIndex and top >= -MaxTileIndex and right <= MaxTileIndex and bottom <= MaxTileIndex and left < right and top < bottom) or
-       (right - left) * (bottom - top) > Math.min(MaxFillTiles, remaining[])
+       (right - left) * (bottom - top) > Math.min(MaxFillTiles, deref remaining)
     {
         return
     }
@@ -1001,12 +1001,12 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: con
 
     if item.path.count()
     {
-        remaining[] -= cast(u64, (right - left) * (bottom - top))
+        deref remaining -= cast(u64, (right - left) * (bottom - top))
         page.appendItem(#move item)
     }
 }
 
-private func appendGradientShading(parser: *PdfParser, page: *Page, state: const *GraphicsState, resourcesId: u32, name: string, depth: u32)
+private func appendGradientShading(parser: *PdfParser, page: *Page, state: *const GraphicsState, resourcesId: u32, name: string, depth: u32)
 {
     // The painter cannot combine a gradient brush with a soft mask texture on one path.
     if state.softMask.isActive() or not state.fillAlpha or page.axialShadings.count >= Swag.U32.Max
@@ -1035,7 +1035,7 @@ private func appendGradientShading(parser: *PdfParser, page: *Page, state: const
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
 }
 
-private func fontIndex(parser: *PdfParser, page: const *Page, resourcesId: u32, name: string)->u32
+private func fontIndex(parser: *PdfParser, page: *const Page, resourcesId: u32, name: string)->u32
 {
     let fonts = parser.dict(resourcesId, "Font")
     let raw   = parser.dictRaw(fonts, name)
@@ -1083,7 +1083,7 @@ private enum Type3FillKind
 }
 
 // Check the complete program before replay so a partial glyph never replaces fallback text.
-private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
+private func simpleType3Glyph(bytes: [..] const u8)->Type3FillKind
 {
     if not bytes.count or bytes.count > MaxType3GlyphBytes
     {
@@ -1123,7 +1123,7 @@ private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
                 digit += 1
             }
 
-            let number = parseContentNumber(&content)
+            let number = parseContentNumber(ref content)
             if digit >= content.pos or
                not isDigit(bytes[digit]) or
                not Math.isFinite(number) or
@@ -1213,8 +1213,8 @@ private func simpleType3Glyph(bytes: const [..] u8)->Type3FillKind
 
 private struct Type3Glyph
 {
-    program: const [..] u8 = []     // A colored program lives in the document stream.
-    stencil: const *Type3Stencil?
+    program: [..] const u8 = []     // A colored program lives in the document stream.
+    stencil: maybe *const Type3Stencil
 }
 
 // Parses each stencil once. The cache owns glyph-space geometry and the page owns each mark.
@@ -1274,7 +1274,7 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
     var geometry: Page
     var glyphState = GraphicsState{ctm: Transform2{1, 0, 0, -1, 0, 0}}
     var outcome:  Swag.Error
-    catch { try parseContent(parser, &geometry, InvalidNode, program, .Complete, &glyphState) } as outcome
+    catch { try parseContent(parser, ref geometry, InvalidNode, program, .Complete, ref glyphState) } into outcome
     if not outcome.isEmpty()
     {
         return {}
@@ -1304,11 +1304,11 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
     parser.type3StencilBytes     += stencil.bytes
     parser.type3StencilIndex[id] = cast(u32, parser.type3Stencils.count)
     let cached = parser.type3Stencils.addNew()
-    cached[] = #move stencil
+    deref cached = #move stencil
     return {stencil: cached}
 }
 
-private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, font: const *FontResource, item: const *Item, depth: u32)->bool fail
+private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, font: *const FontResource, item: *const Item, depth: u32)->bool fail
 {
     const ProgramBudget = 4 * 1024 * 1024_u64
     const PlacedBudget  = 32 * 1024 * 1024_u64
@@ -1375,7 +1375,7 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
     }
 
     var offset     = 0.0_f32
-    var glyphState = state[]
+    var glyphState = deref state
     let scale      = state.fontSize * state.horizScale
     for code, index in item.textCodes
     {
@@ -1396,18 +1396,18 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
                 let index = share ? page.cacheType3Path(stencil, glyph) : InvalidNode
                 if index != InvalidNode
                 {
-                    var item = makePathMark(&glyphState, true, false, stencil.evenOdd)
+                    var item = makePathMark(ref glyphState, true, false, stencil.evenOdd)
                     item.type3Outline       = stencil.outline
                     item.paintResourceIndex = index
                     item.type3Placement     = glyph
-                    appendPaintedItem(parser, page, &glyphState, #move item, depth + 1, .Complete)
+                    appendPaintedItem(parser, page, ref glyphState, #move item, depth + 1, .Complete)
                 }
                 else
                 {
-                    var path = outline[]
+                    var path = deref outline
                     path.transform(glyph)
                     let first = page.items.count
-                    appendPathItem(parser, page, &path, &glyphState, true, false, false, depth + 1, .Complete, stencil.evenOdd)
+                    appendPathItem(parser, page, ref path, ref glyphState, true, false, false, depth + 1, .Complete, stencil.evenOdd)
                     if not share and page.items.count != first and not page.items[first].hasMask
                     {
                         let item = page.itemAt(first)
@@ -1419,7 +1419,7 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
         }
         else
         {
-            try parseContent(parser, page, resourcesId, mark.program, .Complete, &glyphState, depth + 1)
+            try parseContent(parser, page, resourcesId, mark.program, .Complete, ref glyphState, depth + 1)
         }
 
         offset += item.textAdvances[index]
@@ -1431,18 +1431,18 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
 private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode)
 {
     let index = fontIndex(parser, page, resourcesId, state.fontName.toString())
-    let font  = index < page.fonts.count ? &page.fonts[index] : null
+    let font  = index < page.fonts.count ? ref page.fonts[index] : null
 
     var item    = Item.createText()
     var advance = 0.0_f32
     if font
     {
-        advance = font.decodeRun(bytes, state.fontSize, state.charSpacing, state.wordSpacing, &item)
+        advance = font.decodeRun(bytes, state.fontSize, state.charSpacing, state.wordSpacing, ref item)
     }
     else
     {
         advance   = cast(f32, bytes.count) * state.fontSize * 0.5
-        item.text = #move Text.decode(cast(const [..] u8, bytes), .Windows1252)
+        item.text = #move Text.decode(cast([..] const u8, bytes), .Windows1252)
     }
 
     // Type 3 glyph programs supply their own paint. Only mode 3 suppresses them (ISO 32000-1, 9.3.6).
@@ -1451,7 +1451,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     var paintedType3 = false
     if decode == .Complete and type3 and renderMode == 0 and item.textCodes.count
     {
-        catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, unwrap font, &item, depth) }
+        catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, unwrap font, ref item, depth) }
     }
 
     let vertical     = font and font.usesVerticalText()
@@ -1503,7 +1503,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
 }
 
 #[Swag.Inline]
-private func prepareImageItem(page: *Page, state: const *GraphicsState)->Item
+private func prepareImageItem(page: *Page, state: *const GraphicsState)->Item
 {
     var item   = Item.createImage()
     let top    = transformPoint(state, page, 0, 1)
@@ -1520,14 +1520,14 @@ private func prepareImageItem(page: *Page, state: const *GraphicsState)->Item
     return #move item
 }
 
-private func appendDecodedImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, image: #move ImageReference, depth: u32)
+private func appendDecodedImageItem(parser: *PdfParser, page: *Page, state: *const GraphicsState, image: #move ImageReference, depth: u32)
 {
     var item = #move prepareImageItem(page, state)
     item.image = #move image
     appendPaintedItem(parser, page, state, #move item, depth, .Complete)
 }
 
-private func appendImageItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, imageId, resourcesId: u32, depth: u32) fail
+private func appendImageItem(parser: *PdfParser, page: *Page, state: *const GraphicsState, imageId, resourcesId: u32, depth: u32) fail
 {
     var item = #move prepareImageItem(page, state)
     if parser.jpxPreviewScale and not depth and not state.softMask.isActive()
@@ -1547,7 +1547,7 @@ private func appendImageItem(parser: *PdfParser, page: *Page, state: const *Grap
 // How deep one form XObject may nest inside another before the page is refused.
 const MaxFormDepth = 32_u32
 
-private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->const [..] u8 fail
+private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->[..] const u8 fail
 {
     if let cached = parser.formContentCache.tryFind(formId)
     {
@@ -1564,7 +1564,7 @@ private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->c
     }
 
     // Only the table entry moves on growth; the buffer remains valid for nested forms.
-    let cached = parser.formContentCache.add(formId, #move owned[])
+    let cached = parser.formContentCache.add(formId, #move deref owned)
     parser.formContentBytes += cost
     return cached.value.toSlice()
 }
@@ -1573,14 +1573,14 @@ private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->c
 //
 // `resourcesId` is what the form inherits when it declares no resources of its own; a form
 // reached outside a content stream, such as the group behind a soft mask, inherits nothing.
-private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, formId: u32, depth: u32, decode: PageDecode) fail
+private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, formId: u32, depth: u32, decode: PageDecode) fail
 {
     if depth >= MaxFormDepth
     {
         fail UnsupportedFormatError{"PDF form nesting exceeds the supported depth"}
     }
 
-    var formState = state[]
+    var formState = deref state
     let matrixId  = parser.dict(formId, "Matrix")
     if matrixId != InvalidNode and
        parser.nodes[matrixId].kind == .Array and
@@ -1605,7 +1605,7 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
         let y0  = nodeNumber(parser, box[1])
         let x1  = nodeNumber(parser, box[2])
         let y1  = nodeNumber(parser, box[3])
-        formState.intersectClip(transformedBounds(&formState, page, x0, y0, x1, y1))
+        formState.intersectClip(transformedBounds(ref formState, page, x0, y0, x1, y1))
     }
 
     // A transparency group is composited as a unit before it reaches the page, so the constant
@@ -1633,20 +1633,20 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     }
 
     var owned: Array!{u8}
-    let bytes = try formContent(parser, formId, &owned)
+    let bytes = try formContent(parser, formId, ref owned)
     let first = page.items.count
     if let syntax = cachedFormSyntax(parser, formId, bytes)
     {
-        try interpretContent!{true}(parser, page, resources, bytes, decode, &formState, depth + 1, syntax)
+        try interpretContent!{true}(parser, page, resources, bytes, decode, ref formState, depth + 1, syntax)
     }
     else
     {
-        try parseContent(parser, page, resources, bytes, decode, &formState, depth + 1)
+        try parseContent(parser, page, resources, bytes, decode, ref formState, depth + 1)
     }
 
     if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)
     {
-        applyGroupTransparency(parser, page, first, &outerMask, outerAlpha, depth)
+        applyGroupTransparency(parser, page, first, ref outerMask, outerAlpha, depth)
     }
 }
 
@@ -1720,22 +1720,22 @@ private func resolveXObject(parser: *PdfParser, resourcesId: u32, name: string, 
 
     // Copy the short name because operand nodes are recycled after each operator.
     var bytes: u64
-    Memory.copy(&bytes, name.buffer, name.count)
+    Memory.copy(ref bytes, name.buffer, name.count)
     let words  = bytes ^ (bytes >> 32)
     let halves = words ^ (words >> 16)
     let hash   = halves ^ (halves >> 8)
-    let cached = &lookup.recent[hash & (lookup.recent.count - 1)]
+    let cached = ref lookup.recent[hash & (lookup.recent.count - 1)]
     if cached.size == name.count and cached.bytes == bytes
     {
         return cached.address
     }
 
     let address = readXObjectAddress(parser, dictionary, name)
-    cached[] = {bytes: bytes, size: name.count, address: address}
+    deref cached = {bytes: bytes, size: name.count, address: address}
     return address
 }
 
-private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, name: string, lookup: *XObjectLookup, depth: u32, decode: PageDecode) fail
+private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, name: string, lookup: *XObjectLookup, depth: u32, decode: PageDecode) fail
 {
     let address = resolveXObject(parser, resourcesId, name, lookup)
     switch address.kind
@@ -1777,7 +1777,7 @@ private func inlineImageKey(key: string)->string
 // A complete content stream supplies one resource dictionary and owns the compared bytes.
 private struct InlineJpegCache
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     image: ImageReference
 }
 
@@ -1785,7 +1785,7 @@ private struct InlineJpegCache
 //
 // The dictionary is rebuilt inside the document parser so a named color space still
 // resolves through the page resources, and so the image decoder sees one representation.
-private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *Page, resourcesId: u32, state: const *GraphicsState, cache: *InlineJpegCache, depth: u32, decode: PageDecode) fail
+private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, cache: *InlineJpegCache, depth: u32, decode: PageDecode) fail
 {
     let entry = content.pos
     let bytes = cache.bytes
@@ -1826,7 +1826,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
         let keyNode     = try content.parseName()
         var key: String = inlineImageKey(content.nodes[keyNode].text.toString())
         let value       = try content.parseValue()
-        node.entries[key] = parser.importNode(content, value, &imported)
+        node.entries[key] = parser.importNode(content, value, ref imported)
     }
 
     // Exactly one whitespace byte separates ID from the samples.
@@ -1894,7 +1894,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
 }
 
 // Finds the `EI` that closes an inline image whose length cannot be computed.
-private func findInlineImageEnd(bytes: const [..] u8, start: u64)->u64
+private func findInlineImageEnd(bytes: [..] const u8, start: u64)->u64
 {
     var pos = start
     while pos + 2 <= bytes.count
@@ -1987,7 +1987,7 @@ private func readStrokeDash(parser: *PdfParser, arrayId: u32, phase: f32, style:
     style.dashPhase   = phase
 }
 
-private func applyExtGStateFont(parser: *PdfParser, page: const *Page, state: *GraphicsState, font: u32)
+private func applyExtGStateFont(parser: *PdfParser, page: *const Page, state: *GraphicsState, font: u32)
 {
     if font == InvalidNode or parser.nodes[font].kind != .Array or parser.nodes[font].values.count < 2
     {
@@ -2035,7 +2035,7 @@ private func applyExtGStateBlend(parser: *PdfParser, state: *GraphicsState, blen
 
 // A graphics state dictionary changes only the parameters it carries. Visiting its entries
 // once keeps frequent alpha-only states from looking up each absent stroke attribute.
-private func applyExtGState(parser: *PdfParser, page: const *Page, resourcesId: u32, state: *GraphicsState, name: string, decode: PageDecode)
+private func applyExtGState(parser: *PdfParser, page: *const Page, resourcesId: u32, state: *GraphicsState, name: string, decode: PageDecode)
 {
     let states = parser.dict(resourcesId, "ExtGState")
     let entry  = parser.dict(states, name)
@@ -2127,7 +2127,7 @@ private func applyExtGState(parser: *PdfParser, page: const *Page, resourcesId: 
                     let offset  = parser.nodes[dash].values[1]
                     let arrayId = parser.resolve(array)
                     let phase   = nodeNumber(parser, offset)
-                    catch readStrokeDash(parser, arrayId, phase, &state.strokeStyle)
+                    catch readStrokeDash(parser, arrayId, phase, ref state.strokeStyle)
                 }
             }
         }
@@ -2138,13 +2138,13 @@ private func applyExtGState(parser: *PdfParser, page: const *Page, resourcesId: 
 //
 // The group's marks are read into a page of the same dimensions as the one being decoded, so its
 // coverage is expressed in the same coordinates as the marks it covers.
-private func softMaskGroup(parser: *PdfParser, page: const *Page, mask: const *SoftMaskRef, transform: Transform2, depth: u32)->*SoftMaskGroup fail
+private func softMaskGroup(parser: *PdfParser, page: *const Page, mask: *const SoftMaskRef, transform: Transform2, depth: u32)->*SoftMaskGroup fail
 {
     let key    = SoftMaskKey{mask.groupId, transform, page.width, page.height, mask.backdrop, mask.kind}
     let cached = parser.softMaskCache.tryFind(key)
     if cached
     {
-        return &cached.value
+        return ref cached.value
     }
 
     if depth >= MaxFormDepth
@@ -2159,10 +2159,10 @@ private func softMaskGroup(parser: *PdfParser, page: const *Page, mask: const *S
 
     var groupState: GraphicsState
     groupState.ctm = transform
-    try appendForm(parser, &group.page, InvalidNode, &groupState, mask.groupId, depth + 1, .Complete)
+    try appendForm(parser, ref group.page, InvalidNode, ref groupState, mask.groupId, depth + 1, .Complete)
 
     parser.softMaskCache.add(key, #move group)
-    return &parser.softMaskCache.tryFind(key)!.value
+    return ref parser.softMaskCache.tryFind(key)!.value
 }
 
 // Returns a colour dimmed by a constant alpha.
@@ -2172,7 +2172,7 @@ private func softMaskGroup(parser: *PdfParser, page: const *Page, mask: const *S
 private func dimmed(color: Color, alpha: f32)->Color => color.withAlpha(componentByte(cast(f32, color.a) / 255.0 * alpha))
 
 // Returns the mean coverage of an image whose alpha carries it.
-private func meanCoverage(coverage: const *Image)->f32
+private func meanCoverage(coverage: *const Image)->f32
 {
     var total = 0_u64
     for y in cast(u64, coverage.height)
@@ -2200,7 +2200,7 @@ private func meanCoverage(coverage: const *Image)->f32
 // second texture, and keeps the item a single draw. The item's transform maps the unit square
 // onto the page, which is what turns a sample position into the page point the coverage is
 // stated at.
-private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.Rectangle, cached: *MaskedImageCache? = null)
+private func maskImagePixels(item: *Item, coverage: *const Image, region: Math.Rectangle, cached: maybe *MaskedImageCache = null)
 {
     let stored = item.image.value()
     if not stored or not stored.isValid() or not coverage.isValid()
@@ -2211,7 +2211,7 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
     Swag.assert(coverage.pixelFormat == .RGBA8)
 
     #[Swag.Inline]
-    func editableImage(item: *Item, stored: const *Image)->*Image
+    func editableImage(item: *Item, stored: *const Image)->*Image
     {
         if stored.pixelFormat != .RGBA8
         {
@@ -2247,7 +2247,7 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
         }
 
         #[Swag.Inline]
-        func maskRow(row, height: u64, item: const *Item, coverage: const *Image, region: Math.Rectangle)->u32
+        func maskRow(row, height: u64, item: *const Item, coverage: *const Image, region: Math.Rectangle)->u32
         {
             let v     = (cast(f32, height - row - 1) + 0.5) / cast(f32, height)
             let point = item.transform.transformPoint({0, v})
@@ -2283,7 +2283,7 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
         {
             let y      = eligible ? rows[row] : maskRow(row, height, item, coverage, region)
             let alpha  = mask + cast(u64, cast(u32, maskLast) - y) * stride
-            let words  = cast(const [*] s32, alpha)
+            let words  = cast([*] const s32, alpha)
             let pixels = image.pixels.storage() + row * cast(u64, image.rowStride)
             var column = 0_u64
             while width - column >= 4
@@ -2338,7 +2338,7 @@ private func maskImagePixels(item: *Item, coverage: const *Image, region: Math.R
 //
 // A mask that cannot be built leaves the mark at full strength, which is what the page showed
 // before masks were read at all: losing a shadow's softness beats losing the mark under it.
-private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef, item: *Item, depth: u32) fail
+private func maskItem(parser: *PdfParser, page: *Page, mask: *const SoftMaskRef, item: *Item, depth: u32) fail
 {
     item.materializeType3Path()
     if item.kind == .Text and item.invisibleText
@@ -2363,7 +2363,7 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef,
     local.y -= shift.y
     if item.kind == .Image and local == group.cachedRegion and group.cachedCoverage.isValid()
     {
-        maskImagePixels(item, &group.cachedCoverage, region.rect, &group.cachedImage)
+        maskImagePixels(item, ref group.cachedCoverage, region.rect, ref group.cachedImage)
         return
     }
 
@@ -2384,11 +2384,11 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef,
             group.cachedRegion   = local
             group.cachedCoverage = #move coverage
             group.cachedImage    = {}
-            maskImagePixels(item, &group.cachedCoverage, region.rect, &group.cachedImage)
+            maskImagePixels(item, ref group.cachedCoverage, region.rect, ref group.cachedImage)
         }
         else
         {
-            maskImagePixels(item, &coverage, region.rect)
+            maskImagePixels(item, ref coverage, region.rect)
         }
 
     case .Text:
@@ -2397,7 +2397,7 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef,
         // it, so its coverage cannot vary across the run. The mean over the run's own box is what
         // remains expressible: exact for the uniform mask a whole faded layer uses, and an
         // approximation for a gradient crossing a single line of text.
-        item.fillColor = dimmed(item.fillColor, meanCoverage(&coverage))
+        item.fillColor = dimmed(item.fillColor, meanCoverage(ref coverage))
 
     case .Path:
         item.multiplyMask(#move coverage, region.rect)
@@ -2408,12 +2408,12 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: const *SoftMaskRef,
 //
 // Constant alpha reaches the mark through its own colour, a blend mode travels to the painter,
 // and a soft mask becomes the coverage the mark is multiplied by.
-private func appendPaintedItem(parser: *PdfParser, page: *Page, state: const *GraphicsState, item: #move Item, depth: u32, decode: PageDecode)
+private func appendPaintedItem(parser: *PdfParser, page: *Page, state: *const GraphicsState, item: #move Item, depth: u32, decode: PageDecode)
 {
     item.blend = state.blend
     if decode == .Complete and state.softMask.isActive()
     {
-        catch maskItem(parser, page, &state.softMask, &item, depth)
+        catch maskItem(parser, page, ref state.softMask, ref item, depth)
     }
 
     page.appendItem(#move item)
@@ -2428,7 +2428,7 @@ private func appendPaintedItem(parser: *PdfParser, page: *Page, state: const *Gr
 // The marks are masked one at a time rather than composited together first, which is the same
 // result whenever they do not overlap, and every drop shadow, vignette and fade a document
 // expresses this way is a single mark under its mask.
-private func applyGroupTransparency(parser: *PdfParser, page: *Page, first: u64, mask: const *SoftMaskRef, alpha: f32, depth: u32)
+private func applyGroupTransparency(parser: *PdfParser, page: *Page, first: u64, mask: *const SoftMaskRef, alpha: f32, depth: u32)
 {
     for index in first until page.items.count
     {
@@ -2446,14 +2446,14 @@ private func applyGroupTransparency(parser: *PdfParser, page: *Page, first: u64,
     }
 }
 
-private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: const [..] u8, decode: PageDecode, initialState: const *GraphicsState?, depth: u32, syntax: const *FormSyntax?) fail
+private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: [..] const u8, decode: PageDecode, initialState: maybe *const GraphicsState, depth: u32, syntax: maybe *const FormSyntax) fail
 {
     var content        = PdfParser{bytes: bytes}
     var operands:       Array!{ContentOperand}
-    var state          = initialState ? initialState[] : {}
+    var state          = initialState ? deref initialState : {}
     var stack:          Array!{GraphicsState}
     var path:           LinePathList
-    var current:        *LinePath?
+    var current:        maybe *LinePath
     var jpeg           = InlineJpegCache{bytes: [], image: {}}
     var xobjects:       XObjectLookup
     var tilingPatterns: HashTable!{u32, RectangularTilingPattern}
@@ -2504,7 +2504,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             let c = bytes[content.pos]
             if isDigit(c) or c == '+' or c == '-' or c == '.'
             {
-                operands.add({number: parseContentNumber(&content), node: InvalidNode})
+                operands.add({number: parseContentNumber(ref content), node: InvalidNode})
                 continue
             }
 
@@ -2539,8 +2539,8 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if stack.count
             {
                 var restored = #move stack.popBack()
-                Swag.drop(&state, 1)
-                Swag.init(&state, 1)
+                Swag.drop(ref state, 1)
+                Swag.init(ref state, 1)
                 state = #move restored
             }
 
@@ -2548,12 +2548,12 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count >= 6
             {
                 let n      = ops.count - 6
-                let a      = operandNumber(&content, ops, n)
-                let b      = operandNumber(&content, ops, n + 1)
-                let c      = operandNumber(&content, ops, n + 2)
-                let d      = operandNumber(&content, ops, n + 3)
-                let e      = operandNumber(&content, ops, n + 4)
-                let f      = operandNumber(&content, ops, n + 5)
+                let a      = operandNumber(ref content, ops, n)
+                let b      = operandNumber(ref content, ops, n + 1)
+                let c      = operandNumber(ref content, ops, n + 2)
+                let d      = operandNumber(ref content, ops, n + 3)
+                let e      = operandNumber(ref content, ops, n + 4)
+                let f      = operandNumber(ref content, ops, n + 5)
                 var matrix = Transform2{a, b, c, d, e, f}
                 matrix.multiply(state.ctm)
                 state.ctm = matrix
@@ -2562,7 +2562,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "w":
             if ops.count
             {
-                let width = operandNumber(&content, ops, ops.count - 1)
+                let width = operandNumber(ref content, ops, ops.count - 1)
                 if width < 0 or not Math.isFinite(width)
                 {
                     fail InvalidFormatError{"PDF line width needs a non-negative finite number"}
@@ -2574,7 +2574,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "J":
             if ops.count
             {
-                let cap = operandInteger(&content, ops, ops.count - 1)
+                let cap = operandInteger(ref content, ops, ops.count - 1)
                 if not cap.found
                 {
                     fail InvalidFormatError{"PDF line cap needs an integer from 0 to 2"}
@@ -2592,7 +2592,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "j":
             if ops.count
             {
-                let join = operandInteger(&content, ops, ops.count - 1)
+                let join = operandInteger(ref content, ops, ops.count - 1)
                 if not join.found
                 {
                     fail InvalidFormatError{"PDF line join needs an integer from 0 to 2"}
@@ -2610,7 +2610,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "M":
             if ops.count
             {
-                let limit = operandNumber(&content, ops, ops.count - 1)
+                let limit = operandNumber(ref content, ops, ops.count - 1)
                 if limit < 1 or not Math.isFinite(limit)
                 {
                     fail InvalidFormatError{"PDF miter limit needs a finite number of at least 1"}
@@ -2623,14 +2623,14 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count >= 2
             {
                 let arrayId = content.resolve(operandNode(ops, ops.count - 2))
-                let phase   = operandNumber(&content, ops, ops.count - 1)
-                try readStrokeDash(&content, arrayId, phase, &state.strokeStyle)
+                let phase   = operandNumber(ref content, ops, ops.count - 1)
+                try readStrokeDash(ref content, arrayId, phase, ref state.strokeStyle)
             }
 
         case "gs":
             if ops.count
             {
-                applyExtGState(parser, page, resourcesId, &state, content.name(ops[ops.count - 1].node), decode)
+                applyExtGState(parser, page, resourcesId, ref state, content.name(ops[ops.count - 1].node), decode)
             }
 
         case "g":
@@ -2641,7 +2641,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 state.coloredPatternSpace = false
                 state.patternComponents   = 0
                 state.fillPattern         = InvalidNode
-                state.fillColor           = grayColor(operandNumber(&content, ops, ops.count - 1))
+                state.fillColor           = grayColor(operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "G":
@@ -2649,7 +2649,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             {
                 state.strokeSpace.palette.free()
                 state.strokeSpace = deviceSpace(.Gray, 1)
-                state.strokeColor = grayColor(operandNumber(&content, ops, ops.count - 1))
+                state.strokeColor = grayColor(operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "rg":
@@ -2660,7 +2660,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 state.coloredPatternSpace = false
                 state.patternComponents   = 0
                 state.fillPattern         = InvalidNode
-                state.fillColor           = rgbColor(operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                state.fillColor           = rgbColor(operandNumber(ref content, ops, ops.count - 3), operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "RG":
@@ -2668,7 +2668,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             {
                 state.strokeSpace.palette.free()
                 state.strokeSpace = deviceSpace(.Rgb, 3)
-                state.strokeColor = rgbColor(operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                state.strokeColor = rgbColor(operandNumber(ref content, ops, ops.count - 3), operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "k":
@@ -2679,7 +2679,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 state.coloredPatternSpace = false
                 state.patternComponents   = 0
                 state.fillPattern         = InvalidNode
-                state.fillColor           = cmykColor(operandNumber(&content, ops, ops.count - 4), operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                state.fillColor           = cmykColor(operandNumber(ref content, ops, ops.count - 4), operandNumber(ref content, ops, ops.count - 3), operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "K":
@@ -2687,7 +2687,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             {
                 state.strokeSpace.palette.free()
                 state.strokeSpace = deviceSpace(.Cmyk, 4)
-                state.strokeColor = cmykColor(operandNumber(&content, ops, ops.count - 4), operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                state.strokeColor = cmykColor(operandNumber(ref content, ops, ops.count - 4), operandNumber(ref content, ops, ops.count - 3), operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "cs", "CS":
@@ -2698,7 +2698,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 var picked = deviceSpace(.Gray, 1)
                 var spaceErrorOutcome: Swag.Error
                 var space: #decltype(expect resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0))
-                catch { space = try resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0) } as spaceErrorOutcome
+                catch { space = try resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0) } into spaceErrorOutcome
                 let spaceError = spaceErrorOutcome.value()
                 if spaceError == null
                 {
@@ -2716,13 +2716,13 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                                                 isColoredPatternSpace(parser, resourcesId, content.name(ops[ops.count - 1].node))
                     state.patternComponents = decode == .Complete ? patternBaseComponents(parser, resourcesId, content.name(ops[ops.count - 1].node)) : 0
                     state.fillPattern       = InvalidNode
-                    state.fillColor         = initialSpaceColor(&picked)
+                    state.fillColor         = initialSpaceColor(ref picked)
                     state.fillSpace.palette.free()
                     state.fillSpace = #move picked
                 }
                 else
                 {
-                    state.strokeColor = initialSpaceColor(&picked)
+                    state.strokeColor = initialSpaceColor(ref picked)
                     state.strokeSpace.palette.free()
                     state.strokeSpace = #move picked
                 }
@@ -2731,7 +2731,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "sc", "scn", "SC", "SCN":
             if op == "scn" and state.patternComponents
             {
-                let count = ops.count ? colorComponents(&content, ops[0 until ops.count - 1], values) : 0
+                let count = ops.count ? colorComponents(ref content, ops[0 until ops.count - 1], values) : 0
                 if count == state.patternComponents and ops.count == cast(u64, count) + 1
                 {
                     let name = content.name(ops[ops.count - 1].node)
@@ -2757,11 +2757,11 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 break
             }
 
-            let count = colorComponents(&content, ops, values)
+            let count = colorComponents(ref content, ops, values)
             if count
             {
                 let stroke = op == "SC" or op == "SCN"
-                let space  = stroke ? &state.strokeSpace : &state.fillSpace
+                let space  = stroke ? ref state.strokeSpace : ref state.fillSpace
                 let color  = spaceColor(space, values[0 until count])
                 if stroke
                 {
@@ -2776,14 +2776,14 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "m":
             if ops.count >= 2 and decode != .TextOnly
             {
-                let start = transformPoint(&state, page, operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
-                discard currentPath(&path, &current, start)
+                let start = transformPoint(ref state, page, operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
+                discard currentPath(ref path, ref current, start)
             }
 
         case "l":
             if current and ops.count >= 2
             {
-                let p = transformPoint(&state, page, operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                let p = transformPoint(ref state, page, operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
                 current.lineTo(p.x, p.y)
             }
 
@@ -2791,9 +2791,9 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if current and ops.count >= 6
             {
                 let n  = ops.count - 6
-                let c1 = transformPoint(&state, page, operandNumber(&content, ops, n), operandNumber(&content, ops, n + 1))
-                let c2 = transformPoint(&state, page, operandNumber(&content, ops, n + 2), operandNumber(&content, ops, n + 3))
-                let p  = transformPoint(&state, page, operandNumber(&content, ops, n + 4), operandNumber(&content, ops, n + 5))
+                let c1 = transformPoint(ref state, page, operandNumber(ref content, ops, n), operandNumber(ref content, ops, n + 1))
+                let c2 = transformPoint(ref state, page, operandNumber(ref content, ops, n + 2), operandNumber(ref content, ops, n + 3))
+                let p  = transformPoint(ref state, page, operandNumber(ref content, ops, n + 4), operandNumber(ref content, ops, n + 5))
                 current.bezierTo(p.x, p.y, c1.x, c1.y, c2.x, c2.y)
             }
 
@@ -2804,8 +2804,8 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             {
                 let n  = ops.count - 4
                 let c1 = current.endPoint
-                let c2 = transformPoint(&state, page, operandNumber(&content, ops, n), operandNumber(&content, ops, n + 1))
-                let p  = transformPoint(&state, page, operandNumber(&content, ops, n + 2), operandNumber(&content, ops, n + 3))
+                let c2 = transformPoint(ref state, page, operandNumber(ref content, ops, n), operandNumber(ref content, ops, n + 1))
+                let p  = transformPoint(ref state, page, operandNumber(ref content, ops, n + 2), operandNumber(ref content, ops, n + 3))
                 current.bezierTo(p.x, p.y, c1.x, c1.y, c2.x, c2.y)
             }
 
@@ -2815,8 +2815,8 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if current and ops.count >= 4
             {
                 let n  = ops.count - 4
-                let c1 = transformPoint(&state, page, operandNumber(&content, ops, n), operandNumber(&content, ops, n + 1))
-                let p  = transformPoint(&state, page, operandNumber(&content, ops, n + 2), operandNumber(&content, ops, n + 3))
+                let c1 = transformPoint(ref state, page, operandNumber(ref content, ops, n), operandNumber(ref content, ops, n + 1))
+                let p  = transformPoint(ref state, page, operandNumber(ref content, ops, n + 2), operandNumber(ref content, ops, n + 3))
                 current.bezierTo(p.x, p.y, c1.x, c1.y, p.x, p.y)
             }
 
@@ -2827,15 +2827,15 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count >= 4 and decode != .TextOnly
             {
                 let n    = ops.count - 4
-                let x    = operandNumber(&content, ops, n)
-                let y    = operandNumber(&content, ops, n + 1)
-                let w    = operandNumber(&content, ops, n + 2)
-                let h    = operandNumber(&content, ops, n + 3)
-                let p0   = transformPoint(&state, page, x, y)
-                let p1   = transformPoint(&state, page, x + w, y)
-                let p2   = transformPoint(&state, page, x + w, y + h)
-                let p3   = transformPoint(&state, page, x, y + h)
-                let rect = currentPath(&path, &current, p0)
+                let x    = operandNumber(ref content, ops, n)
+                let y    = operandNumber(ref content, ops, n + 1)
+                let w    = operandNumber(ref content, ops, n + 2)
+                let h    = operandNumber(ref content, ops, n + 3)
+                let p0   = transformPoint(ref state, page, x, y)
+                let p1   = transformPoint(ref state, page, x + w, y)
+                let p2   = transformPoint(ref state, page, x + w, y + h)
+                let p3   = transformPoint(ref state, page, x, y + h)
+                let rect = currentPath(ref path, ref current, p0)
                 rect.lineTo(p1.x, p1.y)
                 rect.lineTo(p2.x, p2.y)
                 rect.lineTo(p3.x, p3.y)
@@ -2850,43 +2850,43 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             pendingClipEvenOdd = op == "W*"
 
         case "S":
-            applyPendingClip(page, &state, &path, pendingClipEvenOdd, &pendingClip, decode)
-            appendPathItem(parser, page, &path, &state, false, true, false, depth, decode)
+            applyPendingClip(page, ref state, ref path, pendingClipEvenOdd, ref pendingClip, decode)
+            appendPathItem(parser, page, ref path, ref state, false, true, false, depth, decode)
             current = null
 
         case "s":
-            applyPendingClip(page, &state, &path, pendingClipEvenOdd, &pendingClip, decode)
-            appendPathItem(parser, page, &path, &state, false, true, true, depth, decode)
+            applyPendingClip(page, ref state, ref path, pendingClipEvenOdd, ref pendingClip, decode)
+            appendPathItem(parser, page, ref path, ref state, false, true, true, depth, decode)
             current = null
 
         // A star names the alternating rule, under which two overlapping contours cancel
         // instead of merging; without it a ring drawn as two circles fills solid.
         case "f", "F", "f*":
-            applyPendingClip(page, &state, &path, pendingClipEvenOdd, &pendingClip, decode)
+            applyPendingClip(page, ref state, ref path, pendingClipEvenOdd, ref pendingClip, decode)
             if opaquePatternBase and state.fillPattern != InvalidNode
             {
-                appendRectangularTiling(parser, page, &state, patternCtm, &path, &tilingPatterns, &remainingTiles)
+                appendRectangularTiling(parser, page, ref state, patternCtm, ref path, ref tilingPatterns, ref remainingTiles)
                 path.clear()
             }
             else
             {
-                appendPathItem(parser, page, &path, &state, true, false, false, depth, decode, op == "f*")
+                appendPathItem(parser, page, ref path, ref state, true, false, false, depth, decode, op == "f*")
             }
 
             current = null
 
         case "B", "B*":
-            applyPendingClip(page, &state, &path, pendingClipEvenOdd, &pendingClip, decode)
-            appendPathItem(parser, page, &path, &state, true, true, false, depth, decode, op == "B*")
+            applyPendingClip(page, ref state, ref path, pendingClipEvenOdd, ref pendingClip, decode)
+            appendPathItem(parser, page, ref path, ref state, true, true, false, depth, decode, op == "B*")
             current = null
 
         case "b", "b*":
-            applyPendingClip(page, &state, &path, pendingClipEvenOdd, &pendingClip, decode)
-            appendPathItem(parser, page, &path, &state, true, true, true, depth, decode, op == "b*")
+            applyPendingClip(page, ref state, ref path, pendingClipEvenOdd, ref pendingClip, decode)
+            appendPathItem(parser, page, ref path, ref state, true, true, true, depth, decode, op == "b*")
             current = null
 
         case "n":
-            applyPendingClip(page, &state, &path, pendingClipEvenOdd, &pendingClip, decode)
+            applyPendingClip(page, ref state, ref path, pendingClipEvenOdd, ref pendingClip, decode)
             path.clear()
             current = null
 
@@ -2898,90 +2898,90 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count >= 2
             {
                 state.fontName = content.name(operandNode(ops, ops.count - 2))
-                state.fontSize = operandNumber(&content, ops, ops.count - 1)
+                state.fontSize = operandNumber(ref content, ops, ops.count - 1)
             }
 
         case "Tc":
             if ops.count
             {
-                state.charSpacing = operandNumber(&content, ops, ops.count - 1)
+                state.charSpacing = operandNumber(ref content, ops, ops.count - 1)
             }
 
         case "Tw":
             if ops.count
             {
-                state.wordSpacing = operandNumber(&content, ops, ops.count - 1)
+                state.wordSpacing = operandNumber(ref content, ops, ops.count - 1)
             }
 
         case "Tz":
             if ops.count
             {
-                state.horizScale = operandNumber(&content, ops, ops.count - 1) / 100.0
+                state.horizScale = operandNumber(ref content, ops, ops.count - 1) / 100.0
             }
 
         case "TL":
             if ops.count
             {
-                state.leading = operandNumber(&content, ops, ops.count - 1)
+                state.leading = operandNumber(ref content, ops, ops.count - 1)
             }
 
         case "Ts":
             if ops.count
             {
-                state.rise = operandNumber(&content, ops, ops.count - 1)
+                state.rise = operandNumber(ref content, ops, ops.count - 1)
             }
 
         case "Tr":
             if ops.count
             {
-                state.renderMode = operandInteger(&content, ops, ops.count - 1).value
+                state.renderMode = operandInteger(ref content, ops, ops.count - 1).value
             }
 
         case "Tm":
             if ops.count >= 6
             {
                 let n = ops.count - 6
-                state.textMatrix = Transform2{operandNumber(&content, ops, n), operandNumber(&content, ops, n + 1), operandNumber(&content, ops, n + 2), operandNumber(&content, ops, n + 3), operandNumber(&content, ops, n + 4), operandNumber(&content, ops, n + 5)}
+                state.textMatrix = Transform2{operandNumber(ref content, ops, n), operandNumber(ref content, ops, n + 1), operandNumber(ref content, ops, n + 2), operandNumber(ref content, ops, n + 3), operandNumber(ref content, ops, n + 4), operandNumber(ref content, ops, n + 5)}
                 state.lineMatrix = state.textMatrix
             }
 
         case "Td":
             if ops.count >= 2
             {
-                moveTextLine(&state, operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                moveTextLine(ref state, operandNumber(ref content, ops, ops.count - 2), operandNumber(ref content, ops, ops.count - 1))
             }
 
         case "TD":
             if ops.count >= 2
             {
-                let y = operandNumber(&content, ops, ops.count - 1)
+                let y = operandNumber(ref content, ops, ops.count - 1)
                 state.leading = -y
-                moveTextLine(&state, operandNumber(&content, ops, ops.count - 2), y)
+                moveTextLine(ref state, operandNumber(ref content, ops, ops.count - 2), y)
             }
 
         case "T*":
-            moveTextLine(&state, 0, -state.leading)
+            moveTextLine(ref state, 0, -state.leading)
 
         case "Tj":
             if ops.count
             {
-                appendText(parser, page, resourcesId, &state, content.stringValue(ops[ops.count - 1].node), depth, decode)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode)
             }
 
         case "'":
             if ops.count
             {
-                moveTextLine(&state, 0, -state.leading)
-                appendText(parser, page, resourcesId, &state, content.stringValue(ops[ops.count - 1].node), depth, decode)
+                moveTextLine(ref state, 0, -state.leading)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode)
             }
 
         case "\"":
             if ops.count >= 3
             {
-                state.wordSpacing = operandNumber(&content, ops, ops.count - 3)
-                state.charSpacing = operandNumber(&content, ops, ops.count - 2)
-                moveTextLine(&state, 0, -state.leading)
-                appendText(parser, page, resourcesId, &state, content.stringValue(ops[ops.count - 1].node), depth, decode)
+                state.wordSpacing = operandNumber(ref content, ops, ops.count - 3)
+                state.charSpacing = operandNumber(ref content, ops, ops.count - 2)
+                moveTextLine(ref state, 0, -state.leading)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode)
             }
 
         case "TJ":
@@ -3002,12 +3002,12 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                         let id = content.resolve(value)
                         if id != InvalidNode and content.nodes[id].kind == .String
                         {
-                            appendText(parser, page, resourcesId, &state, content.nodes[id].text.toString(), depth, decode)
+                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode)
                         }
                         else if id != InvalidNode
                         {
                             let adjustment = -cast(f32, content.number(id)) * state.fontSize
-                            advanceText(&state, (vertical ? adjustment : adjustment * state.horizScale) / 1000.0, vertical)
+                            advanceText(ref state, (vertical ? adjustment : adjustment * state.horizScale) / 1000.0, vertical)
                         }
                     }
                 }
@@ -3016,7 +3016,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
         case "Do":
             if ops.count
             {
-                try appendXObject(parser, page, resourcesId, &state, content.name(ops[ops.count - 1].node), &xobjects, depth, decode)
+                try appendXObject(parser, page, resourcesId, ref state, content.name(ops[ops.count - 1].node), ref xobjects, depth, decode)
             }
 
         case "sh":
@@ -3026,12 +3026,12 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
                 if decode == .Complete and ops.count
                 {
                     let name = content.name(ops[ops.count - 1].node)
-                    appendGradientShading(parser, page, &state, resourcesId, name, depth)
+                    appendGradientShading(parser, page, ref state, resourcesId, name, depth)
                 }
             }
 
         case "BI":
-            try appendInlineImage(parser, &content, page, resourcesId, &state, &jpeg, depth, decode)
+            try appendInlineImage(parser, ref content, page, resourcesId, ref state, ref jpeg, depth, decode)
 
         default:
             break
@@ -3049,7 +3049,7 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
     }
 }
 
-private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: const [..] u8, decode: PageDecode, initialState: const *GraphicsState? = null, depth = 0_u32) fail
+private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: [..] const u8, decode: PageDecode, initialState: maybe *const GraphicsState = null, depth = 0_u32) fail
 {
     try interpretContent!{false}(parser, page, resourcesId, bytes, decode, initialState, depth, null)
 }
@@ -3099,7 +3099,7 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
             var shared: FontResource = cached.value
             if shared.pendingProgramDescriptor != InvalidNode
             {
-                try loadFontProgram(parser, &shared)
+                try loadFontProgram(parser, ref shared)
                 parser.fontCache[fontId] = shared
             }
 
@@ -3378,11 +3378,11 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
 
         var appearanceState: GraphicsState
         appearanceState.ctm = fit
-        try appendForm(parser, page, resourcesId, &appearanceState, appearance, 0, decode)
+        try appendForm(parser, page, resourcesId, ref appearanceState, appearance, 0, decode)
     }
 }
 
-internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDecode, sources: const [..] PageSource = [], destinations: *DestinationResolver? = null)->Page fail
+internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDecode, sources: [..] const PageSource = [], destinations: maybe *DestinationResolver = null)->Page fail
 {
     let pageId           = source.objectId
     let resolved         = try pageBox(parser, pageId, source.mediaBoxId, source.cropBoxId, source.rotate)
@@ -3398,7 +3398,7 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     let resources    = ownResources != InvalidNode ? ownResources : source.resourcesId
     if resources != InvalidNode
     {
-        try decodeFonts(parser, &result, resources, decode)
+        try decodeFonts(parser, ref result, resources, decode)
     }
 
     parser.type3StencilIndex.clear()
@@ -3422,13 +3422,13 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     if contents != InvalidNode
     {
         var owned:        Array!{u8}
-        var contentBytes: const [..] u8
+        var contentBytes: [..] const u8
         if parser.nodes[contents].kind == .Array
         {
             for value in parser.nodes[contents].values
             {
                 var decoded: Array!{u8}
-                let stream = try parser.decodeStreamView(value, &decoded)
+                let stream = try parser.decodeStreamView(value, ref decoded)
                 owned.add(stream)
                 owned.add('\n')
             }
@@ -3437,13 +3437,13 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
         }
         else
         {
-            contentBytes = try parser.decodeStreamView(contents, &owned)
+            contentBytes = try parser.decodeStreamView(contents, ref owned)
         }
 
-        try parseContent(parser, &result, resources, contentBytes, decode, &pageState)
+        try parseContent(parser, ref result, resources, contentBytes, decode, ref pageState)
     }
 
-    try appendAnnotationAppearances(parser, &result, pageId, resources, pageCtm, decode)
+    try appendAnnotationAppearances(parser, ref result, pageId, resources, pageCtm, decode)
 
     if destinations
     {
@@ -3499,10 +3499,10 @@ private func metadataString(parser: *PdfParser, dictId: u32, key: string)->Strin
     let raw = parser.stringValue(parser.dict(dictId, key))
     if raw.count >= 2 and raw[0] == 0xFE and raw[1] == 0xFF
     {
-        return Text.decode(cast(const [..] u8, raw[2 until]), .Utf16Be)
+        return Text.decode(cast([..] const u8, raw[2 until]), .Utf16Be)
     }
 
-    return Text.decode(cast(const [..] u8, raw), .Windows1252)
+    return Text.decode(cast([..] const u8, raw), .Windows1252)
 }
 
 // Returns the catalog a trailer named, once the whole chain has been read.
@@ -3636,25 +3636,25 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
     }
 }
 
-func decodeDocument(bytes: const [..] u8)->Document fail
+func decodeDocument(bytes: [..] const u8)->Document fail
 {
     var parser = PdfParser{bytes: bytes, retainEncodedStreams: true}
     var sources: Array!{PageSource}
     var result:  #returntype = Document.create()
-    try indexDocument(&parser, &result.metadata, &sources)
-    result.uriBase = #move readUriBase(&parser)
-    catch { result.xmpPacket = #move try readXmpPacket(&parser) }
+    try indexDocument(ref parser, ref result.metadata, ref sources)
+    result.uriBase = #move readUriBase(ref parser)
+    catch { result.xmpPacket = #move try readXmpPacket(ref parser) }
     var destinations: DestinationResolver
     let pageSources = sources.toSlice()
-    result.outline = #move readOutline(&parser, pageSources, &destinations, retainUntitled: true)
-    let labels = readPageLabelRanges(&parser)
+    result.outline = #move readOutline(ref parser, pageSources, ref destinations, retainUntitled: true)
+    let labels = readPageLabelRanges(ref parser)
     var labelCursor: u64
     for source, index in pageSources
     {
-        var page = #move try decodePage(&parser, source, .Complete, pageSources, &destinations)
+        var page = #move try decodePage(ref parser, source, .Complete, pageSources, ref destinations)
         if not labels.isEmpty()
         {
-            page.label = #move readPageLabel(labels.toSlice(), index, &labelCursor)
+            page.label = #move readPageLabel(labels.toSlice(), index, ref labelCursor)
         }
 
         result.addPage(#move page)

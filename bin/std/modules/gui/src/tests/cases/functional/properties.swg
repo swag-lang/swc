@@ -6,7 +6,7 @@ using Swag, Core
 struct PropHeadlessData
 {
     count:   s32     = 42
-    label:   string? = "hello"
+    label:   maybe string = "hello"
     enabled: bool    = true
 }
 
@@ -74,7 +74,7 @@ struct PropHeadlessFontData
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     var data: PropHeadlessFontData
-    let prop = Properties.create(&host.root, {0, 0, 300, 180}, .Panel)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 180}, .Panel)
     prop.addStruct(data)
     let item  = unwrap findFieldItem(prop, #nameof(PropHeadlessFontData.face))
     let combo = item.comboBox
@@ -99,7 +99,7 @@ struct PropHeadlessGroupedData
     #[Category("Numbers")]
     count: s32 = 42
 
-    label: string? = "hello"
+    label: maybe string = "hello"
 
     #[Category("Flags")]
     enabled: bool = true
@@ -147,7 +147,7 @@ impl IPropertyNotify for PropHeadlessRoData
     var data: PropHeadlessData
     var host: Testing.HeadlessHost
     host.setup(260, 320)
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.setEditorWidth(280)
     prop.setUsingFieldsLast(true)
     prop.setRevertButtonsVisible(false)
@@ -175,7 +175,7 @@ impl IPropertyNotify for PropHeadlessRoData
     var host: Testing.HeadlessHost
     host.setup(260, 180)
     var data: PropHeadlessHiddenData
-    let prop = Properties.create(&host.root, {0, 0, 240, 160})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 160})
     prop.addStruct(data)
 
     Swag.require(prop.items.count == 2)
@@ -190,7 +190,7 @@ impl IPropertyNotify for PropHeadlessRoData
 {
     var host: Testing.HeadlessHost
     host.setup(1240, 820)
-    let page = Wnd.create!{Wnd}(&host.root, {24, 104, 1192, 666})
+    let page = Wnd.create!{Wnd}(ref host.root, {24, 104, 1192, 666})
 
     var data: PropHeadlessGroupedData
     let ctrl = PropertiesCtrl.create(page, {0, 0, 560, 10}, .Grid, .SectionTabs | .SectionNavigation | .SearchBar)
@@ -228,12 +228,12 @@ impl IPropertyNotify for PropHeadlessRoData
     var data: PropHeadlessData
     var host: Testing.HeadlessHost
     host.setup(260, 320)
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)     // [0]=section [1]=count [2]=label [3]=enabled
 
     prop.focusNavigation()
     Swag.require(prop.selItem == prop.items[1])     // section row is skipped
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 
     host.keyPress(Input.Key.Down)
     Swag.require(prop.selItem == prop.items[2])
@@ -251,10 +251,10 @@ impl IPropertyNotify for PropHeadlessRoData
 
     host.keyPress(Input.Key.Home)
     host.keyPress(Input.Key.Return)
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.items[1]!.editBox))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.items[1]!.editBox))
 
     host.keyPress(Input.Key.Escape)
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 }
 
 struct PropHeadlessCancelData
@@ -275,14 +275,14 @@ struct PropHeadlessCancelData
         host.setup(420, 420)
         var data: PropHeadlessCancelData
         data.text = "before"
-        let prop = Properties.create(&host.root, {0, 0, 400, 400}, kind)
+        let prop = Properties.create(ref host.root, {0, 0, 400, 400}, kind)
         prop.addStruct(data)
         Swag.require(prop.items.count == 4)
 
         var changes: u32
-        prop.sigValueChanged += func|changes = &changes|(_, _)
+        prop.sigValueChanged += func|changes = ref changes|(_, _)
         {
-            changes[] += 1
+            deref changes += 1
         }
 
         for index in 1 until prop.items.count
@@ -316,16 +316,16 @@ struct PropHeadlessCancelData
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     prop.focusNavigation()     // count row
     host.keyPress(Input.Key.Return)     // edit count
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.items[1]!.editBox))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.items[1]!.editBox))
 
     host.keyPress(Input.Key.Down)     // commit + move to label row
     Swag.require(prop.selItem == prop.items[2])
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 }
 
 // Tab commits the current edit and starts editing the next editable row.
@@ -334,7 +334,7 @@ struct PropHeadlessCancelData
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     prop.focusNavigation()
@@ -368,7 +368,7 @@ struct PropHeadlessArrayData
     host.setup(400, 600)
     var data: PropHeadlessArrayData
     data.actions.resize(1)
-    let prop = Properties.create(&host.root, {0, 0, 380, 560}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 380, 560}, .List)
     prop.addStruct(data, "S")
     prop.edView.sendResizeEvent()
 
@@ -381,7 +381,7 @@ struct PropHeadlessArrayData
         let labelBottom = item.label.position.bottom()
         for c in item.line.children
         {
-            if c == cast(*Wnd?, item.label)
+            if c == cast(maybe *Wnd, item.label)
             {
                 continue
             }
@@ -409,10 +409,10 @@ struct PropHeadlessArrayData
     // The description and checkbox share a center, including when the text wraps.
     let chk    = prop.items[4]!.checkBox
     let chkRow = unwrap chk.parent
-    var desc: *Label?
+    var desc: maybe *Label
     for c in chkRow.children
     {
-        if c != cast(*Wnd?, chk)
+        if c != cast(maybe *Wnd, chk)
         {
             desc = assume cast (*Label, c)
         }
@@ -439,7 +439,7 @@ struct PropHeadlessColorData
     var host: Testing.HeadlessHost
     host.setup(300, 200)
     var data: PropHeadlessColorData
-    let prop = Properties.create(&host.root, {0, 0, 280, 180}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 180}, .List)
     prop.addStruct(data, "S")
     prop.edView.sendResizeEvent()
 
@@ -450,7 +450,7 @@ struct PropHeadlessColorData
         var wheel = MouseEvent{kind: .Wheel}
         wheel.delta.y    = deltaY
         wheel.surfacePos = {20, 90}
-        p.edView.sendEvent(&wheel)
+        p.edView.sendEvent(ref wheel)
     }
 
     // Control: with no popup, the wheel scrolls the list.
@@ -460,7 +460,7 @@ struct PropHeadlessColorData
     Swag.require(y1 != y0)
 
     // Modal: with a popup open, the same wheel is swallowed and the list stays put.
-    let popup = Wnd.create!{Wnd}(&host.root, {})
+    let popup = Wnd.create!{Wnd}(ref host.root, {})
     prop.editPopup = popup
     sendWheel(prop, -6)
     Swag.require(prop.scrollWnd.scrollPosition().y == y1)
@@ -471,7 +471,7 @@ struct PropHeadlessColorData
     Swag.require(prop.scrollWnd.scrollPosition().y != y1)
 }
 
-func findIconButton(w: *Wnd)->*IconButton?
+func findIconButton(w: *Wnd)->maybe *IconButton
 {
     for c in w.children
     {
@@ -498,7 +498,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(300, 200)
     var data: PropHeadlessColorData
-    let prop = Properties.create(&host.root, {0, 0, 280, 180}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 180}, .List)
     prop.addStruct(data, "S")
     prop.edView.sendResizeEvent()
 
@@ -509,7 +509,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     Swag.require(btn.isHot)
 
     // With a popup open, a MouseLeave must still reach the button and clear the hover.
-    let popup = Wnd.create!{Wnd}(&host.root, {})
+    let popup = Wnd.create!{Wnd}(ref host.root, {})
     prop.editPopup = popup
     host.sendMouseEvent(btn, .Leave, {0, 0}, .Left, .None)
     Swag.require(not btn.isHot)
@@ -521,7 +521,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessData     // enabled = true
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     prop.focusNavigation()
@@ -542,7 +542,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(320, 220)
     var data: PropHeadlessSliderData     // volume=50, level=5
-    let prop = Properties.create(&host.root, {0, 0, 300, 200})
+    let prop = Properties.create(ref host.root, {0, 0, 300, 200})
     prop.addStruct(data, "S")     // [0]=section [1]=volume [2]=level
     prop.edView.sendResizeEvent()
 
@@ -555,7 +555,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     let volumeSlider = prop.items[1]!.sliderBox
     Swag.require(volumeSlider.value() > 50)
     Swag.require(data.volume > 50)
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, volumeSlider.slider))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, volumeSlider.slider))
 
     // A further Right keeps stepping (now in edit mode on the focused slider).
     let v1 = volumeSlider.value()
@@ -565,7 +565,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     // Down auto-commits and moves to the next row, back in navigation mode.
     host.keyPress(Input.Key.Down)
     Swag.require(prop.selItem == prop.items[2])
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 }
 
 // Enter on a slider row edits its value box like a plain editbox row: it focuses the
@@ -575,7 +575,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(320, 220)
     var data: PropHeadlessSliderData     // volume=50, level=5
-    let prop = Properties.create(&host.root, {0, 0, 300, 200})
+    let prop = Properties.create(ref host.root, {0, 0, 300, 200})
     prop.addStruct(data, "S")     // [0]=section [1]=volume [2]=level
     prop.edView.sendResizeEvent()
 
@@ -586,7 +586,7 @@ func findIconButton(w: *Wnd)->*IconButton?
 
     // Enter focuses the value box (not the slider track) and selects its whole text.
     host.keyPress(Input.Key.Return)
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, edit))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, edit))
     Swag.require(edit.selBeg == 0 and edit.selEnd == (edit.text()).count)
     Swag.require((edit.text()).count > 0)
 }
@@ -598,7 +598,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(300, 200)
     var data: PropHeadlessEnumData     // choice = Mid (index 1)
-    let prop = Properties.create(&host.root, {0, 0, 280, 180})
+    let prop = Properties.create(ref host.root, {0, 0, 280, 180})
     prop.addStruct(data, "E")     // [0]=section [1]=choice
     prop.edView.sendResizeEvent()
 
@@ -611,7 +611,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     // the keys to the popup (so they never leak to page navigation outside the grid).
     host.keyPress(Input.Key.Return)
     Swag.require(combo.popup != null)
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 
     let pview = assume cast (*PopupListView, combo.popup.scrollWnd.view)
     Swag.require(pview.hotIdx == 1)     // highlight starts on the current value
@@ -632,7 +632,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     Swag.require(combo.selectedIndex == 2)
     Swag.require(data.choice == .High)
     Swag.require(combo.popup == null)
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 }
 
 // A row with a custom/composite editor (e.g. a Math.Point) is navigable and can be
@@ -642,7 +642,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     var data: PropHeadlessCustomData
-    let prop = Properties.create(&host.root, {0, 0, 300, 180})
+    let prop = Properties.create(ref host.root, {0, 0, 300, 180})
     prop.addStruct(data, "C")     // [0]=section [1]=origin [2]=count
     prop.edView.sendResizeEvent()
 
@@ -655,7 +655,7 @@ func findIconButton(w: *Wnd)->*IconButton?
 
     host.keyPress(Input.Key.Down)     // commit + move to the next row
     Swag.require(prop.selItem == prop.items[2])
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, prop.edView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, prop.edView))
 }
 
 // focusNavigation keeps the already-selected row (so clicking a header/custom row does not
@@ -665,7 +665,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     var data: PropHeadlessCustomData
-    let prop = Properties.create(&host.root, {0, 0, 300, 180})
+    let prop = Properties.create(ref host.root, {0, 0, 300, 180})
     prop.addStruct(data, "C")
 
     prop.setSelItem(prop.items[1])     // as if 'origin' was just clicked
@@ -679,7 +679,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data, "Settings")
 
     Swag.require(prop.items.count == 4)
@@ -693,7 +693,7 @@ func findIconButton(w: *Wnd)->*IconButton?
     var host: Testing.HeadlessHost
     host.setup(360, 180)
     var data: PropHeadlessData
-    let ctrl = PropertiesCtrl.create(&host.root, {0, 0, 320, 120}, .Grid, .None)
+    let ctrl = PropertiesCtrl.create(ref host.root, {0, 0, 320, 120}, .Grid, .None)
     ctrl.addStruct(data, "Settings")
     ctrl.properties.edView.sendResizeEvent()
 
@@ -727,7 +727,7 @@ func findIconButton(w: *Wnd)->*IconButton?
 {
     var host: Testing.HeadlessHost
     host.setup(1240, 820)
-    let page = Wnd.create!{Wnd}(&host.root, {24, 104, 1192, 666})
+    let page = Wnd.create!{Wnd}(ref host.root, {24, 104, 1192, 666})
 
     let filter = EditBox.create(page, "")
     filter.dockStyle = .Top
@@ -800,7 +800,7 @@ struct MultiTile
     host.setup(520, 420)
 
     var data: MultiTile
-    let prop = Properties.create(&host.root, {0, 0, 500, 400}, .Condensed)
+    let prop = Properties.create(ref host.root, {0, 0, 500, 400}, .Condensed)
     prop.addStruct(data, "Tile")
 
     host.root.applyLayout()
@@ -824,7 +824,7 @@ struct MultiTile
 
     var host: Testing.HeadlessHost
     host.setup(520, 520, dpiScale: 1.5)
-    let prop = Properties.create(&host.root, {0, 0, 500, 500}, .Condensed)
+    let prop = Properties.create(ref host.root, {0, 0, 500, 500}, .Condensed)
     prop.addStruct(data, "Settings")
     let title = unwrap findFieldItem(prop, #nameof(PropCondensedEditorData.title))
     title.label.setText("Confirm Linked Overwrite")
@@ -887,12 +887,12 @@ struct MultiTile
     var host: Testing.HeadlessHost
     host.setup(320, 360)
     var t0, t1, t2: MultiTile
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
 
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
-    bases.add(cast(*u8, &t2))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
+    bases.add(cast(*u8, ref t2))
     prop.addStructMulti(MultiTile, bases.toSlice(), "S")
     prop.edView.sendResizeEvent()
 
@@ -928,10 +928,10 @@ struct MultiTile
     t0.flag  = true
     t1.flag  = false     // differs -> mixed
 
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
     prop.addStructMulti(MultiTile, bases.toSlice(), "S")
     prop.edView.sendResizeEvent()
 
@@ -958,9 +958,9 @@ struct MultiTile
     host.setup(320, 360)
     var t0: MultiTile
     t0.count = 3
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
+    bases.add(cast(*u8, ref t0))
     prop.addStructMulti(MultiTile, bases.toSlice(), "S")
     prop.edView.sendResizeEvent()
 
@@ -974,7 +974,7 @@ struct MultiTile
     Swag.require(t0.count == 8)
 }
 
-func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
+func collectEditBoxes(w: *Wnd, out: *Array!{maybe *EditBox})
 {
     for c in w.children
     {
@@ -997,10 +997,10 @@ func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
     t0.pos = {1, 10}
     t1.pos = {2, 10}     // x differs (mixed), y uniform
 
-    let prop = Properties.create(&host.root, {0, 0, 300, 360}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 360}, .List)
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
     prop.addStructMulti(MultiTile, bases.toSlice(), "S")
     prop.edView.sendResizeEvent()
 
@@ -1010,8 +1010,8 @@ func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
     Swag.require(prop.subFieldIsMixed(posItem, 0, #sizeof(f32)))
     Swag.require(not prop.subFieldIsMixed(posItem, #sizeof(f32), #sizeof(f32)))
 
-    var boxes: Array!{*EditBox?}
-    collectEditBoxes(posItem.line, &boxes)
+    var boxes: Array!{maybe *EditBox}
+    collectEditBoxes(posItem.line, ref boxes)
     Swag.require(boxes.count == 2)     // x and y
 
     // Set x = 5 on the first component box; both instances get x = 5, y is preserved.
@@ -1031,7 +1031,7 @@ func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
 {
     var host: Testing.HeadlessHost
     host.setup(200, 120)
-    let prop = Properties.create(&host.root, {0, 0, 180, 100}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 180, 100}, .List)
 
     var b0, b1: MultiBadges
     b0 = .Star
@@ -1039,26 +1039,26 @@ func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
 
     var item: PropertiesItem
     item.type = MultiBadges
-    item.dataInstances.add(cast(*u8, &b0))
-    item.dataInstances.add(cast(*u8, &b1))
+    item.dataInstances.add(cast(*u8, ref b0))
+    item.dataInstances.add(cast(*u8, ref b1))
 
     let starMask = cast(u64, cast(s32, MultiBadges.Star))
     let lockMask = cast(u64, cast(s32, MultiBadges.Lock))
     let pinMask  = cast(u64, cast(s32, MultiBadges.Pin))
 
-    Swag.require(not prop.flagBitIsMixed(&item, starMask))     // shared -> uniform
-    Swag.require(prop.flagBitIsMixed(&item, lockMask))         // disagrees -> mixed
-    Swag.require(not prop.flagBitIsMixed(&item, pinMask))      // neither has it -> uniform
+    Swag.require(not prop.flagBitIsMixed(ref item, starMask))     // shared -> uniform
+    Swag.require(prop.flagBitIsMixed(ref item, lockMask))         // disagrees -> mixed
+    Swag.require(not prop.flagBitIsMixed(ref item, pinMask))      // neither has it -> uniform
 
     // Set Pin on every instance: Lock stays only on b1, Star stays on both.
-    prop.writeEnumBit(&item, pinMask, true)
+    prop.writeEnumBit(ref item, pinMask, true)
     Swag.require(cast(bool, (b0 & MultiBadges.Pin)) and cast(bool, (b1 & MultiBadges.Pin)))
     Swag.require(not cast(bool, (b0 & MultiBadges.Lock)))
     Swag.require(cast(bool, (b1 & MultiBadges.Lock)))
     Swag.require(cast(bool, (b0 & MultiBadges.Star)) and cast(bool, (b1 & MultiBadges.Star)))
 
     // Clearing a shared bit clears it everywhere.
-    prop.writeEnumBit(&item, starMask, false)
+    prop.writeEnumBit(ref item, starMask, false)
     Swag.require(not cast(bool, (b0 & MultiBadges.Star)) and not cast(bool, (b1 & MultiBadges.Star)))
 }
 
@@ -1071,10 +1071,10 @@ func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
     t0.name = "alpha"
     t1.name = "beta"     // differs -> mixed
 
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
     prop.addStructMulti(MultiTile, bases.toSlice(), "S")
     prop.edView.sendResizeEvent()
 
@@ -1102,10 +1102,10 @@ func collectEditBoxes(w: *Wnd, out: *Array!{*EditBox?})
     t0.tint = Pixel.Argb.Red
     t1.tint = Pixel.Argb.Blue     // differs -> mixed
 
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
     prop.addStructMulti(MultiTile, bases.toSlice(), "S")
     prop.edView.sendResizeEvent()
 
@@ -1157,7 +1157,7 @@ impl Gui.IPropertyNotify for ValData
     var host: Testing.HeadlessHost
     host.setup(300, 240)
     var data: ValData     // name empty -> error, count ok
-    let prop = Properties.create(&host.root, {0, 0, 280, 220}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 220}, .List)
     prop.addStruct(data, "S")
     prop.edView.sendResizeEvent()
 
@@ -1194,7 +1194,7 @@ impl Gui.IPropertyNotify for ValData
     var host: Testing.HeadlessHost
     host.setup(280, 220)
     var data: PropHeadlessData     // no IPropertyNotify
-    let prop = Properties.create(&host.root, {0, 0, 260, 200}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 260, 200}, .List)
     prop.addStruct(data)
     prop.edView.sendResizeEvent()
 
@@ -1220,7 +1220,7 @@ impl Gui.IPropertyNotify for ValData
     g_PropRoDynamic = true
 
     var data: PropHeadlessRoData
-    let prop = Properties.create(&host.root, {0, 0, 240, 340})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 340})
     prop.addStruct(data)
 
     let normalItem  = unwrap findFieldItem(prop, #nameof(PropHeadlessRoData.normal))
@@ -1261,11 +1261,11 @@ impl Gui.IPropertyNotify for ValData
     data.stat[1]   = 2
     data.stat[2]   = 3
 
-    let prop = Properties.create(&host.root, {0, 0, 280, 500}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 500}, .List)
     prop.addStruct(data)
 
     let dynArr = unwrap findFieldItem(prop, #nameof(PropMoveData.dyn))
-    var elems: Array!{*PropertiesItem?}
+    var elems: Array!{maybe *PropertiesItem}
     for it in prop.items where it!.parent == dynArr
     {
         elems.add(it)
@@ -1290,7 +1290,7 @@ impl Gui.IPropertyNotify for ValData
 
     // Static array reorder: [1,2,3], move index 0 down -> [2,1,3].
     let statArr = unwrap findFieldItem(prop, #nameof(PropMoveData.stat))
-    var statElems: Array!{*PropertiesItem?}
+    var statElems: Array!{maybe *PropertiesItem}
     for it in prop.items where it!.parent == statArr
     {
         statElems.add(it)
@@ -1309,16 +1309,16 @@ impl Gui.IPropertyNotify for ValData
     var data: PropMoveData
     data.dyn.resize(1)
 
-    let prop = Properties.create(&host.root, {0, 0, 280, 220}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 220}, .List)
     prop.addStruct(data)
     let arrayItem    = unwrap findFieldItem(prop, #nameof(PropMoveData.dyn))
     var payload: s32 = 42
-    arrayItem.userData0 = cast(*void?, &payload)
+    arrayItem.userData0 = cast(maybe *void, ref payload)
 
     prop.appendArrayValue(arrayItem)
 
     Swag.require(data.dyn.count == 2)
-    Swag.require(arrayItem.userData0 == cast(*void?, &payload))
+    Swag.require(arrayItem.userData0 == cast(maybe *void, ref payload))
 }
 
 // The context-menu commands run through the shared gui action system (ActionProperties /
@@ -1334,7 +1334,7 @@ impl Gui.IPropertyNotify for ValData
     data.dyn[1].id = 20
     data.dyn[2].id = 30
 
-    let prop = Properties.create(&host.root, {0, 0, 280, 500}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 500}, .List)
     prop.addStruct(data)
 
     // Copy the first element's 'id' field (value 10) and read it back from the clipboard.
@@ -1342,10 +1342,10 @@ impl Gui.IPropertyNotify for ValData
     prop.menuItem = idField
     prop.sendCommandEvent(ActionProperties.Copy)
     var got: s32
-    Swag.require(Clipboard.getTypedValue(&got, unwrap idField.type) and got == 10)
+    Swag.require(Clipboard.getTypedValue(ref got, unwrap idField.type) and got == 10)
 
     let dynArr = findFieldItem(prop, #nameof(PropMoveData.dyn))
-    var elems: Array!{*PropertiesItem?}
+    var elems: Array!{maybe *PropertiesItem}
     for it in prop.items where it!.parent == dynArr
     {
         elems.add(it)
@@ -1370,7 +1370,7 @@ impl Gui.IPropertyNotify for ValData
 struct PropHeadlessAngleData
 {
     rot:  PropHeadlessAngle
-    name: string? = "x"
+    name: maybe string = "x"
 }
 
 // A registered IPropertyEditor that claims a type overrides the built-in dispatch: the struct
@@ -1382,7 +1382,7 @@ struct PropHeadlessAngleData
     host.setup(260, 320)
     var data: PropHeadlessAngleData
 
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     g_PropAngleEditorCalls = 0
     prop.addStruct(data)
 
@@ -1402,7 +1402,7 @@ struct PropHeadlessAngleData
 
     // The registry resolves the editor for the angle type, but not for an unrelated one.
     Swag.require(Properties.findEditor(PropHeadlessAngle) != null)
-    Swag.require(Properties.findEditor(string?) == null)
+    Swag.require(Properties.findEditor(maybe string) == null)
 }
 
 // --- Reset to default -------------------------------------------------------
@@ -1410,7 +1410,7 @@ struct PropHeadlessAngleData
 struct PropDefaultData
 {
     count:   s32     = 42
-    name:    string? = "hello"     // static string: read-only, never resettable
+    name:    maybe string = "hello"     // static string: read-only, never resettable
     enabled: bool    = true
 }
 
@@ -1455,14 +1455,14 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropDefaultData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     let countItem = unwrap findFieldItem(prop, #nameof(PropDefaultData.count))
 
     // The default value comes from a real default-constructed instance of the struct.
     Swag.require(countItem.defaultData != null)
-    Swag.require(cast(const *s32, countItem.defaultData)[] == 42)
+    Swag.require(deref cast(*const s32, countItem.defaultData) == 42)
 
     // Freshly built: at default -> not modified, no revert button, cannot... still resettable type.
     Swag.require(not countItem.isModified)
@@ -1506,7 +1506,7 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropDefaultData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     let countItem = unwrap findFieldItem(prop, #nameof(PropDefaultData.count))
@@ -1537,13 +1537,13 @@ impl IPropertyNotify for PropDefaultCustom
     g_PropDefForceModified = true
 
     var data: PropDefaultCustom
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     let valItem = unwrap findFieldItem(prop, #nameof(PropDefaultCustom.val))
 
     // Value equals the declared default (5), but the override forces "modified".
-    Swag.require(cast(const *s32, unwrap valItem.data)[] == 5)
+    Swag.require(deref cast(*const s32, unwrap valItem.data) == 5)
     Swag.require(valItem.isModified)
 
     // Reset is taken over by the notify interface: our handler runs, the built-in copy does not.
@@ -1564,7 +1564,7 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(360, 320)
     var data: PropDefaultData
-    let prop = Properties.create(&host.root, {0, 0, 340, 300}, .Grid)
+    let prop = Properties.create(ref host.root, {0, 0, 340, 300}, .Grid)
     prop.addStruct(data)
 
     let countItem = unwrap findFieldItem(prop, #nameof(PropDefaultData.count))
@@ -1612,7 +1612,7 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(360, 320)
     var data: PropDefaultData
-    let prop = Properties.create(&host.root, {0, 0, 340, 300}, .Condensed)
+    let prop = Properties.create(ref host.root, {0, 0, 340, 300}, .Condensed)
     prop.addStruct(data)
 
     let countItem = unwrap findFieldItem(prop, #nameof(PropDefaultData.count))
@@ -1639,10 +1639,10 @@ impl IPropertyNotify for PropDefaultCustom
     t0.count = 42     // at default
     t1.count = 7      // differs
 
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
     var bases: Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
     prop.addStructMulti(PropDefaultData, bases.toSlice(), "S")
 
     let countItem = unwrap findFieldItem(prop, #nameof(PropDefaultData.count))
@@ -1661,23 +1661,23 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     let it = unwrap findFieldItem(prop, #nameof(PropHeadlessData.count))
     Swag.require(not prop.canUndo() and not prop.canRedo())
 
     // Writing the same value back records nothing.
-    cast(*s32, unwrap it.data)[] = 42
+    deref cast(*s32, unwrap it.data) = 42
     prop.commitItemChange(it)
     Swag.require(not prop.canUndo())
 
     // Two real edits.
-    cast(*s32, it.data)[] = 100
+    deref cast(*s32, it.data) = 100
     prop.commitItemChange(it)
     Swag.require(data.count == 100 and prop.canUndo() and not prop.canRedo())
 
-    cast(*s32, it.data)[] = 7
+    deref cast(*s32, it.data) = 7
     prop.commitItemChange(it)
     Swag.require(data.count == 7)
 
@@ -1694,7 +1694,7 @@ impl IPropertyNotify for PropDefaultCustom
     // New edit after undo truncates the redo tail.
     prop.undo()     // -> 100
     prop.undo()     // -> 42
-    cast(*s32, it.data)[] = 55
+    deref cast(*s32, it.data) = 55
     prop.commitItemChange(it)
     Swag.require(data.count == 55 and not prop.canRedo())
     prop.undo()
@@ -1708,12 +1708,12 @@ impl IPropertyNotify for PropDefaultCustom
     host.setup(300, 360)
     var data: MultiTile
     data.name = "alpha"
-    let prop = Properties.create(&host.root, {0, 0, 280, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 280, 340}, .List)
     prop.addStruct(data)
 
     let it = unwrap findFieldItem(prop, #nameof(MultiTile.name))
 
-    cast(*String, unwrap it.data)[] = "beta"
+    deref cast(*String, unwrap it.data) = "beta"
     prop.commitItemChange(it)
     Swag.require(data.name == "beta")
 
@@ -1729,15 +1729,15 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(320, 360)
     var t0, t1: PropHeadlessData     // both count = 42
-    let prop = Properties.create(&host.root, {0, 0, 300, 340}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 340}, .List)
     var bases:  Array!{*u8}
-    bases.add(cast(*u8, &t0))
-    bases.add(cast(*u8, &t1))
+    bases.add(cast(*u8, ref t0))
+    bases.add(cast(*u8, ref t1))
     prop.addStructMulti(PropHeadlessData, bases.toSlice(), "S")
 
     let it = unwrap findFieldItem(prop, #nameof(PropHeadlessData.count))
 
-    cast(*s32, unwrap it.data)[] = 100     // edit instance 0; hasChanged propagates
+    deref cast(*s32, unwrap it.data) = 100     // edit instance 0; hasChanged propagates
     prop.commitItemChange(it)
     Swag.require(t0.count == 100 and t1.count == 100)
 
@@ -1753,12 +1753,12 @@ impl IPropertyNotify for PropDefaultCustom
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
     prop.focusNavigation()
 
     let it = unwrap findFieldItem(prop, #nameof(PropHeadlessData.count))
-    cast(*s32, unwrap it.data)[] = 100
+    deref cast(*s32, unwrap it.data) = 100
     prop.commitItemChange(it)
     Swag.require(data.count == 100)
 
@@ -1796,7 +1796,7 @@ struct PropDecorData
     var host: Testing.HeadlessHost
     host.setup(360, 480)
     var data: PropDecorData
-    let prop = Properties.create(&host.root, {0, 0, 340, 460}, .Grid)
+    let prop = Properties.create(ref host.root, {0, 0, 340, 460}, .Grid)
     prop.addStruct(data, "S")
     prop.edView.sendResizeEvent()
 
@@ -1820,7 +1820,7 @@ struct PropDecorData
     Swag.require(prop.itemIndent(advanced) == prop.itemIndent(shear))     // subgroup header aligns with its field
 
     // The three decorators on 'mass' produced three extra rows before it, all under Physics.
-    var spacer, heading, note: *PropertiesItem?
+    var spacer, heading, note: maybe *PropertiesItem
     for it in prop.items
     {
         let item = unwrap it
@@ -1876,7 +1876,7 @@ struct PropHeadlessPanelStringData
 
     var data: PropHeadlessPanelStringData
     data.dynamic = "Editable"
-    let prop = Properties.create(&host.root, {0, 0, 300, 240}, kind: .Panel)
+    let prop = Properties.create(ref host.root, {0, 0, 300, 240}, kind: .Panel)
     prop.addStruct(data)
     host.root.applyLayout()
     host.pump()
@@ -1914,7 +1914,7 @@ struct PropHeadlessPanelStringData
     var host: Testing.HeadlessHost
     host.setup(260, 320)
     var data: PropHeadlessFontStyleData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300}, kind: .Panel)
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300}, kind: .Panel)
     prop.addStruct(data)
     host.root.applyLayout()
     host.pump()
@@ -1975,12 +1975,12 @@ struct PropHeadlessUsingDerived
     var data: PropHeadlessUsingDerived
 
     // Declaration order by default: the 'using' base fields come first
-    let prop0 = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop0 = Properties.create(ref host.root, {0, 0, 240, 300})
     prop0.addStruct(data)
     Swag.require(indexOf(prop0, "baseVal") < indexOf(prop0, "ownVal"))
 
     // Most specific first with usingFieldsLast
-    let prop1 = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop1 = Properties.create(ref host.root, {0, 0, 240, 300})
     prop1.setUsingFieldsLast(true)
     prop1.addStruct(data)
     Swag.require(indexOf(prop1, "ownVal") < indexOf(prop1, "baseVal"))
@@ -2006,9 +2006,9 @@ struct PropFilterData
     host.setup(260, 320)
 
     var data: PropHeadlessEnumData
-    cast(*u32, &data.choice)[] = 99
+    deref cast(*u32, ref data.choice) = 99
 
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
     prop.addStruct(data)
 
     let item = unwrap prop.items[1]
@@ -2023,7 +2023,7 @@ struct PropFilterData
     host.setup(260, 320)
 
     var data: PropHeadlessData
-    let prop = Properties.create(&host.root, {0, 0, 240, 300}, .Panel)
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300}, .Panel)
     prop.addStruct(data)
     prop.edView.sendResizeEvent()
 
@@ -2040,7 +2040,7 @@ struct PropFilterData
 
         let gapY = (row.position.bottom() + next.position.y) * 0.5
         point = prop.edView.localToSurface(Math.Point{prop.edView.position.width * 0.5, gapY})
-        prop.surface!.surfaceToScreen(&point)
+        prop.surface!.surfaceToScreen(ref point)
         foundGap = true
         break
     }
@@ -2051,7 +2051,7 @@ struct PropFilterData
     var selectedPoint = prop.edView.localToSurface(Math.Point{
         prop.edView.position.width * 0.5,
         selectedRow.position.y + selectedRow.position.height * 0.5})
-    prop.surface!.surfaceToScreen(&selectedPoint)
+    prop.surface!.surfaceToScreen(ref selectedPoint)
     host.click(selectedPoint)
     Swag.require(prop.selItem == prop.items[1])
 
@@ -2077,8 +2077,8 @@ impl IPropertyNotify for PropFilterHost
     host.setup(260, 320)
     var data: PropFilterData
     var ntfy: PropFilterHost
-    let prop = Properties.create(&host.root, {0, 0, 240, 300})
-    prop.setNotify(&ntfy)
+    let prop = Properties.create(ref host.root, {0, 0, 240, 300})
+    prop.setNotify(ref ntfy)
     prop.addStruct(data)
 
     let item = unwrap prop.items[1]
@@ -2112,7 +2112,7 @@ struct PropDropData
     var data: PropDropData
     var host: Testing.HeadlessHost
     host.setup(420, 200)
-    let prop = Properties.create(&host.root, {0, 0, 420, 200}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 420, 200}, .List)
     prop.addStruct(data, "S")
     prop.edView.sendResizeEvent()
     host.root.applyLayout()
@@ -2150,7 +2150,7 @@ struct PropSameCategData
     var host: Testing.HeadlessHost
     host.setup(800, 600)
     var data: PropSameCategData
-    let opt = PropertiesCtrl.create(&host.root, flags: .SectionTabs | .SearchBar)
+    let opt = PropertiesCtrl.create(ref host.root, flags: .SectionTabs | .SearchBar)
     opt.dockStyle = .Center
     opt.addStruct(data, "Application")
 
@@ -2171,7 +2171,7 @@ struct PropSameCategData
     Swag.require(opt.properties.items.count == 5)
 
     // The bool description spans the control width, not the value column
-    var descItem: *PropertiesItem?
+    var descItem: maybe *PropertiesItem
     for item in opt.properties.items
     {
         if item!.typeValue.name == "first"
@@ -2205,7 +2205,7 @@ struct PropAlignData
     var host: Testing.HeadlessHost
     host.setup(800, 600)
     var data: PropAlignData
-    let prop = Properties.create(&host.root, {0, 0, 400, 560}, .List)
+    let prop = Properties.create(ref host.root, {0, 0, 400, 560}, .List)
     prop.addStruct(data, "S")
     host.root.applyLayout()
     host.pump()
@@ -2216,7 +2216,7 @@ struct PropAlignData
         for item in prop.items
         {
             let it = unwrap item
-            var w: *Wnd?
+            var w: maybe *Wnd
             if it.sliderBox != null
             {
                 w = it.sliderBox
@@ -2270,7 +2270,7 @@ struct PropAlignData
 
     Swag.require(Properties.resolveText("Thickness") == "Thickness")
 
-    Properties.setTextResolver(func(key: string)->string?
+    Properties.setTextResolver(func(key: string)->maybe string
     {
         switch key
         {
@@ -2298,7 +2298,7 @@ struct PropAlignData
 #test
 {
     defer Properties.setTextResolver(null)
-    Properties.setTextResolver(func(key: string)->string?
+    Properties.setTextResolver(func(key: string)->maybe string
     {
         switch key
         {
@@ -2315,7 +2315,7 @@ struct PropAlignData
     host.setup(600, 400)
 
     var data: PropHeadlessResolvedData
-    let prop = Properties.create(&host.root, {0, 0, 560, 360})
+    let prop = Properties.create(ref host.root, {0, 0, 560, 360})
     prop.addStruct(data)
     host.root.applyLayout()
     host.pump()
@@ -2360,7 +2360,7 @@ struct PropAlignData
     host.setup(360, 320)
 
     var data: PropHeadlessGroupedData
-    let prop = Properties.create(&host.root, {0, 0, 340, 300}, .Grid)
+    let prop = Properties.create(ref host.root, {0, 0, 340, 300}, .Grid)
     prop.addStruct(data, "Settings")
 
     let numbers = unwrap findFieldItem(prop, "Numbers")
@@ -2383,7 +2383,7 @@ struct PropAlignData
     host.setup(360, 320)
 
     var data: PropHeadlessGroupedData
-    let prop = Properties.create(&host.root, {0, 0, 340, 300}, .Grid)
+    let prop = Properties.create(ref host.root, {0, 0, 340, 300}, .Grid)
     prop.addStruct(data, "Settings")
     Swag.require(prop.matchCount() == 0)
 
@@ -2405,7 +2405,7 @@ struct PropAlignData
     host.setup(360, 360)
 
     var data: PropHeadlessGroupedData
-    let prop = Properties.create(&host.root, {0, 0, 340, 340}, .Grid)
+    let prop = Properties.create(ref host.root, {0, 0, 340, 340}, .Grid)
     prop.addStruct(data, "Settings")
 
     let count   = unwrap findFieldItem(prop, #nameof(PropHeadlessGroupedData.count))
@@ -2448,7 +2448,7 @@ func sectionCountText(ctrl: *PropertiesCtrl, index: u64)->string => ctrl.section
 
     var data: PropCtrlGoldenData
     data.opacity = 0.4
-    let ctrl = PropertiesCtrl.create(&host.root, {0, 0, 720, 520}, .Grid, .SectionNavigation | .SearchBar)
+    let ctrl = PropertiesCtrl.create(ref host.root, {0, 0, 720, 520}, .Grid, .SectionNavigation | .SearchBar)
     ctrl.addStruct(data)
     host.root.applyLayout()
     host.pump()
@@ -2493,7 +2493,7 @@ func sectionCountText(ctrl: *PropertiesCtrl, index: u64)->string => ctrl.section
     var host: Testing.HeadlessHost
     host.setup(640, 440)
 
-    let dlg = Dialog.create(&host.surface, 440, 320, title: "Options")
+    let dlg = Dialog.create(ref host.surface, 440, 320, title: "Options")
     dlg.addButton("Done", Dialog.BtnNo)
     dlg.addButton("Close", Dialog.BtnCancel, true)
 
@@ -2503,7 +2503,7 @@ func sectionCountText(ctrl: *PropertiesCtrl, index: u64)->string => ctrl.section
     ctrl.addStruct(data, "General")
 
     var checked: bool
-    host.app.sigFrame += func|&host, ctrl, &checked|(_)
+    host.app.sigFrame += func|ref host, ctrl, ref checked|(_)
     {
         if checked
         {
@@ -2533,7 +2533,7 @@ func sectionCountText(ctrl: *PropertiesCtrl, index: u64)->string => ctrl.section
     var host: Testing.HeadlessHost
     host.setup(640, 440)
     var data: PropHeadlessData
-    let ctrl = PropertiesCtrl.create(&host.root, flags: .SectionTabs | .SearchBar)
+    let ctrl = PropertiesCtrl.create(ref host.root, flags: .SectionTabs | .SearchBar)
     ctrl.addStruct(data, "General")
     ctrl.setSectionIcon("General", host.theme.icon(.Options, 16))
     Swag.require(ctrl.tab.items[1]!.icon.isValid())
@@ -2565,7 +2565,7 @@ func sectionCountText(ctrl: *PropertiesCtrl, index: u64)->string => ctrl.section
         var data: PropGoldenData
         data.opacity = 0.4
         data.caption = "Main card of the dashboard, in its long version"
-        let ctrl = PropertiesCtrl.create(&host.root, {0, 0, 520, 620}, kind, .None)
+        let ctrl = PropertiesCtrl.create(ref host.root, {0, 0, 520, 620}, kind, .None)
         ctrl.addStruct(data, "Inspector")
         host.root.applyLayout()
         host.pump()

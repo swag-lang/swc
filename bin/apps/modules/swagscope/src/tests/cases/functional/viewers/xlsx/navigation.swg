@@ -17,7 +17,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.xlsx"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
 
     // The reading line names the two visible sheets; the details no longer repeat the one in view.
@@ -26,9 +26,9 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.gridHost!.children.count == 1 and not Utf8.contains(window.readingLine.details.text(), "Notes & plans"))
     Swag.require(not view.nextButton.isEnabled() and view.previousButton.isEnabled())
     var page = KeyEvent{kind: .Pressed, key: .PageUp}
-    Swag.require(not view.hookOnChildEvent!(unwrap view.grid, &page) and view.sheet == 2)
+    Swag.require(not view.hookOnChildEvent!(unwrap view.grid, ref page) and view.sheet == 2)
     page.modifiers = .Control
-    Swag.require(view.hookOnChildEvent(view.grid, &page) and view.sheet == 0)
+    Swag.require(view.hookOnChildEvent(view.grid, ref page) and view.sheet == 0)
     view.turn(-1)
     view.showSheet(999)
     view.showSheet(1)
@@ -50,7 +50,7 @@ using Core, Gui, Gui.Testing, Viewers
     let path = formattedWorkbookVariant("xl/workbook.xml", " sheetId=", " state=\"veryHidden\" sheetId=")
     defer discard catch File.delete(path)
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, path, true)
+    let window = openFramedViewerWindow(ref host, path, true)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     Swag.require(not window.viewerBar.isLocallyVisible() and window.documentPanel.margin.w == 0)
     Swag.require(view.grid == null and view.visible.isEmpty() and view.status.text() == Xlsx.texts().ui_AllHidden)
@@ -66,7 +66,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.xlsx"), true, 560, 400)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.xlsx"), true, 560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     let view = assume cast(*Xlsx.Panel, window.currentView)
     view.setShowHidden(true)
@@ -90,7 +90,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.xlsx"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     let strip  = view.sheetStrip
     let colors = view.themeColors()
@@ -120,7 +120,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     view.setTextMode(true)
 
@@ -136,7 +136,7 @@ using Core, Gui, Gui.Testing, Viewers
 
     // An OpenDocument spreadsheet is read by the same workbook panel and answers alike.
     var odsHost: HeadlessHost
-    let odsWindow = openFramedViewerWindow(&odsHost, scopeTestDataPath("viewer.ods"), true)
+    let odsWindow = openFramedViewerWindow(ref odsHost, scopeTestDataPath("viewer.ods"), true)
     odsWindow.lens.open(":a1")
     odsHost.finishAnimations()
     Swag.require((unwrap odsWindow.lens.results.sections[0]).entries[0].title == Format.toString(Xlsx.texts().ui_GoToCell, "A1"))

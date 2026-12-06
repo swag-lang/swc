@@ -598,13 +598,56 @@ uint32_t TypeInfo::hash() const
 
 namespace
 {
+    void appendTypeName(const TaskContext& ctx, Utf8& out, const TypeInfo& typeInfo, TypeNameMode mode);
+
+    // Types written as a prefix constructor over an operand: '*T', '[*] T', '#move T', '[..] T', '[N] T'.
+    // On these, 'const' is carried by the constructor and read-only applies to its operand.
+    bool isOperandConstructor(const TypeInfo& typeInfo)
+    {
+        switch (typeInfo.kind())
+        {
+            case TypeInfoKind::ValuePointer:
+            case TypeInfoKind::BlockPointer:
+            case TypeInfoKind::MoveReference:
+            case TypeInfoKind::Slice:
+            case TypeInfoKind::Array:
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    // The operand of a prefix constructor. A read-only constructor writes 'const' in front of its
+    // operand, and parenthesizes an operand that is itself a constructor, because 'const' directly
+    // before '*' or '[' is not part of the type grammar.
+    void appendOperandName(const TaskContext& ctx, Utf8& out, const TypeInfo& constructor, const TypeInfo& operand, const TypeNameMode mode)
+    {
+        if (!constructor.isConst())
+        {
+            appendTypeName(ctx, out, operand, mode);
+            return;
+        }
+
+        out += "const ";
+        const bool parenthesize = isOperandConstructor(operand) && !operand.isNullable();
+        if (parenthesize)
+            out += "(";
+        appendTypeName(ctx, out, operand, mode);
+        if (parenthesize)
+            out += ")";
+    }
+
     void appendTypeName(const TaskContext& ctx, Utf8& out, const TypeInfo& typeInfo, const TypeNameMode mode)
     {
         // Type values and literals can replace their own prefix, while the
         // enclosing type's spelling stays in the shared buffer.
         const size_t start = out.size();
 
-        if (typeInfo.isConst())
+        if (typeInfo.isNullable())
+            out += "maybe ";
+
+        if (typeInfo.isConst() && !isOperandConstructor(typeInfo))
             out += "const ";
 
         switch (typeInfo.kind())
@@ -792,15 +835,7 @@ namespace
             {
                 const TypeInfo& type = ctx.typeMgr().get(typeInfo.payloadTypeRef());
                 out += "*";
-                if (type.isNullable())
-                {
-                    out += "(";
-                    appendTypeName(ctx, out, type, mode);
-                    out += ")";
-                }
-                else
-                    appendTypeName(ctx, out, type, mode);
-
+                appendOperandName(ctx, out, typeInfo, type, mode);
                 break;
             }
 
@@ -808,15 +843,7 @@ namespace
             {
                 const TypeInfo& type = ctx.typeMgr().get(typeInfo.payloadTypeRef());
                 out += "[*] ";
-                if (type.isNullable())
-                {
-                    out += "(";
-                    appendTypeName(ctx, out, type, mode);
-                    out += ")";
-                }
-                else
-                    appendTypeName(ctx, out, type, mode);
-
+                appendOperandName(ctx, out, typeInfo, type, mode);
                 break;
             }
 
@@ -824,15 +851,7 @@ namespace
             {
                 const TypeInfo& type = ctx.typeMgr().get(typeInfo.payloadTypeRef());
                 out += "#move ";
-                if (type.isNullable())
-                {
-                    out += "(";
-                    appendTypeName(ctx, out, type, mode);
-                    out += ")";
-                }
-                else
-                    appendTypeName(ctx, out, type, mode);
-
+                appendOperandName(ctx, out, typeInfo, type, mode);
                 break;
             }
 
@@ -868,15 +887,7 @@ namespace
             {
                 const TypeInfo& type = ctx.typeMgr().get(typeInfo.payloadTypeRef());
                 out += "[..] ";
-                if (type.isNullable())
-                {
-                    out += "(";
-                    appendTypeName(ctx, out, type, mode);
-                    out += ")";
-                }
-                else
-                    appendTypeName(ctx, out, type, mode);
-
+                appendOperandName(ctx, out, typeInfo, type, mode);
                 break;
             }
 
@@ -904,18 +915,10 @@ namespace
                 }
 
                 const TypeInfo& elemType = ctx.typeMgr().get(typeInfo.payloadArrayElemTypeRef());
-                if (!elemType.isArray())
+                if (!elemType.isArray() || elemType.isNullable() || typeInfo.isConst())
                     out += " ";
 
-                if (elemType.isNullable())
-                {
-                    out += "(";
-                    appendTypeName(ctx, out, elemType, mode);
-                    out += ")";
-                }
-                else
-                    appendTypeName(ctx, out, elemType, mode);
-
+                appendOperandName(ctx, out, typeInfo, elemType, mode);
                 break;
             }
 
@@ -945,16 +948,6 @@ namespace
                 SWC_UNREACHABLE();
         }
 
-        if (typeInfo.isNullable())
-        {
-            if (typeInfo.isFunction())
-            {
-                out.insert(start, 1, '(');
-                out += ")";
-            }
-
-            out += "?";
-        }
     }
 }
 

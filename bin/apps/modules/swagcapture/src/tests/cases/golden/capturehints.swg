@@ -25,17 +25,17 @@ using Swag, Core, Gui, Pixel
     beginAreaSelection()
     var desktop = Testing.indexedImage(1200, 540)
     g_DesktopTexture = f.gui.app.renderer.addImage(desktop)
-    defer f.gui.app.renderer.removeTexture(&g_DesktopTexture)
+    defer f.gui.app.renderer.removeTexture(ref g_DesktopTexture)
 
-    with let overlay = Wnd.create!{CaptureRectWnd}(&f.gui.root, {0, 0, 1200, 540})
+    with let overlay = Wnd.create!{CaptureRectWnd}(ref f.gui.root, {0, 0, 1200, 540})
     {
         .main = f.main
     }
 
     overlay.createHints()
     var move = MouseEvent{kind: .Move, surfacePos: {900, 300}}
-    overlay.sendEvent(&move)
+    overlay.sendEvent(ref move)
     overlay.applyLayout()
     var image = f.gui.render(overlay)
-    Pixel.Testing.assertImageGolden(&image, "area.hints.multiscreen.fr.papier")
+    Pixel.Testing.assertImageGolden(ref image, "area.hints.multiscreen.fr.papier")
 }

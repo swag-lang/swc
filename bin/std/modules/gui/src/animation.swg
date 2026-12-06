@@ -88,7 +88,7 @@ struct AnimationOptions
         // The scheduler borrows it rather than copying it, so it has to outlive every track it was
         // given to — a curve owned by the animated window, by its theme, or by the application all
         // qualify, and a temporary declared next to the call does not. Leave it `null` to use `easing`.
-        curve: const *Math.Curve?
+        curve: maybe *const Math.Curve
     }
 }
 
@@ -146,12 +146,12 @@ private struct AnimationTrack
     fromVector4, toVector4, currentVector4:       Math.Vector4
     fromRectangle, toRectangle, currentRectangle: Math.Rectangle
 
-    updateF32:       AnimationF32Update?
-    updateColor:     AnimationColorUpdate?
-    updatePoint:     AnimationPointUpdate?
-    updateVector4:   AnimationVector4Update?
-    updateRectangle: AnimationRectangleUpdate?
-    completion:      AnimationCompletion?
+    updateF32:       maybe AnimationF32Update
+    updateColor:     maybe AnimationColorUpdate
+    updatePoint:     maybe AnimationPointUpdate
+    updateVector4:   maybe AnimationVector4Update
+    updateRectangle: maybe AnimationRectangleUpdate
+    completion:      maybe AnimationCompletion
 }
 
 // Collects tracks that start together or one after another.
@@ -162,7 +162,7 @@ struct AnimationGroup
 {
     kind:       AnimationGroupKind
     tracks:     ArrayPtr!{AnimationTrack}
-    completion: AnimationCompletion?
+    completion: maybe AnimationCompletion
 }
 
 private impl AnimationGroup
@@ -209,13 +209,13 @@ impl AnimationGroup
     }
 
     // Sets the callback invoked once after the complete group ends.
-    mtd setCompletion(completion: AnimationCompletion?)
+    mtd setCompletion(completion: maybe AnimationCompletion)
     {
         .completion = completion
     }
 
     // Adds a scalar track.
-    mtd(T is Wnd) addF32(target: *T, channel: AnimationChannel, from, destination: f32, update: func||(*T, f32), options: AnimationOptions = {}, completion: AnimationCompletion? = null)
+    mtd addF32!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: f32, update: func||(*T, f32), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)
     {
         let track = .addTrack(target, channel, options, .F32)
         track.fromF32, track.currentF32 = from
@@ -225,7 +225,7 @@ impl AnimationGroup
     }
 
     // Adds a color track, including alpha.
-    mtd(T is Wnd) addColor(target: *T, channel: AnimationChannel, from, destination: Color, update: func||(*T, Color), options: AnimationOptions = {}, completion: AnimationCompletion? = null)
+    mtd addColor!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Color, update: func||(*T, Color), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)
     {
         let track = .addTrack(target, channel, options, .Color)
         track.fromColor, track.currentColor = from.toVector4()
@@ -235,7 +235,7 @@ impl AnimationGroup
     }
 
     // Adds a two-dimensional point track.
-    mtd(T is Wnd) addPoint(target: *T, channel: AnimationChannel, from, destination: Math.Point, update: func||(*T, Math.Point), options: AnimationOptions = {}, completion: AnimationCompletion? = null)
+    mtd addPoint!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Math.Point, update: func||(*T, Math.Point), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)
     {
         let track = .addTrack(target, channel, options, .Point)
         track.fromPoint, track.currentPoint = from
@@ -245,7 +245,7 @@ impl AnimationGroup
     }
 
     // Adds a four-component vector track.
-    mtd(T is Wnd) addVector4(target: *T, channel: AnimationChannel, from, destination: Math.Vector4, update: func||(*T, Math.Vector4), options: AnimationOptions = {}, completion: AnimationCompletion? = null)
+    mtd addVector4!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Math.Vector4, update: func||(*T, Math.Vector4), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)
     {
         let track = .addTrack(target, channel, options, .Vector4)
         track.fromVector4, track.currentVector4 = from
@@ -255,7 +255,7 @@ impl AnimationGroup
     }
 
     // Adds a rectangle track.
-    mtd(T is Wnd) addRectangle(target: *T, channel: AnimationChannel, from, destination: Math.Rectangle, update: func||(*T, Math.Rectangle), options: AnimationOptions = {}, completion: AnimationCompletion? = null)
+    mtd addRectangle!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Math.Rectangle, update: func||(*T, Math.Rectangle), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)
     {
         let track = .addTrack(target, channel, options, .Rectangle)
         track.fromRectangle, track.currentRectangle = from
@@ -271,14 +271,14 @@ private struct AnimationRun
     currentStep:     u32
     cancelRequested: bool
     tracks:          ArrayPtr!{AnimationTrack}
-    completion:      AnimationCompletion?
+    completion:      maybe AnimationCompletion
 }
 
 // Advances finite GUI animations and owns their callbacks until completion or cancellation.
 #[Swag.Opaque, Swag.NoCopy]
 struct Animator
 {
-    app:           *Application?
+    app:           maybe *Application
     animations:    ArrayPtr!{AnimationRun}
     nextId:        u64 = 1
     duringAdvance: bool
@@ -477,7 +477,7 @@ private impl Animator
         Memory.delete(run)
     }
 
-    mtd findTrack(target: *Wnd, channel: AnimationChannel)->*AnimationTrack?
+    mtd findTrack(target: *Wnd, channel: AnimationChannel)->maybe *AnimationTrack
     {
         for run in .animations
         {
@@ -876,7 +876,7 @@ impl Animator
     }
 
     // Starts one scalar track.
-    mtd(T is Wnd) animateF32(target: *T, channel: AnimationChannel, from, destination: f32, update: func||(*T, f32), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateF32!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: f32, update: func||(*T, f32), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
         group.addF32(target, channel, from, destination, update, options, completion)
@@ -886,7 +886,7 @@ impl Animator
     // Starts one color track.
     //
     // Use [[Gui.Animator.animateColorBorrowed]] when a callback writes either endpoint.
-    mtd(T is Wnd) animateColor(target: *T, channel: AnimationChannel, from, destination: Color, update: func||(*T, Color), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateColor!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Color, update: func||(*T, Color), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
         group.addColor(target, channel, from, destination, update, options, completion)
@@ -897,17 +897,17 @@ impl Animator
     //
     // The endpoints are stored in the track before callbacks run, and their pointers are not
     // retained. An update or completion callback may therefore write either original endpoint.
-    mtd(T is Wnd) animateColorBorrowed(target: *T, channel: AnimationChannel, from, destination: const *Color, update: func||(*T, Color), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateColorBorrowed!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: *const Color, update: func||(*T, Color), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
-        group.addColor(target, channel, from[], destination[], update, options, completion)
+        group.addColor(target, channel, deref from, deref destination, update, options, completion)
         return .start(#move group)
     }
 
     // Starts one point track.
     //
     // Use [[Gui.Animator.animatePointBorrowed]] when a callback writes either endpoint.
-    mtd(T is Wnd) animatePoint(target: *T, channel: AnimationChannel, from, destination: Math.Point, update: func||(*T, Math.Point), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animatePoint!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Math.Point, update: func||(*T, Math.Point), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
         group.addPoint(target, channel, from, destination, update, options, completion)
@@ -918,17 +918,17 @@ impl Animator
     //
     // The endpoints are stored in the track before callbacks run, and their pointers are not
     // retained. An update or completion callback may therefore write either original endpoint.
-    mtd(T is Wnd) animatePointBorrowed(target: *T, channel: AnimationChannel, from, destination: const *Math.Point, update: func||(*T, Math.Point), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animatePointBorrowed!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: *const Math.Point, update: func||(*T, Math.Point), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
-        group.addPoint(target, channel, from[], destination[], update, options, completion)
+        group.addPoint(target, channel, deref from, deref destination, update, options, completion)
         return .start(#move group)
     }
 
     // Starts one four-component vector track.
     //
     // Use [[Gui.Animator.animateVector4Borrowed]] when a callback writes either endpoint.
-    mtd(T is Wnd) animateVector4(target: *T, channel: AnimationChannel, from, destination: Math.Vector4, update: func||(*T, Math.Vector4), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateVector4!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Math.Vector4, update: func||(*T, Math.Vector4), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
         group.addVector4(target, channel, from, destination, update, options, completion)
@@ -939,17 +939,17 @@ impl Animator
     //
     // The endpoints are stored in the track before callbacks run, and their pointers are not
     // retained. An update or completion callback may therefore write either original endpoint.
-    mtd(T is Wnd) animateVector4Borrowed(target: *T, channel: AnimationChannel, from, destination: const *Math.Vector4, update: func||(*T, Math.Vector4), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateVector4Borrowed!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: *const Math.Vector4, update: func||(*T, Math.Vector4), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
-        group.addVector4(target, channel, from[], destination[], update, options, completion)
+        group.addVector4(target, channel, deref from, deref destination, update, options, completion)
         return .start(#move group)
     }
 
     // Starts one rectangle track.
     //
     // Use [[Gui.Animator.animateRectangleBorrowed]] when a callback writes either endpoint.
-    mtd(T is Wnd) animateRectangle(target: *T, channel: AnimationChannel, from, destination: Math.Rectangle, update: func||(*T, Math.Rectangle), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateRectangle!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: Math.Rectangle, update: func||(*T, Math.Rectangle), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
         group.addRectangle(target, channel, from, destination, update, options, completion)
@@ -960,10 +960,10 @@ impl Animator
     //
     // The endpoints are stored in the track before callbacks run, and their pointers are not
     // retained. An update or completion callback may therefore write either original endpoint.
-    mtd(T is Wnd) animateRectangleBorrowed(target: *T, channel: AnimationChannel, from, destination: const *Math.Rectangle, update: func||(*T, Math.Rectangle), options: AnimationOptions = {}, completion: AnimationCompletion? = null)->AnimationHandle
+    mtd animateRectangleBorrowed!{T is Wnd}(target: *T, channel: AnimationChannel, from, destination: *const Math.Rectangle, update: func||(*T, Math.Rectangle), options: AnimationOptions = {}, completion: maybe AnimationCompletion = null)->AnimationHandle
     {
         var group = AnimationGroup.concurrent()
-        group.addRectangle(target, channel, from[], destination[], update, options, completion)
+        group.addRectangle(target, channel, deref from, deref destination, update, options, completion)
         return .start(#move group)
     }
 
@@ -1142,7 +1142,7 @@ impl Animator
     // the final page throughout the decorative transition. The outgoing page fades out under
     // the incoming page until the handoff completes, so the page area is never empty.
     // `direction` is normally `1` for forward navigation and `-1` for backward navigation.
-    mtd transitionPage(outgoing: *Wnd?, incoming: *Wnd, direction = 1_f32)->AnimationHandle
+    mtd transitionPage(outgoing: maybe *Wnd, incoming: *Wnd, direction = 1_f32)->AnimationHandle
     {
         Swag.assert(incoming != null)
         if outgoing == incoming

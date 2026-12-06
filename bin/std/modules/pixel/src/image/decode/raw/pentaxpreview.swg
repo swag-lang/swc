@@ -17,7 +17,7 @@ internal func hasPentaxPreviewProfile(model: string)->bool
     return model == "PENTAX K10D" or model == "PENTAX K-5"
 }
 
-private func inspectPentaxPreview(reader: *Reader, root: const *Directory, sensor: const *PentaxSensorLayout)->DngSensorPreview fail
+private func inspectPentaxPreview(reader: *Reader, root: *const Directory, sensor: *const PentaxSensorLayout)->DngSensorPreview fail
 {
     let model  = try readTiffRawText(reader, root.model)
     let k5     = model == "PENTAX K-5"
@@ -37,7 +37,7 @@ private func inspectPentaxPreview(reader: *Reader, root: const *Directory, senso
     }
 
     let note     = try readPentaxSensorNote(reader, root)
-    let settings = try DngSensorIfd.open(&note, note.headerBytes + 6)
+    let settings = try DngSensorIfd.open(ref note, note.headerBytes + 6)
     let black    = try settings.field(0x0200)
     let balance  = try settings.field(0x0201)
     if black.kind != 3 or black.count != 4 or balance.kind != 3 or balance.count != 4
@@ -88,15 +88,15 @@ private func inspectPentaxPreview(reader: *Reader, root: const *Directory, senso
     return #move result
 }
 
-internal func developPentaxPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developPentaxPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var reader        = Reader{bytes: bytes}
     let root          = try reader.readExifRoot()
-    let sensor        = try inspectPentaxSensor(&reader, &root)
-    var layout        = try inspectPentaxPreview(&reader, &root, &sensor)
+    let sensor        = try inspectPentaxSensor(ref reader, ref root)
+    var layout        = try inspectPentaxPreview(ref reader, ref root, ref sensor)
     var headerOptions = options
     headerOptions.decodePixels = false
-    var image = try decodeDngSensorPreview([], &layout, headerOptions, rasterSide)
+    var image = try decodeDngSensorPreview([], ref layout, headerOptions, rasterSide)
     if options.decodePixels
     {
         let count = cast(u64, sensor.width) * sensor.height
@@ -107,10 +107,10 @@ internal func developPentaxPreview(bytes: const [..] u8, options: DecodeOptions,
 
         var words: Array!{u16}
         words.reserve(count)
-        try unpackPentaxSensor(bytes, &sensor, words.storage())
-        let pixels = Swag.makeSlice(cast(const [*] u8, words.storage()), count * 2)
+        try unpackPentaxSensor(bytes, ref sensor, words.storage())
+        let pixels = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
         layout.data.length = pixels.count
-        image = try decodeDngSensorPreview(pixels, &layout, options, rasterSide, progress)
+        image = try decodeDngSensorPreview(pixels, ref layout, options, rasterSide, progress)
     }
 
     return {image: #move image, orientation: sensor.orientation, encodedBytes: sensor.data.length, format: .Developed}

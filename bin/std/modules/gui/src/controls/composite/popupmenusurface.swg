@@ -21,7 +21,7 @@ impl PopupMenuSurface
     //
     // Returns `null` when the native surface could not be created.
     #[Swag.Discardable]
-    func create(app: *Application, anchor: Math.Point)->*Surface?
+    func create(app: *Application, anchor: Math.Point)->maybe *Surface
     {
         let surface = catch app.createSurface(cast(s32, anchor.x), cast(s32, anchor.y), 300, 300, .ToolWindow | .TopMost)
         {
@@ -95,19 +95,19 @@ impl PopupMenuSurface
             return true
         }
 
-        if not armed[]
+        if not deref armed
         {
             menu.captureMouse()
-            armed[] = true
+            deref armed = true
         }
 
         let app = view.app()
         if app.renderer.needsNativeWindow() ? app.nativeFocusSurface == view.surface : app.isActivated
         {
-            wasActive[] = true
+            deref wasActive = true
             return false
         }
 
-        return wasActive[]
+        return deref wasActive
     }
 }

@@ -1,25 +1,25 @@
 #global private
 
-func(T) echo(value: T)->T                            => value
-func(T) doubleLeftLiteral(value: T)                  => 2 * value
-func(T = s32, V = s32) mixedMultiply(a: T, b: V)     => a * b
-func(T = s32) defaultValue()->T                      => 11
-func(N: s32 = 3) bias(value: s32)->s32               => value + N
-func(T, N: s32) arrayCount(values: [N] T)->s32       => N
-func(T, N: s32 = 2) partialCount(values: [N] T)->s32 => N
+func echo!{T}(value: T)->T                            => value
+func doubleLeftLiteral!{T}(value: T)                  => 2 * value
+func mixedMultiply!{T = s32, V = s32}(a: T, b: V)     => a * b
+func defaultValue!{T = s32}()->T                      => 11
+func bias!{N: s32 = 3}(value: s32)->s32               => value + N
+func arrayCount!{T, N: s32}(values: [N] T)->s32       => N
+func partialCount!{T, N: s32 = 2}(values: [N] T)->s32 => N
 
-func(T) double(value: T)->T    => value + value
-func(T) first(a: T, b: T)->T   => a
-func(T) isZero(value: T)->bool => value == 0
+func double!{T}(value: T)->T    => value + value
+func first!{T}(a: T, b: T)->T   => a
+func isZero!{T}(value: T)->bool => value == 0
 
-func(T) wrapEcho(value: T)->T   => echo(value)
-func(T) doubleEcho(value: T)->T => echo(echo(value))
+func wrapEcho!{T}(value: T)->T   => echo(value)
+func doubleEcho!{T}(value: T)->T => echo(echo(value))
 
-func(T) deref(ptr: *T)->T        => ptr[]
-func(T) addrValue(value: *T)->*T => value
+func deref!{T}(ptr: *T)->T        => deref ptr
+func addrValue!{T}(value: *T)->*T => value
 
-func(A, B) makePairFirst(a: A, b: B)->A  => a
-func(A, B) makePairSecond(a: A, b: B)->B => b
+func makePairFirst!{A, B}(a: A, b: B)->A  => a
+func makePairSecond!{A, B}(a: A, b: B)->B => b
 
 #assert(#typeof(defaultValue()) == s32)
 #assert(#typeof(defaultValue!{f64}()) == f64)
@@ -52,8 +52,8 @@ func(A, B) makePairSecond(a: A, b: B)->B => b
 
 #test
 {
-    func(T) localDouble(value: T) => 2 * value
-    func(T = s32, V = s32) localMixedMultiply(a: T, b: V) => a * b
+    func localDouble!{T}(value: T) => 2 * value
+    func localMixedMultiply!{T = s32, V = s32}(a: T, b: V) => a * b
 
     Swag.require(localDouble!{s32}(21) == 42)
     Swag.require(localDouble(2.5_f32) == 5.0_f32)
@@ -92,15 +92,15 @@ func(A, B) makePairSecond(a: A, b: B)->B => b
 #test
 {
     var x: s32 = 42
-    Swag.require(deref(&x) == 42)
+    Swag.require(deref(ref x) == 42)
 
     var y: f64 = 3.14
-    Swag.require(deref(&y) == 3.14)
+    Swag.require(deref(ref y) == 3.14)
 
     var b: bool = true
-    Swag.require(deref(&b) == true)
+    Swag.require(deref(ref b) == true)
 
-    Swag.require(addrValue(&x) == &x)
+    Swag.require(addrValue(ref x) == ref x)
 }
 
 #test

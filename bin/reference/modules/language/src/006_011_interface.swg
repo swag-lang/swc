@@ -128,7 +128,7 @@ An interface occupies two pointers: object pointer + virtual table pointer.
     var pt2: Point2
     var pt3: Point3
     var itf = cast(IReset, pt2)
-    #assert(#sizeof(itf) == 2 * #sizeof(*void?))
+    #assert(#sizeof(itf) == 2 * #sizeof(maybe *void))
 
     // Retrieve the concrete type with 'Swag.kindOf'
     itf = cast(IReset, pt2)
@@ -138,9 +138,9 @@ An interface occupies two pointers: object pointer + virtual table pointer.
 
     // Retrieve the concrete data with '.buffer'
     itf = cast(IReset, pt2)
-    Swag.require(itf.buffer == &pt2)
+    Swag.require(itf.buffer == ref pt2)
     itf = cast(IReset, pt3)
-    Swag.require(itf.buffer == &pt3)
+    Swag.require(itf.buffer == ref pt3)
 }
 
 /**
@@ -226,7 +226,7 @@ func moveForm(form: *FormBase, dx: s32)
 #test
 {
     var box  = FormBox{w: 2, h: 3}
-    let form = cast(IForm, &box)
+    let form = cast(IForm, ref box)
     Swag.require(form.area() == 6)
 
     form.frozen = true

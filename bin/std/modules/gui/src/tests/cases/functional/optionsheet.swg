@@ -9,8 +9,8 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     let index = sheet.findRow(label)
     Swag.require(index != Swag.U32.Max)
     let list = sheet.listRect(sheet.depth())
-    let y    = list.y + sheet.rowTop(&sheet.page, cast(s32, index)) - sheet.levels.back().scroll
-    let rect = sheet.rowRect(list, y, sheet.rowHeight(&sheet.page.rows[index]))
+    let y    = list.y + sheet.rowTop(ref sheet.page, cast(s32, index)) - sheet.levels.back().scroll
+    let rect = sheet.rowRect(list, y, sheet.rowHeight(ref sheet.page.rows[index]))
     return sheet.localToSurface(Math.Point{rect.horzCenter(), rect.vertCenter()})
 }
 
@@ -21,7 +21,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         Swag.require(sheet.depth() == 1)
         Swag.require(sheet.page.rows.count == 4)
@@ -49,7 +49,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host, model = &model|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
     {
         Swag.require(sheet.activateRow("Audio track"))
         host.finishAnimations()
@@ -75,9 +75,9 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host,
-             &model,
-             func|host = &host, model = &model|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host, model = ref model|(sheet)
              {
                  Swag.require(sheet.activateRow("Speed"))
                  host.finishAnimations()
@@ -90,9 +90,9 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
              },
              afterChoice: .Stay)
 
-    runSheet(&host,
-             &model,
-             func|host = &host, model = &model|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host, model = ref model|(sheet)
              {
                  Swag.require(sheet.activateRow("Speed"))
                  host.finishAnimations()
@@ -112,9 +112,9 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host,
-             &model,
-             func|host = &host, model = &model|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host, model = ref model|(sheet)
              {
                  Swag.require(sheet.activateRow("Subtitles"))
                  host.finishAnimations()
@@ -135,7 +135,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         Swag.require(sheet.focusRow == 0)
         host.keyPress(.Up)
@@ -187,7 +187,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         Swag.require(sheet.activateRow("Speed"))
         host.finishAnimations()
@@ -222,7 +222,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host, model = &model|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
     {
         Swag.require(sheet.activateRow("Subtitles"))
         host.finishAnimations()
@@ -270,7 +270,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host, model = &model|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
     {
         host.keyPress(.End)
         host.keyPress(.Return)
@@ -295,7 +295,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host, model = &model|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
     {
         host.moveMouse(rowCenter(sheet, "Subtitles"))
         Swag.require(sheet.focusRow == 2 and sheet.pointerOnRow)
@@ -327,17 +327,17 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     var model: SheetModel
     let outside = host.surface.wnd.localToSurface(Math.Point{20, 20})
 
-    runSheet(&host, &model, func|host = &host, outside|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, outside|(sheet)
     {
         host.click(outside, .Right)
         Swag.require(sheet.isClosed())
     })
-    runSheet(&host, &model, func|host = &host, outside|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, outside|(sheet)
     {
         host.doubleClick(outside)
         Swag.require(sheet.isClosed())
     })
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         host.app.notifyPressedElsewhere()
         Swag.require(sheet.isClosed())
@@ -353,22 +353,22 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setReducedMotion(false)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         host.finishAnimations()
         let rootHeight = sheet.bodyHeight
-        Swag.require(rootHeight == sheet.contentHeight(&sheet.page, 1))
+        Swag.require(rootHeight == sheet.contentHeight(ref sheet.page, 1))
 
         Swag.require(sheet.activateRow("Subtitles"))
         Swag.require(sheet.slideProgress < 1)
         host.advanceAnimations(0.05)
-        Swag.require(sheet.bodyHeight > rootHeight and sheet.bodyHeight < sheet.contentHeight(&sheet.page, 2))
+        Swag.require(sheet.bodyHeight > rootHeight and sheet.bodyHeight < sheet.contentHeight(ref sheet.page, 2))
 
         // A key pressed while the page moves acts on the page as it will settle.
         host.keyPress(.Down)
         Swag.require(sheet.slideProgress == 1)
         host.finishAnimations()
-        Swag.require(sheet.bodyHeight == sheet.contentHeight(&sheet.page, 2))
+        Swag.require(sheet.bodyHeight == sheet.contentHeight(ref sheet.page, 2))
 
         // The body hangs from its button: it grows upward and keeps its tab joined to it.
         Swag.require(sheet.opensUp)
@@ -384,12 +384,12 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setReducedMotion(true)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         Swag.require(sheet.activateRow("Speed"))
         host.advanceAnimations(0)
         Swag.require(sheet.slideProgress == 1)
-        Swag.require(sheet.bodyHeight == sheet.contentHeight(&sheet.page, 2))
+        Swag.require(sheet.bodyHeight == sheet.contentHeight(ref sheet.page, 2))
     })
 }
 
@@ -401,12 +401,12 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
 
     var model: SheetModel
     model.rate = 2
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         Swag.require(sheet.activateRow("Speed"))
         host.finishAnimations()
         Swag.require(sheet.focusRow == 3)
-        Swag.require(sheet.bodyHeight == sheet.contentHeight(&sheet.page, 2))
+        Swag.require(sheet.bodyHeight == sheet.contentHeight(ref sheet.page, 2))
         Swag.require(sheet.levels.back().scroll == 0)
     })
 }
@@ -420,15 +420,15 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
 
     var model: SheetModel
     model.rate = 2
-    runSheet(&host,
-             &model,
+    runSheet(ref host,
+             ref model,
              func||(sheet)
              {
                  Swag.require(sheet.activateRow("Speed"))
-                 let targetHeight = Math.min(sheet.contentHeight(&sheet.page, sheet.depth()), sheet.maxBodyHeight)
+                 let targetHeight = Math.min(sheet.contentHeight(ref sheet.page, sheet.depth()), sheet.maxBodyHeight)
                  let metrics      = sheet.themeMetrics()
                  let targetList   = Math.max(targetHeight - metrics.optionSheet_HeaderHeight, 0)
-                 let focusBottom  = sheet.rowTop(&sheet.page, sheet.focusRow) + sheet.rowHeight(&sheet.page.rows[sheet.focusRow]) + metrics.optionSheet_Inset
+                 let focusBottom  = sheet.rowTop(ref sheet.page, sheet.focusRow) + sheet.rowHeight(ref sheet.page.rows[sheet.focusRow]) + metrics.optionSheet_Inset
                  Swag.require(sheet.bodyHeight != targetHeight)
                  Swag.require(sheet.levels.back().scroll > 0)
                  Swag.require(focusBottom <= sheet.levels.back().scroll + targetList)
@@ -444,7 +444,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setReducedMotion(false)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host|(sheet)
+    runSheet(ref host, ref model, func|host = ref host|(sheet)
     {
         host.advanceAnimations(sheet.themeMetrics().motion_PanelSeconds * 0.37)
         Swag.require(sheet.presentationOffset == Math.Point{})
@@ -460,16 +460,16 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 240)
 
     var model: SheetModel
-    runSheet(&host,
-             &model,
-             func|host = &host|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host|(sheet)
              {
                  Swag.require(not sheet.opensUp)
                  Swag.require(sheet.tab.bottom() + sheet.themeMetrics().menuPopup_AnchorGap == sheet.body.y)
 
                  Swag.require(sheet.activateRow("Subtitles"))
                  host.finishAnimations()
-                 Swag.require(sheet.bodyHeight < sheet.contentHeight(&sheet.page, 2))
+                 Swag.require(sheet.bodyHeight < sheet.contentHeight(ref sheet.page, 2))
                  host.keyPress(.End)
                  Swag.require(sheet.levels.back().scroll > 0)
                  host.keyPress(.Home)
@@ -489,9 +489,9 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host,
-             &model,
-             func|host = &host|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host|(sheet)
              {
                  host.finishAnimations()
                  Swag.require(sheet.position == host.root.clientRect())
@@ -503,9 +503,9 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
              },
              placement: .BottomSheet)
 
-    runSheet(&host,
-             &model,
-             func|host = &host|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host|(sheet)
              {
                  host.finishAnimations()
                  Swag.require(sheet.body.right() == sheet.clientRect().right())
@@ -525,7 +525,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(&host, &model, func|host = &host, model = &model|(sheet)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
     {
         model.rate = 2
         host.notify(.LanguageChanged)
@@ -592,7 +592,7 @@ impl IWnd for SheetCommandTarget
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let target = Wnd.create!{SheetCommandTarget}(&host.root, {0, 0, 100, 100})
+    let target = Wnd.create!{SheetCommandTarget}(ref host.root, {0, 0, 100, 100})
     target.mode = 1
 
     var page: OptionSheet.Page
@@ -608,7 +608,7 @@ impl IWnd for SheetCommandTarget
     Swag.require(page.rows[2].kind == .Action)
 
     var modes: OptionSheet.Page
-    page.rows[0].buildLink(&modes)
+    page.rows[0].buildLink(ref modes)
     Swag.require(modes.title == "Mode" and modes.isChoiceList())
     Swag.require(not modes.rows[0].checked and modes.rows[1].checked)
 
@@ -623,28 +623,28 @@ impl IWnd for SheetCommandTarget
 {
     var host: Testing.HeadlessHost
     host.setup(480, 520)
-    let button   = IconButton.create(&host.root, host.theme.icon(.Settings, 20), {300, 440, 40, 36})
+    let button   = IconButton.create(ref host.root, host.theme.icon(.Settings, 20), {300, 440, 40, 36})
     var selected = 1_u32
-    let sheet    = OptionSheet.View.create(button, func|selected = &selected|(page)
+    let sheet    = OptionSheet.View.create(button, func|selected = ref selected|(page)
     {
-        page.addSegments("Time", ["Absolute", "Relative", "Leader"], selected[], func|selected|(index) { selected[] = index })
+        page.addSegments("Time", ["Absolute", "Relative", "Leader"], deref selected, func|selected|(index) { deref selected = index })
     })
     var driven: bool
-    host.app.sigFrame += func|sheet, selected = &selected, driven = &driven|(_)
+    host.app.sigFrame += func|sheet, selected = ref selected, driven = ref driven|(_)
     {
-        if driven[]
+        if deref driven
         {
             return
         }
 
-        driven[] = true
+        deref driven = true
         Swag.require(sheet.page.rows[0].selected == 1)
         var event = KeyEvent{kind: .Pressed, key: .Right}
-        sheet.sendEvent(&event)
-        Swag.require(event.accepted and selected[] == 2 and not sheet.isClosed())
+        sheet.sendEvent(ref event)
+        Swag.require(event.accepted and deref selected == 2 and not sheet.isClosed())
         event = {kind: .Pressed, key: .Left}
-        sheet.sendEvent(&event)
-        Swag.require(event.accepted and selected[] == 1)
+        sheet.sendEvent(ref event)
+        Swag.require(event.accepted and deref selected == 1)
         sheet.close()
     }
 

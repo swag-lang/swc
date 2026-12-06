@@ -12,7 +12,7 @@ struct AdaptiveCdf
 
 impl AdaptiveCdf
 {
-    func from(source: const [..] u16)->AdaptiveCdf
+    func from(source: [..] const u16)->AdaptiveCdf
     {
         var result: AdaptiveCdf
         result.symbols = cast(u32, source.count)
@@ -126,7 +126,7 @@ const InitialTileCdfs: TileCdfs = #run buildTileCdfs()
 impl SymbolWriter
 {
     #[Swag.Inline]
-    mtd(Adaptive: bool) writeModel(symbol: u32, fixed: const [..] u16, model: *AdaptiveCdf)
+    mtd writeModel!{Adaptive: bool}(symbol: u32, fixed: [..] const u16, model: *AdaptiveCdf)
     {
         #static if Adaptive
         {
@@ -143,7 +143,7 @@ impl SymbolWriter
 impl SymbolReader
 {
     #[Swag.Inline]
-    mtd(Adaptive: bool) readModel(fixed: const [..] u16, model: *AdaptiveCdf)->u32 fail
+    mtd readModel!{Adaptive: bool}(fixed: [..] const u16, model: *AdaptiveCdf)->u32 fail
     {
         #static if Adaptive
         {
@@ -180,13 +180,13 @@ impl SymbolWriter
 impl SymbolReader
 {
     #[Swag.Inline]
-    mtd readAdaptiveMap(model: *AdaptiveCdf, offsets: const *[8] u16)->u32 fail
+    mtd readAdaptiveMap(model: *AdaptiveCdf, offsets: *const ([8] u16))->u32 fail
     {
         using Math.Simd
         let cdf     = load(model.bounds)
         let unit    = splat(cast(u16, .width & 0xFF00))
         let factors = ((splat(32768_u16) - cdf) >> 6) << 7
-        let limits  = mulHigh(unit, factors) + load(offsets[])
+        let limits  = mulHigh(unit, factors) + load(deref offsets)
         let value   = splat(cast(u16, .code >> 48))
         let symbol  = Math.trailingZeros(bitmask(value >= limits))
         let bounds  = cast #bit([8] u16, limits)

@@ -7,7 +7,7 @@ func allocateProbe()->*s32
     var request: AllocatorRequest
     request.size = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     return cast(*s32, unwrap request.address)
 }
 
@@ -18,7 +18,7 @@ func releaseProbe(pointer: *s32)
     request.address = pointer
     request.size    = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
 #[Swag.NoInline]
@@ -92,13 +92,13 @@ func generatedEarlySuccess(code: s32) fail
 func afterTerminalFailure(release: bool, code: s32)->s32 fail
 {
     let pointer = allocateProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseProbe(pointer)
         try terminalFailure(code)
     }
-    let result = pointer[]
+    let result = deref pointer
     releaseProbe(pointer)
     return result
 }
@@ -107,13 +107,13 @@ func afterTerminalFailure(release: bool, code: s32)->s32 fail
 func afterPossibleFailure(release: bool, code: s32)->s32 fail
 {
     let pointer = allocateProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseProbe(pointer)
         try possibleFailure(code)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseProbe(pointer)
@@ -125,13 +125,13 @@ func afterPossibleFailure(release: bool, code: s32)->s32 fail
 func afterEarlySuccess(release: bool, code: s32)->s32 fail
 {
     let pointer = allocateProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseProbe(pointer)
         try earlySuccess(code)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseProbe(pointer)
@@ -143,13 +143,13 @@ func afterEarlySuccess(release: bool, code: s32)->s32 fail
 func afterCaughtFailure(release: bool, code: s32)->s32 fail
 {
     let pointer = allocateProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseProbe(pointer)
         try caughtFailure(code)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseProbe(pointer)
@@ -161,13 +161,13 @@ func afterCaughtFailure(release: bool, code: s32)->s32 fail
 func afterIncompleteFailure(release: bool, code: s32)->s32 fail
 {
     let pointer = allocateProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseProbe(pointer)
         try incompleteFailure(code)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseProbe(pointer)
@@ -182,20 +182,20 @@ func afterDefiniteTerminalFailure(code: s32)->s32 fail
     let pointer = allocateProbe()
     releaseProbe(pointer)
     try terminalFailure(code)
-    return pointer[]
+    return deref pointer
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
 func afterGeneratedEarlySuccess(release: bool, code: s32)->s32 fail
 {
     let pointer = allocateProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseProbe(pointer)
         try generatedEarlySuccess(code)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseProbe(pointer)

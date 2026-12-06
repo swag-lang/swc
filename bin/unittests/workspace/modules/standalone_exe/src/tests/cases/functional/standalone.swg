@@ -6,7 +6,7 @@ using Core, RuntimeCtxDll
 // real code and not an import stub.
 #test
 {
-    gPatchedContext       = Swag.getContext()[]
+    gPatchedContext       = deref Swag.getContext()
     gPatchedContext.user0 = 42
     gPatchedContext.user2 = cast(u64, Swag.getContext())
     Swag.setContext(gPatchedContext)

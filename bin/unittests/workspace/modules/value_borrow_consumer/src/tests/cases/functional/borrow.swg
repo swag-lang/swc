@@ -22,36 +22,36 @@ func localRead(value: Value, target: *Value)->u64
 #test
 {
     var value: Value = {first: 263}
-    mustReject(func|&value|() { discard localRead(value, &value) })
+    mustReject(func|ref value|() { discard localRead(value, ref value) })
     Swag.require(value.first == 263)
-    let observed = localRead(#copy value, &value)
+    let observed = localRead(#copy value, ref value)
     Swag.require(observed == 263 and value.first == 0)
 }
 #test
 {
     var value: Value = {first: 269}
-    mustReject(func|&value|() { discard readAfterCallback(value, &localWrite, &value) })
+    mustReject(func|ref value|() { discard readAfterCallback(value, ref localWrite, ref value) })
     Swag.require(value.first == 269)
-    let observed = readAfterCallback(#copy value, &localWrite, &value)
+    let observed = readAfterCallback(#copy value, ref localWrite, ref value)
     Swag.require(observed == 269 and value.first == 0)
 }
 #test
 {
     var value: Value = {first: 271}
     var other: Value = {first: 277}
-    let observed     = readAfterCallback(value, &localWrite, &other)
+    let observed     = readAfterCallback(value, ref localWrite, ref other)
     Swag.require(observed == 271 and value.first == 271 and other.first == 0)
-    BorrowLibrary.write(&value)
+    BorrowLibrary.write(ref value)
     Swag.require(read(value) == 0)
 }
 
 // Only the DLL registers this borrow; the unchecked forwarding frame adds no record.
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
-func fromUncheckedCaller(value: Value, target: *Value)->u64 => readAfterCallback(value, &localWrite, target)
+func fromUncheckedCaller(value: Value, target: *Value)->u64 => readAfterCallback(value, ref localWrite, target)
 
 #test
 {
     var value: Value = {first: 281}
-    mustReject(func|&value|() { discard fromUncheckedCaller(value, &value) })
+    mustReject(func|ref value|() { discard fromUncheckedCaller(value, ref value) })
     Swag.require(value.first == 281)
 }

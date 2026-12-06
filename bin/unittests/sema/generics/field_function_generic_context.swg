@@ -1,28 +1,28 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T, U = string, V) MiddleDefaultBox
+struct MiddleDefaultBox!{T, U = string, V}
 {
     first:  T
     second: U
     third:  V
 }
 
-struct(N: s32 = 2, T) PrefixDefaultBuffer
+struct PrefixDefaultBuffer!{N: s32 = 2, T}
 {
     values: [N] T
 }
 
-func(T) functionLocalImplicitBox()->bool
+func functionLocalImplicitBox!{T}()->bool
 {
     struct Local
     {
@@ -33,7 +33,7 @@ func(T) functionLocalImplicitBox()->bool
     return #typeof(data.item.value) == T
 }
 
-func(T, N: s32) functionLocalImplicitBuffer()->bool
+func functionLocalImplicitBuffer!{T, N: s32}()->bool
 {
     struct Local
     {
@@ -44,7 +44,7 @@ func(T, N: s32) functionLocalImplicitBuffer()->bool
     return #typeof(data.item.values) == #type [N] T
 }
 
-func(T, V) functionLocalPartialBox()->bool
+func functionLocalPartialBox!{T, V}()->bool
 {
     struct Local
     {
@@ -57,7 +57,7 @@ func(T, V) functionLocalPartialBox()->bool
            #typeof(data.item.third) == V
 }
 
-func(T) functionLocalExplicitPrefixValue()->bool
+func functionLocalExplicitPrefixValue!{T}()->bool
 {
     struct Local
     {
@@ -68,7 +68,7 @@ func(T) functionLocalExplicitPrefixValue()->bool
     return #typeof(data.item.values) == #type [3] T
 }
 
-func(U) functionLocalImplicitRenamedBox()->bool
+func functionLocalImplicitRenamedBox!{U}()->bool
 {
     struct Local
     {
@@ -79,7 +79,7 @@ func(U) functionLocalImplicitRenamedBox()->bool
     return #typeof(data.item.value) == U
 }
 
-func(U, M: s32) functionLocalImplicitRenamedBuffer()->bool
+func functionLocalImplicitRenamedBuffer!{U, M: s32}()->bool
 {
     struct Local
     {
@@ -90,7 +90,7 @@ func(U, M: s32) functionLocalImplicitRenamedBuffer()->bool
     return #typeof(data.item.values) == #type [M] U
 }
 
-func(A, B) functionLocalRenamedPartialBox()->bool
+func functionLocalRenamedPartialBox!{A, B}()->bool
 {
     struct Local
     {
@@ -103,7 +103,7 @@ func(A, B) functionLocalRenamedPartialBox()->bool
            #typeof(data.item.third) == B
 }
 
-func(U) functionLocalRenamedExplicitPrefixValue()->bool
+func functionLocalRenamedExplicitPrefixValue!{U}()->bool
 {
     struct Local
     {
@@ -114,22 +114,22 @@ func(U) functionLocalRenamedExplicitPrefixValue()->bool
     return #typeof(data.item.values) == #type [3] U
 }
 
-func(T) functionReturnOnlyFactory(value: s32)->T
+func functionReturnOnlyFactory!{T}(value: s32)->T
 {
     return cast(T, value)
 }
 
-func(T) functionReturnOnlyForward(value: s32)->bool
+func functionReturnOnlyForward!{T}(value: s32)->bool
 {
     let result = functionReturnOnlyFactory(value)
     return #typeof(result) == T
 }
 
-struct(T) MethodTypeShadowHolder {}
+struct MethodTypeShadowHolder!{T} {}
 
 impl MethodTypeShadowHolder
 {
-    func(var T) localUsesMethodType(value: T)->bool
+    func localUsesMethodType!{T}(value: T)->bool
     {
         struct Local
         {
@@ -141,11 +141,11 @@ impl MethodTypeShadowHolder
     }
 }
 
-struct(T, N: s32) MethodConstShadowHolder {}
+struct MethodConstShadowHolder!{T, N: s32} {}
 
 impl MethodConstShadowHolder
 {
-    func(const N: s32) localUsesMethodConst(const me)->bool
+    func localUsesMethodConst!{N: s32}(const me)->bool
     {
         struct Local
         {

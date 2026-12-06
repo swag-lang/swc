@@ -14,7 +14,7 @@ internal enum EncodeKind
     Arbitrary
 }
 
-internal struct(Kind: EncodeKind) Encoder {}
+internal struct Encoder!{Kind: EncodeKind} {}
 
 private func chooseKind(requested: EncodeKind, format: PixelFormat)->EncodeKind fail
 {
@@ -69,7 +69,7 @@ private func writeHeader(buf: *ConcatBuffer, kind: EncodeKind, width, height: s3
     }
 }
 
-private func(Wide: bool) writeBitmap(source: const [*] u8, target: [*] u8, width: u64)
+private func writeBitmap!{Wide: bool}(source: [*] const u8, target: [*] u8, width: u64)
 {
     using Math.Simd
     var x: u64
@@ -77,7 +77,7 @@ private func(Wide: bool) writeBitmap(source: const [*] u8, target: [*] u8, width
     {
         #static if Wide
         {
-            let words = cast(const [*] s16, source) + x
+            let words = cast([*] const s16, source) + x
 
             // Signed saturation preserves the high bit of each unsigned sample.
             let packed = cast #bit(U8x16, packSigned(load(words), load(words + 8)))
@@ -96,7 +96,7 @@ private func(Wide: bool) writeBitmap(source: const [*] u8, target: [*] u8, width
     {
         if width - x >= 8
         {
-            let words = cast(const [*] u16, source) + x
+            let words = cast([*] const u16, source) + x
             let mask  = cast #wrap(u8, ~bitmask(load(words)))
             target[x / 8] = Math.reverse(mask)
             x += 8
@@ -111,7 +111,7 @@ private func(Wide: bool) writeBitmap(source: const [*] u8, target: [*] u8, width
         {
             #static if Wide
             {
-                let black = cast(const [*] u16, source)[x + bit] < 32768
+                let black = cast([*] const u16, source)[x + bit] < 32768
             }
             else
             {
@@ -129,7 +129,7 @@ private func(Wide: bool) writeBitmap(source: const [*] u8, target: [*] u8, width
     }
 }
 
-private func writeRows(buf: *ConcatBuffer, image: const *Image, kind: EncodeKind)
+private func writeRows(buf: *ConcatBuffer, image: *const Image, kind: EncodeKind)
 {
     const HeaderCapacity = 128_u64
     let width  = cast(u64, image.width)
@@ -192,7 +192,7 @@ internal impl IImageEncoder for Encoder
         }
     }
 
-    mtd impl encode(buf: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         if options
         {
@@ -200,6 +200,6 @@ internal impl IImageEncoder for Encoder
         }
 
         let kind = try chooseKind(Kind, image.pixelFormat)
-        writeRows(buf, &image, kind)
+        writeRows(buf, ref image, kind)
     }
 }

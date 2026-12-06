@@ -21,8 +21,8 @@ func outlineTestRender(pen: Pen)->Image
 
     var renderer: RenderCpu
     renderer.begin(OutlineTestWidth, OutlineTestHeight)
-    let render: IRenderer = &renderer
-    expect render.draw(&painter)
+    let render: IRenderer = ref renderer
+    expect render.draw(ref painter)
     render.end()
     return renderer.surfaceImage()
 }
@@ -168,8 +168,8 @@ func outlineTestPen(outline: f32, cap: LineCapStyle, dash: DashStyle)->Pen
 
     var renderer: RenderCpu
     renderer.begin(OutlineTestWidth, OutlineTestHeight)
-    let render: IRenderer = &renderer
-    expect render.draw(&painter)
+    let render: IRenderer = ref renderer
+    expect render.draw(ref painter)
     render.end()
 
     let img = renderer.surfaceImage()
@@ -199,7 +199,7 @@ func outlineTestPen(outline: f32, cap: LineCapStyle, dash: DashStyle)->Pen
     pen.capBegScaleY = 2.3
     pen.capEndScaleX = 2.4
     pen.capEndScaleY = 2.3
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
 
     var vertices = 0_u64

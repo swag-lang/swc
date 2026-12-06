@@ -27,7 +27,7 @@ using Swag, Core, Pixel
         columns[column] = cast(u32, column * SourceWidth / OutputWidth)
     }
 
-    reduceBgraNearest(&source, &output, columns.storage())
+    reduceBgraNearest(ref source, ref output, columns.storage())
 
     let input  = source.pixels.storage()
     let target = reference.pixels.storage()

@@ -72,7 +72,7 @@ func viewerIcons()->*IconAtlas
         g_ViewerIconsParsed = true
     }
 
-    return &g_ViewerIcons
+    return ref g_ViewerIcons
 }
 
 // One vector document a plugin named, and the frame textures the window uploaded it into.
@@ -81,6 +81,6 @@ func viewerIcons()->*IconAtlas
 // released with the window that created the renderer holding them.
 struct ViewerPluginIcons
 {
-    atlas: *IconAtlas?
+    atlas: maybe *IconAtlas
     icons: IconSet
 }

@@ -20,7 +20,7 @@ impl DepBorrowWriter for DepBorrowNonRetainingWriter
     }
 }
 
-var depBorrowStoredText: string?
+var depBorrowStoredText: maybe string
 
 struct DepBorrowRetainingWriter {}
 

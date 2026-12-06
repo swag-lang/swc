@@ -89,7 +89,7 @@ alias xcb_set_selection_owner_checked_fn = func(*void, u32, u32, u32)->xcb_void_
 alias xcb_get_selection_owner_fn         = func(*void, u32)->xcb_get_selection_owner_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_get_selection_owner_reply_fn   = func(*void, xcb_get_selection_owner_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_selection_owner_reply_t?
+alias xcb_get_selection_owner_reply_fn   = func(*void, xcb_get_selection_owner_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_selection_owner_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_convert_selection_checked_fn   = func(*void, u32, u32, u32, u32, u32)->xcb_void_cookie_t
@@ -126,7 +126,7 @@ struct XcursorImage
 }
 
 #[Swag.CallingConvention(.C)]
-alias XOpenDisplay_fn           = func(const [*]u8?)->*void?
+alias XOpenDisplay_fn           = func(maybe [*] const u8)->maybe *void
 #[Swag.CallingConvention(.C)]
 alias XCloseDisplay_fn          = func(*void)->s32
 #[Swag.CallingConvention(.C)]
@@ -134,11 +134,11 @@ alias XSync_fn                  = func(*void, s32)->s32
 #[Swag.CallingConvention(.C)]
 alias XFreeCursor_fn            = func(*void, u64)->s32
 #[Swag.CallingConvention(.C)]
-alias XcursorImageCreate_fn     = func(s32, s32)->*XcursorImage?
+alias XcursorImageCreate_fn     = func(s32, s32)->maybe *XcursorImage
 #[Swag.CallingConvention(.C)]
 alias XcursorImageDestroy_fn    = func(*XcursorImage)->void
 #[Swag.CallingConvention(.C)]
-alias XcursorImageLoadCursor_fn = func(*void, const *XcursorImage)->u64
+alias XcursorImageLoadCursor_fn = func(*void, *const XcursorImage)->u64
 #[Swag.CallingConvention(.C)]
 alias xcb_change_active_pointer_grab_checked_fn = func(*void, u32, u32, u16)->xcb_void_cookie_t
 

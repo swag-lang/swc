@@ -25,7 +25,7 @@ impl StringBuilder
     }
 
     // Appends `value`.
-    mtd appendString(value: string?)
+    mtd appendString(value: maybe string)
     {
         .buffer.addBytes(value)
     }
@@ -39,20 +39,20 @@ impl StringBuilder
     // Appends the UTF-8 encoding of `value`.
     mtd appendRune(value: rune)
     {
-        convertRune(&.buffer, value)
+        convertRune(ref .buffer, value)
     }
 
     // Appends the text of `value`, formatted by `strFormat` as [[Core.StrConv.convertAny]] does.
-    mtd appendAny(value: const any?, strFormat: string? = null)
+    mtd appendAny(value: maybe const any, strFormat: maybe string = null)
     {
         let convFmt: StrConv.ConvertFormat
-        convertAny(&.buffer, value, convFmt, strFormat)
+        convertAny(ref .buffer, value, convFmt, strFormat)
     }
 
     // Appends `fmt` formatted with `values`, following the rules of [[Core.Format.toString]].
     mtd appendFormat(fmt: string, values: ...)
     {
-        Format.append(&.buffer, fmt, values)
+        Format.append(ref .buffer, fmt, values)
     }
 
     // Writes a zero byte after the content without counting it, making the active bytes contiguous and zero-terminated.

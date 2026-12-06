@@ -1,9 +1,9 @@
 #global private
 using Swag
 
-struct(T) LazySignal
+struct LazySignal!{T}
 {
-    arr:      [..] T?
+    arr:      maybe [..] T
     disabled: s32
 }
 

@@ -12,7 +12,7 @@ using Core, Viewers
         let path = odtTestPackage(source)
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Odt.Document.load(path) as error
+        discard catch Odt.Document.load(path) into error
         Swag.require(error.value() is Errors.UnsupportedFormatError)
     }
 }

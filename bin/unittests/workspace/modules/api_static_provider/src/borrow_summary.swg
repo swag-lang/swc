@@ -3,7 +3,7 @@
 // Borrow summaries must cross the module boundary through the generated API
 // ('Swag.BorrowSummary'): consumed by 'consumer_exe'.
 var depBorrowGlobalInt:   s32 = 7
-var depBorrowGlobalStash: *s32?
+var depBorrowGlobalStash: maybe *s32
 
 // Return summary: the result borrows the parameter.
 func depBorrowPassthrough(p: *s32)->*s32
@@ -24,7 +24,7 @@ func depBorrowStash(p: *s32)
 }
 
 // Globals are not exported in the generated API: read the stash through a function.
-func depBorrowStashed()->*s32?
+func depBorrowStashed()->maybe *s32
 {
     return depBorrowGlobalStash
 }
@@ -32,7 +32,7 @@ func depBorrowStashed()->*s32?
 // No retention: the pointer is borrowed only for this call.
 func depBorrowRead(p: *s32)->s32
 {
-    return p[]
+    return deref p
 }
 
 // Every parameter carried by an aggregate contributes to the exported return summary.
@@ -53,7 +53,7 @@ func depBorrowMakePair(first, second: *s32)->DepBorrowPair
 // Pair summary: the item is stored into storage reachable from 'me'.
 struct DepBorrowContainer
 {
-    public slot: *s32?
+    public slot: maybe *s32
 }
 
 impl DepBorrowContainer
@@ -74,7 +74,7 @@ func depBorrowCreateCarrier(target: *s32)->*DepBorrowCarrier
 {
     var req: Swag.AllocatorRequest
     req.size = #sizeof(DepBorrowCarrier)
-    Swag.getContext().allocator!.alloc(&req)
+    Swag.getContext().allocator!.alloc(ref req)
     let carrier = cast(*DepBorrowCarrier, unwrap req.address)
     carrier.target = target
     return carrier
@@ -91,12 +91,12 @@ func depBorrowReleaseCarrier(carrier: *DepBorrowCarrier)
     var req: Swag.AllocatorRequest
     req.address = carrier
     req.size    = #sizeof(DepBorrowCarrier)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 // The spelling in this name must not hide the generated BorrowSummary attribute.
 #[Swag.NoInline]
-func depBorrowSummaryRead(value: *s32)->s32 => value[]
+func depBorrowSummaryRead(value: *s32)->s32 => deref value
 
 // Source annotations contribute facts; they cannot erase retention computed from the body.
 #[Swag.NoInline, Swag.BorrowSummary(0, observesExternal: false)]
@@ -105,7 +105,7 @@ func depBorrowAnnotatedStash(value: *s32)
     depBorrowGlobalStash = value
 }
 
-var depBorrowObservedOwner: *DepBorrowContainer?
+var depBorrowObservedOwner: maybe *DepBorrowContainer
 
 func depBorrowSetObservedOwner(owner: *DepBorrowContainer)
 {
@@ -133,15 +133,15 @@ struct DepUafNode
     public other:   *s32
 }
 
-var depUafGlobalOwned: *s32?
+var depUafGlobalOwned: maybe *s32
 
 func depUafInitializeGlobalOwned()
 {
     var request: Swag.AllocatorRequest
     request.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
     depUafGlobalOwned    = cast(*s32, unwrap request.address)
-    depUafGlobalOwned![] = 9
+    deref unwrap depUafGlobalOwned = 9
 }
 
 func depUafBorrowGlobalOwned()->*s32
@@ -204,23 +204,23 @@ func depUafReplaceAndReleaseGlobalOwned()
 
     var request: Swag.AllocatorRequest
     request.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
     depUafGlobalOwned    = cast(*s32, unwrap request.address)
-    depUafGlobalOwned![] = 12
+    deref unwrap depUafGlobalOwned = 12
 }
 
 func depUafReplaceThenReleaseGlobalOwned()
 {
     var request: Swag.AllocatorRequest
     request.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
     depUafGlobalOwned    = cast(*s32, unwrap request.address)
-    depUafGlobalOwned![] = 12
+    deref unwrap depUafGlobalOwned = 12
 
     request         = {}
     request.address = unwrap depUafGlobalOwned
     request.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
     depUafGlobalOwned = null
 }
 
@@ -235,14 +235,14 @@ func depUafWriteDataCarrier(node: *DepUafNode)
 {
     var replacement: Swag.AllocatorRequest
     replacement.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&replacement)
+    Swag.getContext().allocator!.alloc(ref replacement)
     node.data = cast(*s32, unwrap replacement.address)
 }
 
 #[Swag.NoInline]
 func depUafWriteWholeCarrier(node: *DepUafNode, replacement: DepUafNode)
 {
-    node[] = replacement
+    deref node = replacement
 }
 
 #[Swag.BorrowSummary(0, freesFields: "0:64617461")]
@@ -251,7 +251,7 @@ func depUafReleaseField(node: *DepUafNode)
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 func depUafInferredReleasePointer(pointer: *s32)
@@ -259,7 +259,7 @@ func depUafInferredReleasePointer(pointer: *s32)
     var req: Swag.AllocatorRequest
     req.address = pointer
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 func depUafInferredReleaseProjected(node: *DepUafNode)
@@ -331,7 +331,7 @@ func depUafInferredReleaseField(node: *DepUafNode)
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 func depUafInferredAliasReleaseField(node: *DepUafNode)
@@ -340,7 +340,7 @@ func depUafInferredAliasReleaseField(node: *DepUafNode)
     var req:  Swag.AllocatorRequest
     req.address = data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 func depUafInferredReleaseWrapper(node: *DepUafNode)
@@ -358,10 +358,10 @@ func depUafInferredReplaceField(node: *DepUafNode)
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
     var replacement: Swag.AllocatorRequest
     replacement.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&replacement)
+    Swag.getContext().allocator!.alloc(ref replacement)
     node.data = cast(*s32, unwrap replacement.address)
 }
 
@@ -369,7 +369,7 @@ func depUafRefillField(node: *DepUafNode)
 {
     var replacement: Swag.AllocatorRequest
     replacement.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&replacement)
+    Swag.getContext().allocator!.alloc(ref replacement)
     node.data = cast(*s32, unwrap replacement.address)
 }
 
@@ -378,7 +378,7 @@ func depUafInferredReleaseThenRefill(node: *DepUafNode)
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
     depUafRefillField(node)
 }
 
@@ -388,7 +388,7 @@ func depUafInferredRefillThenRelease(node: *DepUafNode)
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 func depUafInferredRefillThenReleaseWrapper(node: *DepUafNode)
@@ -401,7 +401,7 @@ func depUafInferredReleaseThenCallback(node: *DepUafNode, refill: func(*DepUafNo
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
     refill(node)
 }
 
@@ -411,10 +411,10 @@ func depUafReplaceField(node: *DepUafNode)
     var req: Swag.AllocatorRequest
     req.address = node.data
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
     var replacement: Swag.AllocatorRequest
     replacement.size = #sizeof(s32)
-    Swag.getContext().allocator!.alloc(&replacement)
+    Swag.getContext().allocator!.alloc(ref replacement)
     node.data = cast(*s32, unwrap replacement.address)
 }
 
@@ -438,7 +438,7 @@ func depUafInferredReleaseSecond(left: *DepUafNode, right: *DepUafNode)
 func depUafReleaseIndirect(pointer: **s32)
 {
     var req: Swag.AllocatorRequest
-    req.address = pointer[]
+    req.address = deref pointer
     req.size    = #sizeof(s32)
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }

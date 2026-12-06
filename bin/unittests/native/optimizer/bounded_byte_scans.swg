@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Optimize(true), Swag.NoInline]
-func findSentinel(bytes: const [..] u8, first, last: u64)->u64
+func findSentinel(bytes: [..] const u8, first, last: u64)->u64
 {
     var index = first
     while index < last
@@ -16,7 +16,7 @@ func findSentinel(bytes: const [..] u8, first, last: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func skipSentinel(bytes: const [..] u8, first, last: u64)->u64
+func skipSentinel(bytes: [..] const u8, first, last: u64)->u64
 {
     var index = first
     while index < last

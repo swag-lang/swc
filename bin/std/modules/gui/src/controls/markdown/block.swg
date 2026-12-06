@@ -156,7 +156,7 @@ internal func isHtmlBlockStart(line: string)->bool
     // A fragment: this asks the HTML parser what the line starts, not what document it makes.
     var document = HtmlDocument.create()
     var parser: HtmlParser
-    parser.start(&document, .Fragment)
+    parser.start(ref document, .Fragment)
     parser.feed(trimmed)
     parser.finish()
 
@@ -183,7 +183,7 @@ internal func isHtmlBlockStart(line: string)->bool
     return false
 }
 
-internal func parseBlocks(source: string, headingsOnly = false, inheritedReferences: const [..] Reference? = null, frontmatter = true)->Array!{Block}
+internal func parseBlocks(source: string, headingsOnly = false, inheritedReferences: maybe [..] const Reference = null, frontmatter = true)->Array!{Block}
 {
     var result:     #returntype
     let lines = Tokenize.splitLines(Utf8.startsWith(source, "\uFEFF") ? source[3 to] : source)
@@ -221,7 +221,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
 
         if not headingsOnly
         {
-            appendBlock(&result, .Metadata, #move metadata)
+            appendBlock(ref result, .Metadata, #move metadata)
         }
     }
 
@@ -268,7 +268,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             {
                 var footnote = Format.toString("<p3>%.</p> ", richText(definition.name, true))
                 footnote += renderInline(definition.value, references.toSlice())
-                appendBlock(&result, .Footnote, #move footnote)
+                appendBlock(ref result, .Footnote, #move footnote)
             }
 
             index += 1
@@ -295,7 +295,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 contents += "\n"
             }
 
-            appendBlock(&result, .TableOfContents, #move contents)
+            appendBlock(ref result, .TableOfContents, #move contents)
             index += 1
             continue
         }
@@ -329,7 +329,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 index += 1
             }
 
-            appendBlock(&result, .Code, #move code)
+            appendBlock(ref result, .Code, #move code)
             continue
         }
 
@@ -367,7 +367,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 }
             }
 
-            appendBlock(&result, .Math, #move math)
+            appendBlock(ref result, .Math, #move math)
             continue
         }
 
@@ -405,7 +405,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 }
             }
 
-            appendBlock(&result, .Math, #move math)
+            appendBlock(ref result, .Math, #move math)
             continue
         }
 
@@ -416,7 +416,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             var htmlSourceOffset = cast(u64, (raw.buffer - source.buffer))
             var document         = HtmlDocument.create()
             var parser: HtmlParser
-            parser.start(&document, .Fragment)
+            parser.start(ref document, .Fragment)
             while index < lines.count
             {
                 let line = Latin1.trim(lines[index])
@@ -463,7 +463,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                     if hasHtmlContent
                     {
                         html += close
-                        appendBlock(&result, .Html, #move html)
+                        appendBlock(ref result, .Html, #move html)
                         result.backPtr().sourceOffset = htmlSourceOffset
                     }
 
@@ -479,10 +479,10 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                     }
 
                     var nested = parseBlocks(markdown.toString(), headingsOnly, references.toSlice(), false)
-                    for &block in nested
+                    for ref block in nested
                     {
                         block.sourceOffset += markdownOffset
-                        result.add(#move block[])
+                        result.add(#move deref block)
                     }
 
                     html = #move reopen
@@ -526,7 +526,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             parser.finish()
             if hasHtmlContent and document.childCount(0)
             {
-                appendBlock(&result, .Html, #move html)
+                appendBlock(ref result, .Html, #move html)
                 result.backPtr().sourceOffset = htmlSourceOffset
             }
 
@@ -536,7 +536,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
         let heading = parseHeading(raw)
         if heading.level
         {
-            appendBlock(&result, visualHeadingKind(heading.level), renderInline(heading.text, references.toSlice()))
+            appendBlock(ref result, visualHeadingKind(heading.level), renderInline(heading.text, references.toSlice()))
             index += 1
             continue
         }
@@ -546,7 +546,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             let setext = setextLevel(lines[index + 1])
             if setext
             {
-                appendBlock(&result, visualHeadingKind(setext), renderInline(trimmed, references.toSlice()))
+                appendBlock(ref result, visualHeadingKind(setext), renderInline(trimmed, references.toSlice()))
                 index += 2
                 continue
             }
@@ -566,7 +566,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                     index += 1
                 }
 
-                appendBlock(&result, .Table, #move table)
+                appendBlock(ref result, .Table, #move table)
                 continue
             }
         }
@@ -646,7 +646,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                     {
                         var parseErrorOutcome: Swag.Error
                         var parsed: #decltype(expect StrConv.parseU64(current.marker))
-                        catch { parsed = try StrConv.parseU64(current.marker) } as parseErrorOutcome
+                        catch { parsed = try StrConv.parseU64(current.marker) } into parseErrorOutcome
                         let parseError = parseErrorOutcome.value()
                         counters.add(OrderedCounter{current.indent, parseError == null ? parsed.value : 1})
                     }
@@ -667,7 +667,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 list += "\n"
             }
 
-            appendBlock(&result, .List, #move list)
+            appendBlock(ref result, .List, #move list)
             continue
         }
 
@@ -708,7 +708,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
                 index        += 1
             }
 
-            appendBlock(&result, quoteKind, #move quote)
+            appendBlock(ref result, quoteKind, #move quote)
             continue
         }
 
@@ -747,7 +747,7 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             index     += 1
         }
 
-        appendBlock(&result, .Paragraph, renderInline(paragraph.toString(), references.toSlice()))
+        appendBlock(ref result, .Paragraph, renderInline(paragraph.toString(), references.toSlice()))
     }
 
     return result

@@ -95,12 +95,12 @@ impl ViewerWindow
     // The file that has just ended is the one that must not come straight back, so a new round
     // starts with it already taken. The round is not persisted: a shuffle is a walk through a
     // folder, not a property of it.
-    mtd pickShuffled(files: const [..] String)->String
+    mtd pickShuffled(files: [..] const String)->String
     {
         .trackFolderReading(.Shuffle)
 
         var candidates: Array!{u64}
-        for one, index in files where not .folderReadingFiles.contains(one[])
+        for one, index in files where not .folderReadingFiles.contains(deref one)
         {
             candidates.add(index)
         }
@@ -109,7 +109,7 @@ impl ViewerWindow
         {
             .folderReadingFiles.clear()
             .folderReadingFiles.add(.currentFile)
-            for one, index in files where one[] != .currentFile
+            for one, index in files where deref one != .currentFile
             {
                 candidates.add(index)
             }
@@ -191,7 +191,7 @@ impl ViewerWindow
             return
         }
 
-        .stopTimer(&.slideTimer)
+        .stopTimer(ref .slideTimer)
     }
 
     // Moves the slideshow on once its pace has elapsed on the picture that started it.

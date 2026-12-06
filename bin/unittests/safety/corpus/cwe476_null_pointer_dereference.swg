@@ -22,7 +22,7 @@ using Corpus
 struct Node
 {
     value: s32
-    next:  *Node?
+    next:  maybe *Node
 }
 
 var nodeStorage: Node
@@ -30,13 +30,13 @@ var nodeStorage: Node
 // --- Faults ---
 
 // No proof at all: a type error, not an analysis result.
-func derefWithoutProof(node: *Node?)->s32
+func derefWithoutProof(node: maybe *Node)->s32
 {
     return node.value     // swc-expected-error {{sema_err_nullable_member_access}}
 }
 
 // The proof is dropped by a reassignment, so the second access needs its own.
-func proofDroppedByReassignment(first, second: *Node?)->s32
+func proofDroppedByReassignment(first, second: maybe *Node)->s32
 {
     if first == null
     {
@@ -49,7 +49,7 @@ func proofDroppedByReassignment(first, second: *Node?)->s32
 }
 
 // A proof made inside a branch belongs to that branch.
-func proofDoesNotEscapeBranch(node: *Node?, ready: bool)->s32
+func proofDoesNotEscapeBranch(node: maybe *Node, ready: bool)->s32
 {
     if ready
     {
@@ -64,7 +64,7 @@ func proofDoesNotEscapeBranch(node: *Node?, ready: bool)->s32
 
 // '!' asserts rather than proves: when the value really is null, the guard answers.
 #[Swag.Safety(.Expect, true)]
-func assertOnNull(node: *Node?)->s32
+func assertOnNull(node: maybe *Node)->s32
 {
     return node!.value     // swc-expected-error {{safety_err_runtime}}
 }
@@ -78,7 +78,7 @@ func assertOnNull(node: *Node?)->s32
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 func derefProvenNull()->s32
 {
-    let node: *Node? = null
+    let node: maybe *Node = null
     return node!.value     // swc-expected-error {{sanity_err_null_deref}}
 }
 
@@ -90,7 +90,7 @@ func derefProvenNull()->s32
 // --- Sound ---
 
 // A dominating test narrows the value for the rest of the block.
-func narrowedByTest(node: *Node?)->s32
+func narrowedByTest(node: maybe *Node)->s32
 {
     if node == null
     {
@@ -100,14 +100,14 @@ func narrowedByTest(node: *Node?)->s32
 }
 
 // 'Swag.assert' is a dominating test like any other, and reads as a precondition.
-func narrowedByAssert(node: *Node?)->s32
+func narrowedByAssert(node: maybe *Node)->s32
 {
     Swag.assert(node != null)
     return node.value
 }
 
 // The left side of 'and' narrows the right side.
-func narrowedByConjunction(node: *Node?)->bool
+func narrowedByConjunction(node: maybe *Node)->bool
 {
     return node != null and node.value == 5
 }
@@ -115,20 +115,20 @@ func narrowedByConjunction(node: *Node?)->bool
 // Every path assigns a present value, so what follows needs no assertion.
 func narrowedByJoin(ready: bool)->s32
 {
-    var node: *Node?
+    var node: maybe *Node
     if ready
     {
-        node = &nodeStorage
+        node = ref nodeStorage
     }
     else
     {
-        node = &nodeStorage
+        node = ref nodeStorage
     }
     return node.value
 }
 
 // '?.' skips the access and 'orelse' supplies the scalar fallback.
-func guardedAccess(node: *Node?)->s32
+func guardedAccess(node: maybe *Node)->s32
 {
     return node?.value orelse -1
 }
@@ -142,13 +142,13 @@ func bareNeedsNothing(node: *Node)->s32
 #test
 {
     nodeStorage.value = 5
-    Swag.require(narrowedByTest(&nodeStorage) == 5)
+    Swag.require(narrowedByTest(ref nodeStorage) == 5)
     Swag.require(narrowedByTest(null) == -1)
-    Swag.require(narrowedByAssert(&nodeStorage) == 5)
-    Swag.require(narrowedByConjunction(&nodeStorage))
+    Swag.require(narrowedByAssert(ref nodeStorage) == 5)
+    Swag.require(narrowedByConjunction(ref nodeStorage))
     Swag.require(not narrowedByConjunction(null))
     Swag.require(narrowedByJoin(opaqueBool(true)) == 5)
     Swag.require(guardedAccess(null) == -1)
-    Swag.require(guardedAccess(&nodeStorage) == 5)
-    Swag.require(bareNeedsNothing(&nodeStorage) == 5)
+    Swag.require(guardedAccess(ref nodeStorage) == 5)
+    Swag.require(bareNeedsNothing(ref nodeStorage) == 5)
 }

@@ -30,7 +30,7 @@ struct Overlay
 
 impl Container
 {
-    mtd const readOverlay(item: const *Item, width, height: s32)->Overlay fail
+    mtd const readOverlay(item: *const Item, width, height: s32)->Overlay fail
     {
         if not item.sources.count
         {
@@ -43,7 +43,7 @@ impl Container
         }
 
         var storage: Array!{u8}
-        let bytes   = try .itemBytes(item, &storage)
+        let bytes   = try .itemBytes(item, ref storage)
         var reader  = ByteStream.openRead(bytes)
         let version = try reader.readBigEndian!{u8}()
         let flags   = try reader.readBigEndian!{u8}()
@@ -90,10 +90,10 @@ impl Container
         return #move result
     }
 
-    mtd const decodeOverlay(overlay: const *Overlay, id: u32, item: const *Item, width, height: s32, options: DecodeOptions, traversal: *OverlayTraversal?)->Image fail
+    mtd const decodeOverlay(overlay: *const Overlay, id: u32, item: *const Item, width, height: s32, options: DecodeOptions, traversal: maybe *OverlayTraversal)->Image fail
     {
         var top: OverlayTraversal
-        let path = traversal orelse &top
+        let path = traversal orelse ref top
         for index in path.depth where path.items[index] == id
         {
             fail InvalidFormatError{"HEIF overlay image references form a cycle"}
@@ -126,7 +126,7 @@ impl Container
             // Consecutive placements can reuse their decoded source without changing layer order.
             while true
             {
-                compositeOverlay(&result, &source, overlay.offsets[index])
+                compositeOverlay(ref result, ref source, overlay.offsets[index])
                 index += 1
                 if index == item.sources.count or item.sources[index] != sourceId
                 {
@@ -141,7 +141,7 @@ impl Container
     }
 }
 
-private func compositeOverlay(canvas: *Image, layer: const *Image, offset: OverlayOffset)
+private func compositeOverlay(canvas: *Image, layer: *const Image, offset: OverlayOffset)
 {
     let x      = cast(s64, offset.x)
     let y      = cast(s64, offset.y)

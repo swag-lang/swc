@@ -25,7 +25,7 @@ impl Swag.IAllocator for SharedBytesTestAllocator
     let context = Swag.getContext()
     let before  = context.allocator
     var backing = SharedBytesTestAllocator{backing: unwrap before}
-    let allocator: Swag.IAllocator = &backing
+    let allocator: Swag.IAllocator = ref backing
     context.allocator = allocator
     defer context.allocator = before
     scope

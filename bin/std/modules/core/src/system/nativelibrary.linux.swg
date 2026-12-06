@@ -1,6 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 
-internal func loadNativeLibrary(path: string)->const *void fail
+internal func loadNativeLibrary(path: string)->*const void fail
 {
     if not path.count
     {
@@ -19,7 +19,7 @@ internal func loadNativeLibrary(path: string)->const *void fail
     return handle
 }
 
-internal func nativeLibrarySymbol(handle: const *void, name: string)->const *void?
+internal func nativeLibrarySymbol(handle: *const void, name: string)->maybe *const void
 {
     let symbolName = String.from(name)
     if not symbolName.buffer
@@ -30,7 +30,7 @@ internal func nativeLibrarySymbol(handle: const *void, name: string)->const *voi
     return Linux.dlsym(cast #unconst (*void, handle), symbolName.buffer)
 }
 
-internal func closeNativeLibrary(handle: const *void)
+internal func closeNativeLibrary(handle: *const void)
 {
     discard Linux.dlclose(cast #unconst (*void, handle))
 }

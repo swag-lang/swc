@@ -25,7 +25,7 @@ alias xcb_create_colormap_checked_fn     = func(*void, u8, u32, u32, u32)->xcb_v
 alias xcb_free_colormap_checked_fn       = func(*void, u32)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_open_font_checked_fn           = func(*void, u32, u16, const [*]u8)->xcb_void_cookie_t
+alias xcb_open_font_checked_fn           = func(*void, u32, u16, [*] const u8)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_close_font_checked_fn          = func(*void, u32)->xcb_void_cookie_t
@@ -40,7 +40,7 @@ alias xcb_free_cursor_checked_fn         = func(*void, u32)->xcb_void_cookie_t
 alias xcb_grab_pointer_fn                = func(*void, u8, u32, u16, u8, u8, u32, u32, u32)->xcb_grab_pointer_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_grab_pointer_reply_fn          = func(*void, xcb_grab_pointer_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_grab_pointer_reply_t?
+alias xcb_grab_pointer_reply_fn          = func(*void, xcb_grab_pointer_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_grab_pointer_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_ungrab_pointer_checked_fn      = func(*void, u32)->xcb_void_cookie_t
@@ -54,10 +54,10 @@ alias xcb_ungrab_key_checked_fn          = func(*void, u8, u32, u16)->xcb_void_c
 #assert(#sizeof(xcb_grab_pointer_reply_t) == 32)
 
 #[Swag.CallingConvention(.C)]
-alias xcb_create_gc_checked_fn = func(*void, u32, u32, u32, const *void?)->xcb_void_cookie_t
+alias xcb_create_gc_checked_fn = func(*void, u32, u32, u32, maybe *const void)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_free_gc_checked_fn   = func(*void, u32)->xcb_void_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_put_image_checked_fn = func(*void, u8, u32, u32, u16, u16, s16, s16, u8, u8, u32, const [*]u8)->xcb_void_cookie_t
+alias xcb_put_image_checked_fn = func(*void, u8, u32, u32, u16, u16, s16, s16, u8, u8, u32, [*] const u8)->xcb_void_cookie_t

@@ -16,11 +16,11 @@ func distSq(x0, y0, x1, y1: s32)->s32
 func squareAndKeep(x: s32, out: *s32)->s32
 {
     let v = x + 3
-    out[] = v
+    deref out = v
     return v * v + v
 }
 #[Swag.Optimize(true), Swag.NoInline]
-func sumSquares(a: const [*] s32, n: u64)->s64
+func sumSquares(a: [*] const s32, n: u64)->s64
 {
     var sum = 0_s64
     for i in n
@@ -66,14 +66,14 @@ func mul64(a, b: u64)->u64 => a * #wrap b
         }
 
         var kept = 0_s32
-        Swag.require(squareAndKeep(i, &kept) == mul32(i + 3, i + 3) + i + 3)
+        Swag.require(squareAndKeep(i, ref kept) == mul32(i + 3, i + 3) + i + 3)
         Swag.require(kept == i + 3)
         Swag.require(powerFour(i) == mul32(mul32(i, i), mul32(i, i)))
         Swag.require(doubled(cast #wrap (u32, i)) == (cast #wrap (u32, i) | 1) * #wrap 2)
     }
 
     var values: [5] s32 = [1, -2, 30000, -30000, 7]
-    Swag.require(sumSquares(&values[0], 5) == 0 + 9 + 29999 * 29999 + 30001 * 30001 + 36)
+    Swag.require(sumSquares(ref values[0], 5) == 0 + 9 + 29999 * 29999 + 30001 * 30001 + 36)
 
     for x in [0_u64, 1, 0x55, 0xFFFFFFFF, 0x1234567890ABCDEF, 0xFFFFFFFFFFFFFFFF]
     {

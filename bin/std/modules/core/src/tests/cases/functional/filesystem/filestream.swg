@@ -13,7 +13,7 @@ using Swag, Core.Errors
     defer stream.close()
 
     var expected: u32 = 0x1234_5678
-    let bytes         = Swag.makeSlice(cast(const [*] u8, &expected), #sizeof(u32))
+    let bytes         = Swag.makeSlice(cast([*] const u8, ref expected), #sizeof(u32))
     expect stream.writeAll(bytes)
     expect stream.flush()
     Swag.require(expect stream.position() == #sizeof(u32))
@@ -22,7 +22,7 @@ using Swag, Core.Errors
 
     expect stream.seek(.Begin, 0)
     var value: u32
-    Swag.require(expect stream.readValue(&value))
+    Swag.require(expect stream.readValue(ref value))
     Swag.require(value == expected)
 
     expect stream.seek(.Begin, 0)
@@ -81,10 +81,10 @@ using Swag, Core.Errors
         invalidBytes[index] = 0xFF
     }
 
-    Memory.copy(&invalidOrigin, invalidBytes.buffer, invalidBytes.count)
+    Memory.copy(ref invalidOrigin, invalidBytes.buffer, invalidBytes.count)
 
     var error: Swag.Error
-    discard catch stream.seek(invalidOrigin, 0) as error
+    discard catch stream.seek(invalidOrigin, 0) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(expect stream.position() == 2)
     Swag.require(expect stream.size() == original.count)

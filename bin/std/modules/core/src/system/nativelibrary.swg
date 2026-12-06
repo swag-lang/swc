@@ -7,7 +7,7 @@ private const SwagRuntimeHookSync          = 0_u64
 private const SwagRuntimeHookDynamicLoad   = 4_u64
 private const SwagRuntimeHookDynamicUnload = 5_u64
 
-private func callSwagRuntimeHook(handle: const *void, stage: u64)
+private func callSwagRuntimeHook(handle: *const void, stage: u64)
 {
     let runtimeHook = nativeLibrarySymbol(handle, SwagRuntimeHookSymbol)
     if not runtimeHook
@@ -15,8 +15,8 @@ private func callSwagRuntimeHook(handle: const *void, stage: u64)
         return
     }
 
-    let hook = cast(func(u64, u64, u64, const *(string?)), runtimeHook)
-    hook(stage, Swag.getContext().runtimeTlsIdPlusOne, cast(u64, Swag.getContext().runtimeFlags), &Swag.processInfo().args)
+    let hook = cast(func(u64, u64, u64, *const maybe string), runtimeHook)
+    hook(stage, Swag.getContext().runtimeTlsIdPlusOne, cast(u64, Swag.getContext().runtimeFlags), ref Swag.processInfo().args)
 }
 
 // Owns one dynamically loaded native library.
@@ -27,7 +27,7 @@ private func callSwagRuntimeHook(handle: const *void, stage: u64)
 #[Swag.NoCopy]
 struct NativeLibrary
 {
-    internal handle: const *void?     // Platform module handle, or null while closed.
+    internal handle: maybe *const void     // Platform module handle, or null while closed.
 }
 
 impl NativeLibrary
@@ -44,7 +44,7 @@ impl NativeLibrary
     // Resolves an exported symbol, or returns null when the name contains a zero byte or has no export.
     //
     // The returned address is borrowed from this library and remains valid only until [[Core.NativeLibrary.close]].
-    mtd const symbol(name: string)->const *void?
+    mtd const symbol(name: string)->maybe *const void
     {
         if not .handle
         {

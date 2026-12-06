@@ -25,8 +25,8 @@ struct GizmoRect
     firstMoving:   bool
     movingRect:    Math.Rectangle
     movingStart:   Math.Point
-    sigChanged:    (func||(*GizmoRect, bool, GizmoEdges))?
-    sigHasChanged: (func||())?
+    sigChanged:    maybe func||(*GizmoRect, bool, GizmoEdges)
+    sigHasChanged: maybe func||()
 
     // Rotation: the whole gizmo (box + anchors + handle) rotates with the form
     rotateEnabled:    bool = false
@@ -37,7 +37,7 @@ struct GizmoRect
     firstRotating:    bool
     rotateStartValue: f32
     rotateStartAngle: f32
-    sigRotate:        (func||(*GizmoRect, bool, bool, f32))?
+    sigRotate:        maybe func||(*GizmoRect, bool, bool, f32)
 
     // Captured at the start of a resize so the math stays in the rotated frame
     gizmoRad:    f32
@@ -514,12 +514,12 @@ impl GizmoRect
         undo.newPosY = dy
         if edges & .Left
         {
-            capture.snap(&undo.newPosX, null, false, false)
+            capture.snap(ref undo.newPosX, null, false, false)
         }
 
         if edges & .Top
         {
-            capture.snap(null, &undo.newPosY, false, false)
+            capture.snap(null, ref undo.newPosY, false, false)
         }
 
         let dsx = cast(s32, ((.movingRect.width - .startRect.width) / zoom))
@@ -528,12 +528,12 @@ impl GizmoRect
         undo.newSizeY = dsy
         if edges & .Right
         {
-            capture.snap(&undo.newSizeX, null, true, true)
+            capture.snap(ref undo.newSizeX, null, true, true)
         }
 
         if edges & .Bottom
         {
-            capture.snap(null, &undo.newSizeY, true, true)
+            capture.snap(null, ref undo.newSizeY, true, true)
         }
 
         if edges & .Left

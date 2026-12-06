@@ -50,7 +50,7 @@ func parser_with_examples()
         .y += 1
     }
 
-    with holder.ptr = &point
+    with holder.ptr = ref point
     {
         .x += 5
     }

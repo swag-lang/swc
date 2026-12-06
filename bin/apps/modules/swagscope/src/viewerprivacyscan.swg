@@ -17,7 +17,7 @@ impl ViewerPrivacyScan
             return
         }
 
-        for &source in .sources where Path.equals(source.path, path)
+        for ref source in .sources where Path.equals(source.path, path)
         {
             return
         }
@@ -40,7 +40,7 @@ impl ViewerPrivacyScan
         let scan = me
         .submit(func|scan|()
         {
-            for &source in scan.sources
+            for ref source in scan.sources
             {
                 if Swag.isCancelled()
                 {
@@ -51,7 +51,7 @@ impl ViewerPrivacyScan
             }
         },
                 owner,
-                executor: &.executor)
+                executor: ref .executor)
     }
 
     mtd opDrop()

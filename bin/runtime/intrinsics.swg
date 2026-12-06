@@ -9,7 +9,7 @@
 // The optional message and source location are evaluated only when the condition is false.
 // The condition establishes flow-narrowing facts for subsequent code even when disabled:
 // callers remain responsible for the invariant. Use '#assert' for unconditional compile-time checks.
-func assert(value: bool, message: string? = null, loc = #callerlocation)
+func assert(value: bool, message: maybe string = null, loc = #callerlocation)
 
 // Fails the running test and stops it when `value` is false.
 //
@@ -17,7 +17,7 @@ func assert(value: bool, message: string? = null, loc = #callerlocation)
 // it, so a test proves the same thing in every build. The condition is always evaluated. Without
 // `message`, the report shows the condition's source. Like [[Swag.assert]], the condition narrows
 // the code that follows. Outside a test, a failed requirement stops the program.
-func require(value: bool, message: string? = null, loc = #callerlocation)
+func require(value: bool, message: maybe string = null, loc = #callerlocation)
 
 // Records a failure of the running test when `value` is false, and lets the test go on.
 //
@@ -26,7 +26,7 @@ func require(value: bool, message: string? = null, loc = #callerlocation)
 // reference; use [[Swag.require]] when the rest of the test depends on the condition. The
 // condition is always evaluated and never narrows the code that follows. Without `message`, the
 // report shows the condition's source. Outside a test, a failed check stops the program.
-func check(value: bool, message: string? = null, loc = #callerlocation)
+func check(value: bool, message: maybe string = null, loc = #callerlocation)
 
 // Stops execution in the attached debugger, as a breakpoint instruction.
 func breakpoint()
@@ -35,16 +35,16 @@ func breakpoint()
 func getContext()->*Swag.Context
 
 // Makes `context` the context of the current thread.
-func setContext(context: const *Swag.Context)
+func setContext(context: *const Swag.Context)
 
 // Returns the description of the current process.
 func processInfo()->*Swag.ProcessInfo
 
 // Returns every loaded module.
-func modules()->const [..] Swag.Module?
+func modules()->maybe [..] const Swag.Module
 
 // Returns the global variables the runtime drops when the process exits.
-func globalsToDrop()->const [..] Swag.GlobalToDrop?
+func globalsToDrop()->maybe [..] const Swag.GlobalToDrop
 
 // Returns an [[ICompiler]] interface to communicate with the compiler.
 func compiler()->Swag.ICompiler
@@ -57,25 +57,25 @@ func memset(dst: [*] void, value: u8, size: u64)
 // Copies `size` bytes from `src` to `dst`; the two blocks must not overlap.
 //
 // Both pointers must be non-null, including when `size` is zero.
-func memcpy(dst: [*] void, src: const [*] void, size: u64)
+func memcpy(dst: [*] void, src: [*] const void, size: u64)
 
 // Copies `size` bytes from `src` to `dst`, which may overlap.
 //
 // Both pointers must be non-null, including when `size` is zero.
-func memmove(dst: [*] void, src: const [*] void, size: u64)
+func memmove(dst: [*] void, src: [*] const void, size: u64)
 
 // Compares `size` bytes and returns a negative value, zero, or a positive value.
 //
 // The sign gives the lexicographic order of the first differing unsigned bytes.
 // A zero `size` compares equal; both pointers must still be non-null.
 #[Swag.ReadOnly]
-func memcmp(dst, src: const [*] void, size: u64)->s32
+func memcmp(dst, src: [*] const void, size: u64)->s32
 
 // Hints that the bytes at `addr` will be read soon, so the processor can start moving their cache line closer.
 //
 // It never faults and changes nothing the program can observe: `addr` may be null, dangling, or one past the
 // end of a buffer, and a target without a prefetch instruction treats the call as a no-op.
-func prefetch(addr: const [*] void?)
+func prefetch(addr: maybe [*] const void)
 
 // Atomic read-modify-write operations. Each one returns the value `addr` held before it.
 #[Swag.Discardable]
@@ -454,13 +454,13 @@ func atomicStore(addr: *u64, value: u64)
     // The two constant selectors choose halves of `value` and `factor` as in [[vecCarrylessMul]].
     // Each pointer names 32 bytes and may be unaligned. The other ranges may overlap `value`.
     // Call only when [[hasCpuFeature]] reports `.WideCarrylessMultiply`.
-    func vecCarrylessMul2XorPair(value: *[4] u64, factor, addend: const *[4] u64, first, second: u8)
+    func vecCarrylessMul2XorPair(value: *[4] u64, factor, addend: *const ([4] u64), first, second: u8)
 
     // Updates each of four 128-bit lanes with two carry-less products XORed with the addend.
     //
     // The constant selectors and overlapping pointer rules match [[vecCarrylessMul2XorPair]].
     // Each pointer names 64 bytes. Call only when [[hasCpuFeature]] reports `.CarrylessMultiply512`.
-    func vecCarrylessMul2XorQuad(value: *[8] u64, factor, addend: const *[8] u64, first, second: u8)
+    func vecCarrylessMul2XorQuad(value: *[8] u64, factor, addend: *const ([8] u64), first, second: u8)
 
     // Folds `groups` groups of 256 bytes across four 64-byte states.
     //
@@ -469,7 +469,7 @@ func atomicStore(addr: *u64, value: u64)
     // factors and XORs the products with input. Zero groups leave `state`
     // untouched. Only the four state rows are written, after all input is read.
     // Call when [[hasCpuFeature]] reports `.CarrylessMultiply512`.
-    func vecCarrylessMul2XorQuad(state: *[5, 8] u64, input: const [*] u8, groups: u64)
+    func vecCarrylessMul2XorQuad(state: *[5, 8] u64, input: [*] const u8, groups: u64)
 
     // Folds `groups` groups of 256 bytes across four 64-byte states.
     //
@@ -478,7 +478,7 @@ func atomicStore(addr: *u64, value: u64)
     // the state and factors, then XORs the products with the shuffled input.
     // Zero groups leave `state` untouched. Only the four state rows are written,
     // after all input is read. Call when `.CarrylessMultiplyShuffle512` is available.
-    func vecCarrylessMul2XorQuad(state: *[6, 8] u64, input: const [*] u8, groups: u64)
+    func vecCarrylessMul2XorQuad(state: *[6, 8] u64, input: [*] const u8, groups: u64)
 
     // Sums groups of 64 input bytes and their weighted prefixes in four-byte lanes.
     //
@@ -487,7 +487,7 @@ func atomicStore(addr: *u64, value: u64)
     // Input, weights and result may overlap. Both rows are stored after all reads.
     // Zero groups write zero rows without reading input or weights.
     // Call only when [[hasCpuFeature]] reports `.WideByteDot`.
-    func vecWeightedByteSums(result: *[2, 16] u32, input: const [*] u8, weights: const *[64] s8, groups: u64)
+    func vecWeightedByteSums(result: *[2, 16] u32, input: [*] const u8, weights: *const ([64] s8), groups: u64)
 
     // XORs the full carry-less products of sixteen 128-bit lanes.
     //
@@ -498,7 +498,7 @@ func atomicStore(addr: *u64, value: u64)
     // words. The four output words are written in increasing polynomial degree.
     // The three ranges may be unaligned and overlap. Call only when
     // [[hasCpuFeature]] reports `.CarrylessMultiply512`.
-    func vecCarrylessProductSum16(result: *[4] u64, input: const *[256] u8, factors: const *[32] u64, shuffle: #simd [16] u8)
+    func vecCarrylessProductSum16(result: *[4] u64, input: *const ([256] u8), factors: *const ([32] u64), shuffle: #simd [16] u8)
 
     // Adds the low 52 bits of each product to its 64-bit accumulator lane.
     // Multiplies the low 52 bits of each factor. Requires [[Swag.CpuFeature.MultiplyAdd52]].
@@ -689,7 +689,7 @@ func atomicStore(addr: *u64, value: u64)
     // Indexed memory load: result lane i reads base[indices[i]].
     //
     // Every index must be at most 's32.Max' and designate a readable element.
-    func vecGather(base: const [*] s32, indices: #simd [4] u32)->#simd [4] s32
+    func vecGather(base: [*] const s32, indices: #simd [4] u32)->#simd [4] s32
 
     // Selects source bytes using the low four bits of each table byte.
     //

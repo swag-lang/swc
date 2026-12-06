@@ -6,6 +6,6 @@ namespace StrConv
     interface IConvert
     {
         // Appends the text of the value to `buf`, honoring `convFmt` and the user format `strFormat`.
-        mtd const convert(buf: *ConcatBuffer, convFmt: ConvertFormat, strFormat: string?)
+        mtd const convert(buf: *ConcatBuffer, convFmt: ConvertFormat, strFormat: maybe string)
     }
 }

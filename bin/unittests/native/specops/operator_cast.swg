@@ -42,17 +42,17 @@ impl RuntimePointerCastBox
     #[Swag.Implicit, Swag.NoInline]
     mtd const opCast()->OpCastStrictPtr
     {
-        return cast(OpCastStrictPtr, &.value)
+        return cast(OpCastStrictPtr, ref .value)
     }
 }
 
-func consumeNullableStrictPtr(value: OpCastStrictPtr?)->s32
+func consumeNullableStrictPtr(value: maybe OpCastStrictPtr)->s32
 {
     if value == null
     {
         return 0
     }
-    return value[]
+    return deref value
 }
 
 #test

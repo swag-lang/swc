@@ -64,7 +64,7 @@ func buildVaultResizeForm(dialog: *FormDlg)->VaultResizeFields
 // Builds the complete key-file set of an access from the current selection; the box contains
 // only the list being changed. `canGenerate` offers the action that creates a random key file,
 // which only makes sense where a new access is being chosen.
-func buildKeyFileChangeForm(dialog: *FormDlg, current: const [..] String, canGenerate = true)->*KeyFileField
+func buildKeyFileChangeForm(dialog: *FormDlg, current: [..] const String, canGenerate = true)->*KeyFileField
 {
     let result = KeyFileField.create(dialog.form, canGenerate)
     result.setPaths(current)

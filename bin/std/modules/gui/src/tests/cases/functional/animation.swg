@@ -65,9 +65,9 @@ func linearSecond()->AnimationOptions
     defer host.shutdown()
     host.setReducedMotion(false)
 
-    let document = Wnd.create!{Wnd}(&host.root, {0, 0, 320, 200})
+    let document = Wnd.create!{Wnd}(ref host.root, {0, 0, 320, 200})
     document.backgroundStyle = .View
-    let overlay = FloatingPanel.create(&host.root, {80, 40, 160, 120})
+    let overlay = FloatingPanel.create(ref host.root, {80, 40, 160, 120})
     let shown   = host.render().pixelColor(160, 100)
     discard host.app.animator.leave(overlay)
     Swag.require(not overlay.isLocallyVisible())
@@ -93,7 +93,7 @@ func linearSecond()->AnimationOptions
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     host.setReducedMotion(false)
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     let channel = AnimationChannel.from("test.cancel.endpoint")
     AnimationTestCompleted = 0
     let handle = host.app.animator.animateF32(target,
@@ -108,7 +108,7 @@ func linearSecond()->AnimationOptions
                                                   }
                                               },
                                               linearSecond(),
-                                              &animationCompleted)
+                                              ref animationCompleted)
     host.finishAnimations()
     Swag.require(not host.app.animator.isActive(handle) and host.app.animator.activeCount() == 0)
     Swag.require(AnimationTestCompleted == 1 and AnimationTestResult == .Cancelled)
@@ -121,16 +121,16 @@ func linearSecond()->AnimationOptions
     host.setup(320, 200, 1.5)
     host.setReducedMotion(false)
 
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     let options = linearSecond()
     AnimationTestCompleted = 0
     var group = AnimationGroup.concurrent()
-    group.addF32(target, AnimationChannel.from("test.scalar"), 0, 10, &animationSetF32, options)
-    group.addColor(target, AnimationChannel.from("test.color"), Argb.Black, Argb.White, &animationSetColor, options)
-    group.addPoint(target, AnimationChannel.from("test.point"), {}, {10, 20}, &animationSetPoint, options)
-    group.addVector4(target, AnimationChannel.from("test.vector"), {}, {2, 4, 6, 8}, &animationSetVector, options)
-    group.addRectangle(target, AnimationChannel.from("test.rectangle"), {}, {10, 20, 30, 40}, &animationSetRectangle, options)
-    group.setCompletion(&animationCompleted)
+    group.addF32(target, AnimationChannel.from("test.scalar"), 0, 10, ref animationSetF32, options)
+    group.addColor(target, AnimationChannel.from("test.color"), Argb.Black, Argb.White, ref animationSetColor, options)
+    group.addPoint(target, AnimationChannel.from("test.point"), {}, {10, 20}, ref animationSetPoint, options)
+    group.addVector4(target, AnimationChannel.from("test.vector"), {}, {2, 4, 6, 8}, ref animationSetVector, options)
+    group.addRectangle(target, AnimationChannel.from("test.rectangle"), {}, {10, 20, 30, 40}, ref animationSetRectangle, options)
+    group.setCompletion(ref animationCompleted)
     let handle = host.app.animator.start(#move group)
 
     Swag.require(handle.isValid() and host.app.animator.isActive(handle))
@@ -158,12 +158,12 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let target = Wnd.create!{Wnd}(&host.root)
+    let target = Wnd.create!{Wnd}(ref host.root)
     var options: AnimationOptions
     options.delay    = 250_ms
     options.duration = 1000_ms
     options.easing   = .EaseIn
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.easing"), 0, 8, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.easing"), 0, 8, ref animationSetF32, options)
     host.advanceAnimations(0.25)
     Swag.require(AnimationTestF32 == 0)
     host.advanceAnimations(0.5)
@@ -173,7 +173,7 @@ func linearSecond()->AnimationOptions
 
     options.delay     = {}
     options.direction = .Reverse
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.reverse"), 2, 10, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.reverse"), 2, 10, ref animationSetF32, options)
     Swag.require(AnimationTestF32 == 10)
     host.finishAnimations()
     Swag.require(AnimationTestF32 == 2)
@@ -186,14 +186,14 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     let channel = AnimationChannel.from("test.retarget")
     let options = linearSecond()
-    discard host.app.animator.animateF32(target, channel, 0, 100, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, channel, 0, 100, ref animationSetF32, options)
     host.advanceAnimations(0.25)
     Swag.require(AnimationTestF32 == 25)
 
-    discard host.app.animator.animateF32(target, channel, 0, 200, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, channel, 0, 200, ref animationSetF32, options)
     Swag.require(AnimationTestF32 == 25)
     host.advanceAnimations(0.5)
     Swag.require(Math.isEqualEpsilon(AnimationTestF32, 112.5, 0.001))
@@ -206,14 +206,14 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let first   = Wnd.create!{Wnd}(&host.root)
-    let second  = Wnd.create!{Wnd}(&host.root)
+    let first   = Wnd.create!{Wnd}(ref host.root)
+    let second  = Wnd.create!{Wnd}(ref host.root)
     let options = linearSecond()
     AnimationTestF32B = -1
 
     var sequence = AnimationGroup.sequence()
-    sequence.addF32(first, AnimationChannel.from("test.sequence.first"), 0, 10, &animationSetF32, options)
-    sequence.addF32(second, AnimationChannel.from("test.sequence.second"), 0, 20, &animationSetF32B, options)
+    sequence.addF32(first, AnimationChannel.from("test.sequence.first"), 0, 10, ref animationSetF32, options)
+    sequence.addF32(second, AnimationChannel.from("test.sequence.second"), 0, 20, ref animationSetF32B, options)
     discard host.app.animator.start(#move sequence)
     host.advanceAnimations(1)
     Swag.require(AnimationTestF32 == 10 and AnimationTestF32B == 0)
@@ -224,8 +224,8 @@ func linearSecond()->AnimationOptions
 
     AnimationTestF32, AnimationTestF32B = -1
     sequence = AnimationGroup.sequence()
-    sequence.addF32(first, AnimationChannel.from("test.sequence.overflow.first"), 0, 10, &animationSetF32, options)
-    sequence.addF32(second, AnimationChannel.from("test.sequence.overflow.second"), 0, 20, &animationSetF32B, options)
+    sequence.addF32(first, AnimationChannel.from("test.sequence.overflow.first"), 0, 10, ref animationSetF32, options)
+    sequence.addF32(second, AnimationChannel.from("test.sequence.overflow.second"), 0, 20, ref animationSetF32B, options)
     discard host.app.animator.start(#move sequence)
     host.advanceAnimations(1.5)
     Swag.require(AnimationTestF32 == 10 and AnimationTestF32B == 10)
@@ -239,14 +239,14 @@ func linearSecond()->AnimationOptions
     host.setReducedMotion(false)
     AnimationTestCompleted = 0
 
-    let target = Wnd.create!{Wnd}(&host.root)
-    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.lifetime"), 0, 10, &animationSetF32, linearSecond(), &animationCompleted)
+    let target = Wnd.create!{Wnd}(ref host.root)
+    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.lifetime"), 0, 10, ref animationSetF32, linearSecond(), ref animationCompleted)
     target.hide()
     Swag.require(not host.app.animator.isActive(handle))
     Swag.require(AnimationTestCompleted == 1 and AnimationTestResult == .Cancelled)
 
     target.show()
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.destroy"), 0, 10, &animationSetF32, linearSecond(), &animationCompleted)
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.destroy"), 0, 10, ref animationSetF32, linearSecond(), ref animationCompleted)
     target.destroy()
     Swag.require(host.app.animator.activeCount() == 0)
     Swag.require(AnimationTestCompleted == 2 and AnimationTestResult == .Cancelled)
@@ -257,14 +257,14 @@ func linearSecond()->AnimationOptions
 {
     var host: Testing.HeadlessHost
     host.setup(200, 120)
-    let target = Wnd.create!{Wnd}(&host.root)
+    let target = Wnd.create!{Wnd}(ref host.root)
 
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.reduced"), 0, 10, &animationSetF32, linearSecond())
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.reduced"), 0, 10, ref animationSetF32, linearSecond())
     Swag.require(AnimationTestF32 == 10 and host.app.animator.activeCount() == 0)
 
     var options = linearSecond()
     options.motion = .Essential
-    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.essential"), 0, 10, &animationSetF32, options)
+    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.essential"), 0, 10, ref animationSetF32, options)
     Swag.require(host.app.animator.isActive(handle) and AnimationTestF32 == 0)
     host.finishAnimations()
 }
@@ -275,7 +275,7 @@ func linearSecond()->AnimationOptions
     var host: Testing.HeadlessHost
     host.setup(200, 120)
     host.setReducedMotion(false)
-    let target = Wnd.create!{Wnd}(&host.root)
+    let target = Wnd.create!{Wnd}(ref host.root)
 
     var blend: BlendColor
     blend.apply(target, Argb.Black)
@@ -299,10 +299,10 @@ func linearSecond()->AnimationOptions
     var host: Testing.HeadlessHost
     host.setup(200, 120)
     host.setReducedMotion(false)
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     let channel = AnimationChannel.from("test.environment")
 
-    discard host.app.animator.animatePoint(target, channel, {}, {100, 50}, &animationSetPoint, linearSecond())
+    discard host.app.animator.animatePoint(target, channel, {}, {100, 50}, ref animationSetPoint, linearSecond())
     host.advanceAnimations(0.3)
     let before = AnimationTestPoint
     host.surface.setDpiScaleRaw(1.75)
@@ -361,13 +361,13 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let target = Wnd.create!{Wnd}(&host.root)
+    let target = Wnd.create!{Wnd}(ref host.root)
     var options: AnimationOptions
     options.duration = 1000_ms
     options.easing   = .EaseOutBounce
-    options.curve    = &curve
+    options.curve    = ref curve
 
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.curve"), 0, 100, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.curve"), 0, 100, ref animationSetF32, options)
     Swag.require(AnimationTestF32 == 0)
     host.advanceAnimations(0.25)
     Swag.require(AnimationTestF32 == 0)
@@ -384,11 +384,11 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     var options = linearSecond()
     options.repeatCount    = 3
     AnimationTestCompleted = 0
-    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.repeat"), 0, 10, &animationSetF32, options, &animationCompleted)
+    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.repeat"), 0, 10, ref animationSetF32, options, ref animationCompleted)
 
     host.advanceAnimations(0.5)
     Swag.require(AnimationTestF32 == 5)
@@ -412,11 +412,11 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     var options = linearSecond()
     options.repeatCount = 2
     options.autoReverse = true
-    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.pingpong"), 0, 10, &animationSetF32, options)
+    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.pingpong"), 0, 10, ref animationSetF32, options)
 
     host.advanceAnimations(0.75)
     Swag.require(Math.isEqualEpsilon(AnimationTestF32, 7.5, 0.001))
@@ -436,10 +436,10 @@ func linearSecond()->AnimationOptions
     host.setup(200, 120)
     host.setReducedMotion(false)
 
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     var options = linearSecond()
     options.repeatCount = 0
-    let forward = host.app.animator.animateF32(target, AnimationChannel.from("test.endless"), 0, 10, &animationSetF32, options)
+    let forward = host.app.animator.animateF32(target, AnimationChannel.from("test.endless"), 0, 10, ref animationSetF32, options)
 
     host.advanceAnimations(6.5)
     Swag.require(AnimationTestF32 == 5 and host.app.animator.isActive(forward))
@@ -448,7 +448,7 @@ func linearSecond()->AnimationOptions
 
     // A ping-pong loop rests at the value it keeps returning to, which is where it began.
     options.autoReverse = true
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.endless.pingpong"), 2, 8, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.endless.pingpong"), 2, 8, ref animationSetF32, options)
     host.advanceAnimations(3.5)
     Swag.require(AnimationTestF32 == 5)
     host.finishAnimations()
@@ -461,16 +461,16 @@ func linearSecond()->AnimationOptions
     var host: Testing.HeadlessHost
     host.setup(200, 120)
 
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     var options = linearSecond()
     options.repeatCount = 0
     options.autoReverse = true
-    discard host.app.animator.animateF32(target, AnimationChannel.from("test.reduced.loop"), 3, 9, &animationSetF32, options)
+    discard host.app.animator.animateF32(target, AnimationChannel.from("test.reduced.loop"), 3, 9, ref animationSetF32, options)
     Swag.require(AnimationTestF32 == 3 and host.app.animator.activeCount() == 0)
 
     // An essential loop still reports, because reduced motion is about decoration.
     options.motion = .Essential
-    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.reduced.essential"), 3, 9, &animationSetF32, options)
+    let handle = host.app.animator.animateF32(target, AnimationChannel.from("test.reduced.essential"), 3, 9, ref animationSetF32, options)
     host.advanceAnimations(0.5)
     Swag.require(AnimationTestF32 == 6 and host.app.animator.isActive(handle))
     host.finishAnimations()
@@ -483,7 +483,7 @@ func linearSecond()->AnimationOptions
     host.setup(320, 200)
     host.setReducedMotion(false)
 
-    let target = Wnd.create!{Wnd}(&host.root, {40, 20, 100, 50})
+    let target = Wnd.create!{Wnd}(ref host.root, {40, 20, 100, 50})
     Swag.require(target.presentationRect() == {40, 20, 100, 50})
 
     target.setPresentationScale({0.5, 0.5})
@@ -518,43 +518,43 @@ func linearSecond()->AnimationOptions
     var host: Testing.HeadlessHost
     host.setup(200, 120)
     host.setReducedMotion(false)
-    let target  = Wnd.create!{Wnd}(&host.root)
+    let target  = Wnd.create!{Wnd}(ref host.root)
     let options = linearSecond()
 
     var point    = Math.Point{1, 2}
     var pointEnd = Math.Point{3, 4}
     discard host.app.animator.animatePointBorrowed(target,
                                                    AnimationChannel.from("test.borrow.point"),
-                                                   &point,
-                                                   &pointEnd,
-                                                   func|&point, &pointEnd|(_, value) { point = value; pointEnd = {} },
+                                                   ref point,
+                                                   ref pointEnd,
+                                                   func|ref point, ref pointEnd|(_, value) { point = value; pointEnd = {} },
                                                    options)
 
     var vector    = Math.Vector4{1, 2, 3, 4}
     var vectorEnd = Math.Vector4{5, 6, 7, 8}
     discard host.app.animator.animateVector4Borrowed(target,
                                                      AnimationChannel.from("test.borrow.vector"),
-                                                     &vector,
-                                                     &vectorEnd,
-                                                     func|&vector, &vectorEnd|(_, value) { vector = value; vectorEnd = {} },
+                                                     ref vector,
+                                                     ref vectorEnd,
+                                                     func|ref vector, ref vectorEnd|(_, value) { vector = value; vectorEnd = {} },
                                                      options)
 
     var rect    = Math.Rectangle{1, 2, 3, 4}
     var rectEnd = Math.Rectangle{5, 6, 7, 8}
     discard host.app.animator.animateRectangleBorrowed(target,
                                                        AnimationChannel.from("test.borrow.rectangle"),
-                                                       &rect,
-                                                       &rectEnd,
-                                                       func|&rect, &rectEnd|(_, value) { rect = value; rectEnd = {} },
+                                                       ref rect,
+                                                       ref rectEnd,
+                                                       func|ref rect, ref rectEnd|(_, value) { rect = value; rectEnd = {} },
                                                        options)
 
     var color    = Color.fromArgb(Argb.Black)
     var colorEnd = Color.fromArgb(Argb.White)
     discard host.app.animator.animateColorBorrowed(target,
                                                    AnimationChannel.from("test.borrow.color"),
-                                                   &color,
-                                                   &colorEnd,
-                                                   func|&color, &colorEnd|(_, value) { color = value; colorEnd = {} },
+                                                   ref color,
+                                                   ref colorEnd,
+                                                   func|ref color, ref colorEnd|(_, value) { color = value; colorEnd = {} },
                                                    options)
 
     Swag.require(pointEnd == {} and vectorEnd == {} and rectEnd == {} and colorEnd == {})

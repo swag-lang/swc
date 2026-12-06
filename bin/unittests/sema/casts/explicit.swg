@@ -125,7 +125,7 @@ func semaTest001()
 func semaTest002()
 {
     var x: s32
-    var a = cast([*] s32, &x)
+    var a = cast([*] s32, ref x)
     var b = cast(u64, a)
     discard b
 }
@@ -152,9 +152,9 @@ func takeStringValue(value: string)->u64
 func semaTest005()
 {
     var text             = "abcd"
-    var textRef: *string = &text
-    let textValue        = cast(string, textRef[])
-    let textSize         = takeStringValue(textRef[])
+    var textRef: *string = ref text
+    let textValue        = cast(string, deref textRef)
+    let textSize         = takeStringValue(deref textRef)
 
     #assert(#typeof(textValue) == string)
     #assert(#typeof(textSize) == u64)

@@ -13,7 +13,7 @@ public const HkdfSha224MaxOutputSize = 255 * 28
 // Maximum output size for HKDF-SHA-384, in bytes.
 public const HkdfSha384MaxOutputSize = 255 * 48
 
-private func(Hmac, Digest) deriveHkdf(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u8)
+private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const u8, destination: [..] u8)
 {
     if not destination.count
     {
@@ -60,14 +60,14 @@ private func(Hmac, Digest) deriveHkdf(salt, inputKeyMaterial, info: const [..] u
     var blockIndex = 1_u8
     while offset < destination.count
     {
-        restoreHmacPrefix(&hmac, &keyed)
+        restoreHmacPrefix(ref hmac, ref keyed)
         if offset
         {
             hmac.update(previous)
         }
 
         hmac.update(infoInput)
-        hmac.update(Swag.makeSlice(&blockIndex, 1))
+        hmac.update(Swag.makeSlice(ref blockIndex, 1))
         previous = hmac.finalize()
         let count = Math.min(destination.count - offset, #sizeof(Digest))
         Swag.memcpy(destination.buffer + offset, previous.buffer, count)
@@ -83,7 +83,7 @@ private func(Hmac, Digest) deriveHkdf(salt, inputKeyMaterial, info: const [..] u
 //
 // `destination` may be empty. Output may overlap `info`; the original info bytes are preserved.
 // An empty salt uses the RFC 5869 zero-filled default. Fails when output exceeds 255 SHA-256 blocks.
-func hkdfSha256(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u8) fail
+func hkdfSha256(salt, inputKeyMaterial, info: [..] const u8, destination: [..] u8) fail
 {
     if destination.count > HkdfSha256MaxOutputSize
     {
@@ -97,7 +97,7 @@ func hkdfSha256(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u
 //
 // `destination` may be empty. Output may overlap `info`; the original info bytes are preserved.
 // An empty salt uses the RFC 5869 zero-filled default. Fails when output exceeds 255 SHA-512 blocks.
-func hkdfSha512(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u8) fail
+func hkdfSha512(salt, inputKeyMaterial, info: [..] const u8, destination: [..] u8) fail
 {
     if destination.count > HkdfSha512MaxOutputSize
     {
@@ -111,7 +111,7 @@ func hkdfSha512(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u
 //
 // `destination` may be empty. Output may overlap `info`; the original info bytes are preserved.
 // An empty salt uses the RFC 5869 zero-filled default. Fails when output exceeds 255 SHA-224 blocks.
-func hkdfSha224(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u8) fail
+func hkdfSha224(salt, inputKeyMaterial, info: [..] const u8, destination: [..] u8) fail
 {
     if destination.count > HkdfSha224MaxOutputSize
     {
@@ -125,7 +125,7 @@ func hkdfSha224(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u
 //
 // `destination` may be empty. Output may overlap `info`; the original info bytes are preserved.
 // An empty salt uses the RFC 5869 zero-filled default. Fails when output exceeds 255 SHA-384 blocks.
-func hkdfSha384(salt, inputKeyMaterial, info: const [..] u8, destination: [..] u8) fail
+func hkdfSha384(salt, inputKeyMaterial, info: [..] const u8, destination: [..] u8) fail
 {
     if destination.count > HkdfSha384MaxOutputSize
     {

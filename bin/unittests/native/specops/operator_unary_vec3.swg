@@ -4,7 +4,7 @@
 // Generic 3-component vector with +, -, ~ unary ops
 // ============================================================================
 
-struct(T) IntUnaryVec3
+struct IntUnaryVec3!{T}
 {
     x: T
     y: T
@@ -13,7 +13,7 @@ struct(T) IntUnaryVec3
 
 impl IntUnaryVec3
 {
-    func(op: Swag.Operator) opUnary(const me)->IntUnaryVec3!{T}
+    func opUnary!{op: Swag.Operator}(const me)->IntUnaryVec3!{T}
         where op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op

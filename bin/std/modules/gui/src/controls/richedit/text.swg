@@ -87,7 +87,7 @@ impl RichEditCtrl
             while li <= end.lineIndex
             {
                 var rankBeg, rankEnd: u64
-                if .selectionRectRange(li, &rankBeg, &rankEnd)
+                if .selectionRectRange(li, ref rankBeg, ref rankEnd)
                 {
                     for i in rankEnd - rankBeg
                     {
@@ -447,14 +447,14 @@ impl RichEditCtrl
             var pe = posEnd
             if ps.lineIndex > pe.lineIndex
             {
-                swap(&ps, &pe)
+                swap(ref ps, ref pe)
             }
 
             var li = ps.lineIndex
             while li <= pe.lineIndex
             {
                 var rankBeg, rankEnd: u64
-                if .selectionRectRange(li, &rankBeg, &rankEnd)
+                if .selectionRectRange(li, ref rankBeg, ref rankEnd)
                 {
                     let ln = unwrap .lines[li]
                     ln.removeRunes(rankBeg, rankEnd - rankBeg)
@@ -532,8 +532,8 @@ public impl RichEditCtrl
     {
         var sel0: RichEditCursor
         var sel1: RichEditCursor
-        .moveCursorStartFile(&sel0)
-        .moveCursorEndFile(&sel1)
+        .moveCursorStartFile(ref sel0)
+        .moveCursorEndFile(ref sel1)
         let res = .textRangeData(sel0, sel1)
         return Utf8.fromUnicode(res.text.toSlice())
     }
@@ -543,8 +543,8 @@ public impl RichEditCtrl
     {
         var sel0: RichEditCursor
         var sel1: RichEditCursor
-        .moveCursorStartFile(&sel0)
-        .moveCursorEndFile(&sel1)
+        .moveCursorStartFile(ref sel0)
+        .moveCursorEndFile(ref sel1)
         return .textRangeData(sel0, sel1)
     }
 
@@ -554,7 +554,7 @@ public impl RichEditCtrl
         .clear()
 
         var cp: RichEditCursor
-        .insertTextPrivate(&cp, text, 0)
+        .insertTextPrivate(ref cp, text, 0)
 
         .resetModified()
         .invalidate()
@@ -570,7 +570,7 @@ public impl RichEditCtrl
             cp.charPosInLine = .lines[cp.lineIndex]!.length()
         }
 
-        .insertTextPrivate(&cp, text, txtStyle)
+        .insertTextPrivate(ref cp, text, txtStyle)
         .setModified(true)
     }
 
@@ -644,7 +644,7 @@ public impl RichEditCtrl
         undo.serial     = 0
         .resetUndo()
         .toUndo.add(undo)
-        .insertTextPrivate(&.cursorPos, text, 0)
+        .insertTextPrivate(ref .cursorPos, text, 0)
         .clearSelection()
         .setModified(true)
         .reportCaretMove()
@@ -663,7 +663,7 @@ public impl RichEditCtrl
         undo.serial     = 0
         .resetUndo()
         .toUndo.add(undo)
-        .insertTextPrivate(&.cursorPos, undo.runes, undo.styles, .hasSelRect)
+        .insertTextPrivate(ref .cursorPos, undo.runes, undo.styles, .hasSelRect)
         .clearSelection()
         .setModified(true)
         .reportCaretMove()
@@ -792,7 +792,7 @@ public impl RichEditCtrl
                     let r = .runeAt(.cursorPos)
                     pundo.runes.add(r.char)
                     pundo.styles.add(r.style)
-                    discard .moveCursorRight(&pundo.selBeg)
+                    discard .moveCursorRight(ref pundo.selBeg)
                     .deleteTextPrivate(.cursorPos, pundo.selBeg, false)
                     .clearSelection()
                 }
@@ -831,15 +831,15 @@ public impl RichEditCtrl
                     continue
                 }
 
-                .insertTextPrivate(&cp, Swag.makeString(&az[0], cpt), st)
+                .insertTextPrivate(ref cp, Swag.makeString(ref az[0], cpt), st)
             }
 
-            .moveCursorRight(&.selBeg)
-            .moveCursorRight(&.cursorPos)
+            .moveCursorRight(ref .selBeg)
+            .moveCursorRight(ref .cursorPos)
         }
         else
         {
-            .insertTextPrivate(&.cursorPos, Swag.makeString(&az[0], cpt), st)
+            .insertTextPrivate(ref .cursorPos, Swag.makeString(ref az[0], cpt), st)
             .clearSelection()
         }
 
@@ -852,7 +852,7 @@ public impl RichEditCtrl
     mtd insertBegLine(txt: string)
     {
         var first       = true
-        let insertedLen = Utf8.countRunes(cast(const [..] u8, txt))
+        let insertedLen = Utf8.countRunes(cast([..] const u8, txt))
 
         var beg = .selectionStart()
         let end = .selectionEnd()

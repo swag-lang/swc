@@ -42,7 +42,7 @@ func tryForwardInner(x: u64)->TryForwardParsed fail
     return {value: cast(f64, x), eat: cast(u32, x & 7), ovf: false}
 }
 
-func tryForwardCode(err: any?)->s32
+func tryForwardCode(err: maybe any)->s32
 {
     if err is TryForwardError as error
     {
@@ -122,12 +122,12 @@ func tryForwardBesideCatch(x: u64)->u32 fail
     {
         let parsed = expect tryForwardBare(6)
         Swag.require(parsed.value == 6 and parsed.eat == 6 and not parsed.ovf)
-        discard catch tryForwardBare(9) { tryForwardSeen = tryForwardCode(Swag.err) }
+        discard catch tryForwardBare(9) as e { tryForwardSeen = tryForwardCode(e) }
         Swag.require(tryForwardSeen == 9)
         Swag.require(Swag.getContext().errorIndex == depth)
 
         Swag.require(expect tryForwardBareBlock(4) == 4)
-        discard catch tryForwardBareBlock(3) { tryForwardSeen = tryForwardCode(Swag.err) }
+        discard catch tryForwardBareBlock(3) as e { tryForwardSeen = tryForwardCode(e) }
         Swag.require(tryForwardSeen == 3)
         Swag.require(Swag.getContext().errorIndex == depth)
     }
@@ -138,7 +138,7 @@ func tryForwardBesideCatch(x: u64)->u32 fail
     let depth = Swag.getContext().errorIndex
     tryForwardCleanups = 0
     Swag.require(expect tryForwardDefer(2) == 2)
-    discard catch tryForwardDefer(7) { tryForwardSeen = tryForwardCode(Swag.err) }
+    discard catch tryForwardDefer(7) as e { tryForwardSeen = tryForwardCode(e) }
     Swag.require(tryForwardSeen == 7)
     Swag.require(tryForwardCleanups == 2)
 
@@ -147,12 +147,12 @@ func tryForwardBesideCatch(x: u64)->u32 fail
     Swag.require(tryForwardCleanups == 11)
 
     tryForwardCleanups = 0
-    discard catch tryForwardNested(3, 4) { tryForwardSeen = tryForwardCode(Swag.err) }
+    discard catch tryForwardNested(3, 4) as e { tryForwardSeen = tryForwardCode(e) }
     Swag.require(tryForwardSeen == 3)
     Swag.require(tryForwardCleanups == 1)
 
     tryForwardCleanups = 0
-    discard catch tryForwardNested(2, 11) { tryForwardSeen = tryForwardCode(Swag.err) }
+    discard catch tryForwardNested(2, 11) as e { tryForwardSeen = tryForwardCode(e) }
     Swag.require(tryForwardSeen == 11)
     Swag.require(tryForwardCleanups == 11)
     Swag.require(Swag.getContext().errorIndex == depth)
@@ -163,18 +163,18 @@ func tryForwardBesideCatch(x: u64)->u32 fail
     let depth = Swag.getContext().errorIndex
     tryForwardCleanups = 0
     Swag.require(expect tryForwardDeferCatches(4) == 4)
-    discard catch tryForwardDeferCatches(13) { tryForwardSeen = tryForwardCode(Swag.err) }
+    discard catch tryForwardDeferCatches(13) as e { tryForwardSeen = tryForwardCode(e) }
     Swag.require(tryForwardSeen == 13)
     Swag.require(tryForwardCleanups == 2)
 
     tryForwardDropped = 0
     Swag.require(expect tryForwardDrop(2) == 7)
-    discard catch tryForwardDrop(15) { tryForwardSeen = tryForwardCode(Swag.err) }
+    discard catch tryForwardDrop(15) as e { tryForwardSeen = tryForwardCode(e) }
     Swag.require(tryForwardSeen == 15)
     Swag.require(tryForwardDropped == 10)
 
     Swag.require(expect tryForwardBesideCatch(2) == 5)
-    discard catch tryForwardBesideCatch(17) { tryForwardSeen = tryForwardCode(Swag.err) }
+    discard catch tryForwardBesideCatch(17) as e { tryForwardSeen = tryForwardCode(e) }
     Swag.require(tryForwardSeen == 17)
     Swag.require(Swag.getContext().errorIndex == depth)
 }

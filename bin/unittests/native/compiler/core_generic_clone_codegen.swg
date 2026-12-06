@@ -31,7 +31,7 @@ func exerciseGenericCloneCodegen()->bool
     var owned: GenericCloneCodegenSupport.OwnedPtrVisitBox!{s32}
     owned.addNew(6)
     owned.addNew(7)
-    if owned.first![] != 6 or owned.second![] != 7
+    if deref unwrap owned.first != 6 or deref unwrap owned.second != 7
     {
         return false
     }

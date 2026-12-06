@@ -31,7 +31,7 @@ struct GeneratedFields
     }
 }
 
-struct(T) GenericFields
+struct GenericFields!{T}
 {
     #ast
     {
@@ -41,7 +41,7 @@ struct(T) GenericFields
     label: string
 }
 
-struct(T) GenericPartsFields
+struct GenericPartsFields!{T}
 {
     #ast("first, second: ", #typeof(T).name)
 
@@ -72,7 +72,7 @@ struct Vector3
         len = appendAst(buf, len, "x: f32 = 1\n")
         len = appendAst(buf, len, "y: f32 = 2\n")
         len = appendAst(buf, len, "z: f32 = 3\n")
-        return cast(string, Swag.makeSlice(&buf[0], cast(u64, len)))
+        return cast(string, Swag.makeSlice(ref buf[0], cast(u64, len)))
     }
 }
 

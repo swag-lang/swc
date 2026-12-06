@@ -62,12 +62,12 @@ func viewerPlugin()->Viewer.Plugin
     with var result: #returntype
     {
         .key          = ViewerKey
-        .resolveName  = &pluginName
-        .attach       = &registerTexts
+        .resolveName  = ref pluginName
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Text)
-        .create       = &createViewer
-        .probe        = &pluginProbe
+        .create       = ref createViewer
+        .probe        = ref pluginProbe
         .textual      = true
         .smokeFixture = SmokeFixture
         .addSelectors(NamedExtensions)
@@ -149,7 +149,7 @@ struct Panel
     residentStart:                 u64
     residentOffsetY:               f32
     virtualHeight:                 f32
-    loadTimer:                     *Timer?
+    loadTimer:                     maybe *Timer
     statisticsTask:                Swag.Task!{TextStatistics}
     hasStatistics:                 bool
     statistics:                    TextStatistics
@@ -175,7 +175,7 @@ struct Panel
 
 // Reports whether `evt` is the wrap shortcut, Ctrl+Shift+W. The editor's hook and
 // the panel both answer it, so the shortcut behaves the same wherever the focus is.
-private func isWrapKey(evt: const *KeyEvent)->bool => evt.kind == .Pressed and evt.key == .W and evt.modifiers == .CtrlShift
+private func isWrapKey(evt: *const KeyEvent)->bool => evt.kind == .Pressed and evt.key == .W and evt.modifiers == .CtrlShift
 
 impl Panel
 {
@@ -324,7 +324,7 @@ impl Panel
         return true
     }
 
-    mtd handleLensHistoryKey(evt: const *KeyEvent)->bool
+    mtd handleLensHistoryKey(evt: *const KeyEvent)->bool
     {
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
@@ -340,7 +340,7 @@ impl Panel
         return false
     }
 
-    mtd handleBookmarkKey(evt: const *KeyEvent)->bool
+    mtd handleBookmarkKey(evt: *const KeyEvent)->bool
     {
         if evt.kind != .Pressed
         {
@@ -440,7 +440,7 @@ impl Panel
         return true
     }
 
-    internal mtd restoreBookmarks(saved: const [..] Bookmark, identity: string)
+    internal mtd restoreBookmarks(saved: [..] const Bookmark, identity: string)
     {
         .bookmarks.clear()
         for bookmark in saved
@@ -1047,7 +1047,7 @@ impl Panel
         let start    = .statisticsStart
         let encoding = .statisticsEncoding
         .statisticsTask.submit(func|view, start, encoding|()->TextStatistics fail => try TextStatisticsCounter.countFile(view.fileName, start, encoding),
-                               .taskNotifier(&.statisticsTask),
+                               .taskNotifier(ref .statisticsTask),
                                .Background)
     }
 
@@ -1171,7 +1171,7 @@ impl Panel
 
     mtd stopLoading()
     {
-        .stopTimer(&.loadTimer)
+        .stopTimer(ref .loadTimer)
         .pendingSeek = false
         .pendingHasCaretColumn = false
         if .read.started
@@ -1523,7 +1523,7 @@ impl IWnd for Panel
         let stopped = .statisticsTask.isCancelled()
         var countErrorOutcome: Swag.Error
         var counted: #decltype(expect .statisticsTask.take())
-        catch { counted = try .statisticsTask.take() } as countErrorOutcome
+        catch { counted = try .statisticsTask.take() } into countErrorOutcome
         let countError = countErrorOutcome.value()
         if .retiring
         {
@@ -1549,7 +1549,7 @@ impl IWnd for Panel
             return
         }
 
-        .stopTimer(&.loadTimer)
+        .stopTimer(ref .loadTimer)
         .updateEstimatedHeight()
         .loadNextChunk()
         .scheduleMore()
@@ -1559,7 +1559,7 @@ impl IWnd for Panel
     {
         if not .read.claim(evt)
         {
-            if evt.task != &.statisticsTask
+            if evt.task != ref .statisticsTask
             {
                 evt.accepted = false
             }
@@ -1866,7 +1866,7 @@ impl Panel
             switch evt
             {
             case PaintEvent as paintEvt:
-                Viewer.paintResidentText(paintEvt, &view.repositioning)
+                Viewer.paintResidentText(paintEvt, ref view.repositioning)
                 return true
 
             case KeyEvent as keyEvt where isWrapKey(keyEvt):
@@ -1952,7 +1952,7 @@ impl Panel
     {
         var openErrorOutcome: Swag.Error
         var stream: #decltype(expect File.openReadLive(.fileName))
-        catch { stream = try File.openReadLive(.fileName) } as openErrorOutcome
+        catch { stream = try File.openReadLive(.fileName) } into openErrorOutcome
         let openError = openErrorOutcome.value()
         if openError != null
         {
@@ -1994,7 +1994,7 @@ impl Panel
         var longestLine = 0_u64
         if .hasStatistics and .statisticsEncoding == .encoding and .statisticsStart == .contentStart
         {
-            data.addTextStatistics(&.statistics)
+            data.addTextStatistics(ref .statistics)
             longestLine = .statistics.longestLine
         }
 
@@ -2035,7 +2035,7 @@ impl Panel
 }
 
 // Both readers list the same formats and mark the decoder currently in use.
-func(T) describeEncodingCommands(view: *T, entries: *Viewer.LensEntries, bindPrefix: string)
+func describeEncodingCommands!{T}(view: *T, entries: *Viewer.LensEntries, bindPrefix: string)
 {
     for encoding in Encodings where entries.query.count or entries.results.collectingShortcuts
     {
@@ -2049,7 +2049,7 @@ func(T) describeEncodingCommands(view: *T, entries: *Viewer.LensEntries, bindPre
 }
 
 // Builds the reading options shared by the basic text and source-code viewers.
-func(T) describeReadingOptions(view: *T, page: *OptionSheet.Page)
+func describeReadingOptions!{T}(view: *T, page: *OptionSheet.Page)
 {
     let strings = texts()
     let theme   = view.theme()

@@ -34,7 +34,7 @@ func runLocalFunctionPointer()->s32
         return value + 7
     }
 
-    let cb: NestedUnary = &addBias
+    let cb: NestedUnary = ref addBias
     return cb(5)
 }
 

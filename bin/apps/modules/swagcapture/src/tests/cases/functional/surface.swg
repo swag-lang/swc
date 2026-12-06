@@ -10,7 +10,7 @@ using Swag, Core
 {
     var languageChanges: u32
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -24,18 +24,18 @@ using Swag, Core
 
     var fields: Value
     var output: Serializer
-    expect output.startNamed(&fields, true)
+    expect output.startNamed(ref fields, true)
     expect output.beginSection(.Unordered)
-    var writeEvent = SerializeStateEvent{serializer: &output}
-    main.IWnd.onSerializeStateEvent(&writeEvent)
+    var writeEvent = SerializeStateEvent{serializer: ref output}
+    main.IWnd.onSerializeStateEvent(ref writeEvent)
     expect output.endSection()
     expect output.end()
 
-    main.hookOnEvent = func|count = &languageChanges|(_, evt)->bool
+    main.hookOnEvent = func|count = ref languageChanges|(_, evt)->bool
     {
         if evt is NotifyEvent as notify where notify.kind == .LanguageChanged
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
@@ -46,14 +46,14 @@ using Swag, Core
         var input:  Serializer
         expect input.startNamed(fields, false)
         expect input.beginSection(.Unordered)
-        var event = SerializeStateEvent{serializer: &input}
-        main.IWnd.onSerializeStateEvent(&event)
+        var event = SerializeStateEvent{serializer: ref input}
+        main.IWnd.onSerializeStateEvent(ref event)
         expect input.endSection()
         expect input.end()
     }
 
     let revision = host.app.dirtyTheme
-    restore(main, &fields)
+    restore(main, ref fields)
     Swag.require(host.app.dirtyTheme == revision and languageChanges == 0)
 
     main.editorOptions.theme    = .Light
@@ -62,7 +62,7 @@ using Swag, Core
     main.setLanguage()
     languageChanges = 0
     let changedRevision = host.app.dirtyTheme
-    restore(main, &fields)
+    restore(main, ref fields)
     Swag.require(host.app.dirtyTheme == changedRevision + 1 and languageChanges == 1)
     Swag.require(main.appearanceButton.appearanceTheme == .Dark)
     Swag.require(Application.language() == "en")
@@ -73,9 +73,9 @@ internal func testSetupSurfaceMain(host: *Gui.Testing.HeadlessHost, caption = fa
 {
     testUseScratchLibrary()
     host.setup(1024, 640, dpiScale)
-    host.bindApplication(&g_App)
-    registerAppStrings(&g_App.resources)
-    registerAppStrings(&host.app.resources)
+    host.bindApplication(ref g_App)
+    registerAppStrings(ref g_App.resources)
+    registerAppStrings(ref host.app.resources)
     if caption
     {
         host.surface.updateFlags(Gui.SurfaceFlags.StandardWindow)
@@ -89,7 +89,7 @@ internal func testSetupSurfaceMain(host: *Gui.Testing.HeadlessHost, caption = fa
     let monitor = Math.Rectangle{0, 0, 1440, 900}
     monitors.add({bounds: monitor, workArea: monitor, scaleFactor: 1,
                   physicalBounds: monitor, physicalWorkArea: monitor})
-    with let main = MainWnd.create(&host.surfaceWnd, &monitors)
+    with let main = MainWnd.create(ref host.surfaceWnd, ref monitors)
     {
         .setPosition(host.surfaceWnd.paddedClientRect())
         .applyLayout()
@@ -143,7 +143,7 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -185,7 +185,7 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -232,7 +232,7 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false, caption: true, dpiScale: 1.25)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false, caption: true, dpiScale: 1.25)
     defer discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)
     let strip = host.theme.metrics.wnd_StripHeight
     for language in [Gui.ReferenceLanguage, "fr"]
@@ -258,8 +258,8 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
         // Both groups stand on the middle line of the strip, after the menu glyph and before
         // the window buttons, and leave the title its room between them.
         let room         = host.surfaceWnd.captionRoomRect()
-        let leadingRect  = testRectInFrame(&host.surfaceWnd, leading)
-        let trailingRect = testRectInFrame(&host.surfaceWnd, trailing)
+        let leadingRect  = testRectInFrame(ref host.surfaceWnd, leading)
+        let trailingRect = testRectInFrame(ref host.surfaceWnd, trailing)
         for rect in [leadingRect, trailingRect]
         {
             Swag.require(rect.y >= 0 and rect.bottom() <= strip)
@@ -299,7 +299,7 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: false, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -308,11 +308,11 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
     }
 
     var copies: u32
-    main.hookOnEvent = func|copies = &copies|(_, evt)->bool
+    main.hookOnEvent = func|copies = ref copies|(_, evt)->bool
     {
         if evt is CommandEvent as cmd where cmd.id == ActionCopyPaste.CopyAsImage
         {
-            copies[] += 1
+            deref copies += 1
             return true
         }
 
@@ -339,7 +339,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -366,7 +366,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host, caption: true)
+    let main = testSetupSurfaceMain(ref host, caption: true)
     defer
     {
         host.shutdown()
@@ -409,7 +409,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -432,7 +432,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -451,7 +451,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
     main.swapLibraryMode()
     Swag.require(not main.libraryMode and main.editArea.presentationOpacity == 1)
     Swag.require(main.editWnd.editView.hasFocus())
-    var fontSize: *PropertiesItem?
+    var fontSize: maybe *PropertiesItem
     for item in main.propWnd.grid.items where item!.typeValue.name == #nameof(FormText.fontSize)
     {
         fontSize = item
@@ -467,7 +467,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -487,7 +487,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
     Swag.require(size.text() == "72")
 
     host.paint(main)
-    var fontSize: *PropertiesItem?
+    var fontSize: maybe *PropertiesItem
     for item in main.propWnd.grid.items where item!.typeValue.name == #nameof(FormText.fontSize)
     {
         fontSize = item
@@ -505,7 +505,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
         var edited = host.render(main)
         capture.invalidateAllFormCaches()
         var fresh = host.render(main)
-        Pixel.Testing.assertImagesNear(&fresh, &edited, "surface.typed-size", {maxChannelDelta: 2})
+        Pixel.Testing.assertImagesNear(ref fresh, ref edited, "surface.typed-size", {maxChannelDelta: 2})
         edit.setFocus()
         edit.setText("24")
         host.keyPress(.Escape)
@@ -525,7 +525,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -564,7 +564,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
     defer g_MiniBarFonts.clear()
 
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -578,7 +578,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
     Swag.require(face.position.height == size.position.height and face.arrowPosition == size.arrowPosition)
     host.paint(main)
     host.pump()
-    var font: *PropertiesItem?
+    var font: maybe *PropertiesItem
     for item in main.propWnd.grid.items where item!.typeValue.name == #nameof(FormText.fontName)
     {
         font = item
@@ -638,7 +638,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -679,7 +679,7 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -749,7 +749,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
         .endCap      = .ArrowAnchor
     }
 
-    let editor = InPlaceEditWnd.create(capture, main, &host.surfaceWnd)
+    let editor = InPlaceEditWnd.create(capture, main, ref host.surfaceWnd)
     editor.setPosition(host.surfaceWnd.clientRect())
     editor.applyLayout()
     host.runFrames(1)
@@ -762,7 +762,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: true)
+    let editor = testSetupInPlace(ref host, dark: true)
     defer
     {
         g_Main?.libWnd.requestClose()
@@ -814,7 +814,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: false)
+    let editor = testSetupInPlace(ref host, dark: false)
     defer
     {
         g_Main?.libWnd.requestClose()
@@ -822,7 +822,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
         g_Main = null
     }
 
-    var pixelate: *Gui.IconButton?
+    var pixelate: maybe *Gui.IconButton
     for item in editor.bar.items
     {
         if item.wnd is Gui.IconButton as button where button.flags.has(.Radio) and
@@ -849,8 +849,8 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
     var start   = view.localToSurface(Math.Point{zone.x + 40 - view.scrollPos.x, zone.y + 40 - view.scrollPos.y})
     var end     = view.localToSurface(Math.Point{zone.x + 160 - view.scrollPos.x, zone.y + 90 - view.scrollPos.y})
     let surface = unwrap view.surface
-    surface.surfaceToScreen(&start)
-    surface.surfaceToScreen(&end)
+    surface.surfaceToScreen(ref start)
+    surface.surfaceToScreen(ref end)
     host.drag(start, end)
     Swag.require(capture.forms.count == count + 1)
     let made = capture.forms.back()
@@ -902,7 +902,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -912,7 +912,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 
     let capture = unwrap main.getCapture()
     let text    = assume cast(*FormText, capture.forms[0])
-    var view    = testBeginInlineText(&host, main, 0)
+    var view    = testBeginInlineText(ref host, main, 0)
     Swag.require(view.isEditingText() and text.editingText)
     Swag.require(view.textLines.count == 1 and view.inlineText() == "Theme")
 
@@ -933,7 +933,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     Swag.require(text.text == "Theme\nNotes")
 
     // Escape lets the words go: nothing changes, nothing is added to the history.
-    view = testBeginInlineText(&host, main, 0)
+    view = testBeginInlineText(ref host, main, 0)
     view.textLines[0].setText("Gone")
     Swag.require(view.textLineKey(view.textLines[0], .Escape, .None))
     Swag.require(not view.isEditingText() and text.text == "Theme\nNotes")
@@ -942,7 +942,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     capture.redo()
 
     // Backspace at the start of a line joins it to the line above.
-    view = testBeginInlineText(&host, main, 0)
+    view = testBeginInlineText(ref host, main, 0)
     let second = view.textLines[1]
     second.setSelection(0, 0)
     Swag.require(view.textLineKey(second, .Back, .None))
@@ -958,7 +958,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -970,7 +970,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     let step    = testAddStep(capture, 60, 60, 48, 48)
     step.index = 3
 
-    let view = testBeginInlineText(&host, main, 0)
+    let view = testBeginInlineText(ref host, main, 0)
     Swag.require(view.isEditingText() and step.editingText and view.inlineText() == "3")
     view.textLines[0].setText("7")
     Swag.require(view.textLineKey(view.textLines[0], .Return, .None))
@@ -980,7 +980,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 
     // A step that counts in letters takes a letter.
     step.typeIndex = .LetterUp
-    discard testBeginInlineText(&host, main, 0)
+    discard testBeginInlineText(ref host, main, 0)
     Swag.require(view.inlineText() == "C")
     view.textLines[0].setText("e")
     view.endTextEdit()
@@ -992,7 +992,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1006,7 +1006,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     text.rotate = 30
 
     // Halfway through, the form is turning; at the end it stands level.
-    let view  = testBeginInlineText(&host, main, 0)
+    let view  = testBeginInlineText(ref host, main, 0)
     let quick = main.themeMetrics().motion_QuickSeconds
     host.advanceAnimations(quick * 0.5)
     Swag.require(text.rotate > 0 and text.rotate < 30)
@@ -1020,7 +1020,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     host.finishAnimations()
     Swag.require(Math.abs(text.rotate - 30) < 0.01)
 
-    discard testBeginInlineText(&host, main, 0)
+    discard testBeginInlineText(ref host, main, 0)
     host.finishAnimations()
     view.textLines[0].setText("Turned")
     view.endTextEdit()
@@ -1033,7 +1033,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1051,7 +1051,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     for align, i in [FormTextAlign.LeftTop, FormTextAlign.Center, FormTextAlign.RightBottom]
     {
         text.alignHorz = align
-        discard testBeginInlineText(&host, main, 0)
+        discard testBeginInlineText(ref host, main, 0)
         lefts[i]  = view.textLines[0].position.x
         rights[i] = view.textLines[0].position.right()
         view.endTextEdit(keep: false)
@@ -1072,7 +1072,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1092,7 +1092,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 
         main.updateState()
         main.lens.open()
-        let sections = &main.lens.results.sections
+        let sections = ref main.lens.results.sections
         Swag.require(sections[0]!.entries.count == 8)
         Swag.require(sections[0]!.entries[0].id == ActionCapture.Area)
         Swag.require(sections[0]!.entries[1].id == ActionCapture.Record)
@@ -1120,7 +1120,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1161,7 +1161,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1233,7 +1233,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1265,7 +1265,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1285,7 +1285,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let window = testSetupEditorSurface(&host, true)
+    let window = testSetupEditorSurface(ref host, true)
     defer
     {
         window.libWnd.requestClose()
@@ -1322,7 +1322,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1358,7 +1358,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1381,7 +1381,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     Swag.require(main.miniBar.isLocallyVisible())
     Swag.require(bar.x >= picture.x and bar.right() <= picture.x + place.width)
 
-    var swatch: *IconButton?
+    var swatch: maybe *IconButton
     for item in main.miniBar.items
     {
         if item.wnd is IconButton as button where button.flags.has(.Popup)
@@ -1400,7 +1400,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     host.clickWnd(button)
     host.pump()
     host.finishAnimations()
-    let popover = unwrap testFindColorPopover(&host.surfaceWnd)
+    let popover = unwrap testFindColorPopover(ref host.surfaceWnd)
     let frame   = (unwrap popover.parent).surfaceRect()
     let anchor  = button.surfaceRect()
     Swag.require(not frame.intersects(anchor))
@@ -1411,7 +1411,7 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
 }
 
 // Returns the colour popover open under `wnd`, if any.
-internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
+internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
 {
     for child in wnd.children
     {
@@ -1435,7 +1435,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1459,7 +1459,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1480,11 +1480,11 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     Swag.require(button.name == appStrings().act_CaptureArea)
 
     var captures: u32
-    main.hookOnEvent = func|captures = &captures|(_, evt)->bool
+    main.hookOnEvent = func|captures = ref captures|(_, evt)->bool
     {
         if evt is CommandEvent as cmd where cmd.id == ActionCapture.Area
         {
-            captures[] += 1
+            deref captures += 1
             return true
         }
 
@@ -1505,7 +1505,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -1526,7 +1526,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: false)
+    let editor = testSetupInPlace(ref host, dark: false)
     defer
     {
         g_CaptureMedia = .Picture
@@ -1555,7 +1555,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     let kindButton = unwrap editor.kindButton
     Swag.require(kindButton.parent == editor.editWnd.editView)
     Swag.require(kindButton.position.bottom() < editor.editWnd.editView.getCaptureRect().y)
-    var markerButton: *IconButton?
+    var markerButton: maybe *IconButton
     for item in editor.bar.items
     {
         if item.wnd is IconButton as button where button.flags.has(.Radio) and
@@ -1574,9 +1574,9 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     // The fixed-width kind button opens a menu; choosing GIF keeps the annotations.
     let kindWidth = kindButton.position.width
     var chosen: bool
-    host.app.sigFrame += func|host = &host, chosen = &chosen|(_)
+    host.app.sigFrame += func|host = ref host, chosen = ref chosen|(_)
     {
-        if chosen[]
+        if deref chosen
         {
             return
         }
@@ -1589,7 +1589,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
         }
 
         Swag.require(host.clickPopupMenuItem(kindMenuId(.Animation)))
-        chosen[] = true
+        deref chosen = true
     }
 
     host.clickWnd(editor.kindButton)
@@ -1604,7 +1604,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     Swag.require(editor.capture.forms.count == forms)
 
     // The cursor option changes the capture setting.
-    var cursorChip: *IconButton?
+    var cursorChip: maybe *IconButton
     for item in editor.bar.items
     {
         if item.wnd is IconButton as chip where chip.textPosition == .Right and chip.flags.has(.Toggle) and chip.isEnabled()
@@ -1622,7 +1622,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 
     // The cadence is available at the zone, cycles through the offered rates, and feeds the
     // option used by the next recording.
-    var rateChip: *IconButton?
+    var rateChip: maybe *IconButton
     for item in editor.bar.items
     {
         if item.wnd is IconButton as chip where chip.toolTip == appStrings().tip_AimRate
@@ -1647,7 +1647,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     // Tab leaves the chosen capture kind unchanged; video is an explicit choice.
     var key = Gui.KeyEvent{kind: .Pressed, key: .Tab}
     g_Exit, g_GrabDone = false
-    editor.sendEvent(&key)
+    editor.sendEvent(ref key)
     Swag.require(g_CaptureMedia == .Animation and not g_Exit and not g_GrabDone)
     editor.setMedia(.Video)
     Swag.require(g_CaptureMedia == .Video and g_Exit and g_GrabDone)
@@ -1657,7 +1657,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     editor.setMedia(.Animation)
     g_Exit, g_GrabDone = false
     key.key = .Return
-    editor.sendEvent(&key)
+    editor.sendEvent(ref key)
     Swag.require(g_Exit and g_GrabDone)
 }
 
@@ -1667,7 +1667,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1683,26 +1683,26 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     host.finishAnimations()
 
     var swatches: Array!{*IconButton}
-    testCollectSwatches(main.propWnd.topLayout, &swatches)
+    testCollectSwatches(main.propWnd.topLayout, ref swatches)
     host.clickWnd(swatches[0])
     host.pump()
     host.finishAnimations()
 
-    var popover = unwrap testFindColorPopover(&host.surfaceWnd)
+    var popover = unwrap testFindColorPopover(ref host.surfaceWnd)
     var color   = popover.color
     color.a = 128
     popover.apply(color)
     host.runFrames(2)
-    Swag.require(testFindColorPopover(&host.surfaceWnd) != null)
+    Swag.require(testFindColorPopover(ref host.surfaceWnd) != null)
 
-    popover = unwrap testFindColorPopover(&host.surfaceWnd)
+    popover = unwrap testFindColorPopover(ref host.surfaceWnd)
     host.clickWnd(popover.swatches[5])
     host.runFrames(2)
-    Swag.require(testFindColorPopover(&host.surfaceWnd) != null)
+    Swag.require(testFindColorPopover(ref host.surfaceWnd) != null)
 
-    testClickViewCorner(&host, main)
+    testClickViewCorner(ref host, main)
     host.runFrames(2)
-    Swag.require(testFindColorPopover(&host.surfaceWnd) == null)
+    Swag.require(testFindColorPopover(ref host.surfaceWnd) == null)
 }
 
 // The colour popover of the bar over a selected form closes on a click outside it.
@@ -1710,7 +1710,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1726,7 +1726,7 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     main.updateState()
     host.finishAnimations()
 
-    var swatch: *IconButton?
+    var swatch: maybe *IconButton
     for item in main.miniBar.items
     {
         if item.wnd is IconButton as button where button.flags.has(.Popup)
@@ -1739,16 +1739,16 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     host.clickWnd(unwrap swatch)
     host.pump()
     host.finishAnimations()
-    let popover = unwrap testFindColorPopover(&host.surfaceWnd)
+    let popover = unwrap testFindColorPopover(ref host.surfaceWnd)
     var color   = popover.color
     color.a = 128
     popover.apply(color)
     host.runFrames(2)
-    Swag.require(testFindColorPopover(&host.surfaceWnd) != null)
+    Swag.require(testFindColorPopover(ref host.surfaceWnd) != null)
 
-    testClickViewCorner(&host, main)
+    testClickViewCorner(ref host, main)
     host.runFrames(2)
-    Swag.require(testFindColorPopover(&host.surfaceWnd) == null)
+    Swag.require(testFindColorPopover(ref host.surfaceWnd) == null)
 }
 
 // Clicks the top left corner of the edit view, away from the popovers and the selection.
@@ -1757,7 +1757,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
     let view = main.editWnd.editView
     let rect = view.surfaceRect()
     var pt   = Math.Point{rect.x + 8, rect.y + 8}
-    view.surface!.surfaceToScreen(&pt)
+    view.surface!.surfaceToScreen(ref pt)
     host.click(pt)
 }
 
@@ -1767,7 +1767,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false, caption: true)
     defer discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)
     let strip = main.taskStrip
     for language in [Gui.ReferenceLanguage, "fr"]
@@ -1781,8 +1781,8 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
             main.applyLayout()
 
             let capture  = assume cast(*IconButton, strip.leading.children[0])
-            let leading  = testRectInFrame(&host.surfaceWnd, strip.leading)
-            let trailing = testRectInFrame(&host.surfaceWnd, strip.trailing)
+            let leading  = testRectInFrame(ref host.surfaceWnd, strip.leading)
+            let trailing = testRectInFrame(ref host.surfaceWnd, strip.trailing)
             let title    = host.surfaceWnd.captionContentRect()
             Swag.require(capture.name.text == main.sendComputeCommandStateEvent(main.lastCaptureCommand()).name)
             Swag.require(not capture.flags.has(.IconOnly))
@@ -1822,7 +1822,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false, caption: true)
     defer discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)
     main.editMode = .Shape
     main.updateState()
@@ -1841,7 +1841,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1872,7 +1872,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1903,7 +1903,7 @@ internal func testClickViewCorner(host: *Gui.Testing.HeadlessHost, main: *MainWn
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()

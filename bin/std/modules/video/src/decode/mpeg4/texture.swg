@@ -26,7 +26,7 @@ private struct EscapeLimits
 private const IntraLimits: EscapeLimits = #run buildEscapeLimits(TcoefIntraLast, TcoefIntraRun, TcoefIntraLevel)
 private const InterLimits: EscapeLimits = #run buildEscapeLimits(TcoefInterLast, TcoefInterRun, TcoefInterLevel)
 
-private func buildEscapeLimits(lasts, runs: const [..] u8, levels: const [..] u16)->EscapeLimits
+private func buildEscapeLimits(lasts, runs: [..] const u8, levels: [..] const u16)->EscapeLimits
 {
     var result: #returntype
     for index in lasts.count
@@ -76,7 +76,7 @@ struct CoefficientPrefixes
 private var IntraPrefixes = #run buildCoefficientPrefixes(TcoefIntraLen, TcoefIntraCod, TcoefIntraRun, TcoefIntraLevel, TcoefIntraLast)
 private var InterPrefixes = #run buildCoefficientPrefixes(TcoefInterLen, TcoefInterCod, TcoefInterRun, TcoefInterLevel, TcoefInterLast)
 
-private func buildCoefficientPrefixes(lengths: const [..] u8, codes: const [..] u16, runs: const [..] u8, levels: const [..] u16, lasts: const [..] u8)->CoefficientPrefixes
+private func buildCoefficientPrefixes(lengths: [..] const u8, codes: [..] const u16, runs: [..] const u8, levels: [..] const u16, lasts: [..] const u8)->CoefficientPrefixes
 {
     var result: #returntype
     for index in lengths.count
@@ -110,11 +110,11 @@ private func buildCoefficientPrefixes(lengths: const [..] u8, codes: const [..] 
 }
 
 #[Swag.Inline]
-func coefficientPrefixes(inter: bool)->const *CoefficientPrefixes => inter ? &InterPrefixes : &IntraPrefixes
+func coefficientPrefixes(inter: bool)->*const CoefficientPrefixes => inter ? ref InterPrefixes : ref IntraPrefixes
 
 // The table path consumes the complete event, so it needs no fallible call or separate sign read.
 #[Swag.Inline]
-func readCoefficientPrefix(reader: *BitReader, prefixes: const *CoefficientPrefixes, result: *Coefficient)->bool
+func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefixes, result: *Coefficient)->bool
 {
     let at = reader.bitPos
     if at + 16 > reader.bitEnd
@@ -123,7 +123,7 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: const *CoefficientPrefi
     }
 
     let data   = unwrap reader.data + (at >> 3)
-    let word   = cast(u32, Swag.byteSwap(cast(const [*] u16, data)[0]))
+    let word   = cast(u32, Swag.byteSwap(cast([*] const u16, data)[0]))
     let offset = cast(u32, at & 7)
     let bits   = (word >> (7 - offset)) & 511
     var code   = prefixes.short[bits]
@@ -159,7 +159,7 @@ func readCoefficient(reader: *BitReader, inter: bool, result: *Coefficient)->boo
         reader.bitPos = mark
     }
 
-    let tree: const [..] s16 = inter ? TcoefInterTree : TcoefIntraTree
+    let tree: [..] const s16 = inter ? TcoefInterTree : TcoefIntraTree
     let entry = reader.decode(tree)
     if entry < 0
     {
@@ -167,9 +167,9 @@ func readCoefficient(reader: *BitReader, inter: bool, result: *Coefficient)->boo
     }
 
     let at = cast(u64, entry)
-    let lastOf:  const [..] u8  = inter ? TcoefInterLast : TcoefIntraLast
-    let runOf:   const [..] u8  = inter ? TcoefInterRun : TcoefIntraRun
-    let levelOf: const [..] u16 = inter ? TcoefInterLevel : TcoefIntraLevel
+    let lastOf:  [..] const u8  = inter ? TcoefInterLast : TcoefIntraLast
+    let runOf:   [..] const u8  = inter ? TcoefInterRun : TcoefIntraRun
+    let levelOf: [..] const u16 = inter ? TcoefInterLevel : TcoefIntraLevel
 
     result.last  = lastOf[at] != 0
     result.run   = cast(u32, runOf[at])
@@ -188,7 +188,7 @@ func readCoefficient(reader: *BitReader, inter: bool, result: *Coefficient)->boo
 // the run by the largest it codes for that level, and the third states both outright.
 private func readEscape(reader: *BitReader, inter: bool, result: *Coefficient)->bool fail
 {
-    let tree: const [..] s16 = inter ? TcoefInterTree : TcoefIntraTree
+    let tree: [..] const s16 = inter ? TcoefInterTree : TcoefIntraTree
 
     if reader.bit() == 0
     {
@@ -199,9 +199,9 @@ private func readEscape(reader: *BitReader, inter: bool, result: *Coefficient)->
         }
 
         let at = cast(u64, entry)
-        let lastOf:  const [..] u8  = inter ? TcoefInterLast : TcoefIntraLast
-        let runOf:   const [..] u8  = inter ? TcoefInterRun : TcoefIntraRun
-        let levelOf: const [..] u16 = inter ? TcoefInterLevel : TcoefIntraLevel
+        let lastOf:  [..] const u8  = inter ? TcoefInterLast : TcoefIntraLast
+        let runOf:   [..] const u8  = inter ? TcoefInterRun : TcoefIntraRun
+        let levelOf: [..] const u16 = inter ? TcoefInterLevel : TcoefIntraLevel
 
         result.last  = lastOf[at] != 0
         result.run   = cast(u32, runOf[at])
@@ -223,9 +223,9 @@ private func readEscape(reader: *BitReader, inter: bool, result: *Coefficient)->
         }
 
         let at = cast(u64, entry)
-        let lastOf:  const [..] u8  = inter ? TcoefInterLast : TcoefIntraLast
-        let runOf:   const [..] u8  = inter ? TcoefInterRun : TcoefIntraRun
-        let levelOf: const [..] u16 = inter ? TcoefInterLevel : TcoefIntraLevel
+        let lastOf:  [..] const u8  = inter ? TcoefInterLast : TcoefIntraLast
+        let runOf:   [..] const u8  = inter ? TcoefInterRun : TcoefIntraRun
+        let levelOf: [..] const u16 = inter ? TcoefInterLevel : TcoefIntraLevel
 
         result.last  = lastOf[at] != 0
         result.run   = cast(u32, runOf[at]) + runMax(inter, cast(u32, lastOf[at]), cast(u32, levelOf[at])) + 1

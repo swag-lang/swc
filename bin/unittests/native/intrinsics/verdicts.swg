@@ -2,13 +2,13 @@
 
 func condition(count: *s32)->bool
 {
-    count[] += 1
+    deref count += 1
     return true
 }
 
 func message(count: *s32)->string
 {
-    count[] += 10
+    deref count += 10
     return "verdict message"
 }
 
@@ -18,16 +18,16 @@ func message(count: *s32)->string
 func passingVerdicts()->s32
 {
     var count = 0
-    Swag.require(condition(&count), message(&count))
-    Swag.check(condition(&count), message(&count))
+    Swag.require(condition(ref count), message(ref count))
+    Swag.check(condition(ref count), message(ref count))
     return count
 }
 
 #[Swag.Safety(.Assert, false)]
-func requireNarrows(value: *s32?)->s32
+func requireNarrows(value: maybe *s32)->s32
 {
     Swag.require(value != null)
-    return value[]
+    return deref value
 }
 
 #test
@@ -36,7 +36,7 @@ func requireNarrows(value: *s32?)->s32
     #assert(Passing == 2)
     Swag.require(passingVerdicts() == 2)
     var value = 42
-    Swag.require(requireNarrows(&value) == 42)
+    Swag.require(requireNarrows(ref value) == 42)
 }
 
 // A failed check marks the running test and lets it go on. The JIT reports a failed check as an

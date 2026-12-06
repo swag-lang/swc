@@ -18,7 +18,7 @@ private struct Rect
 
 private struct Cursor
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     at:    u64
 }
 
@@ -31,13 +31,13 @@ private struct Raster
 }
 
 #[Swag.Inline]
-private func readU16(source: const [*] u8)->u16 => (cast(u16, source[0]) << 8) | source[1]
+private func readU16(source: [*] const u8)->u16 => (cast(u16, source[0]) << 8) | source[1]
 
-private func readCoordinate(source: const [*] u8)->s32 => cast(s32, cast #bit(s16, readU16(source)))
+private func readCoordinate(source: [*] const u8)->s32 => cast(s32, cast #bit(s16, readU16(source)))
 
 private impl Rect
 {
-    func read(source: const [*] u8)->Rect
+    func read(source: [*] const u8)->Rect
     {
         return {readCoordinate(source), readCoordinate(source + 2), readCoordinate(source + 4), readCoordinate(source + 6)}
     }
@@ -61,7 +61,7 @@ private impl Rect
 
 private impl Cursor
 {
-    mtd take(count: u64)->const [*] u8 fail
+    mtd take(count: u64)->[*] const u8 fail
     {
         if count > .bytes.count - .at
         {
@@ -80,7 +80,7 @@ private impl Cursor
         discard try .take(.at & 1)
     }
 
-    mtd takeRow(prefixBytes: u64)->const [..] u8 fail
+    mtd takeRow(prefixBytes: u64)->[..] const u8 fail
     {
         let prefix = try .take(prefixBytes)
         let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, readU16(prefix))
@@ -93,14 +93,14 @@ private impl Cursor
     }
 }
 
-private func hasVersion2(bytes: const [..] u8, offset: u64)->bool
+private func hasVersion2(bytes: [..] const u8, offset: u64)->bool
 {
     return bytes.count >= offset + 14 and
            readU16(bytes.buffer + offset + 10) == 0x0011 and
            readU16(bytes.buffer + offset + 12) == 0x02FF
 }
 
-private func hasCompleteRaster(bytes: const [..] u8, offset: u64, height: s32, prefixBytes: u64)->bool
+private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, prefixBytes: u64)->bool
 {
     var pos = offset
     for height
@@ -127,7 +127,7 @@ private func hasCompleteRaster(bytes: const [..] u8, offset: u64, height: s32, p
 
 private impl Raster
 {
-    func read(buffer: const [..] u8)->Raster fail
+    func read(buffer: [..] const u8)->Raster fail
     {
         var cursor: Cursor = {bytes: buffer}
         if not hasVersion2(buffer, 0)
@@ -236,7 +236,7 @@ private impl Raster
     }
 }
 
-private func(HAS_ALPHA: bool) writeRow(source: const [*] u8, target: [*] u8, width: u64)
+private func writeRow!{HAS_ALPHA: bool}(source: [*] const u8, target: [*] u8, width: u64)
 {
     const Channels = HAS_ALPHA ? 4_u64 : 3_u64
     let red   = source + (HAS_ALPHA ? width : 0)
@@ -278,7 +278,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"PICT - Macintosh QuickDraw", ".pict;.pct"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let raster   = try Raster.read(buffer)
         let hasAlpha = raster.channels == 4

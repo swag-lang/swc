@@ -48,7 +48,7 @@ private func filterWideLoopEdge(pixel: [*] u8, across, p0, q0: s32)->bool
     return true
 }
 
-private func filterKeyEdge(pixel: [*] u8, across: s32, width: u8, limits: const *LoopThresholds)
+private func filterKeyEdge(pixel: [*] u8, across: s32, width: u8, limits: *const LoopThresholds)
 {
     let p3         = cast(s32, pixel[-4 * across])
     let p2         = cast(s32, pixel[-3 * across])
@@ -103,14 +103,14 @@ private func filterKeyEdge(pixel: [*] u8, across: s32, width: u8, limits: const 
 }
 
 #[Swag.Inline]
-private func(Count: u32) loadLoopRow(source: const [*] u8)->Simd.S16x8
+private func loadLoopRow!{Count: u32}(source: [*] const u8)->Simd.S16x8
 {
-    let bits = Count == 4 ? cast(u64, cast(const [*] u32, source)[0]) : cast(const [*] u64, source)[0]
+    let bits = Count == 4 ? cast(u64, cast([*] const u32, source)[0]) : cast([*] const u64, source)[0]
     return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(bits))))
 }
 
 #[Swag.Inline]
-private func(Count: u32) storeLoopRow(destination: [*] u8, values: Simd.S16x8)
+private func storeLoopRow!{Count: u32}(destination: [*] u8, values: Simd.S16x8)
 {
     let bytes = Simd.packUnsigned(values, values)
     if Count == 4
@@ -124,7 +124,7 @@ private func(Count: u32) storeLoopRow(destination: [*] u8, values: Simd.S16x8)
 }
 
 #[Swag.Inline]
-private func narrowLoopMask(variation, left, right, delta, outerDelta: Simd.S16x8, limits: const *LoopThresholds)->Simd.U16x8
+private func narrowLoopMask(variation, left, right, delta, outerDelta: Simd.S16x8, limits: *const LoopThresholds)->Simd.U16x8
 {
     let inside = Simd.splat(cast(s16, limits.inside))
     return (max(variation, max(left, right)) <= inside) &
@@ -141,7 +141,7 @@ private func narrowLoopAdjustment(delta, outerDelta: Simd.S16x8, high: Simd.U16x
 }
 
 // Adjacent columns share thresholds and each lane filters its own narrow edge.
-private func(Count: u32) filterHorizontalNarrow(pixel: [*] u8, stride: s32, limits: const *LoopThresholds)
+private func filterHorizontalNarrow!{Count: u32}(pixel: [*] u8, stride: s32, limits: *const LoopThresholds)
 {
     const Lanes = (1_u32 << Count) - 1
     let p2 = loadLoopRow!{Count}(pixel - 3 * stride)
@@ -179,20 +179,20 @@ private func(Count: u32) filterHorizontalNarrow(pixel: [*] u8, stride: s32, limi
 }
 
 #[Swag.Inline]
-private func loadLoopEdgeBytes(source: const [*] u8)->Simd.U8x16
+private func loadLoopEdgeBytes(source: [*] const u8)->Simd.U8x16
 {
-    return cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, source)[0]))
+    return cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, source)[0]))
 }
 
 #[Swag.Inline]
-private func(Column: u32) widenLoopColumn(columns: Simd.U32x4)->Simd.S16x8
+private func widenLoopColumn!{Column: u32}(columns: Simd.U32x4)->Simd.S16x8
 {
     let bytes = cast #bit(Simd.U8x16, Simd.permute(columns, Simd.splat(Column)))
     return cast #bit(Simd.S16x8, Simd.widenLow(bytes))
 }
 
 // Four rows share thresholds. The low four lanes carry the same column across them.
-private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: const *LoopThresholds)
+private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: *const LoopThresholds)
 {
     let source = pixel - 4
     let row0   = loadLoopEdgeBytes(source)
@@ -241,7 +241,7 @@ private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: const *Loo
     cast([*] u32, output + stride * 3)[0] = rows[3]
 }
 
-private func(Masked: bool, PerSegment: bool) filterKeyPlane(data: [*] u8, stride, width, height, superblock: u32, chroma: bool, limits: const *LoopThresholds, mask: const *LoopEdgeGrid?)
+private func filterKeyPlane!{Masked: bool, PerSegment: bool}(data: [*] u8, stride, width, height, superblock: u32, chroma: bool, limits: *const LoopThresholds, mask: maybe *const LoopEdgeGrid)
 {
     for blockY in (height + superblock - 1) / superblock
     {
@@ -269,7 +269,7 @@ private func(Masked: bool, PerSegment: bool) filterKeyPlane(data: [*] u8, stride
                         if entry
                         {
                             let size       = PerSegment ? entry & LoopWidthMask : entry
-                            let edgeLimits = PerSegment ? &cast(const [*] LoopThresholds, limits)[entry >> LoopSegmentShift] : limits
+                            let edgeLimits = PerSegment ? ref cast([*] const LoopThresholds, limits)[entry >> LoopSegmentShift] : limits
                             let section    = pixels + cast(u64, segment * 4) * stride
                             if size == FilterWidth4
                             {
@@ -321,7 +321,7 @@ private func(Masked: bool, PerSegment: bool) filterKeyPlane(data: [*] u8, stride
                         if entry
                         {
                             let size       = PerSegment ? entry & LoopWidthMask : entry
-                            let edgeLimits = PerSegment ? &cast(const [*] LoopThresholds, limits)[entry >> LoopSegmentShift] : limits
+                            let edgeLimits = PerSegment ? ref cast([*] const LoopThresholds, limits)[entry >> LoopSegmentShift] : limits
                             let section    = pixels + segment * 4
                             if size == FilterWidth4
                             {
@@ -361,7 +361,7 @@ private func(Masked: bool, PerSegment: bool) filterKeyPlane(data: [*] u8, stride
     }
 }
 
-func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: const *LoopFilter, masks: const *KeyLoopMasks? = null)
+func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: *const LoopFilter, masks: maybe *const KeyLoopMasks = null)
 {
     let base  = cast(s32, filter.level)
     let delta = filter.deltaEnabled ? cast(s32, filter.refDeltas[0]) * (1 << (base >> 5)) : 0_s32
@@ -374,15 +374,15 @@ func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: const *Lo
     let limits = keyLoopThresholds(level, cast(s32, filter.sharpness))
     if masks
     {
-        filterKeyPlane!{true, false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits, &masks.luma)
-        filterKeyPlane!{true, false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, &masks.chroma)
-        filterKeyPlane!{true, false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, &masks.chroma)
+        filterKeyPlane!{true, false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, ref limits, ref masks.luma)
+        filterKeyPlane!{true, false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, ref masks.chroma)
+        filterKeyPlane!{true, false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, ref masks.chroma)
     }
     else
     {
-        filterKeyPlane!{false, false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits, null)
-        filterKeyPlane!{false, false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, null)
-        filterKeyPlane!{false, false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, null)
+        filterKeyPlane!{false, false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, ref limits, null)
+        filterKeyPlane!{false, false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, null)
+        filterKeyPlane!{false, false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, null)
     }
 }
 
@@ -394,7 +394,7 @@ private func keyLoopThresholds(level, sharpness: s32)->LoopThresholds
     return {inside: inside, edge: 2 * (level + 2) + inside, high: level >> 4}
 }
 
-func keySegmentFilterLevels(filter: const *LoopFilter, segmentation: const *Segmentation)->[8] u8
+func keySegmentFilterLevels(filter: *const LoopFilter, segmentation: *const Segmentation)->[8] u8
 {
     var result: [8] u8
     let base = cast(s32, filter.level)
@@ -414,15 +414,15 @@ func keySegmentFilterLevels(filter: const *LoopFilter, segmentation: const *Segm
     return result
 }
 
-func filterSegmentedKeyPicture(frame: *PlanarFrame, columns, rows: u32, sharpness: u8, levels: const *[8] u8, masks: const *KeyLoopMasks)
+func filterSegmentedKeyPicture(frame: *PlanarFrame, columns, rows: u32, sharpness: u8, levels: *const ([8] u8), masks: *const KeyLoopMasks)
 {
     var limits: [8] LoopThresholds
     for segment in limits.count
     {
-        limits[segment] = keyLoopThresholds(cast(s32, levels[][segment]), cast(s32, sharpness))
+        limits[segment] = keyLoopThresholds(cast(s32, (deref levels)[segment]), cast(s32, sharpness))
     }
 
-    filterKeyPlane!{true, true}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits[0], &masks.luma)
-    filterKeyPlane!{true, true}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits[0], &masks.chroma)
-    filterKeyPlane!{true, true}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits[0], &masks.chroma)
+    filterKeyPlane!{true, true}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, ref limits[0], ref masks.luma)
+    filterKeyPlane!{true, true}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits[0], ref masks.chroma)
+    filterKeyPlane!{true, true}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits[0], ref masks.chroma)
 }

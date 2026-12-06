@@ -207,7 +207,7 @@ impl IForm for FormCallout
 
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormCallout?, ptr) orelse null
+        let other = catch cast(maybe *FormCallout, ptr) orelse null
         if not other
         {
             return false
@@ -355,7 +355,7 @@ impl IForm for FormCallout
             let p0   = Math.Vector2{base.p0.x * z, base.p0.y * z}
             let p1   = Math.Vector2{base.p1.x * z, base.p1.y * z}
             let tip  = Math.Vector2{tipF.x * z, tipF.y * z}
-            FormCallout.buildOutline(&.tailPath, body, r, p0, p1, tip, base.edge)
+            FormCallout.buildOutline(ref .tailPath, body, r, p0, p1, tip, base.edge)
         }
         else
         {
@@ -364,7 +364,7 @@ impl IForm for FormCallout
 
         if bk.a
         {
-            painter.fillPath(&.tailPath, bk)
+            painter.fillPath(ref .tailPath, bk)
         }
 
         if .borderColor.a and bSize > 0
@@ -372,7 +372,7 @@ impl IForm for FormCallout
             var pen = Pen.createDash(.dashStyle, .borderColor, bSize)
             pen.joinStyle = .Round
             pen.borderPos = .Inside
-            painter.drawPath(&.tailPath, pen)
+            painter.drawPath(ref .tailPath, pen)
         }
 
         // Text (skip during hit-testing: the body triangles already cover the area, and while
@@ -427,7 +427,7 @@ impl IForm for FormCallout
         }
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmoRect.setupForForm(me)

@@ -1,10 +1,10 @@
 #global private
 
 // ============================================================================
-// Generic struct(T) with func(op: Swag.Operator) opBinary -- arithmetic ops
+// Generic struct with opBinary!{op: Swag.Operator} -- arithmetic ops
 // ============================================================================
 
-struct(T) GenBinaryPair
+struct GenBinaryPair!{T}
 {
     x: T
     y: T
@@ -12,7 +12,7 @@ struct(T) GenBinaryPair
 
 impl GenBinaryPair
 {
-    mtd(op: Swag.Operator) const opBinary(other: GenBinaryPair!{T})->GenBinaryPair!{T}
+    mtd const opBinary!{op: Swag.Operator}(other: GenBinaryPair!{T})->GenBinaryPair!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op
@@ -35,7 +35,7 @@ impl GenBinaryPair
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->GenBinaryPair!{T}
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->GenBinaryPair!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op

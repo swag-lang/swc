@@ -34,7 +34,7 @@ func sigArrayTestAddDelta(_: *s32, delta: s32)
 
 func sigArrayTestAppendA(value: *s32)
 {
-    value[] += 1
+    deref value += 1
     SigArrayTestTrace += "A"
 }
 
@@ -44,20 +44,20 @@ func sigArrayTestAppendA(value: *s32)
     var signal: SigArray!{func||(*s32)}
     Swag.require(signal.isEmpty())
 
-    signal += &sigArrayTestAdd
+    signal += ref sigArrayTestAdd
     signal += func(_: *s32) { SigArrayTestTotal += 10 }
     Swag.require(not signal.isEmpty())
     Swag.require(signal.count() == 2)
 
     var value = 3
     SigArrayTestTotal = 0
-    signal.call(&value)
+    signal.call(ref value)
     Swag.require(SigArrayTestTotal == 11)
 
     signal.disable()
     signal.disable()
     Swag.require(signal.isDisabled())
-    signal.call(&value)
+    signal.call(ref value)
     Swag.require(SigArrayTestTotal == 11)
 
     signal.enable()
@@ -66,7 +66,7 @@ func sigArrayTestAppendA(value: *s32)
     signal.enable()
     Swag.require(not signal.isDisabled())
     value = 4
-    signal.call(&value)
+    signal.call(ref value)
     Swag.require(SigArrayTestTotal == 22)
 
     signal.clear()
@@ -78,7 +78,7 @@ func sigArrayTestAppendA(value: *s32)
 #test
 {
     var signal: SigArray!{func||(*s32, s32)}
-    signal += &sigArrayTestAddDelta
+    signal += ref sigArrayTestAddDelta
     signal += func(_: *s32, delta: s32)
     {
         SigArrayTestTotal += delta * 10
@@ -86,7 +86,7 @@ func sigArrayTestAppendA(value: *s32)
 
     var value = 5
     SigArrayTestTotal = 0
-    signal.call(&value, 3)
+    signal.call(ref value, 3)
     Swag.require(SigArrayTestTotal == 33)
 }
 
@@ -98,13 +98,13 @@ func sigArrayTestAppendA(value: *s32)
     {
         if enabled
         {
-            value[] += cast(s32, delta)
+            deref value += cast(s32, delta)
         }
     }
 
     var value = 0
-    signal.call(&value, 7_s16, false)
-    signal.call(&value, 21_s16, true)
+    signal.call(ref value, 7_s16, false)
+    signal.call(ref value, 21_s16, true)
     Swag.require(value == 21)
 }
 
@@ -112,22 +112,22 @@ func sigArrayTestAppendA(value: *s32)
 #test
 {
     var signal: SigArray!{func||(*s32)}
-    signal += &sigArrayTestAppendA
+    signal += ref sigArrayTestAppendA
     signal += func(value: *s32)
     {
-        value[] *= 3
+        deref value *= 3
         SigArrayTestTrace += "B"
     }
 
     signal += func(value: *s32)
     {
-        value[] -= 2
+        deref value -= 2
         SigArrayTestTrace += "C"
     }
 
     var value = 4
     SigArrayTestTrace.clear()
-    signal.call(&value)
+    signal.call(ref value)
 
     Swag.require(value == 13)
     Swag.require(SigArrayTestTrace == "ABC")

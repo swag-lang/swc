@@ -1,28 +1,28 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T, U = string, V) MiddleDefaultBox
+struct MiddleDefaultBox!{T, U = string, V}
 {
     first:  T
     second: U
     third:  V
 }
 
-struct(N: s32 = 2, T) PrefixDefaultBuffer
+struct PrefixDefaultBuffer!{N: s32 = 2, T}
 {
     values: [N] T
 }
 
-func(U) functionLocalImplicitRenamedBox(value: U)->U
+func functionLocalImplicitRenamedBox!{U}(value: U)->U
 {
     struct Local
     {
@@ -34,7 +34,7 @@ func(U) functionLocalImplicitRenamedBox(value: U)->U
     return data.item.value
 }
 
-func(U, M: s32) functionLocalImplicitRenamedBuffer()->U
+func functionLocalImplicitRenamedBuffer!{U, M: s32}()->U
 {
     struct Local
     {
@@ -46,7 +46,7 @@ func(U, M: s32) functionLocalImplicitRenamedBuffer()->U
     return data.item.values[0]
 }
 
-func(A, B) functionLocalRenamedPartialBox(first: A, third: B)->B
+func functionLocalRenamedPartialBox!{A, B}(first: A, third: B)->B
 {
     struct Local
     {
@@ -57,7 +57,7 @@ func(A, B) functionLocalRenamedPartialBox(first: A, third: B)->B
     return data.item.third
 }
 
-func(U) functionLocalRenamedExplicitPrefixValue()->U
+func functionLocalRenamedExplicitPrefixValue!{U}()->U
 {
     struct Local
     {
@@ -69,21 +69,21 @@ func(U) functionLocalRenamedExplicitPrefixValue()->U
     return data.item.values[2]
 }
 
-func(T) functionReturnOnlyFactory(value: s32)->T
+func functionReturnOnlyFactory!{T}(value: s32)->T
 {
     return cast(T, value)
 }
 
-func(T) functionReturnOnlyForward(value: s32)->T
+func functionReturnOnlyForward!{T}(value: s32)->T
 {
     return functionReturnOnlyFactory(value)
 }
 
-struct(T) MethodTypeShadowHolder {}
+struct MethodTypeShadowHolder!{T} {}
 
 impl MethodTypeShadowHolder
 {
-    func(var T) localUsesMethodType(value: T)->T
+    func localUsesMethodType!{T}(value: T)->T
     {
         struct Local
         {
@@ -96,11 +96,11 @@ impl MethodTypeShadowHolder
     }
 }
 
-struct(T, N: s32) MethodConstShadowHolder {}
+struct MethodConstShadowHolder!{T, N: s32} {}
 
 impl MethodConstShadowHolder
 {
-    func(const N: s32) localUsesMethodConst(const me)->s32
+    func localUsesMethodConst!{N: s32}(const me)->s32
     {
         struct Local
         {

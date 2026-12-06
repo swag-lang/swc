@@ -66,7 +66,7 @@ func sizedOp(a: u32) { gOverU32 = a }
 var gOverPtrVal: s32 = 0
 
 func ptrOrVal(a: s32) { gOverPtrVal = a }
-func ptrOrVal(a: *s32) { gOverPtrVal = a[] }
+func ptrOrVal(a: *s32) { gOverPtrVal = deref a }
 
 #test
 {
@@ -74,7 +74,7 @@ func ptrOrVal(a: *s32) { gOverPtrVal = a[] }
     ptrOrVal(42)
     Swag.require(gOverPtrVal == 42)
     var x = 99
-    ptrOrVal(&x)
+    ptrOrVal(ref x)
     Swag.require(gOverPtrVal == 99)
 }
 
@@ -88,7 +88,7 @@ func combine(a: s32, b: s32)->s32 { return a + b }
 
 #test
 {
-    let result = applyOp(3, 4, &combine)
+    let result = applyOp(3, 4, ref combine)
     Swag.require(result == 7)
 }
 
@@ -112,8 +112,8 @@ impl MOverS
     Swag.require(gMOver0 == 1)
     Swag.require(gMOver1 == 42)
     // Static call style
-    MOverS.doIt(&s)
-    MOverS.doIt(&s, 99)
+    MOverS.doIt(ref s)
+    MOverS.doIt(ref s, 99)
     Swag.require(gMOver0 == 2)
     Swag.require(gMOver1 == 99)
 }

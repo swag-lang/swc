@@ -15,12 +15,12 @@ internal func isRangeInBounds(count, index, length: u64)->bool => index <= count
 // own. Writing 'count' is also how a caller truncates without dropping the elements, which
 // 'clear' and 'resize' deliberately do not do. So these fields stay writable, unlike the state
 // of a type that maintains an invariant across its fields.
-struct(T) Array
+struct Array!{T}
 {
     public
     {
-        allocator: IAllocator?     // The allocator used for memory operations.
-        buffer:    [*] T?          // Pointer to the contiguous memory block holding the elements.
+        allocator: maybe IAllocator     // The allocator used for memory operations.
+        buffer:    maybe [*] T          // Pointer to the contiguous memory block holding the elements.
         count:     u64             // The number of valid elements currently in the array.
         capacity:  u64             // The total number of elements that can be stored in the allocated buffer.
     }
@@ -34,7 +34,7 @@ impl Array
 
     // Returns a constant pointer to the first element, or null when no buffer is allocated.
     #[Inline]
-    mtd opData()->const *T? => .buffer
+    mtd opData()->maybe *const T => .buffer
 
     // Drops every element and releases the buffer.
     mtd opDrop() { .free() }
@@ -82,7 +82,7 @@ impl Array
 
     // Converts the array to an immutable slice over its elements.
     #[Inline]
-    mtd const opCast()->const [..] T => .toSlice()
+    mtd const opCast()->[..] const T => .toSlice()
 
     // Returns a mutable slice over the elements from `lower` to `upper`, both included.
     #[Inline]
@@ -96,7 +96,7 @@ impl Array
 
     // Returns the address of the element at `index`.
     #[Inline]
-    mtd const opIndexPtr(index: u64)->const *T
+    mtd const opIndexPtr(index: u64)->*const T
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
         return unwrap .buffer + index
@@ -121,7 +121,7 @@ impl Array
 
     // Applies a compound assignment such as `+=` or `-=` to the element at `index`.
     #[Inline]
-    mtd(op: Swag.Operator) opIndexAssign(index: u64, value: T)
+    mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: T)
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         let buffer = unwrap .buffer
@@ -131,7 +131,7 @@ impl Array
     // Replaces the content of the array with copies of the elements of `arr`.
     //
     // `arr` can borrow from this array.
-    mtd opSet(arr: const [..] T)
+    mtd opSet(arr: [..] const T)
         where Reflection.canCopy(T)
     {
         // Preserve an aliased source before clearing the destination.
@@ -181,7 +181,7 @@ impl Array
     // Visiting by address binds `item` to a mutable pointer. Otherwise a struct element is bound
     // through a constant pointer and any other element by value.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         if not .count
         {
@@ -199,7 +199,7 @@ impl Array
             }
             else if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, item = cast(const *T, element), index = visitIdx)
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
             }
             else
             {
@@ -210,25 +210,25 @@ impl Array
 
     // Visits every element in order through const borrows.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         if not .count
         {
             return
         }
 
-        let buffer = cast(const [*] T, unwrap .buffer)
+        let buffer = cast([*] const T, unwrap .buffer)
 
         for visitIdx in .count
         {
             let element = buffer + visitIdx
             #static if ptr
             {
-                #inject(stmt, item = cast(const *T, element), index = visitIdx)
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
             }
             else if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, item = cast(const *T, element), index = visitIdx)
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
             }
             else
             {
@@ -341,7 +341,7 @@ impl Array
     mtd toSlice()->[..] T => Swag.makeSlice(.buffer, .count)
 
     // Returns an immutable slice containing all elements of the array.
-    mtd const toSlice()->const [..] T => Swag.makeSlice(.buffer, .count)
+    mtd const toSlice()->[..] const T => Swag.makeSlice(.buffer, .count)
 
     // Returns the contiguous storage as a pointer the caller walks itself.
     //
@@ -489,10 +489,10 @@ impl Array
     }
 
     // Borrows an element for the containment check and copies it only when absent.
-    mtd addOnceBorrowed(value: const *T)
+    mtd addOnceBorrowed(value: *const T)
         where Reflection.canCopy(T)
     {
-        if .contains(value[])
+        if .contains(deref value)
         {
             return
         }
@@ -510,7 +510,7 @@ impl Array
         if .count == .capacity
         {
             var staged: T = #fwd value
-            .appendSlot()[] = #relocate staged
+            deref .appendSlot() = #relocate staged
             .count += 1
             return
         }
@@ -524,19 +524,19 @@ impl Array
     // Copies a borrowed value, which may be an element of this array.
     //
     // The source is saved before any growth invalidates it. The pointer is not retained.
-    mtd addBorrowed(value: const *T)
+    mtd addBorrowed(value: *const T)
         where Reflection.canCopy(T)
     {
         if .count == .capacity
         {
-            var staged = value[]
-            .appendSlot()[] = #relocate staged
+            var staged = deref value
+            deref .appendSlot() = #relocate staged
             .count += 1
             return
         }
 
         .initNewSlots(.count, 1)
-        .buffer![.count] = #nodrop value[]
+        .buffer![.count] = #nodrop deref value
         .count += 1
     }
 
@@ -544,7 +544,7 @@ impl Array
     {
         .grow(.count + 1)
         .initNewSlots(.count, 1)
-        return &.buffer![.count]
+        return ref .buffer![.count]
     }
 
     // Appends `num` uninitialized elements and returns the address of the first one.
@@ -591,13 +591,13 @@ impl Array
 
         // Growing and shifting both rewrite the storage `value` may live in, so take it out first.
         var staged: T = #fwd value
-        .insertSlot(index)[] = #relocate staged
+        deref .insertSlot(index) = #relocate staged
     }
 
     // Inserts a copy of a borrowed value, which may be an element of this array.
     //
     // The source is saved before growth or shifting invalidates it. The pointer is not retained.
-    mtd insertBorrowedAt(index: u64, value: const *T)
+    mtd insertBorrowedAt(index: u64, value: *const T)
         where Reflection.canCopy(T)
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
@@ -606,8 +606,8 @@ impl Array
             return .addBorrowed(value)
         }
 
-        var staged = value[]
-        .insertSlot(index)[] = #relocate staged
+        var staged = deref value
+        deref .insertSlot(index) = #relocate staged
     }
 
     private mtd insertSlot(index: u64)->*T
@@ -629,13 +629,13 @@ impl Array
             Memory.copyOverlapping(buffer + index + 1, buffer + index, #sizeof(T) * (.count - 1 - index))
         }
 
-        return &buffer[index]
+        return ref buffer[index]
     }
 
     // Inserts copies of the elements of `values` at `index`, shifting the following elements to the right.
     //
     // `values` can borrow from this array.
-    mtd insertAt(index: u64, values: const [..] T)
+    mtd insertAt(index: u64, values: [..] const T)
         where Reflection.canCopy(T)
     {
         let sourceCount = values.count
@@ -752,7 +752,7 @@ impl Array
     // Appends copies of the elements of `values` to the end of the array.
     //
     // `values` can be null or borrow from this array.
-    mtd add(values: const [..] T?)
+    mtd add(values: maybe [..] const T)
         where Reflection.canCopy(T)
     {
         let sourceCount = values.count
@@ -784,7 +784,7 @@ impl Array
             var destPtr = buffer + oldCount
             for index in sourceCount
             {
-                destPtr[] = #nodrop vals[index]
+                deref destPtr = #nodrop vals[index]
                 destPtr   += 1
             }
         }
@@ -845,7 +845,7 @@ impl Array
     // Removes the first element equal to `value` by moving the last element into its place.
     //
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
-    mtd(V) remove(value: V)
+    mtd remove!{V}(value: V)
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -922,7 +922,7 @@ impl Array
     // Removes the first element equal to `value`, preserving the order of the remaining elements.
     //
     // Does nothing when `value` is absent.
-    mtd(V) removeOrdered(value: V)
+    mtd removeOrdered!{V}(value: V)
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -934,7 +934,7 @@ impl Array
     }
 
     // Returns whether the array contains an element equal to `value`.
-    mtd(V) const contains(value: V)->bool => Slice.findLinear(.toSlice(), value) != Swag.U64.Max
+    mtd const contains!{V}(value: V)->bool => Slice.findLinear(.toSlice(), value) != Swag.U64.Max
 
     // Sorts the elements in ascending order.
     //
@@ -985,7 +985,7 @@ impl Array
     //
     // Asserts if the array is empty. Growth can invalidate the pointer. Inserting, removing, or
     // reordering elements can change which element occupies the first slot.
-    mtd const frontPtr()->const *T
+    mtd const frontPtr()->*const T
     {
         Swag.assert(.count > 0, "array is empty")
         return .opIndexPtr(0)
@@ -1014,7 +1014,7 @@ impl Array
     //
     // Asserts if the array is empty. Growth can invalidate the pointer. Inserting, removing, or
     // reordering elements can change which element occupies the last slot.
-    mtd const backPtr()->const *T
+    mtd const backPtr()->*const T
     {
         Swag.assert(.count > 0, "array is empty")
         return .opIndexPtr(.count - 1)
@@ -1045,7 +1045,7 @@ impl Array
 
 impl StrConv.IConvert for Array
 {
-    mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: string?)
+    mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
     {
         buf.addBytes("[")
         if .count

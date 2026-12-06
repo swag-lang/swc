@@ -25,33 +25,33 @@ func npcBoom() fail
     fail Swag.BaseError{"boom"}
 }
 
-func npcCheck(x: *s32?)->bool => x != null
+func npcCheck(x: maybe *s32)->bool => x != null
 
 // -----------------------------------------------------------------------------
 // Dead contracts: rejected.
 // -----------------------------------------------------------------------------
 
-func npcErrDeref(x: *s32?)->s32
+func npcErrDeref(x: maybe *s32)->s32
 {
-    return x[]     // swc-expected-error {{sema_err_nullable_deref}}
+    return deref x     // swc-expected-error {{sema_err_nullable_deref}}
 }
 
-func npcErrMember(v: *NpcItem?)->s32
+func npcErrMember(v: maybe *NpcItem)->s32
 {
     return v.value     // swc-expected-error {{sema_err_nullable_member_access}}
 }
 
-func npcErrIndex(s: [*] s32?)->s32
+func npcErrIndex(s: maybe [*] s32)->s32
 {
     return s[0]     // swc-expected-error {{sema_err_nullable_index}}
 }
 
-func npcErrCall(f: (func()->s32)?)->s32
+func npcErrCall(f: maybe func()->s32)->s32
 {
     return f()     // swc-expected-error {{sema_err_nullable_call}}
 }
 
-func npcErrInterface(i: INpcFace?)->s32
+func npcErrInterface(i: maybe INpcFace)->s32
 {
     return i.get()     // swc-expected-error {{sema_err_nullable_member_access}}
 }
@@ -61,17 +61,17 @@ func npcErrInterface(i: INpcFace?)->s32
 // -----------------------------------------------------------------------------
 
 // Null test first.
-func npcOkGuarded(x: *s32?)->s32
+func npcOkGuarded(x: maybe *s32)->s32
 {
     if x == null
     {
         return 0
     }
-    return x[]
+    return deref x
 }
 
 // Truthiness guard first.
-func npcOkTruthGuard(v: *NpcItem?)->s32
+func npcOkTruthGuard(v: maybe *NpcItem)->s32
 {
     if not v
     {
@@ -82,14 +82,14 @@ func npcOkTruthGuard(v: *NpcItem?)->s32
 
 // Explicit '!' assertion: the caller-visible contract moves to a runtime
 // panic, which is a deliberate choice.
-func npcOkAsserted(v: *NpcItem?)->s32
+func npcOkAsserted(v: maybe *NpcItem)->s32
 {
     return v!.value
 }
 
 // The first use hands the parameter to someone else: the body cannot be proven
 // fatal for null. The dereference itself still needs its own local proof.
-func npcOkDelegated(x: *s32?)->s32
+func npcOkDelegated(x: maybe *s32)->s32
 {
     if not npcCheck(x)
     {
@@ -99,28 +99,28 @@ func npcOkDelegated(x: *s32?)->s32
     {
         return 0
     }
-    return x[]
+    return deref x
 }
 
 // A failing exit can leave the function before the dereference.
-func npcOkFailFirst(x: *s32?)->s32 fail
+func npcOkFailFirst(x: maybe *s32)->s32 fail
 {
     try npcBoom()
-    return x![]
+    return deref unwrap x
 }
 
 // Dereference on one branch only: some executions never touch the parameter.
-func npcOkConditional(x: *s32?, use: bool)->s32
+func npcOkConditional(x: maybe *s32, use: bool)->s32
 {
     if use and x != null
     {
-        return x[]
+        return deref x
     }
     return 0
 }
 
 // Never used at all.
-func npcOkUnused(_: *s32?)->s32
+func npcOkUnused(_: maybe *s32)->s32
 {
     return 1
 }
@@ -132,39 +132,39 @@ func npcOkUnused(_: *s32?)->s32
 
 var g_npcStorage: s32
 
-func npcErrReturnNeverNull(c: bool)->*s32?     // swc-expected-error {{sema_err_nullable_return_contract}}
+func npcErrReturnNeverNull(c: bool)->maybe *s32     // swc-expected-error {{sema_err_nullable_return_contract}}
 {
     if c
     {
-        return &g_npcStorage
+        return ref g_npcStorage
     }
-    return &g_npcStorage
+    return ref g_npcStorage
 }
 
 // An explicit null return keeps the contract alive.
-func npcOkReturnNull(c: bool)->*s32?
+func npcOkReturnNull(c: bool)->maybe *s32
 {
     if c
     {
         return null
     }
-    return &g_npcStorage
+    return ref g_npcStorage
 }
 
 // Returning a nullable value keeps it alive too.
-func npcOkReturnNullable(x: *s32?)->*s32?
+func npcOkReturnNullable(x: maybe *s32)->maybe *s32
 {
     return x
 }
 
 // A fallible function is exempt: its 'catch' error path synthesizes null.
-func npcOkReturnFallible()->*s32? fail
+func npcOkReturnFallible()->maybe *s32 fail
 {
     if g_npcStorage == 0
     {
         fail Swag.BaseError{"boom"}
     }
-    return &g_npcStorage
+    return ref g_npcStorage
 }
 
 // -----------------------------------------------------------------------------
@@ -172,57 +172,57 @@ func npcOkReturnFallible()->*s32? fail
 // a dead qualifier.
 // -----------------------------------------------------------------------------
 
-func npcMayNull()->*s32? => null
+func npcMayNull()->maybe *s32 => null
 
-func npcFillPtrPtr(pp: *(*s32?))
+func npcFillPtrPtr(pp: *maybe *s32)
 {
-    pp[] = null
+    deref pp = null
 }
 
 func npcErrLocalNeverNull()->s32
 {
-    var p: *s32? = &g_npcStorage     // swc-expected-error {{sema_err_nullable_local_contract}}
+    var p: maybe *s32 = ref g_npcStorage     // swc-expected-error {{sema_err_nullable_local_contract}}
     if p == null
     {
         return 0
     }
-    return p[]
+    return deref p
 }
 
 // No initializer: the local defaults to null.
 func npcOkLocalDefaultsNull(use: bool)->s32
 {
-    var p: *s32?
+    var p: maybe *s32
     if use
     {
-        p = &g_npcStorage
+        p = ref g_npcStorage
     }
-    return p == null ? 0 : p[]
+    return p == null ? 0 : deref p
 }
 
 // Reassigned with a possibly-null value.
 func npcOkLocalNullableValue()->s32
 {
-    var p: *s32? = &g_npcStorage
+    var p: maybe *s32 = ref g_npcStorage
     p = npcMayNull()
-    return p == null ? 0 : p[]
+    return p == null ? 0 : deref p
 }
 
 // Explicit null assignment.
 func npcOkLocalNullAssign(c: bool)->s32
 {
-    var p: *s32? = &g_npcStorage
+    var p: maybe *s32 = ref g_npcStorage
     if c
     {
         p = null
     }
-    return p == null ? 0 : p[]
+    return p == null ? 0 : deref p
 }
 
 // Address escape: the callee may store null through it.
 func npcOkLocalEscaped()->s32
 {
-    var p: *s32? = &g_npcStorage
-    npcFillPtrPtr(&p)
-    return p == null ? 0 : p[]
+    var p: maybe *s32 = ref g_npcStorage
+    npcFillPtrPtr(ref p)
+    return p == null ? 0 : deref p
 }

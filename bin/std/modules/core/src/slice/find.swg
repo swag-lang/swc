@@ -3,7 +3,7 @@
 
 using Math
 
-private func findByte(values: const [*] u8, count: u64, value: u8)->u64
+private func findByte(values: [*] const u8, count: u64, value: u8)->u64
 {
     const VectorSize = #sizeof(Simd.U8x16)
     let needle = Simd.splat(value)
@@ -65,7 +65,7 @@ private func findByte(values: const [*] u8, count: u64, value: u8)->u64
 }
 
 #[Swag.Inline]
-private func verifyByteCandidates(values, subslice: const [*] u8, subCount, baseOffset: u64, candidateMask: u32)->u64
+private func verifyByteCandidates(values, subslice: [*] const u8, subCount, baseOffset: u64, candidateMask: u32)->u64
 {
     var mask = candidateMask
     while mask
@@ -86,7 +86,7 @@ private func verifyByteCandidates(values, subslice: const [*] u8, subCount, base
 //
 // The search is binary, so it takes logarithmic time. When several elements equal `value`, the
 // index of any one of them is returned. Returns `Swag.U64.Max` when `value` is absent.
-func(T, V) findSorted(values: const [..] T?, value: V)->u64
+func findSorted!{T, V}(values: maybe [..] const T, value: V)->u64
 {
     var lower = 0_u64
     var upper = values.count
@@ -124,7 +124,7 @@ func(T, V) findSorted(values: const [..] T?, value: V)->u64
 //
 // The search is linear, so the slice does not have to be sorted. Returns `Swag.U64.Max` when
 // `value` is absent.
-func findLinear(values: const [..] u8?, value: u8)->u64
+func findLinear(values: maybe [..] const u8, value: u8)->u64
 {
     let count = values.count
     if not count
@@ -135,9 +135,9 @@ func findLinear(values: const [..] u8?, value: u8)->u64
     return findByte(values!.buffer, count, value)
 }
 
-func(T, V) findLinear(values: const [..] T?, value: V)->u64
+func findLinear!{T, V}(values: maybe [..] const T, value: V)->u64
 {
-    for &v, i in values where v[] == value
+    for ref v, i in values where deref v == value
     {
         return i
     }
@@ -148,7 +148,7 @@ func(T, V) findLinear(values: const [..] T?, value: V)->u64
 // Returns the index where `subslice` first occurs in `values`, or `Swag.U64.Max` when it is absent.
 //
 // An empty `subslice` occurs at index 0.
-func findSubslice(values, subslice: const [..] u8)->u64
+func findSubslice(values, subslice: [..] const u8)->u64
 {
     let valueCount = values.count
     let subCount   = subslice.count
@@ -209,7 +209,7 @@ func findSubslice(values, subslice: const [..] u8)->u64
     return Swag.U64.Max
 }
 
-func(T) findSubslice(values: const [..] T, subslice: const [..] T)->u64
+func findSubslice!{T}(values: [..] const T, subslice: [..] const T)->u64
 {
     if not subslice.count
     {
@@ -234,14 +234,14 @@ func(T) findSubslice(values: const [..] T, subslice: const [..] T)->u64
 //
 // The search is binary, so it takes logarithmic time.
 #[Swag.ConstExpr]
-func(T, V) containsSorted(values: const [..] T?, value: V)->bool => findSorted(values, value) != Swag.U64.Max
+func containsSorted!{T, V}(values: maybe [..] const T, value: V)->bool => findSorted(values, value) != Swag.U64.Max
 
 // Returns whether the slice contains `value`.
 #[Swag.ConstExpr]
-func contains(values: const [..] u8?, value: u8)->bool => findLinear(values, value) != Swag.U64.Max
+func contains(values: maybe [..] const u8, value: u8)->bool => findLinear(values, value) != Swag.U64.Max
 
 #[Swag.ConstExpr]
-func(T, V) contains(values: const [..] T?, value: V)->bool
+func contains!{T, V}(values: maybe [..] const T, value: V)->bool
 {
     for v in values where v == value
     {
@@ -253,7 +253,7 @@ func(T, V) contains(values: const [..] T?, value: V)->bool
 
 // Returns whether two slices have the same length and equal elements.
 #[Swag.ConstExpr]
-func equals(dst, src: const [..] u8?)->bool
+func equals(dst, src: maybe [..] const u8)->bool
 {
     if dst.count != src.count
     {
@@ -269,7 +269,7 @@ func equals(dst, src: const [..] u8?)->bool
 }
 
 #[Swag.ConstExpr]
-func(T) equals(dst, src: const [..] T?)->bool
+func equals!{T}(dst, src: maybe [..] const T)->bool
 {
     if dst.count != src.count
     {

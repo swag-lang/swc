@@ -52,7 +52,7 @@ func declareShippingFees(baseFeeCents: s32)
 }
 
 #[Swag.Macro]
-func visitInvoiceLines(lines: const [..] InvoiceLine, stmt: #code(line: InvoiceLine, index: s32, lineTotalCents: s32))
+func visitInvoiceLines(lines: [..] const InvoiceLine, stmt: #code(line: InvoiceLine, index: s32, lineTotalCents: s32))
 {
     for idx in lines.count
     {
@@ -77,7 +77,7 @@ func tieredDiscount(subtotalExpr: #code->s32)->s32
     return 0
 }
 
-func buildInvoiceTotals(lines: const [..] InvoiceLine, expeditedShipping: bool)->InvoiceTotals
+func buildInvoiceTotals(lines: [..] const InvoiceLine, expeditedShipping: bool)->InvoiceTotals
 {
     declareInvoiceState()
     declareShippingFees(600)

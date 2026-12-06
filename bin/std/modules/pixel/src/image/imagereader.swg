@@ -77,7 +77,7 @@ public struct ImageSetInfo
 public interface IImageSetDecoder
 {
     // Indexes all images without decoding their pixels, borrowing `buffer` until the next open or destruction.
-    mtd open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
 
     // Decodes an indexed image rectangle, without animation compositing; any valid index may be requested.
     mtd readFrame(index: u32, options: DecodeOptions)->Image fail
@@ -100,8 +100,8 @@ impl ImageRegion
 
 interface IImageRegionDecoder
 {
-    mtd const supportsRegion(buffer: const [..] u8, index: u32)->bool
-    mtd const decodeRegion(buffer: const [..] u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+    mtd const supportsRegion(buffer: [..] const u8, index: u32)->bool
+    mtd const decodeRegion(buffer: [..] const u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
 }
 
 // Owns encoded input and decodes individual images through a format-neutral interface.
@@ -125,9 +125,9 @@ public struct ImageReader
     public readonly info: ImageSetInfo     // Indexed images; valid until close or replacement of the reader.
     bytes:                Array!{u8}
     mapping:              File.MappedRegion
-    decoder:              *void?
-    decoderType:          const *TypeInfoStruct?
-    decoderAllocator:     IAllocator?
+    decoder:              maybe *void
+    decoderType:          maybe *const TypeInfoStruct
+    decoderAllocator:     maybe IAllocator
     options:              DecodeOptions
     canvas:               Image
     previous:             Array!{u8}
@@ -136,7 +136,7 @@ public struct ImageReader
 
 impl ImageReader
 {
-    mtd const encoded()->const [..] u8
+    mtd const encoded()->[..] const u8
     {
         return .mapping.isOpen() ? .mapping.bytes() : .bytes.toSlice()
     }
@@ -190,7 +190,7 @@ impl ImageReader
         }
     }
 
-    mtd(SAVE: bool) copyPreviousRectangle(frame: ImageFrameInfo)
+    mtd copyPreviousRectangle!{SAVE: bool}(frame: ImageFrameInfo)
     {
         let bottom   = .canvas.height - frame.y - frame.height
         let stride   = cast(u64, .canvas.rowStride)
@@ -258,13 +258,13 @@ impl ImageReader
         let floor    = Math.floor(scaled)
         let fraction = scaled - floor
         let halfway  = splat(0.5_f32)
-        nearTie[] |= Math.abs(fraction - halfway) <= splat(0.0001220703125_f32)
+        deref nearTie |= Math.abs(fraction - halfway) <= splat(0.0001220703125_f32)
         let increment = fraction >= halfway
         return cast #bit(U32x4, truncateToS32(floor)) - increment
     }
 
     #[Swag.Inline]
-    func(SHIFT: u32) blendChannelLanes(source, behind: Math.Simd.U32x4, sourceAlpha, remainder, divisor: Math.Simd.F32x4, nearTie: *Math.Simd.U32x4)->Math.Simd.U32x4
+    func blendChannelLanes!{SHIFT: u32}(source, behind: Math.Simd.U32x4, sourceAlpha, remainder, divisor: Math.Simd.F32x4, nearTie: *Math.Simd.U32x4)->Math.Simd.U32x4
     {
         using Math.Simd
         let mask = splat(255_u32)
@@ -289,7 +289,7 @@ impl ImageReader
     }
 
     #[Swag.Inline]
-    func(Shift: u32) blendRgba8Channel(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
+    func blendRgba8Channel!{Shift: u32}(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
     {
         let sourceByte = (source >> Shift) & 255
         let behindByte = (behind >> Shift) & 255
@@ -323,9 +323,9 @@ impl ImageReader
                (((alpha + 127) / 255) << 24)
     }
 
-    func blendRgba8Row(source: const [*] u8, target: [*] u8, width: s32)
+    func blendRgba8Row(source: [*] const u8, target: [*] u8, width: s32)
     {
-        let input   = cast(const [*] u32, source)
+        let input   = cast([*] const u32, source)
         let output  = cast([*] u32, target)
         let zero    = Math.Simd.splat(0_u32)
         let maximum = Math.Simd.splat(255_u32)
@@ -345,7 +345,7 @@ impl ImageReader
             else
             {
                 var nearTie = zero
-                Math.Simd.store(output + x, blendRgba8Lanes(colors, behind, &nearTie))
+                Math.Simd.store(output + x, blendRgba8Lanes(colors, behind, ref nearTie))
 
                 // Floating-point contraction can change which side of a half-byte a lane lands on.
                 var pending = Math.Simd.bitmask(nearTie)
@@ -367,10 +367,10 @@ impl ImageReader
     }
 
     // Source-over on clear pixels only needs to discard RGB for fully transparent source pixels.
-    func copyOverTransparentRgba8(source: const [*] u8, target: [*] u8, width: s32)
+    func copyOverTransparentRgba8(source: [*] const u8, target: [*] u8, width: s32)
     {
         using Math.Simd
-        let input  = cast(const [*] u32, source)
+        let input  = cast([*] const u32, source)
         let output = cast([*] u32, target)
         let zero   = splat(0_u32)
         var x      = 0
@@ -481,7 +481,7 @@ public impl ImageReader
     // Unsupported or malformed input reports `fail`. Still-only registered decoders automatically appear as a one-image set. Limits
     // apply before frame decoding. The first frame represents animated containers;
     // icon containers retain their largest-entry representative selection.
-    func decode(fileName: string, bytes: const [..] u8, options: DecodeOptions = {})->ImageReader fail
+    func decode(fileName: string, bytes: [..] const u8, options: DecodeOptions = {})->ImageReader fail
     {
         if options.maxInputBytes and bytes.count > options.maxInputBytes
         {
@@ -500,7 +500,7 @@ public impl ImageReader
         return result
     }
 
-    internal mtd indexImages(decoderType: const *TypeInfoStruct, options: DecodeOptions) fail
+    internal mtd indexImages(decoderType: *const TypeInfoStruct, options: DecodeOptions) fail
     {
         .options          = options
         .decoderType      = decoderType
@@ -625,7 +625,7 @@ public impl ImageReader
             fail UnsupportedFormatError{"image does not support regional decoding"}
         }
 
-        let frame = &.info.frames[index]
+        let frame = ref .info.frames[index]
         if x < 0 or
            y < 0 or
            width <= 0 or
@@ -717,7 +717,7 @@ public impl ImageReader
         {
             if let decoder = gif
             {
-                try decoder.compositeFrame(cast(u32, replay), &.canvas)
+                try decoder.compositeFrame(cast(u32, replay), ref .canvas)
                 .canvas.metadata.clear()
             }
             else
@@ -735,14 +735,14 @@ public impl ImageReader
             var transparentBackground = .lastIndex < 0 and not .info.background.a
             if .lastIndex >= 0
             {
-                let prior = &.info.frames[cast(u32, .lastIndex)]
+                let prior = ref .info.frames[cast(u32, .lastIndex)]
                 switch prior.disposal
                 {
                 case .Keep:
                     break
 
                 case .Background:
-                    .clearRectangle(prior[])
+                    .clearRectangle(deref prior)
                     transparentBackground = not .info.background.a and
                                             prior.x == 0 and
                                             prior.y == 0 and
@@ -750,26 +750,26 @@ public impl ImageReader
                                             prior.height == .canvas.height
 
                 case .Previous:
-                    .copyPreviousRectangle!{false}(prior[])
+                    .copyPreviousRectangle!{false}(deref prior)
                 }
             }
 
             let current    = cast(u32, (.lastIndex + 1))
-            let descriptor = &.info.frames[current]
+            let descriptor = ref .info.frames[current]
             if descriptor.disposal == .Previous
             {
-                .copyPreviousRectangle!{true}(descriptor[])
+                .copyPreviousRectangle!{true}(deref descriptor)
             }
 
             if gif
             {
-                try gif.compositeFrame(current, &.canvas)
+                try gif.compositeFrame(current, ref .canvas)
                 .canvas.metadata.clear()
             }
             else
             {
                 let image = try multiple.readFrame(current, .options)
-                try .composite(descriptor[], image, transparentBackground)
+                try .composite(deref descriptor, image, transparentBackground)
                 .canvas.metadata = image.metadata
             }
 

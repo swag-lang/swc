@@ -18,13 +18,13 @@ by different `where` clauses.
 
 #test
 {
-    func(T) classify(value: T)->u8
+    func classify!{T}(value: T)->u8
         where T == s32 or T == s64
     {
         return 1
     }
 
-    func(T) classify(value: T)->u8
+    func classify!{T}(value: T)->u8
         where T == f32 or T == f64
     {
         return 2
@@ -71,7 +71,7 @@ impl IValue for ConstantValue
     mtd value()->s32 => 42
 }
 
-func(T) readValue(value: *T)->s32
+func readValue!{T}(value: *T)->s32
     where T is IValue
 {
     let view = cast(IValue, value)
@@ -81,8 +81,8 @@ func(T) readValue(value: *T)->s32
 #test
 {
     var value: ConstantValue
-    Swag.require(readValue(&value) == 42)
-    Swag.require(readValue!{ConstantValue}(&value) == 42)
+    Swag.require(readValue(ref value) == 42)
+    Swag.require(readValue!{ConstantValue}(ref value) == 42)
 }
 
 /**
@@ -93,7 +93,7 @@ when the constraint is clearer as ordinary control flow.
 
 #test
 {
-    func(T, U = T) sameTypePair(left: T, right: U)->U
+    func sameTypePair!{T, U = T}(left: T, right: U)->U
         where
         {
             if T == U
@@ -119,13 +119,13 @@ the compiler tries to instantiate the type.
 
 #test
 {
-    struct(T = f64) FloatPoint
+    struct FloatPoint!{T = f64}
         where T == f32 or T == f64
     {
         x, y: T
     }
 
-    struct(T, Rows: s32, Cols: s32 = Rows) SquareMatrix
+    struct SquareMatrix!{T, Rows: s32, Cols: s32 = Rows}
         where Rows > 0
         where Cols > 0
         where Rows == Cols
@@ -147,21 +147,21 @@ Method constraints can use a method's own generic parameters together with the
 generic arguments inherited from the surrounding generic struct instance.
 */
 
-struct(T, Count: s32) RefWindow
+struct RefWindow!{T, Count: s32}
 {
     values: [Count] T
 }
 
 impl RefWindow
 {
-    func(const Index: s32) at(const me)->T
+    func at!{Index: s32}(const me)->T
         where Index >= 0
         where Index < Count
     {
         return me.values[Index]
     }
 
-    func(U = T) sameSample(const me, other: U)->U
+    func sameSample!{U = T}(const me, other: U)->U
         where Count > 0
         where T == U
     {

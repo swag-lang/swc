@@ -12,7 +12,7 @@ struct NoSoundVoice
     frequencyRatio: f32 = 1
     isPlaying:      bool
     busCount:       u32
-    buses:          [16] (*Bus?)
+    buses:          [16] maybe *Bus
     samplesPlayed:  u64
 }
 
@@ -20,7 +20,7 @@ struct NoSoundBus
 {
     volume:      f32 = 1
     numChannels: u32
-    parent:      *Bus?
+    parent:      maybe *Bus
 }
 
 struct NoSoundDriverNative
@@ -43,7 +43,7 @@ impl Voice
 {
     func createNoSound(voice: *Voice, _ = VoiceCreateFlags.Default) fail
     {
-        voice.handle = cast(*void?, Memory.new!{NoSoundVoice}(voice.allocationAllocator))
+        voice.handle = cast(maybe *void, Memory.new!{NoSoundVoice}(voice.allocationAllocator))
         let file = unwrap voice.file
         switch file.encoding
         {
@@ -71,7 +71,7 @@ impl Voice
 
     mtd updateNoSound()->bool fail
     {
-        let handle = cast(*NoSoundVoice?, .handle)
+        let handle = cast(maybe *NoSoundVoice, .handle)
         if not handle or not handle.isPlaying
         {
             return false
@@ -101,7 +101,7 @@ impl Voice
 
     mtd playNoSound(_: u32 = 0) fail
     {
-        let handle = cast(*NoSoundVoice?, .handle)
+        let handle = cast(maybe *NoSoundVoice, .handle)
         if handle
         {
             handle.isPlaying = true
@@ -110,7 +110,7 @@ impl Voice
 
     mtd stopNoSound(_: u32 = 0) fail
     {
-        let handle = cast(*NoSoundVoice?, .handle)
+        let handle = cast(maybe *NoSoundVoice, .handle)
         if handle
         {
             handle.isPlaying = false
@@ -119,7 +119,7 @@ impl Voice
 
     mtd resetNoSound() fail
     {
-        let handle = cast(*NoSoundVoice?, .handle)
+        let handle = cast(maybe *NoSoundVoice, .handle)
         if handle
         {
             handle.isPlaying = false
@@ -128,7 +128,7 @@ impl Voice
 
     mtd playedFramesNoSound()->u64
     {
-        let handle = cast(*NoSoundVoice?, .handle)
+        let handle = cast(maybe *NoSoundVoice, .handle)
         return handle ? handle.samplesPlayed : 0
     }
 }
@@ -220,7 +220,7 @@ internal impl Voice
     }
 
     // Validates and records no-sound bus routing without producing audio.
-    mtd setRoutingNoSound(buses: const [..] *Bus) fail
+    mtd setRoutingNoSound(buses: [..] const (*Bus)) fail
     {
         if not .handle
         {
@@ -260,7 +260,7 @@ internal impl Voice
 
 impl Bus
 {
-    func createNoSound(bus: *Bus, numChannels: u32, parent: *Bus? = null) fail
+    func createNoSound(bus: *Bus, numChannels: u32, parent: maybe *Bus = null) fail
     {
         if parent and not parent.handle
         {
@@ -268,7 +268,7 @@ impl Bus
         }
 
         let handle = Memory.new!{NoSoundBus}(bus.allocationAllocator)
-        bus.handle         = cast(*void?, handle)
+        bus.handle         = cast(maybe *void, handle)
         handle.numChannels = numChannels
         handle.parent      = parent
     }

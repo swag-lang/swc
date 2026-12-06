@@ -72,16 +72,16 @@ to get the rule. There are no lifetime parameters, no borrow sigils and no owner
 the compiler infers what it needs from the code as written.
 
 ```swag
-func firstTwo()->const [..] u8
+func firstTwo()->[..] const u8
 {
     var buf: [4] u8
-    return cast(const [..] u8, buf)
+    return cast([..] const u8, buf)
 }
 ```
 
 ```text
 e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
-    return cast(const [..] u8, buf)
+    return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
 help: copy the data or keep 'buf' alive longer
@@ -158,7 +158,7 @@ reads and writes, so what the iterations share is on the page and not inferred.
 ```swag
 var squares: [16] u64
 
-parallel for |&squares| index in 16
+parallel for |ref squares| index in 16
 {
     squares[index] = index * index
 }

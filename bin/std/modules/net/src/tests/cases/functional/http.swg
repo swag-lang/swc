@@ -48,7 +48,7 @@ struct HttpResponseHeadersFixture
     server: *Http.Server
 }
 
-func receiveHttpBody(context: *void?, bytes: const [..] u8)->bool
+func receiveHttpBody(context: maybe *void, bytes: [..] const u8)->bool
 {
     let fixture = cast(*HttpBodyFixture, unwrap context)
     fixture.body.append(cast(string, bytes))
@@ -56,10 +56,10 @@ func receiveHttpBody(context: *void?, bytes: const [..] u8)->bool
     return fixture.proceed
 }
 
-func supplyHttpRequestBody(context: *void?, buffer: [..] u8)->u64
+func supplyHttpRequestBody(context: maybe *void, buffer: [..] u8)->u64
 {
     let fixture = cast(*HttpRequestBodyFixture, unwrap context)
-    let source  = cast(const [..] u8, fixture.body.toString())
+    let source  = cast([..] const u8, fixture.body.toString())
     let count   = Math.min(Math.min(buffer.count, 512), source.count - fixture.offset)
     Memory.copy(buffer.buffer, source.buffer + fixture.offset, count)
     fixture.offset += count
@@ -67,17 +67,17 @@ func supplyHttpRequestBody(context: *void?, buffer: [..] u8)->u64
     return count
 }
 
-func serveHttpPost(thread: const *Threading.Thread)
+func serveHttpPost(thread: *const Threading.Thread)
 {
     let fixture    = cast(*HttpPostServerFixture, unwrap thread.userParam)
     var connection = expect fixture.server.accept()
     let request    = expect connection.readRequest()
     Swag.require(request.method == "POST")
     fixture.body = String.from(cast(string, request.body.toSlice()))
-    expect connection.respond(200, cast(const [..] u8, "received"))
+    expect connection.respond(200, cast([..] const u8, "received"))
 }
 
-func serveHttpResponseHeaders(thread: const *Threading.Thread)
+func serveHttpResponseHeaders(thread: *const Threading.Thread)
 {
     let fixture    = cast(*HttpResponseHeadersFixture, unwrap thread.userParam)
     var connection = expect fixture.server.accept()
@@ -85,19 +85,19 @@ func serveHttpResponseHeaders(thread: const *Threading.Thread)
     let headers: [3] Http.Header = [{name: "X-Reply", value: "first"},
                                     {name: "X-Reply", value: "second"},
                                     {name: "Set-Cookie", value: "a=1"}]
-    expect connection.respond(200, cast(const [..] u8, "headers"), headers)
+    expect connection.respond(200, cast([..] const u8, "headers"), headers)
 }
 
-func rejectShortHttpPost(thread: const *Threading.Thread)
+func rejectShortHttpPost(thread: *const Threading.Thread)
 {
     let fixture    = cast(*HttpPostServerFixture, unwrap thread.userParam)
     var connection = expect fixture.server.accept()
     var error: Swag.Error
-    discard catch connection.readRequest() as error
+    discard catch connection.readRequest() into error
     fixture.bodyRejected = error.value() is Errors.InvalidFormatError or error.value() is NetworkError
 }
 
-func serveHttp(thread: const *Threading.Thread)
+func serveHttp(thread: *const Threading.Thread)
 {
     let fixture = cast(*HttpServerFixture, unwrap thread.userParam)
     var stream  = expect fixture.listener.accept()
@@ -113,7 +113,7 @@ func serveHttp(thread: const *Threading.Thread)
         fixture.request += cast(string, buffer[0 until count])
     }
 
-    let response = cast(const [..] u8, fixture.response)
+    let response = cast([..] const u8, fixture.response)
     var written  = 0_u64
     while written < response.count
     {
@@ -127,7 +127,7 @@ func serveHttp(thread: const *Threading.Thread)
     }
 }
 
-func serveHttpRedirect(thread: const *Threading.Thread)
+func serveHttpRedirect(thread: *const Threading.Thread)
 {
     let fixture = cast(*HttpRedirectFixture, unwrap thread.userParam)
     for index in 2
@@ -149,7 +149,7 @@ func serveHttpRedirect(thread: const *Threading.Thread)
         let response = index == 0 ?
                        "HTTP/1.1 302 Found\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n" :
                        "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nredirected"
-        let bytes   = cast(const [..] u8, response)
+        let bytes   = cast([..] const u8, response)
         var written = 0_u64
         while written < bytes.count
         {
@@ -168,9 +168,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 #test
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture  = HttpRedirectFixture{listener: &listener}
+    var fixture  = HttpRedirectFixture{listener: ref listener}
     var thread: Threading.Thread
-    expect thread.init(&serveHttpRedirect, &fixture)
+    expect thread.init(ref serveHttpRedirect, ref fixture)
     expect thread.start()
 
     let endpoint = expect listener.localEndpoint()
@@ -182,9 +182,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 #test
 {
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture = HttpResponseHeadersFixture{server: &server}
+    var fixture = HttpResponseHeadersFixture{server: ref server}
     var thread: Threading.Thread
-    expect thread.init(&serveHttpResponseHeaders, &fixture)
+    expect thread.init(ref serveHttpResponseHeaders, ref fixture)
     expect thread.start()
 
     let endpoint = expect server.localAddress()
@@ -214,9 +214,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     let response = "HTTP/1.1 302 Found\r\nLocation: /first\r\nLocation: /second\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture  = HttpServerFixture{listener: &listener, response: response}
+    var fixture  = HttpServerFixture{listener: ref listener, response: response}
     var thread: Threading.Thread
-    expect thread.init(&serveHttp, &fixture)
+    expect thread.init(ref serveHttp, ref fixture)
     expect thread.start()
 
     let endpoint = expect listener.localEndpoint()
@@ -238,13 +238,13 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 #test
 {
     var missingReader: Swag.Error
-    discard catch Http.post("localhost", 80, "/", false, {requestBodyLength: 1}) as missingReader
+    discard catch Http.post("localhost", 80, "/", false, {requestBodyLength: 1}) into missingReader
     Swag.require(missingReader.value() is Errors.BadParameterError)
 
     var framedHeader: Swag.Error
     var options:      Http.PostOptions
     options.headers.add({name: "Content-Length", value: "1"})
-    discard catch Http.post("localhost", 80, "/", false, options) as framedHeader
+    discard catch Http.post("localhost", 80, "/", false, options) into framedHeader
     Swag.require(framedHeader.value() is Errors.BadParameterError)
 }
 
@@ -253,20 +253,20 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var invalid: Swag.Error
     discard catch Http.Server.listen({address: [127, 0, 0, 1], port: 0},
-                                     {maxRequestsPerConnection: 2}) as invalid
+                                     {maxRequestsPerConnection: 2}) into invalid
     Swag.require(invalid.value() is Errors.BadParameterError)
 
     var options      = Http.ServerOptions{maxRequestsPerConnection: 2, idleTimeoutMs: 1000}
     var server       = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0}, options)
     var client       = expect TcpStream.connect(expect server.localAddress())
-    let firstRequest = cast(const [..] u8,
+    let firstRequest = cast([..] const u8,
                             "GET /one HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
     Swag.require(expect client.write(firstRequest) == firstRequest.count)
 
     var connection = expect server.accept()
     let first      = expect connection.readRequest()
     Swag.require(first.target == "/one")
-    expect connection.respond(200, cast(const [..] u8, "one"))
+    expect connection.respond(200, cast([..] const u8, "one"))
 
     var response: String
     var buffer:   [512] u8
@@ -279,12 +279,12 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 
     Swag.require(Utf8.indexOf(response.toString(), "Connection: keep-alive") != Swag.U64.Max)
 
-    let secondRequest = cast(const [..] u8,
+    let secondRequest = cast([..] const u8,
                              "GET /two HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
     Swag.require(expect client.write(secondRequest) == secondRequest.count)
     let second = expect connection.readRequest()
     Swag.require(second.target == "/two")
-    expect connection.respond(200, cast(const [..] u8, "two"))
+    expect connection.respond(200, cast([..] const u8, "two"))
 
     var finalResponse: String
     for
@@ -310,7 +310,7 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     var client     = expect TcpStream.connect(expect server.localAddress())
     var connection = expect server.accept()
     var error: Swag.Error
-    discard catch connection.readRequest() as error
+    discard catch connection.readRequest() into error
     Swag.require(error.value() is NetworkError)
 }
 
@@ -321,9 +321,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     let endpoint = expect listener.localEndpoint()
     var requestFinished: Sync.Event
     requestFinished.init(manual: false)
-    var fixture = HttpTimeoutFixture{listener: &listener, requestFinished: &requestFinished}
+    var fixture = HttpTimeoutFixture{listener: ref listener, requestFinished: ref requestFinished}
 
-    func stallHttp(thread: const *Threading.Thread)
+    func stallHttp(thread: *const Threading.Thread)
     {
         let peer   = cast(*HttpTimeoutFixture, unwrap thread.userParam)
         var stream = expect peer.listener.accept()
@@ -333,10 +333,10 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     }
 
     var thread: Threading.Thread
-    expect thread.init(&stallHttp, &fixture)
+    expect thread.init(ref stallHttp, ref fixture)
     expect thread.start()
     var error: Swag.Error
-    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {timeoutMs: 100}) as error
+    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {timeoutMs: 100}) into error
     requestFinished.signal()
     thread.wait()
     Swag.require(fixture.received)
@@ -358,9 +358,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 #test
 {
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture = HttpPostServerFixture{server: &server}
+    var fixture = HttpPostServerFixture{server: ref server}
     var thread: Threading.Thread
-    expect thread.init(&serveHttpPost, &fixture)
+    expect thread.init(ref serveHttpPost, ref fixture)
     expect thread.start()
 
     var requestBytes: String
@@ -372,8 +372,8 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     var requestBody = HttpRequestBodyFixture{body: #move requestBytes}
     let endpoint    = expect server.localAddress()
     let response    = expect Http.post("127.0.0.1", endpoint.port, "/upload", false, {requestBodyLength: requestBody.body.count,
-                                                                                      bodyReader: &supplyHttpRequestBody,
-                                                                                      requestContext: &requestBody})
+                                                                                      bodyReader: ref supplyHttpRequestBody,
+                                                                                      requestContext: ref requestBody})
     thread.wait()
     Swag.require(response.status == 200 and cast(string, response.body.toSlice()) == "received")
     Swag.require(fixture.body.toString() == requestBody.body.toString())
@@ -385,15 +385,15 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 #test
 {
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture = HttpPostServerFixture{server: &server}
+    var fixture = HttpPostServerFixture{server: ref server}
     var thread: Threading.Thread
-    expect thread.init(&rejectShortHttpPost, &fixture)
+    expect thread.init(ref rejectShortHttpPost, ref fixture)
     expect thread.start()
 
     var requestBody: HttpRequestBodyFixture
     let endpoint = expect server.localAddress()
     var error:       Swag.Error
-    discard catch Http.post("127.0.0.1", endpoint.port, "/upload", false, {requestBodyLength: 1, bodyReader: &supplyHttpRequestBody, requestContext: &requestBody}) as error
+    discard catch Http.post("127.0.0.1", endpoint.port, "/upload", false, {requestBodyLength: 1, bodyReader: ref supplyHttpRequestBody, requestContext: ref requestBody}) into error
     thread.wait()
     Swag.require(error.value() is NetworkError)
     Swag.require(fixture.bodyRejected)
@@ -403,14 +403,14 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var server   = HttpServerFixture{listener: &listener,
+    var server   = HttpServerFixture{listener: ref listener,
                                      response: "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nstreamed"}
     var thread: Threading.Thread
-    expect thread.init(&serveHttp, &server)
+    expect thread.init(ref serveHttp, ref server)
     expect thread.start()
 
     var received = HttpBodyFixture{proceed: true}
-    let response = expect Http.get("127.0.0.1", endpoint.port, "/", false, {bodyHandler: &receiveHttpBody, bodyContext: &received})
+    let response = expect Http.get("127.0.0.1", endpoint.port, "/", false, {bodyHandler: ref receiveHttpBody, bodyContext: ref received})
     thread.wait()
     Swag.require(response.status == 200 and response.body.isEmpty())
     Swag.require(received.body.toString() == "streamed" and received.calls > 0)
@@ -420,15 +420,15 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var server   = HttpServerFixture{listener: &listener,
+    var server   = HttpServerFixture{listener: ref listener,
                                      response: "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata"}
     var thread: Threading.Thread
-    expect thread.init(&serveHttp, &server)
+    expect thread.init(ref serveHttp, ref server)
     expect thread.start()
 
     var received = HttpBodyFixture{proceed: false}
     var error: Swag.Error
-    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {bodyHandler: &receiveHttpBody, bodyContext: &received}) as error
+    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {bodyHandler: ref receiveHttpBody, bodyContext: ref received}) into error
     thread.wait()
     Swag.require(error.value() is NetworkError)
     Swag.require(received.body.toString() == "data")
@@ -438,9 +438,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = HttpServerFixture{listener: &listener, response: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"}
+    var fixture  = HttpServerFixture{listener: ref listener, response: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"}
     var thread: Threading.Thread
-    expect thread.init(&serveHttp, &fixture)
+    expect thread.init(ref serveHttp, ref fixture)
     expect thread.start()
 
     let headers: [2] Http.Header = [{name: "X-Test", value: "yes"}, {name: "X_Test", value: "also"}]
@@ -460,14 +460,14 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     var options: Http.GetOptions
     options.headers.add(headers)
     var error: Swag.Error
-    discard catch Http.get("127.0.0.1", 80, "/", false, options) as error
+    discard catch Http.get("127.0.0.1", 80, "/", false, options) into error
     Swag.require(error.value() != null)
 }
 
 #test
 {
     var error: Swag.Error
-    discard catch Http.get("127.0.0.1", 80, "/resource#fragment", false) as error
+    discard catch Http.get("127.0.0.1", 80, "/resource#fragment", false) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -476,12 +476,12 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     var error:      Swag.Error
     var getOptions: Http.GetOptions
     getOptions.maxRedirects = 11
-    discard catch Http.get("127.0.0.1", 80, "/", false, getOptions) as error
+    discard catch Http.get("127.0.0.1", 80, "/", false, getOptions) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     var postOptions: Http.PostOptions
     postOptions.maxRedirects = 1
-    discard catch Http.post("127.0.0.1", 80, "/", false, postOptions) as error
+    discard catch Http.post("127.0.0.1", 80, "/", false, postOptions) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -490,7 +490,7 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     for path in ["/truncated%", "/truncated%2", "/bad%GG", "/café"]
     {
         var error: Swag.Error
-        discard catch Http.get("127.0.0.1", 1, path, false) as error
+        discard catch Http.get("127.0.0.1", 1, path, false) into error
         Swag.require(error.value() is Errors.BadParameterError)
     }
 }
@@ -499,13 +499,13 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = HttpServerFixture{listener: &listener, response: "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\n123456"}
+    var fixture  = HttpServerFixture{listener: ref listener, response: "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\n123456"}
     var thread: Threading.Thread
-    expect thread.init(&serveHttp, &fixture)
+    expect thread.init(ref serveHttp, ref fixture)
     expect thread.start()
 
     var error: Swag.Error
-    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {maxBodyBytes: 5}) as error
+    discard catch Http.get("127.0.0.1", endpoint.port, "/", false, {maxBodyBytes: 5}) into error
     thread.wait()
     Swag.require(error.value() is Errors.OverflowError)
 }
@@ -514,9 +514,9 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = HttpServerFixture{listener: &listener, response: "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"}
+    var fixture  = HttpServerFixture{listener: ref listener, response: "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"}
     var thread: Threading.Thread
-    expect thread.init(&serveHttp, &fixture)
+    expect thread.init(ref serveHttp, ref fixture)
     expect thread.start()
 
     let response = expect Http.get("127.0.0.1", endpoint.port, "/", false)
@@ -530,7 +530,7 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
     var client  = expect TcpStream.connect(expect server.localAddress())
-    let request = cast(const [..] u8,
+    let request = cast([..] const u8,
                        "POST /submit HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nX-Mode: test\r\n\r\ndata")
     Swag.require(expect client.write(request) == request.count)
     var connection = expect server.accept()
@@ -538,7 +538,7 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     Swag.require(parsed.method == "POST" and parsed.target == "/submit")
     Swag.require(parsed.body.count == 4 and cast(string, parsed.body.toSlice()) == "data")
     Swag.require(parsed.headers.count == 3 and parsed.headers[2].name == "X-Mode")
-    expect connection.respond(201, cast(const [..] u8, "created"))
+    expect connection.respond(201, cast([..] const u8, "created"))
     var response: String
     var buffer:   [256] u8
     for
@@ -562,15 +562,15 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
     var client  = expect TcpStream.connect(expect server.localAddress())
-    let request = cast(const [..] u8,
+    let request = cast([..] const u8,
                        "POST /chunks HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\nA\r\n0123456789\r\n1\r\n!\r\n0\r\n\r\n")
     Swag.require(expect client.write(request) == request.count)
     var connection = expect server.accept()
     let parsed     = expect connection.readRequest()
     Swag.require(cast(string, parsed.body.toSlice()) == "0123456789!")
     expect connection.beginChunkedResponse(200)
-    expect connection.writeBody(cast(const [..] u8, "first"))
-    expect connection.writeBody(cast(const [..] u8, "second"))
+    expect connection.writeBody(cast([..] const u8, "first"))
+    expect connection.writeBody(cast([..] const u8, "second"))
     expect connection.finishResponse()
     var response: String
     var buffer:   [512] u8
@@ -596,12 +596,12 @@ func serveHttpRedirect(thread: const *Threading.Thread)
 {
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
     var client  = expect TcpStream.connect(expect server.localAddress())
-    let request = cast(const [..] u8,
+    let request = cast([..] const u8,
                        "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n")
     Swag.require(expect client.write(request) == request.count)
     var connection = expect server.accept()
     var error: Swag.Error
-    discard catch connection.readRequest() as error
+    discard catch connection.readRequest() into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -617,11 +617,11 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     {
         var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
         var client  = expect TcpStream.connect(expect server.localAddress())
-        let request = cast(const [..] u8, requestText)
+        let request = cast([..] const u8, requestText)
         Swag.require(expect client.write(request) == request.count)
         var connection = expect server.accept()
         var error: Swag.Error
-        discard catch connection.readRequest() as error
+        discard catch connection.readRequest() into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -637,17 +637,17 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     {
         var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
         var client  = expect TcpStream.connect(expect server.localAddress())
-        let request = cast(const [..] u8, requestText)
+        let request = cast([..] const u8, requestText)
         Swag.require(expect client.write(request) == request.count)
         var connection = expect server.accept()
         var error: Swag.Error
-        discard catch connection.readRequest() as error
+        discard catch connection.readRequest() into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
     var client  = expect TcpStream.connect(expect server.localAddress())
-    let request = cast(const [..] u8, "GET / HTTP/1.0\r\n\r\n")
+    let request = cast([..] const u8, "GET / HTTP/1.0\r\n\r\n")
     Swag.require(expect client.write(request) == request.count)
     var connection = expect server.accept()
     let parsed     = expect connection.readRequest()
@@ -665,17 +665,17 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     {
         var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
         var client  = expect TcpStream.connect(expect server.localAddress())
-        let request = cast(const [..] u8, requestText)
+        let request = cast([..] const u8, requestText)
         Swag.require(expect client.write(request) == request.count)
         var connection = expect server.accept()
         var error: Swag.Error
-        discard catch connection.readRequest() as error
+        discard catch connection.readRequest() into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
     var client  = expect TcpStream.connect(expect server.localAddress())
-    let request = cast(const [..] u8,
+    let request = cast([..] const u8,
                        "GET /a/../encoded%2F?q=%2B HTTP/1.1\r\nHost: localhost\r\n\r\n")
     Swag.require(expect client.write(request) == request.count)
     var connection = expect server.accept()
@@ -691,6 +691,6 @@ func serveHttpRedirect(thread: const *Threading.Thread)
     server.close()
     server.close()
     var error: Swag.Error
-    discard catch TcpStream.connect(endpoint) as error
+    discard catch TcpStream.connect(endpoint) into error
     Swag.require(error.value() is NetworkError)
 }

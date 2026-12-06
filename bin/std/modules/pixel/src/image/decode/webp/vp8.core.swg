@@ -42,7 +42,7 @@ const VP8_DEQUANT_AC: [128] u16 = [
 
 struct Vp8Partition
 {
-    data:          const [*] u8?
+    data:          maybe [*] const u8
     size:          u32
     offset:        u32
     rangeM1:       u32
@@ -53,7 +53,7 @@ struct Vp8Partition
 
 impl Vp8Partition
 {
-    mtd init(data: const [*] u8, size: u32)
+    mtd init(data: [*] const u8, size: u32)
     {
         .data          = data
         .size          = size
@@ -70,7 +70,7 @@ impl Vp8Partition
         if remaining >= 8
         {
             // Keep seven bytes so the refill fits even when the buffer has seven live bits.
-            let word = cast(const [*] u64, (unwrap .data) + .offset)[0]
+            let word = cast([*] const u64, (unwrap .data) + .offset)[0]
             .bits     |= (Math.byteSwap(word) & 0xFFFFFFFFFFFFFF00_u64) >> (8 + .bitCount)
             .offset   += 7
             .bitCount += 56
@@ -252,7 +252,7 @@ struct Vp8FilterParam
 
 struct Vp8Decoder
 {
-    source:         const [*] u8?
+    source:         maybe [*] const u8
     size:           u32
     header:         Vp8FrameHeader
     mbWidth:        s32
@@ -294,7 +294,7 @@ struct Vp8Decoder
 
 func vp8Clip(value, minimum, maximum: s32)->s32 => Math.min(Math.max(value, minimum), maximum)
 
-func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8, displayedOnly = true) fail
+func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayedOnly = true) fail
 {
     if source.count < 10
     {
@@ -356,7 +356,7 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: const [..] u8, displayed
 
 func vp8ParseSegmentHeader(decoder: *Vp8Decoder)
 {
-    let part = &decoder.firstPart
+    let part = ref decoder.firstPart
     decoder.segmentHeader.useSegment = part.readBit(VP8_UNIFORM_PROB)
     if not decoder.segmentHeader.useSegment
     {
@@ -394,7 +394,7 @@ func vp8ParseSegmentHeader(decoder: *Vp8Decoder)
 
 func vp8ParseFilterHeader(decoder: *Vp8Decoder)
 {
-    let part = &decoder.firstPart
+    let part = ref decoder.firstPart
     decoder.filterHeader.simple    = part.readBit(VP8_UNIFORM_PROB)
     decoder.filterHeader.level     = cast(s8, part.readUint(VP8_UNIFORM_PROB, 6))
     decoder.filterHeader.sharpness = cast(u8, part.readUint(VP8_UNIFORM_PROB, 3))
@@ -453,7 +453,7 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
 
 func vp8ParseQuant(decoder: *Vp8Decoder)
 {
-    let part   = &decoder.firstPart
+    let part   = ref decoder.firstPart
     let baseQ0 = cast(s32, part.readUint(VP8_UNIFORM_PROB, 7))
     let dY1Dc  = part.readOptionalInt(VP8_UNIFORM_PROB, 4)
     let dY2Dc  = part.readOptionalInt(VP8_UNIFORM_PROB, 4)
@@ -527,7 +527,7 @@ func vp8ParseSkipProbability(decoder: *Vp8Decoder)
     }
 }
 
-func vp8CheckPartitions(decoder: const *Vp8Decoder) fail
+func vp8CheckPartitions(decoder: *const Vp8Decoder) fail
 {
     if decoder.firstPart.unexpectedEnd
     {

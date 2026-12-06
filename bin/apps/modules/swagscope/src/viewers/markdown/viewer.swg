@@ -36,11 +36,11 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "markdown"
         .staticName   = "Markdown"
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Markdown)
-        .create       = &createViewer
-        .options      = &addViewerOptions
+        .create       = ref createViewer
+        .options      = ref addViewerOptions
         .textual      = true
         .smokeFixture = "comprehensive.md"
         .addSelectors(".markdown;.md;.mdown;.mdwn;.mkd;.mkdn;.rmd")
@@ -338,29 +338,29 @@ func applyViewerStyle(view: *Markdown.View, themeIndex, widthIndex: u32, zoomPer
         style.blockMargins *= scale
     }
 
-    for &height in style.headingLineHeights
+    for ref height in style.headingLineHeights
     {
-        height[] *= scale
+        deref height *= scale
     }
 
-    for &width in style.headingRuleWidths where width[] > 0
+    for ref width in style.headingRuleWidths where deref width > 0
     {
-        width[] *= scale
+        deref width *= scale
     }
 
-    for &padding in style.headingRulePadding
+    for ref padding in style.headingRulePadding
     {
-        padding[] *= scale
+        deref padding *= scale
     }
 
-    for &spacing in style.headingTopSpacing
+    for ref spacing in style.headingTopSpacing
     {
-        spacing[] = cast(u32, Math.round(cast(f32, spacing[]) * scale))
+        deref spacing = cast(u32, Math.round(cast(f32, deref spacing) * scale))
     }
 
-    for &spacing in style.headingBottomSpacing
+    for ref spacing in style.headingBottomSpacing
     {
-        spacing[] = cast(u32, Math.round(cast(f32, spacing[]) * scale))
+        deref spacing = cast(u32, Math.round(cast(f32, deref spacing) * scale))
     }
 
     if applyColors
@@ -384,7 +384,7 @@ struct ZoomButton
     statistics:     TextStatistics
     hasStatistics:  bool
     services:       Viewer.HostServices
-    outline:        *DocumentOutline?
+    outline:        maybe *DocumentOutline
     history:        Viewer.History!{u64}     // Source offsets the reader left by choosing a heading.
 }
 
@@ -397,7 +397,7 @@ impl IWnd for ZoomButton
             return
         }
 
-        let error = .statisticsLoad.finish(&.statistics)
+        let error = .statisticsLoad.finish(ref .statistics)
         .hasStatistics = error.isEmpty()
         .reportStatistics()
     }
@@ -481,7 +481,7 @@ impl ZoomButton
         }
     }
 
-    mtd handleHistoryKey(evt: const *KeyEvent)->bool
+    mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
@@ -608,7 +608,7 @@ private func describeMarkdown(sheet: *InfoSheet, zoomButton: *ZoomButton)
     data.add(.Encoding, "UTF-8")
     if zoomButton.hasStatistics
     {
-        data.addTextStatistics(&zoomButton.statistics)
+        data.addTextStatistics(ref zoomButton.statistics)
     }
 
     data.describe(sheet)
@@ -704,7 +704,7 @@ func createViewer(host: Viewer.Host)
 
     view.userData       = zoomButton
     zoomButton.services = services
-    zoomButton.statisticsLoad.start(host.fileName(), &TextStatisticsCounter.loadUtf8, zoomButton)
+    zoomButton.statisticsLoad.start(host.fileName(), ref TextStatisticsCounter.loadUtf8, zoomButton)
     host.setInformation(func|zoomButton|(sheet) { describeMarkdown(sheet, zoomButton) })
 
     with var lifecycle: Viewer.LifecycleApi

@@ -47,7 +47,7 @@ func makeConstArrayString()->string
     func stringToConstBytes()->bool
     {
         let text: string = "ABCD"
-        let bytes        = cast(const [..] u8, text)
+        let bytes        = cast([..] const u8, text)
         return bytes.count == 4 and bytes[0] == 65_u8 and bytes[3] == 68_u8
     }
 
@@ -62,7 +62,7 @@ func makeConstArrayString()->string
         var data: [5] u8 = [72, 101, 108, 108, 111]
         let bytes        = cast([..] u8, data)
         let text         = cast(string, bytes)
-        let back         = cast(const [..] u8, text)
+        let back         = cast([..] const u8, text)
         return text == "Hello" and back.count == 5 and back[1] == 101_u8 and back[4] == 111_u8
     }
 

@@ -20,12 +20,12 @@ func invalidateAllocation(value: Thing, address: *void, operation: u32)->u64
     request.address = address
     switch operation
     {
-    case 0: allocator.free(&request)     // No caller size: the allocator must recover the extent.
+    case 0: allocator.free(ref request)     // No caller size: the allocator must recover the extent.
     case 1:
         // A stricter alignment forces relocation even when a cached larger block could grow in place.
         request.size      = 262144
         request.alignment = 128
-        allocator.realloc(&request)
+        allocator.realloc(ref request)
     }
     return value.value
 }
@@ -38,20 +38,20 @@ func invalidateAllocation(value: Thing, address: *void, operation: u32)->u64
     // Reuse of a larger reservation must not turn the relocation check into an in-place growth check.
     var cached: Swag.AllocatorRequest
     cached.size = 262144
-    allocator.alloc(&cached)
+    allocator.alloc(ref cached)
     Swag.require(cached.address != null)
-    allocator.free(&cached)
+    allocator.free(ref cached)
 
     for size in [3 * #sizeof(Thing), 131072_u64]
     {
         var request: Swag.AllocatorRequest
         request.size = size
-        allocator.alloc(&request)
+        allocator.alloc(ref request)
         let address = unwrap request.address
         defer
         {
             request.address = address
-            allocator.free(&request)
+            allocator.free(ref request)
         }
         let elements = cast([*] Thing, address)
         Swag.init(elements, 3)

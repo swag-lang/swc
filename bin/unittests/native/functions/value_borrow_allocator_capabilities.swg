@@ -16,13 +16,13 @@ func releaseBorrowedAllocation(value: AllocatorBorrowValue, request: *Swag.Alloc
 {
     let allocator = unwrap Swag.getContext().allocator
     var request   = Swag.AllocatorRequest{size: #sizeof(AllocatorBorrowValue)}
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     Swag.require(request.address != null)
     defer
     {
         if request.address
         {
-            allocator.free(&request)
+            allocator.free(ref request)
         }
     }
 
@@ -30,8 +30,8 @@ func releaseBorrowedAllocation(value: AllocatorBorrowValue, request: *Swag.Alloc
     Swag.init(value)
     value.value = 143
     var observed: u64
-    let caught = Swag.catchPanic(func|value, &request, &observed|() {
-        observed = releaseBorrowedAllocation(value[], &request)
+    let caught = Swag.catchPanic(func|value, ref request, ref observed|() {
+        observed = releaseBorrowedAllocation(deref value, ref request)
     })
     Swag.require(caught.raised == #hastag("Swag.AllocatorSafety"))
     if not caught.raised

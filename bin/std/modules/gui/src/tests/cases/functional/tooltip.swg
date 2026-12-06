@@ -9,7 +9,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(420, 200)
 
-    let btn = PushButton.create(&host.root, "Refresh", {20, 20, 100, 30})
+    let btn = PushButton.create(ref host.root, "Refresh", {20, 20, 100, 30})
     let lbl = showTip(btn, "Refresh")
 
     let tip = unwrap host.app.toolTip.current
@@ -31,7 +31,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(600, 300)
 
-    let btn = PushButton.create(&host.root, "Library", {20, 20, 100, 30})
+    let btn = PushButton.create(ref host.root, "Library", {20, 20, 100, 30})
     let lbl = showTip(btn, "Afficher la bibliothèque de captures et retrouver les images enregistrées pendant la session")
 
     let tip = unwrap host.app.toolTip.current
@@ -50,7 +50,7 @@ using Swag, Core, Pixel
     host.setup(600, 400)
 
     let long = longAnnotation()
-    let btn  = PushButton.create(&host.root, "Help", {20, 20, 100, 30})
+    let btn  = PushButton.create(ref host.root, "Help", {20, 20, 100, 30})
     let lbl  = showTip(btn, long.toString())
 
     let tip = unwrap host.app.toolTip.current
@@ -69,13 +69,13 @@ using Swag, Core, Pixel
     host.setup(240, 110)
 
     let long = longAnnotation()
-    let btn  = PushButton.create(&host.root, "Help", {10, 10, 60, 24})
+    let btn  = PushButton.create(ref host.root, "Help", {10, 10, 60, 24})
     let lbl  = showTip(btn, long.toString())
 
     assertPassiveAndFits(unwrap host.app.toolTip.current, lbl)
 }
 
-var g_LinkOwner: *Wnd?
+var g_LinkOwner: maybe *Wnd
 var g_LinkText:  String
 
 // A tip carrying a link is reachable, keeps its markup colors, and says which owner it came from.
@@ -84,7 +84,7 @@ var g_LinkText:  String
     var host: Testing.HeadlessHost
     host.setup(460, 220)
 
-    let btn = PushButton.create(&host.root, "Docs", {20, 20, 100, 30})
+    let btn = PushButton.create(ref host.root, "Docs", {20, 20, 100, 30})
     let lbl = showMarkupTip(btn, "Read <b>the guide</b> at <a>swag-lang.org</a> for the rest")
 
     assertPassiveAndFits(unwrap host.app.toolTip.current, lbl)
@@ -101,7 +101,7 @@ var g_LinkText:  String
     // The pointer may rest on it, which is what makes the link clickable; leaving ends it.
     host.app.toolTip.pointerMoved(btn, lbl)
     Swag.require(host.app.toolTip.current != null)
-    host.app.toolTip.pointerMoved(lbl, &host.root)
+    host.app.toolTip.pointerMoved(lbl, ref host.root)
     Swag.require(host.app.toolTip.current == null)
 
     host.app.toolTip.sigLinkActivated += func(owner, link)
@@ -122,7 +122,7 @@ var g_LinkText:  String
     var host: Testing.HeadlessHost
     host.setup(420, 200)
 
-    let btn = PushButton.create(&host.root, "Refresh", {20, 20, 100, 30})
+    let btn = PushButton.create(ref host.root, "Refresh", {20, 20, 100, 30})
     let lbl = showTip(btn, "Refresh")
 
     Swag.require(not lbl.name.hasUrl)
@@ -139,7 +139,7 @@ var g_LinkText:  String
 {
     var first: Testing.HeadlessHost
     first.setup(420, 200)
-    let btn = PushButton.create(&first.root, "Refresh", {20, 20, 100, 30})
+    let btn = PushButton.create(ref first.root, "Refresh", {20, 20, 100, 30})
     discard showTip(btn, "Refresh")
     Swag.require(first.app.toolTip.current != null)
     first.shutdown()
@@ -158,7 +158,7 @@ var g_LinkText:  String
     host.setup(420, 200)
     defer host.shutdown()
 
-    let stop = PushButton.create(&host.root, "Stop", {20, 20, 100, 30})
+    let stop = PushButton.create(ref host.root, "Stop", {20, 20, 100, 30})
     ToolTip.show(stop, stop.localToSurface(Math.Point{10, 10}), "Stop recording")
     Swag.require(host.app.toolTip.pending != null)
     stop.destroy()
@@ -167,7 +167,7 @@ var g_LinkText:  String
     host.app.toolTip.update(1)
     Swag.require(host.app.toolTip.current == null)
 
-    let pause = PushButton.create(&host.root, "Pause", {20, 20, 100, 30})
+    let pause = PushButton.create(ref host.root, "Pause", {20, 20, 100, 30})
     ToolTip.show(pause, pause.localToSurface(Math.Point{10, 10}), "Pause recording", 0_s)
     Swag.require(host.app.toolTip.current != null)
     pause.destroy()

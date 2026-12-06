@@ -8,7 +8,7 @@ struct RestrictedCommutativeBox
 impl RestrictedCommutativeBox
 {
     #[Swag.Commutative(.Mul)]
-    mtd(op: Swag.Operator) const opBinary(scalar: s32)->RestrictedCommutativeBox
+    mtd const opBinary!{op: Swag.Operator}(scalar: s32)->RestrictedCommutativeBox
         where op == .Mul or op == .Sub
     {
         #static switch op

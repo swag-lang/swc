@@ -7,7 +7,7 @@ using Core, Win32
 private func queryResponseHeaders(request: HINTERNET, response: *Response) fail
 {
     var length: u32
-    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, null, &length, null)
+    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, null, ref length, null)
     {
         let code = GetLastError()
         if code != ERROR_INSUFFICIENT_BUFFER
@@ -23,7 +23,7 @@ private func queryResponseHeaders(request: HINTERNET, response: *Response) fail
 
     var buffer: Array!{u16}
     buffer.resize(length / 2)
-    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, buffer.storage(), &length, null)
+    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, buffer.storage(), ref length, null)
     {
         fail NetworkError{code: cast(s32, GetLastError())}
     }
@@ -66,7 +66,7 @@ private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
         {
             var written: u32
             let count = cast(u32, read - offset)
-            if not WinHttpWriteData(request, &chunk[offset], count, &written)
+            if not WinHttpWriteData(request, ref chunk[offset], count, ref written)
             {
                 fail NetworkError{code: cast(s32, GetLastError())}
             }
@@ -144,7 +144,7 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
     }
 
     var responseTimeout = options.timeoutMs
-    if not WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &responseTimeout, #sizeof(u32))
+    if not WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, ref responseTimeout, #sizeof(u32))
     {
         fail NetworkError{code: cast(s32, GetLastError())}
     }
@@ -155,7 +155,7 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
         redirectPolicy = secure ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP : WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS
     }
 
-    if not WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, #sizeof(u32))
+    if not WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, ref redirectPolicy, #sizeof(u32))
     {
         fail NetworkError{code: cast(s32, GetLastError())}
     }
@@ -163,7 +163,7 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
     if options.maxRedirects > 0
     {
         var maximumRedirects = cast(u32, options.maxRedirects)
-        if not WinHttpSetOption(request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &maximumRedirects, #sizeof(u32))
+        if not WinHttpSetOption(request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, ref maximumRedirects, #sizeof(u32))
         {
             fail NetworkError{code: cast(s32, GetLastError())}
         }
@@ -187,19 +187,19 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
 
     var result: Response
     var statusSize = cast(u32, #sizeof(u32))
-    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, &result.status, &statusSize, null)
+    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, ref result.status, ref statusSize, null)
     {
         fail NetworkError{code: cast(s32, GetLastError())}
     }
 
-    try queryResponseHeaders(request, &result)
+    try queryResponseHeaders(request, ref result)
 
     var chunk: [8192] u8
     var bodyBytes = 0_u64
     while true
     {
         var received: u32
-        if not WinHttpReadData(request, &chunk[0], chunk.count, &received)
+        if not WinHttpReadData(request, ref chunk[0], chunk.count, ref received)
         {
             fail NetworkError{code: cast(s32, GetLastError())}
         }

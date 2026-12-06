@@ -23,16 +23,16 @@ struct RemoteFreeShared
     errors:     u32
 }
 
-func remoteFreeWorker(thread: const *Threading.Thread)
+func remoteFreeWorker(thread: *const Threading.Thread)
 {
     let shared = cast(*RemoteFreeShared, unwrap thread.userParam)
-    discard Swag.atomicAdd(&shared.ready, 1)
-    while Swag.atomicLoad(&shared.start) == 0
+    discard Swag.atomicAdd(ref shared.ready, 1)
+    while Swag.atomicLoad(ref shared.start) == 0
     {
         Threading.Thread.yield()
     }
 
-    let first = Swag.atomicAdd(&shared.nextWorker, 1) * (shared.addresses.count / 4)
+    let first = Swag.atomicAdd(ref shared.nextWorker, 1) * (shared.addresses.count / 4)
     for offset in shared.addresses.count / 4
     {
         let i       = first + offset
@@ -40,27 +40,27 @@ func remoteFreeWorker(thread: const *Threading.Thread)
         let bytes   = cast([*] u8, address)
         if bytes[0] != cast(u8, i) or bytes[63] != cast(u8, i ^ 0xA5)
         {
-            discard Swag.atomicAdd(&shared.errors, 1)
+            discard Swag.atomicAdd(ref shared.errors, 1)
         }
 
         var request: AllocatorRequest
         request.address = cast(*void, address)
         request.size    = 64
-        shared.allocator.free(&request)
+        shared.allocator.free(ref request)
         if (offset & 7) == 7
         {
             Threading.Thread.yield()
         }
     }
 
-    discard Swag.atomicAdd(&shared.done, 1)
+    discard Swag.atomicAdd(ref shared.done, 1)
 }
 
-func pageCommitWorker(thread: const *Threading.Thread)
+func pageCommitWorker(thread: *const Threading.Thread)
 {
     let shared = cast(*PageCommitShared, unwrap thread.userParam)
-    discard Swag.atomicAdd(&shared.ready, 1)
-    while Swag.atomicLoad(&shared.start) == 0
+    discard Swag.atomicAdd(ref shared.ready, 1)
+    while Swag.atomicLoad(ref shared.start) == 0
     {
         Threading.Thread.yield()
     }
@@ -74,7 +74,7 @@ func pageCommitWorker(thread: const *Threading.Thread)
         {
             var request: AllocatorRequest
             request.size = size
-            shared.allocator.alloc(&request)
+            shared.allocator.alloc(ref request)
             Swag.require(request.address != null)
             let bytes = cast([*] u8, request.address)
             bytes[0]        = cast(u8, i)
@@ -88,18 +88,18 @@ func pageCommitWorker(thread: const *Threading.Thread)
             let bytes = cast([*] u8, addresses[i])
             if bytes[0] != cast(u8, i) or bytes[size - 1] != cast(u8, (round & 255))
             {
-                discard Swag.atomicAdd(&shared.errors, 1)
+                discard Swag.atomicAdd(ref shared.errors, 1)
             }
 
             var request: AllocatorRequest
             request.address = cast(*void, addresses[i])
-            shared.allocator.free(&request)
+            shared.allocator.free(ref request)
         }
 
         Swag.releaseAllocatorThreadCache()
     }
 
-    discard Swag.atomicAdd(&shared.done, 1)
+    discard Swag.atomicAdd(ref shared.done, 1)
 }
 
 // Concurrent trim and statistics must not see a partially initialized page or release a segment being committed.
@@ -108,22 +108,22 @@ func pageCommitWorker(thread: const *Threading.Thread)
     var allocator: Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    var shared = PageCommitShared{allocator: &allocator}
+    var shared = PageCommitShared{allocator: ref allocator}
     var threads: [4] Threading.Thread
-    for &thread in threads
+    for ref thread in threads
     {
-        discard expect thread.init(&pageCommitWorker, &shared)
+        discard expect thread.init(ref pageCommitWorker, ref shared)
         discard expect thread.start()
     }
 
-    while Swag.atomicLoad(&shared.ready) != threads.count
+    while Swag.atomicLoad(ref shared.ready) != threads.count
     {
         Threading.Thread.yield()
     }
 
-    discard Swag.atomicExchange(&shared.start, 1)
+    discard Swag.atomicExchange(ref shared.start, 1)
 
-    while Swag.atomicLoad(&shared.done) != threads.count
+    while Swag.atomicLoad(ref shared.done) != threads.count
     {
         allocator.trim()
         let snapshot = allocator.stats()
@@ -132,7 +132,7 @@ func pageCommitWorker(thread: const *Threading.Thread)
         Threading.Thread.yield()
     }
 
-    for &thread in threads
+    for ref thread in threads
     {
         thread.wait()
     }
@@ -153,12 +153,12 @@ func pageCommitWorker(thread: const *Threading.Thread)
     allocator.setup()
     defer allocator.releaseAll()
 
-    var shared = RemoteFreeShared{allocator: &allocator}
+    var shared = RemoteFreeShared{allocator: ref allocator}
     for i in shared.addresses.count
     {
         var request: AllocatorRequest
         request.size = 64
-        shared.allocator.alloc(&request)
+        shared.allocator.alloc(ref request)
         Swag.require(request.address != null)
         let bytes = cast([*] u8, request.address)
         bytes[0]  = cast(u8, i)
@@ -169,18 +169,18 @@ func pageCommitWorker(thread: const *Threading.Thread)
     var threads: [4] Threading.Thread
     for i in threads.count
     {
-        discard expect threads[i].init(&remoteFreeWorker, &shared)
+        discard expect threads[i].init(ref remoteFreeWorker, ref shared)
         discard expect threads[i].start()
     }
 
-    while Swag.atomicLoad(&shared.ready) != threads.count
+    while Swag.atomicLoad(ref shared.ready) != threads.count
     {
         Threading.Thread.yield()
     }
 
-    discard Swag.atomicExchange(&shared.start, 1)
+    discard Swag.atomicExchange(ref shared.start, 1)
 
-    while Swag.atomicLoad(&shared.done) != threads.count
+    while Swag.atomicLoad(ref shared.done) != threads.count
     {
         allocator.trim()
         let snapshot = allocator.stats()
@@ -188,7 +188,7 @@ func pageCommitWorker(thread: const *Threading.Thread)
         Threading.Thread.yield()
     }
 
-    for &thread in threads
+    for ref thread in threads
     {
         thread.wait()
     }

@@ -76,7 +76,7 @@ impl EncodedImageStream
         .softMasks.add(#move mask)
     }
 
-    mtd const softMask()->const *EncodedSoftMask? => .softMasks.count ? .softMasks.storage() : null
+    mtd const softMask()->maybe *const EncodedSoftMask => .softMasks.count ? .softMasks.storage() : null
 
     mtd const byteCount()->u64
     {
@@ -88,7 +88,7 @@ impl EncodedImageStream
 
 private struct ImageResource
 {
-    allocator:          Swag.IAllocator?
+    allocator:          maybe Swag.IAllocator
     references:         s32 = 1
     pointMagnification: bool
     image:              Image
@@ -98,7 +98,7 @@ private struct ImageResource
 // A decoded page and the reader cache each own their references to read-only pixels.
 struct ImageReference
 {
-    private resource: *ImageResource?
+    private resource: maybe *ImageResource
 }
 
 impl ImageReference
@@ -126,7 +126,7 @@ impl ImageReference
     {
         if let shared = .resource
         {
-            Atomic.add(&shared.references, 1)
+            Atomic.add(ref shared.references, 1)
         }
     }
 
@@ -134,16 +134,16 @@ impl ImageReference
     {
         let shared = .resource
         .resource = null
-        if let resource = shared where Atomic.add(&resource.references, -1) == 1
+        if let resource = shared where Atomic.add(ref resource.references, -1) == 1
         {
             let allocator = resource.allocator
             Memory.delete(resource, allocator)
         }
     }
 
-    mtd const value()->const *Image? => .resource ? &.resource.image : null
+    mtd const value()->maybe *const Image => .resource ? ref .resource.image : null
 
-    mtd const encoded()->const *EncodedImageStream => &.resource!.encoded
+    mtd const encoded()->*const EncodedImageStream => ref .resource!.encoded
 
     mtd const permitsPointMagnification()->bool => .resource and .resource.pointMagnification
 
@@ -151,14 +151,14 @@ impl ImageReference
     mtd edit()->*Image
     {
         let shared = unwrap .resource
-        if Atomic.get(&shared.references) != 1
+        if Atomic.get(ref shared.references) != 1
         {
             var pixels = shared.image
-            me[] = #move create(#move pixels)
+            deref me = #move create(#move pixels)
         }
 
         .resource.encoded = {}
         .resource.pointMagnification = false
-        return &.resource.image
+        return ref .resource.image
     }
 }

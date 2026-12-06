@@ -74,7 +74,7 @@ enum ProbeStringState: string
     Busy = "busy"
 }
 
-enum ProbeArrayState: const [3] u32
+enum ProbeArrayState: [3] const u32
 {
     Idle = [1, 2, 3]
     Busy = [4, 5, 6]
@@ -95,7 +95,7 @@ var ReflectionRuntimeMethodCalls:  s32
 var ReflectionRuntimePointerCalls: s32
 
 #[FuncMeta("repeat", 2)]
-func(T, N: s32) makeRepeated(value: T)->[N] T
+func makeRepeated!{T, N: s32}(value: T)->[N] T
 {
     var result: [N] T
     for i in N
@@ -132,7 +132,7 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     }
 
     let pointedType = unwrap method.pointedType
-    let methodType  = assume cast(const *Swag.TypeInfoFunc, pointedType)
+    let methodType  = assume cast(*const Swag.TypeInfoFunc, pointedType)
     if method.name != "ping" or
        pointedType.kind != .Func or
        methodType.parameters.count != 1 or
@@ -146,7 +146,7 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
 
     var probe: ReflectionProbe = ReflectionProbe{x: seed}
     let ping   = cast(ReflectionProbePingFn, method.value)
-    let result = ping(&probe)
+    let result = ping(ref probe)
     ReflectionRuntimePointerCalls += 1
     return result == seed + 1
 }
@@ -182,11 +182,11 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     let type         = #typeof(ReflectionProbe)
     let fieldX       = Reflection.findField(type, "x")
     let fieldEnabled = Reflection.findField(type, "enabled")
-    let typeStruct   = assume cast(const *Swag.TypeInfoStruct, type)
+    let typeStruct   = assume cast(*const Swag.TypeInfoStruct, type)
 
-    Swag.require(assume cast (string?, Reflection.attributeValue(type, TypeMeta, "label")) == "probe")
+    Swag.require(assume cast (maybe string, Reflection.attributeValue(type, TypeMeta, "label")) == "probe")
     Swag.require(assume cast (s32, Reflection.attributeValue(type, TypeMeta, "priority")) == 3)
-    for &it in typeStruct.fields where it.name == "x"
+    for ref it in typeStruct.fields where it.name == "x"
     {
         Swag.require(Reflection.hasAttribute(it, FieldMeta))
         let attrib = unwrap Reflection.attribute(it, FieldMeta)
@@ -194,13 +194,13 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
         Swag.require(params.count == 2)
         Swag.require(params[0].name == "fieldAlias")
         Swag.require(params[1].name == "rank")
-        Swag.require(assume cast (string?, params[0].value) == "primary")
+        Swag.require(assume cast (maybe string, params[0].value) == "primary")
         Swag.require(assume cast (s32, params[1].value) == 7)
     }
 
-    Swag.require(assume cast (string?, Reflection.attributeValue(fieldX, FieldMeta, "fieldAlias")) == "primary")
+    Swag.require(assume cast (maybe string, Reflection.attributeValue(fieldX, FieldMeta, "fieldAlias")) == "primary")
     Swag.require(Reflection.attributeValue(fieldX, FieldMeta, "rank", 0) == 7)
-    Swag.require(assume cast (string?, Reflection.attributeValue(fieldEnabled, FieldMeta, "fieldAlias")) == "switch")
+    Swag.require(assume cast (maybe string, Reflection.attributeValue(fieldEnabled, FieldMeta, "fieldAlias")) == "switch")
     Swag.require(Reflection.attributeValue(fieldEnabled, FieldMeta, "rank", 0) == 0)
     Swag.require(Reflection.attributeValue(type, TypeMeta, "missing") == null)
 }
@@ -215,11 +215,11 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
 
     var readX:       s32
     var readEnabled: bool
-    var readLabel:   string?
+    var readLabel:   maybe string
 
-    Reflection.readFieldValue(&readX, fieldX, &probe)
-    Reflection.readFieldValue(&readEnabled, fieldEnabled, &probe)
-    Reflection.readFieldValue(&readLabel, fieldLabel, &probe)
+    Reflection.readFieldValue(ref readX, fieldX, ref probe)
+    Reflection.readFieldValue(ref readEnabled, fieldEnabled, ref probe)
+    Reflection.readFieldValue(ref readLabel, fieldLabel, ref probe)
 
     Swag.require(readX == 1)
     Swag.require(readEnabled)
@@ -229,9 +229,9 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     let newEnabled = false
     let newLabel   = "patched"
 
-    Reflection.writeFieldValue(&probe, fieldX, &newX)
-    Reflection.writeFieldValue(&probe, fieldEnabled, &newEnabled)
-    Reflection.writeFieldValue(&probe, fieldLabel, &newLabel)
+    Reflection.writeFieldValue(ref probe, fieldX, ref newX)
+    Reflection.writeFieldValue(ref probe, fieldEnabled, ref newEnabled)
+    Reflection.writeFieldValue(ref probe, fieldLabel, ref newLabel)
 
     Swag.require(probe.x == 42)
     Swag.require(not probe.enabled)
@@ -269,7 +269,7 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
 #test
 {
     let arrayType = #typeof(Array!{s32})
-    let arrayInfo = assume cast(const *Swag.TypeInfoStruct, arrayType)
+    let arrayInfo = assume cast(*const Swag.TypeInfoStruct, arrayType)
     Swag.require(Reflection.isDynamicArray(arrayType))
     Swag.require(Reflection.isGeneric(arrayType))
     Swag.require(arrayInfo.generics.count == 1)
@@ -318,7 +318,7 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     values.add("22222222222222222222222222222222")
     values.add("33333333333333333333333333333333")
 
-    Reflection.removeDynamicArrayElement(&values, #typeof(string), 1)
+    Reflection.removeDynamicArrayElement(ref values, #typeof(string), 1)
 
     Swag.require(values.count == 2)
     Swag.require(values[0] == "11111111111111111111111111111111")
@@ -363,7 +363,7 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     var src = CopyProbe{value: 77}
     var dst = CopyProbe{}
 
-    Reflection.assign(&dst, &src, #typeof(CopyProbe))
+    Reflection.assign(ref dst, ref src, #typeof(CopyProbe))
     Swag.require(dst.value == 77)
     Swag.require(dst.copied)
     Swag.require(not src.copied)
@@ -372,33 +372,33 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
 #test
 {
     let enumType  = #typeof(ProbeState)
-    let enumInfo  = assume cast(const *Swag.TypeInfoEnum, enumType)
+    let enumInfo  = assume cast(*const Swag.TypeInfoEnum, enumType)
     let enumValue = unwrap Reflection.enumValue(enumType, "Busy")
     var state     = ProbeState.Busy
     var invalidStateValue: u32 = 99
 
     Swag.require(Reflection.enumUnderlyingType(enumType) == u32)
     Swag.require(enumValue.name == "Busy")
-    Swag.require(cast(const *u32?, enumValue.value) != null)
-    Swag.require(cast(const *u32, enumValue.value)[] == 1)
-    Swag.require(Reflection.enumName(enumType, &state) == "ProbeState.Busy")
-    Swag.require(Reflection.enumName(enumType, &state, fullyQualified: false) == "Busy")
-    Swag.require(Reflection.hasDeclaredValue(enumType, &state))
-    Swag.require(not Reflection.hasDeclaredValue(enumType, &invalidStateValue))
+    Swag.require(cast(maybe *const u32, enumValue.value) != null)
+    Swag.require(deref cast(*const u32, enumValue.value) == 1)
+    Swag.require(Reflection.enumName(enumType, ref state) == "ProbeState.Busy")
+    Swag.require(Reflection.enumName(enumType, ref state, fullyQualified: false) == "Busy")
+    Swag.require(Reflection.hasDeclaredValue(enumType, ref state))
+    Swag.require(not Reflection.hasDeclaredValue(enumType, ref invalidStateValue))
     var stringState        = ProbeStringState.Busy
     var invalidStringState = "missing"
-    Swag.require(Reflection.hasDeclaredValue(#typeof(ProbeStringState), &stringState))
-    Swag.require(not Reflection.hasDeclaredValue(#typeof(ProbeStringState), &invalidStringState))
+    Swag.require(Reflection.hasDeclaredValue(#typeof(ProbeStringState), ref stringState))
+    Swag.require(not Reflection.hasDeclaredValue(#typeof(ProbeStringState), ref invalidStringState))
     var arrayState = ProbeArrayState.Busy
     var invalidArrayState: [3] u32 = [4, 5, 7]
-    Swag.require(Reflection.hasDeclaredValue(#typeof(ProbeArrayState), &arrayState))
-    Swag.require(not Reflection.hasDeclaredValue(#typeof(ProbeArrayState), &invalidArrayState))
-    Swag.require(Reflection.enumName(ProbeArrayState, &arrayState) == "ProbeArrayState.Busy")
-    Swag.require(Reflection.enumName(ProbeArrayState, &arrayState, fullyQualified: false) == "Busy")
+    Swag.require(Reflection.hasDeclaredValue(#typeof(ProbeArrayState), ref arrayState))
+    Swag.require(not Reflection.hasDeclaredValue(#typeof(ProbeArrayState), ref invalidArrayState))
+    Swag.require(Reflection.enumName(ProbeArrayState, ref arrayState) == "ProbeArrayState.Busy")
+    Swag.require(Reflection.enumName(ProbeArrayState, ref arrayState, fullyQualified: false) == "Busy")
     Swag.require(not Reflection.isFlagsEnum(enumType))
     Swag.require(Reflection.isFlagsEnum(#typeof(ProbeFlags)))
     Swag.require(enumInfo.attributes![0].type == EnumMeta)
-    Swag.require(assume cast (string?, Reflection.attributeValue(enumType, EnumMeta, "label")) == "state")
+    Swag.require(assume cast (maybe string, Reflection.attributeValue(enumType, EnumMeta, "label")) == "state")
 }
 
 #test
@@ -408,22 +408,22 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     let attrs    = Reflection.attributes(enumType, EnumMeta)
     Swag.require(attrs.count == 1)
     let params = unwrap attrs[0].params
-    Swag.require(assume cast (string?, params[0].value) == "flags")
+    Swag.require(assume cast (maybe string, params[0].value) == "flags")
 }
 
 #test
 {
     let funcType = #typeof(makeRepeated!{u16, 3})
-    let funcInfo = assume cast(const *Swag.TypeInfoFunc, funcType)
+    let funcInfo = assume cast(*const Swag.TypeInfoFunc, funcType)
     Swag.require(Reflection.isGeneric(funcType))
     Swag.require(funcInfo.generics.count == 2)
     let generics = unwrap funcInfo.generics
     Swag.require(generics[0].pointedType == u16)
     Swag.require(generics[1].pointedType == s32)
-    Swag.require(cast(const *s32?, generics[1].value) != null)
-    Swag.require((cast(const *s32, unwrap generics[1].value)[]) == 3)
+    Swag.require(cast(maybe *const s32, generics[1].value) != null)
+    Swag.require((deref cast(*const s32, unwrap generics[1].value)) == 3)
     Swag.require(funcInfo.attributes![0].type == FuncMeta)
-    Swag.require(assume cast (string?, Reflection.attributeValue(funcType, FuncMeta, "label")) == "repeat")
+    Swag.require(assume cast (maybe string, Reflection.attributeValue(funcType, FuncMeta, "label")) == "repeat")
     Swag.require(assume cast (s32, Reflection.attributeValue(funcType, FuncMeta, "arity")) == 2)
 }
 
@@ -443,9 +443,9 @@ enum ProbeAccess: u8
     var none      = ProbeAccess.None
     var read      = ProbeAccess.Read
     var readWrite = ProbeAccess.ReadWrite
-    Swag.require(Reflection.enumName(ProbeAccess, &none, fullyQualified: false) == "None")
-    Swag.require(Reflection.enumName(ProbeAccess, &read, fullyQualified: false) == "Read")
-    Swag.require(Reflection.enumName(ProbeAccess, &readWrite, fullyQualified: false) == "Read | Write")
+    Swag.require(Reflection.enumName(ProbeAccess, ref none, fullyQualified: false) == "None")
+    Swag.require(Reflection.enumName(ProbeAccess, ref read, fullyQualified: false) == "Read")
+    Swag.require(Reflection.enumName(ProbeAccess, ref readWrite, fullyQualified: false) == "Read | Write")
 }
 
 namespace ReflectionBareA

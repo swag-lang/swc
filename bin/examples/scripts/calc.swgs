@@ -8,7 +8,7 @@ late var g_Edit:    *EditBox
 var g_ComputeValue: s64
 var g_CurValue:     s64
 var g_Op:           String
-var g_Error:        string?
+var g_Error:        maybe string
 var g_Start:        bool = true
 
 func enter(str: string)
@@ -133,5 +133,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(354, 369, title: "Calculator", hook: &onEvent, canSize: false)
+    try runExample(354, 369, title: "Calculator", hook: ref onEvent, canSize: false)
 }

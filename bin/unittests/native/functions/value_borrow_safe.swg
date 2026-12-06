@@ -12,7 +12,7 @@ func read(value: Value)->u64
 }
 
 #[Swag.NoInline]
-func readAlias(value: Value, target: const *Value)->u64
+func readAlias(value: Value, target: *const Value)->u64
 {
     return value.a + target.a
 }
@@ -26,7 +26,7 @@ func readMutableAlias(value: Value, target: *Value)->u64
 #[Swag.NoInline]
 func writeOther(value: Value, other: *u64)->u64
 {
-    other[] = 12
+    deref other = 12
     return value.a
 }
 
@@ -35,9 +35,9 @@ func accepted()->u64
     var value: Value = Value{a: 1, b: 2, c: 3}
     var other: u64
     let first        = read(value)
-    let second       = readAlias(value, &value)
-    let third        = readMutableAlias(value, &value)
-    let fourth       = writeOther(value, &other)
+    let second       = readAlias(value, ref value)
+    let third        = readMutableAlias(value, ref value)
+    let fourth       = writeOther(value, ref other)
     return first + second + third + fourth + other
 }
 
@@ -51,19 +51,19 @@ func cValue(value: Value, target: *Value)->u64
 func cCopy()->u64
 {
     var value: Value = Value{a: 1, b: 2, c: 3}
-    return cValue(value, &value)
+    return cValue(value, ref value)
 }
 
 #[Swag.NoInline]
-func sameStorage(value: Value, expected: const *Value)->bool
+func sameStorage(value: Value, expected: *const Value)->bool
 {
-    return &value == expected
+    return ref value == expected
 }
 
 func zeroCopy()->bool
 {
     var value: Value = Value{a: 1, b: 2, c: 3}
-    return sameStorage(value, &value)
+    return sameStorage(value, ref value)
 }
 
 #test
@@ -80,9 +80,9 @@ struct Unique
 }
 
 #[Swag.NoInline]
-func readUnique(value: Unique, expected: const *Unique)->bool
+func readUnique(value: Unique, expected: *const Unique)->bool
 {
-    return &value == expected and value.a == 42
+    return ref value == expected and value.a == 42
 }
 
 struct Small
@@ -115,12 +115,12 @@ func inlineRead(value: Value)->u64 => value.a
 #test
 {
     var unique: Unique = Unique{a: 42}
-    Swag.require(readUnique(unique, &unique))
+    Swag.require(readUnique(unique, ref unique))
     var small: Small = Small{value: 3}
-    Swag.require(registerValue(small, &small) == 3)
+    Swag.require(registerValue(small, ref small) == 3)
     Swag.require(small.value == 9)
     var odd: Odd = Odd{a: 4, b: 5, c: 6}
-    Swag.require(cOdd(odd, &odd) == 4)
+    Swag.require(cOdd(odd, ref odd) == 4)
     Swag.require(odd.a == 9)
     var value: Value = Value{a: 7}
     Swag.require(inlineRead(value) == 7)
@@ -130,7 +130,7 @@ func inlineRead(value: Value)->u64 => value.a
 func replaceFrom(value: Value)->Value
 {
     var result: #returntype
-    Swag.assert(&result != &value)
+    Swag.assert(ref result != ref value)
     result.a = 41
     result.b = value.a
     result.c = value.b
@@ -156,7 +156,7 @@ func makeHeader(target: *u64)->Header => Header{target, 3, 5}
 #[Swag.NoInline]
 func writeHeaderTarget(header: Header)->u64
 {
-    header.target[] = 17
+    deref header.target = 17
     return header.a + header.b
 }
 
@@ -169,9 +169,9 @@ func writeSlice(bytes: [..] u8)
 #test
 {
     var target: u64
-    let header = makeHeader(&target)
+    let header = makeHeader(ref target)
     Swag.require(writeHeaderTarget(header) == 8)
-    Swag.require(writeHeaderTarget(Header{&target, 7, 11}) == 18)
+    Swag.require(writeHeaderTarget(Header{ref target, 7, 11}) == 18)
     Swag.require(target == 17)
     var bytes: [8] u8
     writeSlice(bytes[2 until 5])
@@ -181,29 +181,29 @@ func writeSlice(bytes: [..] u8)
 #test
 {
     var value: Value = Value{a: 1, b: 2, c: 3}
-    let callback     = &cValue
-    Swag.require(callback(value, &value) == 1)
+    let callback     = ref cValue
+    Swag.require(callback(value, ref value) == 1)
     Swag.require(value.a == 13)
 }
 
 #[Swag.NoInline]
-func readHeaderAddress(header: const *Header)->u64 => header.a + header.b
+func readHeaderAddress(header: *const Header)->u64 => header.a + header.b
 
 #[Swag.NoInline]
 func writePayloadAfterReadingHeader(header: Header)->u64
 {
-    let sum = readHeaderAddress(&header)
-    header.target[] = 23
+    let sum = readHeaderAddress(ref header)
+    deref header.target = 23
     return sum
 }
 
 #[Swag.NoInline]
-func readSliceAddress(bytes: const *[..] u8)->u64 => bytes[].count
+func readSliceAddress(bytes: *const ([..] u8))->u64 => (deref bytes).count
 
 #[Swag.NoInline]
 func writeSliceAfterReadingHeader(bytes: [..] u8)->u64
 {
-    let count = readSliceAddress(&bytes)
+    let count = readSliceAddress(ref bytes)
     bytes[0] = 29
     return count
 }
@@ -211,7 +211,7 @@ func writeSliceAfterReadingHeader(bytes: [..] u8)->u64
 #test
 {
     var target: u64
-    let header: Header = Header{&target, 5, 7}
+    let header: Header = Header{ref target, 5, 7}
     Swag.require(writePayloadAfterReadingHeader(header) == 12)
     Swag.require(target == 23)
     var bytes: [4] u8
@@ -250,14 +250,14 @@ func makeText()->string => "result"
 func forwardText()->string => makeText()
 
 #[Swag.NoInline]
-func readValueAddress(value: const *Value)->u64 => value.a
+func readValueAddress(value: *const Value)->u64 => value.a
 
 #[Swag.Inline]
 func makeInlineValue()->Value
 {
     var result: #returntype
     result.a = 1
-    Swag.assert(readValueAddress(&result) == 1)
+    Swag.assert(readValueAddress(ref result) == 1)
     return result
 }
 
@@ -283,7 +283,7 @@ func makeTextUsingInline()->string
 }
 
 #[Swag.NoInline]
-func readTemporaryView(values: const [..] string)->u64
+func readTemporaryView(values: [..] const string)->u64
 {
     counter += 1
     return values[0].count
@@ -314,7 +314,7 @@ impl WriteSink for WriteCounter
 
 struct SinkOwner
 {
-    sink: WriteSink?
+    sink: maybe WriteSink
 }
 
 impl SinkOwner
@@ -323,10 +323,10 @@ impl SinkOwner
 }
 
 #[Swag.NoInline]
-func writeSink(sink: WriteSink?) { sink?.write() }
+func writeSink(sink: maybe WriteSink) { sink?.write() }
 
 #[Swag.NoInline]
-func writeSeparateSink(owner: *SinkOwner, other: const *Value)->u64
+func writeSeparateSink(owner: *SinkOwner, other: *const Value)->u64
 {
     let sink = owner.sink
     writeSink(sink)
@@ -336,21 +336,21 @@ func writeSeparateSink(owner: *SinkOwner, other: const *Value)->u64
 #[Swag.NoInline]
 func readWithSeparateSink(value: Value, owner: *SinkOwner)->u64
 {
-    return writeSeparateSink(owner, &value)
+    return writeSeparateSink(owner, ref value)
 }
 
 #test
 {
     var counter: WriteCounter
-    var owner:   SinkOwner = SinkOwner{sink: &counter}
+    var owner:   SinkOwner = SinkOwner{sink: ref counter}
     let value:   Value     = Value{a: 37}
-    let result             = readWithSeparateSink(value, &owner)
+    let result             = readWithSeparateSink(value, ref owner)
     Swag.require(result == 37)
     Swag.require(counter.count == 1)
 }
 
 #[Swag.NoInline]
-func writeSelectedSink(first: *SinkOwner, second: *SinkOwner, other: const *Value, chooseSecond: bool)->u64
+func writeSelectedSink(first: *SinkOwner, second: *SinkOwner, other: *const Value, chooseSecond: bool)->u64
 {
     var sink = first.sink
     if chooseSecond
@@ -364,23 +364,23 @@ func writeSelectedSink(first: *SinkOwner, second: *SinkOwner, other: const *Valu
 #[Swag.NoInline]
 func readWithSelectedSink(value: Value, first: *SinkOwner, second: *SinkOwner)->u64
 {
-    return writeSelectedSink(first, second, &value, true)
+    return writeSelectedSink(first, second, ref value, true)
 }
 
 #test
 {
     var firstCounter, secondCounter: WriteCounter
-    var first:  SinkOwner = SinkOwner{sink: &firstCounter}
-    var second: SinkOwner = SinkOwner{sink: &secondCounter}
+    var first:  SinkOwner = SinkOwner{sink: ref firstCounter}
+    var second: SinkOwner = SinkOwner{sink: ref secondCounter}
     let value:  Value     = Value{a: 41}
-    let result            = readWithSelectedSink(value, &first, &second)
+    let result            = readWithSelectedSink(value, ref first, ref second)
     Swag.require(result == 41)
     Swag.require(firstCounter.count == 0)
     Swag.require(secondCounter.count == 1)
 }
 
 #[Swag.NoInline]
-func forwardOptionalText(value: string?)->u64 => updateCounter(value orelse "fallback")
+func forwardOptionalText(value: maybe string)->u64 => updateCounter(value orelse "fallback")
 
 #[Swag.NoInline]
 func forwardSelectedText(value: string, useValue: bool)->u64
@@ -397,10 +397,10 @@ func forwardSelectedText(value: string, useValue: bool)->u64
 }
 
 #[Swag.NoInline]
-func decodeReadAddress(bits: u64)->const *Value => cast(const *Value, bits)
+func decodeReadAddress(bits: u64)->*const Value => cast(*const Value, bits)
 
 #[Swag.NoInline]
-func readEncodedValue(value: Value)->u64 => decodeReadAddress(cast(u64, &value)).a
+func readEncodedValue(value: Value)->u64 => decodeReadAddress(cast(u64, ref value)).a
 
 #test
 {
@@ -410,20 +410,20 @@ func readEncodedValue(value: Value)->u64 => decodeReadAddress(cast(u64, &value))
 }
 
 #[Swag.NoInline]
-func readTypedEncoded(values: u64...)->u64 => cast(const *Value, values[1]).a
+func readTypedEncoded(values: u64...)->u64 => cast(*const Value, values[1]).a
 
 #[Swag.NoInline]
 func readUntypedEncoded(values: ...)->u64
 {
     let bits = assume cast(u64, values[1])
-    return cast(const *Value, bits).a
+    return cast(*const Value, bits).a
 }
 
 #[Swag.NoInline]
 func readPackedEncoding(value: Value)->u64
 {
-    let first  = readTypedEncoded(0, cast(u64, &value))
-    let second = readUntypedEncoded(0, cast(u64, &value))
+    let first  = readTypedEncoded(0, cast(u64, ref value))
+    let second = readUntypedEncoded(0, cast(u64, ref value))
     return first + second
 }
 
@@ -466,7 +466,7 @@ func mutateEncodedSelf(value: EncodedSelf)->u64
 }
 
 // Relaying a pointer preserves writes to its slot, not to the object it contains.
-struct PointerSlot { target: *Value? }
+struct PointerSlot { target: maybe *Value }
 
 #[Swag.NoInline]
 func clearPointerSlot(slot: *PointerSlot) { slot.target = null }
@@ -484,8 +484,8 @@ func readAndClearPointerSlot(value: Value, slot: *PointerSlot)->u64
 #test
 {
     var value: Value       = Value{a: 83}
-    var slot:  PointerSlot = PointerSlot{target: &value}
-    let result             = readAndClearPointerSlot(value, &slot)
+    var slot:  PointerSlot = PointerSlot{target: ref value}
+    let result             = readAndClearPointerSlot(value, ref slot)
     Swag.require(result == 83)
     Swag.require(slot.target == null)
 }
@@ -499,8 +499,8 @@ func relayPlainValue()->Value => makePlainValue()
 #test
 {
     var other: u64
-    let direct  = writeOther(makePlainValue(), &other)
-    let relayed = writeOther(relayPlainValue(), &other)
+    let direct  = writeOther(makePlainValue(), ref other)
+    let relayed = writeOther(relayPlainValue(), ref other)
     Swag.require(direct == 89 and relayed == 89 and other == 12)
 }
 
@@ -509,7 +509,7 @@ func invokeLiteral(callback: func(value: Value)->u64)->u64 => callback({a: 127})
 
 #test
 {
-    let result = invokeLiteral(&read)
+    let result = invokeLiteral(ref read)
     Swag.require(result == 127)
 }
 
@@ -518,9 +518,9 @@ alias CValueCallback = func(value: Value, target: *Value)->u64
 
 #test
 {
-    let callback: CValueCallback = &cValue
+    let callback: CValueCallback = ref cValue
     var value:    Value = Value{a: 131}
-    let result = callback(value, &value)
+    let result = callback(value, ref value)
     Swag.require(result == 131 and value.a == 13)
 }
 
@@ -534,7 +534,7 @@ func clearIndexedPointerSlot(slot: [*] PointerSlot, index: u64)
 #[Swag.NoInline]
 func clearOffsetPointerSlot(slot: [*] PointerSlot, index: u64)
 {
-    (slot + index)[].target = null
+    (deref (slot + index)).target = null
 }
 
 #[Swag.NoInline]
@@ -554,31 +554,31 @@ func readAndClearOffsetPointerSlot(value: Value, slot: [*] PointerSlot)->u64
 #test
 {
     var value: Value       = Value{a: 137}
-    var slot:  PointerSlot = PointerSlot{target: &value}
-    let result             = readAndClearIndexedPointerSlot(value, cast([*] PointerSlot, &slot))
+    var slot:  PointerSlot = PointerSlot{target: ref value}
+    let result             = readAndClearIndexedPointerSlot(value, cast([*] PointerSlot, ref slot))
     Swag.require(result == 137 and slot.target == null)
 }
 
 #test
 {
     var value: Value       = Value{a: 139}
-    var slot:  PointerSlot = PointerSlot{target: &value}
-    let result             = readAndClearOffsetPointerSlot(value, cast([*] PointerSlot, &slot))
+    var slot:  PointerSlot = PointerSlot{target: ref value}
+    let result             = readAndClearOffsetPointerSlot(value, cast([*] PointerSlot, ref slot))
     Swag.require(result == 139 and slot.target == null)
 }
 
 struct DepthValue
 {
     value, padding: u64
-    target:         *u64?
+    target:         maybe *u64
 }
 impl DepthValue
 {
-    mtd opPostCopy() { .target = &.value }
+    mtd opPostCopy() { .target = ref .value }
 }
 struct DepthEntry
 {
-    target: *u64?
+    target: maybe *u64
     stamp:  u64
 }
 struct DepthTable { entry: *DepthEntry }
@@ -596,9 +596,9 @@ func storeAndClearDeepAlias(table: *DepthTable, value: DepthValue)->u64
 func compileTimeDeepCopy()->bool
 {
     var entry: DepthEntry
-    var table: DepthTable = DepthTable{entry: &entry}
+    var table: DepthTable = DepthTable{entry: ref entry}
     var value: DepthValue = DepthValue{value: 163}
-    let result = storeAndClearDeepAlias(&table, #copy value)
+    let result = storeAndClearDeepAlias(ref table, #copy value)
     return result == 163 and entry.stamp == 157 and entry.target == null
 }
 

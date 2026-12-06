@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-private func recordPacket(bytes: *Array!{u8}, packet: const [..] u8)
+private func recordPacket(bytes: *Array!{u8}, packet: [..] const u8)
 {
     if not packet.count
     {
@@ -42,15 +42,15 @@ func encodeTwoStreams(alternate: bool, first: *Array!{u8}, second: *Array!{u8}) 
         if stereoCursor < 2_500
         {
             let count = Math.min(137_u64, 2_500_u64 - stereoCursor)
-            stereoCursor += try stereo.push(Swag.makeSlice(&leftRight[stereoCursor * 2], count * 2),
-                                            &packet)
+            stereoCursor += try stereo.push(Swag.makeSlice(ref leftRight[stereoCursor * 2], count * 2),
+                                            ref packet)
             recordPacket(first, packet.toSlice())
         }
 
         if monoCursor < 3_300 and (alternate or stereoCursor == 2_500)
         {
             let count = Math.min(91_u64, 3_300_u64 - monoCursor)
-            monoCursor += try mono.push(Swag.makeSlice(&single[monoCursor], count), &packet)
+            monoCursor += try mono.push(Swag.makeSlice(ref single[monoCursor], count), ref packet)
             recordPacket(second, packet.toSlice())
         }
     }
@@ -63,25 +63,25 @@ func encodeTwoStreams(alternate: bool, first: *Array!{u8}, second: *Array!{u8}) 
         {
             if not stereoDone
             {
-                stereoDone = not (try stereo.finish(&packet))
+                stereoDone = not (try stereo.finish(ref packet))
                 recordPacket(first, packet.toSlice())
             }
 
             if not monoDone
             {
-                monoDone = not (try mono.finish(&packet))
+                monoDone = not (try mono.finish(ref packet))
                 recordPacket(second, packet.toSlice())
             }
         }
     }
     else
     {
-        while try stereo.finish(&packet)
+        while try stereo.finish(ref packet)
         {
             recordPacket(first, packet.toSlice())
         }
 
-        while try mono.finish(&packet)
+        while try mono.finish(ref packet)
         {
             recordPacket(second, packet.toSlice())
         }
@@ -100,8 +100,8 @@ func encodeTwoStreams(alternate: bool, first: *Array!{u8}, second: *Array!{u8}) 
     var sequentialMono:   Array!{u8}
     var alternateStereo:  Array!{u8}
     var alternateMono:    Array!{u8}
-    expect encodeTwoStreams(false, &sequentialStereo, &sequentialMono)
-    expect encodeTwoStreams(true, &alternateStereo, &alternateMono)
+    expect encodeTwoStreams(false, ref sequentialStereo, ref sequentialMono)
+    expect encodeTwoStreams(true, ref alternateStereo, ref alternateMono)
     Swag.require(Slice.equals(sequentialStereo.toSlice(), alternateStereo.toSlice()) and
                  Slice.equals(sequentialMono.toSlice(), alternateMono.toSlice()))
 }

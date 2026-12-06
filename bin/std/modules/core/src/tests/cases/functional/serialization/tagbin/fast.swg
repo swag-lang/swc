@@ -267,23 +267,23 @@ func fillOuter(outer: *FastOuter, large: bool)
     outer.fixedRunes[0]  = cast #wrap (rune, 0x10FFFF_u32)
     outer.fixedRunes[1]  = cast #wrap (rune, 0x7F_u32)
     outer.fixedWords[3]  = 65535
-    fillInner(&outer.fixedInners[0], 7)
-    fillInner(&outer.fixedInners[1], 2)
+    fillInner(ref outer.fixedInners[0], 7)
+    fillInner(ref outer.fixedInners[1], 2)
 
-    fillInner(&outer.inner, 3)
+    fillInner(ref outer.inner, 3)
     for index in count
     {
         var item: FastInner
-        fillInner(&item, cast #wrap (s32, index))
+        fillInner(ref item, cast #wrap (s32, index))
         outer.inners.add(#move item)
     }
 }
 
-func encodeWith(value: const *FastOuter, fast: bool)->Array!{u8}
+func encodeWith(value: *const FastOuter, fast: bool)->Array!{u8}
 {
     var failure: Swag.Error
     Serialization.TagBin.setFastPathEnabled(fast)
-    let result = catch Serialization.TagBin.encodeTyped(value, #typeof(FastOuter)) as failure orelse Array!{u8}{}
+    let result = catch Serialization.TagBin.encodeTyped(value, #typeof(FastOuter)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
     if failure.value() != null
     {
@@ -294,11 +294,11 @@ func encodeWith(value: const *FastOuter, fast: bool)->Array!{u8}
     return result
 }
 
-func decodeInto(destination: *FastOuter, bytes: const [..] u8, fast: bool)
+func decodeInto(destination: *FastOuter, bytes: [..] const u8, fast: bool)
 {
     var failure: Swag.Error
     Serialization.TagBin.setFastPathEnabled(fast)
-    discard catch Serialization.TagBin.decodeTyped(bytes, destination, #typeof(FastOuter)) as failure
+    discard catch Serialization.TagBin.decodeTyped(bytes, destination, #typeof(FastOuter)) into failure
     Serialization.TagBin.setFastPathEnabled(true)
     if failure.value() != null
     {
@@ -318,17 +318,17 @@ func decodeInto(destination: *FastOuter, bytes: const [..] u8, fast: bool)
     for large in 2
     {
         var source: FastOuter
-        fillOuter(&source, large == 1)
+        fillOuter(ref source, large == 1)
         
-        let general = encodeWith(&source, false)
-        let fast    = encodeWith(&source, true)
+        let general = encodeWith(ref source, false)
+        let fast    = encodeWith(ref source, true)
         Swag.require(Slice.equals(general.toSlice(), fast.toSlice()), "fast and general encoders must emit identical bytes")
 
         var decodedFast, decodedGeneral: FastOuter
-        decodeInto(&decodedFast, fast.toSlice(), true)
-        decodeInto(&decodedGeneral, fast.toSlice(), false)
-        let again          = encodeWith(&decodedFast, false)
-        let againGeneral   = encodeWith(&decodedGeneral, false)
+        decodeInto(ref decodedFast, fast.toSlice(), true)
+        decodeInto(ref decodedGeneral, fast.toSlice(), false)
+        let again          = encodeWith(ref decodedFast, false)
+        let againGeneral   = encodeWith(ref decodedGeneral, false)
         Swag.require(Slice.equals(again.toSlice(), general.toSlice()), "fast decode must round-trip every field")
         Swag.require(Slice.equals(againGeneral.toSlice(), general.toSlice()), "general decode must round-trip every field")
     }
@@ -339,23 +339,23 @@ func decodeInto(destination: *FastOuter, bytes: const [..] u8, fast: bool)
     // An empty value uses the empty-array form for every array and default scalars; the closed
     // enums need a declared value because the readers reject anything else.
     var source: FastOuter
-    fillEnums(&source)
-    let general = encodeWith(&source, false)
-    let fast    = encodeWith(&source, true)
+    fillEnums(ref source)
+    let general = encodeWith(ref source, false)
+    let fast    = encodeWith(ref source, true)
     Swag.require(Slice.equals(general.toSlice(), fast.toSlice()), "an empty record must encode identically")
     var decoded: FastOuter
-    decodeInto(&decoded, fast.toSlice(), true)
-    let again   = encodeWith(&decoded, false)
+    decodeInto(ref decoded, fast.toSlice(), true)
+    let again   = encodeWith(ref decoded, false)
     Swag.require(Slice.equals(again.toSlice(), general.toSlice()), "an empty record must round-trip")
 }
 
 // Re-seal the document checksum after corrupting its payload so that the corruption reaches the
 // structural validation instead of stopping at the checksum.
-func resealed(document: const [..] u8)->Array!{u8}
+func resealed(document: [..] const u8)->Array!{u8}
 {
     var result: Array!{u8}
     result.add(document)
-    var stream = ByteStream.openWrite(&result)
+    var stream = ByteStream.openWrite(ref result)
     stream.setPosition(36)
     stream.writeLittleEndian(result.count - 48)
     stream.writeLittleEndian(Hash.crc32c(result.toSlice()[48 to]))
@@ -365,8 +365,8 @@ func resealed(document: const [..] u8)->Array!{u8}
 #test
 {
     var source: FastOuter
-    fillOuter(&source, false)
-    let document = encodeWith(&source, true)
+    fillOuter(ref source, false)
+    let document = encodeWith(ref source, true)
 
     var mismatches = 0
     let replacements = [0_u8, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 14, 26, 100, 0x7F, 0x80, 0x81, 0xFF]
@@ -387,9 +387,9 @@ func resealed(document: const [..] u8)->Array!{u8}
             var fastValue, generalValue: FastOuter
             Serialization.TagBin.setFastPathEnabled(true)
             var fastError, generalError: Swag.Error
-            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &fastValue, #typeof(FastOuter)) as fastError
+            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref fastValue, #typeof(FastOuter)) into fastError
             Serialization.TagBin.setFastPathEnabled(false)
-            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &generalValue, #typeof(FastOuter)) as generalError
+            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref generalValue, #typeof(FastOuter)) into generalError
             Serialization.TagBin.setFastPathEnabled(true)
 
             let fastFailed    = fastError.value() != null
@@ -410,8 +410,8 @@ func resealed(document: const [..] u8)->Array!{u8}
 
             if not fastFailed
             {
-                let left  = encodeWith(&fastValue, false)
-                let right = encodeWith(&generalValue, false)
+                let left  = encodeWith(ref fastValue, false)
+                let right = encodeWith(ref generalValue, false)
                 if not Slice.equals(left.toSlice(), right.toSlice())
                 {
                     mismatches += 1
@@ -426,8 +426,8 @@ func resealed(document: const [..] u8)->Array!{u8}
 #test
 {
     var source: FastOuter
-    fillOuter(&source, false)
-    let document = encodeWith(&source, true)
+    fillOuter(ref source, false)
+    let document = encodeWith(ref source, true)
 
     // Every truncation is rejected by both readers, with a valid checksum over what remains.
     for length in 48 until document.count
@@ -436,7 +436,7 @@ func resealed(document: const [..] u8)->Array!{u8}
         var fastValue: FastOuter
         Serialization.TagBin.setFastPathEnabled(true)
         var fastError: Swag.Error
-        discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &fastValue, #typeof(FastOuter)) as fastError
+        discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref fastValue, #typeof(FastOuter)) into fastError
         Swag.require(fastError.value() != null, "a truncated document must be rejected")
     }
 }
@@ -480,11 +480,11 @@ struct FastOlder
     source.extra = String.from("added later")
     source.later.add(-3)
     source.later.add(400000)
-    fillInner(&source.last, 4)
+    fillInner(ref source.last, 4)
 
     var failure: Swag.Error
     Serialization.TagBin.setFastPathEnabled(false)
-    let document = catch Serialization.TagBin.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
+    let document = catch Serialization.TagBin.encodeTyped(ref source, #typeof(FastNewer)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
     Swag.require(failure.value() == null, "the newer record must encode")
 
@@ -493,20 +493,20 @@ struct FastOlder
 
     var fastOld, generalOld: FastOlder
     Serialization.TagBin.setFastPathEnabled(true)
-    discard catch Serialization.TagBin.decodeTyped(document.toSlice(), &fastOld, #typeof(FastOlder)) as failure
+    discard catch Serialization.TagBin.decodeTyped(document.toSlice(), ref fastOld, #typeof(FastOlder)) into failure
     Swag.require(failure.value() == null, "the older reader must decode with the fast path")
     Serialization.TagBin.setFastPathEnabled(false)
-    discard catch Serialization.TagBin.decodeTyped(document.toSlice(), &generalOld, #typeof(FastOlder)) as failure
+    discard catch Serialization.TagBin.decodeTyped(document.toSlice(), ref generalOld, #typeof(FastOlder)) into failure
     Serialization.TagBin.setFastPathEnabled(true)
     Swag.require(failure.value() == null, "the older reader must decode with the general path")
     Swag.require(fastOld.unknown.count == 3 and generalOld.unknown.count == 3, "three unknown fields must be retained")
     Swag.require(fastOld.count == 12, "the known field must decode")
 
     // Re-encoding the older value must give back the original document, on both paths.
-    let relayedFast = catch Serialization.TagBin.encodeTyped(&fastOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+    let relayedFast = catch Serialization.TagBin.encodeTyped(ref fastOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
     Swag.require(failure.value() == null, "the fast writer must relay unknown fields")
     Serialization.TagBin.setFastPathEnabled(false)
-    let relayedGeneral = catch Serialization.TagBin.encodeTyped(&generalOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+    let relayedGeneral = catch Serialization.TagBin.encodeTyped(ref generalOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
     Swag.require(failure.value() == null, "the general writer must relay unknown fields")
     Swag.require(Slice.equals(relayedFast.toSlice(), relayedGeneral.toSlice()), "both writers must relay identical bytes")
@@ -514,7 +514,7 @@ struct FastOlder
     // The older record has a different field set, so the bytes differ from the newer document
     // only by its own missing known field; decoding the relay as the newer record restores it.
     var restored: FastNewer
-    discard catch Serialization.TagBin.decodeTyped(relayedFast.toSlice(), &restored, #typeof(FastNewer)) as failure
+    discard catch Serialization.TagBin.decodeTyped(relayedFast.toSlice(), ref restored, #typeof(FastNewer)) into failure
     Swag.require(failure.value() == null, "the relayed document must decode as the newer record")
     Swag.require(restored.extra.toString() == "added later" and restored.later.count == 2 and restored.last.code == source.last.code,
                  "relayed unknown fields must keep their values")
@@ -528,11 +528,11 @@ struct FastOlder
     source.count = 12
     source.extra = String.from("added later")
     source.later.add(-3)
-    fillInner(&source.last, 4)
+    fillInner(ref source.last, 4)
 
     var failure: Swag.Error
     Serialization.TagBin.setFastPathEnabled(false)
-    let document = catch Serialization.TagBin.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
+    let document = catch Serialization.TagBin.encodeTyped(ref source, #typeof(FastNewer)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
 
     var mismatches = 0
@@ -554,9 +554,9 @@ struct FastOlder
             var fastOld, generalOld: FastOlder
             var fastError, generalError: Swag.Error
             Serialization.TagBin.setFastPathEnabled(true)
-            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &fastOld, #typeof(FastOlder)) as fastError
+            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref fastOld, #typeof(FastOlder)) into fastError
             Serialization.TagBin.setFastPathEnabled(false)
-            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &generalOld, #typeof(FastOlder)) as generalError
+            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref generalOld, #typeof(FastOlder)) into generalError
 
             let fastFailed = fastError.value() != null
             if fastFailed != (generalError.value() != null)
@@ -568,10 +568,10 @@ struct FastOlder
 
             if not fastFailed
             {
-                let general = catch Serialization.TagBin.encodeTyped(&generalOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+                let general = catch Serialization.TagBin.encodeTyped(ref generalOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
                 let generalFailed = failure.value() != null
                 Serialization.TagBin.setFastPathEnabled(true)
-                let fast = catch Serialization.TagBin.encodeTyped(&fastOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+                let fast = catch Serialization.TagBin.encodeTyped(ref fastOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
                 if (failure.value() != null) != generalFailed or not Slice.equals(fast.toSlice(), general.toSlice())
                 {
                     mismatches += 1
@@ -593,10 +593,10 @@ struct FastBorrowed
     name:    string
 
     #[Serialization.TagBinFieldId(2)]
-    nickname:   string?
+    nickname:   maybe string
 
     #[Serialization.TagBinFieldId(3)]
-    missing: string?
+    missing: maybe string
 
     #[Serialization.TagBinFieldId(4)]
     count:   u32
@@ -612,16 +612,16 @@ struct FastBorrowedNoOwner
     name:  string
 
     #[Serialization.TagBinFieldId(2)]
-    nickname: string?
+    nickname: maybe string
 }
 
-func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Array!{u8}
+func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Array!{u8}
 {
     var failure: Swag.Error
     Serialization.TagBin.setFastPathEnabled(fast)
-    let result = catch Serialization.TagBin.encodeTyped(value, #typeof(FastBorrowed)) as failure orelse Array!{u8}{}
+    let result = catch Serialization.TagBin.encodeTyped(value, #typeof(FastBorrowed)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
-    failed[] = failure.value() != null
+    deref failed = failure.value() != null
     return result
 }
 
@@ -635,9 +635,9 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
     source.nickname = "alias"
     source.count = 9
     var failed: bool
-    let general = encodeBorrowed(&source, false, &failed)
+    let general = encodeBorrowed(ref source, false, ref failed)
     Swag.require(not failed, "the general writer must encode borrowed strings")
-    let fast = encodeBorrowed(&source, true, &failed)
+    let fast = encodeBorrowed(ref source, true, ref failed)
     Swag.require(not failed and Slice.equals(general.toSlice(), fast.toSlice()), "borrowed strings must encode identically")
 
     // Decoding twice into the same value replaces the owners instead of accumulating them.
@@ -645,7 +645,7 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
     for 2
     {
         var failure: Swag.Error
-        discard catch Serialization.TagBin.decodeTyped(fast.toSlice(), &decoded, #typeof(FastBorrowed)) as failure
+        discard catch Serialization.TagBin.decodeTyped(fast.toSlice(), ref decoded, #typeof(FastBorrowed)) into failure
         Swag.require(failure.value() == null, "the fast reader must decode borrowed strings")
     }
 
@@ -654,32 +654,32 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
     Swag.require(decoded.missing == null, "an absent borrowed string must stay null")
     Swag.require(decoded.count == 9, "the numeric field must round-trip")
     Swag.require(decoded.unknown.count == 2, "one owner per borrowed field must remain")
-    let again = encodeBorrowed(&decoded, false, &failed)
+    let again = encodeBorrowed(ref decoded, false, ref failed)
     Swag.require(not failed and Slice.equals(again.toSlice(), general.toSlice()), "owners must not be relayed")
 
     // A null nickname releases the owner of the previous text.
     var cleared = source
     cleared.nickname = null
-    let nullDocument = encodeBorrowed(&cleared, true, &failed)
-    Swag.require(not failed and Slice.equals(nullDocument.toSlice(), encodeBorrowed(&cleared, false, &failed).toSlice()),
+    let nullDocument = encodeBorrowed(ref cleared, true, ref failed)
+    Swag.require(not failed and Slice.equals(nullDocument.toSlice(), encodeBorrowed(ref cleared, false, ref failed).toSlice()),
                  "a null string must encode identically")
     var failure: Swag.Error
-    discard catch Serialization.TagBin.decodeTyped(nullDocument.toSlice(), &decoded, #typeof(FastBorrowed)) as failure
+    discard catch Serialization.TagBin.decodeTyped(nullDocument.toSlice(), ref decoded, #typeof(FastBorrowed)) into failure
     Swag.require(failure.value() == null and decoded.nickname == null and decoded.unknown.count == 1,
                  "a null string must release its owner")
 
     // Without a sidecar, borrowed text encodes on both paths and fails to decode on both paths.
     var orphan = FastBorrowedNoOwner{name: "orphan"}
     Serialization.TagBin.setFastPathEnabled(false)
-    let orphanGeneral = catch Serialization.TagBin.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
+    let orphanGeneral = catch Serialization.TagBin.encodeTyped(ref orphan, #typeof(FastBorrowedNoOwner)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
-    let orphanFast = catch Serialization.TagBin.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
+    let orphanFast = catch Serialization.TagBin.encodeTyped(ref orphan, #typeof(FastBorrowedNoOwner)) into failure orelse Array!{u8}{}
     Swag.require(failure.value() == null and Slice.equals(orphanFast.toSlice(), orphanGeneral.toSlice()), "an ownerless record must encode identically")
     var orphanFastError, orphanGeneralError: Swag.Error
     var target = FastBorrowedNoOwner{name: ""}
-    discard catch Serialization.TagBin.decodeTyped(orphanFast.toSlice(), &target, #typeof(FastBorrowedNoOwner)) as orphanFastError
+    discard catch Serialization.TagBin.decodeTyped(orphanFast.toSlice(), ref target, #typeof(FastBorrowedNoOwner)) into orphanFastError
     Serialization.TagBin.setFastPathEnabled(false)
-    discard catch Serialization.TagBin.decodeTyped(orphanFast.toSlice(), &target, #typeof(FastBorrowedNoOwner)) as orphanGeneralError
+    discard catch Serialization.TagBin.decodeTyped(orphanFast.toSlice(), ref target, #typeof(FastBorrowedNoOwner)) into orphanGeneralError
     Serialization.TagBin.setFastPathEnabled(true)
     Swag.require(orphanFastError.value() != null and orphanGeneralError.value() != null, "borrowed text without an owner must be rejected")
 }
@@ -692,7 +692,7 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
     source.nickname = "x"
     source.count = 300
     var failed: bool
-    let document = encodeBorrowed(&source, false, &failed)
+    let document = encodeBorrowed(ref source, false, ref failed)
 
     var mismatches = 0
     let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 0x80, 0xC3, 0xFF]
@@ -713,9 +713,9 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
             var fastValue    = FastBorrowed{name: ""}
             var generalValue = FastBorrowed{name: ""}
             var fastError, generalError: Swag.Error
-            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &fastValue, #typeof(FastBorrowed)) as fastError
+            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref fastValue, #typeof(FastBorrowed)) into fastError
             Serialization.TagBin.setFastPathEnabled(false)
-            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), &generalValue, #typeof(FastBorrowed)) as generalError
+            discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref generalValue, #typeof(FastBorrowed)) into generalError
             Serialization.TagBin.setFastPathEnabled(true)
 
             let fastFailed = fastError.value() != null
@@ -728,8 +728,8 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
             if not fastFailed
             {
                 var leftFailed, rightFailed: bool
-                let left  = encodeBorrowed(&fastValue, false, &leftFailed)
-                let right = encodeBorrowed(&generalValue, false, &rightFailed)
+                let left  = encodeBorrowed(ref fastValue, false, ref leftFailed)
+                let right = encodeBorrowed(ref generalValue, false, ref rightFailed)
                 if leftFailed != rightFailed or not Slice.equals(left.toSlice(), right.toSlice())
                 {
                     mismatches += 1
@@ -749,7 +749,7 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
     var source = FastBorrowed{name: "borrowed é中"}
     source.nickname = "alias"
     var failed: bool
-    let document = encodeBorrowed(&source, false, &failed)
+    let document = encodeBorrowed(ref source, false, ref failed)
     for fast in 2
     {
         var decoded = FastBorrowed{name: ""}
@@ -757,7 +757,7 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
         for 4
         {
             var failure: Swag.Error
-            discard catch Serialization.TagBin.decodeTyped(document.toSlice(), &decoded, #typeof(FastBorrowed)) as failure
+            discard catch Serialization.TagBin.decodeTyped(document.toSlice(), ref decoded, #typeof(FastBorrowed)) into failure
             Swag.require(failure.value() == null, "the document must decode")
             Swag.require(decoded.name == "borrowed é中" and decoded.nickname == "alias", "borrowed views must stay valid across decodes")
         }
@@ -807,12 +807,12 @@ func fillTupleOuter(outer: *FastTupleOuter)
     outer.holder.mixed.item2    = true
     outer.holder.names.add("alpha")
     outer.holder.names.add("beta")
-    fillInner(&outer.holder.inner, 3)
+    fillInner(ref outer.holder.inner, 3)
     outer.tail = -9
 }
 
 // Encodes on one path and returns the error message, empty on success, through `failure`.
-func encodeTuple(value: const *FastTupleOuter, fast: bool, failure: *String)->Array!{u8}
+func encodeTuple(value: *const FastTupleOuter, fast: bool, failure: *String)->Array!{u8}
 {
     Serialization.TagBin.setFastPathEnabled(fast)
     defer Serialization.TagBin.setFastPathEnabled(true)
@@ -821,19 +821,19 @@ func encodeTuple(value: const *FastTupleOuter, fast: bool, failure: *String)->Ar
     catch
     {
         result = try Serialization.TagBin.encodeTyped(value, #typeof(FastTupleOuter))
-    }
+    } as e
     {
-        failure.append(Errors.message(Swag.err))
+        failure.append(Errors.message(e))
     }
 
     return result
 }
 
-func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)->bool
+func decodeTuple(bytes: [..] const u8, destination: *FastTupleOuter, fast: bool)->bool
 {
     var failure: Swag.Error
     Serialization.TagBin.setFastPathEnabled(fast)
-    discard catch Serialization.TagBin.decodeTyped(bytes, destination, #typeof(FastTupleOuter)) as failure
+    discard catch Serialization.TagBin.decodeTyped(bytes, destination, #typeof(FastTupleOuter)) into failure
     Serialization.TagBin.setFastPathEnabled(true)
     return failure.value() == null
 }
@@ -844,21 +844,21 @@ func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)
     Swag.require(plan != null and plan.usesValueNodes, "a record holding a tuple must have a fast plan that marks it")
 
     var source: FastTupleOuter
-    fillTupleOuter(&source)
+    fillTupleOuter(ref source)
     var failure: String
-    let general = encodeTuple(&source, false, &failure)
+    let general = encodeTuple(ref source, false, ref failure)
     Swag.require(failure.isEmpty(), "the general writer must encode tuples")
-    let fast = encodeTuple(&source, true, &failure)
+    let fast = encodeTuple(ref source, true, ref failure)
     Swag.require(failure.isEmpty() and Slice.equals(general.toSlice(), fast.toSlice()), "tuples must encode identically")
 
     for path in 2
     {
         var decoded: FastTupleOuter
-        Swag.require(decodeTuple(fast.toSlice(), &decoded, path == 1), "both readers must decode tuples")
+        Swag.require(decodeTuple(fast.toSlice(), ref decoded, path == 1), "both readers must decode tuples")
         Swag.require(decoded.holder.pair.item0 == -40 and decoded.holder.pair.item1 == 300 and
                      decoded.holder.mixed.item0 == "tuple é" and decoded.holder.mixed.item1 == 2.5 and decoded.holder.mixed.item2 and
                      decoded.tail == -9, "tuples must round-trip")
-        let again = encodeTuple(&decoded, false, &failure)
+        let again = encodeTuple(ref decoded, false, ref failure)
         Swag.require(failure.isEmpty() and Slice.equals(again.toSlice(), general.toSlice()), "every field must round-trip")
     }
 
@@ -866,7 +866,7 @@ func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     var direct:  Swag.Error
-    discard catch encoder.writeAll(&buffer, source) as direct
+    discard catch encoder.writeAll(ref buffer, source) into direct
     Swag.require(direct.value() != null, "the direct encoder must keep rejecting tuples")
 }
 
@@ -874,14 +874,14 @@ func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)
 {
     // A tuple that cannot be converted reports the same error as the general path.
     var source: FastTupleOuter
-    fillTupleOuter(&source)
+    fillTupleOuter(ref source)
     source.holder.mixed.item0.clear()
     source.holder.mixed.item0.append(0x66_u8)
     source.holder.mixed.item0.append(0xFF_u8)
     Swag.require(not Utf8.isValid(source.holder.mixed.item0.toSlice()), "the tuple test must contain invalid UTF-8")
     var fastFailure, generalFailure: String
-    discard encodeTuple(&source, true, &fastFailure)
-    discard encodeTuple(&source, false, &generalFailure)
+    discard encodeTuple(ref source, true, ref fastFailure)
+    discard encodeTuple(ref source, false, ref generalFailure)
     Swag.require(not fastFailure.isEmpty() and not generalFailure.isEmpty(), "invalid tuple text must be rejected")
     Swag.require(fastFailure == generalFailure, "both paths must report the same error")
 }
@@ -890,9 +890,9 @@ func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)
 {
     // Both readers agree on every corruption of a document holding tuples.
     var source: FastTupleOuter
-    fillTupleOuter(&source)
+    fillTupleOuter(ref source)
     var failure: String
-    let document = encodeTuple(&source, false, &failure)
+    let document = encodeTuple(ref source, false, ref failure)
 
     var mismatches = 0
     let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 14, 0x80, 0xFF]
@@ -909,8 +909,8 @@ func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)
             corrupt[position] = replacement
             let sealed = resealed(corrupt.toSlice())
             var fastValue, generalValue: FastTupleOuter
-            let fastOk    = decodeTuple(sealed.toSlice(), &fastValue, true)
-            let generalOk = decodeTuple(sealed.toSlice(), &generalValue, false)
+            let fastOk    = decodeTuple(sealed.toSlice(), ref fastValue, true)
+            let generalOk = decodeTuple(sealed.toSlice(), ref generalValue, false)
             if fastOk != generalOk
             {
                 mismatches += 1

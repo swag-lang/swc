@@ -38,7 +38,7 @@ func capture(value: string, state: State)->State
         inner.mask  = Mask{}
         inner.alpha = 1
     }
-    mutate(&inner)
+    mutate(ref inner)
     return State{outerMask, outerAlpha}
 }
 

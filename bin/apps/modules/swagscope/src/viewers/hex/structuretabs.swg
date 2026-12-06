@@ -11,7 +11,7 @@ struct StructureTabs
 {
     using wnd: Wnd
 
-    structure: *Structure?     // Borrowed from the panel that owns both.
+    structure: maybe *Structure     // Borrowed from the panel that owns both.
     left:      f32             // Where the format's name starts, on the edge of the grid's offsets.
     active:    u64 = Swag.U64.Max
 

@@ -1,6 +1,6 @@
 #global private
 
-func(T) roundTrip(value: T)->s32
+func roundTrip!{T}(value: T)->s32
 {
     #static if T == s32
     {

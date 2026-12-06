@@ -8,12 +8,12 @@ struct Vec { x: s32 }
 
 func assign(a: *Vec, b: #move Vec)
 {
-    a[] = #move b
+    deref a = #move b
 }
 
 func assign(a: *Vec, b: Vec)
 {
-    a[] = b
+    deref a = b
 }
 
 // Move semantics with overloaded assign
@@ -21,7 +21,7 @@ func assign(a: *Vec, b: Vec)
 {
     var v = Vec{1}
     var out: Vec
-    assign(&out, #move v)
+    assign(ref out, #move v)
     out = #move v
     Swag.require(out.x == 1)
 }

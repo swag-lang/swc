@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-func buildBinaryType1Fixture(firstCipher: const [4] u8,
+func buildBinaryType1Fixture(firstCipher: [4] const u8,
                              hexEncoded: bool = false,
                              rdSeparator: string = " ",
                              firstNotDefByte: u8 = 139,
@@ -18,13 +18,13 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     notDefCharstring[0] = firstNotDefByte
 
     var plain: Array!{u8}
-    plain.add(cast(const [..] u8, ClearPrivatePrefix))
-    plain.add(cast(const [..] u8, rdSeparator))
+    plain.add(cast([..] const u8, ClearPrivatePrefix))
+    plain.add(cast([..] const u8, rdSeparator))
     plain.add(notDefCharstring)
-    plain.add(cast(const [..] u8, ClearBetweenGlyphs))
-    plain.add(cast(const [..] u8, rdSeparator))
+    plain.add(cast([..] const u8, ClearBetweenGlyphs))
+    plain.add(cast([..] const u8, rdSeparator))
     plain.add(ACharstring)
-    plain.add(cast(const [..] u8, ClearPrivateSuffix))
+    plain.add(cast([..] const u8, ClearPrivateSuffix))
 
     var encrypted: Array!{u8}
     var state = 55665_u32
@@ -42,10 +42,10 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     }
 
     var program: Array!{u8}
-    program.add(cast(const [..] u8, HeaderPrefix))
-    program.add(cast(const [..] u8, " "))
-    program.add(cast(const [..] u8, bounds))
-    program.add(cast(const [..] u8, HeaderSuffix))
+    program.add(cast([..] const u8, HeaderPrefix))
+    program.add(cast([..] const u8, " "))
+    program.add(cast([..] const u8, bounds))
+    program.add(cast([..] const u8, HeaderSuffix))
     if hexEncoded
     {
         const HexDigits = "0123456789ABCDEF"
@@ -56,8 +56,8 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
             encoded.append(HexDigits[cipher & 0x0F])
         }
 
-        program.add(cast(const [..] u8, encoded.toString()))
-        program.add(cast(const [..] u8, "\ncleartomark\n"))
+        program.add(cast([..] const u8, encoded.toString()))
+        program.add(cast([..] const u8, "\ncleartomark\n"))
     }
     else
     {
@@ -97,7 +97,7 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
 
     let lower = expect parseType1Font(lowercase.toSlice())
     Swag.require(lower.glyphNames[1] == "A")
-    Swag.require(expect type1CharstringWidth(&lower, 1) == 50)
+    Swag.require(expect type1CharstringWidth(ref lower, 1) == 50)
 }
 
 #test
@@ -173,7 +173,7 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     // PFB segment kinds are 1 (ASCII), 2 (binary), and 3 (end of file).
     const UnknownSegment: [6] u8 = [0x80, 0x04, 0x00, 0x00, 0x00, 0x00]
     var rejected: Swag.Error
-    discard catch unwrapPfb(UnknownSegment) as rejected
+    discard catch unwrapPfb(UnknownSegment) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -189,7 +189,7 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     // A complete PFB ends with its type-3 marker after the final data segment.
     const MissingEndMarker: [7] u8 = [0x80, 0x01, 0x01, 0x00, 0x00, 0x00, 'A']
     var rejected: Swag.Error
-    discard catch unwrapPfb(MissingEndMarker) as rejected
+    discard catch unwrapPfb(MissingEndMarker) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -200,7 +200,7 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     const Division: [8] u8 = [139, 247, 92, 141, 12, 12, 13, 14]
     const Vector:   [7] u8 = [139, 139, 246, 139, 12, 7, 14]
     var font: Type1Font
-    for code in [cast(const [..] u8, Direct), cast(const [..] u8, Division), cast(const [..] u8, Vector)]
+    for code in [cast([..] const u8, Direct), cast([..] const u8, Division), cast([..] const u8, Vector)]
     {
         font.charstrings.add(font.storeCode(code, -1))
     }
@@ -209,8 +209,8 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     for width, gid in expected
     {
         let glyph = cast(u32, gid)
-        Swag.require(expect type1CharstringWidth(&font, glyph) == width)
-        Swag.require(expect runType1Charstring(&font, glyph, null) == width)
+        Swag.require(expect type1CharstringWidth(ref font, glyph) == width)
+        Swag.require(expect runType1Charstring(ref font, glyph, null) == width)
     }
 }
 
@@ -222,14 +222,14 @@ func buildBinaryType1Fixture(firstCipher: const [4] u8,
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = &allocator
+    let allocationView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
     var source  = FontSource.copy(bytes.toSlice(), allocationView)
     let first   = expect source.loadFace()
     let second  = expect source.loadFace()
-    let backing = cast(const *FaceImpl, cast(const *void, first))
-    let sibling = cast(const *FaceImpl, cast(const *void, second))
+    let backing = cast(*const FaceImpl, cast(*const void, first))
+    let sibling = cast(*const FaceImpl, cast(*const void, second))
     Swag.require(backing.sharedType1 != null and backing.sharedType1 == sibling.sharedType1)
     Swag.require(backing.sharedProgramTables != null and backing.sharedProgramTables == sibling.sharedProgramTables)
     source = {}

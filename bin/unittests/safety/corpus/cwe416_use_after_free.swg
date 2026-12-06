@@ -28,9 +28,9 @@ using Corpus
 func readAfterFree()->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
-    pointer[] = 1
+    deref pointer = 1
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return pointer[]         // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer         // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -43,7 +43,7 @@ func writeAfterFree()
 {
     let pointer = cast(*s32, heapAlloc(4))
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    pointer[] = 2            // swc-expected-error {{sanity_err_use_after_free}}
+    deref pointer = 2            // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -66,7 +66,7 @@ func readAfterWrappedFree()->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
     releaseWrapper(pointer)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return pointer[]            // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer            // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -163,9 +163,9 @@ func readThroughAlias()->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
     let other   = pointer
-    pointer[] = 1
+    deref pointer = 1
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return other[]           // swc-expected-error {{sanity_err_use_after_free}}
+    return deref other           // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -181,7 +181,7 @@ func readOriginalAfterAliasFree()->s32
     let pointer = cast(*s32, heapAlloc(4))
     let other   = pointer
     heapFree(other, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return pointer[]       // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer       // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -198,7 +198,7 @@ func readAfterFreeAcrossCall()->s32
     let pointer = cast(*s32, heapAlloc(4))
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
     discard opaqueS32(1)
-    return pointer[]     // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -211,7 +211,7 @@ func readAfterFreeAcrossCall()->s32
 // the object is named by where its own pointer lives.
 struct Owner
 {
-    buffer: *s32?
+    buffer: maybe *s32
     count:  s32
 }
 
@@ -221,7 +221,7 @@ func readObjectFieldAfterFree()->s32
     let owner = cast(*Owner, heapAlloc(16))
     owner.buffer = cast(*s32, heapAlloc(4))
     heapFree(owner.buffer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return owner.buffer[]         // swc-expected-error {{sanity_err_use_after_free}}
+    return deref owner.buffer         // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -264,10 +264,10 @@ func destroyThenTouch(node: *Node)
 #[Swag.Sanity(.Lifecycle, true)]
 func readTableElementAfterFree()->s32
 {
-    var table: [4] (*s32?)
+    var table: [4] maybe *s32
     table[0] = cast(*s32, heapAlloc(4))
     heapFree(unwrap table[0], 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return table[0]![]     // swc-expected-error {{sanity_err_use_after_free}}
+    return deref unwrap table[0]     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -279,7 +279,7 @@ func readTableElementAfterFree()->s32
 
 // BY DESIGN - an object is named by one storage slot, not an arbitrary chain of fields.
 // A retaining heap makes this documented miss executable without a real stale heap read.
-struct NestedOwner { child: *Owner? }
+struct NestedOwner { child: maybe *Owner }
 
 #[Swag.Sanity(.Lifecycle, true)]
 func readNestedFieldAfterFree()->s32
@@ -287,16 +287,16 @@ func readNestedFieldAfterFree()->s32
     let outer = cast(*NestedOwner, heapAlloc(#sizeof(NestedOwner)))
     outer.child          = cast(*Owner, heapAlloc(#sizeof(Owner)))
     outer.child.buffer   = cast(*s32, heapAlloc(4))
-    outer.child.buffer[] = 11
+    deref outer.child.buffer = 11
     heapFree(outer.child.buffer, 4)
-    return outer.child.buffer[]
+    return deref outer.child.buffer
 }
 
 #test
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     let value = readNestedFieldAfterFree()
@@ -313,12 +313,12 @@ func readNestedFieldAfterFree()->s32
 func conditionalFree(release: bool)->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
-    pointer[] = 3
+    deref pointer = 3
     if release
     {
         heapFree(pointer, 4)
     }
-    return pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    return deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
 }
 
 // The release path returns before the read. The read itself is reachable only when the
@@ -327,13 +327,13 @@ func conditionalFree(release: bool)->s32
 func readOnlyOnKeptPath(release: bool)->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
-    pointer[] = 5
+    deref pointer = 5
     if release
     {
         heapFree(pointer, 4)
         return 0
     }
-    return pointer[]
+    return deref pointer
 }
 
 // Rebinding after a conditional release makes the old allocation irrelevant to the
@@ -347,15 +347,15 @@ func readAfterConditionalRebind(release: bool)->s32
         heapFree(pointer, 4)
     }
     pointer   = cast(*s32, heapAlloc(4))
-    pointer[] = 7
-    return pointer[]
+    deref pointer = 7
+    return deref pointer
 }
 
 #test
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     let kept     = conditionalFree(opaqueBool(false))
@@ -372,7 +372,7 @@ func readAfterConditionalRebind(release: bool)->s32
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     Swag.require(readOnlyOnKeptPath(opaqueBool(false)) == 5)
@@ -391,8 +391,8 @@ func readNestedFieldBeforeFree()->s32
     let outer = cast(*NestedOwner, heapAlloc(#sizeof(NestedOwner)))
     outer.child          = cast(*Owner, heapAlloc(#sizeof(Owner)))
     outer.child.buffer   = cast(*s32, heapAlloc(4))
-    outer.child.buffer[] = 11
-    let value = outer.child.buffer[]
+    deref outer.child.buffer = 11
+    let value = deref outer.child.buffer
     heapFree(outer.child.buffer, 4)
     heapFree(outer.child, #sizeof(Owner))
     heapFree(outer, #sizeof(NestedOwner))
@@ -403,7 +403,7 @@ func readNestedFieldBeforeFree()->s32
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     let value = readNestedFieldBeforeFree()
@@ -419,7 +419,7 @@ func readNestedFieldBeforeFree()->s32
 #[Swag.Sanity(.Lifecycle, true)]
 func reallocateThrough(slot: **s32)
 {
-    slot[] = cast(*s32, heapAlloc(4))
+    deref slot = cast(*s32, heapAlloc(4))
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -427,9 +427,9 @@ func readAfterFreeThroughEscapedSlot()->s32
 {
     var pointer = cast(*s32, heapAlloc(4))
     heapFree(pointer, 4)
-    reallocateThrough(&pointer)
-    pointer[] = 9
-    let value = pointer[]
+    reallocateThrough(ref pointer)
+    deref pointer = 9
+    let value = deref pointer
     heapFree(pointer, 4)
     return value
 }
@@ -441,8 +441,8 @@ func reassignedAfterFree()->s32
     var pointer = cast(*s32, heapAlloc(4))
     heapFree(pointer, 4)
     pointer   = cast(*s32, heapAlloc(4))
-    pointer[] = 7
-    let value = pointer[]
+    deref pointer = 7
+    let value = deref pointer
     heapFree(pointer, 4)
     return value
 }
@@ -455,8 +455,8 @@ func reassignObjectFieldAfterFree()->s32
     owner.buffer = cast(*s32, heapAlloc(4))
     heapFree(owner.buffer, 4)
     owner.buffer   = cast(*s32, heapAlloc(4))
-    owner.buffer[] = 8
-    let value = owner.buffer[]
+    deref owner.buffer = 8
+    let value = deref owner.buffer
     heapFree(owner.buffer, 4)
     heapFree(owner, 16)
     return value
@@ -466,12 +466,12 @@ func reassignObjectFieldAfterFree()->s32
 #[Swag.Sanity(.Lifecycle, true)]
 func readOtherTableElement()->s32
 {
-    var table: [2] (*s32?)
+    var table: [2] maybe *s32
     table[0]    = cast(*s32, heapAlloc(4))
     table[1]    = cast(*s32, heapAlloc(4))
-    table[1]![] = 5
+    deref unwrap table[1] = 5
     heapFree(unwrap table[0], 4)
-    let value = table[1]![]
+    let value = deref unwrap table[1]
     heapFree(unwrap table[1], 4)
     return value
 }

@@ -37,8 +37,8 @@ struct Header
 
 struct Palette
 {
-    data:          const [*] u8?
-    colors:        const [*] u32?
+    data:          maybe [*] const u8
+    colors:        maybe [*] const u32
     first:         u16
     count:         u16
     bitsPerPixel:  u8
@@ -49,7 +49,7 @@ struct Palette
 internal struct Decoder {}
 
 #[Swag.Inline]
-func checkBuffer(ptr, last: const [*] u8, size: u64) fail
+func checkBuffer(ptr, last: [*] const u8, size: u64) fail
 {
     if ptr + size > last
     {
@@ -186,31 +186,31 @@ func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
     }
 }
 
-func decodeTga15Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeTga15Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     PackedPixel.decodeBgr555Row(source, destination, pixelCount)
 }
 
-func decodeTga16Row(source: const [*] u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeTga16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
     PackedPixel.decodeBgra5551Row(source, destination, pixelCount, alphaFromBit)
 }
 
-func decodeTga15RowReversed(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeTga15RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     PackedPixel.decodeBgr555RowReversed(source, destination, pixelCount)
 }
 
-func decodeTga16RowReversed(source: const [*] u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeTga16RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
     PackedPixel.decodeBgra5551RowReversed(source, destination, pixelCount, alphaFromBit)
 }
 
-func paletteIndex(src: const [*] u8, bpp: u8)->u32
+func paletteIndex(src: [*] const u8, bpp: u8)->u32
 {
     if bpp == 16
     {
-        return cast(const *u16, src)[]
+        return deref cast(*const u16, src)
     }
 
     return src[0]
@@ -223,18 +223,18 @@ func writePalettePixel(dst: [*] u8, palette: Palette, index: u32, alphaFromBit: 
         fail InvalidFormatError{"invalid palette index"}
     }
 
-    let paletteData = cast(const [*] u8, unwrap palette.data)
+    let paletteData = cast([*] const u8, unwrap palette.data)
     let entry       = paletteData + cast(u64, (index - palette.first)) * palette.bytesPerPixel
     switch palette.bitsPerPixel
     {
-    case 15: writeTga16Pixel(dst, cast(const *u16, entry)[], false, false)
-    case 16: writeTga16Pixel(dst, cast(const *u16, entry)[], true, alphaFromBit)
+    case 15: writeTga16Pixel(dst, deref cast(*const u16, entry), false, false)
+    case 16: writeTga16Pixel(dst, deref cast(*const u16, entry), true, alphaFromBit)
     case 24: writeBgrPixel(dst, entry[0], entry[1], entry[2])
     case 32: writeBgraPixel(dst, entry[0], entry[1], entry[2], entry[3])
     }
 }
 
-func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: const [*] u8) fail
+func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] const u8) fail
 {
     if isMappedType(header.imageTypeCode)
     {
@@ -259,21 +259,21 @@ func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: const 
 
     switch header.bitsPerPixel
     {
-    case 15: writeTga16Pixel(dst, cast(const *u16, src)[], false, false)
-    case 16: writeTga16Pixel(dst, cast(const *u16, src)[], true, (header.descriptorByte & DESC_ALPHA_MASK) != 0)
+    case 15: writeTga16Pixel(dst, deref cast(*const u16, src), false, false)
+    case 16: writeTga16Pixel(dst, deref cast(*const u16, src), true, (header.descriptorByte & DESC_ALPHA_MASK) != 0)
     case 24: writeBgrPixel(dst, src[0], src[1], src[2])
     case 32: writeBgraPixel(dst, src[0], src[1], src[2], hasAttributeBits(header) ? src[3] : 255_u8)
     }
 }
 
-private func writeOpaqueSpan(destination: [*] u8, source: const [*] u8, count: u64, rightOrigin: bool)
+private func writeOpaqueSpan(destination: [*] u8, source: [*] const u8, count: u64, rightOrigin: bool)
 {
     using Math.Simd
 
     const Reverse = cast(U8x16, [12_u8, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3])
     const Opaque  = 0xFF00_0000_u32
     let mask    = splat(Opaque)
-    let samples = cast(const [*] u32, source)
+    let samples = cast([*] const u32, source)
     let pixels  = cast([*] u32, destination)
     var offset  = 0_u64
     while count - offset >= 4
@@ -297,9 +297,9 @@ private func writeOpaqueSpan(destination: [*] u8, source: const [*] u8, count: u
     }
 }
 
-private func(Index) writePaletteSpan(destination: [*] u8, source: const [*] Index, count: u64, palette: Palette, destinationBytes: s32, rightOrigin: bool) fail
+private func writePaletteSpan!{Index}(destination: [*] u8, source: [*] const Index, count: u64, palette: Palette, destinationBytes: s32, rightOrigin: bool) fail
 {
-    let colors = cast(const [*] u32, unwrap palette.colors)
+    let colors = cast([*] const u32, unwrap palette.colors)
     for x in count
     {
         let index = cast(u32, source[rightOrigin ? count - x - 1 : x])
@@ -323,7 +323,7 @@ private func(Index) writePaletteSpan(destination: [*] u8, source: const [*] Inde
     }
 }
 
-private func(HAS_ALPHA: bool) writeGraySpan(destination: [*] u8, source: const [*] u8, count: u64, rightOrigin: bool)
+private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] const u8, count: u64, rightOrigin: bool)
 {
     using Math.Simd
 
@@ -382,7 +382,7 @@ private func(HAS_ALPHA: bool) writeGraySpan(destination: [*] u8, source: const [
     }
 }
 
-private func writeSourceSpan(destination: [*] u8, source: const [*] u8, count: u64, header: Header, palette: Palette, sourceBytes: u8, destinationBytes: s32, rightOrigin: bool) fail
+private func writeSourceSpan(destination: [*] u8, source: [*] const u8, count: u64, header: Header, palette: Palette, sourceBytes: u8, destinationBytes: s32, rightOrigin: bool) fail
 {
     if isMonoType(header.imageTypeCode)
     {
@@ -406,7 +406,7 @@ private func writeSourceSpan(destination: [*] u8, source: const [*] u8, count: u
         }
         else
         {
-            try writePaletteSpan!{u16}(destination, cast(const [*] u16, source), count, palette, destinationBytes, rightOrigin)
+            try writePaletteSpan!{u16}(destination, cast([*] const u16, source), count, palette, destinationBytes, rightOrigin)
         }
 
         return
@@ -458,7 +458,7 @@ private func writeSourceSpan(destination: [*] u8, source: const [*] u8, count: u
     }
 }
 
-func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: const [*] u8, pixelBytes: u8, pixelCount: u64) fail
+func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: [*] const u8, pixelBytes: u8, pixelCount: u64) fail
 {
     var p = src
     try checkBuffer(p, last, pixelCount * pixelBytes)
@@ -505,7 +505,7 @@ func decodeRaw(result: *Image, header: Header, palette: Palette, src, last: cons
     }
 }
 
-func decodeRle(result: *Image, header: Header, palette: Palette, src, last: const [*] u8, pixelBytes: u8, pixelCount: u64) fail
+func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] const u8, pixelBytes: u8, pixelCount: u64) fail
 {
     let plain = header.imageTypeCode == TYPE_RLE_RGB and
                 (header.bitsPerPixel == 24 or (header.bitsPerPixel == 32 and hasAttributeBits(header)))
@@ -536,7 +536,7 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: cons
         try checkBuffer(p, last, repeated ? pixelBytes : count * pixelBytes)
         if repeated and not plain
         {
-            try writeSourcePixel(&decoded[0], header, palette, p)
+            try writeSourcePixel(ref decoded[0], header, palette, p)
         }
 
         var remaining = count
@@ -548,7 +548,7 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: cons
             let dst = row + x * outputBytes
             if repeated
             {
-                let color = plain ? p : cast(const [*] u8, &decoded[0])
+                let color = plain ? p : cast([*] const u8, ref decoded[0])
                 if outputBytes == 3
                 {
                     if segmentCount == 1
@@ -562,7 +562,7 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: cons
                 }
                 else if segmentCount == 1
                 {
-                    cast([*] u32, dst)[0] = cast(const [*] u32, color)[0]
+                    cast([*] u32, dst)[0] = cast([*] const u32, color)[0]
                 }
                 else
                 {
@@ -609,7 +609,7 @@ internal impl IImageDecoder for Decoder
 {
     func impl format(me)->ImageFormat => {"TGA - Truevision Targa", ".tga;.icb;.vda;.vst"}
 
-    func impl decode(me, buffer: const [..] u8, options: DecodeOptions)->Image fail
+    func impl decode(me, buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         var dataof  = buffer.buffer
         let countof = buffer.count
@@ -620,7 +620,7 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"invalid source buffer"}
         }
 
-        let header = cast(const *Header, dataof)[]
+        let header = deref cast(*const Header, dataof)
         dataof += #sizeof(Header)
 
         if header.width == 0 or header.height == 0
@@ -689,11 +689,11 @@ internal impl IImageDecoder for Decoder
 
         if isRleType(header.imageTypeCode)
         {
-            try decodeRle(&result, header, palette, dataof, last, pixelBytes, pixelCount)
+            try decodeRle(ref result, header, palette, dataof, last, pixelBytes, pixelCount)
         }
         else
         {
-            try decodeRaw(&result, header, palette, dataof, last, pixelBytes, pixelCount)
+            try decodeRaw(ref result, header, palette, dataof, last, pixelBytes, pixelCount)
         }
 
         return result

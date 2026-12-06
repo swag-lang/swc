@@ -5,7 +5,7 @@ using Core, Pixel
 
 private struct Type3OutlineStorage
 {
-    allocator:  Swag.IAllocator?
+    allocator:  maybe Swag.IAllocator
     references: s32 = 1
     path:       LinePathList
     bounds:     Math.Rectangle
@@ -14,7 +14,7 @@ private struct Type3OutlineStorage
 // Owns immutable glyph geometry shared by the reader and placed path items.
 struct Type3Outline
 {
-    private storage: *Type3OutlineStorage?
+    private storage: maybe *Type3OutlineStorage
 }
 
 impl Type3Outline
@@ -33,7 +33,7 @@ impl Type3Outline
     {
         if let storage = .storage
         {
-            Atomic.add(&storage.references, 1)
+            Atomic.add(ref storage.references, 1)
         }
     }
 
@@ -41,13 +41,13 @@ impl Type3Outline
     {
         let storage = .storage
         .storage = null
-        if let storage = storage where Atomic.add(&storage.references, -1) == 1
+        if let storage = storage where Atomic.add(ref storage.references, -1) == 1
         {
             Memory.delete(storage, storage.allocator)
         }
     }
 
-    mtd const path()->const *LinePathList? => .storage ? &.storage.path : null
+    mtd const path()->maybe *const LinePathList => .storage ? ref .storage.path : null
 
     mtd const controlBounds()->Math.Rectangle => .storage ? .storage.bounds : {}
 }

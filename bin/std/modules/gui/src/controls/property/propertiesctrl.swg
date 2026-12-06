@@ -49,7 +49,7 @@ impl PropertiesCtrl
 {
     // Creates a property editor and its requested navigation controls.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, flags = PropertiesCtrlFlags.SectionNavigation, id: WndId? = null)->*PropertiesCtrl
+    func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, flags = PropertiesCtrlFlags.SectionNavigation, id: maybe WndId = null)->*PropertiesCtrl
     {
         with let ed = Wnd.create!{PropertiesCtrl}(parent, "", position, id)
         {
@@ -163,10 +163,10 @@ impl PropertiesCtrl
         {
             .tab.clear()
             let tabItem = .tab.addItem(strings().prop_All)
-            tabItem.userData0 = cast(*void?, .properties.sections.count)
+            tabItem.userData0 = cast(maybe *void, .properties.sections.count)
         }
 
-        for &it, idx in .properties.sections
+        for ref it, idx in .properties.sections
         {
             let item = unwrap it.item
             var naked: String
@@ -186,7 +186,7 @@ impl PropertiesCtrl
             }
 
             var icon: Icon
-            for &entry in .sectionIcons where entry.name == naked
+            for ref entry in .sectionIcons where entry.name == naked
             {
                 icon = entry.icon
             }
@@ -195,15 +195,15 @@ impl PropertiesCtrl
             if .tab != null and it.lvl == 0
             {
                 let tabItem = .tab.addItem(naked, icon)
-                tabItem.userData0 = cast(*void?, idx)
+                tabItem.userData0 = cast(maybe *void, idx)
             }
 
             // In the left pane, under the section that holds it.
-            var parentLine: *ListLine?
+            var parentLine: maybe *ListLine
             var scan = item.parent
             while scan and not parentLine
             {
-                for line in .sectionLines where cast(*PropertiesItem?, line.userData0) == scan
+                for line in .sectionLines where cast(maybe *PropertiesItem, line.userData0) == scan
                 {
                     parentLine = line
                     break
@@ -339,7 +339,7 @@ impl PropertiesCtrl
     }
 
     // Appends one reflected structure and rebuilds section navigation.
-    mtd addStruct(val: any, section: string? = null)
+    mtd addStruct(val: any, section: maybe string = null)
     {
         .properties.addStruct(val, section)
         .fillSections()
@@ -351,7 +351,7 @@ impl PropertiesCtrl
     // after a view-mode rebuild.
     mtd setSectionIcon(section: string, icon: Icon)
     {
-        for &entry in .sectionIcons where entry.name == section
+        for ref entry in .sectionIcons where entry.name == section
         {
             entry.icon = icon
             for line in .sectionLines where line.items[0]!.name == section

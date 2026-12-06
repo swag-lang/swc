@@ -37,19 +37,19 @@ public impl Image
         if .pixelFormat != .BGRA8 or .alphaMode == .Premultiplied
         {
             var alpha = value / 255.0
-            .transformLogicalPixels(&alpha)
+            .transformLogicalPixels(ref alpha)
             {
-                value.a = cast(const *f32, unwrap userData)[]
+                value.a = deref cast(*const f32, unwrap userData)
             }
 
             return
         }
 
         var alphaByte = value
-        .visitVectorBytes(&alphaByte) #code(block, data)
+        .visitVectorBytes(ref alphaByte) #code(block, data)
         {
             let alphaValue = cast(*u8, unwrap data)
-            let alphaWord  = cast(u32, alphaValue[]) << 24
+            let alphaWord  = cast(u32, deref alphaValue) << 24
             let pixels     = Math.Simd.load(cast([*] u32, block))
             Math.Simd.store(cast([*] u32, block), (pixels & Math.Simd.splat(0x00FF_FFFF_u32)) | Math.Simd.splat(alphaWord))
         }
@@ -90,9 +90,9 @@ public impl Image
             }
 
             var context = {mode: selectedChannels, valueMode: value, color: color / 255.0}
-            .visitPixels(&context)
+            .visitPixels(ref context)
             {
-                let params  = cast(const *#decltype(context), unwrap userData)[]
+                let params  = deref cast(*const #decltype(context), unwrap userData)
                 var logical = readLogicalPixelValue(pix, image.pixelFormat, image.alphaMode)
                 var channelValue: f32
                 switch #complete params.valueMode
@@ -165,7 +165,7 @@ public impl Image
             }
 
             var context = {mask: mask, color: color}
-            .visitVectorBytes(&context) #code(block, data)
+            .visitVectorBytes(ref context) #code(block, data)
             {
                 let params      = cast(*#decltype(context), unwrap data)
                 let channelMask = Math.Simd.splat(params.mask)
@@ -188,10 +188,10 @@ public impl Image
         }
 
         var context = {image: me, selectedChannels: selectedChannels, value: value, color: color}
-        parallel for |&context| parIndex in cast(u64, .height)
+        parallel for |ref context| parIndex in cast(u64, .height)
         {
             let row    = cast(u32, parIndex)
-            let params = &context
+            let params = ref context
             let image  = cast(*Image, params.image)
             let pixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
             for x in image.width

@@ -75,7 +75,7 @@
 // Dynamic bounds
 //
 
-func sliceCount(values: const [..] s32, low, high: u64)->u64
+func sliceCount(values: [..] const s32, low, high: u64)->u64
 {
     let slice = values[low until high]
     return slice.count
@@ -84,7 +84,7 @@ func sliceCount(values: const [..] s32, low, high: u64)->u64
 #test
 {
     var storage: [4] s32        = [1, 2, 3, 4]
-    let values:  const [..] s32 = storage
+    let values:  [..] const s32 = storage
 
     Swag.require(sliceCount(values, 0, 0) == 0)
     Swag.require(sliceCount(values, 2, 2) == 0)
@@ -98,7 +98,7 @@ func sliceCount(values: const [..] s32, low, high: u64)->u64
     func sliceOfEmptySlice()->s32
     {
         var storage: [3] s32        = [7, 8, 9]
-        let values:  const [..] s32 = storage
+        let values:  [..] const s32 = storage
         let empty                   = values[1 until 1]
         let again                   = empty[0 until 0]
 
@@ -125,7 +125,7 @@ func sliceCount(values: const [..] s32, low, high: u64)->u64
     func emptySliceLeavesSourceIntact()->s32
     {
         var storage: [3] s32        = [4, 5, 6]
-        let values:  const [..] s32 = storage
+        let values:  [..] const s32 = storage
         let empty = values[1 until 1]
         Swag.assert(empty.count == 0)
         return storage[0] + storage[1] + storage[2]
@@ -143,7 +143,7 @@ func sliceCount(values: const [..] s32, low, high: u64)->u64
 #[Swag.Safety(.BoundCheck, true)]
 #test
 {
-    func windowOf(values: const [..] s32, low, high: u64)->u64
+    func windowOf(values: [..] const s32, low, high: u64)->u64
     {
         return values[low to high].count
     }
@@ -163,7 +163,7 @@ func sliceCount(values: const [..] s32, low, high: u64)->u64
     func invertedUnguarded(low, high: u64)->u64
     {
         var storage: [4] s32        = [10, 20, 30, 40]
-        let values:  const [..] s32 = storage
+        let values:  [..] const s32 = storage
         return values[low to high].count
     }
 

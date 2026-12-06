@@ -48,7 +48,7 @@ struct CellAlignment
 
 impl CellAlignment
 {
-    mtd read(token: const *Package.Token)
+    mtd read(token: *const Package.Token)
     {
         if let value = token.attribute("horizontal")
         {
@@ -98,7 +98,7 @@ impl CellAlignment
         }
     }
 
-    mtd apply(other: const *CellAlignment)
+    mtd apply(other: *const CellAlignment)
     {
         if other.mask & 1
         {

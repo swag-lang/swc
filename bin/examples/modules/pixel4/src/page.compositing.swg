@@ -73,7 +73,7 @@ func drawPathModeCard(painter: *Pixel.Painter, rect: Math.Rectangle)
         horizontal.lineTo(cx + 36, cy)
 
         let mode = index == 0 ? DrawPathListMode.Separate : DrawPathListMode.Merge
-        painter.drawPath(&paths, pen, mode)
+        painter.drawPath(ref paths, pen, mode)
     }
 }
 

@@ -22,32 +22,32 @@ func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
     const StripBytes = 25_u32
 
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.writeLittleEndian(0x4949_u16)
     writer.writeLittleEndian(magic)
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(Entries)
-    writeOrfSensorEntry(&writer, 256, 4, 1, 4)
-    writeOrfSensorEntry(&writer, 257, 4, 1, 4)
-    writeOrfSensorEntry(&writer, 258, 3, 1, 16)
-    writeOrfSensorEntry(&writer, 259, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 262, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 271, 2, 8, Make)
-    writeOrfSensorEntry(&writer, 272, 2, 5, Model)
-    writeOrfSensorEntry(&writer, 273, 4, 1, Strip)
-    writeOrfSensorEntry(&writer, 274, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 277, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 278, 4, 1, 4)
-    writeOrfSensorEntry(&writer, 279, 4, 1, StripBytes)
-    writeOrfSensorEntry(&writer, 284, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 34665, 4, 1, Exif)
+    writeOrfSensorEntry(ref writer, 256, 4, 1, 4)
+    writeOrfSensorEntry(ref writer, 257, 4, 1, 4)
+    writeOrfSensorEntry(ref writer, 258, 3, 1, 16)
+    writeOrfSensorEntry(ref writer, 259, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 262, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 271, 2, 8, Make)
+    writeOrfSensorEntry(ref writer, 272, 2, 5, Model)
+    writeOrfSensorEntry(ref writer, 273, 4, 1, Strip)
+    writeOrfSensorEntry(ref writer, 274, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 277, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 278, 4, 1, 4)
+    writeOrfSensorEntry(ref writer, 279, 4, 1, StripBytes)
+    writeOrfSensorEntry(ref writer, 284, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 34665, 4, 1, Exif)
     writer.writeLittleEndian(0_u32)
     const MakeText:  [8] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0]
     const ModelText: [8] u8 = ['O', 'M', '-', '1', 0, 0, 0, 0]
     writer.writeBytes(MakeText)
     writer.writeBytes(ModelText)
     writer.writeLittleEndian(1_u16)
-    writeOrfSensorEntry(&writer, 0xA302, 7, 8, Pattern)
+    writeOrfSensorEntry(ref writer, 0xA302, 7, 8, Pattern)
     writer.writeLittleEndian(0_u32)
     const Bayer: [8] u8 = [2, 0, 2, 0, 0, 1, 1, 2]
     writer.writeBytes(Bayer)
@@ -68,7 +68,7 @@ func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
     return #move bytes
 }
 
-func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!{u8}
+func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!{u8}
 {
     const Even = 512_u32
     const Odd  = Even + 2048
@@ -82,28 +82,28 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
     let pattern = black + 8
 
     var bytes: #returntype
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.writeLittleEndian(0x4949_u16)
     writer.writeLittleEndian(0x5352_u16)
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(entries)
-    writeOrfSensorEntry(&writer, 256, 4, 1, 8)
-    writeOrfSensorEntry(&writer, 257, 4, 1, 4)
-    writeOrfSensorEntry(&writer, 258, 3, 1, 12)
-    writeOrfSensorEntry(&writer, 259, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 262, 3, 1, 2)
-    writeOrfSensorEntry(&writer, 273, 4, 2, strips)
-    writeOrfSensorEntry(&writer, 274, 3, 1, 6)
-    writeOrfSensorEntry(&writer, 277, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 278, 4, 1, 2)
-    writeOrfSensorEntry(&writer, 279, 4, 2, counts)
+    writeOrfSensorEntry(ref writer, 256, 4, 1, 8)
+    writeOrfSensorEntry(ref writer, 257, 4, 1, 4)
+    writeOrfSensorEntry(ref writer, 258, 3, 1, 12)
+    writeOrfSensorEntry(ref writer, 259, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 262, 3, 1, 2)
+    writeOrfSensorEntry(ref writer, 273, 4, 2, strips)
+    writeOrfSensorEntry(ref writer, 274, 3, 1, 6)
+    writeOrfSensorEntry(ref writer, 277, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 278, 4, 1, 2)
+    writeOrfSensorEntry(ref writer, 279, 4, 2, counts)
     if thumb.count
     {
-        writeOrfSensorEntry(&writer, 513, 4, 1, Odd + 24)
-        writeOrfSensorEntry(&writer, 514, 4, 1, cast(u32, thumb.count))
+        writeOrfSensorEntry(ref writer, 513, 4, 1, Odd + 24)
+        writeOrfSensorEntry(ref writer, 514, 4, 1, cast(u32, thumb.count))
     }
 
-    writeOrfSensorEntry(&writer, 34665, 4, 1, exif)
+    writeOrfSensorEntry(ref writer, 34665, 4, 1, exif)
     writer.writeLittleEndian(0_u32)
 
     writer.writeLittleEndian(Even)
@@ -111,20 +111,20 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
     writer.writeLittleEndian(24_u32)
     writer.writeLittleEndian(malformedSensor ? 23_u32 : 24_u32)
     writer.writeLittleEndian(3_u16)
-    writeOrfSensorEntry(&writer, 0x927C, 7, 86, maker)
-    writeOrfSensorEntry(&writer, 0xA001, 3, 1, 1)
-    writeOrfSensorEntry(&writer, 0xA302, 7, 8, pattern)
+    writeOrfSensorEntry(ref writer, 0x927C, 7, 86, maker)
+    writeOrfSensorEntry(ref writer, 0xA001, 3, 1, 1)
+    writeOrfSensorEntry(ref writer, 0xA302, 7, 8, pattern)
     writer.writeLittleEndian(0_u32)
 
     const Header: [8] u8 = ['O', 'L', 'Y', 'M', 'P', 0, 1, 0]
     writer.writeBytes(Header)
     writer.writeLittleEndian(6_u16)
-    writeOrfSensorEntry(&writer, 0x1011, 3, 9, matrix)
-    writeOrfSensorEntry(&writer, 0x1012, 3, 4, black)
-    writeOrfSensorEntry(&writer, 0x1017, 3, 2, 256)
-    writeOrfSensorEntry(&writer, 0x1018, 3, 2, 256)
-    writeOrfSensorEntry(&writer, 0x102E, 4, 1, 8)
-    writeOrfSensorEntry(&writer, 0x102F, 4, 1, 4)
+    writeOrfSensorEntry(ref writer, 0x1011, 3, 9, matrix)
+    writeOrfSensorEntry(ref writer, 0x1012, 3, 4, black)
+    writeOrfSensorEntry(ref writer, 0x1017, 3, 2, 256)
+    writeOrfSensorEntry(ref writer, 0x1018, 3, 2, 256)
+    writeOrfSensorEntry(ref writer, 0x102E, 4, 1, 8)
+    writeOrfSensorEntry(ref writer, 0x102F, 4, 1, 4)
     writer.writeLittleEndian(0_u32)
 
     for index in 9
@@ -181,7 +181,7 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
 
     var outcome: Swag.Error
     let truncated = bytes.toSlice()[0 until bytes.count - 1]
-    discard catch Image.decode("truncated.orf", truncated) as outcome
+    discard catch Image.decode("truncated.orf", truncated) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -217,7 +217,7 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
     let badPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-short-%.orf", Guid128.random()))
     defer discard catch File.delete(badPath)
     expect File.writeAllBytes(badPath, bytes.toSlice()[0 until bytes.count - 1])
-    discard catch Raw.loadOlympusSensor(badPath) as error
+    discard catch Raw.loadOlympusSensor(badPath) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 

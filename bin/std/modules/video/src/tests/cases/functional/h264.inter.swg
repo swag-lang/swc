@@ -119,7 +119,7 @@ impl InterReference
         frame.luma[index] = (index / 7) % 3 == 0 ? (((seed >> 20) & 1) == 0 ? 0 : 255) : noise
     }
 
-    var reference = InterReference{frame: &frame}
+    var reference = InterReference{frame: ref frame}
     const Shapes  = [16_s32, 16, 16, 8, 8, 16, 8, 8, 8, 4, 4, 8, 4, 4]
     const Origins = [0_s32, 0, 5, 9, 23, 17, 40, 36, -3, -30, 60, 45, 50, 3]
     var predicted: [16 * 16] u8
@@ -136,7 +136,7 @@ impl InterReference
                 let fracX = phase & 3
                 let fracY = phase >> 2
                 Memory.set(predicted.buffer, 0x5A, predicted.count)
-                H264.mcLuma(predicted.buffer, 16, &frame, 0, x, y, fracX, fracY, width, height)
+                H264.mcLuma(predicted.buffer, 16, ref frame, 0, x, y, fracX, fracY, width, height)
                 for row in height
                 {
                     for column in 16_s32
@@ -195,7 +195,7 @@ impl ChromaReference
     var predicted: [16 * 8] u8
     for plane in 2_u32
     {
-        var reference = ChromaReference{frame: &frame, plane: plane}
+        var reference = ChromaReference{frame: ref frame, plane: plane}
         for shape in Shapes.count / 2
         {
             let width  = Shapes[shape * 2]
@@ -209,7 +209,7 @@ impl ChromaReference
                     let fracX = phase & 7
                     let fracY = phase >> 3
                     Memory.set(predicted.buffer, 0x5A, predicted.count)
-                    H264.mcChroma(predicted.buffer, 16, &frame, plane, x, y, fracX, fracY, width, height)
+                    H264.mcChroma(predicted.buffer, 16, ref frame, plane, x, y, fracX, fracY, width, height)
                     for row in height
                     {
                         for column in 16_s32
@@ -247,7 +247,7 @@ impl ChromaReference
         frame.luma[index] = cast(u8, (seed >> 24))
     }
 
-    var reference = InterReference{frame: &frame}
+    var reference = InterReference{frame: ref frame}
     var predicted: [21 * 16 + 1] u8
     for height in [4_s32, 8, 16]
     {
@@ -258,7 +258,7 @@ impl ChromaReference
                 let fracX = phase & 3
                 let fracY = phase >> 2
                 Memory.set(predicted.buffer, 0x5A, predicted.count)
-                H264.mcLuma(predicted.buffer + 1, 21, &frame, 0, origin, origin, fracX, fracY, 16, height)
+                H264.mcLuma(predicted.buffer + 1, 21, ref frame, 0, origin, origin, fracX, fracY, 16, height)
                 for row in height
                 {
                     for column in 21_s32
@@ -311,9 +311,9 @@ impl ChromaReference
                 Memory.set(expectedR.buffer, 0x5A, expectedR.count)
                 Memory.set(pairB.buffer, 0x5A, pairB.count)
                 Memory.set(pairR.buffer, 0x5A, pairR.count)
-                H264.mcChroma(expectedB.buffer, 16, &frame, 0, x, y, fracX, fracY, width, height)
-                H264.mcChroma(expectedR.buffer, 16, &frame, 1, x, y, fracX, fracY, width, height)
-                H264.mcChromaPair(pairB.buffer, pairR.buffer, 16, &frame, x, y, fracX, fracY, width, height)
+                H264.mcChroma(expectedB.buffer, 16, ref frame, 0, x, y, fracX, fracY, width, height)
+                H264.mcChroma(expectedR.buffer, 16, ref frame, 1, x, y, fracX, fracY, width, height)
+                H264.mcChromaPair(pairB.buffer, pairR.buffer, 16, ref frame, x, y, fracX, fracY, width, height)
                 Swag.require(Memory.compare(expectedB.buffer, pairB.buffer, pairB.count) == 0)
                 Swag.require(Memory.compare(expectedR.buffer, pairR.buffer, pairR.count) == 0)
             }

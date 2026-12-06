@@ -46,13 +46,13 @@ private const Expected: [16] s32 = [-105, -107, -105, 25, -107, -103, 23, -99, -
     Swag.require(not result[0] and not result[1] and not result[2] and not result[3])
 
     var outcome: Swag.Error
-    catch { try decodeBlock(result, 2, 3, .HH, 0, 0, empty.toSlice()) } as outcome
+    catch { try decodeBlock(result, 2, 3, .HH, 0, 0, empty.toSlice()) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     const BadBytes: [1] u8 = [0x55]
     var segment: [1] Segment = [{bytes: BadBytes, passes: 2}]
-    catch { try decodeBlock(result, 2, 2, .HH, 1, 0, segment) } as outcome
+    catch { try decodeBlock(result, 2, 2, .HH, 1, 0, segment) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     segment[0].passes = 1
-    catch { try decodeBlock(result, 2, 2, .HH, 1, 0x20, segment) } as outcome
+    catch { try decodeBlock(result, 2, 2, .HH, 1, 0x20, segment) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

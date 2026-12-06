@@ -10,7 +10,7 @@ func referenceImage(name: string)->Image
 {
     var reader = expect Reader.open(videoFixturePath(name), pictureOnly: true)
     var image: Image
-    expect reader.decodeFrameInto(&image, 0)
+    expect reader.decodeFrameInto(ref image, 0)
     return #move image
 }
 
@@ -83,18 +83,18 @@ func referenceImage(name: string)->Image
     Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
 
     var rejected: Swag.Error
-    discard catch Image.load(path, DecodeOptions{maxPixels: 768}) as rejected
+    discard catch Image.load(path, DecodeOptions{maxPixels: 768}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 
     var bytes    = expect File.readAllBytes(path)
     let aperture = Slice.findSubslice(bytes.toSlice(), "clap")
     Swag.require(aperture != U64.Max and aperture + 36 <= bytes.count)
     bytes[aperture + 11] = 3     // Width denominator produces a fractional extent.
-    discard catch Image.decode(path, bytes.toSlice()) as rejected
+    discard catch Image.decode(path, bytes.toSlice()) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     bytes[aperture + 11] = 1
     bytes[aperture + 35] = 0     // The vertical offset denominator is invalid.
-    discard catch Image.decode(path, bytes.toSlice()) as rejected
+    discard catch Image.decode(path, bytes.toSlice()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -114,11 +114,11 @@ func referenceImage(name: string)->Image
     let path  = videoFixturePath(OrientedPicture)
     let bytes = expect File.readAllBytes(path)
     var rejected: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice(), DecodeOptions{maxPixels: 100}) as rejected
+    discard catch Image.decode(path, bytes.toSlice(), DecodeOptions{maxPixels: 100}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Image.decode(path, bytes.toSlice(), DecodeOptions{maxInputBytes: 16}) as rejected
+    discard catch Image.decode(path, bytes.toSlice(), DecodeOptions{maxInputBytes: 16}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Image.decode(path, bytes.toSlice()[0 until bytes.count - 1]) as rejected
+    discard catch Image.decode(path, bytes.toSlice()[0 until bytes.count - 1]) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -136,9 +136,9 @@ func referenceImage(name: string)->Image
     videoAssertColor(jpeg.pixelColor(8, 8), 255, 0, 0, tolerance: 3)
 
     var rejected: Swag.Error
-    discard catch Heif.loadThumbnail(videoFixturePath(GridPicture)) as rejected
+    discard catch Heif.loadThumbnail(videoFixturePath(GridPicture)) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Heif.loadThumbnail(path, DecodeOptions{maxPixels: 100}) as rejected
+    discard catch Heif.loadThumbnail(path, DecodeOptions{maxPixels: 100}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -151,7 +151,7 @@ func referenceImage(name: string)->Image
     let input = bytes.toSlice()
     var entered, ready: Swag.AtomicFlag
     var task: Swag.Task!{Image}
-    task.submit(func|&path, input, &entered, &ready|()->Image fail
+    task.submit(func|ref path, input, ref entered, ref ready|()->Image fail
     {
         discard entered.raise()
         while not ready.isRaised()
@@ -170,6 +170,6 @@ func referenceImage(name: string)->Image
     task.cancel()
     discard ready.raise()
     var outcome: Swag.Error
-    catch { discard try task.take() } as outcome
+    catch { discard try task.take() } into outcome
     Swag.require(outcome.value() is Heif.DecodeCancelledError)
 }

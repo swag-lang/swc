@@ -19,7 +19,7 @@ impl NullableDerefNode
     }
 }
 
-func nullableDerefNarrowed(n: *NullableDerefNode?, skip: bool)->s32
+func nullableDerefNarrowed(n: maybe *NullableDerefNode, skip: bool)->s32
 {
     if skip or n == null
     {
@@ -28,7 +28,7 @@ func nullableDerefNarrowed(n: *NullableDerefNode?, skip: bool)->s32
     return n.bump()
 }
 
-func nullableDerefAsserted(n: *NullableDerefNode?, skip: bool)->s32
+func nullableDerefAsserted(n: maybe *NullableDerefNode, skip: bool)->s32
 {
     if skip
     {
@@ -37,7 +37,7 @@ func nullableDerefAsserted(n: *NullableDerefNode?, skip: bool)->s32
     return n!.bump()
 }
 
-func nullableDerefOptional(n: *NullableDerefNode?)->s32
+func nullableDerefOptional(n: maybe *NullableDerefNode)->s32
 {
     return n?.bump() orelse 0
 }
@@ -45,11 +45,11 @@ func nullableDerefOptional(n: *NullableDerefNode?)->s32
 #test
 {
     var node = NullableDerefNode{value: 41}
-    Swag.require(nullableDerefNarrowed(&node, false) == 42)
+    Swag.require(nullableDerefNarrowed(ref node, false) == 42)
     Swag.require(node.value == 42)
-    Swag.require(nullableDerefNarrowed(&node, true) == 0)
-    Swag.require(nullableDerefAsserted(&node, false) == 43)
-    Swag.require(nullableDerefOptional(&node) == 44)
+    Swag.require(nullableDerefNarrowed(ref node, true) == 0)
+    Swag.require(nullableDerefAsserted(ref node, false) == 43)
+    Swag.require(nullableDerefOptional(ref node) == 44)
     Swag.require(nullableDerefOptional(null) == 0)
     Swag.require(node.value == 44)
 }

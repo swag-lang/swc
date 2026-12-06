@@ -16,7 +16,7 @@ struct HtmlLayout
         theme:    *Theme
     }
 
-    images: *HtmlImageCache?
+    images: maybe *HtmlImageCache
 
     defaults:     HtmlStyleDefaults
     styles:       Array!{HtmlComputedStyle}
@@ -41,7 +41,7 @@ struct HtmlLayout
 
     // The face each style resolves to, filled lazily; painting asks once per drawn run and the
     // theme lookup is not free at that rate.
-    fontCache: Array!{*Font?}
+    fontCache: Array!{maybe *Font}
 
     // The next ordinal of each list being built, so a ten-thousand-item list does not walk its
     // siblings once per item.
@@ -94,19 +94,19 @@ struct HtmlFloatBand
 
 impl HtmlLayout
 {
-    mtd box(index: u32)->*HtmlBox => &.boxes[index]
+    mtd box(index: u32)->*HtmlBox => ref .boxes[index]
 
-    mtd const constBox(index: u32)->const *HtmlBox => &.boxes[index]
+    mtd const constBox(index: u32)->*const HtmlBox => ref .boxes[index]
 
-    mtd style(index: u32)->*HtmlComputedStyle => &.styles[index]
+    mtd style(index: u32)->*HtmlComputedStyle => ref .styles[index]
 
-    mtd const constStyle(index: u32)->const *HtmlComputedStyle => &.styles[index]
+    mtd const constStyle(index: u32)->*const HtmlComputedStyle => ref .styles[index]
 
-    mtd const inlineText(item: const *HtmlInlineItem)->string => .textPool.toString()[item.textStart until item.textStart + item.textCount]
+    mtd const inlineText(item: *const HtmlInlineItem)->string => .textPool.toString()[item.textStart until item.textStart + item.textCount]
 
     // Returns the style that governs a node, which for text is the style of the element that
     // contains it.
-    mtd const styleOfNode(node: u32)->const *HtmlComputedStyle
+    mtd const styleOfNode(node: u32)->*const HtmlComputedStyle
     {
         var walk = node
         while walk != HtmlNoNode and .document.constNode(walk).kind != .Element
@@ -114,7 +114,7 @@ impl HtmlLayout
             walk = .document.constNode(walk).parent
         }
 
-        return &.styles[walk == HtmlNoNode ? 0 : .nodeStyles[walk]]
+        return ref .styles[walk == HtmlNoNode ? 0 : .nodeStyles[walk]]
     }
 
     // Returns the font a style asks for, mapped onto the faces the theme actually carries.
@@ -125,7 +125,7 @@ impl HtmlLayout
             return unwrap .fontCache[styleIndex]
         }
 
-        let style = &.styles[styleIndex]
+        let style = ref .styles[styleIndex]
         let size  = cast(u32, Math.clamp(Math.round(style.fontSize), 6, 300))
         let bold  = style.fontWeight >= 600
         var face  = FontFamilyStyle.Regular
@@ -180,8 +180,8 @@ impl HtmlLayout
         var spacing = .styles[styleIndex].letterSpacing
         var scale   = .deviceScale
         let salt    = cast(u64, font) ^
-                      (cast(u64, cast(const *u32, &spacing)[]) << 32) ^
-                      cast(u64, cast(const *u32, &scale)[])
+                      (cast(u64, deref cast(*const u32, ref spacing)) << 32) ^
+                      cast(u64, deref cast(*const u32, ref scale))
         let key   = Hash.murmur3(Hash.hash64(text), salt)
         let found = .widthCache.tryFind(key)
         if found
@@ -256,7 +256,7 @@ impl HtmlLayout
     }
 
     // Builds the whole box tree from a styled document.
-    mtd build(document: *HtmlDocument, resolver: *HtmlStyleResolver, theme: *Theme, images: *HtmlImageCache?)
+    mtd build(document: *HtmlDocument, resolver: *HtmlStyleResolver, theme: *Theme, images: maybe *HtmlImageCache)
     {
         .document = document
         .theme    = theme
@@ -287,18 +287,18 @@ impl HtmlLayout
         var pending: Array!{HtmlInlineItem}
         for child in document.children(0)
         {
-            .buildChild(.root, child, &pending)
+            .buildChild(.root, child, ref pending)
         }
 
-        .flushInline(.root, &pending, true)
+        .flushInline(.root, ref pending, true)
 
         // Positioned stacking levels are rare. Recording which boxes actually have one lets the
         // painter and the hit tests walk children once instead of scanning them per level.
-        for &box in .boxes
+        for ref box in .boxes
         {
             for child in box.children
             {
-                let style = &.styles[.boxes[child].style]
+                let style = ref .styles[.boxes[child].style]
                 if style.position != .Static and style.zIndex != 0
                 {
                     box.hasStacked = true
@@ -324,7 +324,7 @@ impl HtmlLayout
         }
 
         let styleIndex = .styleIndexOf(node)
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         if style.display == .None
         {
             return
@@ -531,11 +531,11 @@ impl HtmlLayout
         }
 
         var pending: Array!{HtmlInlineItem}
-        .emitPseudo(box, node, .Before, &pending)
+        .emitPseudo(box, node, .Before, ref pending)
 
         for child in .document.children(node)
         {
-            .buildChild(box, child, &pending)
+            .buildChild(box, child, ref pending)
         }
 
         // A text field shows its value; a button made from an input shows its label.
@@ -558,12 +558,12 @@ impl HtmlLayout
                kind != "hidden" and
                kind != "image"
             {
-                .appendText(&pending, node, style, shown)
+                .appendText(ref pending, node, style, shown)
             }
         }
 
-        .emitPseudo(box, node, .After, &pending)
-        .flushInline(box, &pending, true)
+        .emitPseudo(box, node, .After, ref pending)
+        .flushInline(box, ref pending, true)
 
         if display == .ListItem
         {
@@ -611,7 +611,7 @@ impl HtmlLayout
         let ownsInline = .boxes[box].kind == .Block
         if final and ownsInline and .boxes[box].children.isEmpty()
         {
-            .boxes[box].items = #move pending[]
+            .boxes[box].items = #move deref pending
             pending.clear()
             return
         }
@@ -621,14 +621,14 @@ impl HtmlLayout
 
         let wrapper = .newBox(HtmlNoNode, .addStyle(anonymous), .Block)
         .boxes[wrapper].parent = box
-        .boxes[wrapper].items  = #move pending[]
+        .boxes[wrapper].items  = #move deref pending
         pending.clear()
         .boxes[box].children.add(wrapper)
     }
 
     // Reports whether a run of items would draw anything, so a document's indentation whitespace
     // never becomes an empty anonymous line.
-    private func hasVisibleItem(pending: const *Array!{HtmlInlineItem})->bool
+    private func hasVisibleItem(pending: *const Array!{HtmlInlineItem})->bool
     {
         for item in pending
         {
@@ -668,7 +668,7 @@ impl HtmlLayout
             }
         }
 
-        let style = &.styles[.styleIndexOf(node)]
+        let style = ref .styles[.styleIndexOf(node)]
         if style.listStyleType == .None
         {
             return
@@ -875,7 +875,7 @@ private impl HtmlLayout
 
         var tail: [16] u8
         let tailCount = length - result
-        Swag.memcpy(&tail[0], text.buffer + result, tailCount)
+        Swag.memcpy(ref tail[0], text.buffer + result, tailCount)
         for index in tailCount
         {
             if HtmlLayout.isTextSpace(tail[index])
@@ -894,7 +894,7 @@ private impl HtmlLayout
     // turns each newline into a forced break.
     mtd appendText(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, text: string)
     {
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         let font       = .font(styleIndex)
         let collapse   = style.whiteSpace == .Normal or style.whiteSpace == .NoWrap
         let keepBreaks = style.whiteSpace == .Pre or style.whiteSpace == .PreWrap or style.whiteSpace == .PreLine
@@ -961,7 +961,7 @@ private impl HtmlLayout
                 item.textCount   = stored.count
                 item.sourceStart = index
                 item.sourceEnd   = end
-                item.width       = .measure(styleIndex, .inlineText(&item)) + style.wordSpacing * cast(f32, spaces)
+                item.width       = .measure(styleIndex, .inlineText(ref item)) + style.wordSpacing * cast(f32, spaces)
                 item.ascent      = font.ascent
                 item.descent     = -font.descent
                 pending.add(#move item)
@@ -1031,7 +1031,7 @@ private impl HtmlLayout
                 item.textCount   = stored.count
                 item.sourceStart = fragStart
                 item.sourceEnd   = fragEnd + shyEat
-                item.width       = .measure(styleIndex, .inlineText(&item))
+                item.width       = .measure(styleIndex, .inlineText(ref item))
                 item.ascent      = font.ascent
                 item.descent     = -font.descent
                 item.softHyphen  = shyEat != 0
@@ -1119,7 +1119,7 @@ impl HtmlLayout
     // Returns the space a box adds around its content on the horizontal axis.
     private mtd const horizontalExtra(box: u32, containingWidth: f32)->f32
     {
-        let style  = &.styles[.boxes[box].style]
+        let style  = ref .styles[.boxes[box].style]
         var result = style.borderWidthX()
         result += .resolveLength(style.padding.left, .boxes[box].style, containingWidth)
         result += .resolveLength(style.padding.right, .boxes[box].style, containingWidth)
@@ -1135,7 +1135,7 @@ impl HtmlLayout
     private mtd const shrinkToFit(box: u32, intrinsicMax, available: f32)->f32
     {
         let styleIndex = .boxes[box].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         var margins    = 0.0_f32
         if not style.margin.left.isAuto()
         {
@@ -1152,7 +1152,7 @@ impl HtmlLayout
 
     private mtd const verticalExtra(box: u32, containingWidth: f32)->f32
     {
-        let style  = &.styles[.boxes[box].style]
+        let style  = ref .styles[.boxes[box].style]
         var result = style.borderWidthY()
         result += .resolveLength(style.padding.top, .boxes[box].style, containingWidth)
         result += .resolveLength(style.padding.bottom, .boxes[box].style, containingWidth)
@@ -1163,7 +1163,7 @@ impl HtmlLayout
     // margin from collapsing through its edge.
     private mtd const sealsTopMargin(box: u32, containingWidth: f32)->bool
     {
-        let style = &.styles[.boxes[box].style]
+        let style = ref .styles[.boxes[box].style]
         if style.borderTop.width > 0
         {
             return true
@@ -1189,7 +1189,7 @@ impl HtmlLayout
 
     private mtd const sealsBottomMargin(box: u32, containingWidth: f32)->bool
     {
-        let style = &.styles[.boxes[box].style]
+        let style = ref .styles[.boxes[box].style]
         if style.borderBottom.width > 0
         {
             return true
@@ -1222,7 +1222,7 @@ impl HtmlLayout
     // collapsed into it.
     private mtd const collapsedTop(box: u32, containingWidth: f32)->f32
     {
-        let style  = &.styles[.boxes[box].style]
+        let style  = ref .styles[.boxes[box].style]
         var result = .resolveLength(style.margin.top, .boxes[box].style, containingWidth)
         if .sealsTopMargin(box, containingWidth)
         {
@@ -1246,7 +1246,7 @@ impl HtmlLayout
 
     private mtd const collapsedBottom(box: u32, containingWidth: f32)->f32
     {
-        let style  = &.styles[.boxes[box].style]
+        let style  = ref .styles[.boxes[box].style]
         var result = .resolveLength(style.margin.bottom, .boxes[box].style, containingWidth)
         if .sealsBottomMargin(box, containingWidth)
         {
@@ -1277,7 +1277,7 @@ impl HtmlLayout
         }
 
         var result: #returntype
-        let style = &.styles[.boxes[box].style]
+        let style = ref .styles[.boxes[box].style]
 
         if .boxes[box].kind == .Replaced
         {
@@ -1367,7 +1367,7 @@ impl HtmlLayout
     {
         var result: #returntype
         let node  = .boxes[box].node
-        let style = &.styles[.boxes[box].style]
+        let style = ref .styles[.boxes[box].style]
 
         var natural = Math.Point{0, 0}
         if .images and node != HtmlNoNode
@@ -1454,7 +1454,7 @@ impl HtmlLayout
             .boxes[box].staticPos.y += dy
         }
 
-        for &item in .boxes[box].items
+        for ref item in .boxes[box].items
         {
             item.x += dx
             item.y += dy
@@ -1481,7 +1481,7 @@ impl HtmlLayout
             return
         }
 
-        for &item in .boxes[box].items
+        for ref item in .boxes[box].items
         {
             item.x += dx
             item.y += dy
@@ -1560,7 +1560,7 @@ impl HtmlLayout
     private mtd computePaintBounds(box: u32)->Math.Rectangle
     {
         var result  = .boxes[box].rect
-        let style   = &.styles[.boxes[box].style]
+        let style   = ref .styles[.boxes[box].style]
         let expands = style.overflowX == .Visible and style.overflowY == .Visible
 
         let children = .boxes[box].children
@@ -1611,7 +1611,7 @@ impl HtmlLayout
 
             // A float leaves the stack: it is placed beside the flow position and the position
             // does not advance past it.
-            let childStyle = &.styles[.boxes[child].style]
+            let childStyle = ref .styles[.boxes[child].style]
             if childStyle.floatLeft or childStyle.floatRight
             {
                 .placeFloat(child, contentX, y, contentWidth, inner)
@@ -1661,7 +1661,7 @@ impl HtmlLayout
     mtd layoutBlockBox(box: u32, originX, originY, containingWidth: f32, containing: HtmlContainingBlock)
     {
         let styleIndex = .boxes[box].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
 
         let borderX   = style.borderWidthX()
         let borderY   = style.borderWidthY()
@@ -1820,7 +1820,7 @@ impl HtmlLayout
     //
     // Only a written `height` counts. A minimum or a maximum bounds what the content produces; it
     // does not tell a child what a percentage of its parent is.
-    private mtd const definiteContentHeight(style: const *HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->{ value: f32, has: bool }
+    private mtd const definiteContentHeight(style: *const HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->{ value: f32, has: bool }
     {
         var result: #returntype
         if style.height.isAuto() or
@@ -1836,7 +1836,7 @@ impl HtmlLayout
         return result
     }
 
-    private mtd const clampWidth(width: f32, style: const *HtmlComputedStyle, styleIndex: u32, containingWidth, extraX: f32)->f32
+    private mtd const clampWidth(width: f32, style: *const HtmlComputedStyle, styleIndex: u32, containingWidth, extraX: f32)->f32
     {
         var result = width
         if not style.maxWidth.isAuto() and not style.maxWidth.isNone()
@@ -1854,7 +1854,7 @@ impl HtmlLayout
         return Math.max(result, 0)
     }
 
-    private mtd const clampHeight(height: f32, style: const *HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->f32
+    private mtd const clampHeight(height: f32, style: *const HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->f32
     {
         var result = height
         if not style.maxHeight.isAuto() and
@@ -1938,13 +1938,13 @@ impl HtmlLayout
     private mtd layoutOutOfFlow(box: u32)
     {
         let styleIndex = .boxes[box].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         let container  = .containingBlockOf(box)
 
         var frame = Math.Rectangle{0, 0, .viewport.x, .viewport.y}
         if container != HtmlNoNode
         {
-            let containerStyle = &.styles[.boxes[container].style]
+            let containerStyle = ref .styles[.boxes[container].style]
             let containerRect  = .boxes[container].rect
             frame = Math.Rectangle{containerRect.x + containerStyle.borderLeft.width, containerRect.y + containerStyle.borderTop.width, Math.max(containerRect.width - containerStyle.borderWidthX(), 0), Math.max(containerRect.height - containerStyle.borderWidthY(), 0)}
         }
@@ -2050,7 +2050,7 @@ impl HtmlLayout
     private mtd placeFloat(child: u32, contentX, flowY, contentWidth: f32, containing: HtmlContainingBlock)
     {
         let styleIndex = .boxes[child].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
 
         let intrinsic = .intrinsicWidths(child)
         let target    = style.width.isAuto() or style.width.isNone() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
@@ -2105,7 +2105,7 @@ private impl HtmlLayout
     {
         var result: #returntype
         let styleIndex = .boxes[child].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         let basis      = .boxes[box].content.width
         result.left   = style.margin.left.isAuto() ? 0 : .resolveLength(style.margin.left, styleIndex, basis)
         result.right  = style.margin.right.isAuto() ? 0 : .resolveLength(style.margin.right, styleIndex, basis)
@@ -2118,7 +2118,7 @@ private impl HtmlLayout
     mtd const itemExtent(box: u32, index: u64)->{ ascent: f32, descent: f32 }
     {
         var result: #returntype
-        let item = &.boxes[box].items[index]
+        let item = ref .boxes[box].items[index]
         if item.kind == .Atomic and item.box != HtmlNoNode
         {
             // An atomic inline sits on the baseline by its bottom margin edge.
@@ -2127,7 +2127,7 @@ private impl HtmlLayout
             return result
         }
 
-        let style   = &.styles[item.style]
+        let style   = ref .styles[item.style]
         let natural = item.ascent + item.descent
         let line    = style.resolvedLineHeight(.pool, natural)
         let leading = (line - natural) * 0.5
@@ -2140,7 +2140,7 @@ private impl HtmlLayout
     mtd finishLine(box: u32, first, last: u64, top, left, available: f32)->f32
     {
         let styleIndex  = .boxes[box].style
-        let blockStyle  = &.styles[styleIndex]
+        let blockStyle  = ref .styles[styleIndex]
         let strut       = .font(styleIndex)
         let strutHeight = blockStyle.resolvedLineHeight(.pool, strut.height)
 
@@ -2211,7 +2211,7 @@ private impl HtmlLayout
         var slide = 0.0_f32
         for index in first until end
         {
-            let item = &.boxes[box].items[index]
+            let item = ref .boxes[box].items[index]
 
             // A run starts on a whole pixel, which is where the painter would snap it anyway;
             // measuring and drawing then agree on where the next run begins.
@@ -2228,7 +2228,7 @@ private impl HtmlLayout
                 item.y = baseline - margins.bottom - .boxes[item.box].rect.height
             }
 
-            let style = &.styles[item.style]
+            let style = ref .styles[item.style]
             switch style.verticalAlign
             {
             case .Super:  item.y -= item.ascent * 0.32
@@ -2241,7 +2241,7 @@ private impl HtmlLayout
 
             if item.kind == .Atomic and item.box != HtmlNoNode
             {
-                let target  = &.boxes[item.box]
+                let target  = ref .boxes[item.box]
                 let margins = .atomicMargins(box, item.box)
                 .translate(item.box, item.x + margins.left - target.rect.x, item.y - target.rect.y)
             }
@@ -2264,7 +2264,7 @@ private impl HtmlLayout
     {
         for index in first until end
         {
-            let item = &.boxes[box].items[index]
+            let item = ref .boxes[box].items[index]
             switch item.kind
             {
             case .Text, .Space, .Atomic:
@@ -2290,7 +2290,7 @@ private impl HtmlLayout
         .mergeContinuations(box)
 
         let styleIndex = .boxes[box].style
-        let blockStyle = &.styles[styleIndex]
+        let blockStyle = ref .styles[styleIndex]
         var indent     = .resolveLength(blockStyle.textIndent, styleIndex, contentWidth)
 
         // A disclosure triangle stands inside the summary, ahead of its first line.
@@ -2342,7 +2342,7 @@ private impl HtmlLayout
             }
 
             var width      = .boxes[box].items[index].width
-            let itemStyle  = &.styles[.boxes[box].items[index].style]
+            let itemStyle  = ref .styles[.boxes[box].items[index].style]
             let breakable  = itemStyle.whiteSpace != .NoWrap and itemStyle.whiteSpace != .Pre
             let atLineHead = index == lineStart
 
@@ -2455,7 +2455,7 @@ private impl HtmlLayout
         while previous > 0
         {
             previous -= 1
-            let item = &.boxes[box].items[previous]
+            let item = ref .boxes[box].items[previous]
             if item.kind == .OpenInline or item.kind == .CloseInline
             {
                 continue
@@ -2466,7 +2466,7 @@ private impl HtmlLayout
                 return false
             }
 
-            let style = &.styles[item.style]
+            let style = ref .styles[item.style]
             return style.whiteSpace != .NoWrap and style.whiteSpace != .Pre
         }
 
@@ -2493,7 +2493,7 @@ private impl HtmlLayout
             return false
         }
 
-        let current = &.boxes[box].items[next]
+        let current = ref .boxes[box].items[next]
         if current.kind == .Space or current.kind == .Break
         {
             return false
@@ -2501,7 +2501,7 @@ private impl HtmlLayout
 
         // A space breaks by the rule of the element that holds it, so a `nowrap` run still starts
         // on a new line after an ordinary space; inside the run nothing breaks.
-        let currentStyle = &.styles[current.style]
+        let currentStyle = ref .styles[current.style]
         if (currentStyle.whiteSpace == .NoWrap or currentStyle.whiteSpace == .Pre) and not .spaceAllowsBreak(box, next)
         {
             return false
@@ -2511,7 +2511,7 @@ private impl HtmlLayout
         while previous > 0
         {
             previous -= 1
-            let item = &.boxes[box].items[previous]
+            let item = ref .boxes[box].items[previous]
             if item.breakAfter
             {
                 return true
@@ -2580,7 +2580,7 @@ private impl HtmlLayout
         {
             if .boxes[box].items[read].continuation and write > 0
             {
-                let head = &.boxes[box].items[write - 1]
+                let head = ref .boxes[box].items[write - 1]
                 if head.kind == .Text and
                    head.node == .boxes[box].items[read].node and
                    head.style == .boxes[box].items[read].style
@@ -2614,7 +2614,7 @@ private impl HtmlLayout
             return false
         }
 
-        let item       = &.boxes[box].items[index]
+        let item       = ref .boxes[box].items[index]
         let styleIndex = item.style
         let text       = .inlineText(item)
         if text.count < 2
@@ -2651,7 +2651,7 @@ private impl HtmlLayout
         var tail: HtmlInlineItem = .boxes[box].items[index]
         tail.textStart    += fit
         tail.textCount    -= fit
-        tail.width        = .measure(styleIndex, .inlineText(&tail))
+        tail.width        = .measure(styleIndex, .inlineText(ref tail))
         tail.sourceStart  = tail.sourceStart + fit
         tail.continuation = true
 
@@ -2694,7 +2694,7 @@ private impl HtmlLayout
     mtd layoutFlex(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock)->f32
     {
         let styleIndex = .boxes[box].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         let items      = .flowChildren(box, contentX, contentY)
         if items.isEmpty()
         {
@@ -2714,7 +2714,7 @@ private impl HtmlLayout
         var bases: Array!{f32}
         for child in items
         {
-            let childStyle = &.styles[.boxes[child].style]
+            let childStyle = ref .styles[.boxes[child].style]
             var base: f32
             if not childStyle.flexBasis.isAuto() and not childStyle.flexBasis.isNone()
             {
@@ -2771,7 +2771,7 @@ private impl HtmlLayout
             return
         }
 
-        let style = &.styles[.boxes[box].style]
+        let style = ref .styles[.boxes[box].style]
         if style.flexWrap != .NoWrap or
            style.flexDirection == .Column or
            style.flexDirection == .ColumnReverse
@@ -2781,7 +2781,7 @@ private impl HtmlLayout
 
         for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
         {
-            let childStyle = &.styles[.boxes[child].style]
+            let childStyle = ref .styles[.boxes[child].style]
             let align      = childStyle.hasAlignSelf ? childStyle.alignSelf : style.alignItems
             switch align
             {
@@ -2805,9 +2805,9 @@ private impl HtmlLayout
     }
 
     // Sizes and places one flex line, then aligns it on both axes.
-    mtd layoutFlexLine(box: u32, items: const [..] u32, bases: const [..] f32, contentX, lineTop, contentWidth, total, gap: f32, containing: HtmlContainingBlock)->f32
+    mtd layoutFlexLine(box: u32, items: [..] const u32, bases: [..] const f32, contentX, lineTop, contentWidth, total, gap: f32, containing: HtmlContainingBlock)->f32
     {
-        let style     = &.styles[.boxes[box].style]
+        let style     = ref .styles[.boxes[box].style]
         let itemCount = items.count
         let free      = contentWidth - total
 
@@ -2865,7 +2865,7 @@ private impl HtmlLayout
         var autoMargins = 0_u32
         for index in itemCount
         {
-            let itemStyle = &.styles[.boxes[items[index]].style]
+            let itemStyle = ref .styles[.boxes[items[index]].style]
             if itemStyle.margin.left.isAuto()
             {
                 autoMargins += 1
@@ -2917,7 +2917,7 @@ private impl HtmlLayout
         var height = 0.0_f32
         for index in itemCount
         {
-            let itemStyle = &.styles[.boxes[items[index]].style]
+            let itemStyle = ref .styles[.boxes[items[index]].style]
             if itemStyle.margin.left.isAuto()
             {
                 pen += autoShare
@@ -2935,7 +2935,7 @@ private impl HtmlLayout
         for index in itemCount
         {
             let child      = items[index]
-            let childStyle = &.styles[.boxes[child].style]
+            let childStyle = ref .styles[.boxes[child].style]
             let align      = childStyle.hasAlignSelf ? childStyle.alignSelf : style.alignItems
             switch align
             {
@@ -2961,15 +2961,15 @@ private impl HtmlLayout
     }
 
     // Stacks the children of a column flex container and aligns them across the container.
-    mtd layoutFlexColumn(box: u32, items: const [..] u32, contentX, contentY, contentWidth, gap: f32, containing: HtmlContainingBlock)->f32
+    mtd layoutFlexColumn(box: u32, items: [..] const u32, contentX, contentY, contentWidth, gap: f32, containing: HtmlContainingBlock)->f32
     {
-        let style     = &.styles[.boxes[box].style]
+        let style     = ref .styles[.boxes[box].style]
         let itemCount = items.count
         var y         = contentY
         for index in itemCount
         {
             let child      = items[index]
-            let childStyle = &.styles[.boxes[child].style]
+            let childStyle = ref .styles[.boxes[child].style]
             let align      = childStyle.hasAlignSelf ? childStyle.alignSelf : style.alignItems
 
             var width = contentWidth
@@ -3000,7 +3000,7 @@ private impl HtmlLayout
     mtd layoutGrid(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock)->f32
     {
         let styleIndex = .boxes[box].style
-        let style      = &.styles[styleIndex]
+        let style      = ref .styles[styleIndex]
         let items      = .flowChildren(box, contentX, contentY)
         if items.isEmpty()
         {
@@ -3016,7 +3016,7 @@ private impl HtmlLayout
         var flex  = 0.0_f32
         for index in style.gridColumnCount
         {
-            let node = &.pool.calc[style.gridColumnFirst + index]
+            let node = ref .pool.calc[style.gridColumnFirst + index]
             if node.percent > 0
             {
                 widths.add(0)

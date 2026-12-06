@@ -16,7 +16,7 @@ struct NotNullNode
     value: s32
     name:  string = ""
     inner: NotNullInner
-    next:  *NotNullNode?
+    next:  maybe *NotNullNode
 }
 
 impl NotNullNode
@@ -46,7 +46,7 @@ impl INotNullAccess for NotNullNode
 var g_notNullNode:  NotNullNode
 var g_notNullOther: NotNullNode
 
-func notNullGet()->*NotNullNode? => &g_notNullNode
+func notNullGet()->maybe *NotNullNode => ref g_notNullNode
 
 // A scalar result stays a scalar: no 'orelse' is needed, unlike '?.'.
 func notNullScalar()->s32 => notNullGet()!.value
@@ -70,13 +70,13 @@ func notNullTwoLinks()->s32 => notNullGet()!.next!.value
 
 // Mixed with '?.': the skip outcome still governs the chain, so the scalar result
 // needs the 'orelse' the optional chain requires.
-func notNullMixedWithOptional(node: *NotNullNode?)->s32 => node?.next!.value orelse -1
+func notNullMixedWithOptional(node: maybe *NotNullNode)->s32 => node?.next!.value orelse -1
 
 // Interfaces dereference their itable the same way.
-func notNullInterface(itf: INotNullAccess?)->s32 => itf!.get()
+func notNullInterface(itf: maybe INotNullAccess)->s32 => itf!.get()
 
 // Tolerated on an already proven value: the flow got there first.
-func notNullRedundant(node: *NotNullNode?)->s32
+func notNullRedundant(node: maybe *NotNullNode)->s32
 {
     if node == null
     {
@@ -93,17 +93,17 @@ func notNullBinding()->s32
 }
 
 // Indexing and calling a proven value.
-func notNullIndex(buffer: [*] s32?)->s32 => buffer![1]
+func notNullIndex(buffer: maybe [*] s32)->s32 => buffer![1]
 
-func notNullCall(fn: (func()->s32)?)->s32 => fn!()
+func notNullCall(fn: maybe func()->s32)->s32 => fn!()
 
 // The dereference applies to the proven pointer.
-func notNullDeref(value: *s32?)->s32 => value![]
+func notNullDeref(value: maybe *s32)->s32 => deref unwrap value
 
 // A binding to a nullable slot is asserted through its reference layer: what an
 // 'opIndex' hands back is as nullable as the slot, and the assertion strips the flag
 // inside the reference so the member access still reaches the object.
-alias NotNullSlot = *NotNullNode?
+alias NotNullSlot = maybe *NotNullNode
 
 struct NotNullBox
 {
@@ -112,20 +112,20 @@ struct NotNullBox
 
 impl NotNullBox
 {
-    mtd const at()->const *NotNullSlot => &.slot
-    mtd atMut()->*NotNullSlot => &.slot
+    mtd const at()->*const NotNullSlot => ref .slot
+    mtd atMut()->*NotNullSlot => ref .slot
 }
 
 func notNullThroughConstRef(box: *NotNullBox)->s32
 {
     let bound = box.at()
-    return bound[]!.value
+    return (deref bound)!.value
 }
 
 func notNullThroughRef(box: *NotNullBox)->s32
 {
     let bound = box.atMut()
-    return bound[]!.inner.count == 7 ? bound[]!.value : -1
+    return (deref bound)!.inner.count == 7 ? (deref bound)!.value : -1
 }
 
 // The first '[]' reads the nullable pointer stored in the slot. The assertion discharges
@@ -133,30 +133,30 @@ func notNullThroughRef(box: *NotNullBox)->s32
 func notNullDerefThroughRef(box: *NotNullBox)->s32
 {
     let bound = box.at()
-    return bound[]!.value
+    return (deref bound)!.value
 }
 
 func notNullWriteThroughRef(box: *NotNullBox, newValue: s32)
 {
     let bound = box.atMut()
-    bound[]!.value = newValue
+    (deref bound)!.value = newValue
 }
 
 // A cast whose source is asserted first: the assertion binds tighter than the cast.
-func notNullCastOperand(raw: *void?)->s32
+func notNullCastOperand(raw: maybe *void)->s32
 {
     let typed = cast(*NotNullNode, unwrap raw)
     return typed.value
 }
 
 // 'unwrap' asserts the successful result after error management.
-func notNullFallible(fails: bool)->*NotNullNode? fail
+func notNullFallible(fails: bool)->maybe *NotNullNode fail
 {
     if fails
     {
         fail Swag.BaseError{"no node"}
     }
-    return &g_notNullNode
+    return ref g_notNullNode
 }
 
 func notNullAfterExpect()->s32 => (unwrap expect notNullFallible(false)).value
@@ -172,7 +172,7 @@ func notNullAssign(newValue: s32)
     g_notNullNode.value  = 42
     g_notNullNode.name   = "hello"
     g_notNullNode.inner  = {count: 7}
-    g_notNullNode.next   = &g_notNullOther
+    g_notNullNode.next   = ref g_notNullOther
     g_notNullOther.value = 9
 
     Swag.require(notNullScalar() == 42)
@@ -180,9 +180,9 @@ func notNullAssign(newValue: s32)
     Swag.require(notNullNested() == 7)
     Swag.require(notNullTwoLinks() == 9)
     Swag.require(notNullInterface(cast(INotNullAccess, g_notNullNode)) == 42)
-    Swag.require(notNullRedundant(&g_notNullNode) == 42)
+    Swag.require(notNullRedundant(ref g_notNullNode) == 42)
     Swag.require(notNullRedundant(null) == -1)
-    Swag.require(notNullMixedWithOptional(&g_notNullNode) == 9)
+    Swag.require(notNullMixedWithOptional(ref g_notNullNode) == 9)
     Swag.require(notNullMixedWithOptional(null) == -1)
 }
 
@@ -203,23 +203,23 @@ func notNullAssign(newValue: s32)
     g_notNullNode.value = 42
     Swag.require(notNullBinding() == 42)
     Swag.require(notNullAfterExpect() == 42)
-    Swag.require(notNullCastOperand(&g_notNullNode) == 42)
+    Swag.require(notNullCastOperand(ref g_notNullNode) == 42)
 
     var values = [7_s32, 8, 9]
     Swag.require(notNullIndex(values.buffer) == 8)
 
     var single = 11_s32
-    Swag.require(notNullDeref(&single) == 11)
+    Swag.require(notNullDeref(ref single) == 11)
 
-    var box = NotNullBox{slot: &g_notNullNode}
-    Swag.require(notNullThroughConstRef(&box) == 42)
-    Swag.require(notNullThroughRef(&box) == 42)
-    Swag.require(notNullDerefThroughRef(&box) == 42)
+    var box = NotNullBox{slot: ref g_notNullNode}
+    Swag.require(notNullThroughConstRef(ref box) == 42)
+    Swag.require(notNullThroughRef(ref box) == 42)
+    Swag.require(notNullDerefThroughRef(ref box) == 42)
 
-    notNullWriteThroughRef(&box, 17)
+    notNullWriteThroughRef(ref box, 17)
     Swag.require(g_notNullNode.value == 17)
     g_notNullNode.value = 42
 
     func twelve()->s32 => 12
-    Swag.require(notNullCall(&twelve) == 12)
+    Swag.require(notNullCall(ref twelve) == 12)
 }

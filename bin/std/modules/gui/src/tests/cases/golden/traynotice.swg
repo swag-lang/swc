@@ -16,7 +16,7 @@ using Swag, Core, Pixel
     // The fixture pins the card width because the headless monitor follows the machine running it.
     host.theme.metrics.trayNotice_MinWidth = host.theme.metrics.trayNotice_Width
     host.notify(.ThemeChanged)
-    let notice = unwrap TrayNotice.open(&host.surface, "Capture continues in the background.", "Open it from the notification area to continue.", "Do not show this message again")
+    let notice = unwrap TrayNotice.open(ref host.surface, "Capture continues in the background.", "Open it from the notification area to continue.", "Do not show this message again")
     var image  = host.renderSurface(unwrap notice.surface)
-    Pixel.Testing.assertImageGolden(&image, "traynotice.papier")
+    Pixel.Testing.assertImageGolden(ref image, "traynotice.papier")
 }

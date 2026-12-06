@@ -14,22 +14,22 @@ private func processTicks()->u64
 {
     const ProcessCpuClock = 2
     var value: ProcessTimespec
-    Swag.require(clock_gettime(ProcessCpuClock, &value) == 0)
+    Swag.require(clock_gettime(ProcessCpuClock, ref value) == 0)
     return cast(u64, value.seconds * 1_000_000_000 + value.nanoseconds)
 }
 
 func measurePage(path: string, pageIndex: u32, side: s32, report: bool, stage: *string) fail
 {
-    stage[] = "open"
+    deref stage = "open"
     let begin  = processTicks()
     var reader = try Reader.open(path)
     let opened = processTicks()
 
-    stage[] = "load"
+    deref stage = "load"
     var page   = try reader.loadPage(pageIndex)
     let loaded = processTicks()
 
-    stage[] = "render"
+    deref stage = "render"
     let scale    = cast(f32, side) / Math.max(page.width, page.height)
     let image    = try page.render({scale: scale, maxDimension: side + 1})
     let rendered = processTicks()
@@ -97,7 +97,7 @@ func measurePage(path: string, pageIndex: u32, side: s32, report: bool, stage: *
     {
         var stage = "open"
         var outcome: Swag.Error
-        catch { try measurePage(args[1], pageIndex, side, iteration != 0, &stage) } as outcome
+        catch { try measurePage(args[1], pageIndex, side, iteration != 0, ref stage) } into outcome
         if not outcome.isEmpty()
         {
             Console.println("error ", stage, " ", Errors.message(outcome.value()))

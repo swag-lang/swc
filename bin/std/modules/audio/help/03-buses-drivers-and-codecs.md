@@ -9,7 +9,7 @@ graph.
 let effects = try Audio.Bus.create(2)
 defer effects.destroy()
 
-let voice = try Audio.Voice.create(&sound)
+let voice = try Audio.Voice.create(ref sound)
 defer voice.destroy()
 
 try voice.setRouting([effects])

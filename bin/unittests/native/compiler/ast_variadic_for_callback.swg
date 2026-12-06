@@ -25,17 +25,17 @@ impl RegressionAstBuilder
 {
     mtd append(value: string)
     {
-        Swag.memcpy(&.buffer[.length], value.buffer, cast(u64, value.count))
+        Swag.memcpy(ref .buffer[.length], value.buffer, cast(u64, value.count))
         .length += cast(u64, value.count)
     }
 
     mtd const toString()->RegressionAstString
     {
-        return RegressionAstString{cast([*] u8, &.buffer[0]), .length}
+        return RegressionAstString{cast([*] u8, ref .buffer[0]), .length}
     }
 }
 
-struct(T) RegressionArray
+struct RegressionArray!{T}
 {
     values: [2] T
     count:  u64
@@ -50,7 +50,7 @@ impl RegressionArray
     }
 
     #[Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
     {
 
         if not .count
@@ -58,7 +58,7 @@ impl RegressionArray
             return
         }
 
-        var scan = cast([*] T, &.values[0]) - 1
+        var scan = cast([*] T, ref .values[0]) - 1
         for idx in .count
         {
             scan += 1
@@ -75,14 +75,14 @@ impl RegressionArray
     }
 }
 
-struct(T) RegressionSignal
+struct RegressionSignal!{T}
 {
     arr: RegressionArray!{T}
 }
 
 impl RegressionSignal
 {
-    mtd(op: Swag.Operator) opAssign(fn: T)
+    mtd opAssign!{op: Swag.Operator}(fn: T)
     {
         #assert(op == .AddAssign)
         .arr.add(fn)
@@ -115,13 +115,13 @@ func addOne(value: *s32)
 
 #test
 {
-    var signal: RegressionSignal!{func||(*s32)} = {arr: {values: [&addOne, &addOne], count: 0}}
-    signal += &addOne
+    var signal: RegressionSignal!{func||(*s32)} = {arr: {values: [ref addOne, ref addOne], count: 0}}
+    signal += ref addOne
     signal += func(value: *s32) { discard value; callbackTotal += 10 }
 
     var value = 123
     callbackTotal = 0
-    signal.call(&value)
+    signal.call(ref value)
 
     Swag.require(callbackTotal == 11)
 }

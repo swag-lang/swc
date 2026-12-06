@@ -17,12 +17,12 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "video"
         .staticName   = "Video"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Video)
-        .create       = &createViewer
-        .options      = &addViewerOptions
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .options      = ref addViewerOptions
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "glint-aac-mjpeg.mp4"
     }
 
@@ -109,7 +109,7 @@ func prefetchSlotCount(width, height: s32, planar: bool)->u32
 func rebufferPictureCount(slotCount: u32)->u64 => Math.min(RebufferPictures, cast(u64, slotCount))
 
 // Reports whether the samples indexed so far reach the movie time `seconds`.
-func soundCovers(sound: const *SoundFile, seconds: f64)->bool
+func soundCovers(sound: *const SoundFile, seconds: f64)->bool
 {
     let local = seconds - sound.timelineStartSeconds()
     if local < 0
@@ -122,7 +122,7 @@ func soundCovers(sound: const *SoundFile, seconds: f64)->bool
 }
 
 // Returns the sample frame that plays at the movie time `seconds`, counted from the sound's own timeline start.
-func soundSample(sound: const *SoundFile, seconds: f64)->u64
+func soundSample(sound: *const SoundFile, seconds: f64)->u64
 {
     let local = Math.max(seconds - sound.timelineStartSeconds(), 0)
     return cast(u64, Math.round(local * cast(f64, sound.sampleRateHz())))
@@ -162,9 +162,9 @@ struct Panel
         volumeSlider:    *Slider
     }
 
-    seekOverlay:   *SeekOverlay?
-    subtitleToast: *Toast?
-    frameToast:    *Toast?
+    seekOverlay:   maybe *SeekOverlay
+    subtitleToast: maybe *Toast
+    frameToast:    maybe *Toast
 
     // Copy and save share a worker with a reader of its own. A destination selects file output.
     frameExport:     Swag.Task!{Image}
@@ -178,7 +178,7 @@ struct Panel
     previousSeek:        f64 = -1
     loopStart:           f64 = -1     // Second a looped passage starts at, negative without one.
     loopEnd:             f64 = -1     // Second it ends at, negative while only its start is set.
-    helpLine:            *HintLine?
+    helpLine:            maybe *HintLine
 
     // The veils leave when the hand rests away from them, unless a timeline is being dragged or
     // an options page is open.
@@ -204,8 +204,8 @@ struct Panel
     // Opening retains bounded metadata while progressive indexes and payloads stay in the file.
     video:               Reader
     planar:              bool     // The codec hands its pictures over without converting them.
-    audio:               const *SoundFile?
-    voice:               *Voice?
+    audio:               maybe *const SoundFile
+    voice:               maybe *Voice
     audioTrackIndex:     u32
     audioEngineAcquired: bool
     subtitleSource:      SubtitleSource
@@ -266,7 +266,7 @@ struct Panel
     resumeAudioAfterSeek: bool
     audioRangePending:    bool     // The progressive sound index does not reach the picture yet.
 
-    timer:              *Timer?
+    timer:              maybe *Timer
     clock:              Time.Stopwatch
     elapsed:            f64
     frameIndex:         u64
@@ -283,9 +283,9 @@ struct Panel
     keepPlayingHidden:  bool
     sceneManaged:       bool
     sceneOwnsEnd:       bool
-    sceneToggle:        (func||()->bool)?
-    sceneStop:          (func||()->bool)?
-    sceneSeek:          (func||(f64))?
+    sceneToggle:        maybe func||()->bool
+    sceneStop:          maybe func||()->bool
+    sceneSeek:          maybe func||(f64)
     muted:              bool
     playbackRate:       f64  = 1
     optionsOpen:        bool
@@ -364,7 +364,7 @@ private impl Panel
         if not .retireRequested
         {
             .retireRequested = true
-            .stopTimer(&.timer)
+            .stopTimer(ref .timer)
 
             // A voice borrows its SoundFile from the reader. Release it before the decoder
             // thread closes that reader in the background.
@@ -549,24 +549,24 @@ impl Panel
         if .resumeAudioAfterSeek
         {
             let sample = soundSample(.audio, .currentSeconds())
-            catch .voice.seekSampleFrame(sample)
+            catch .voice.seekSampleFrame(sample) as e
             {
                 .resumeAudioAfterSeek = false
                 .playing = false
                 .audioRangePending    = false
                 catch .voice.pause()
-                .services.failed(me, Viewer.failureText(Swag.err))
+                .services.failed(me, Viewer.failureText(e))
                 return
             }
         }
 
         .resumeAudioAfterSeek = false
         .audioRangePending    = false
-        catch .voice.play()
+        catch .voice.play() as e
         {
             .playing = false
             .refreshTransport()
-            .services.failed(me, Viewer.failureText(Swag.err))
+            .services.failed(me, Viewer.failureText(e))
             return
         }
 
@@ -1064,7 +1064,7 @@ private impl Panel
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
         // as the track menu lists them; an attached file says where it comes from.
-        func addSubtitle(data: *MediaInfoData, number: u64, track: const *Subtitle.Track, origin: string)
+        func addSubtitle(data: *MediaInfoData, number: u64, track: *const Subtitle.Track, origin: string)
         {
             var measures: Array!{String}
             let language = knownLanguage(track.language)
@@ -1097,12 +1097,12 @@ private impl Panel
                 continue
             }
 
-            addSubtitle(&data, index + 1, track, "")
+            addSubtitle(ref data, index + 1, track, "")
         }
 
         for track, index in .subtitleOverlay.sidecars
         {
-            addSubtitle(&data, subtitles + index + 1, track, texts().ui_SubtitleSidecar)
+            addSubtitle(ref data, subtitles + index + 1, track, texts().ui_SubtitleSidecar)
         }
 
         .information = #move data
@@ -1150,7 +1150,7 @@ private impl Panel
             return
         }
 
-        let state = Atomic.get(&.openState)
+        let state = Atomic.get(ref .openState)
         if state == OpenRunning
         {
             return
@@ -1175,7 +1175,7 @@ private impl Panel
 
         .video  = #move .pendingVideo
         .planar = .video.hasPlanarFrames()
-        loadSidecars(.openFileName, &.subtitleOverlay.sidecars)
+        loadSidecars(.openFileName, ref .subtitleOverlay.sidecars)
         .prepareSlots()
 
         // A stream whose samples are not square is stored with fewer columns than it is shown
@@ -1594,7 +1594,7 @@ private impl Panel
         else
         {
             result.decodeExecutor.start()
-            result.decode.submit(func|view = result|() { runViewerDecode(view) }, result.taskNotifier(&result.decode), executor: &result.decodeExecutor)
+            result.decode.submit(func|view = result|() { runViewerDecode(view) }, result.taskNotifier(ref result.decode), executor: ref result.decodeExecutor)
         }
 
         result.timer = result.addTimer(10_ms)
@@ -1611,10 +1611,10 @@ private impl Panel
 // Keeping both phases on one runtime context avoids moving codec allocations between thread caches.
 private func openViewerReader(view: *Panel)->bool
 {
-    var video = catch Reader.open(view.openFileName)
+    var video = catch Reader.open(view.openFileName) as e
     {
-        view.openFailure = Viewer.failureText(Swag.err)
-        Atomic.exchange(&view.openState, OpenFailed)
+        view.openFailure = Viewer.failureText(e)
+        Atomic.exchange(ref view.openState, OpenFailed)
         return false
     }
 
@@ -1625,7 +1625,7 @@ private func openViewerReader(view: *Panel)->bool
     }
 
     view.pendingVideo = #move video
-    Atomic.exchange(&view.openState, OpenSucceeded)
+    Atomic.exchange(ref view.openState, OpenSucceeded)
     return true
 }
 
@@ -1660,7 +1660,7 @@ private func runViewerDecode(view: *Panel)
 // Creates the integrated video playback view and connects it to the host.
 func createViewer(host: Viewer.Host)
 {
-    registerMediaInfoStrings(&host.application().resources)
+    registerMediaInfoStrings(ref host.application().resources)
     catch
     {
         let view = try Panel.create(host)
@@ -1677,8 +1677,8 @@ func createViewer(host: Viewer.Host)
         }
 
         host.setLifecycle(lifecycle)
-    }
+    } as e
     {
-        host.reject(Viewer.failureText(Swag.err))
+        host.reject(Viewer.failureText(e))
     }
 }

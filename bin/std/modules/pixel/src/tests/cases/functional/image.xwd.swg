@@ -35,10 +35,10 @@ private func makeXwdHeader(width, height, depth, bits, stride, visual: u32, bigE
     return data
 }
 
-private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {})
+private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {})
 {
     var errorOutcome: Swag.Error
-    catch { discard try Image.decode("invalid.xwd", bytes, options) } as errorOutcome
+    catch { discard try Image.decode("invalid.xwd", bytes, options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -203,10 +203,10 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
 
     let alpha = Image.create(1, 1, .RGBA8)
     var issue: Swag.Error
-    discard catch alpha.encodeToBytes("alpha.xwd") as issue
+    discard catch alpha.encodeToBytes("alpha.xwd") into issue
     Swag.require(issue.value() is UnsupportedFormatError)
 
-    discard catch gray.encodeToBytes("options.xwd", Jpg.EncodeOptions{}) as issue
+    discard catch gray.encodeToBytes("options.xwd", Jpg.EncodeOptions{}) into issue
     Swag.require(issue.value() is BadParameterError)
 }
 

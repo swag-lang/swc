@@ -87,7 +87,7 @@ struct TemporaryVisits
 impl TemporaryVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item: s32, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item: s32, index: u64))
     {
         for idx in 2
         {

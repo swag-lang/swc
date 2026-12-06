@@ -6,113 +6,113 @@ using Swag
 #[ConstExpr, Inline]
 {
     // Returns whether `t` is a native type, such as an integer, a float, a `bool`, a `string`, or `any`.
-    func isNative(t: typeinfo?) => t and t.kind == .Native
+    func isNative(t: maybe typeinfo) => t and t.kind == .Native
 
     // Returns whether `t` is a pointer type.
-    func isPointer(t: typeinfo?) => t and t.kind == .Pointer
+    func isPointer(t: maybe typeinfo) => t and t.kind == .Pointer
 
     // Returns whether `t` is an enum type.
-    func isEnum(t: typeinfo?) => t and t.kind == .Enum
+    func isEnum(t: maybe typeinfo) => t and t.kind == .Enum
 
     // Returns whether `t` is a struct type.
-    func isStruct(t: typeinfo?) => t and t.kind == .Struct
+    func isStruct(t: maybe typeinfo) => t and t.kind == .Struct
 
     // Returns whether `t` is a static array type.
-    func isStaticArray(t: typeinfo?) => t and t.kind == .Array
+    func isStaticArray(t: maybe typeinfo) => t and t.kind == .Array
 
     // Returns whether `t` is a slice type.
-    func isSlice(t: typeinfo?) => t and t.kind == .Slice
+    func isSlice(t: maybe typeinfo) => t and t.kind == .Slice
 
     // Returns whether `t` is a type alias.
-    func isTypeAlias(t: typeinfo?) => t and t.kind == .Alias
+    func isTypeAlias(t: maybe typeinfo) => t and t.kind == .Alias
 
     // Returns whether `t` is an interface type.
-    func isInterface(t: typeinfo?) => t and t.kind == .Interface
+    func isInterface(t: maybe typeinfo) => t and t.kind == .Interface
 
     // Returns whether `t` is a native integer type.
-    func isInteger(t: typeinfo?) => t and t.flags & .Integer
+    func isInteger(t: maybe typeinfo) => t and t.flags & .Integer
 
     // Returns whether `t` is a native floating-point type.
-    func isFloat(t: typeinfo?) => t and t.flags & .Float
+    func isFloat(t: maybe typeinfo) => t and t.flags & .Float
 
     // Returns whether `t` is a generic type.
-    func isGeneric(t: typeinfo?) => t and t.flags & .Generic
+    func isGeneric(t: maybe typeinfo) => t and t.flags & .Generic
 
     // Returns whether `t` is a positional tuple type.
-    func isTuple(t: typeinfo?) => t and t.flags & .Tuple
+    func isTuple(t: maybe typeinfo) => t and t.flags & .Tuple
 
     // Returns whether `t` is an anonymous record type with named fields.
-    func isRecord(t: typeinfo?) => t and t.flags & .Record
+    func isRecord(t: maybe typeinfo) => t and t.flags & .Record
 
     // Returns whether `t` is a pointer to type information, such as `typeinfo`.
-    func isType(t: typeinfo?) => t and t.flags & .PointerTypeInfo
+    func isType(t: maybe typeinfo) => t and t.flags & .PointerTypeInfo
 
     // Returns whether `t` is a reference type.
-    func isPointerRef(t: typeinfo?) => t and t.flags & .PointerRef
+    func isPointerRef(t: maybe typeinfo) => t and t.flags & .PointerRef
 
     // Returns whether `t` is a block pointer that supports pointer arithmetic.
-    func isPointerArithmetic(t: typeinfo?) => t and t.flags & .PointerArithmetic
+    func isPointerArithmetic(t: maybe typeinfo) => t and t.flags & .PointerArithmetic
 
     // Returns whether `t` is an enum marked with `#[Swag.EnumFlags]`.
-    func isFlagsEnum(t: typeinfo?)->bool => Reflection.isEnum(t) and Reflection.hasAttribute(t, EnumFlags)
+    func isFlagsEnum(t: maybe typeinfo)->bool => Reflection.isEnum(t) and Reflection.hasAttribute(t, EnumFlags)
 
     // Returns whether `t` is a native type other than `any` and `string`.
-    func isSimpleNative(t: typeinfo?)->bool
+    func isSimpleNative(t: maybe typeinfo)->bool
     {
         if not Reflection.isNative(t)
         {
             return false
         }
 
-        let tt = assume cast(const *TypeInfoNative, t)
+        let tt = assume cast(*const TypeInfoNative, t)
         return tt.nativeKind != .Any and tt.nativeKind != .String
     }
 
     // Returns whether `t` is the native `rune` type.
-    func isRune(t: typeinfo?)->bool
+    func isRune(t: maybe typeinfo)->bool
     {
         if not Reflection.isNative(t)
         {
             return false
         }
 
-        let tt = assume cast(const *TypeInfoNative, t)
+        let tt = assume cast(*const TypeInfoNative, t)
         return tt.nativeKind == .Rune
     }
 
     // Returns whether `t` is the native `any` type.
-    func isAny(t: typeinfo?)->bool
+    func isAny(t: maybe typeinfo)->bool
     {
         if not Reflection.isNative(t)
         {
             return false
         }
 
-        let tt = assume cast(const *TypeInfoNative, t)
+        let tt = assume cast(*const TypeInfoNative, t)
         return tt.nativeKind == .Any
     }
 
     // Returns whether `t` is the native `bool` type.
-    func isBool(t: typeinfo?)->bool
+    func isBool(t: maybe typeinfo)->bool
     {
         if not Reflection.isNative(t)
         {
             return false
         }
 
-        let tt = assume cast(const *TypeInfoNative, t)
+        let tt = assume cast(*const TypeInfoNative, t)
         return tt.nativeKind == .Bool
     }
 
     // Returns whether `t` is the native `string` type.
-    func isString(t: typeinfo?)->bool
+    func isString(t: maybe typeinfo)->bool
     {
         if not Reflection.isNative(t)
         {
             return false
         }
 
-        let tt = assume cast(const *TypeInfoNative, t)
+        let tt = assume cast(*const TypeInfoNative, t)
         return tt.nativeKind == .String
     }
 }
@@ -120,7 +120,7 @@ using Swag
 // Returns whether `type` can be initialized to its declared default value.
 //
 // Returns false when `type` is null. This is a query only; it does not modify a value.
-func canDefaultInit(type: typeinfo?)->bool
+func canDefaultInit(type: maybe typeinfo)->bool
 {
     if not type
     {
@@ -138,7 +138,7 @@ func canDefaultInit(type: typeinfo?)->bool
         var result = type
         while isTypeAlias(result)
         {
-            let typeAlias = assume cast(const *TypeInfoAlias, result)
+            let typeAlias = assume cast(*const TypeInfoAlias, result)
             result = typeAlias.rawType
         }
 
@@ -146,7 +146,7 @@ func canDefaultInit(type: typeinfo?)->bool
     }
 
     // Returns the largest size among the supplied types.
-    func maximumSize(types: const [..] typeinfo)->u64
+    func maximumSize(types: [..] const typeinfo)->u64
     {
         var result = 0_u64
         for type in types
@@ -158,7 +158,7 @@ func canDefaultInit(type: typeinfo?)->bool
     }
 
     // Returns the union of the flags carried by the supplied types.
-    func combinedFlags(types: const [..] typeinfo)->Swag.TypeInfoFlags
+    func combinedFlags(types: [..] const typeinfo)->Swag.TypeInfoFlags
     {
         var result: Swag.TypeInfoFlags = .Zero
         for type in types
@@ -174,7 +174,7 @@ func canDefaultInit(type: typeinfo?)->bool
     // The previous destination value is dropped first, and the copy then runs its post-copy
     // hook. Nothing happens when a pointer or `type` is null, or when `destination` and
     // `source` are the same address. Panics when values of `type` cannot be copied.
-    func assign(destination: *void?, source: const *void?, type: typeinfo?)
+    func assign(destination: maybe *void, source: maybe *const void, type: maybe typeinfo)
     {
         if not destination or not source or not type or destination == source
         {
@@ -194,7 +194,7 @@ func canDefaultInit(type: typeinfo?)->bool
     // Resets the value of runtime type `type` at `destination` to its declared default value.
     //
     // Panics when `destination` or `type` is null, or when `type` has no default initialization.
-    func reset(destination: *void?, type: typeinfo?)
+    func reset(destination: maybe *void, type: maybe typeinfo)
     {
         if not destination or not type
         {
@@ -213,10 +213,10 @@ func canDefaultInit(type: typeinfo?)->bool
 private var g_HashCrcToType:  HashTable!{u32, typeinfo}
 private var g_HashNameToType: HashTable!{string, typeinfo}
 private var g_AmbiguousCrcs:  HashSet!{u32}
-private var g_HashKeyToType:  HashTable!{string, typeinfo?}
+private var g_HashKeyToType:  HashTable!{string, maybe typeinfo}
 private var g_HashLock:       Swag.RWLock
 
-private func addCrcTypeIdentity(crc: u32, type: typeinfo?)
+private func addCrcTypeIdentity(crc: u32, type: maybe typeinfo)
 {
     if not crc or not type
     {
@@ -250,7 +250,7 @@ private func addCrcTypeIdentity(crc: u32, type: typeinfo?)
 // both. The first type keeps the identity until another type claims the same bare name; the crc
 // then resolves to no type rather than to whichever registered first, and stays so. A crc that
 // already names a type through its full name keeps it.
-private func addBareNameCrcTypeIdentity(crc: u32, type: typeinfo?)
+private func addBareNameCrcTypeIdentity(crc: u32, type: maybe typeinfo)
 {
     if not crc or not type or g_AmbiguousCrcs.contains(crc)
     {
@@ -279,7 +279,7 @@ private func addBareNameCrcTypeIdentity(crc: u32, type: typeinfo?)
     g_AmbiguousCrcs.add(crc)
 }
 
-private func registerTypeNoLock(type: typeinfo?)->bool
+private func registerTypeNoLock(type: maybe typeinfo)->bool
 {
     func registerStableTypeKeyNoLock(type: typeinfo)
     {
@@ -376,7 +376,7 @@ private func registerTypeNoLock(type: typeinfo?)->bool
     return true
 }
 
-private func registerTypeGraphNoLock(type: typeinfo?)
+private func registerTypeGraphNoLock(type: maybe typeinfo)
 {
     if not registerTypeNoLock(type)
     {
@@ -387,33 +387,33 @@ private func registerTypeGraphNoLock(type: typeinfo?)
     switch nnType.kind
     {
     case .Alias:
-        let typeAlias = assume cast(const *TypeInfoAlias, nnType)
+        let typeAlias = assume cast(*const TypeInfoAlias, nnType)
         registerTypeGraphNoLock(typeAlias.rawType)
 
     case .Array:
-        let typeArray = assume cast(const *TypeInfoArray, nnType)
+        let typeArray = assume cast(*const TypeInfoArray, nnType)
         registerTypeGraphNoLock(typeArray.pointedType)
 
     case .Enum:
-        let typeEnum = assume cast(const *TypeInfoEnum, nnType)
+        let typeEnum = assume cast(*const TypeInfoEnum, nnType)
         registerTypeGraphNoLock(typeEnum.rawType)
 
     case .Pointer:
-        let typePointer = assume cast(const *TypeInfoPointer, nnType)
+        let typePointer = assume cast(*const TypeInfoPointer, nnType)
         registerTypeGraphNoLock(typePointer.pointedType)
 
     case .Slice:
-        let typeSlice = assume cast(const *TypeInfoSlice, nnType)
+        let typeSlice = assume cast(*const TypeInfoSlice, nnType)
         registerTypeGraphNoLock(typeSlice.pointedType)
 
     case .Struct:
-        let typeStruct = assume cast(const *TypeInfoStruct, nnType)
-        for &field in typeStruct.fields
+        let typeStruct = assume cast(*const TypeInfoStruct, nnType)
+        for ref field in typeStruct.fields
         {
             registerTypeGraphNoLock(field.pointedType)
         }
 
-        for &generic in typeStruct.generics
+        for ref generic in typeStruct.generics
         {
             registerTypeGraphNoLock(generic.pointedType)
         }
@@ -429,7 +429,7 @@ private func registerTypeGraphNoLock(type: typeinfo?)
 // Types exported by loaded modules are registered automatically at startup.
 func registerType(type: typeinfo)
 {
-    Sync.scopedLock(&g_HashLock)
+    Sync.scopedLock(ref g_HashLock)
     registerTypeGraphNoLock(type)
 }
 
@@ -437,7 +437,7 @@ func registerType(type: typeinfo)
 // the same time, so registration takes the lock.
 #premain
 {
-    Sync.scopedLock(&g_HashLock)
+    Sync.scopedLock(ref g_HashLock)
 
     registerTypeGraphNoLock(#typeof(bool))
     registerTypeGraphNoLock(#typeof(u8))
@@ -462,26 +462,26 @@ func registerType(type: typeinfo)
 }
 
 // Returns the registered type whose CRC is `crc`, or null when none is registered.
-func typeFromCrc(crc: u32)->typeinfo?
+func typeFromCrc(crc: u32)->maybe typeinfo
 {
-    Sync.sharedLock(&g_HashLock)
+    Sync.sharedLock(ref g_HashLock)
     return g_HashCrcToType.tryFind(crc)?.value
 }
 
 // Returns the registered type named `name`, or null when none is registered.
 //
 // `name` is the type's full name; a type without a full name is registered under its bare name.
-func typeFromName(name: string)->typeinfo?
+func typeFromName(name: string)->maybe typeinfo
 {
-    Sync.sharedLock(&g_HashLock)
+    Sync.sharedLock(ref g_HashLock)
     return g_HashNameToType.tryFind(name)?.value
 }
 
 // Returns the registered struct associated with a stable serialization key.
 //
 // Returns null when the key is unknown or declared by more than one struct.
-internal func typeFromKey(key: string)->typeinfo?
+internal func typeFromKey(key: string)->maybe typeinfo
 {
-    Sync.sharedLock(&g_HashLock)
+    Sync.sharedLock(ref g_HashLock)
     return g_HashKeyToType.tryFind(key)?.value
 }

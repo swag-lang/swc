@@ -13,7 +13,7 @@ impl IWnd for StateImageWnd
 {
     mtd impl onSerializeStateEvent(evt: *SerializeStateEvent)
     {
-        catch evt.serializer.serialize("StateImageWnd.image", &.image)
+        catch evt.serializer.serialize("StateImageWnd.image", ref .image)
     }
 }
 
@@ -48,11 +48,11 @@ impl IWnd for StateImageWnd
     var app: Application
     app.setStatePath(path)
     var loadError: Swag.Error
-    catch app.loadState() as loadError
+    catch app.loadState() into loadError
     Swag.require(loadError.value() != null)
 
     var saveError: Swag.Error
-    catch app.saveState() as saveError
+    catch app.saveState() into saveError
     Swag.require(saveError.value() is Errors.InvalidFormatError)
     let stored = expect File.readAllBytes(path)
     Swag.require(Slice.equals(stored.toSlice(), original))
@@ -65,7 +65,7 @@ impl IWnd for StateImageWnd
     defer discard catch File.delete(path)
     var host: Testing.HeadlessHost
     host.setup(320, 240)
-    let window = Wnd.create!{StateImageWnd}(&host.surfaceWnd, {0, 0, 1, 1})
+    let window = Wnd.create!{StateImageWnd}(ref host.surfaceWnd, {0, 0, 1, 1})
     host.surface.setView(window)
     window.image = Image.create(4200, 4200, .RGBA8)
     window.image.fill(Color.fromRgb(17, 81, 163))
@@ -77,7 +77,7 @@ impl IWnd for StateImageWnd
     var reader: Scc.Reader
     expect reader.initialize(path)
     var pixelBlocks: u32
-    for &chunk in reader.chunks() where chunk.typeId == SccImage.pixelType()
+    for ref chunk in reader.chunks() where chunk.typeId == SccImage.pixelType()
     {
         pixelBlocks += 1
     }

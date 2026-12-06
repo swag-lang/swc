@@ -39,7 +39,7 @@ const ApplicationId     = "swagvault"
     #static if #hastag("vault.hidden-copy")
     {
         var copyErrorOutcome: Swag.Error
-        discard catch runHiddenCopy() as copyErrorOutcome { Console.println(caughtMessage(Swag.err)) }
+        discard catch runHiddenCopy() as e into copyErrorOutcome { Console.println(caughtMessage(e)) }
         let copyError = copyErrorOutcome.value()
         Env.exit(copyError == null ? 0 : 1)
     }
@@ -75,7 +75,7 @@ const ApplicationId     = "swagvault"
     // Only non-sensitive preferences are persisted: no path is written while privacy mode is on.
     g_App.setAppIcon(expect Image.decode(".png", AppIcon))
     g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "vault", "settings.scc"))
-    registerAppStrings(&g_App.resources)
+    registerAppStrings(ref g_App.resources)
 
     // A standard window: the list of vaults grows downwards and the pages are measured columns,
     // so a taller or wider window only gives them air.

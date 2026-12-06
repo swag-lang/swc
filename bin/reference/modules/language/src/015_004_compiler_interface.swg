@@ -46,7 +46,7 @@ Subscribe with a mask from 'Swag.CompilerMsgMask':
         return
     }
 
-    let functionType = assume cast(const *Swag.TypeInfoFunc, message.type)
+    let functionType = assume cast(*const Swag.TypeInfoFunc, message.type)
     // Inspect functionType.parameters, functionType.returnType, and attributes.
 }
 ```

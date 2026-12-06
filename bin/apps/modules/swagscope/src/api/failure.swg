@@ -9,7 +9,7 @@ using Core
 // The statement depends only on the kind of error, so it reads the same in every viewer and in
 // every language; the detail stays a separate paragraph and never replaces it. No error gives
 // no text, as [[Core.Errors.message]] does.
-func failureText(err: any?)->String
+func failureText(err: maybe any)->String
 {
     var result: #returntype
     if err == null

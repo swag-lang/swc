@@ -7,7 +7,7 @@ using Swag
 #test
 {
     const Count = AllocatorArenaSize / AllocatorSegmentSize + 1
-    var segments: [Count] (*AllocatorSegment?)
+    var segments: [Count] maybe *AllocatorSegment
     var owner = 0_u64
     defer
     {
@@ -23,35 +23,35 @@ using Swag
     for i in Count
     {
         let shift   = i & 1 ? AllocatorSmallUnitShift : AllocatorMediumUnitShift
-        let segment = unwrap allocatorAcquireSegment(&owner, shift)
+        let segment = unwrap allocatorAcquireSegment(ref owner, shift)
         segments[i] = segment
         let base = cast(u64, segment)
-        Swag.require(allocatorPageOf(base + AllocatorSegmentHeaderBytes) == &segment.pages[0])
-        Swag.require(allocatorPageOf(base + AllocatorSegmentSize - 1) == &segment.pages[segment.pageCount - 1])
+        Swag.require(allocatorPageOf(base + AllocatorSegmentHeaderBytes) == ref segment.pages[0])
+        Swag.require(allocatorPageOf(base + AllocatorSegmentSize - 1) == ref segment.pages[segment.pageCount - 1])
         for unit in AllocatorUnitsPerSegment
         {
-            Swag.require(allocatorPageOf(base + cast(u64, unit) * AllocatorPageSize) == &segment.pages[unit >> shift])
+            Swag.require(allocatorPageOf(base + cast(u64, unit) * AllocatorPageSize) == ref segment.pages[unit >> shift])
         }
     }
 
     Swag.require(allocatorPageOf(0) == null)
-    Swag.require(allocatorPageOf(cast(u64, &owner)) == null)
+    Swag.require(allocatorPageOf(cast(u64, ref owner)) == null)
 
     var allocator: Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let itf: IAllocator = &allocator
+    let itf: IAllocator = ref allocator
     for size in [24_u64, 60000]
     {
         var request: AllocatorRequest
         request.size = size
-        itf.alloc(&request)
+        itf.alloc(ref request)
         Swag.require(request.address != null)
         let block = cast([*] u8, request.address)
         block[0]        = 17
         block[size - 1] = 29
         Swag.require(block[0] == 17 and block[size - 1] == 29)
-        itf.free(&request)
+        itf.free(ref request)
         Swag.require(request.address == null)
     }
 }

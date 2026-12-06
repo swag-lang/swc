@@ -1,19 +1,19 @@
 #global private
 
-func readNullableCapture(value: *s32?)->s32
+func readNullableCapture(value: maybe *s32)->s32
 {
     let read = func|value|()->s32
     {
         if value != null
         {
-            return value[]
+            return deref value
         }
         return -1
     }
     return read()
 }
 
-func readNullableAliasCapture(value: *s32?)->s32
+func readNullableAliasCapture(value: maybe *s32)->s32
 {
     let read = func|pointer = value|()->s32
     {
@@ -21,7 +21,7 @@ func readNullableAliasCapture(value: *s32?)->s32
         {
             return -1
         }
-        return pointer[]
+        return deref pointer
     }
     return read()
 }
@@ -29,8 +29,8 @@ func readNullableAliasCapture(value: *s32?)->s32
 #test
 {
     var value: s32 = 42
-    Swag.require(readNullableCapture(&value) == 42)
+    Swag.require(readNullableCapture(ref value) == 42)
     Swag.require(readNullableCapture(null) == -1)
-    Swag.require(readNullableAliasCapture(&value) == 42)
+    Swag.require(readNullableAliasCapture(ref value) == 42)
     Swag.require(readNullableAliasCapture(null) == -1)
 }

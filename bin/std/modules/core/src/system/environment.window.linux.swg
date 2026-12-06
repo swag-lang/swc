@@ -12,17 +12,17 @@ private func validateX11Size(width, height: s32) fail
 private func releaseX11Window(window: *LinuxDesktop.WindowState)
 {
     let context = unwrap window.context
-    var link    = &context.windows
-    while link[]
+    var link    = ref context.windows
+    while deref link
     {
-        let current = unwrap link[]
+        let current = unwrap deref link
         if current == window
         {
-            link[] = window.next
+            deref link = window.next
             break
         }
 
-        link = &current.next
+        link = ref current.next
     }
 
     if window.owner
@@ -41,7 +41,7 @@ private func releaseX11Window(window: *LinuxDesktop.WindowState)
 internal func createWindowNative(result: *Window, options: WindowOptions) fail
 {
     try validateX11Size(options.width, options.height)
-    if not Utf8.isValid(cast(const [..]u8, options.identifier)) or not Utf8.isValid(cast(const [..]u8, options.title))
+    if not Utf8.isValid(cast([..] const u8, options.identifier)) or not Utf8.isValid(cast([..] const u8, options.title))
     {
         fail Errors.BadParameterError{"window identifier and title must contain valid UTF-8"}
     }
@@ -106,7 +106,7 @@ internal func createWindowNative(result: *Window, options: WindowOptions) fail
         }
     }
 
-    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, window.protocolsAtom, 4, 32, 1, &window.deleteAtom))
+    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, window.protocolsAtom, 4, 32, 1, ref window.deleteAtom))
     let utf8 = try LinuxDesktop.atom(context, "UTF8_STRING")
     let name = try LinuxDesktop.atom(context, "_NET_WM_NAME")
     try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, name, utf8, 8, cast(u32, options.title.count), options.title.buffer))
@@ -172,15 +172,15 @@ impl Window
         return window
     }
 
-    internal mtd renderHandleNative()->const *void?
+    internal mtd renderHandleNative()->maybe *const void
     {
         if not .nativeHandle
         {
             return null
         }
 
-        let window = cast(const *LinuxDesktop.WindowState, .nativeHandle)
-        return &window.drawable
+        let window = cast(*const LinuxDesktop.WindowState, .nativeHandle)
+        return ref window.drawable
     }
 
     internal mtd rebindNative()
@@ -236,7 +236,7 @@ impl Window
         // ClearArea only exposes visible pixels. A smoke drawable outside the desktop
         // still needs an explicit paint request, and SendEvent always carries 32 bytes.
         var storage: Linux.xcb_generic_event_t
-        let event = cast(*Linux.xcb_expose_event_t, cast(*void, &storage))
+        let event = cast(*Linux.xcb_expose_event_t, cast(*void, ref storage))
         event.response_type = 12
         event.window        = window.id
         catch LinuxDesktop.check(context,
@@ -244,7 +244,7 @@ impl Window
                                                                 0,
                                                                 window.id,
                                                                 1 << 15,
-                                                                cast(const [*]u8, &storage)))
+                                                                cast([*] const u8, ref storage)))
     }
 
     // Returns one: X11 logical coordinates are physical pixels in this backend.
@@ -282,10 +282,10 @@ impl Window
     {
         let window  = try .x11State()
         let context = unwrap window.context
-        var error: *Linux.xcb_generic_error_t?
+        var error: maybe *Linux.xcb_generic_error_t
         let reply   = context.xcb_get_geometry_reply(unwrap context.connection,
                                                      context.xcb_get_geometry(context.connection, window.id),
-                                                     &error)
+                                                     ref error)
         defer if error
         {
             Linux.free(error)
@@ -358,7 +358,7 @@ impl Window
 
         // Override-redirect prevents a window manager from moving or activating this drawable.
         let overrideRedirect: u32 = 1
-        try LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, window.id, 1 << 9, &overrideRedirect))
+        try LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, window.id, 1 << 9, ref overrideRedirect))
         let position: [2]u32 = [cast #bit(u32, -32768_s32), cast #bit(u32, -32768_s32)]
         try LinuxDesktop.check(context, context.xcb_configure_window_checked(connection, window.id, 1 | 2, position))
         try .showNative()

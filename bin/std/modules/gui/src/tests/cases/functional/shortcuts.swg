@@ -38,14 +38,14 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     {
         var host: Testing.HeadlessHost
         host.setup(800, 600)
-        host.root.hookOnEvent = &shortcutState
+        host.root.hookOnEvent = ref shortcutState
         host.app.setStatePath(path)
         host.root.registerKeyShortcut(.Control, .F1, First)
         host.root.registerKeyShortcut(.Control, .F2, First)
         host.root.registerKeyShortcut(.Control, .F3, Second)
         var draft: Array!{ShortcutOverride}
-        setShortcutOverride(&draft, First, .Control, .F3)
-        setShortcutOverride(&draft, Second, .None, .None)
+        setShortcutOverride(ref draft, First, .Control, .F3)
+        setShortcutOverride(ref draft, Second, .None, .None)
         expect host.app.updateShortcuts(draft)
         Swag.require(File.exists(path), path)
         Swag.require(host.root.keyShortcut(.Control, .F1) == null)
@@ -57,7 +57,7 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
 
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    host.root.hookOnEvent = &shortcutState
+    host.root.hookOnEvent = ref shortcutState
     host.app.setStatePath(path)
     host.root.registerKeyShortcut(.Control, .F1, First)
     host.root.registerKeyShortcut(.Control, .F2, First)
@@ -77,17 +77,17 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     var host: Testing.HeadlessHost
     host.setup(800, 600)
     host.app.setGlobalHotKeysEnabled(false)
-    expect host.app.registerUserHotKey(.CtrlShift, .F6, First, &host.root)
-    expect host.app.registerUserHotKey(.CtrlShift, .F7, Second, &host.root)
+    expect host.app.registerUserHotKey(.CtrlShift, .F6, First, ref host.root)
+    expect host.app.registerUserHotKey(.CtrlShift, .F7, Second, ref host.root)
     var draft: Array!{ShortcutOverride}
-    setShortcutOverride(&draft, First, .CtrlShift, .F7)
+    setShortcutOverride(ref draft, First, .CtrlShift, .F7)
     var error: Swag.Error
-    catch host.app.updateShortcuts(draft) as error
+    catch host.app.updateShortcuts(draft) into error
     Swag.require(not error.isEmpty())
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F6).id == First)
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F7).id == Second)
 
-    setShortcutOverride(&draft, Second, .None, .None)
+    setShortcutOverride(ref draft, Second, .None, .None)
     expect host.app.updateShortcuts(draft)
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F6).id == null)
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F7).id == First)
@@ -102,12 +102,12 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     var host: Testing.HeadlessHost
     host.setup(800, 600)
     host.app.setGlobalHotKeysEnabled(false)
-    expect host.app.registerUserHotKey(.CtrlShift, .F6, First, &host.root)
-    expect host.app.registerHotKey(.CtrlShift, .F7, Second, &host.root)
+    expect host.app.registerUserHotKey(.CtrlShift, .F6, First, ref host.root)
+    expect host.app.registerHotKey(.CtrlShift, .F7, Second, ref host.root)
     var draft: Array!{ShortcutOverride}
-    setShortcutOverride(&draft, First, .CtrlShift, .F7)
+    setShortcutOverride(ref draft, First, .CtrlShift, .F7)
     var error: Swag.Error
-    catch host.app.updateShortcuts(draft) as error
+    catch host.app.updateShortcuts(draft) into error
     Swag.require(not error.isEmpty())
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F7).id == Second)
 
@@ -115,9 +115,9 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     discard expect File.writeAllText(path, "blocked")
     defer catch File.delete(path)
     host.app.setStatePath(Path.combine(path, "preferences.scc"))
-    setShortcutOverride(&draft, First, .CtrlShift, .F8)
+    setShortcutOverride(ref draft, First, .CtrlShift, .F8)
     var saveError: Swag.Error
-    catch host.app.updateShortcuts(draft) as saveError
+    catch host.app.updateShortcuts(draft) into saveError
     Swag.require(not saveError.isEmpty())
     Swag.require(host.app.shortcutOverrides.isEmpty())
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F6).id == First)
@@ -130,8 +130,8 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     var oldCount, newCount: u32
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let lens = Lens.View.create(&host.root)
-    host.root.hookOnEvent = func|&oldCount|(_, event)->bool
+    let lens = Lens.View.create(ref host.root)
+    host.root.hookOnEvent = func|ref oldCount|(_, event)->bool
     {
         if event is KeyEvent as key where key.kind == .Pressed and key.key == .F8
         {
@@ -142,26 +142,26 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
         return false
     }
 
-    lens.addSource(.Action, func|&newCount|(results)
+    lens.addSource(.Action, func|ref newCount|(results)
     {
         with let entry = results.addSection("Document").addEntry("Read next page")
         {
             .bindId     = Source
             .defaultKey = {key: .F8}
-            .run        = func|&newCount|() { newCount += 1 }
+            .run        = func|ref newCount|() { newCount += 1 }
         }
     })
     host.keyPress(.F8)
     Swag.require(oldCount == 1)
     var draft: Array!{ShortcutOverride}
-    setShortcutOverride(&draft, Source, .Control, .F8, source: true)
+    setShortcutOverride(ref draft, Source, .Control, .F8, source: true)
     expect host.app.updateShortcuts(draft)
     host.keyPress(.F8)
     Swag.require(oldCount == 1)
     host.keyPress(.F8, .Control)
     Swag.require(newCount == 1)
     Swag.require(host.root.keyShortcutName(Source, "F8") == Input.formatKeyShortcut(.Control, .F8))
-    setShortcutOverride(&draft, Source, .None, .None, source: true)
+    setShortcutOverride(ref draft, Source, .None, .None, source: true)
     expect host.app.updateShortcuts(draft)
     Swag.require(host.root.keyShortcutName(Source, "F8").isEmpty())
 }
@@ -172,13 +172,13 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     var stage: u32
     var host:  Testing.HeadlessHost
     host.setup(1000, 750)
-    host.root.hookOnEvent = &shortcutState
+    host.root.hookOnEvent = ref shortcutState
     host.root.registerKeyShortcut(.Control, .F1, First)
     host.root.registerKeyShortcut(.Control, .F3, Second)
-    let lens = Lens.View.create(&host.root)
+    let lens = Lens.View.create(ref host.root)
     lens.addCommands("Commands", [First, Second])
 
-    host.app.sigFrame += func|host = &host, &stage|(_)
+    host.app.sigFrame += func|host = ref host, ref stage|(_)
     {
         if host.app.modalSurfaces.isEmpty()
         {
@@ -227,12 +227,12 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     var host:  Testing.HeadlessHost
     host.setup(1000, 750)
     host.app.setGlobalHotKeysEnabled(false)
-    host.root.hookOnEvent = &shortcutState
-    expect host.app.registerUserHotKey(.Control, .F6, First, &host.root)
-    let lens = Lens.View.create(&host.root)
+    host.root.hookOnEvent = ref shortcutState
+    expect host.app.registerUserHotKey(.Control, .F6, First, ref host.root)
+    let lens = Lens.View.create(ref host.root)
     lens.addCommands("Commands", [First])
 
-    host.app.sigFrame += func|host = &host, &stage|(_)
+    host.app.sigFrame += func|host = ref host, ref stage|(_)
     {
         if host.app.modalSurfaces.isEmpty()
         {

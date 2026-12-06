@@ -1,13 +1,13 @@
 #global private
 
-struct(T) Range
+struct Range!{T}
     where T == f32 or T == f64
 {
     min: T
     max: T
 }
 
-func(T) clampToRange(value: T, bounds: Range!{T})->T
+func clampToRange!{T}(value: T, bounds: Range!{T})->T
     where T == f32 or T == f64
 {
     if value < bounds.min
@@ -21,14 +21,14 @@ func(T) clampToRange(value: T, bounds: Range!{T})->T
     return value
 }
 
-func(T, U = T) lerp(a: T, b: U, ratio: T)->T
+func lerp!{T, U = T}(a: T, b: U, ratio: T)->T
     where T == U
     where T == f32 or T == f64
 {
     return a + (b - a) * ratio
 }
 
-func(T) severity(delta: T)->u8
+func severity!{T}(delta: T)->u8
     where T == s32 or T == s64
 {
     if delta >= 50
@@ -42,7 +42,7 @@ func(T) severity(delta: T)->u8
     return 1
 }
 
-func(T) severity(delta: T)->u8
+func severity!{T}(delta: T)->u8
     where T == f32 or T == f64
 {
     if delta >= 5.0
@@ -56,7 +56,7 @@ func(T) severity(delta: T)->u8
     return 1
 }
 
-struct(T, Count: s32) MovingWindow
+struct MovingWindow!{T, Count: s32}
     where Count > 0
     where T == f32 or T == f64
 {
@@ -77,14 +77,14 @@ impl MovingWindow
         }
     }
 
-    func(const Index: s32) at(const me)->T
+    func at!{Index: s32}(const me)->T
         where Index >= 0
         where Index < Count
     {
         return .values[Index]
     }
 
-    func(U = T) echoTyped(const me, value: U)->U
+    func echoTyped!{U = T}(const me, value: U)->U
         where T == U
     {
         return value
@@ -102,7 +102,7 @@ impl MovingWindow
     }
 }
 
-struct(T, Count: s32) SensorChannel
+struct SensorChannel!{T, Count: s32}
     where Count > 0
     where T == f32 or T == f64
 {
@@ -121,7 +121,7 @@ impl SensorChannel
         return adjusted
     }
 
-    func(U = T) deviation(const me, baseline: U)->T
+    func deviation!{U = T}(const me, baseline: U)->T
         where T == U
     {
         return .window.average() - baseline

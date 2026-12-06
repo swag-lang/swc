@@ -74,14 +74,14 @@ var g_SoundSiren:    Audio.SoundFile
 var g_SoundRetreat:  Audio.SoundFile
 var g_SoundScared:   Audio.SoundFile
 
-var g_VoiceReady:    *Audio.Voice?
-var g_VoiceDeath:    *Audio.Voice?
-var g_VoiceEatFruit: *Audio.Voice?
-var g_VoiceEatGhost: *Audio.Voice?
-var g_VoiceChomp:    *Audio.Voice?
-var g_VoiceSiren:    *Audio.Voice?
-var g_VoiceRetreat:  *Audio.Voice?
-var g_VoiceScared:   *Audio.Voice?
+var g_VoiceReady:    maybe *Audio.Voice
+var g_VoiceDeath:    maybe *Audio.Voice
+var g_VoiceEatFruit: maybe *Audio.Voice
+var g_VoiceEatGhost: maybe *Audio.Voice
+var g_VoiceChomp:    maybe *Audio.Voice
+var g_VoiceSiren:    maybe *Audio.Voice
+var g_VoiceRetreat:  maybe *Audio.Voice
+var g_VoiceScared:   maybe *Audio.Voice
 
 var g_Mode:        GameMode = STARTLEVEL
 var g_TempMode:    GameMode = STARTLEVEL
@@ -1083,7 +1083,7 @@ impl Pacman
             if not chomp or not chomp.isPlaying()
             {
                 chomp?.destroy()
-                g_VoiceChomp = expect Audio.Voice.play(&g_SoundChomp)
+                g_VoiceChomp = expect Audio.Voice.play(ref g_SoundChomp)
             }
 
             setTile(.getX(), .getY(), e)
@@ -1640,7 +1640,7 @@ func soundState()
     }
 
     var soundState = SoundState.SIREN
-    for &g in g_Ghosts
+    for ref g in g_Ghosts
     {
         if g.ai == .DEAD
         {
@@ -1671,7 +1671,7 @@ func soundState()
 
         if not g_VoiceRetreat
         {
-            g_VoiceRetreat = expect Audio.Voice.play(&g_SoundRetreat, playFlags: .Loop)
+            g_VoiceRetreat = expect Audio.Voice.play(ref g_SoundRetreat, playFlags: .Loop)
         }
 
     case .FRIGHTENED:
@@ -1689,7 +1689,7 @@ func soundState()
 
         if not g_VoiceScared
         {
-            g_VoiceScared = expect Audio.Voice.play(&g_SoundScared, playFlags: .Loop)
+            g_VoiceScared = expect Audio.Voice.play(ref g_SoundScared, playFlags: .Loop)
         }
 
     case .SIREN:
@@ -1707,7 +1707,7 @@ func soundState()
 
         if not g_VoiceSiren
         {
-            let siren = expect Audio.Voice.play(&g_SoundSiren, playFlags: .Loop)
+            let siren = expect Audio.Voice.play(ref g_SoundSiren, playFlags: .Loop)
             g_VoiceSiren = siren
             expect siren.setVolume(0.4)
         }
@@ -1738,7 +1738,7 @@ func checkCollisions()
     // If score is increased by 50, a big pill has been eaten - set ghosts to FRIGHTENED
     if scoreIncrement == 50
     {
-        for &g in g_Ghosts
+        for ref g in g_Ghosts
         {
             g.zeroTimeout()
             if g.ai == g_Wave or g.ai == .FRIGHTENED
@@ -1782,7 +1782,7 @@ func checkCollisions()
     }
 
     // Check for ghost collisions
-    for &g in g_Ghosts
+    for ref g in g_Ghosts
     {
         if g.getX() == g_PacMan.getX() and g.getY() == g_PacMan.getY()
         {
@@ -1934,7 +1934,7 @@ func aiWave()
 
     // Update ghost AI to new wave only if they are in CHASE/SCATTER mode
     // Checked every frame to ensure ghost AI correctly reset following FRIGHTENED mode
-    for &g in g_Ghosts
+    for ref g in g_Ghosts
     {
         let ai = g.ai
         if (ai == .SCATTER or ai == .CHASE) and ai != g_Wave
@@ -2041,7 +2041,7 @@ func resetLevel()
     g_Wave        = .SCATTER
     g_GhostsEaten = 0
     g_PacMan.reset()
-    for &g in g_Ghosts
+    for ref g in g_Ghosts
     {
         g.reset()
     }
@@ -2089,7 +2089,7 @@ func gameLoop()
     case .STARTLEVEL:
         if not g_VoiceReady
         {
-            g_VoiceReady = expect Audio.Voice.play(&g_SoundReady)
+            g_VoiceReady = expect Audio.Voice.play(ref g_SoundReady)
         }
 
         let voice = unwrap g_VoiceReady
@@ -2115,7 +2115,7 @@ func gameLoop()
             aiWave()
 
             // Move each ghost - pass RED ghost for BLUE's CHASE mode AI
-            for &g in g_Ghosts
+            for ref g in g_Ghosts
             {
                 g.move(g_Ghosts[0])
             }
@@ -2154,7 +2154,7 @@ func gameLoop()
     case .FRUIT:
         if not g_VoiceEatFruit
         {
-            g_VoiceEatFruit = expect Audio.Voice.play(&g_SoundEatFruit)
+            g_VoiceEatFruit = expect Audio.Voice.play(ref g_SoundEatFruit)
         }
 
         // if g_Ticks == g_TimeStamp + 90
@@ -2171,7 +2171,7 @@ func gameLoop()
     case .EAT:
         if not g_VoiceEatGhost
         {
-            g_VoiceEatGhost = expect Audio.Voice.play(&g_SoundEatGhost)
+            g_VoiceEatGhost = expect Audio.Voice.play(ref g_SoundEatGhost)
         }
 
         // if g_Ticks == g_TimeStamp + 90
@@ -2188,7 +2188,7 @@ func gameLoop()
     case .DEATH:
         if not g_VoiceDeath
         {
-            g_VoiceDeath = expect Audio.Voice.play(&g_SoundDeath)
+            g_VoiceDeath = expect Audio.Voice.play(ref g_SoundDeath)
         }
 
         // if g_Ticks > g_TimeStamp + 180
@@ -2407,5 +2407,5 @@ func loadBindTextures()
         }
     }
 
-    try runExample(cast(s32, (BoardWidth * Scale)), cast(s32, (BoardHeight * Scale)), title: "Pac-Man", hook: &onEvent, init: &muteForTest)
+    try runExample(cast(s32, (BoardWidth * Scale)), cast(s32, (BoardHeight * Scale)), title: "Pac-Man", hook: ref onEvent, init: ref muteForTest)
 }

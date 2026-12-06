@@ -6,15 +6,15 @@ func updateIndexedWords(values: *[16] u32)
 {
     for i in 16
     {
-        values[][i] += 1
+        (deref values)[i] += 1
     }
     for i in 16
     {
-        values[][i] -= 1
+        (deref values)[i] -= 1
     }
     for i in 16
     {
-        values[][i] ^= 0x35
+        (deref values)[i] ^= 0x35
     }
 }
 
@@ -25,7 +25,7 @@ func jitIndexedConstantUpdates()->bool
     {
         values[i] = cast(u32, i)
     }
-    updateIndexedWords(&values)
+    updateIndexedWords(ref values)
     for i in 16
     {
         if values[i] != (cast(u32, i) ^ 0x35)

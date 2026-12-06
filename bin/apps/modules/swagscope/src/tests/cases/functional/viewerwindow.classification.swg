@@ -3,12 +3,12 @@
 
 using Core, Gui, Viewers
 
-func assertClassificationFolder(result: const *ViewerClassifiedFile, names: const [..] String)
+func assertClassificationFolder(result: *const ViewerClassifiedFile, names: [..] const String)
 {
     Swag.require(result.folderFiles.count == names.count)
     for name, index in names
     {
-        Swag.require(result.folderFiles[index] == name[])
+        Swag.require(result.folderFiles[index] == deref name)
     }
 }
 
@@ -37,17 +37,17 @@ func assertClassificationFolder(result: const *ViewerClassifiedFile, names: cons
     var index = createViewerPluginRegistry()
     var load: ViewerChoiceLoad
 
-    load.start(&index, names[0])
+    load.start(ref index, names[0])
     load.task.wait()
     var first = load.finish()
-    assertClassificationFolder(&first, names.toSlice())
+    assertClassificationFolder(ref first, names.toSlice())
 
-    load.start(&index, names[2])
+    load.start(ref index, names[2])
     load.task.wait()
     var second = load.finish()
-    assertClassificationFolder(&second, names.toSlice())
+    assertClassificationFolder(ref second, names.toSlice())
 
-    load.start(&index, names[1], includeNeighbors: false)
+    load.start(ref index, names[1], includeNeighbors: false)
     load.task.wait()
     let thumbnail = load.finish()
     Swag.require(thumbnail.exists and not thumbnail.choices.isEmpty())
@@ -66,7 +66,7 @@ func holdClassificationStatistics(gate: *ClassificationRetirementGate)->TextStat
 {
     gate.entered.signal()
     gate.release.wait()
-    Atomic.exchange(&gate.finished, 1)
+    Atomic.exchange(ref gate.finished, 1)
     return {}
 }
 
@@ -88,13 +88,13 @@ func holdClassificationStatistics(gate: *ClassificationRetirementGate)->TextStat
     gate.release.init(manual: true)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    with let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    with let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     {
         .resize(960, 680)
         .openFile(first, remember: false)
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey)
     let previousView = unwrap window.currentView
     let previous     = assume cast(*PlainText.Panel, previousView)
@@ -102,9 +102,9 @@ func holdClassificationStatistics(gate: *ClassificationRetirementGate)->TextStat
 
     // Replace completed statistics with a count whose lifetime is controlled by this test. Like
     // every viewer task, it tells its view when it ends.
-    completeTextStatistics(&host, previous)
-    let held = &gate
-    previous.statisticsTask.submit(func|held|()->TextStatistics => holdClassificationStatistics(held), previous.taskNotifier(&previous.statisticsTask))
+    completeTextStatistics(ref host, previous)
+    let held = ref gate
+    previous.statisticsTask.submit(func|held|()->TextStatistics => holdClassificationStatistics(held), previous.taskNotifier(ref previous.statisticsTask))
     defer gate.release.signal()
     gate.entered.wait()
     Swag.require(previous.statisticsTask.isPending())
@@ -129,13 +129,13 @@ func holdClassificationStatistics(gate: *ClassificationRetirementGate)->TextStat
     // consuming or publishing the completed classification result.
     Swag.require(window.awaitingRetirement and window.startupTimer == null)
     host.pump()
-    Swag.require(Atomic.get(&gate.finished) == 0)
+    Swag.require(Atomic.get(ref gate.finished) == 0)
     Swag.require(window.currentView == previousView and window.pendingFile == next)
     Swag.require(window.choiceLoad.started and window.choiceLoad.isDone())
 
     gate.release.signal()
-    completeViewerWindowClassification(&host, window)
-    Swag.require(Atomic.get(&gate.finished) == 1)
+    completeViewerWindowClassification(ref host, window)
+    Swag.require(Atomic.get(ref gate.finished) == 1)
     Swag.require(window.pendingFile.isEmpty() and not window.choiceLoad.started)
     Swag.require(window.currentFile == next and window.currentView != previousView)
 }

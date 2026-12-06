@@ -49,15 +49,15 @@ using Core, Pdf
         Swag.require(alpha.count < samples.count)
         var objects: Array!{u8}
         let mask = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent % /Filter /FlateDecode /Decode [1 0]", Width, Height, bits)
-        addStreamObject(&objects, 6, mask.toString(), alpha.toSlice())
+        addStreamObject(ref objects, 6, mask.toString(), alpha.toSlice())
         let properties = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R", Width, Height)
-        addStreamObject(&objects, 5, properties.toString(), primary.toSlice())
+        addStreamObject(ref objects, 5, properties.toString(), primary.toSlice())
         let content  = Format.toString("q % 0 0 % 0 0 cm /Im0 Do Q", Width, Height)
-        let pdf      = #move singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content.toString()), objects.toSlice())
+        let pdf      = #move singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content.toString()), objects.toSlice())
         let source   = #move expect Document.decode(pdf.toSlice())
         let bytes    = #move expect source.encode()
         let restored = #move expect Document.decode(bytes.toSlice())
-        let image    = &restored.pages[0].items[0]
+        let image    = ref restored.pages[0].items[0]
         let encoded  = image.image.encoded()
         let retained = unwrap encoded.softMask()
         Swag.require(Slice.equals(encoded.bytes.toSlice(), primary.toSlice()))

@@ -30,7 +30,7 @@ func readBeforeDefiniteAssignment(ready: bool)->s32
     var pointer: *Resource
     if ready
     {
-        pointer = &resourceStorage
+        pointer = ref resourceStorage
     }
     return pointer.weight     // swc-expected-error {{sema_err_definite_init_use}}
 }
@@ -45,7 +45,7 @@ struct TwoPointers
 func readPartiallyInitialized()->s32
 {
     var pair: TwoPointers
-    pair.first = &resourceStorage
+    pair.first = ref resourceStorage
     return pair.second.weight     // swc-expected-error {{sema_err_definite_init_field_use}}
 }
 
@@ -72,11 +72,11 @@ func assignedOnEveryPath(ready: bool)->s32
     var pointer: *Resource
     if ready
     {
-        pointer = &resourceStorage
+        pointer = ref resourceStorage
     }
     else
     {
-        pointer = &resourceStorage
+        pointer = ref resourceStorage
     }
     return pointer.weight
 }
@@ -90,7 +90,7 @@ func assignedAfterEarlyReturn(ready: bool)->s32
     {
         return -1
     }
-    pointer = &resourceStorage
+    pointer = ref resourceStorage
     return pointer.weight
 }
 
@@ -106,7 +106,7 @@ func lateSlotIsQueryable()->bool
     Swag.require(assignedOnEveryPath(opaqueBool(true)) == 5)
     Swag.require(assignedAfterEarlyReturn(opaqueBool(false)) == -1)
     Swag.require(not lateSlotIsQueryable())
-    lateResource = &resourceStorage
+    lateResource = ref resourceStorage
     Swag.require(lateSlotIsQueryable())
     Swag.require(lateResource.weight == 5)
 }

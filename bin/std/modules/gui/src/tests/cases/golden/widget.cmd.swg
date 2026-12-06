@@ -19,13 +19,13 @@ using Swag, Core, Pixel
 func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerlocation)
 {
     var painter: Painter
-    var bc = PaintContext{painter: &painter, renderer: host.app.renderer}
+    var bc = PaintContext{painter: ref painter, renderer: host.app.renderer}
 
     painter.begin()
-    host.root.paint(&bc)
+    host.root.paint(ref bc)
     painter.end()
 
-    Pixel.Testing.assertGolden(&painter, name, .Batches, loc)
+    Pixel.Testing.assertGolden(ref painter, name, .Batches, loc)
 }
 
 // The empty root window, which every other golden here starts with.
@@ -34,7 +34,7 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    assertPaintGolden(&host, "widget.root.empty")
+    assertPaintGolden(ref host, "widget.root.empty")
 }
 
 #[Swag.TestTag("golden")]
@@ -42,8 +42,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    discard PushButton.create(&host.root, "Ok", {20, 20, 160, 40})
-    assertPaintGolden(&host, "widget.pushbutton")
+    discard PushButton.create(ref host.root, "Ok", {20, 20, 160, 40})
+    assertPaintGolden(ref host, "widget.pushbutton")
 }
 
 // A disabled widget must paint differently: the theme picks disabled colors and the paint context
@@ -53,9 +53,9 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    let btn = PushButton.create(&host.root, "Ok", {20, 20, 160, 40})
+    let btn = PushButton.create(ref host.root, "Ok", {20, 20, 160, 40})
     btn.disable()
-    assertPaintGolden(&host, "widget.pushbutton.disabled")
+    assertPaintGolden(ref host, "widget.pushbutton.disabled")
 }
 
 // A hidden widget must paint nothing at all.
@@ -64,9 +64,9 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    let btn = PushButton.create(&host.root, "Ok", {20, 20, 160, 40})
+    let btn = PushButton.create(ref host.root, "Ok", {20, 20, 160, 40})
     btn.hide()
-    assertPaintGolden(&host, "widget.pushbutton.hidden")
+    assertPaintGolden(ref host, "widget.pushbutton.hidden")
 }
 
 #[Swag.TestTag("golden")]
@@ -74,8 +74,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    discard Label.create(&host.root, "Hello", {20, 20, 160, 24})
-    assertPaintGolden(&host, "widget.label")
+    discard Label.create(ref host.root, "Hello", {20, 20, 160, 24})
+    assertPaintGolden(ref host, "widget.label")
 }
 
 // Checked and unchecked must not produce the same commands: the check mark is a separate glyph or
@@ -85,8 +85,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    discard CheckButton.create(&host.root, "On", {20, 20, 160, 24})
-    assertPaintGolden(&host, "widget.checkbutton.unchecked")
+    discard CheckButton.create(ref host.root, "On", {20, 20, 160, 24})
+    assertPaintGolden(ref host, "widget.checkbutton.unchecked")
 }
 
 #[Swag.TestTag("golden")]
@@ -94,9 +94,9 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    let chk = CheckButton.create(&host.root, "On", {20, 20, 160, 24})
+    let chk = CheckButton.create(ref host.root, "On", {20, 20, 160, 24})
     chk.toggle()
-    assertPaintGolden(&host, "widget.checkbutton.checked")
+    assertPaintGolden(ref host, "widget.checkbutton.checked")
 }
 
 #[Swag.TestTag("golden")]
@@ -104,8 +104,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(200, 80)
-    discard RadioButton.create(&host.root, "One", {20, 20, 160, 24})
-    assertPaintGolden(&host, "widget.radiobutton")
+    discard RadioButton.create(ref host.root, "One", {20, 20, 160, 24})
+    assertPaintGolden(ref host, "widget.radiobutton")
 }
 
 // The filled part of a progress bar is a second rectangle over the track, so an empty and a
@@ -115,8 +115,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    discard ProgressBar.create(&host.root, {20, 20, 200, 20})
-    assertPaintGolden(&host, "widget.progressbar.empty")
+    discard ProgressBar.create(ref host.root, {20, 20, 200, 20})
+    assertPaintGolden(ref host, "widget.progressbar.empty")
 }
 
 #[Swag.TestTag("golden")]
@@ -124,9 +124,9 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let bar = ProgressBar.create(&host.root, {20, 20, 200, 20})
+    let bar = ProgressBar.create(ref host.root, {20, 20, 200, 20})
     bar.setValue(0.5)
-    assertPaintGolden(&host, "widget.progressbar.half")
+    assertPaintGolden(ref host, "widget.progressbar.half")
 }
 
 #[Swag.TestTag("golden")]
@@ -134,8 +134,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    discard Slider.create(&host.root, {20, 20, 200, 20})
-    assertPaintGolden(&host, "widget.slider")
+    discard Slider.create(ref host.root, {20, 20, 200, 20})
+    assertPaintGolden(ref host, "widget.slider")
 }
 
 // The spinner is drawn, not blitted, so its golden is the one that proves the ring exists at all:
@@ -145,9 +145,9 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(64, 64)
-    let spin = Spinner.create(&host.root, {20, 20, 24, 24})
+    let spin = Spinner.create(ref host.root, {20, 20, 24, 24})
     spin.animationPhase = 0.25
-    assertPaintGolden(&host, "widget.spinner")
+    assertPaintGolden(ref host, "widget.spinner")
 }
 
 #[Swag.TestTag("golden")]
@@ -155,8 +155,8 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    discard EditBox.create(&host.root, "text", {20, 20, 200, 24})
-    assertPaintGolden(&host, "widget.editbox")
+    discard EditBox.create(ref host.root, "text", {20, 20, 200, 24})
+    assertPaintGolden(ref host, "widget.editbox")
 }
 
 // Siblings paint in z-order, so the golden records the order the tree is walked in.
@@ -165,10 +165,10 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(240, 120)
-    discard PushButton.create(&host.root, "A", {10, 10, 100, 30})
-    discard PushButton.create(&host.root, "B", {10, 50, 100, 30})
-    discard Label.create(&host.root, "C", {130, 10, 100, 30})
-    assertPaintGolden(&host, "widget.siblings.zorder")
+    discard PushButton.create(ref host.root, "A", {10, 10, 100, 30})
+    discard PushButton.create(ref host.root, "B", {10, 50, 100, 30})
+    discard Label.create(ref host.root, "C", {130, 10, 100, 30})
+    assertPaintGolden(ref host, "widget.siblings.zorder")
 }
 
 // A clipping parent must push a clipping rectangle before painting its children, and a child fully
@@ -178,11 +178,11 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
 {
     var host: Testing.HeadlessHost
     host.setup(240, 120)
-    let view = Wnd.create!{Wnd}(&host.root, {10, 10, 100, 50})
+    let view = Wnd.create!{Wnd}(ref host.root, {10, 10, 100, 50})
     view.wndFlags.add(.ClipChildren)
     discard PushButton.create(view, "In", {5, 5, 60, 20})
     discard PushButton.create(view, "Out", {5, 200, 60, 20})
-    assertPaintGolden(&host, "widget.clipchildren")
+    assertPaintGolden(ref host, "widget.clipchildren")
 }
 
 // The standard page transition records the incoming subtree into an opacity layer and composites
@@ -194,7 +194,7 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
     host.setup(320, 200)
     host.setReducedMotion(false)
 
-    let tab   = Tab.create(&host.root, {10, 10, 300, 180})
+    let tab   = Tab.create(ref host.root, {10, 10, 300, 180})
     let first = Wnd.create!{Wnd}(tab)
     let next  = Wnd.create!{Wnd}(tab)
     first.backgroundStyle = .View
@@ -208,5 +208,5 @@ func assertPaintGolden(host: *Testing.HeadlessHost, name: string, loc = #callerl
     host.advanceAnimations(tab.themeMetrics().motion_PageSeconds * 0.5)
 
     let image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "animation.tab.page.half")
+    Pixel.Testing.assertImageGolden(ref image, "animation.tab.page.half")
 }

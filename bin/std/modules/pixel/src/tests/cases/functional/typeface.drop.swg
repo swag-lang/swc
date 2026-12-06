@@ -13,7 +13,7 @@ using Swag, Core
     let context = Swag.getContext()
     let previousAllocator = context.allocator
     defer context.allocator = previousAllocator
-    let testAllocator: IAllocator = &allocator
+    let testAllocator: IAllocator = ref allocator
     context.allocator = testAllocator
 
     let baseline = allocator.stats().countAlloc
@@ -21,7 +21,7 @@ using Swag, Core
     typeface.fullName = "pixel test typeface name longer than inline String storage"
     Swag.require(allocator.stats().countAlloc > baseline)
 
-    Swag.drop(&typeface, 1)
-    Swag.init(&typeface, 1)
+    Swag.drop(ref typeface, 1)
+    Swag.init(ref typeface, 1)
     Swag.require(allocator.stats().countAlloc == baseline)
 }

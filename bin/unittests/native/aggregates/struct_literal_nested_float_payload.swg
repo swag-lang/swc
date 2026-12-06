@@ -11,8 +11,8 @@ struct Point
 
 struct Base
 {
-    type:     typeinfo?
-    target:   *Base?
+    type:     maybe typeinfo
+    target:   maybe *Base
     accepted: bool
 }
 

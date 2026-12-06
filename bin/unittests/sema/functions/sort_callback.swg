@@ -6,7 +6,7 @@ struct SortNamedItem
     total: s64
 }
 
-func(T) pickCompare(values: [..] T, bigFirst = false)->s32
+func pickCompare!{T}(values: [..] T, bigFirst = false)->s32
 {
     if bigFirst
     {
@@ -15,7 +15,7 @@ func(T) pickCompare(values: [..] T, bigFirst = false)->s32
     return pickCompare(values, func(x, y: T)->s32 => x <=> y)
 }
 
-func(T) pickCompare(values: [..] T, cb: func||(T, T)->s32)->s32
+func pickCompare!{T}(values: [..] T, cb: func||(T, T)->s32)->s32
 {
     return cb(values[0], values[1])
 }

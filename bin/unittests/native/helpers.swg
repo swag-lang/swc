@@ -6,7 +6,7 @@ var DropCheck: s32
 
 func fault(code: u32)
 {
-    var ptr: [*] u8? = null
+    var ptr: maybe [*] u8 = null
     let p = unwrap ptr
     p[code] = cast(u8, code)
 }
@@ -43,7 +43,7 @@ func square_plus_seed(value: s32)->s32
 func pointer_step_delta()->s64
 {
     var data: [8] u16
-    let base = cast([*] u16, &data[0])
+    let base = cast([*] u16, ref data[0])
     let next = 1 + base
     var ptr  = base
     ptr += 3

@@ -33,6 +33,6 @@ using Swag, Core, Core.Errors, Pixel
     Swag.require(extent != U64.Max and bytes[extent + 11] == 34)
     bytes[extent + 11] = 35
     var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }

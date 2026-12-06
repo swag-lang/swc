@@ -34,7 +34,7 @@ func acquire(size: u64, alignment: u32)->u64
     }
 
     var req: Request
-    fill(&req, classIndex)
+    fill(ref req, classIndex)
     return req.size + req.alignment + req.tag
 }
 

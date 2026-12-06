@@ -8,17 +8,17 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 900, height: 565)
+    let workspace = testWorkspace(ref host, light: true, width: 900, height: 565)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("sample.cpp"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     var image:    Image
     var captured: bool
-    host.app.sigFrame += func|host = &host, image = &image, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, image = ref image, captured = ref captured|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if captured[] or not sheet
+        if deref captured or not sheet
         {
             return
         }
@@ -33,13 +33,13 @@ using Core, Gui, Pixel
                      sheet.page.rows[divider + 1].label == appStrings().scene_ExplorerFile)
         Swag.require(sheet.page.rows[divider + 2].kind == .Action and
                      sheet.page.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
-        image[]    = host.renderSettled(&host.surfaceWnd)
-        captured[] = true
+        deref image    = host.renderSettled(ref host.surfaceWnd)
+        deref captured = true
         sheet.close()
     }
 
     host.clickWnd(workspace.mediaTransport)
     host.app.sigFrame.clear()
     Swag.require(captured)
-    assertScopeImageGolden(&image, "menu.layouts.paper")
+    assertScopeImageGolden(ref image, "menu.layouts.paper")
 }

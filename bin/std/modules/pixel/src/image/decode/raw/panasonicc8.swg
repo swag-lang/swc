@@ -34,11 +34,11 @@ private func panasonicC8Delta(value, width: u32)->s32
 }
 
 // The metadata indexes its explicit codewords by the residual bit width.
-internal func buildPanasonicC8Lookup(table: *PanasonicC8Lookup, codes: const *[17] u32) fail
+internal func buildPanasonicC8Lookup(table: *PanasonicC8Lookup, codes: *const ([17] u32)) fail
 {
     for precision in 17_u32
     {
-        let entry = codes[][precision]
+        let entry = (deref codes)[precision]
         let width = entry >> 16
         let code  = entry & 0xFFFF
         if not width or width > C8Lookahead or code >= 1_u32 << width
@@ -54,7 +54,7 @@ internal func buildPanasonicC8Lookup(table: *PanasonicC8Lookup, codes: const *[1
             // Keep the first matching pattern in the stored table order.
             // Index by the order in which the encoded low bits enter the reservoir.
             let prefix = reverseC8Bits(first + suffix, C8Lookahead)
-            if table[][prefix]
+            if (deref table)[prefix]
             {
                 continue
             }
@@ -62,11 +62,11 @@ internal func buildPanasonicC8Lookup(table: *PanasonicC8Lookup, codes: const *[1
             if precision <= following
             {
                 let residual = panasonicC8Delta(suffix >> (following - precision), precision)
-                table[][prefix] = (cast(u32, residual & 0xFFFF_s32) << 16) | C8Complete | (width + precision)
+                (deref table)[prefix] = (cast(u32, residual & 0xFFFF_s32) << 16) | C8Complete | (width + precision)
             }
             else
             {
-                table[][prefix] = (precision << 8) | width
+                (deref table)[prefix] = (precision << 8) | width
             }
         }
     }
@@ -74,7 +74,7 @@ internal func buildPanasonicC8Lookup(table: *PanasonicC8Lookup, codes: const *[1
 
 private struct PanasonicC8Bits
 {
-    bytes:     const [..] u8
+    bytes:     [..] const u8
     tail:      u32
     position:  u64
     reservoir: u64
@@ -93,7 +93,7 @@ private impl PanasonicC8Bits
 
         if .bytes.count - .position >= 8
         {
-            let word = Math.littleEndianToNative(cast(const [*] u64, .bytes.buffer + .position)[0])
+            let word = Math.littleEndianToNative(cast([*] const u64, .bytes.buffer + .position)[0])
             .reservoir |= (word & 0x0000_FFFF_FFFF_FFFF_u64) << .count
             .count     += 48
             .position  += 6
@@ -117,11 +117,11 @@ private impl PanasonicC8Bits
     }
 
     #[Swag.Inline]
-    mtd difference(table: const *PanasonicC8Lookup)->s32 fail
+    mtd difference(table: *const PanasonicC8Lookup)->s32 fail
     {
         .fill(C8Lookahead)
         let prefix = cast(u32, .reservoir & ((1_u64 << C8Lookahead) - 1))
-        let entry  = table[][prefix]
+        let entry  = (deref table)[prefix]
         let width  = entry & 31
         if not width or width > .count
         {
@@ -163,7 +163,7 @@ private struct PanasonicC8Cell
 private impl PanasonicC8Cell
 {
     #[Swag.Inline]
-    mtd read(input: *PanasonicC8Bits, table: const *PanasonicC8Lookup, maximum: s32) fail
+    mtd read(input: *PanasonicC8Bits, table: *const PanasonicC8Lookup, maximum: s32) fail
     {
         .topLeft     = Math.clamp(.topLeft + try input.difference(table), 0, maximum)
         .bottomLeft  = Math.clamp(.bottomLeft + try input.difference(table), 0, maximum)
@@ -181,7 +181,7 @@ private impl PanasonicC8Cell
     }
 }
 
-internal func decodePanasonicC8Tile(output: [..] u16, bytes: const [..] u8, imageWidth, imageHeight: u32, tile: const *PanasonicC8Tile, table: const *PanasonicC8Lookup, seeds: const *[4] u16, maximum: u16) fail
+internal func decodePanasonicC8Tile(output: [..] u16, bytes: [..] const u8, imageWidth, imageHeight: u32, tile: *const PanasonicC8Tile, table: *const PanasonicC8Lookup, seeds: *const ([4] u16), maximum: u16) fail
 {
     let byteCount = tile.bits / 8 + (tile.bits & 7 ? 1_u64 : 0_u64)
     if not tile.width or
@@ -201,7 +201,7 @@ internal func decodePanasonicC8Tile(output: [..] u16, bytes: const [..] u8, imag
 
     let end     = tile.offset + byteCount
     var entropy = PanasonicC8Bits{bytes: bytes[tile.offset until end], tail: cast(u32, tile.bits & 7)}
-    var start   = PanasonicC8Cell{cast(s32, seeds[][0]), cast(s32, seeds[][1]), cast(s32, seeds[][2]), cast(s32, seeds[][3])}
+    var start   = PanasonicC8Cell{cast(s32, (deref seeds)[0]), cast(s32, (deref seeds)[1]), cast(s32, (deref seeds)[2]), cast(s32, (deref seeds)[3])}
     for row in tile.height / 2
     {
         if Swag.isCancelled()
@@ -212,12 +212,12 @@ internal func decodePanasonicC8Tile(output: [..] u16, bytes: const [..] u8, imag
         let top    = output.buffer + (cast(u64, tile.y) + row * 2) * imageWidth + tile.x
         let bottom = top + imageWidth
         var cell   = start
-        try cell.read(&entropy, table, maximum)
+        try cell.read(ref entropy, table, maximum)
         cell.write(top, bottom)
         start = cell
         for column in 1_u32 until tile.width / 2
         {
-            try cell.read(&entropy, table, maximum)
+            try cell.read(ref entropy, table, maximum)
             cell.write(top + column * 2, bottom + column * 2)
         }
     }
@@ -226,15 +226,15 @@ internal func decodePanasonicC8Tile(output: [..] u16, bytes: const [..] u8, imag
 private struct PanasonicC8Work
 {
     output:        [..] u16
-    bytes:         const [..] u8
+    bytes:         [..] const u8
     width, height: u32
-    tiles:         const [..] PanasonicC8Tile
-    table:         const *PanasonicC8Lookup
-    seeds:         const *[4] u16
+    tiles:         [..] const PanasonicC8Tile
+    table:         *const PanasonicC8Lookup
+    seeds:         *const ([4] u16)
     maximum:       u16
 }
 
-internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, width, height: u32, tiles: const [..] PanasonicC8Tile, table: const *PanasonicC8Lookup, seeds: const *[4] u16, maximum: u16) fail
+internal func decodePanasonicC8Tiles(output: [..] u16, bytes: [..] const u8, width, height: u32, tiles: [..] const PanasonicC8Tile, table: *const PanasonicC8Lookup, seeds: *const ([4] u16), maximum: u16) fail
 {
     const MaxTiles = 12_u32
     if tiles.count > MaxTiles
@@ -247,11 +247,11 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, wid
         // Metadata validation makes the destination rectangle of each tile disjoint.
         var work = PanasonicC8Work{output, bytes, width, height, tiles, table, seeds, maximum}
         var errors: [MaxTiles] Swag.Error
-        parallel for |&work, &errors| index in tiles.count
+        parallel for |ref work, ref errors| index in tiles.count
         {
-            catch decodePanasonicC8Tile(work.output, work.bytes, work.width, work.height, &work.tiles[index], work.table, work.seeds, work.maximum)
+            catch decodePanasonicC8Tile(work.output, work.bytes, work.width, work.height, ref work.tiles[index], work.table, work.seeds, work.maximum) as e
             {
-                errors[index].capture(Swag.err)
+                errors[index].capture(e)
             }
         }
 
@@ -262,7 +262,7 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, wid
     }
     else
     {
-        for &tile in tiles
+        for ref tile in tiles
         {
             try decodePanasonicC8Tile(output, bytes, width, height, tile, table, seeds, maximum)
         }

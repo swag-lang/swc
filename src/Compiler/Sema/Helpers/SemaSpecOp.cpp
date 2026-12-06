@@ -47,32 +47,32 @@ namespace
                 return "mtd opCompare(value: <type>) -> s32";
 
             case SpecOpKind::OpBinary:
-                return "mtd(op: Swag.Operator) const opBinary(other: <type>) -> <struct>";
+                return "mtd const opBinary!{op: Swag.Operator}(other: <type>) -> <struct>";
             case SpecOpKind::OpBinaryRight:
-                return "mtd(op: Swag.Operator) const opBinaryRight(other: <type>) -> <struct>";
+                return "mtd const opBinaryRight!{op: Swag.Operator}(other: <type>) -> <struct>";
             case SpecOpKind::OpUnary:
-                return "mtd(op: Swag.Operator) const opUnary() -> <struct>";
+                return "mtd const opUnary!{op: Swag.Operator}() -> <struct>";
 
             case SpecOpKind::OpAssign:
-                return "mtd(op: Swag.Operator) opAssign(value: <type>) -> void";
+                return "mtd opAssign!{op: Swag.Operator}(value: <type>) -> void";
             case SpecOpKind::OpSet:
                 return "mtd opSet(value: <type>) -> void";
             case SpecOpKind::OpSetLiteral:
-                return "mtd(suffix: string) opSetLiteral(value: <type>) -> void";
+                return "mtd opSetLiteral!{suffix: string}(value: <type>) -> void";
 
             case SpecOpKind::OpSlice:
                 return "mtd opSlice(low: u64, up: u64) -> <string or slice>";
             case SpecOpKind::OpIndex:
                 return "mtd opIndex(index: <type>[, index: <same type>...]) -> <type>";
             case SpecOpKind::OpIndexAssign:
-                return "mtd(op: Swag.Operator) opIndexAssign(index: <type>[, index: <same type>...], value: <type>) -> void";
+                return "mtd opIndexAssign!{op: Swag.Operator}(index: <type>[, index: <same type>...], value: <type>) -> void";
             case SpecOpKind::OpIndexSet:
                 return "mtd opIndexSet(index: <type>[, index: <same type>...], value: <type>) -> void";
             case SpecOpKind::OpIndexPtr:
                 return "mtd opIndexPtr(index: <type>[, index: <same type>...]) -> *<type>";
 
             case SpecOpKind::OpVisit:
-                return "mtd(ptr: bool) opVisit(stmt: #code) -> void";
+                return "mtd opVisit!{ptr: bool}(stmt: #code) -> void";
 
             case SpecOpKind::None:
             case SpecOpKind::Invalid:

@@ -42,12 +42,12 @@ const PHOTO_PALETTE       = 3
 // Decodes baseline TIFF images with uncompressed, PackBits, or LZW strips.
 internal struct Decoder
 {
-    bytes:       const [..] u8?
+    bytes:       maybe [..] const u8
     directories: Array!{u32}
     regions:     Array!{bool}
 }
 
-func checkBuffer(ptr, last: const [*] u8, size: u64) fail
+func checkBuffer(ptr, last: [*] const u8, size: u64) fail
 {
     if ptr + size > last
     {
@@ -55,7 +55,7 @@ func checkBuffer(ptr, last: const [*] u8, size: u64) fail
     }
 }
 
-func rd16(p: const [*] u8, le: bool)->u32
+func rd16(p: [*] const u8, le: bool)->u32
 {
     if le
     {
@@ -65,7 +65,7 @@ func rd16(p: const [*] u8, le: bool)->u32
     return (cast(u32, p[0]) << 8) | cast(u32, p[1])
 }
 
-func rd32(p: const [*] u8, le: bool)->u32
+func rd32(p: [*] const u8, le: bool)->u32
 {
     if le
     {
@@ -91,27 +91,27 @@ private struct Entry
     type:    u32
     count:   u32
     valoff:  u32
-    fieldAt: const [*] u8     // address of the 4-byte value/offset field
+    fieldAt: [*] const u8     // address of the 4-byte value/offset field
 }
 
-private func readEntry(p: const [*] u8, le: bool)->Entry
+private func readEntry(p: [*] const u8, le: bool)->Entry
 {
     return {rd16(p + 2, le), rd32(p + 4, le), rd32(p + 8, le), p + 8}
 }
 
 private struct Ifd
 {
-    fields: [TAG_EXTRA_SAMPLES - TAG_IMAGE_WIDTH + 1] (const [*] u8?)
+    fields: [TAG_EXTRA_SAMPLES - TAG_IMAGE_WIDTH + 1] maybe [*] const u8
 }
 
 private impl Ifd
 {
-    mtd const find(tag: u32)->const [*] u8? => .fields[tag - TAG_IMAGE_WIDTH]
+    mtd const find(tag: u32)->maybe [*] const u8 => .fields[tag - TAG_IMAGE_WIDTH]
 }
 
 private struct Values
 {
-    data:  const [*] u8
+    data:  [*] const u8
     count: u32
     type:  u32
     le:    bool
@@ -131,7 +131,7 @@ private impl Values
     }
 }
 
-private func readValues(base, last, field: const [*] u8, le: bool)->Values fail
+private func readValues(base, last, field: [*] const u8, le: bool)->Values fail
 {
     let entry = readEntry(field, le)
     let size  = typeSize(entry.type)
@@ -152,7 +152,7 @@ private func readValues(base, last, field: const [*] u8, le: bool)->Values fail
     return {data, entry.count, entry.type, le}
 }
 
-private func readScalar(base, last: const [*] u8, le: bool, ifd: const *Ifd, tag: u32, defValue: u32)->u32 fail
+private func readScalar(base, last: [*] const u8, le: bool, ifd: *const Ifd, tag: u32, defValue: u32)->u32 fail
 {
     let field = ifd.find(tag)
     if not field
@@ -166,7 +166,7 @@ private func readScalar(base, last: const [*] u8, le: bool, ifd: const *Ifd, tag
 
 // Decodes literal and repeated PackBits packets. For bottom-up output, packets
 // that cross a source row are split between the corresponding destination rows.
-private func(REVERSE_ROWS: bool, SHORT_RUNS: bool) unpackBitsRows(dst: [*] u8, expected: u64, src, last: const [*] u8, rowBytes: u64) fail
+private func unpackBitsRows!{REVERSE_ROWS: bool, SHORT_RUNS: bool}(dst: [*] u8, expected: u64, src, last: [*] const u8, rowBytes: u64) fail
 {
     var remaining    = expected
     var row          = dst
@@ -229,7 +229,7 @@ private func(REVERSE_ROWS: bool, SHORT_RUNS: bool) unpackBitsRows(dst: [*] u8, e
             else if SHORT_RUNS and count <= 8 and remaining >= 8
             {
                 // Later packets overwrite the extra bytes inside this strip.
-                cast(*u64, row)[] = cast(u64, p[0]) * 0x0101_0101_0101_0101_u64
+                deref cast(*u64, row) = cast(u64, p[0]) * 0x0101_0101_0101_0101_u64
             }
             else
             {
@@ -244,7 +244,7 @@ private func(REVERSE_ROWS: bool, SHORT_RUNS: bool) unpackBitsRows(dst: [*] u8, e
     }
 }
 
-func unpackBits(dst: [*] u8, expected: u64, src, last: const [*] u8, reverseRowBytes: u64 = 0) fail
+func unpackBits(dst: [*] u8, expected: u64, src, last: [*] const u8, reverseRowBytes: u64 = 0) fail
 {
     // Short repeats store two to eight output bytes in two source bytes.
     // Use the word fill when those packets could dominate the strip.
@@ -265,7 +265,7 @@ func unpackBits(dst: [*] u8, expected: u64, src, last: const [*] u8, reverseRowB
 
 // Expands grayscale while the samples are still in registers. The predictor carries
 // the last reconstructed sample at each block boundary and restarts at every row.
-private func expandGrayRow(source: const [*] u8, destination: [*] u8, count: u64, grayMask: u8, predicted: bool)
+private func expandGrayRow(source: [*] const u8, destination: [*] u8, count: u64, grayMask: u8, predicted: bool)
 {
     const Shift1 = cast(Math.Simd.U8x16, [128_u8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
     const Shift2 = cast(Math.Simd.U8x16, [128_u8, 128, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
@@ -317,7 +317,7 @@ private func expandGrayRow(source: const [*] u8, destination: [*] u8, count: u64
     }
 }
 
-private func expandPaletteRow(source: const [*] u8, destination: [*] u8, count: u64, palette: const [..] u32) fail
+private func expandPaletteRow(source: [*] const u8, destination: [*] u8, count: u64, palette: [..] const u32) fail
 {
     if palette.count < 256
     {
@@ -337,8 +337,8 @@ private func expandPaletteRow(source: const [*] u8, destination: [*] u8, count: 
         let last  = cast(u64, colors[src[2]]) | (cast(u64, colors[src[3]]) << 24)
 
         // Each overlapping store stays inside the output row.
-        cast(*u64, dst)[]       = first
-        cast(*u64, (dst + 6))[] = last
+        deref cast(*u64, dst)       = first
+        deref cast(*u64, (dst + 6)) = last
         src                     += 4
         dst                     += 12
         left                    -= 4
@@ -346,23 +346,23 @@ private func expandPaletteRow(source: const [*] u8, destination: [*] u8, count: 
 
     for i in left - 1
     {
-        cast(*u32, (dst + 3 * i))[] = colors[src[i]]
+        deref cast(*u32, (dst + 3 * i)) = colors[src[i]]
     }
 
     let last = colors[src[left - 1]]
     let tail = dst + 3 * (left - 1)
-    cast(*u16, tail)[] = cast(u16, (last & 0xFFFF))
+    deref cast(*u16, tail) = cast(u16, (last & 0xFFFF))
     tail[2] = cast(u8, (last >> 16))
 }
 
 // Each strip has its own compression state and maps to a disjoint row range.
 private struct StripReader
 {
-    base, last:   const [*] u8
+    base, last:   [*] const u8
     destination:  [*] u8
     offsets:      Values
     counts:       Values
-    palette:      const [..] u32
+    palette:      [..] const u32
     width:        u32
     height:       u32
     samples:      u32
@@ -486,7 +486,7 @@ private impl StripReader
                 let scratch = decoded.storage()
                 switch .compression
                 {
-                case COMPRESSION_LZW:      try unpackLzw(scratch, stripBytes, srcPtr, srcCount, &lzwDictionary)
+                case COMPRESSION_LZW:      try unpackLzw(scratch, stripBytes, srcPtr, srcCount, ref lzwDictionary)
                 case COMPRESSION_PACKBITS: try unpackBits(scratch, stripBytes, srcPtr, srcPtr + srcCount)
                 default: Memory.copy(scratch, srcPtr, stripBytes)
                 }
@@ -535,7 +535,7 @@ private impl StripReader
 
 impl Decoder
 {
-    mtd const decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true, region: const *ImageRegion? = null, supportsRegion: *bool? = null)->Image fail
+    mtd const decodePage(buffer: [..] const u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true, region: maybe *const ImageRegion = null, supportsRegion: maybe *bool = null)->Image fail
     {
         let base    = buffer.buffer
         let countof = buffer.count
@@ -593,8 +593,8 @@ impl Decoder
             field += 12
         }
 
-        let width  = try readScalar(base, last, le, &ifd, TAG_IMAGE_WIDTH, 0)
-        let height = try readScalar(base, last, le, &ifd, TAG_IMAGE_LENGTH, 0)
+        let width  = try readScalar(base, last, le, ref ifd, TAG_IMAGE_WIDTH, 0)
+        let height = try readScalar(base, last, le, ref ifd, TAG_IMAGE_LENGTH, 0)
         if width == 0 or height == 0
         {
             fail InvalidFormatError{"invalid dimensions"}
@@ -605,8 +605,8 @@ impl Decoder
             fail UnsupportedFormatError{"image is too big"}
         }
 
-        let compression      = try readScalar(base, last, le, &ifd, TAG_COMPRESSION, COMPRESSION_NONE)
-        let photometric      = try readScalar(base, last, le, &ifd, TAG_PHOTOMETRIC, PHOTO_BLACK_IS_ZERO)
+        let compression      = try readScalar(base, last, le, ref ifd, TAG_COMPRESSION, COMPRESSION_NONE)
+        let photometric      = try readScalar(base, last, le, ref ifd, TAG_PHOTOMETRIC, PHOTO_BLACK_IS_ZERO)
         var orientation      = 1_u32
         let orientationEntry = ifd.find(TAG_ORIENTATION)
         if orientationEntry
@@ -624,10 +624,10 @@ impl Decoder
             }
         }
 
-        let samples      = try readScalar(base, last, le, &ifd, TAG_SAMPLES_PER_PIXEL, 1)
-        let planar       = try readScalar(base, last, le, &ifd, TAG_PLANAR_CONFIG, 1)
-        let predictor    = try readScalar(base, last, le, &ifd, TAG_PREDICTOR, 1)
-        var rowsPerStrip = try readScalar(base, last, le, &ifd, TAG_ROWS_PER_STRIP, height)
+        let samples      = try readScalar(base, last, le, ref ifd, TAG_SAMPLES_PER_PIXEL, 1)
+        let planar       = try readScalar(base, last, le, ref ifd, TAG_PLANAR_CONFIG, 1)
+        let predictor    = try readScalar(base, last, le, ref ifd, TAG_PREDICTOR, 1)
+        var rowsPerStrip = try readScalar(base, last, le, ref ifd, TAG_ROWS_PER_STRIP, height)
 
         if compression != COMPRESSION_NONE and
            compression != COMPRESSION_LZW and
@@ -738,7 +738,7 @@ impl Decoder
         let regional = compression == COMPRESSION_NONE and predictor == 1 and orientation == 1
         if supportsRegion
         {
-            supportsRegion[] = regional
+            deref supportsRegion = regional
         }
 
         if region and not regional
@@ -826,7 +826,7 @@ impl Decoder
 
         if region
         {
-            try strips.decodeRegion(region[])
+            try strips.decodeRegion(deref region)
             return result
         }
 
@@ -845,7 +845,7 @@ impl Decoder
         if lanes > 1
         {
             var group: Swag.TaskGroup
-            let reader = &strips
+            let reader = ref strips
             for lane in 1 until lanes
             {
                 let first = stripCount * lane / lanes
@@ -873,12 +873,12 @@ impl Decoder
 impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"TIFF - Tagged Image File Format", ".tif;.tiff"}
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail => try .decodePage(buffer, options)
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail => try .decodePage(buffer, options)
 }
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         .bytes = buffer
         .directories.clear()
@@ -886,7 +886,7 @@ impl IImageSetDecoder for Decoder
         var probeOptions = options
         probeOptions.decodePixels = false
         var supportsRegion: bool
-        var probe  = try .decodePage(buffer, probeOptions, supportsRegion: &supportsRegion)
+        var probe  = try .decodePage(buffer, probeOptions, supportsRegion: ref supportsRegion)
         let le     = buffer[0] == 0x49
         var offset = rd32(buffer.buffer + 4, le)
         var result:         #returntype
@@ -934,7 +934,7 @@ impl IImageSetDecoder for Decoder
 
             if .directories.count
             {
-                probe = try .decodePage(buffer, probeOptions, offset, supportsRegion: &supportsRegion)
+                probe = try .decodePage(buffer, probeOptions, offset, supportsRegion: ref supportsRegion)
             }
 
             result.frames.add({kind: ImageFrameKind.Page, width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
@@ -959,10 +959,10 @@ impl IImageSetDecoder for Decoder
 
 impl IImageRegionDecoder for Decoder
 {
-    mtd const impl supportsRegion(_: const [..] u8, index: u32)->bool => index < .regions.count and .regions[index]
+    mtd const impl supportsRegion(_: [..] const u8, index: u32)->bool => index < .regions.count and .regions[index]
 
-    mtd const impl decodeRegion(buffer: const [..] u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+    mtd const impl decodeRegion(buffer: [..] const u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
     {
-        return try .decodePage(buffer, options, .directories[index], region: &region)
+        return try .decodePage(buffer, options, .directories[index], region: ref region)
     }
 }

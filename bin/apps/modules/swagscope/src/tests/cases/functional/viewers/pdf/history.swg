@@ -9,9 +9,9 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("document-outline.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("document-outline.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
 
@@ -44,9 +44,9 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("document-outline.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("document-outline.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
 
@@ -71,9 +71,9 @@ using Core, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     host.setup(640, 360)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("document-outline.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("document-outline.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
 
@@ -86,10 +86,10 @@ using Core, Gui, Gui.Testing, Viewers
 
     expect host.app.setLanguage("fr")
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "PDF", host.theme)
-    view.describeLens(&entries)
-    var back, forward: const *Lens.Entry?
-    for &entry in entries.section!.entries
+    var entries = Viewer.LensEntries.create(ref results, "PDF", host.theme)
+    view.describeLens(ref entries)
+    var back, forward: maybe *const Lens.Entry
+    for ref entry in entries.section!.entries
     {
         if entry.title == "Retour dans le document"
         {

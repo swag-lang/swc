@@ -23,24 +23,24 @@ var g_nullableUsageStorage: s32
 // Narrowing: the null test dominates the dereference.
 func nullableUsageLocalDeref(use: bool)->s32
 {
-    var p: *s32?
+    var p: maybe *s32
     if use
     {
-        p = &g_nullableUsageStorage
+        p = ref g_nullableUsageStorage
     }
     if p == null
     {
         return 0
     }
-    return p[]
+    return deref p
 }
 
 func nullableUsageLocalIndex(count: u64)->s32
 {
-    var block: [*] s32?
+    var block: maybe [*] s32
     if count
     {
-        block = cast([*] s32?, &g_nullableUsageStorage)
+        block = cast(maybe [*] s32, ref g_nullableUsageStorage)
     }
     if block == null
     {
@@ -50,7 +50,7 @@ func nullableUsageLocalIndex(count: u64)->s32
 }
 
 // Crossing the type boundary requires the same control-flow proof...
-func nullableUsageRefined(value: *NullableUsageItem?, block: [*] s32?, callback: (func()->s32)?)->s32
+func nullableUsageRefined(value: maybe *NullableUsageItem, block: maybe [*] s32, callback: maybe func()->s32)->s32
 {
     if value == null or block == null or callback == null
     {
@@ -61,19 +61,19 @@ func nullableUsageRefined(value: *NullableUsageItem?, block: [*] s32?, callback:
 }
 
 // ...or an explicit '!' assertion.
-func nullableUsageAsserted(value: *NullableUsageItem?)->s32
+func nullableUsageAsserted(value: maybe *NullableUsageItem)->s32
 {
     return value!.value
 }
 
 // ...or a '?.' guarded access.
-func nullableUsageOptional(value: *NullableUsageItem?)->s32
+func nullableUsageOptional(value: maybe *NullableUsageItem)->s32
 {
     return value?.value orelse 0
 }
 
 // A conditional branch inherits the matching truth of its condition.
-func nullableUsageConditionalDeref(value: *s32?)->s32
+func nullableUsageConditionalDeref(value: maybe *s32)->s32
 {
-    return value != null ? value[] : 0
+    return value != null ? deref value : 0
 }

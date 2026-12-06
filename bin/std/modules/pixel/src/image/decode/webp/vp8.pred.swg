@@ -51,8 +51,8 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
     }
 
     // Each prediction mode loads only the neighbors it uses.
-    let top  = cast(const [*] u8, &decoder.ybr[y - 1][x - 1])
-    let left = cast(const [*] u8, &decoder.ybr[y][x - 1])
+    let top  = cast([*] const u8, ref decoder.ybr[y - 1][x - 1])
+    let left = cast([*] const u8, ref decoder.ybr[y][x - 1])
     const Stride = #sizeof(decoder.ybr[0])
 
     switch predictor
@@ -70,18 +70,18 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let value = cast(u32, (total / 8)) * 0x01010101_u32
         for j in 4
         {
-            cast([*] u32, &decoder.ybr[y + j][x])[0] = value
+            cast([*] u32, ref decoder.ybr[y + j][x])[0] = value
         }
 
     case VP8_PRED_TM:
         let a     = cast(s32, top[0])
-        let bytes = cast #bit(U8x16, splat(cast(const [*] u32, top + 1)[0]))
+        let bytes = cast #bit(U8x16, splat(cast([*] const u32, top + 1)[0]))
         let upper = cast #bit(S16x8, widenLow(bytes)) - cast(s16, a)
         let zero  = splat(0_s16)
         for j in 4
         {
             let side = cast(s16, left[j * Stride])
-            storeLow4(&decoder.ybr[y + j][x], packUnsigned(upper + side, zero))
+            storeLow4(ref decoder.ybr[y + j][x], packUnsigned(upper + side, zero))
         }
 
     case VP8_PRED_VE:
@@ -97,7 +97,7 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let def = vp8Average3(d, e, f)
         for j in 4
         {
-            writeRow(&decoder.ybr[y + j][x], abc, bcd, cde, def)
+            writeRow(ref decoder.ybr[y + j][x], abc, bcd, cde, def)
         }
 
     case VP8_PRED_HE:
@@ -110,10 +110,10 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let pqr = vp8Average3(p, q, r)
         let qrs = vp8Average3(q, r, s)
         let rss = vp8Average3(r, s, s)
-        cast([*] u32, &decoder.ybr[y + 0][x])[0] = cast(u32, apq) * 0x01010101_u32
-        cast([*] u32, &decoder.ybr[y + 1][x])[0] = cast(u32, pqr) * 0x01010101_u32
-        cast([*] u32, &decoder.ybr[y + 2][x])[0] = cast(u32, qrs) * 0x01010101_u32
-        cast([*] u32, &decoder.ybr[y + 3][x])[0] = cast(u32, rss) * 0x01010101_u32
+        cast([*] u32, ref decoder.ybr[y + 0][x])[0] = cast(u32, apq) * 0x01010101_u32
+        cast([*] u32, ref decoder.ybr[y + 1][x])[0] = cast(u32, pqr) * 0x01010101_u32
+        cast([*] u32, ref decoder.ybr[y + 2][x])[0] = cast(u32, qrs) * 0x01010101_u32
+        cast([*] u32, ref decoder.ybr[y + 3][x])[0] = cast(u32, rss) * 0x01010101_u32
 
     case VP8_PRED_RD:
         let a   = cast(s32, top[0])
@@ -132,10 +132,10 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let abc = vp8Average3(a, b, c)
         let bcd = vp8Average3(b, c, d)
         let cde = vp8Average3(c, d, e)
-        writeRow(&decoder.ybr[y + 0][x], pab, abc, bcd, cde)
-        writeRow(&decoder.ybr[y + 1][x], qpa, pab, abc, bcd)
-        writeRow(&decoder.ybr[y + 2][x], rqp, qpa, pab, abc)
-        writeRow(&decoder.ybr[y + 3][x], srq, rqp, qpa, pab)
+        writeRow(ref decoder.ybr[y + 0][x], pab, abc, bcd, cde)
+        writeRow(ref decoder.ybr[y + 1][x], qpa, pab, abc, bcd)
+        writeRow(ref decoder.ybr[y + 2][x], rqp, qpa, pab, abc)
+        writeRow(ref decoder.ybr[y + 3][x], srq, rqp, qpa, pab)
 
     case VP8_PRED_VR:
         let a   = cast(s32, top[0])
@@ -156,10 +156,10 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let abc = vp8Average3(a, b, c)
         let bcd = vp8Average3(b, c, d)
         let cde = vp8Average3(c, d, e)
-        writeRow(&decoder.ybr[y + 0][x], ab, bc, cd, de)
-        writeRow(&decoder.ybr[y + 1][x], pab, abc, bcd, cde)
-        writeRow(&decoder.ybr[y + 2][x], qpa, ab, bc, cd)
-        writeRow(&decoder.ybr[y + 3][x], rqp, pab, abc, bcd)
+        writeRow(ref decoder.ybr[y + 0][x], ab, bc, cd, de)
+        writeRow(ref decoder.ybr[y + 1][x], pab, abc, bcd, cde)
+        writeRow(ref decoder.ybr[y + 2][x], qpa, ab, bc, cd)
+        writeRow(ref decoder.ybr[y + 3][x], rqp, pab, abc, bcd)
 
     case VP8_PRED_LD:
         let b    = cast(s32, top[1])
@@ -177,10 +177,10 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let efg  = vp8Average3(f, g, h)
         let fgh  = vp8Average3(g, h, top7)
         let ghh  = vp8Average3(h, top7, top7)
-        writeRow(&decoder.ybr[y + 0][x], abc, bcd, cde, def)
-        writeRow(&decoder.ybr[y + 1][x], bcd, cde, def, efg)
-        writeRow(&decoder.ybr[y + 2][x], cde, def, efg, fgh)
-        writeRow(&decoder.ybr[y + 3][x], def, efg, fgh, ghh)
+        writeRow(ref decoder.ybr[y + 0][x], abc, bcd, cde, def)
+        writeRow(ref decoder.ybr[y + 1][x], bcd, cde, def, efg)
+        writeRow(ref decoder.ybr[y + 2][x], cde, def, efg, fgh)
+        writeRow(ref decoder.ybr[y + 3][x], def, efg, fgh, ghh)
 
     case VP8_PRED_VL:
         let b    = cast(s32, top[1])
@@ -201,10 +201,10 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let def  = vp8Average3(e, f, g)
         let efg  = vp8Average3(f, g, h)
         let fgh  = vp8Average3(g, h, top7)
-        writeRow(&decoder.ybr[y + 0][x], ab, bc, cd, de)
-        writeRow(&decoder.ybr[y + 1][x], abc, bcd, cde, def)
-        writeRow(&decoder.ybr[y + 2][x], bc, cd, de, efg)
-        writeRow(&decoder.ybr[y + 3][x], bcd, cde, def, fgh)
+        writeRow(ref decoder.ybr[y + 0][x], ab, bc, cd, de)
+        writeRow(ref decoder.ybr[y + 1][x], abc, bcd, cde, def)
+        writeRow(ref decoder.ybr[y + 2][x], bc, cd, de, efg)
+        writeRow(ref decoder.ybr[y + 3][x], bcd, cde, def, fgh)
 
     case VP8_PRED_HD:
         let a   = cast(s32, top[0])
@@ -225,10 +225,10 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let pab = vp8Average3(p, a, b)
         let abc = vp8Average3(a, b, c)
         let bcd = vp8Average3(b, c, d)
-        writeRow(&decoder.ybr[y + 0][x], pa, pab, abc, bcd)
-        writeRow(&decoder.ybr[y + 1][x], qp, qpa, pa, pab)
-        writeRow(&decoder.ybr[y + 2][x], rq, rqp, qp, qpa)
-        writeRow(&decoder.ybr[y + 3][x], sr, srq, rq, rqp)
+        writeRow(ref decoder.ybr[y + 0][x], pa, pab, abc, bcd)
+        writeRow(ref decoder.ybr[y + 1][x], qp, qpa, pa, pab)
+        writeRow(ref decoder.ybr[y + 2][x], rq, rqp, qp, qpa)
+        writeRow(ref decoder.ybr[y + 3][x], sr, srq, rq, rqp)
 
     case VP8_PRED_HU:
         let p   = cast(s32, left[0])
@@ -241,9 +241,9 @@ func vp8Predict4(decoder: *Vp8Decoder, y, x: s32, predictor: u8)
         let pqr = vp8Average3(p, q, r)
         let qrs = vp8Average3(q, r, s)
         let rss = vp8Average3(r, s, s)
-        writeRow(&decoder.ybr[y + 0][x], pq, pqr, qr, qrs)
-        writeRow(&decoder.ybr[y + 1][x], qr, qrs, rs, rss)
-        writeRow(&decoder.ybr[y + 2][x], rs, rss, cast(u8, s), cast(u8, s))
+        writeRow(ref decoder.ybr[y + 0][x], pq, pqr, qr, qrs)
+        writeRow(ref decoder.ybr[y + 1][x], qr, qrs, rs, rss)
+        writeRow(ref decoder.ybr[y + 2][x], rs, rss, cast(u8, s), cast(u8, s))
         for i in 4
         {
             decoder.ybr[y + 3][x + i] = cast(u8, s)
@@ -274,7 +274,7 @@ func vp8PredictLarge(decoder: *Vp8Decoder, y, x, size: s32, predictor: u8)
         let pixels = splat(value)
         for row in size
         {
-            storeRow(&decoder.ybr[y + row][x], pixels, size)
+            storeRow(ref decoder.ybr[y + row][x], pixels, size)
         }
     }
 
@@ -296,30 +296,30 @@ func vp8PredictLarge(decoder: *Vp8Decoder, y, x, size: s32, predictor: u8)
         fillBlock(decoder, y, x, size, value)
 
     case VP8_PRED_TM:
-        let above  = &decoder.ybr[y - 1][x]
-        let bytes  = size == 16 ? load(above) : cast #bit(U8x16, splat(cast(const [*] u64, above)[0]))
+        let above  = ref decoder.ybr[y - 1][x]
+        let bytes  = size == 16 ? load(above) : cast #bit(U8x16, splat(cast([*] const u64, above)[0]))
         let corner = cast(s16, decoder.ybr[y - 1][x - 1])
         let low    = cast #bit(S16x8, widenLow(bytes)) - corner
         let high   = cast #bit(S16x8, widenHigh(bytes)) - corner
         for row in size
         {
             let left = cast(s16, decoder.ybr[y + row][x - 1])
-            storeRow(&decoder.ybr[y + row][x], packUnsigned(low + left, high + left), size)
+            storeRow(ref decoder.ybr[y + row][x], packUnsigned(low + left, high + left), size)
         }
 
     case VP8_PRED_VE:
-        let above  = &decoder.ybr[y - 1][x]
-        let pixels = size == 16 ? load(above) : cast #bit(U8x16, splat(cast(const [*] u64, above)[0]))
+        let above  = ref decoder.ybr[y - 1][x]
+        let pixels = size == 16 ? load(above) : cast #bit(U8x16, splat(cast([*] const u64, above)[0]))
         for row in size
         {
-            storeRow(&decoder.ybr[y + row][x], pixels, size)
+            storeRow(ref decoder.ybr[y + row][x], pixels, size)
         }
 
     case VP8_PRED_HE:
         for row in size
         {
             let pixels = splat(decoder.ybr[y + row][x - 1])
-            storeRow(&decoder.ybr[y + row][x], pixels, size)
+            storeRow(ref decoder.ybr[y + row][x], pixels, size)
         }
 
     case VP8_PRED_DC_TOP:
@@ -349,7 +349,7 @@ func vp8PredictLarge(decoder: *Vp8Decoder, y, x, size: s32, predictor: u8)
 
 func vp8ParsePredY16(decoder: *Vp8Decoder, mbX: s32)
 {
-    let partition = &decoder.firstPart
+    let partition = ref decoder.firstPart
     var predictor: u8
     if not partition.readBit(156)
     {
@@ -365,15 +365,15 @@ func vp8ParsePredY16(decoder: *Vp8Decoder, mbX: s32)
     }
 
     let modes = cast(u32, predictor) * 0x01010101_u32
-    cast([*] u32, &decoder.upMb[mbX].predictor[0])[0] = modes
-    cast([*] u32, &decoder.leftMb.predictor[0])[0]    = modes
+    cast([*] u32, ref decoder.upMb[mbX].predictor[0])[0] = modes
+    cast([*] u32, ref decoder.leftMb.predictor[0])[0]    = modes
 
     decoder.predY16 = predictor
 }
 
 func vp8ParsePredC8(decoder: *Vp8Decoder)
 {
-    let partition = &decoder.firstPart
+    let partition = ref decoder.firstPart
     if not partition.readBit(142)
     {
         decoder.predC8 = VP8_PRED_DC
@@ -393,7 +393,7 @@ func vp8ParsePredC8(decoder: *Vp8Decoder)
 }
 
 #[Swag.Inline]
-func vp8ReadPredY4(partition: *Vp8Partition, probability: const [*] u8)->u8
+func vp8ReadPredY4(partition: *Vp8Partition, probability: [*] const u8)->u8
 {
     if not partition.readBit(probability[0])
     {
@@ -435,13 +435,13 @@ func vp8ReadPredY4(partition: *Vp8Partition, probability: const [*] u8)->u8
 
 func vp8ParsePredY4(decoder: *Vp8Decoder, mbX: s32)
 {
-    let partition = &decoder.firstPart
-    let above     = cast([*] u8, &decoder.upMb[mbX].predictor[0])
-    let left      = cast([*] u8, &decoder.leftMb.predictor[0])
-    let modes     = cast([*] u32, &decoder.predY4[0][0])
+    let partition = ref decoder.firstPart
+    let above     = cast([*] u8, ref decoder.upMb[mbX].predictor[0])
+    let left      = cast([*] u8, ref decoder.leftMb.predictor[0])
+    let modes     = cast([*] u32, ref decoder.predY4[0][0])
 
     // Each top mode has ten left contexts of nine probabilities.
-    let table = cast(const [*] u8, &VP8_PRED_PROB[0])
+    let table = cast([*] const u8, ref VP8_PRED_PROB[0])
 
     for row in 4
     {
@@ -453,7 +453,7 @@ func vp8ParsePredY4(decoder: *Vp8Decoder, mbX: s32)
             above[column] = predictor
         }
 
-        modes[row] = cast(const [*] u32, above)[0]
+        modes[row] = cast([*] const u32, above)[0]
         left[row]  = predictor
     }
 }

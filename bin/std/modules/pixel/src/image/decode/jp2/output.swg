@@ -8,8 +8,8 @@ using Core, Core.Errors
 internal struct OutputPlane
 {
     // One top-down sample plane. Both transform variants are still centered at zero.
-    samples53: const [..] s32?
-    samples97: const [..] f32?
+    samples53: maybe [..] const s32
+    samples97: maybe [..] const f32
     precision: u32
 }
 
@@ -20,7 +20,7 @@ internal enum OutputTransform
     Irreversible
 }
 
-internal func outputFormat(planes: const [..] OutputPlane)->PixelFormat fail
+internal func outputFormat(planes: [..] const OutputPlane)->PixelFormat fail
 {
     var wide = false
     for plane in planes
@@ -90,7 +90,7 @@ internal impl OutputScale
     }
 }
 
-internal func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u64, plane: const *OutputPlane, scale: OutputScale) fail
+internal func writePlaneRow!{T}(target: [*] T, start: u64, width: u32, stride: u64, plane: *const OutputPlane, scale: OutputScale) fail
 {
     var pixel = target
     if let samples = plane.samples53
@@ -123,7 +123,7 @@ internal func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u6
     }
 }
 
-private func writeRctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] s32)->u32
+private func writeRctRgb8(target: [*] u8, width: u32, luma, cb, cr: [*] const s32)->u32
 {
     using Math.Simd
 
@@ -161,7 +161,7 @@ private func writeRctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] s3
     return batchColumns
 }
 
-private func(T) writeRctRow(target: [*] T, start: u64, width: u32, planes: const [..] OutputPlane, scales: const [..] OutputScale)
+private func writeRctRow!{T}(target: [*] T, start: u64, width: u32, planes: [..] const OutputPlane, scales: [..] const OutputScale)
 {
     let luma = (unwrap planes[0].samples53).buffer + start
     let cb   = (unwrap planes[1].samples53).buffer + start
@@ -209,7 +209,7 @@ internal func roundCentered8(samples: Math.Simd.F32x4)->Math.Simd.S32x4 fail
     return nearest - splat(0x4B40_0000_s32 - 128)
 }
 
-private func writePackedGray8(target: [*] u8, samples: const [*] f32, width: u32)->u32 fail
+private func writePackedGray8(target: [*] u8, samples: [*] const f32, width: u32)->u32 fail
 {
     using Math.Simd
     let vectorColumns = width & ~15_u32
@@ -226,7 +226,7 @@ private func writePackedGray8(target: [*] u8, samples: const [*] f32, width: u32
     return vectorColumns
 }
 
-private func(const Channels: u32) writeIct8(target: [*] u8, width: u32, luma, cb, cr: const [*] f32, fourth: const [*] f32? = null)->u32 fail
+private func writeIct8!{Channels: u32}(target: [*] u8, width: u32, luma, cb, cr: [*] const f32, fourth: maybe [*] const f32 = null)->u32 fail
 {
     using Math.Simd
 
@@ -267,7 +267,7 @@ private func(const Channels: u32) writeIct8(target: [*] u8, width: u32, luma, cb
     return vectorColumns
 }
 
-private func(T) writeIctRow(target: [*] T, start: u64, width: u32, planes: const [..] OutputPlane, scales: const [..] OutputScale)->u32 fail
+private func writeIctRow!{T}(target: [*] T, start: u64, width: u32, planes: [..] const OutputPlane, scales: [..] const OutputScale)->u32 fail
 {
     let luma = (unwrap planes[0].samples97).buffer + start
     let cb   = (unwrap planes[1].samples97).buffer + start
@@ -305,7 +305,7 @@ private func(T) writeIctRow(target: [*] T, start: u64, width: u32, planes: const
     return fourthColumns
 }
 
-private func(T) writeTile(image: *Image, planes: const [..] OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
+private func writeTile!{T}(image: *Image, planes: [..] const OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
 {
     var scales: [4] OutputScale
     const TargetMax = (1_u32 << (#sizeof(T) * 8)) - 1
@@ -333,7 +333,7 @@ private func(T) writeTile(image: *Image, planes: const [..] OutputPlane, transfo
             if planes.count == 4 and packedFourth < width
             {
                 let remaining = target + cast(u64, packedFourth) * 4 + 3
-                try writePlaneRow!{T}(remaining, start + packedFourth, width - packedFourth, 4, &planes[3], scales[3])
+                try writePlaneRow!{T}(remaining, start + packedFourth, width - packedFourth, 4, ref planes[3], scales[3])
             }
 
             continue
@@ -341,12 +341,12 @@ private func(T) writeTile(image: *Image, planes: const [..] OutputPlane, transfo
 
         for channel in firstChannel until planes.count
         {
-            try writePlaneRow!{T}(target + channel, start, width, planes.count, &planes[channel], scales[channel])
+            try writePlaneRow!{T}(target + channel, start, width, planes.count, ref planes[channel], scales[channel])
         }
     }
 }
 
-internal func writeReconstructedTile(image: *Image, planes: const [..] OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
+internal func writeReconstructedTile(image: *Image, planes: [..] const OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
 {
     let format = try outputFormat(planes)
     if not image.isValid() or

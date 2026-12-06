@@ -7,7 +7,7 @@ namespace LazyWhereArrayInsert.Reflection
     func canCopy(type: typeinfo)->bool => (type.flags & Swag.TypeInfoFlags.CanCopy) ? true : false
 }
 
-struct(T) Array {}
+struct Array!{T} {}
 
 impl Array
 {
@@ -28,7 +28,7 @@ impl Array
     }
 }
 
-struct(T) Signal {}
+struct Signal!{T} {}
 
 impl Signal
 {
@@ -49,7 +49,7 @@ struct Receiver
     signal: Signal!{func||(*Receiver)}
 }
 
-struct(T) ReceiverList
+struct ReceiverList!{T}
 {
     values: Array!{T}
 }

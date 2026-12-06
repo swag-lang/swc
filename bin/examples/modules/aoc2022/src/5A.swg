@@ -68,7 +68,7 @@ func day5A()
     {
         if moveMode
         {
-            let res = r.grepAll(l[])
+            let res = r.grepAll(deref l)
             if res.isEmpty()
             {
                 continue

@@ -18,7 +18,7 @@ impl Angle
     }
 
     #[Swag.ConstExpr, Swag.Implicit, Swag.Inline]
-    mtd(suffix: string) opSetLiteral(value: f32)
+    mtd opSetLiteral!{suffix: string}(value: f32)
     {
         #static switch suffix
         {

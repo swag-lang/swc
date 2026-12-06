@@ -25,24 +25,24 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     discard expect File.writeAllText(second, "alpha\nkeep\nnew\n")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     host.keyPress(.D, .Control)
     let comparison = unwrap workspace.comparison
-    finishComparison(&host, comparison)
+    finishComparison(ref host, comparison)
     for command in [ComparisonCommands.Whitespace, ComparisonCommands.Case, ComparisonCommands.Endings]
     {
         Swag.require(workspace.activeDocument().runCommand(command))
-        finishComparison(&host, comparison)
+        finishComparison(ref host, comparison)
     }
 
     Swag.require(comparison.text.changes.count == 1 and comparison.text.changes[0] == 2)
     Swag.require(workspace.activeDocument().runCommand(ComparisonCommands.Unified))
     Swag.require(comparison.options.unified)
     Swag.require(workspace.activeDocument().runCommand(ComparisonCommands.Swap))
-    finishComparison(&host, comparison)
+    finishComparison(ref host, comparison)
     Swag.require(comparison.paths[0] == second and comparison.paths[1] == first)
     host.keyPress(.D, .Control)
     Swag.require(not workspace.comparisonVisible() and workspace.scene()!.layout == .SideBySide)
@@ -52,8 +52,8 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     comparison.operation.task.wait()
     workspace.openDocument(scopeTestDataPath("viewer.srt"))
     workspace.selectScene(0)
-    openViews(&host, workspace)
-    finishComparison(&host, comparison)
+    openViews(ref host, workspace)
+    finishComparison(ref host, comparison)
     Swag.require(workspace.comparisonVisible() and comparison.text.changes.count == 2)
     let survivor = comparison.paths[0]
     let body     = comparison.clientRect()
@@ -79,12 +79,12 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     discard expect File.writeAllText(second, "heading\nneedle first\nneedle second\nend\n")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([first, second], .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
-    finishComparison(&host, comparison)
+    finishComparison(ref host, comparison)
     workspace.selectView(1)
     let document = workspace.activeDocument()
 
@@ -136,10 +136,10 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     expect File.writeAllBytes(second, right)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     for view in workspace.scene()!.views
     {
         let document = unwrap view.document
@@ -149,10 +149,10 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
         }
     }
 
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     host.keyPress(.D, .Control)
     let comparison = unwrap workspace.comparison
-    finishComparison(&host, comparison)
+    finishComparison(ref host, comparison)
     Swag.require(comparison.kind == .Binary and comparison.text.changes.count == 2)
     comparison.jump(0)
     host.keyPress(.F7)
@@ -165,8 +165,8 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     let height    = area.height - SceneComparison.FooterHeight - top
     let ratio     = cast(f32, comparison.text.changes[1]) / cast(f32, comparison.text.rows.count)
     var bandPoint = comparison.localToSurface(Math.Point{area.horzCenter(), top + ratio * height})
-    host.surface.surfaceToScreen(&bandPoint)
-    host.paint(&host.surfaceWnd)
+    host.surface.surfaceToScreen(ref bandPoint)
+    host.paint(ref host.surfaceWnd)
     host.click(bandPoint)
     Swag.require(comparison.selectedChange == 1 and comparison.firstRow <= comparison.text.changes[1])
 }
@@ -174,15 +174,15 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.svg"), scopeTestDataPath("viewer.png")], .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let comparison = unwrap workspace.comparison
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     let area  = comparison.clientRect()
     var point = comparison.localToSurface(Math.Point{area.width * 0.27, area.vertCenter()})
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
 
     host.keyPress(.D1)
     Swag.require(comparison.mode == .Curtain)
@@ -200,7 +200,7 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     Swag.require(Math.abs(comparison.opacity - opacity - 0.05) < 0.001)
 
     host.keyPress(.D3)
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     Swag.require(comparison.mode == .Difference and comparison.diffTexture.isValid())
     host.keyPress(.D4)
     Swag.require(comparison.mode == .Flip)
@@ -224,11 +224,11 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     Swag.require(sheet.panel.isLocallyVisible() and sheet.different > 0)
 
     workspace.openScene([scopeTestDataPath("viewer.arabic.ttf"), scopeTestDataPath("font-fixture-cjk.otf")], .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     host.keyPress(.I)
     Swag.require(sheet.panel.isLocallyVisible() and sheet.different > 0)
     var typeface: bool
-    for &fact, index in sheet.facts
+    for ref fact, index in sheet.facts
     {
         Swag.require((fact.left != fact.right) == (index < sheet.different))
         if fact.label == mediaInfoStrings().typeface

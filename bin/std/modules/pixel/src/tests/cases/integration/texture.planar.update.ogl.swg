@@ -9,21 +9,21 @@ using Swag, Core
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IRenderer = &renderer
+    let gpu: IRenderer = ref renderer
     var context        = expect gpu.createContext(null, 8, 8)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var unpackBuffer, boundTexture: GLuint
-    glGenBuffers(1, &unpackBuffer)
-    glGenTextures(1, &boundTexture)
+    glGenBuffers(1, ref unpackBuffer)
+    glGenTextures(1, ref boundTexture)
     defer
     {
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
-        glDeleteBuffers(1, &unpackBuffer)
+        glDeleteBuffers(1, ref unpackBuffer)
         glBindTexture(GL_TEXTURE_2D, 0)
-        glDeleteTextures(1, &boundTexture)
+        glDeleteTextures(1, ref boundTexture)
     }
 
     glBindTexture(GL_TEXTURE_2D, boundTexture)
@@ -62,8 +62,8 @@ using Swag, Core
             fullHeightChroma: format == .Yuv422}
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, boundTexture)
-        var texture = gpu.addImage(&planes)
-        defer gpu.removeTexture(&texture)
+        var texture = gpu.addImage(ref planes)
+        defer gpu.removeTexture(ref texture)
 
         var updated: Array!{u8}
         updated.resize(texture.byteCount())
@@ -80,12 +80,12 @@ using Swag, Core
         Swag.require(gpu.updateTexture(texture, updated.storage()))
 
         var textureBinding, unpackBinding, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBinding)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBinding)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref textureBinding)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref unpackBinding)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref skipPixels)
         Swag.require(textureBinding == cast(GLint, boundTexture) and
                      unpackBinding == cast(GLint, unpackBuffer) and
                      alignment == 8 and
@@ -103,13 +103,13 @@ using Swag, Core
             initial[i] = 128
         }
 
-        Swag.require(gpu.updateTexture(texture, &planes))
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBinding)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBinding)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels)
+        Swag.require(gpu.updateTexture(texture, ref planes))
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref textureBinding)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref unpackBinding)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref skipPixels)
         Swag.require(textureBinding == cast(GLint, boundTexture) and
                      unpackBinding == cast(GLint, unpackBuffer) and
                      alignment == 8 and
@@ -118,19 +118,19 @@ using Swag, Core
                      skipPixels == 2)
 
         var target = gpu.createRenderTarget(3, 3)
-        defer gpu.deleteRenderTarget(&target)
+        defer gpu.deleteRenderTarget(ref target)
         var painter = Painter.create(gpu)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.clear(Argb.Black)
         painter.setBlendingMode(.Copy)
         painter.drawTexture({0, 0, 3, 3}, texture)
         painter.unbindRenderTarget()
         painter.end()
-        expect gpu.draw(&painter)
+        expect gpu.draw(ref painter)
 
-        let image = gpu.readRenderTarget(&target, 0, 0, 3, 3)
+        let image = gpu.readRenderTarget(ref target, 0, 0, 3, 3)
         for y in 3_s32
         {
             for x in 3_s32
@@ -149,9 +149,9 @@ using Swag, Core
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IRenderer = &renderer
+    let gpu: IRenderer = ref renderer
     var context        = expect gpu.createContext(null, 8, 8)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
@@ -186,9 +186,9 @@ using Swag, Core
             height: 3,
             chromaShift: format == .Yuv444 ? 0 : 1,
             fullHeightChroma: format == .Yuv422}
-        var texture = gpu.addImage(&planes)
+        var texture = gpu.addImage(ref planes)
         var expectedImage: Image
-        planes.convertToRgb(&expectedImage)
+        planes.convertToRgb(ref expectedImage)
         let expected = expectedImage.pixels
         let actual   = gpu.readTexturePixels(texture, .RGB8)
         Swag.require(actual.count == expected.count)
@@ -198,7 +198,7 @@ using Swag, Core
             Swag.require(Math.abs(delta) <= 1)
         }
 
-        gpu.removeTexture(&texture)
+        gpu.removeTexture(ref texture)
     }
 
     gpu.end()

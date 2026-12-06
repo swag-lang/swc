@@ -29,9 +29,9 @@ func testSetupLibrarySurface(host: *Gui.Testing.HeadlessHost)->*MainWnd
 func testAssertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string)
 {
     var captured: bool
-    host.app.sigFrame += func|host, main, button, golden, captured = &captured|(_)
+    host.app.sigFrame += func|host, main, button, golden, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -41,10 +41,10 @@ func testAssertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd
         Swag.require(not button.icon.isValid())
         Swag.require(menu.themeMetrics().menuPopup_IconSize == themeRowIconSize(main.themeMetrics()))
         var image = host.render(main)
-        Pixel.Testing.assertImageGolden(&image, golden)
+        Pixel.Testing.assertImageGolden(ref image, golden)
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        captured[] = true
+        deref captured = true
     }
 
     button.sigPressed.call(cast(*Button, button))
@@ -54,13 +54,13 @@ func testAssertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd
 
 // Opens the option sheet of `button`, follows the link worded `link` when there is one, and
 // compares the library with the sheet open to `golden`.
-func testAssertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string, link: string? = null)
+func testAssertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, button: *IconButton, golden: string, link: maybe string = null)
 {
     var captured: bool
-    host.app.sigFrame += func|host, main, golden, link, captured = &captured|(_)
+    host.app.sigFrame += func|host, main, golden, link, captured = ref captured|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if captured[] or not sheet
+        if deref captured or not sheet
         {
             return
         }
@@ -73,9 +73,9 @@ func testAssertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWn
         }
 
         var image = host.render(main)
-        Pixel.Testing.assertImageGolden(&image, golden)
+        Pixel.Testing.assertImageGolden(ref image, golden)
         sheet.close()
-        captured[] = true
+        deref captured = true
     }
 
     button.sigPressed.call(cast(*Button, button))
@@ -86,7 +86,7 @@ func testAssertLibrarySheetGolden(host: *Gui.Testing.HeadlessHost, main: *MainWn
 
 // Selects the forms `indices` of the capture the editor shows, lays the window out and renders it
 // to `golden`; `whole` renders the surface with what floats over the view, such as a popover.
-func testAssertEditGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, indices: const [..] u64, golden: string, whole = false)
+func testAssertEditGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, indices: [..] const u64, golden: string, whole = false)
 {
     let capture = unwrap main.getCapture()
     capture.selection.clear()
@@ -99,8 +99,8 @@ func testAssertEditGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd, indic
     main.applyLayout()
     host.finishAnimations()
 
-    var image = whole ? host.render(&host.surfaceWnd) : host.render(main)
-    Pixel.Testing.assertImageGolden(&image, golden)
+    var image = whole ? host.render(ref host.surfaceWnd) : host.render(main)
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 // Collects the colour swatches of the head of the inspector, in display order.
@@ -125,7 +125,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false, caption: true, dpiScale: 1.25)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false, caption: true, dpiScale: 1.25)
     defer discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)
     expect main.appearanceButton.setAppearanceLanguage("fr")
     main.updateState()
@@ -134,8 +134,8 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     let panel = main.inspector.position
     Swag.require(Math.abs(panel.y - main.editArea.stripInset() - inset) <= 1)
     Swag.require(Math.abs(main.editArea.clientRect().bottom() - panel.bottom() - inset) <= 1)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "tasks.frame.fr.papier")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "tasks.frame.fr.papier")
 }
 
 // The caption glyph opens the generated application menu beside the mark in Encre.
@@ -143,7 +143,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -152,9 +152,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -162,10 +162,10 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         let menu = host.capturedPopupMenu()
         Swag.require(menu and menu.items.count > 0)
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.root.encre")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.root.encre")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -179,7 +179,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false, caption: true, dpiScale: 1.25)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false, caption: true, dpiScale: 1.25)
     defer
     {
         discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)
@@ -192,19 +192,19 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     main.updateState()
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.openPopupSubMenu(appStrings().ui_MenuFile))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.file.fr.papier")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.file.fr.papier")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -218,7 +218,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -227,19 +227,19 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.openPopupSubMenu(appStrings().ui_MenuCapture))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.capture.encre")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.capture.encre")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -253,7 +253,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: false, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -262,9 +262,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -272,10 +272,10 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         Swag.require(host.openPopupSubMenu(appStrings().ui_MenuCapture))
         Swag.require(host.openPopupSubMenu(appStrings().act_DelayBefore))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.delay.papier")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.delay.papier")
         Swag.require(host.clickPopupMenuItem(ActionCaptureDelay.Delay0))
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -289,7 +289,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: false, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -298,19 +298,19 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.openPopupSubMenu(appStrings().ui_MenuImage))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.image.papier")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.image.papier")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -324,7 +324,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -333,19 +333,19 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.openPopupSubMenu(appStrings().ui_MenuView))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.view.encre")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.view.encre")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -359,7 +359,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -368,9 +368,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -378,10 +378,10 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         Swag.require(host.openPopupSubMenu(Gui.strings().appearance_Theme))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.theme.encre")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.theme.encre")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -395,7 +395,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: false, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -404,9 +404,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -414,10 +414,10 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         Swag.require(host.openPopupSubMenu(Gui.strings().appearance_Language))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "appmenu.language.papier")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "appmenu.language.papier")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -432,7 +432,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 {
     let dark = true
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark)
+    let main = testSetupEditorSurface(ref host, dark)
     defer
     {
         main.libWnd.requestClose()
@@ -441,18 +441,18 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, main, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, main, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.capturedPopupMenu() != null)
         var image = host.render(main)
-        Pixel.Testing.assertImageGolden(&image, "edit.context-menu")
+        Pixel.Testing.assertImageGolden(ref image, "edit.context-menu")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     host.click({300, 300}, Input.MouseButton.Right)
@@ -464,7 +464,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -478,7 +478,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(popup.list.lineCount() == TextChoiceSizes.count)
     host.finishAnimations()
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.text-size-menu")
+    Pixel.Testing.assertImageGolden(ref image, "edit.text-size-menu")
     button.hidePopup()
 }
 
@@ -497,7 +497,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     defer g_MiniBarFonts.clear()
 
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false)
+    let main = testSetupEditorSurface(ref host, dark: false)
     defer
     {
         main.libWnd.requestClose()
@@ -521,7 +521,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(filter.hasVisibleFocus())
     host.finishAnimations()
     var allImage = host.render(main)
-    Pixel.Testing.assertImageGolden(&allImage, "edit.font-choice.all.paper")
+    Pixel.Testing.assertImageGolden(ref allImage, "edit.font-choice.all.paper")
 
     let scroll  = popup.list.scrollWnd
     let metrics = scroll.themeMetrics()
@@ -556,7 +556,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(filter.hasVisibleFocus())
     host.finishAnimations()
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.font-choice.paper")
+    Pixel.Testing.assertImageGolden(ref image, "edit.font-choice.paper")
     button.hidePopup()
 }
 
@@ -565,7 +565,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -577,7 +577,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     main.updateState()
     Swag.require(not main.inspector.isLocallyVisible())
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.selection.empty")
+    Pixel.Testing.assertImageGolden(ref image, "edit.selection.empty")
 }
 
 // An arrow: the inspector with its line ends as glyph rows in Papier.
@@ -585,7 +585,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -600,7 +600,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         .endCap      = .ArrowAnchor
     }
 
-    testAssertEditGolden(&host, main, [0], "edit.arrow.paper")
+    testAssertEditGolden(ref host, main, [0], "edit.arrow.paper")
 }
 
 // Several objects: their common settings, the alignment, the order and the layers, in Encre.
@@ -608,7 +608,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -621,7 +621,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     discard testAddShape(capture, 210, 40, 150, 100)
     let text = testAddText(capture, 90, 160, 200, 50)
     text.text = "Cards"
-    testAssertEditGolden(&host, main, [0, 1, 2], "edit.multi")
+    testAssertEditGolden(ref host, main, [0, 1, 2], "edit.multi")
 
     // Shapes and a text have no preset in common: the row of presets leaves. The head counts
     // each kind, one or several.
@@ -648,7 +648,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -661,7 +661,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     discard testAddStep(capture, 300, 40, 40, 40)
     let third = testAddStep(capture, 160, 140, 40, 40)
     third.index = 3
-    testAssertEditGolden(&host, main, [2], "edit.step")
+    testAssertEditGolden(ref host, main, [2], "edit.step")
 
     // The number on the mini-bar is the number of the selected marker.
     var found = false
@@ -682,7 +682,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -696,21 +696,21 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     {
         if x >= 80 and x < 320 and y >= 98 and y < 146 and x % 28 < 18 and y % 16 < 6
         {
-            cast(*u32, pix)[] = Color.fromArgb(0xFF233049).argb
+            deref cast(*u32, pix) = Color.fromArgb(0xFF233049).argb
         }
     }
 
     let mask = testAddImage(capture, 60, 80, 280, 40)
     mask.kind = .Pixelate
-    testAssertEditGolden(&host, main, [0], "edit.mask")
+    testAssertEditGolden(ref host, main, [0], "edit.mask")
 
     // Saved styles that do not fit the normal content column stay in the overflow.
     let more = unwrap main.quickWnd.moreButton
     Swag.require(more.isLocallyVisible())
     main.quickWnd.openAllPresets(more)
     host.finishAnimations()
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "edit.mask.presets")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "edit.mask.presets")
 }
 
 // The colour popover opened from the inspector: the recent colours, the palette, the exact value
@@ -719,7 +719,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -737,20 +737,20 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     host.finishAnimations()
 
     var swatches: Array!{*IconButton}
-    testCollectSwatches(main.propWnd.topLayout, &swatches)
+    testCollectSwatches(main.propWnd.topLayout, ref swatches)
     Swag.require(not swatches.isEmpty())
     swatches[0].sigPopupRequested.call(swatches[0])
     host.finishAnimations()
 
     // The colour being picked shows on the shape it changes: the popover, too tall to stand
     // beside it here, leaves its middle in view, and keeps off the inspector.
-    let popover = unwrap testFindColorPopover(&host.surfaceWnd)
+    let popover = unwrap testFindColorPopover(ref host.surfaceWnd)
     let frame   = unwrap popover.parent
     Swag.require(not frame.surfaceRect().contains(main.selectionSurfaceRect().center()))
     Swag.require(not frame.surfaceRect().intersects(main.inspector.surfaceRect()))
 
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "edit.color.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "edit.color.paper")
     swatches[0].hidePopup()
 }
 
@@ -760,7 +760,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: true)
+    let editor = testSetupInPlace(ref host, dark: true)
     defer
     {
         g_Main?.libWnd.requestClose()
@@ -773,7 +773,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(editor.bar.isLocallyVisible())
     Swag.require(editor.bar.position.y >= editor.editWnd.editView.getCaptureRect().bottom())
     var image = host.render(editor)
-    Pixel.Testing.assertImageGolden(&image, "inplace")
+    Pixel.Testing.assertImageGolden(ref image, "inplace")
 }
 
 // A fresh zone shows its kind beside the dimensions and offers the other icon-marked kinds in Papier.
@@ -781,7 +781,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: false)
+    let editor = testSetupInPlace(ref host, dark: false)
     defer
     {
         g_Main?.libWnd.requestClose()
@@ -790,19 +790,19 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         Swag.require(host.capturedPopupMenu() != null)
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, "inplace.kind-menu")
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, "inplace.kind-menu")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     host.clickWnd(unwrap editor.kindButton)
@@ -817,7 +817,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -842,7 +842,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(main.editWnd.editView.isEditingText() and callout.editingText)
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.callout")
+    Pixel.Testing.assertImageGolden(ref image, "edit.callout")
 
     // Ending keeps the words as one step of the history.
     main.editWnd.editView.textLines[0].setText("New panels")
@@ -859,7 +859,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -885,7 +885,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(main.editWnd.editView.textLines.count == 2 and Math.isZeroEpsilon(text.rotate))
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.text.paper")
+    Pixel.Testing.assertImageGolden(ref image, "edit.text.paper")
 
     let scroll = main.propWnd.grid.scrollWnd
     Swag.require(not main.propWnd.scrollEdges().above)
@@ -896,7 +896,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     // The settings passing under the presets are cut by a hairline, and none waits below.
     Swag.require(main.propWnd.scrollEdges().above and not main.propWnd.scrollEdges().below)
     image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "edit.text.scrolled.paper")
+    Pixel.Testing.assertImageGolden(ref image, "edit.text.scrolled.paper")
     main.editWnd.editView.endTextEdit(keep: false)
 }
 
@@ -906,7 +906,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -959,7 +959,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
                      "a library thumbnail overlaps the scrollbar gutter")
     }
 
-    Pixel.Testing.assertImageGolden(&image, "library.surface")
+    Pixel.Testing.assertImageGolden(ref image, "library.surface")
 }
 
 // The Library lens paints a selected rating with the theme's filled star glyph.
@@ -967,7 +967,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupLibrarySurface(&host)
+    let main = testSetupLibrarySurface(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -1005,7 +1005,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(main.lens.chosen == ratingRow)
     host.finishAnimations()
 
-    var rating: *Lens.Section?
+    var rating: maybe *Lens.Section
     for section in main.lens.results.sections where section and section.label == appStrings().act_Rating
     {
         rating = section
@@ -1014,7 +1014,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(rating and rating.entries[3].paint != null)
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "library.lens.rating")
+    Pixel.Testing.assertImageGolden(ref image, "library.lens.rating")
     main.lens.close()
     host.finishAnimations()
 }
@@ -1024,7 +1024,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupLibrarySurface(&host)
+    let main = testSetupLibrarySurface(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -1032,14 +1032,14 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibrarySheetGolden(&host, main, main.libWnd.viewBtn, "library.options.view")
+    testAssertLibrarySheetGolden(ref host, main, main.libWnd.viewBtn, "library.options.view")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupLibrarySurface(&host)
+    let main = testSetupLibrarySurface(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -1047,14 +1047,14 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibrarySheetGolden(&host, main, main.libWnd.viewBtn, "library.options.sort", appStrings().ui_SortBy)
+    testAssertLibrarySheetGolden(ref host, main, main.libWnd.viewBtn, "library.options.sort", appStrings().ui_SortBy)
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupLibrarySurface(&host)
+    let main = testSetupLibrarySurface(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -1062,14 +1062,14 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibrarySheetGolden(&host, main, main.libWnd.filterBtn, "library.options.filter")
+    testAssertLibrarySheetGolden(ref host, main, main.libWnd.filterBtn, "library.options.filter")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupLibrarySurface(&host)
+    let main = testSetupLibrarySurface(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -1077,7 +1077,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibraryMenuGolden(&host, main, main.libWnd.folderBtn, "library.menu.folders")
+    testAssertLibraryMenuGolden(ref host, main, main.libWnd.folderBtn, "library.menu.folders")
 }
 
 // The quick styles of every tool with saved presets, as the inspector shows the row of the tool in
@@ -1087,7 +1087,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1108,7 +1108,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         .backgroundStyle = .Window
     }
 
-    var hoverCell: *QuickButton?
+    var hoverCell: maybe *QuickButton
     var x = Pad
     var y = Pad
     for mode, index in Modes
@@ -1137,13 +1137,13 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 
     host.finishAnimations()
     var image = host.render(panel)
-    Pixel.Testing.assertImageGolden(&image, "presets")
+    Pixel.Testing.assertImageGolden(ref image, "presets")
 
     let cell = unwrap hoverCell
     host.moveMouse(cell.surfaceRect().center())
     host.finishAnimations()
     image = host.render(panel)
-    Pixel.Testing.assertImageGolden(&image, "presets.hover")
+    Pixel.Testing.assertImageGolden(ref image, "presets.hover")
 }
 
 // The shape overflow in Papier shows the light, dark, filled and outlined choices on one
@@ -1152,7 +1152,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1169,8 +1169,8 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     host.finishAnimations()
     Swag.require((assume cast(*PresetPopover, unwrap main.quickWnd.allPresets)).columns == 4)
 
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "edit.shape.presets.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "edit.shape.presets.paper")
 }
 
 // A selected form whose properties are not saved leads the QuickStyle strip, ahead of saved
@@ -1179,7 +1179,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1196,7 +1196,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     host.finishAnimations()
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "quickstyle.selection.paper")
+    Pixel.Testing.assertImageGolden(ref image, "quickstyle.selection.paper")
 }
 
 // The lens as a reader meets it in the editor, with its stable capture and output actions.
@@ -1204,7 +1204,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -1217,7 +1217,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         main.lens.open(query)
         host.finishAnimations()
         var image = host.render(main)
-        Pixel.Testing.assertImageGolden(&image, index == 0 ? "showcase.lens.empty" : "showcase.lens.query")
+        Pixel.Testing.assertImageGolden(ref image, index == 0 ? "showcase.lens.empty" : "showcase.lens.query")
         main.lens.close()
         host.finishAnimations()
     }
@@ -1228,7 +1228,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1236,9 +1236,9 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    testAssertLibraryMenuGolden(&host, main, main.sizeReading, "editor.menu.size.paper")
+    testAssertLibraryMenuGolden(ref host, main, main.sizeReading, "editor.menu.size.paper")
     host.app.sigFrame.clear()
-    testAssertLibraryMenuGolden(&host, main, main.zoomReading, "editor.menu.zoom.paper")
+    testAssertLibraryMenuGolden(ref host, main, main.zoomReading, "editor.menu.zoom.paper")
 }
 
 // The strip of recent captures at the foot of the editor, in Encre: pictures of several shapes,
@@ -1247,7 +1247,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -1268,7 +1268,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
             {
                 if x < 100 or x >= 856
                 {
-                    cast(*u32, pix)[] = x < 100 ? 0xFF3A6EA5 : 0xFFB0532B
+                    deref cast(*u32, pix) = x < 100 ? 0xFF3A6EA5 : 0xFFB0532B
                 }
             }
         }
@@ -1286,5 +1286,5 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     main.applyLayout()
 
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(&image, "recent.bar")
+    Pixel.Testing.assertImageGolden(ref image, "recent.bar")
 }

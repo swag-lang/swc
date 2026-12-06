@@ -8,7 +8,7 @@ private const SurfaceRenderTargetStep = 256_s32
 private struct AccessKeyCandidate
 {
     wnd:  *Wnd
-    menu: *MenuCtrl?   = null
+    menu: maybe *MenuCtrl   = null
     menuItemIndex: u64 = Swag.U64.Max
 }
 
@@ -43,7 +43,7 @@ struct Surface
     {
         late app:  *Application     // Application that owns the surface.
         late wnd:  *SurfaceWnd      // Root window containing the surface view.
-        userData:  *void?           // Optional caller-owned data.
+        userData:  maybe *void           // Optional caller-owned data.
         surfaceId: String           // Identifier used by cross-process custom messages.
 
         minSize: Math.Point     // Minimum allowed width and height in logical units; zero disables a dimension limit.
@@ -55,9 +55,9 @@ struct Surface
         // Enter runs the dominant action of the surface, Escape backs out of it. A focused button
         // always answers Enter itself, so these two only speak for a keyboard that is somewhere else —
         // in a field, in a list. Both are borrowed and never owned.
-        defaultButton: *Wnd?
+        defaultButton: maybe *Wnd
 
-        cancelButton: *Wnd?     // Window Escape stands for, or `null` when the surface cannot be dismissed.
+        cancelButton: maybe *Wnd     // Window Escape stands for, or `null` when the surface cannot be dismissed.
 
         flags:         SurfaceFlags = None     // Current presentation and window-manager flags.
         colorDisabled: Color     // Animated tint used while the surface is disabled.
@@ -126,7 +126,7 @@ struct Surface
     paintedWnds: u32     // Windows the last pass painted.
     skippedWnds: u32     // Windows the last pass rejected as unable to reach the repainted region.
 
-    focusWnd:         *Wnd?           // Last window that held the keyboard on this surface.
+    focusWnd:         maybe *Wnd           // Last window that held the keyboard on this surface.
     savedFocusReason: FocusReason     // How the recipient was chosen before reactivation.
     focusAllowsNone:  bool            // Whether focus was set as a fallback keyboard receiver.
 
@@ -197,13 +197,13 @@ impl Surface
     internal mtd activateAccessKey(key: rune)->bool
     {
         var candidates: Array!{AccessKeyCandidate}
-        .collectAccessKeyCandidates(cast(*Wnd, .wnd), key, &candidates)
+        .collectAccessKeyCandidates(cast(*Wnd, .wnd), key, ref candidates)
 
         // A headless surface hosts its root view separately rather than as a child of SurfaceWnd.
         // Scan that view too, while keeping normal views (already parented to SurfaceWnd) single.
         if not FocusOrder.contains(cast(*Wnd, .wnd), .wnd.view)
         {
-            .collectAccessKeyCandidates(.wnd.view, key, &candidates)
+            .collectAccessKeyCandidates(.wnd.view, key, ref candidates)
         }
 
         var popupCandidates: Array!{AccessKeyCandidate}
@@ -265,7 +265,7 @@ impl Surface
         }
 
         var evt = KeyEvent{kind: .Pressed, key: .Return}
-        target.sendEvent(&evt)
+        target.sendEvent(ref evt)
         return evt.accepted
     }
 
@@ -319,10 +319,10 @@ impl Surface
     //
     // The sizing border and the trailing ground of a caption path target the frame.
     // A position outside the surface and its sizing border answers `null`.
-    internal mtd windowAt(screenPos: Math.Point)->*Wnd?
+    internal mtd windowAt(screenPos: Math.Point)->maybe *Wnd
     {
         var surfacePos = screenPos
-        .screenToSurface(&surfacePos)
+        .screenToSurface(ref surfacePos)
         if not .isMaximized and .wnd.hitTestBorders(surfacePos) != SizingBorder.None
         {
             return .wnd
@@ -347,9 +347,9 @@ impl Surface
         #static if #os == Swag.TargetOs.Windows
         {
             var rect: Win32.RECT
-            if .trayIconScreenRect(&rect)
+            if .trayIconScreenRect(ref rect)
             {
-                bounds[] = {cast(f32, rect.left), cast(f32, rect.top),
+                deref bounds = {cast(f32, rect.left), cast(f32, rect.top),
                             cast(f32, rect.right - rect.left), cast(f32, rect.bottom - rect.top)}
                 return true
             }
@@ -436,7 +436,7 @@ impl Surface
         .wnd.sendResizeEvent()
     }
 
-    internal func create(surface: *Surface, x, y, width, height: s32, flags: SurfaceFlags, mainSurface: *Surface?) fail
+    internal func create(surface: *Surface, x, y, width, height: s32, flags: SurfaceFlags, mainSurface: maybe *Surface) fail
     {
         with surface
         {
@@ -469,7 +469,7 @@ impl Surface
 
         let physWidth  = cast(s32, Math.round(outerW * surface.dpiScale))
         let physHeight = cast(s32, Math.round(outerH * surface.dpiScale))
-        surface.rc      = try app.renderer.createContext(surface.nativeRenderHandle(), physWidth, physHeight, mainSurface ? &mainSurface.rc : null)
+        surface.rc      = try app.renderer.createContext(surface.nativeRenderHandle(), physWidth, physHeight, mainSurface ? ref mainSurface.rc : null)
         surface.painter = Painter.create(app.renderer)
 
         surface.minSize = {128, 128}
@@ -484,11 +484,11 @@ impl Surface
         if .rc.data and (.rt.colorBuffer.isValid() or .presentationTarget.colorBuffer.isValid())
         {
             .app.renderer.setCurrentContext(.rc)
-            .app.renderer.deleteRenderTarget(&.rt)
-            .app.renderer.deleteRenderTarget(&.presentationTarget)
+            .app.renderer.deleteRenderTarget(ref .rt)
+            .app.renderer.deleteRenderTarget(ref .presentationTarget)
         }
 
-        .app.renderer.deleteContext(&.rc)
+        .app.renderer.deleteContext(ref .rc)
     }
 
     // Schedules the surface and its complete window tree for destruction.
@@ -517,7 +517,7 @@ impl Surface
         }
 
         .app.renderer.setCurrentContext(.rc)
-        return .app.renderer.readRenderTarget(&.rt, left, top, cast(s32, right - left), cast(s32, bottom - top))
+        return .app.renderer.readRenderTarget(ref .rt, left, top, cast(s32, right - left), cast(s32, bottom - top))
     }
 
     // Returns the root user view displayed by the surface.
@@ -534,7 +534,7 @@ impl Surface
     //
     // The title strip displays it, and the task bar and window switcher use it to name the
     // window.
-    mtd setTitle(name: string?)
+    mtd setTitle(name: maybe string)
     {
         .wnd.name.set(name)
         .applyNativeTitle()
@@ -665,7 +665,7 @@ impl Surface
                 return false
             }
 
-            .app.renderer.deleteRenderTarget(&.rt)
+            .app.renderer.deleteRenderTarget(ref .rt)
             .rt = replacement
             .invalidate()
         }
@@ -709,7 +709,7 @@ impl Surface
         }
 
         var paintedRect: Math.Rectangle
-        if .paintToRenderTarget(root, &paintedRect)
+        if .paintToRenderTarget(root, ref paintedRect)
         {
             discard .presentRenderTarget(paintedRect)
         }
@@ -749,7 +749,7 @@ impl Surface
 
         // A host that never runs the application loop accumulates nothing and keeps the
         // loop's delta, which is what makes a headless frame deterministic.
-        let timing = &.app.timing
+        let timing = ref .app.timing
         .paintDeltaSeconds = .unpaintedSeconds > 0 ? Math.min(.unpaintedSeconds, timing.maximumDeltaSeconds) : timing.deltaSeconds
         .unpaintedSeconds  = 0
 
@@ -764,7 +764,7 @@ impl Surface
             .app.rendererOgl.resetScratchCounters()
         }
 
-        var cxt = PaintContext{painter: &.painter, renderer: .app.renderer}
+        var cxt = PaintContext{painter: ref .painter, renderer: .app.renderer}
         cxt.renderer.begin(.rc)
         cxt.painter.begin()
 
@@ -779,7 +779,7 @@ impl Surface
         // Hierarchy paint
         .painter.pushClippingRect(root.surfaceRect())
         .painter.setColorMaskColor()
-        root.paint(&cxt)
+        root.paint(ref cxt)
         .painter.resetTransform()
         .painter.popClippingRect()
 
@@ -835,12 +835,12 @@ impl Surface
 
         with cxt
         {
-            .renderer.bindRenderTarget(&me.rt, vp: &myRect)
+            .renderer.bindRenderTarget(ref me.rt, vp: ref myRect)
             .renderer.setScissorRect(physClip)
             .renderer.clear()
-            catch .renderer.draw(&me.painter)
+            catch .renderer.draw(ref me.painter) as e
             {
-                me.renderFailure = Errors.message(Swag.err)
+                me.renderFailure = Errors.message(e)
                 .renderer.unbindRenderTarget()
                 me.finishFrameWithoutPresent()
                 me.invalidate()
@@ -851,7 +851,7 @@ impl Surface
         }
 
         .renderFailure.clear()
-        paintedRect[] = physClip
+        deref paintedRect = physClip
 
         .paintTargetUs = 0
         .paintArea     = 0
@@ -890,7 +890,7 @@ impl Surface
         // Offscreen consumers read the painted target directly.
         if native
         {
-            var target  = &.rt
+            var target  = ref .rt
             let dimmed  = .hasDisabledTint()
             let opacity = .frameOpacity()
             if dimmed or opacity < 1
@@ -902,7 +902,7 @@ impl Surface
                     return false
                 }
 
-                target = &.presentationTarget
+                target = ref .presentationTarget
             }
             else
             {
@@ -983,15 +983,15 @@ impl Surface
                 return false
             }
 
-            .app.renderer.deleteRenderTarget(&.presentationTarget)
+            .app.renderer.deleteRenderTarget(ref .presentationTarget)
             .presentationTarget = replacement
         }
 
-        .app.renderer.bindRenderTarget(&.presentationTarget)
+        .app.renderer.bindRenderTarget(ref .presentationTarget)
         defer .app.renderer.unbindRenderTarget()
-        catch .app.renderer.draw(&.painter)
+        catch .app.renderer.draw(ref .painter) as e
         {
-            .renderFailure = Errors.message(Swag.err)
+            .renderFailure = Errors.message(e)
             return false
         }
 
@@ -1196,7 +1196,7 @@ impl Surface
     // coverage in alpha, which is the premultiplied value the compositor expects. The region
     // excludes the body and the silhouette's antialiased fringe, so the arc pixels the
     // silhouette premultiplied stay untouched.
-    private mtd paintShadowOutsideBody(body: Math.Rectangle, radius: f32, bands: const [..] Math.Rectangle)
+    private mtd paintShadowOutsideBody(body: Math.Rectangle, radius: f32, bands: [..] const Math.Rectangle)
     {
         if .isMaximized or .shadowMargin() <= 0
         {
@@ -1248,11 +1248,11 @@ impl Surface
         let theme = .app.theme
         if .flags.has(.Sheet)
         {
-            theme.drawFloatingShadow(&.painter, body, radius)
+            theme.drawFloatingShadow(ref .painter, body, radius)
             return
         }
 
-        let metrics = &theme.metrics
+        let metrics = ref theme.metrics
         var lifted  = body
         lifted.offset(metrics.surfaceWnd_ShadowOffsetX, metrics.surfaceWnd_ShadowOffsetY)
         .painter.fillShadow(lifted, radius, metrics.surfaceWnd_ShadowSpread, theme.colors.wnd_Shadow)
@@ -1262,7 +1262,7 @@ impl Surface
     //
     // The button receives Enter the way a focused widget does. A hidden or disabled button, or
     // one detached from this surface, does not answer.
-    private mtd pressStandardButton(button: *Wnd?)->bool
+    private mtd pressStandardButton(button: maybe *Wnd)->bool
     {
         if not button or button.surface != me
         {
@@ -1286,7 +1286,7 @@ impl Surface
     // the antialiased edge of the arc it is fractional, and multiplying the ink by it
     // ([[Pixel.BlendingMode.DstIn]]) is what keeps the corner from compositing brighter than
     // both the window and the desktop behind it.
-    private mtd paintSilhouette(rect: Math.Rectangle, radius: f32, bands: const [..] Math.Rectangle)
+    private mtd paintSilhouette(rect: Math.Rectangle, radius: f32, bands: [..] const Math.Rectangle)
     {
         .painter.resetTransform()
 
@@ -1352,7 +1352,7 @@ impl Surface
         focused.invalidateFocusDecoration()
 
         var evt = FocusEvent{kind: FocusEvent.Kind.Lost}
-        focused.sendEvent(&evt)
+        focused.sendEvent(ref evt)
         if focused.surface
         {
             focused.ownerNotifyEvent(.ChildFocusChanged)
@@ -1455,7 +1455,7 @@ impl Surface
 
             if .view() is Dialog
             {
-                var field: *Wnd? = from
+                var field: maybe *Wnd = from
                 while field and field != .view()
                 {
                     if field is EditBox or field is RichEditCtrl
@@ -1525,7 +1525,7 @@ impl Surface
             let declaredSize = Math.Point{.position.width, .position.height}
 
             var errOutcome: Swag.Error
-            catch ser.serialize(.wnd.view.id, .wnd.view.id ? Hash.Crc32.compute(.wnd.view.id) : 0, &.state) as errOutcome
+            catch ser.serialize(.wnd.view.id, .wnd.view.id ? Hash.Crc32.compute(.wnd.view.id) : 0, ref .state) into errOutcome
             let err = errOutcome.value()
             if err == null and ser.isReading()
             {

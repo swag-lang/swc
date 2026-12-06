@@ -48,5 +48,5 @@ impl EditWnd
         return scroll
     }
 
-    mtd getCapture()->*Capture? => .editView.capture
+    mtd getCapture()->maybe *Capture => .editView.capture
 }

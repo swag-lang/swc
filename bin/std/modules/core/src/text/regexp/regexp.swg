@@ -105,14 +105,14 @@ public impl RegExp
         flags.ignoreCase = ignoreCase
 
         var ast = try Regex.Ast.parse(expr, flags)
-        .program      = try Regex.Program.compile(&ast, false)
-        .reverse      = try Regex.Program.compile(&ast, true)
-        .prefilter    = Regex.Prefilter.fromProgram(&.program)
+        .program      = try Regex.Program.compile(ref ast, false)
+        .reverse      = try Regex.Program.compile(ref ast, true)
+        .prefilter    = Regex.Prefilter.fromProgram(ref .program)
         .captureNames = ast.captureNames
         .compiled     = true
 
         .slots.resize(.program.slotCount)
-        try .prepareInnerLiteral(&ast)
+        try .prepareInnerLiteral(ref ast)
 
         // A hit that costs one anchored attempt is only worth it while hits are rare; past
         // that, reading forwards once and backwards once over the whole subject is cheaper.
@@ -155,7 +155,7 @@ public impl RegExp
     // The subject must match from its first byte to its last one: `abc` matches the pattern
     // `abc` but `abcd` does not. Use [[Core.Parser.RegExp.grep]] to look for an occurrence
     // inside a subject.
-    mtd match(str: string?)->bool => .search(str orelse "", 0, true, true)
+    mtd match(str: maybe string)->bool => .search(str orelse "", 0, true, true)
 
     // Compiles the pattern, then returns whether the whole subject matches it.
     mtd match(expr: string, str: string, ignoreCase = false)->bool fail
@@ -167,7 +167,7 @@ public impl RegExp
     // Returns the occurrence of the pattern at the start of the subject, or `null` when there is none.
     //
     // The returned string points into `str`.
-    mtd partialMatch(str: string?)->string?
+    mtd partialMatch(str: maybe string)->maybe string
     {
         if str == null
         {
@@ -187,7 +187,7 @@ public impl RegExp
     // Returns the first occurrence of the pattern in the subject, or `null` when there is none.
     //
     // The returned string points into `str`.
-    mtd grep(str: string?)->string?
+    mtd grep(str: maybe string)->maybe string
     {
         if str == null
         {
@@ -205,7 +205,7 @@ public impl RegExp
     }
 
     // Compiles the pattern, then returns its first occurrence in the subject.
-    func grep(expr: string, str: string?)->string? fail
+    func grep(expr: string, str: maybe string)->maybe string fail
     {
         var expression = try create(expr)
         return expression.grep(str)
@@ -217,12 +217,12 @@ public impl RegExp
     // empty occurrence is reported, and the next search then starts one scalar value further,
     // so a pattern that matches the empty string yields one occurrence per position rather
     // than looping. The returned strings point into `str`.
-    mtd grepAll(str: string?)->Array!{string}
+    mtd grepAll(str: maybe string)->Array!{string}
     {
         var result: #returntype
 
         let subject = str orelse ""
-        for &span in .findAll(str)
+        for ref span in .findAll(str)
         {
             result.add(subject[span.start until span.end])
         }
@@ -231,7 +231,7 @@ public impl RegExp
     }
 
     // Compiles the pattern, then returns every occurrence of it in the subject.
-    func grepAll(expr: string, str: string?)->Array!{string} fail
+    func grepAll(expr: string, str: maybe string)->Array!{string} fail
     {
         var expression = try create(expr)
         return expression.grepAll(str)
@@ -241,7 +241,7 @@ public impl RegExp
     //
     // The offsets are byte offsets into `str`. The capture groups of that occurrence are
     // readable afterwards, like after any other successful match.
-    mtd find(str: string?, start: u64 = 0)->{ found: bool, span: Span }
+    mtd find(str: maybe string, start: u64 = 0)->{ found: bool, span: Span }
     {
         var result: #returntype
 
@@ -265,12 +265,12 @@ public impl RegExp
     // Returns where every occurrence of the pattern is in the subject, in order.
     //
     // The rule for empty occurrences is the one [[Core.Parser.RegExp.grepAll]] describes.
-    mtd findAll(str: string?)->Array!{Span}
+    mtd findAll(str: maybe string)->Array!{Span}
     {
         var result: #returntype
 
         let subject = str orelse ""
-        var at      = .findAllFast(subject, &result)
+        var at      = .findAllFast(subject, ref result)
 
         while at <= subject.count
         {
@@ -381,7 +381,7 @@ public impl RegExp
     // In `replacement`, `$0` to `$9` stand for what that capture group matched, `${name}`
     // for what the group of that name matched, and `$$` for one dollar sign. A group that
     // did not take part in the occurrence contributes nothing.
-    mtd replaceAll(str: string?, replacement: string)->String
+    mtd replaceAll(str: maybe string, replacement: string)->String
     {
         var result: #returntype
 
@@ -400,7 +400,7 @@ public impl RegExp
             }
 
             result.append(subject[copied until step.span.start])
-            .appendReplacement(&result, replacement)
+            .appendReplacement(ref result, replacement)
             copied = step.span.end
             at     = step.next
         }
@@ -414,14 +414,14 @@ public impl RegExp
     // An occurrence of the pattern is the separator, so a subject with two occurrences yields
     // three parts, empty ones included. An occurrence that matches nothing separates nothing:
     // `a*` splits `baaac` into `b` and `c`. The returned strings point into `str`.
-    mtd split(str: string?)->Array!{string}
+    mtd split(str: maybe string)->Array!{string}
     {
         var result: #returntype
 
         let subject = str orelse ""
         var at      = 0_u64
 
-        for &span in .findAll(str)
+        for ref span in .findAll(str)
         {
             // An empty separator would only cut the subject into its scalar values.
             if span.end == span.start
@@ -499,14 +499,14 @@ private impl RegExp
             return false
         }
 
-        let hay   = cast(const [..] u8, subject)
+        let hay   = cast([..] const u8, subject)
         let limit = subject.count
 
         // Only the backtracker can run a backreference; every other pattern goes to an engine
         // that no subject can make explode.
         if .program.hasBackref
         {
-            if not .backtracker.run(&.program, hay, start, limit, anchored, wholeSubject)
+            if not .backtracker.run(ref .program, hay, start, limit, anchored, wholeSubject)
             {
                 return false
             }
@@ -531,7 +531,7 @@ private impl RegExp
                 budget = Regex.BacktrackBudget
             }
 
-            if .backtracker.run(&.program, hay, start, limit, true, wholeSubject, budget)
+            if .backtracker.run(ref .program, hay, start, limit, true, wholeSubject, budget)
             {
                 .keepSlots(.backtracker.slots.buffer)
                 return true
@@ -556,7 +556,7 @@ private impl RegExp
             }
         }
 
-        if not .vm.run(&.program, hay, start, limit, anchored, wholeSubject)
+        if not .vm.run(ref .program, hay, start, limit, anchored, wholeSubject)
         {
             return false
         }
@@ -566,7 +566,7 @@ private impl RegExp
     }
 
     // Keeps what a capture engine reported, and takes the span of the whole match out of it.
-    mtd keepSlots(source: const [*] u64?)
+    mtd keepSlots(source: maybe [*] const u64)
     {
         let count = .program.slotCount
         if count < 2 or source == null
@@ -591,7 +591,7 @@ private impl RegExp
     // Returns whether the whole search is settled. When an automaton gives up — a subject byte
     // it may not read, or a state cache that filled up — nothing is settled and the caller
     // falls back to the simulation.
-    mtd searchWithAutomata(hay: const [..] u8, start, limit: u64, anchored: bool)->bool
+    mtd searchWithAutomata(hay: [..] const u8, start, limit: u64, anchored: bool)->bool
     {
         .automataAnswered = false
 
@@ -630,7 +630,7 @@ private impl RegExp
         // nowhere else, whatever the caller asked for.
         let anchoredSearch = anchored or .program.anchoredStart
 
-        let forward = .forwardDfa.searchForward(&.program, &.prefilter, hay, start, limit, anchoredSearch)
+        let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, start, limit, anchoredSearch)
         if forward.quit
         {
             return false
@@ -645,7 +645,7 @@ private impl RegExp
         var matchStart = start
         if not anchoredSearch
         {
-            let backward = .reverseDfa.searchReverse(&.reverse, hay, start, forward.end)
+            let backward = .reverseDfa.searchReverse(ref .reverse, hay, start, forward.end)
             if backward.quit
             {
                 .automataAnswered = false
@@ -668,7 +668,7 @@ private impl RegExp
     //
     // The offsets come in order, so the first one that matches is the leftmost match, and its
     // start is where the attempt began — nothing has to be read backwards to find it.
-    mtd searchFromCandidates(hay: const [..] u8, start, limit: u64)->bool
+    mtd searchFromCandidates(hay: [..] const u8, start, limit: u64)->bool
     {
         var at = start
 
@@ -689,7 +689,7 @@ private impl RegExp
                 return .recordSpan(hay, candidate, candidate + .prefilter.spanLength, limit)
             }
 
-            let end = .forwardDfa.searchAnchoredEnd(&.program, hay, candidate, limit)
+            let end = .forwardDfa.searchAnchoredEnd(ref .program, hay, candidate, limit)
             if end == Regex.QuitOffset
             {
                 .automataAnswered = false
@@ -715,7 +715,7 @@ private impl RegExp
     // prefix gives the earliest offset a match could start at, and the ordinary forward
     // automaton then confirms it and finds the end. A hit that leads nowhere costs the two
     // short walks and the scan moves on.
-    mtd searchWithInnerLiteral(hay: const [..] u8, start, limit: u64)->bool
+    mtd searchWithInnerLiteral(hay: [..] const u8, start, limit: u64)->bool
     {
         var scanAt = start
 
@@ -728,7 +728,7 @@ private impl RegExp
                 return false
             }
 
-            let backward = .innerDfa.searchReverse(&.innerPrefix, hay, start, candidate)
+            let backward = .innerDfa.searchReverse(ref .innerPrefix, hay, start, candidate)
             if backward.quit
             {
                 .automataAnswered = false
@@ -737,7 +737,7 @@ private impl RegExp
 
             if backward.found
             {
-                let forward = .forwardDfa.searchForward(&.program, &.prefilter, hay, backward.start, limit, true)
+                let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, backward.start, limit, true)
                 if forward.quit
                 {
                     .automataAnswered = false
@@ -760,7 +760,7 @@ private impl RegExp
 
     // Keeps the span an automaton found, and replays the simulation over it when the pattern
     // has capture groups to report.
-    mtd recordSpan(hay: const [..] u8, matchStart, matchEnd, limit: u64)->bool
+    mtd recordSpan(hay: [..] const u8, matchStart, matchEnd, limit: u64)->bool
     {
         if .program.captureCount != 0
         {
@@ -775,14 +775,14 @@ private impl RegExp
             if span <= ShortSpanBudgetBase
             {
                 let budget = ShortSpanBudgetBase + ShortSpanBudgetRate * span
-                if .backtracker.run(&.program, hay, matchStart, limit, true, false, budget)
+                if .backtracker.run(ref .program, hay, matchStart, limit, true, false, budget)
                 {
                     .keepSlots(.backtracker.slots.buffer)
                     return true
                 }
             }
 
-            if not .vm.run(&.program, hay, matchStart, limit, true, false)
+            if not .vm.run(ref .program, hay, matchStart, limit, true, false)
             {
                 .automataAnswered = false
                 return false
@@ -821,7 +821,7 @@ private impl RegExp
 
         .clearMatchResult(subject)
 
-        let hay   = cast(const [..] u8, subject)
+        let hay   = cast([..] const u8, subject)
         let limit = subject.count
 
         // Occurrences are collected in batches: appending one at a time would put a container
@@ -872,7 +872,7 @@ private impl RegExp
                 // backwards, since it starts where the attempt began. A pattern that matches
                 // every few bytes — which is exactly the kind that has no usable scan — then
                 // costs one search per match instead of two.
-                let endOffset = .forwardDfa.searchAnchoredEnd(&.program, hay, at, limit)
+                let endOffset = .forwardDfa.searchAnchoredEnd(ref .program, hay, at, limit)
                 if endOffset == Regex.QuitOffset
                 {
                     quit = true
@@ -907,7 +907,7 @@ private impl RegExp
             }
             else
             {
-                let forward = .forwardDfa.searchForward(&.program, &.prefilter, hay, at, limit, false)
+                let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, at, limit, false)
                 if forward.quit
                 {
                     quit = true
@@ -919,7 +919,7 @@ private impl RegExp
                     break
                 }
 
-                let backward = .reverseDfa.searchReverse(&.reverse, hay, at, forward.end)
+                let backward = .reverseDfa.searchReverse(ref .reverse, hay, at, forward.end)
                 if backward.quit or not backward.found
                 {
                     quit = true
@@ -935,7 +935,7 @@ private impl RegExp
             held += 1
             if held == BatchSize
             {
-                out.add(Swag.makeSlice(cast(const [*] Span, &batch[0]), held))
+                out.add(Swag.makeSlice(cast([*] const Span, ref batch[0]), held))
                 held = 0
             }
 
@@ -960,7 +960,7 @@ private impl RegExp
 
         if held != 0
         {
-            out.add(Swag.makeSlice(cast(const [*] Span, &batch[0]), held))
+            out.add(Swag.makeSlice(cast([*] const Span, ref batch[0]), held))
         }
 
         return quit ? at : limit + 1
@@ -968,7 +968,7 @@ private impl RegExp
 
     // One occurrence, found by looking for the literal every match contains and working
     // outwards from each hit.
-    mtd innerSpanAt(hay: const [..] u8, at, limit: u64)->{ found: bool, quit: bool, span: Span }
+    mtd innerSpanAt(hay: [..] const u8, at, limit: u64)->{ found: bool, quit: bool, span: Span }
     {
         var result: #returntype
         var scanAt = at
@@ -981,7 +981,7 @@ private impl RegExp
                 return result
             }
 
-            let backward = .innerDfa.searchReverse(&.innerPrefix, hay, at, candidate)
+            let backward = .innerDfa.searchReverse(ref .innerPrefix, hay, at, candidate)
             if backward.quit
             {
                 result.quit = true
@@ -990,7 +990,7 @@ private impl RegExp
 
             if backward.found
             {
-                let end = .forwardDfa.searchAnchoredEnd(&.program, hay, backward.start, limit)
+                let end = .forwardDfa.searchAnchoredEnd(ref .program, hay, backward.start, limit)
                 if end == Regex.QuitOffset
                 {
                     result.quit = true

@@ -1,7 +1,7 @@
 #global private
 
 // Generic with control flow (if/else)
-func(T) clampPositive(value: T)->T
+func clampPositive!{T}(value: T)->T
 {
     if value < 0
     {
@@ -11,7 +11,7 @@ func(T) clampPositive(value: T)->T
 }
 
 // Generic with loop accumulation
-func(T, N: s32) sum(values: [N] T)->T
+func sum!{T, N: s32}(values: [N] T)->T
 {
     var total: T = 0
     for var i = 0; i < N; i += 1
@@ -22,7 +22,7 @@ func(T, N: s32) sum(values: [N] T)->T
 }
 
 // Generic with loop and conditional
-func(T, N: s32) countPositive(values: [N] T)->s32
+func countPositive!{T, N: s32}(values: [N] T)->s32
 {
     var count: s32 = 0
     for var i = 0; i < N; i += 1
@@ -36,16 +36,16 @@ func(T, N: s32) countPositive(values: [N] T)->s32
 }
 
 // Generic calling another generic with same type
-func(T) addOne(value: T)->T  => value + 1
-func(T) addTwo(value: T)->T  => addOne(addOne(value))
-func(T) addFour(value: T)->T => addTwo(addTwo(value))
+func addOne!{T}(value: T)->T  => value + 1
+func addTwo!{T}(value: T)->T  => addOne(addOne(value))
+func addFour!{T}(value: T)->T => addTwo(addTwo(value))
 
 // Generic calling another generic with different type
-func(T) toF64(value: T)->f64       => cast(f64, value)
-func(T) doubleAsF64(value: T)->f64 => toF64(value) * 2.0
+func toF64!{T}(value: T)->f64       => cast(f64, value)
+func doubleAsF64!{T}(value: T)->f64 => toF64(value) * 2.0
 
 // Generic with multiple return paths
-func(T) absValue(value: T)->T
+func absValue!{T}(value: T)->T
 {
     if value < 0
     {
@@ -55,7 +55,7 @@ func(T) absValue(value: T)->T
 }
 
 // Generic min/max
-func(T) minVal(a: T, b: T)->T
+func minVal!{T}(a: T, b: T)->T
 {
     if a < b
     {
@@ -64,7 +64,7 @@ func(T) minVal(a: T, b: T)->T
     return b
 }
 
-func(T) maxVal(a: T, b: T)->T
+func maxVal!{T}(a: T, b: T)->T
 {
     if a > b
     {
@@ -74,7 +74,7 @@ func(T) maxVal(a: T, b: T)->T
 }
 
 // Generic clamp using other generics
-func(T) clamp(value: T, lo: T, hi: T)->T
+func clamp!{T}(value: T, lo: T, hi: T)->T
 {
     return maxVal(lo, minVal(value, hi))
 }
@@ -113,18 +113,18 @@ func addS32(a: s32, b: s32)->s32 => a + b
 func mulS32(a: s32, b: s32)->s32 => a * b
 
 // Generic with cast from one type param to another
-func(A, B) castTo(value: A)->B => cast(B, value)
+func castTo!{A, B}(value: A)->B => cast(B, value)
 
 // Generic swap via pointers
-func(T) swap(a: *T, b: *T)
+func swap!{T}(a: *T, b: *T)
 {
-    let tmp = a[]
-    a[] = b[]
-    b[] = tmp
+    let tmp = deref a
+    deref a = deref b
+    deref b = tmp
 }
 
 // Generic find in array (returns index or -1)
-func(T, N: s32) indexOf(values: [N] T, target: T)->s32
+func indexOf!{T, N: s32}(values: [N] T, target: T)->s32
 {
     for var i = 0; i < N; i += 1
     {
@@ -137,7 +137,7 @@ func(T, N: s32) indexOf(values: [N] T, target: T)->s32
 }
 
 // Generic all-equal check
-func(T, N: s32) allEqual(values: [N] T, target: T)->bool
+func allEqual!{T, N: s32}(values: [N] T, target: T)->bool
 {
     for var i = 0; i < N; i += 1
     {
@@ -150,7 +150,7 @@ func(T, N: s32) allEqual(values: [N] T, target: T)->bool
 }
 
 // Generic reverse array
-func(T, N: s32) reverse(values: [N] T)->[N] T
+func reverse!{T, N: s32}(values: [N] T)->[N] T
 {
     var result: [N] T
     for var i = 0; i < N; i += 1
@@ -161,13 +161,13 @@ func(T, N: s32) reverse(values: [N] T)->[N] T
 }
 
 // Generic contains
-func(T, N: s32) contains(values: [N] T, target: T)->bool
+func contains!{T, N: s32}(values: [N] T, target: T)->bool
 {
     return indexOf(values, target) >= 0
 }
 
 // Generic count occurrences
-func(T, N: s32) countOf(values: [N] T, target: T)->s32
+func countOf!{T, N: s32}(values: [N] T, target: T)->s32
 {
     var count: s32 = 0
     for var i = 0; i < N; i += 1
@@ -259,21 +259,21 @@ func(T, N: s32) countOf(values: [N] T, target: T)->s32
 
 #test
 {
-    Swag.require(applyS32(5, &doubleS32) == 10)
-    Swag.require(applyS32(-3, &negateS32) == 3)
-    Swag.require(applyS32(0, &doubleS32) == 0)
-    Swag.require(applyF64(2.5, &doubleF64) == 5.0)
+    Swag.require(applyS32(5, ref doubleS32) == 10)
+    Swag.require(applyS32(-3, ref negateS32) == 3)
+    Swag.require(applyS32(0, ref doubleS32) == 0)
+    Swag.require(applyF64(2.5, ref doubleF64) == 5.0)
 }
 
 #test
 {
     let values: [3] s32 = [1, 2, 3]
-    let doubled         = mapS32x3(values, &doubleS32)
+    let doubled         = mapS32x3(values, ref doubleS32)
     Swag.require(doubled[0] == 2)
     Swag.require(doubled[1] == 4)
     Swag.require(doubled[2] == 6)
 
-    let negated = mapS32x3(values, &negateS32)
+    let negated = mapS32x3(values, ref negateS32)
     Swag.require(negated[0] == -1)
     Swag.require(negated[1] == -2)
     Swag.require(negated[2] == -3)
@@ -282,8 +282,8 @@ func(T, N: s32) countOf(values: [N] T, target: T)->s32
 #test
 {
     let values: [4] s32 = [1, 2, 3, 4]
-    Swag.require(reduceS32x4(values, 0, &addS32) == 10)
-    Swag.require(reduceS32x4(values, 1, &mulS32) == 24)
+    Swag.require(reduceS32x4(values, 0, ref addS32) == 10)
+    Swag.require(reduceS32x4(values, 1, ref mulS32) == 24)
 }
 
 #test
@@ -298,13 +298,13 @@ func(T, N: s32) countOf(values: [N] T, target: T)->s32
 {
     var a: s32 = 10
     var b: s32 = 20
-    swap(&a, &b)
+    swap(ref a, ref b)
     Swag.require(a == 20)
     Swag.require(b == 10)
 
     var x: f64 = 1.5
     var y: f64 = 2.5
-    swap(&x, &y)
+    swap(ref x, ref y)
     Swag.require(x == 2.5)
     Swag.require(y == 1.5)
 }

@@ -138,7 +138,7 @@ namespace compiler1665
 
     func C(x: ...)
     {
-        var ptr1 = assume cast(const * TT, x[0])
+        var ptr1 = assume cast(* const TT, x[0])
         var ptr2 = assume cast(TT, x[0])
         Swag.assert(ptr1.x == 456)
         Swag.assert(ptr2.y == 456)
@@ -613,7 +613,7 @@ namespace compiler4102
 // _compiler4104.swg
 namespace compiler4104
 {
-    const CFG: Swag.Build.Config = #run Swag.compiler().getBuildCfg()![]
+    const CFG: Swag.Build.Config = #run deref unwrap Swag.compiler().getBuildCfg()
 }
 
 // _compiler4266.swg

@@ -18,7 +18,7 @@ func inlineLocalMacroInject(count: s32, contextData: *void, stmt: #code(data: *v
 #test
 {
     var runs = 0
-    inlineLocalMacroInject(3, &runs)
+    inlineLocalMacroInject(3, ref runs)
     {
         discard Swag.atomicAdd(cast(*s32, data), 1)
     }

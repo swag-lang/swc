@@ -14,11 +14,11 @@ using Core, Pixel, Pdf
         """
     const Pixels = [64_u8, 193, 18, 213, 135, 32, 127, 72]
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Image, Pixels)
-    addStreamObject(&objects, 6, Format.toString("% /Interpolate false", Image).toString(), Pixels)
-    addStreamObject(&objects, 7, Format.toString("% /Interpolate true", Image).toString(), Pixels)
+    addStreamObject(ref objects, 5, Image, Pixels)
+    addStreamObject(ref objects, 6, Format.toString("% /Interpolate false", Image).toString(), Pixels)
+    addStreamObject(ref objects, 7, Format.toString("% /Interpolate true", Image).toString(), Pixels)
 
-    let bytes  = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>", cast(const [..] u8, Marks), objects.toSlice())
+    let bytes  = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R >>", cast([..] const u8, Marks), objects.toSlice())
     let source = expect Document.decode(bytes.toSlice())
     for item in source.pages[0].items
     {

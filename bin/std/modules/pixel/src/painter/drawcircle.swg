@@ -24,7 +24,7 @@ impl Painter
 
         let pen = Pen.createSolid(color, penSize)
         .sharedLinePath.setArc(centerX, centerY, radius, startAngle, endAngle)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     mtd drawArc(centerX, centerY: f32, radius: f32, startAngle, endAngle: Math.Angle, pen: Pen)
@@ -41,7 +41,7 @@ impl Painter
 
         Swag.assert(endAngle.radians > startAngle.radians)
         .sharedLinePath.setArc(centerX, centerY, radius, startAngle, endAngle)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     // Strokes the outline of a circle.
@@ -72,7 +72,7 @@ impl Painter
         }
 
         .sharedLinePath.setCircle(centerX, centerY, radius)
-        .fillPath(&.sharedLinePath, brush)
+        .fillPath(ref .sharedLinePath, brush)
     }
 
     mtd fillCircle(centerX, centerY: f32, radius: f32, color: Color)
@@ -120,7 +120,7 @@ impl Painter
         }
 
         .sharedLinePath.setEllipseRaw(centerX, centerY, rX, rY)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     mtd drawEllipse(rect: Math.Rectangle, color: Color, penSize: f32 = 1)
@@ -145,7 +145,7 @@ impl Painter
         }
 
         .sharedLinePath.setEllipseRaw(centerX, centerY, radiusX, radiusY)
-        .fillPath(&.sharedLinePath, brush)
+        .fillPath(ref .sharedLinePath, brush)
     }
 
     mtd fillEllipse(centerX, centerY: f32, radiusX, radiusY: f32, color: Color)

@@ -1,6 +1,6 @@
 #global private
 
-func implicitTempArrayToSliceConsume(values: const [..] u16)->u16
+func implicitTempArrayToSliceConsume(values: [..] const u16)->u16
 {
     return values[0] + values[3]
 }
@@ -16,7 +16,7 @@ func implicitTempArrayToSliceConsume(values: const [..] u16)->u16
         return [50_u16, 60, 70, 80]
     }
 
-    let view: const [..] u16 = cb(false)
+    let view: [..] const u16 = cb(false)
     Swag.require(view.count == 4)
     Swag.require(view[0] == 50_u16)
     Swag.require(view[3] == 80_u16)

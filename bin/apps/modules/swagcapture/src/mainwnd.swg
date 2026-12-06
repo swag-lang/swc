@@ -1,6 +1,6 @@
 // The main window once [[MainWnd.create]] has run. Headless fixtures that build a panel on its
 // own leave it null.
-var g_Main: *MainWnd?
+var g_Main: maybe *MainWnd
 
 const ClipboardFormat        = "Swag.Capture"
 const CaptureFileMetadataTag = "Swag.Capture.File"
@@ -181,7 +181,7 @@ func captureIcons()->*Gui.IconAtlas
         g_CaptureIconsParsed = true
     }
 
-    return &g_CaptureIcons
+    return ref g_CaptureIcons
 }
 
 // The size of the thumbnails in the recent strip.
@@ -283,29 +283,29 @@ struct MainWnd
     takenHotKeys: Array!{String}     // Capture keys the desktop did not grant this process.
 
     // The timeline floating under the canvas while a timed capture is edited.
-    timeline: *TimelineBar?
+    timeline: maybe *TimelineBar
 
     // The workspace survives temporary capture overlays. Only the tray command enters Resident.
     workspace:           CaptureWorkspace = .Editor
-    residentPanel:       *ResidentPanel?
-    residentNotice:      *TrayNotice?
+    residentPanel:       maybe *ResidentPanel
+    residentNotice:      maybe *TrayNotice
     clipboardPreview:    Image
     hubBounds:           Math.Rectangle
     hubOtherCaptures:    bool
-    metadataTimer:       *Gui.Timer?
-    copyTimer:           *Gui.Timer?
-    copyJob:             *CaptureLoadJob?
+    metadataTimer:       maybe *Gui.Timer
+    copyTimer:           maybe *Gui.Timer
+    copyJob:             maybe *CaptureLoadJob
     copyRequestedFile:   String
-    duplicateTimer:      *Gui.Timer?
-    duplicateJob:        *CaptureDuplicateJob?
+    duplicateTimer:      maybe *Gui.Timer
+    duplicateJob:        maybe *CaptureDuplicateJob
     duplicateSource:     String
-    exportTimer:         *Gui.Timer?
-    exportJob:           *CaptureLoadJob?
+    exportTimer:         maybe *Gui.Timer
+    exportJob:           maybe *CaptureLoadJob
     exportSource, exportDestination: String
     exportLinked:        bool
-    imageWriteJob:       *CaptureImageWriteJob?
+    imageWriteJob:       maybe *CaptureImageWriteJob
     videoCopyJobs:       Array!{*CaptureVideoCopyJob}
-    videoRecoveryJob:    *CaptureVideoRecoveryJob?
+    videoRecoveryJob:    maybe *CaptureVideoRecoveryJob
     videoRecoveryFolder: String
     videoRecoveryCount:  u64
 
@@ -325,7 +325,7 @@ struct MainWnd
     savedPaths: Array!{String}
 
     // What the action of the toast on screen runs.
-    toastAction:           (func||())?
+    toastAction:           maybe func||()
     recentColors:          Array!{Color}
     firstShow:             bool = true
     fileDlgState, fileDlgStateInPlace: FileDlgState
@@ -369,41 +369,41 @@ impl IWnd for MainWnd
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         let job = .copyJob
-        if job and evt.task == &job.task
+        if job and evt.task == ref job.task
         {
             .finishLibraryCopy(job)
             return
         }
 
         let duplicate = .duplicateJob
-        if duplicate and evt.task == &duplicate.task
+        if duplicate and evt.task == ref duplicate.task
         {
             .finishDuplicateCapture(duplicate)
             return
         }
 
         let export = .exportJob
-        if export and evt.task == &export.task
+        if export and evt.task == ref export.task
         {
             .finishLibraryExport(export)
             return
         }
 
         let imageWrite = .imageWriteJob
-        if imageWrite and evt.task == &imageWrite.task
+        if imageWrite and evt.task == ref imageWrite.task
         {
             .finishLibraryImageWrite(imageWrite)
             return
         }
 
-        for videoCopy in .videoCopyJobs where evt.task == &videoCopy.task
+        for videoCopy in .videoCopyJobs where evt.task == ref videoCopy.task
         {
             .finishVideoCopy(videoCopy)
             return
         }
 
         let recovery = .videoRecoveryJob
-        if recovery and evt.task == &recovery.task
+        if recovery and evt.task == ref recovery.task
         {
             .finishVideoRecovery(recovery)
             return
@@ -416,21 +416,21 @@ impl IWnd for MainWnd
     {
         if evt.timer == .copyTimer
         {
-            .stopTimer(&.copyTimer)
+            .stopTimer(ref .copyTimer)
             .startLibraryCopy()
             return
         }
 
         if evt.timer == .duplicateTimer
         {
-            .stopTimer(&.duplicateTimer)
+            .stopTimer(ref .duplicateTimer)
             .startDuplicateCapture()
             return
         }
 
         if evt.timer == .exportTimer
         {
-            .stopTimer(&.exportTimer)
+            .stopTimer(ref .exportTimer)
             .startLibraryExport()
             return
         }
@@ -455,7 +455,7 @@ impl IWnd for MainWnd
 
         if not g_CaptureSaves.metadataPending and g_CaptureSaves.metadataWaiting.isEmpty()
         {
-            .stopTimer(&.metadataTimer)
+            .stopTimer(ref .metadataTimer)
         }
     }
 
@@ -558,7 +558,7 @@ impl IWnd for MainWnd
             Memory.delete(job)
         }
 
-        .stopTimer(&.exportTimer)
+        .stopTimer(ref .exportTimer)
         if .exportJob
         {
             let job = .exportJob
@@ -573,7 +573,7 @@ impl IWnd for MainWnd
             Memory.delete(job)
         }
 
-        .stopTimer(&.duplicateTimer)
+        .stopTimer(ref .duplicateTimer)
         if .duplicateJob
         {
             let job = .duplicateJob
@@ -588,7 +588,7 @@ impl IWnd for MainWnd
             Memory.delete(job)
         }
 
-        .stopTimer(&.copyTimer)
+        .stopTimer(ref .copyTimer)
         if .copyJob
         {
             let job = .copyJob
@@ -603,7 +603,7 @@ impl IWnd for MainWnd
             Memory.delete(job)
         }
 
-        .stopTimer(&.metadataTimer)
+        .stopTimer(ref .metadataTimer)
         discard g_CaptureSaves.flush()
         .saveAppState()
         .monitorGlyphs.clear()
@@ -644,32 +644,32 @@ impl IWnd for MainWnd
         {
             with evt.serializer
             {
-                try .serialize("MainWnd.editMode", &me.editMode)
-                try .serialize("MainWnd.snap", &me.snap)
-                try .serialize("MainWnd.bottomSize", &me.bottomSize)
-                try .serialize("MainWnd.fileDlgState", &me.fileDlgState)
-                try .serialize("MainWnd.fileDlgStateInPlace", &me.fileDlgStateInPlace)
-                try .serialize("MainWnd.libraryFolderDlgState", &me.libraryFolderDlgState)
-                try .serialize("MainWnd.exportFolderDlgState", &me.exportFolderDlgState)
-                try .serialize("MainWnd.libraryFolder", &me.libraryFolder)
-                try .serialize("MainWnd.librarySortMethod", &me.libWnd.sortMethod)
-                try .serialize("MainWnd.libraryInvertSort", &me.libWnd.invertSort)
-                try .serialize("MainWnd.libraryPreviewSize", &me.libWnd.previewSize)
-                try .serialize("MainWnd.libraryContentFilter", &me.libWnd.contentFilter)
-                try .serialize("MainWnd.libraryFavoritesOnly", &me.libWnd.favoritesOnly)
-                try .serialize("MainWnd.libraryMinimumRating", &me.libWnd.minimumRating)
-                try .serialize("MainWnd.libraryApplicationFilter", &me.libWnd.applicationFilter)
-                try .serialize("MainWnd.libraryTagFilter", &me.libWnd.tagFilter)
-                try .serialize("MainWnd.libraryShowLinked", &me.libWnd.showLinkedImage)
-                try .serialize("MainWnd.libraryShowUnlinked", &me.libWnd.showUnLinkedImage)
-                try .serialize("MainWnd.libraryShowCurrentLinked", &me.libWnd.showUpToDateLinkedImage)
-                try .serialize("MainWnd.libraryShowChangedLinked", &me.libWnd.showUnSavedLinkedImage)
-                try .serialize("MainWnd.libraryShowRatingOverlay", &me.libWnd.showRatingOverlay)
-                try .serialize("MainWnd.libraryShowLinkOverlay", &me.libWnd.showLinkOverlay)
-                try .serialize("MainWnd.showRecent", &me.showRecent)
-                try .serialize("MainWnd.recentColors", &me.recentColors)
-                try .serialize("MainWnd.inspectorFolded", &me.inspectorFolded)
-                try .serialize("MainWnd.captureOptions", &me.captureOptions)
+                try .serialize("MainWnd.editMode", ref me.editMode)
+                try .serialize("MainWnd.snap", ref me.snap)
+                try .serialize("MainWnd.bottomSize", ref me.bottomSize)
+                try .serialize("MainWnd.fileDlgState", ref me.fileDlgState)
+                try .serialize("MainWnd.fileDlgStateInPlace", ref me.fileDlgStateInPlace)
+                try .serialize("MainWnd.libraryFolderDlgState", ref me.libraryFolderDlgState)
+                try .serialize("MainWnd.exportFolderDlgState", ref me.exportFolderDlgState)
+                try .serialize("MainWnd.libraryFolder", ref me.libraryFolder)
+                try .serialize("MainWnd.librarySortMethod", ref me.libWnd.sortMethod)
+                try .serialize("MainWnd.libraryInvertSort", ref me.libWnd.invertSort)
+                try .serialize("MainWnd.libraryPreviewSize", ref me.libWnd.previewSize)
+                try .serialize("MainWnd.libraryContentFilter", ref me.libWnd.contentFilter)
+                try .serialize("MainWnd.libraryFavoritesOnly", ref me.libWnd.favoritesOnly)
+                try .serialize("MainWnd.libraryMinimumRating", ref me.libWnd.minimumRating)
+                try .serialize("MainWnd.libraryApplicationFilter", ref me.libWnd.applicationFilter)
+                try .serialize("MainWnd.libraryTagFilter", ref me.libWnd.tagFilter)
+                try .serialize("MainWnd.libraryShowLinked", ref me.libWnd.showLinkedImage)
+                try .serialize("MainWnd.libraryShowUnlinked", ref me.libWnd.showUnLinkedImage)
+                try .serialize("MainWnd.libraryShowCurrentLinked", ref me.libWnd.showUpToDateLinkedImage)
+                try .serialize("MainWnd.libraryShowChangedLinked", ref me.libWnd.showUnSavedLinkedImage)
+                try .serialize("MainWnd.libraryShowRatingOverlay", ref me.libWnd.showRatingOverlay)
+                try .serialize("MainWnd.libraryShowLinkOverlay", ref me.libWnd.showLinkOverlay)
+                try .serialize("MainWnd.showRecent", ref me.showRecent)
+                try .serialize("MainWnd.recentColors", ref me.recentColors)
+                try .serialize("MainWnd.inspectorFolded", ref me.inspectorFolded)
+                try .serialize("MainWnd.captureOptions", ref me.captureOptions)
                 if .isReading()
                 {
                     let legacy = me.captureOptions
@@ -677,10 +677,10 @@ impl IWnd for MainWnd
                                                            legacy.legacySendToEditor ? .Editor : .Clipboard
                 }
 
-                try .serialize("MainWnd.pictureDestination", &me.captureOptions.pictureDestination)
-                try .serialize("MainWnd.hubBounds", &me.hubBounds)
-                try .serialize("MainWnd.lastCapture", &me.lastCapture)
-                try .serialize("MainWnd.editorOptions", &me.editorOptions)
+                try .serialize("MainWnd.pictureDestination", ref me.captureOptions.pictureDestination)
+                try .serialize("MainWnd.hubBounds", ref me.hubBounds)
+                try .serialize("MainWnd.lastCapture", ref me.lastCapture)
+                try .serialize("MainWnd.editorOptions", ref me.editorOptions)
             }
         }
 
@@ -746,9 +746,9 @@ impl MainWnd
         .videoRecoveryJob = job
         job.task.submit(func|job|()
         {
-            catch { job.recovered = try Library.recoverOrphanVideos(job.folder) } as job.error
+            catch { job.recovered = try Library.recoverOrphanVideos(job.folder) } into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishVideoRecovery(job: *CaptureVideoRecoveryJob)
@@ -851,9 +851,9 @@ impl MainWnd
         .exportJob = job
         job.task.submit(func|job|()
         {
-            catch { job.capture = try Capture.load(job.file) } as job.error
+            catch { job.capture = try Capture.load(job.file) } into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishLibraryExport(job: *CaptureLoadJob)
@@ -900,9 +900,9 @@ impl MainWnd
         .imageWriteJob = job
         job.task.submit(func|job|()
         {
-            catch saveCaptureImageFile(&job.image, job.source, job.target) as job.error
+            catch saveCaptureImageFile(ref job.image, job.source, job.target) into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishLibraryImageWrite(job: *CaptureImageWriteJob)
@@ -929,9 +929,9 @@ impl MainWnd
         .videoCopyJobs.add(job)
         job.task.submit(func|job|()
         {
-            catch exportOriginalVideo(job.source, job.target) as job.error
+            catch exportOriginalVideo(job.source, job.target) into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishVideoCopy(job: *CaptureVideoCopyJob)
@@ -1147,7 +1147,7 @@ impl MainWnd
 
     // Waits for the background save targeting `file` (any when null) and reports its
     // failure, which the timer that scheduled it can no longer do.
-    mtd flushCaptureSave(file: string? = null)
+    mtd flushCaptureSave(file: maybe string = null)
     {
         let failed = g_CaptureSaves.flush(file)
         if not failed.isEmpty()
@@ -1157,7 +1157,7 @@ impl MainWnd
     }
 
     // All library metadata writes share the automatic save's single file-writer lane.
-    mtd queueCaptureMetadata(file: String, title: string? = null, tags: const *Array!{String}? = null, favorite: const *bool? = null, rating: const *u8? = null, unlink = false)
+    mtd queueCaptureMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false)
     {
         if title == null and not tags and not favorite and not rating and not unlink
         {
@@ -1175,19 +1175,19 @@ impl MainWnd
 
         if tags
         {
-            job.tags    = tags[]
+            job.tags    = deref tags
             job.hasTags = true
         }
 
         if favorite
         {
-            job.favorite    = favorite[]
+            job.favorite    = deref favorite
             job.hasFavorite = true
         }
 
         if rating
         {
-            job.rating    = rating[]
+            job.rating    = deref rating
             job.hasRating = true
         }
 
@@ -1203,11 +1203,11 @@ impl MainWnd
     {
         job.task.submit(func|job|()
         {
-            let title:    string?      = job.hasTitle ? job.title : null
-            let tags:     const *Array!{String}? = job.hasTags ? &job.tags : null
-            let favorite: const *bool? = job.hasFavorite ? &job.favorite : null
-            let rating:   const *u8?   = job.hasRating ? &job.rating : null
-            catch Capture.updateFileMetadata(job.file, title, tags, favorite, rating, job.unlink) as job.error
+            let title:    maybe string      = job.hasTitle ? job.title : null
+            let tags:     maybe *const Array!{String} = job.hasTags ? ref job.tags : null
+            let favorite: maybe *const bool = job.hasFavorite ? ref job.favorite : null
+            let rating:   maybe *const u8   = job.hasRating ? ref job.rating : null
+            catch Capture.updateFileMetadata(job.file, title, tags, favorite, rating, job.unlink) into job.error
         })
     }
 
@@ -1275,9 +1275,9 @@ impl MainWnd
         .copyJob = job
         job.task.submit(func|job|()
         {
-            catch { job.capture = try Capture.load(job.file) } as job.error
+            catch { job.capture = try Capture.load(job.file) } into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishLibraryCopy(job: *CaptureLoadJob)
@@ -1348,9 +1348,9 @@ impl MainWnd
         .duplicateJob = job
         job.task.submit(func|job|()
         {
-            catch Capture.duplicateSnapshot(job.source, unwrap job.snapshot) as job.error
+            catch Capture.duplicateSnapshot(job.source, unwrap job.snapshot) into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd startDuplicateCapture()
@@ -1387,9 +1387,9 @@ impl MainWnd
         .duplicateJob = job
         job.task.submit(func|job|()
         {
-            catch Capture.duplicateDocument(job.source, job.target) as job.error
+            catch Capture.duplicateDocument(job.source, job.target) into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishDuplicateCapture(job: *CaptureDuplicateJob)
@@ -1433,9 +1433,9 @@ impl MainWnd
     {
         // An animated picture opens as an animation, its frames kept in the library.
         let surface   = unwrap .surface
-        let animation = catch Capture.importAnimation(arg)
+        let animation = catch Capture.importAnimation(arg) as e
         {
-            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), Swag.err)
+            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), e)
             return
         }
 
@@ -1445,9 +1445,9 @@ impl MainWnd
             return
         }
 
-        let imgToLoad = catch Image.load(arg)
+        let imgToLoad = catch Image.load(arg) as e
         {
-            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), Swag.err)
+            MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), e)
             return
         }
 
@@ -1679,7 +1679,7 @@ impl MainWnd
         .placeTimeline()
     }
 
-    mtd getCapture()->*Capture?
+    mtd getCapture()->maybe *Capture
     {
         if .libraryMode
         {
@@ -2004,7 +2004,7 @@ impl MainWnd
 
     // Confirms what the hand just did in a toast at the foot of the window: `message`, a name or
     // a path in `detail`, and an `action` word that runs `onAction` when clicked.
-    mtd confirm(message: string, detail: string = "", action: string = "", onAction: (func||())? = null)
+    mtd confirm(message: string, detail: string = "", action: string = "", onAction: maybe func||() = null)
     {
         if .toast == null
         {
@@ -2016,7 +2016,7 @@ impl MainWnd
     }
 
     // Says in a toast with a critical dot that `message` could not be done.
-    mtd reportFailure(message: string, detail: string = "", action: string = "", onAction: (func||())? = null)
+    mtd reportFailure(message: string, detail: string = "", action: string = "", onAction: maybe func||() = null)
     {
         if .toast == null
         {
@@ -2938,7 +2938,7 @@ impl MainWnd
         }
 
         let view = .recentWnd.recentView
-        var section: *Lens.Section?
+        var section: maybe *Lens.Section
         for item, index in view.items
         {
             if section and section.pictures.count == MaxLensRecents
@@ -3075,7 +3075,7 @@ impl MainWnd
     // Builds the main window: the work area with its dock, inspector, mini-bar and hint line,
     // the recent strip it shows on demand, the library hidden until it is asked for, and the
     // lens that reaches every command.
-    func create(parent: *Wnd, testMonitors: *Array!{Env.Monitor}? = null)->*MainWnd
+    func create(parent: *Wnd, testMonitors: maybe *Array!{Env.Monitor} = null)->*MainWnd
     {
         let srf = unwrap parent.surface
         srf.minSize = {1024, 512}
@@ -3096,9 +3096,9 @@ impl MainWnd
             }
 
             .backgroundStyle = .Window
-            .mdlFavorite     = &result.mdlFormShape
-            .mdlHighlight    = &result.mdlFormShape
-            .mdlPixSel       = &result.mdlFormShape
+            .mdlFavorite     = ref result.mdlFormShape
+            .mdlHighlight    = ref result.mdlFormShape
+            .mdlPixSel       = ref result.mdlFormShape
             .monitors        = Env.getMonitors()
         }
 
@@ -3106,7 +3106,7 @@ impl MainWnd
         if testMonitors
         {
             result.monitors.clear()
-            for monitor in testMonitors[]
+            for monitor in deref testMonitors
             {
                 result.monitors.add(monitor)
             }

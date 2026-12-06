@@ -41,7 +41,7 @@ func readThrough(p: *Pair32)->s32 => p.x * 10 + p.y
 func escaped(p: Pair32)->s32
 {
     var q = p
-    return readThrough(&q) + q.y
+    return readThrough(ref q) + q.y
 }
 
 #[Swag.Optimize(true), Swag.NoInline]

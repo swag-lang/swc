@@ -29,7 +29,7 @@ func reorder(values: [*] u64, first, second, next: u64)->u64
                     expected[first]  = input[second]
                     expected[second] = input[first]
                 }
-                Swag.require(reorder(&actual[0], first, second, 2) == (expected[first] ^ expected[2]))
+                Swag.require(reorder(ref actual[0], first, second, 2) == (expected[first] ^ expected[2]))
                 for i in 3
                 {
                     Swag.require(actual[i] == expected[i])

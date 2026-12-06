@@ -72,7 +72,7 @@ struct curl_slist
     public
     {
         data: [*]u8
-        next: *curl_slist?
+        next: maybe *curl_slist
     }
 }
 
@@ -82,14 +82,14 @@ struct curl_version_info_data
     public
     {
         age:             s32
-        version:         const [*]u8
+        version:         [*] const u8
         version_num:     u32
-        host:            const [*]u8
+        host:            [*] const u8
         features:        s32
-        ssl_version:     const [*]u8?
+        ssl_version:     maybe [*] const u8
         ssl_version_num: s64
-        libz_version:    const [*]u8?
-        protocols:       const [*](const [*]u8?)
+        libz_version:    maybe [*] const u8
+        protocols:       [*] const maybe [*] const u8
     }
 }
 
@@ -103,9 +103,9 @@ alias curl_global_init_fn    = func(s64)->s32
 #[Swag.CallingConvention(.C)]
 alias curl_global_cleanup_fn = func()
 #[Swag.CallingConvention(.C)]
-alias curl_version_info_fn   = func(s32)->const *curl_version_info_data
+alias curl_version_info_fn   = func(s32)->*const curl_version_info_data
 #[Swag.CallingConvention(.C)]
-alias curl_easy_init_fn      = func()->*void?
+alias curl_easy_init_fn      = func()->maybe *void
 #[Swag.CallingConvention(.C)]
 alias curl_easy_cleanup_fn   = func(*void)
 #[Swag.CallingConvention(.C)]
@@ -115,17 +115,17 @@ alias curl_easy_getinfo_fn   = func(*void, s32, ...)->s32
 #[Swag.CallingConvention(.C)]
 alias curl_easy_perform_fn   = func(*void)->s32
 #[Swag.CallingConvention(.C)]
-alias curl_slist_append_fn   = func(*curl_slist?, const [*]u8)->*curl_slist?
+alias curl_slist_append_fn   = func(maybe *curl_slist, [*] const u8)->maybe *curl_slist
 #[Swag.CallingConvention(.C)]
-alias curl_slist_free_all_fn = func(*curl_slist?)
+alias curl_slist_free_all_fn = func(maybe *curl_slist)
 #[Swag.CallingConvention(.C)]
-alias curl_url_fn            = func()->*void?
+alias curl_url_fn            = func()->maybe *void
 #[Swag.CallingConvention(.C)]
 alias curl_url_cleanup_fn    = func(*void)
 #[Swag.CallingConvention(.C)]
-alias curl_url_set_fn        = func(*void, s32, const [*]u8?, u32)->s32
+alias curl_url_set_fn        = func(*void, s32, maybe [*] const u8, u32)->s32
 
 #[Swag.CallingConvention(.C)]
-alias curl_url_get_fn        = func(const *void, s32, *([*]u8?), u32)->s32
+alias curl_url_get_fn        = func(*const void, s32, *maybe [*]u8, u32)->s32
 #[Swag.CallingConvention(.C)]
-alias curl_free_fn           = func(*void?)
+alias curl_free_fn           = func(maybe *void)

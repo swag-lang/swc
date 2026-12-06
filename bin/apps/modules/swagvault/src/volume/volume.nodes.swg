@@ -8,7 +8,7 @@
 private func splitPath(path: string)->Array!{string}
 {
     var result: #returntype
-    let bytes = cast(const [..] u8, path)
+    let bytes = cast([..] const u8, path)
     var start = 0_u64
     for i in bytes.count + 1
     {
@@ -32,31 +32,31 @@ private func splitPath(path: string)->Array!{string}
 impl Volume
 {
     // Navigation through the node lookup; each returns null when there is no such node.
-    mtd nodeById(id: u64)->*Node?
+    mtd nodeById(id: u64)->maybe *Node
     {
         let index = .nodeLookup.nodePosition(id)
-        return index != Swag.U64.Max ? &.nodes[index] : null
+        return index != Swag.U64.Max ? ref .nodes[index] : null
     }
 
-    mtd findChild(parentId: u64, name: string)->*Node?
+    mtd findChild(parentId: u64, name: string)->maybe *Node
     {
         let id = .nodeLookup.childId(parentId, name)
         return id != Swag.U64.Max ? .nodeById(id) : null
     }
 
-    mtd firstChild(parentId: u64)->*Node?
+    mtd firstChild(parentId: u64)->maybe *Node
     {
         let id = .nodeLookup.firstChildId(parentId)
         return id ? .nodeById(id) : null
     }
 
-    mtd nextSibling(id: u64)->*Node?
+    mtd nextSibling(id: u64)->maybe *Node
     {
         let nextId = .nodeLookup.nextSiblingId(id)
         return nextId ? .nodeById(nextId) : null
     }
 
-    mtd resolve(path: string)->*Node?
+    mtd resolve(path: string)->maybe *Node
     {
         let parts   = splitPath(path)
         var current = .nodeById(RootNodeId)
@@ -79,7 +79,7 @@ impl Volume
 
     // The directory that holds `path`, and the last name of the path; a null parent when a
     // directory on the way is missing.
-    mtd resolveParent(path: string)->{parent: *Node?, name: string}
+    mtd resolveParent(path: string)->{parent: maybe *Node, name: string}
     {
         let parts = splitPath(path)
         if parts.isEmpty()
@@ -108,7 +108,7 @@ impl Volume
     // Creates an in-memory node and leaves its journal commit to the caller.
     // The WinFsp lifecycle uses this to combine create, initial writes, and
     // cleanup metadata into one durable record.
-    mtd createNodePending(path: string, directory: bool, attributes: u32, security: const [..] u8)->u64 fail
+    mtd createNodePending(path: string, directory: bool, attributes: u32, security: [..] const u8)->u64 fail
     {
         try .requireWritable()
         if not .nextNodeId
@@ -170,7 +170,7 @@ impl Volume
         .nextNodeId += 1
         let result = node.id
         .nodes.add(#move node)
-        let indexed = .nodeLookup.add(&.nodes[.nodes.count - 1], .nodes.count - 1)
+        let indexed = .nodeLookup.add(ref .nodes[.nodes.count - 1], .nodes.count - 1)
         Swag.assert(indexed)
         .touch(result)
         .scalarsDirty = true
@@ -178,7 +178,7 @@ impl Volume
     }
 
     // Creates one node as a complete durable volume operation.
-    mtd createNode(path: string, directory: bool, attributes: u32, security: const [..] u8)->u64 fail
+    mtd createNode(path: string, directory: bool, attributes: u32, security: [..] const u8)->u64 fail
     {
         let result = try .createNodePending(path, directory, attributes, security)
         try .commit()
@@ -190,7 +190,7 @@ impl Volume
     mtd removeNodeAt(index: u64)
     {
         Swag.assert(index < .nodes.count)
-        .nodeLookup.remove(&.nodes[index])
+        .nodeLookup.remove(ref .nodes[index])
         .nodes.removeAt(index)
         if index < .nodes.count
         {
@@ -220,7 +220,7 @@ impl Volume
             fail volumeError(.DirectoryNotEmpty)
         }
 
-        .freeNodeBlocks(&.nodes[index])
+        .freeNodeBlocks(ref .nodes[index])
         .removeNodeAt(index)
 
         // A node that is being deleted must leave the pending set, or the
@@ -307,7 +307,7 @@ impl Volume
 
             let existingId    = existing.id
             let existingIndex = .nodeIndex(existingId)
-            .freeNodeBlocks(&.nodes[existingIndex])
+            .freeNodeBlocks(ref .nodes[existingIndex])
             .removeNodeAt(existingIndex)
             .drop(existingId)
         }

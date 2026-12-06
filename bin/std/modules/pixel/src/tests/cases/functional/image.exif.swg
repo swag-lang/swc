@@ -26,25 +26,25 @@ func exifFixture(little: bool)->Array!{u8}
     result.resize(124)
     result[0] = little ? 'I'_u8 : 'M'_u8
     result[1] = result[0]
-    exifNumber(&result, 2, 42, 2, little)
-    exifNumber(&result, 4, 8, 4, little)
-    exifNumber(&result, 8, 3, 2, little)
-    exifEntry(&result, 10, 0x010F, 2, 6, 50, little)
-    exifEntry(&result, 22, 0x0112, 3, 1, 6, little)
-    exifEntry(&result, 34, 0x8769, 4, 1, 64, little)
+    exifNumber(ref result, 2, 42, 2, little)
+    exifNumber(ref result, 4, 8, 4, little)
+    exifNumber(ref result, 8, 3, 2, little)
+    exifEntry(ref result, 10, 0x010F, 2, 6, 50, little)
+    exifEntry(ref result, 22, 0x0112, 3, 1, 6, little)
+    exifEntry(ref result, 34, 0x8769, 4, 1, 64, little)
     for byte, index in "Camera"
     {
         result[50 + index] = byte
     }
 
-    exifNumber(&result, 64, 3, 2, little)
-    exifEntry(&result, 66, 0x829A, 5, 1, 108, little)
-    exifEntry(&result, 78, 0x9204, 10, 1, 116, little)
-    exifEntry(&result, 90, 0x8827, 3, 1, 400, little)
-    exifNumber(&result, 108, 1, 4, little)
-    exifNumber(&result, 112, 125, 4, little)
-    exifNumber(&result, 116, 0xFFFFFFFF, 4, little)
-    exifNumber(&result, 120, 3, 4, little)
+    exifNumber(ref result, 64, 3, 2, little)
+    exifEntry(ref result, 66, 0x829A, 5, 1, 108, little)
+    exifEntry(ref result, 78, 0x9204, 10, 1, 116, little)
+    exifEntry(ref result, 90, 0x8827, 3, 1, 400, little)
+    exifNumber(ref result, 108, 1, 4, little)
+    exifNumber(ref result, 112, 125, 4, little)
+    exifNumber(ref result, 116, 0xFFFFFFFF, 4, little)
+    exifNumber(ref result, 120, 3, 4, little)
     return result
 }
 
@@ -72,7 +72,7 @@ func exifFixture(little: bool)->Array!{u8}
     for length in bytes.count
     {
         var errorOutcome: Swag.Error
-        discard catch Exif.decode(bytes.toSlice()[until length]) as errorOutcome
+        discard catch Exif.decode(bytes.toSlice()[until length]) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error != null)
     }
@@ -82,21 +82,21 @@ func exifFixture(little: bool)->Array!{u8}
 #test
 {
     var bytes = exifFixture(true)
-    exifNumber(&bytes, 42, 8, 4, true)
+    exifNumber(ref bytes, 42, 8, 4, true)
     var cycleOutcome: Swag.Error
-    discard catch Exif.decode(bytes.toSlice()) as cycleOutcome
+    discard catch Exif.decode(bytes.toSlice()) into cycleOutcome
     let cycle = cycleOutcome.value()
     Swag.require(cycle != null)
-    exifNumber(&bytes, 42, 64, 4, true)
-    exifNumber(&bytes, 18, 0xFFFFFFFF, 4, true)
+    exifNumber(ref bytes, 42, 64, 4, true)
+    exifNumber(ref bytes, 18, 0xFFFFFFFF, 4, true)
     var offsetOutcome: Swag.Error
-    discard catch Exif.decode(bytes.toSlice()) as offsetOutcome
+    discard catch Exif.decode(bytes.toSlice()) into offsetOutcome
     let offset = offsetOutcome.value()
     Swag.require(offset != null)
-    exifNumber(&bytes, 18, 50, 4, true)
-    exifNumber(&bytes, 14, 0xFFFFFFFF, 4, true)
+    exifNumber(ref bytes, 18, 50, 4, true)
+    exifNumber(ref bytes, 14, 0xFFFFFFFF, 4, true)
     var countOutcome: Swag.Error
-    discard catch Exif.decode(bytes.toSlice()) as countOutcome
+    discard catch Exif.decode(bytes.toSlice()) into countOutcome
     let count = countOutcome.value()
     Swag.require(count != null)
 }
@@ -105,9 +105,9 @@ func exifFixture(little: bool)->Array!{u8}
 #test
 {
     var bytes = exifFixture(false)
-    exifNumber(&bytes, 34, 0x8825, 2, false)
-    exifNumber(&bytes, 66, 2, 2, false)
-    exifNumber(&bytes, 112, 0, 4, false)
+    exifNumber(ref bytes, 34, 0x8825, 2, false)
+    exifNumber(ref bytes, 66, 2, 2, false)
+    exifNumber(ref bytes, 112, 0, 4, false)
     let properties = expect Exif.decode(bytes.toSlice())
     Swag.require(properties[2].directory == .Gps)
     Swag.require(properties[2].name() == "GPSLatitude" and properties[2].value == "1/0")

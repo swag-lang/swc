@@ -106,7 +106,7 @@ public impl Value
     // Fails when `value` is not valid UTF-8.
     func fromText(value: string)->Value fail
     {
-        if not Utf8.isValid(cast(const [..] u8, value))
+        if not Utf8.isValid(cast([..] const u8, value))
         {
             fail SerializationError{"serialization text is not valid UTF-8"}
         }
@@ -115,7 +115,7 @@ public impl Value
     }
 
     // Creates a byte string by copying the borrowed bytes.
-    func fromBytes(value: const [..] u8)->Value
+    func fromBytes(value: [..] const u8)->Value
     {
         var result: #returntype
         result.kind = .Bytes
@@ -151,7 +151,7 @@ public impl Value
     // Creates an opaque extension value with owned payload bytes.
     //
     // Fails when `typeId` is the all-zero ID.
-    func extension(typeId: Guid128, schemaVersion: u32, payload: const [..] u8)->Value fail
+    func extension(typeId: Guid128, schemaVersion: u32, payload: [..] const u8)->Value fail
     {
         if typeId.isNull()
         {
@@ -170,7 +170,7 @@ public impl Value
     //
     // `kind` must be in the unassigned wire range 13 through 255. Values in the assigned
     // range use their corresponding factory instead.
-    func opaque(kind: u8, payload: const [..] u8)->Value fail
+    func opaque(kind: u8, payload: [..] const u8)->Value fail
     {
         if kind < 13
         {
@@ -253,14 +253,14 @@ public impl Value
         return .textValue
     }
 
-    internal mtd const textBytes()->const [..] u8 fail
+    internal mtd const textBytes()->[..] const u8 fail
     {
         if .kind != .Text
         {
             fail SerializationError{"serialization value is not text"}
         }
 
-        return cast(const [..] u8, .textValue)
+        return cast([..] const u8, .textValue)
     }
 
     // Returns an owned copy of this value's bytes or fails when it has another kind.
@@ -274,7 +274,7 @@ public impl Value
         return .bytesValue
     }
 
-    internal mtd const bytesView()->const [..] u8 fail
+    internal mtd const bytesView()->[..] const u8 fail
     {
         if .kind != .Bytes
         {
@@ -296,7 +296,7 @@ public impl Value
         }
     }
 
-    internal mtd const arrayItems()->const [..] Value fail
+    internal mtd const arrayItems()->[..] const Value fail
     {
         if .kind != .Array
         {
@@ -306,7 +306,7 @@ public impl Value
         return .items.toSlice()
     }
 
-    internal mtd const mapEntries()->const [..] ValueMapEntry fail
+    internal mtd const mapEntries()->[..] const ValueMapEntry fail
     {
         if .kind != .Map
         {
@@ -316,7 +316,7 @@ public impl Value
         return .entries.toSlice()
     }
 
-    internal mtd const recordFields()->const [..] ValueField fail
+    internal mtd const recordFields()->[..] const ValueField fail
     {
         if .kind != .Record
         {
@@ -613,7 +613,7 @@ public impl Value
             fail SerializationError{"serialization record field ID cannot be zero"}
         }
 
-        for &field in .fields
+        for ref field in .fields
         {
             if field.id == id
             {
@@ -656,7 +656,7 @@ public impl Value
             return false
         }
 
-        for &field in .fields
+        for ref field in .fields
         {
             if field.id == id
             {
@@ -670,18 +670,18 @@ public impl Value
     // Returns a borrowed pointer to record field `id`, or null when it is absent.
     //
     // The pointer is invalidated when this record is changed.
-    mtd const findField(id: u32)->const *Value?
+    mtd const findField(id: u32)->maybe *const Value
     {
         if .kind != .Record
         {
             return null
         }
 
-        for &field in .fields
+        for ref field in .fields
         {
             if field.id == id
             {
-                return &field.value
+                return ref field.value
             }
         }
 
@@ -689,7 +689,7 @@ public impl Value
     }
 
     // Returns the complete original wire node when exact float bits need preservation.
-    internal mtd const preservedWireBytes()->const [..] u8
+    internal mtd const preservedWireBytes()->[..] const u8
     {
         return .preservedWire.toSlice()
     }
@@ -700,7 +700,7 @@ public impl Value
     }
 
     // Stores a validated complete TagBin wire node on a freshly decoded value.
-    internal mtd setPreservedWire(bytes: const [..] u8)
+    internal mtd setPreservedWire(bytes: [..] const u8)
     {
         .preservedWire.clear()
         .preservedWire.add(bytes)

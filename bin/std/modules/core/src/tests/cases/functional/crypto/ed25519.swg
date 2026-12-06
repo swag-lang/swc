@@ -67,7 +67,7 @@ func ed25519HexBytes(text: string)->Array!{u8}
 
     var shortSignature: [63] u8
     var lengthError:    Swag.Error
-    discard catch Crypto.ed25519Verify(publicKey, "", shortSignature) as lengthError
+    discard catch Crypto.ed25519Verify(publicKey, "", shortSignature) into lengthError
     Swag.require(lengthError.value() is Errors.BadParameterError)
 }
 
@@ -106,11 +106,11 @@ func ed25519HexBytes(text: string)->Array!{u8}
     var publicKey:      [32] u8
     var signature:      [64] u8
     var publicKeyError: Swag.Error
-    discard catch Crypto.ed25519PublicKey(shortSeed, publicKey) as publicKeyError
+    discard catch Crypto.ed25519PublicKey(shortSeed, publicKey) into publicKeyError
     Swag.require(publicKeyError.value() is Errors.BadParameterError)
 
     var signError: Swag.Error
-    discard catch Crypto.ed25519Sign(shortSeed, "message", signature) as signError
+    discard catch Crypto.ed25519Sign(shortSeed, "message", signature) into signError
     Swag.require(signError.value() is Errors.BadParameterError)
 }
 

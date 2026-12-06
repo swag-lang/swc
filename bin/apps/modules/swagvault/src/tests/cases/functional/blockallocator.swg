@@ -18,7 +18,7 @@ using Core
     Swag.require(second.first == 48 and second.count == 16)
     Swag.require(allocator.freeBlockCount() == 0)
     var fullErrorOutcome: Swag.Error
-    discard catch allocator.allocate() as fullErrorOutcome
+    discard catch allocator.allocate() into fullErrorOutcome
     let fullError = fullErrorOutcome.value()
     Swag.require(fullError != null)
 

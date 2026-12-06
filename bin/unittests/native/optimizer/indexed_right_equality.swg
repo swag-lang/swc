@@ -4,7 +4,7 @@
 // comparison may use memory directly when the byte is not read again.
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func countMatches(bytes: const [*] u8, count: u64, needle: u8)->u64
+func countMatches(bytes: [*] const u8, count: u64, needle: u8)->u64
 {
     var matches = 0_u64
     for index in count
@@ -20,8 +20,8 @@ func countMatches(bytes: const [*] u8, count: u64, needle: u8)->u64
 #test
 {
     var bytes: [7] u8 = [0, 7, 255, 7, 1, 7, 0]
-    Swag.require(countMatches(&bytes[0], 7, 7) == 3)
-    Swag.require(countMatches(&bytes[0], 7, 0) == 2)
-    Swag.require(countMatches(&bytes[0], 7, 9) == 0)
-    Swag.require(countMatches(&bytes[0], 3, 7) == 1)
+    Swag.require(countMatches(ref bytes[0], 7, 7) == 3)
+    Swag.require(countMatches(ref bytes[0], 7, 0) == 2)
+    Swag.require(countMatches(ref bytes[0], 7, 9) == 0)
+    Swag.require(countMatches(ref bytes[0], 3, 7) == 1)
 }

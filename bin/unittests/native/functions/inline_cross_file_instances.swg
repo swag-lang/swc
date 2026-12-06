@@ -33,12 +33,12 @@ impl IndexedBuffers
     Swag.require(InlineCrossFile.Factory.create!{Cell}(20) == 23)
     Swag.require(InlineCrossFile.Factory.create!{s32}(20) == 23)
     var cells: [3] Cell
-    var buffer = InlineCrossFile.Buffer!{Cell}{&cells[0]}
+    var buffer = InlineCrossFile.Buffer!{Cell}{ref cells[0]}
     buffer[1].value = 42
     Swag.require(cells[1].value == 42)
 
     var values  = [1, 5, 7]
-    var numbers = InlineCrossFile.Buffer!{s32}{&values[0]}
+    var numbers = InlineCrossFile.Buffer!{s32}{ref values[0]}
     numbers[2] += buffer[numbers[0]].value
     Swag.require(values[2] == 49)
     var indexed = IndexedBuffers{buffer, numbers}

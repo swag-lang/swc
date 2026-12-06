@@ -15,7 +15,7 @@ struct NonNullCannotCastOpCastBox {}
 impl NonNullCannotCastOpCastBox
 {
     #[Swag.ConstExpr, Swag.Implicit]
-    mtd const opCast()->*NonNullCannotCastItem? => null
+    mtd const opCast()->maybe *NonNullCannotCastItem => null
 }
 
 struct NonNullCannotCastNullableOpCastBox {}
@@ -23,7 +23,7 @@ struct NonNullCannotCastNullableOpCastBox {}
 impl NonNullCannotCastNullableOpCastBox
 {
     #[Swag.Implicit]
-    mtd const opCast()->string? => "present-but-optional"
+    mtd const opCast()->maybe string => "present-but-optional"
 }
 
 func acceptNonNullCannotCast(value: *NonNullCannotCastItem) { discard value }
@@ -74,15 +74,15 @@ func returnNonNullCannotCast()->*NonNullCannotCastItem
 #test
 {
     var item = NonNullCannotCastItem{value: 1}
-    var value: *NonNullCannotCastItem = &item
+    var value: *NonNullCannotCastItem = ref item
     value = null     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 #test
 {
     var item = NonNullCannotCastItem{value: 1}
-    var value: *NonNullCannotCastItem = &item
-    Swag.init(&value)(null)     // swc-expected-error {{sema_err_cannot_cast}}
+    var value: *NonNullCannotCastItem = ref item
+    Swag.init(ref value)(null)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 #test
@@ -92,20 +92,20 @@ func returnNonNullCannotCast()->*NonNullCannotCastItem
 
 #test
 {
-    var nullable: *NonNullCannotCastItem? = null
+    var nullable: maybe *NonNullCannotCastItem = null
     let value:    *NonNullCannotCastItem  = nullable     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
-func clearGuardBinding(slot: *(*s32?))->bool
+func clearGuardBinding(slot: *maybe *s32)->bool
 {
-    slot[] = null
+    deref slot = null
     return true
 }
 
 #test
 {
     var number = 42
-    if var binding: *s32? = &number where clearGuardBinding(&binding)
+    if var binding: maybe *s32 = ref number where clearGuardBinding(ref binding)
     {
         let value: *s32 = binding     // swc-expected-error {{sema_err_cannot_cast}}
         discard value
@@ -147,7 +147,7 @@ func clearGuardBinding(slot: *(*s32?))->bool
     let preboxed: any = cast(any, 0); discard preboxed
 
     // Boxing a typed null pointer also creates a present 'any' value.
-    let nullPointer:  *NonNullCannotCastItem? = null
+    let nullPointer:  maybe *NonNullCannotCastItem = null
     let boxedPointer: any = cast(any, nullPointer)
     #assert(boxedPointer != null)
 }
@@ -168,10 +168,10 @@ func clearGuardBinding(slot: *(*s32?))->bool
 {
     // Identical string bytes under distinct nullability contracts must keep distinct types.
     let legacy:   string  = "same-bytes"
-    let optional: string? = "same-bytes"
+    let optional: maybe string = "same-bytes"
     let required: string  = "same-bytes"
     #assert(#typeof(legacy) == string)
-    #assert(#typeof(optional) == string?)
+    #assert(#typeof(optional) == maybe string)
     #assert(#typeof(required) == string)
 }
 
@@ -180,7 +180,7 @@ func clearGuardBinding(slot: *(*s32?))->bool
     var number = 42
     switch
     {
-    case var binding: *s32? = &number where clearGuardBinding(&binding):
+    case var binding: maybe *s32 = ref number where clearGuardBinding(ref binding):
         let value: *s32 = binding     // swc-expected-error {{sema_err_cannot_cast}}
         discard value
     }

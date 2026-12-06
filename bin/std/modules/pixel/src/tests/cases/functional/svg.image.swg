@@ -8,7 +8,7 @@ using Swag, Core
 {
     var source = Image.create(2, 1, .RGBA8)
     let samples: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
-    Memory.copy(source.pixels.storage(), &samples, 8)
+    Memory.copy(source.pixels.storage(), ref samples, 8)
     let bytes   = expect source.encodeToBytes("embedded.png")
     let svg     = Format.toString("<svg width='32' height='16'><image width='32' height='16' href='data:image/png;base64,%'/></svg>", Base64.encode(bytes.toSlice()))
     let drawing = expect Svg.Drawing.parse(svg.toString())
@@ -26,7 +26,7 @@ using Swag, Core
 {
     var source = Image.create(2, 1, .RGBA8)
     let samples: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
-    Memory.copy(source.pixels.storage(), &samples, 8)
+    Memory.copy(source.pixels.storage(), ref samples, 8)
     let bytes   = expect source.encodeToBytes("embedded.png")
     let svg     = Format.toString("<svg width='64' height='16'><image width='32' height='16' transform='translate(32,0) scale(-1,1)' href='data:image/png;base64,%'/><rect x='32' width='8' height='16' fill='lime' transform='translate(96,0) scale(-1,1)'/></svg>", Base64.encode(bytes.toSlice()))
     let drawing = expect Svg.Drawing.parse(svg.toString())
@@ -46,7 +46,7 @@ using Swag, Core
 {
     var source = Image.create(2, 1, .RGBA8)
     let samples: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
-    Memory.copy(source.pixels.storage(), &samples, 8)
+    Memory.copy(source.pixels.storage(), ref samples, 8)
     let bytes = expect source.encodeToBytes("embedded.png")
     let data  = Base64.encode(bytes.toSlice())
     let svg   = Format.toString("""\
@@ -140,7 +140,7 @@ using Swag, Core
 
     const External = "<svg width='4' height='4'><image width='4' height='4' href='basi2c08.png'/></svg>"
     var errOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(External) as errOutcome
+    discard catch Svg.Drawing.parse(External) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 
@@ -148,7 +148,7 @@ using Swag, Core
     options.externalResourceRoot = unwrap Path.directoryName(getTestDataPath("basi2c08.png").toString())
     const Escape = "<svg width='4' height='4'><image width='4' height='4' href='../basi2c08.png'/></svg>"
     var escapeErrOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(Escape, options) as escapeErrOutcome
+    discard catch Svg.Drawing.parse(Escape, options) into escapeErrOutcome
     let escapeErr = escapeErrOutcome.value()
     Swag.require(escapeErr != null)
 }
@@ -161,7 +161,7 @@ using Swag, Core
     const Samples = [20_u8, 60, 100, 16, 225, 35, 64, 200,
                      120, 10, 240, 127, 1, 128, 254, 230]
 
-    func rasterize(source: const *Image, samples = 1_u8, paired = true)->Image
+    func rasterize(source: *const Image, samples = 1_u8, paired = true)->Image
     {
         let bytes   = expect source.encodeToBytes("embedded.png")
         let svg     = Format.toString("""\
@@ -176,10 +176,10 @@ using Swag, Core
         }
 
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.init()
         defer renderer.end()
-        return drawing.rasterizeWithSampleTileSide(renderer, Width, Height, samples, 48, paired ? &cpu : null)
+        return drawing.rasterizeWithSampleTileSide(renderer, Width, Height, samples, 48, paired ? ref cpu : null)
     }
 
     let source8  = Image.create(2, 2, .RGBA8, Samples)
@@ -190,16 +190,16 @@ using Swag, Core
         words[index] = cast(u16, cast(u32, value) * 257 + 120)
     }
 
-    let eight = rasterize(&source8)
-    let deep  = rasterize(&source16)
+    let eight = rasterize(ref source8)
+    let deep  = rasterize(ref source16)
     Swag.require(eight.isValid() and deep.isValid())
     Swag.require(deep.pixelColor(100, 25).a < 255)
     Swag.require(Memory.compare(eight.pixels.storage(), deep.pixels.storage(), deep.byteCount) == 0)
 
     for samples in [2_u8, 4]
     {
-        let shared   = rasterize(&source16, samples)
-        let separate = rasterize(&source16, samples, paired: false)
+        let shared   = rasterize(ref source16, samples)
+        let separate = rasterize(ref source16, samples, paired: false)
         Swag.require(shared.isValid() and separate.isValid())
         Swag.require(shared.pixelColor(100, 25).a < 255)
         Swag.require(Memory.compare(shared.pixels.storage(), separate.pixels.storage(), separate.byteCount) == 0)

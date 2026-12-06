@@ -3,13 +3,13 @@
 using Core, Core.Math, Pixel, Pdf
 
 // Builds a page holding a single image XObject, drawn over the unit square.
-private func imageDocument(dictionary: string, samples: const [..] u8)->Document
+private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 {
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, dictionary, samples)
+    addStreamObject(ref extra, 5, dictionary, samples)
 
     let content = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
 }
 
 // Untagged pixels retain their order as None and Up rows compact into the input buffer.
@@ -407,11 +407,11 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 #test
 {
     var extra: Array!{u8}
-    addStreamObject(&extra, 6, "/N 3", cast(const [..] u8, "profile bytes ignored"))
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace [/ICCBased 6 0 R] /BitsPerComponent 8", [10_u8, 20, 30])
+    addStreamObject(ref extra, 6, "/N 3", cast([..] const u8, "profile bytes ignored"))
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace [/ICCBased 6 0 R] /BitsPerComponent 8", [10_u8, 20, 30])
 
     let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelColor(0, 0).r == 10 and
                  image.pixelColor(0, 0).g == 20 and
@@ -423,10 +423,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 {
     let samples: [1] u8 = [0b0100_0000]
     var extra:   Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ImageMask true", samples)
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ImageMask true", samples)
 
     let content  = "q 1 0 0 rg 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .RGBA8)
 
@@ -440,18 +440,18 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 {
     const Samples = [0x55_u8, 0xAA]
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Decode [1 0]", Samples)
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Decode [1 0]", Samples)
     let content = "8 0 0 2 0 0 cm 1 0 0 rg /Mask Do 0 1 0 rg /Mask Do 1 0 0 rg /Mask Do"
-    let bytes   = singlePagePdf("/XObject << /Mask 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes   = singlePagePdf("/XObject << /Mask 5 0 R >>", cast([..] const u8, content), objects.toSlice())
     var parser:   PdfParser
     var metadata: Metadata
     var sources:  Array!{PageSource}
     parser.bytes = bytes.toSlice()
-    expect indexDocument(&parser, &metadata, &sources)
+    expect indexDocument(ref parser, ref metadata, ref sources)
 
     for 2
     {
-        let page = expect decodePage(&parser, sources[0], .Complete)
+        let page = expect decodePage(ref parser, sources[0], .Complete)
         Swag.require(page.items.count == 3 and
                      parser.stencilPlanes.count == 1 and
                      parser.tintedStencils.count == 2)
@@ -489,9 +489,9 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
         }
 
         var extra: Array!{u8}
-        addStreamObject(&extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ImageMask true", width).toString(), samples[0 until rowBytes * 2])
+        addStreamObject(ref extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ImageMask true", width).toString(), samples[0 until rowBytes * 2])
         let content  = "q 1 0.5 0 rg 10 0 0 10 0 0 cm /Im0 Do Q"
-        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         for y in 2
         {
@@ -505,9 +505,9 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 5 /Height 1 /ImageMask true /Decode [0.25 0.75]", [0x50_u8])
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 5 /Height 1 /ImageMask true /Decode [0.25 0.75]", [0x50_u8])
     let content  = "q 1 0.5 0 rg 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     for x in 5
     {
@@ -525,9 +525,9 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 2048 /Height 1 /ImageMask true", samples)
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 2048 /Height 1 /ImageMask true", samples)
     let content  = "q 1 0 0 rg 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     for x in 2048
     {
@@ -554,10 +554,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     for decode in ["", "/Decode [1 0]"]
     {
         var extra: Array!{u8}
-        addStreamObject(&extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width 2048 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 %", decode).toString(), bits)
-        addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 2048 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
+        addStreamObject(ref extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width 2048 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 %", decode).toString(), bits)
+        addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 2048 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
         let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         for x in 2048
         {
@@ -569,10 +569,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 
     let rows:  [6] u8 = [0xAA, 0xF0, 0x80, 0x55, 0x0F, 0x00]
     var extra: Array!{u8}
-    addStreamObject(&extra, 6, "/Type /XObject /Subtype /Image /Width 17 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1", rows)
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 17 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples[0 until 34])
+    addStreamObject(ref extra, 6, "/Type /XObject /Subtype /Image /Width 17 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1", rows)
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 17 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples[0 until 34])
     let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     for y in 2
     {
@@ -588,11 +588,11 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 #test
 {
     var extra: Array!{u8}
-    addStreamObject(&extra, 6, "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", [0_u8, 255])
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 4 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", [10_u8, 20, 30, 40])
+    addStreamObject(ref extra, 6, "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", [0_u8, 255])
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 4 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", [10_u8, 20, 30, 40])
 
     let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .RGBA8)
     Swag.require(image.pixelColor(0, 0).a == 0 and image.pixelColor(1, 0).a == 0)
@@ -616,10 +616,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
         }
 
         var extra: Array!{u8}
-        addStreamObject(&extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", width).toString(), coverage[0 until width * 2])
-        addStreamObject(&extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Mask [0 255 0 255 0 255] /SMask 6 0 R", width).toString(), samples[0 until width * 6])
+        addStreamObject(ref extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", width).toString(), coverage[0 until width * 2])
+        addStreamObject(ref extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Mask [0 255 0 255 0 255] /SMask 6 0 R", width).toString(), samples[0 until width * 6])
         let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         for y in 2
         {
@@ -650,10 +650,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
         for width in [15_u64, 16, 17, 256]
         {
             var extra: Array!{u8}
-            addStreamObject(&extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 %", width, decode).toString(), samples[0 until width])
-            addStreamObject(&extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", width).toString(), colors[0 until width])
+            addStreamObject(ref extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 %", width, decode).toString(), samples[0 until width])
+            addStreamObject(ref extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", width).toString(), colors[0 until width])
             let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-            let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+            let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
             let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
             for i in width
             {
@@ -718,10 +718,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     let coverage: [4] u8  = [0, 64, 128, 255]
     let samples:  [15] u8 = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
     var extra:    Array!{u8}
-    addStreamObject(&extra, 6, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", coverage)
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 5 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
+    addStreamObject(ref extra, 6, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", coverage)
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 5 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
     let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     for y in 3
     {
@@ -733,9 +733,9 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 
     let larger:  [15] u8 = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210]
     var reduced: Array!{u8}
-    addStreamObject(&reduced, 6, "/Type /XObject /Subtype /Image /Width 5 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8", larger)
-    addStreamObject(&reduced, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples[0 until 6])
-    let reducedDocument = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), reduced.toSlice()).toSlice())
+    addStreamObject(ref reduced, 6, "/Type /XObject /Subtype /Image /Width 5 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8", larger)
+    addStreamObject(ref reduced, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples[0 until 6])
+    let reducedDocument = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), reduced.toSlice()).toSlice())
     let reducedImage    = unwrap onlyItem(reducedDocument.pages[0], .Image).imageValue()
     for y in 2
     {
@@ -768,10 +768,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
         }
 
         var extra: Array!{u8}
-        addStreamObject(&extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", sourceWidth).toString(), coverage[0 until sourceWidth * 2])
-        addStreamObject(&extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", targetWidth).toString(), samples[0 until targetWidth * 2])
+        addStreamObject(ref extra, 6, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", sourceWidth).toString(), coverage[0 until sourceWidth * 2])
+        addStreamObject(ref extra, 5, Format.toString("/Type /XObject /Subtype /Image /Width % /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", targetWidth).toString(), samples[0 until targetWidth * 2])
         let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+        let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         for y in 2
         {
@@ -835,9 +835,9 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     }
 
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 257 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [0.07 0.86 0.93 0.49 -0.17 1.08] /Mask [31 40 50 59 91 100]", samples)
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 257 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [0.07 0.86 0.93 0.49 -0.17 1.08] /Mask [31 40 50 59 91 100]", samples)
     const Content = "q 257 0 0 2 0 0 cm /Image Do Q"
-    let source   = singlePagePdf("/XObject << /Image 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+    let source   = singlePagePdf("/XObject << /Image 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
     let document = expect Document.decode(source.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     for i in Width * Height
@@ -869,9 +869,9 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 #test
 {
     var content: Array!{u8}
-    content.add(cast(const [..] u8, "q 20 0 0 10 0 0 cm BI /W 2 /H 1 /CS /RGB /BPC 8 ID "))
+    content.add(cast([..] const u8, "q 20 0 0 10 0 0 cm BI /W 2 /H 1 /CS /RGB /BPC 8 ID "))
     content.add([255_u8, 0, 0, 0, 0, 255])
-    content.add(cast(const [..] u8, " EI Q"))
+    content.add(cast([..] const u8, " EI Q"))
 
     let document = expect Document.decode(singlePagePdf("", content.toSlice(), "").toSlice())
     let item     = onlyItem(document.pages[0], .Image)
@@ -896,8 +896,8 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(reader.pageCount() == 1)
     var page = expect reader.loadPage(0)
 
-    var fax:   const *Image?
-    var photo: const *Image?
+    var fax:   maybe *const Image
+    var photo: maybe *const Image
     for item in page.items where item.kind == .Image
     {
         let image = unwrap item.imageValue()
@@ -951,10 +951,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     let jpeg    = expect Image.decode("photo.jpg", bytes.toSlice())
 
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 7 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /SMask 6 0 R", bytes.toSlice())
-    addStreamObject(&extra, 6, "/Type /XObject /Subtype /Image /Width 7 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", mask)
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 7 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /SMask 6 0 R", bytes.toSlice())
+    addStreamObject(ref extra, 6, "/Type /XObject /Subtype /Image /Width 7 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", mask)
     let content  = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice())
+    let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice())
     let document = expect Document.decode(pdf.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .RGBA8 and image.width == Width and image.height == Height)
@@ -973,12 +973,12 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 #test
 {
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode", [0_u8, 0])
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode", [0_u8, 0])
 
     let content = "q 10 0 0 10 0 0 cm /Im0 Do Q"
-    let bytes   = singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice())
+    let bytes   = singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice())
     var codecErrorOutcome: Swag.Error
-    discard catch Document.decode(bytes.toSlice()) as codecErrorOutcome
+    discard catch Document.decode(bytes.toSlice()) into codecErrorOutcome
     let codecError = codecErrorOutcome.value()
     Swag.require(codecError != null)
 }
@@ -1268,10 +1268,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 
     // Identical source bytes with different ink directions must stay distinct in the writer.
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dictionary, jpeg.toSlice())
-    addStreamObject(&objects, 6, inverted.toString(), jpeg.toSlice())
+    addStreamObject(ref objects, 5, Dictionary, jpeg.toSlice())
+    addStreamObject(ref objects, 6, inverted.toString(), jpeg.toSlice())
     let content        = "q 11 0 0 13 0 0 cm /A Do Q q 11 0 0 13 12 0 cm /B Do Q"
-    let combinedSource = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let combinedSource = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R >>", cast([..] const u8, content), objects.toSlice())
     let combined       = expect Document.decode(combinedSource.toSlice())
     let combinedBytes  = expect combined.encode()
     let combinedRead   = expect Document.decode(combinedBytes.toSlice())
@@ -1460,12 +1460,12 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     const FirstPalette    = "/ColorSpace [/Indexed /DeviceRGB 2 <FF0000 00FF00 0000FF>]"
     const SecondPalette   = "/ColorSpace [/Indexed /DeviceRGB 2 8 0 R]"
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, Format.toString("% %", ImageDictionary, FirstPalette).toString(), packed.toSlice())
-    addStreamObject(&extra, 6, Format.toString("% %", ImageDictionary, SecondPalette).toString(), packed.toSlice())
-    addStreamObject(&extra, 7, Format.toString("% %", ImageDictionary, FirstPalette).toString(), packed.toSlice())
-    addStreamObject(&extra, 8, "", [0_u8, 0, 255, 255, 0, 0, 0, 255, 0])
+    addStreamObject(ref extra, 5, Format.toString("% %", ImageDictionary, FirstPalette).toString(), packed.toSlice())
+    addStreamObject(ref extra, 6, Format.toString("% %", ImageDictionary, SecondPalette).toString(), packed.toSlice())
+    addStreamObject(ref extra, 7, Format.toString("% %", ImageDictionary, FirstPalette).toString(), packed.toSlice())
+    addStreamObject(ref extra, 8, "", [0_u8, 0, 255, 255, 0, 0, 0, 255, 0])
     let commands = "q 7 0 0 16 0 0 cm /Im0 Do Q q 7 0 0 16 7 0 cm /Im1 Do Q q 7 0 0 16 14 0 cm /Im2 Do Q"
-    let fixture  = singlePagePdf("/XObject << /Im0 5 0 R /Im1 6 0 R /Im2 7 0 R >>", cast(const [..] u8, commands), extra.toSlice())
+    let fixture  = singlePagePdf("/XObject << /Im0 5 0 R /Im1 6 0 R /Im2 7 0 R >>", cast([..] const u8, commands), extra.toSlice())
     let source   = expect Document.decode(fixture.toSlice())
     let encoded  = expect source.encode()
     let saved    = expect Document.decode(encoded.toSlice())
@@ -1523,7 +1523,7 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     later.addText("\u0416", 2, 2, 8)
     document.addPage(#move later)
     var outcome: Swag.Error
-    catch { try document.save(path) } as outcome
+    catch { try document.save(path) } into outcome
     Swag.require(outcome.value() is Core.Errors.UnsupportedFormatError)
     let surviving = expect File.readAllBytes(path)
     Swag.require(Slice.equals(encoded.toSlice(), surviving.toSlice()))
@@ -1541,10 +1541,10 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     var zlib:  Compress.ZLib
     let bytes = expect zlib.compress(samples)
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", bytes.toSlice())
-    addStreamObject(&extra, 6, "/Type /XObject /Subtype /Image /Width 8 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", bytes.toSlice())
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", bytes.toSlice())
+    addStreamObject(ref extra, 6, "/Type /XObject /Subtype /Image /Width 8 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", bytes.toSlice())
     let commands = "q 5 0 0 5 0 0 cm /Im0 Do Q q 5 0 0 5 5 0 cm /Im1 Do Q"
-    let fixture  = singlePagePdf("/XObject << /Im0 5 0 R /Im1 6 0 R >>", cast(const [..] u8, commands), extra.toSlice())
+    let fixture  = singlePagePdf("/XObject << /Im0 5 0 R /Im1 6 0 R >>", cast([..] const u8, commands), extra.toSlice())
     let source   = expect Document.decode(fixture.toSlice())
     let encoded  = expect source.encode()
     let saved    = expect Document.decode(encoded.toSlice())
@@ -1599,14 +1599,14 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "%PDF-1.7\n"))
-    addObject(&bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    addObject(&bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>")
-    addObject(&bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Resources << /ColorSpace << /Shared /DeviceGray >> /XObject << /Im 6 0 R >> >> /Contents 5 0 R >>")
-    addObject(&bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Resources << /ColorSpace << /Shared /DeviceRGB >> /XObject << /Im 6 0 R >> >> /Contents 5 0 R >>")
-    addStreamObject(&bytes, 5, "", cast(const [..] u8, "q 10 0 0 10 0 0 cm /Im Do Q"))
-    addStreamObject(&bytes, 6, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /Shared /BitsPerComponent 8", [52_u8, 69, 101])
-    bytes.add(cast(const [..] u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+    bytes.add(cast([..] const u8, "%PDF-1.7\n"))
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>")
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Resources << /ColorSpace << /Shared /DeviceGray >> /XObject << /Im 6 0 R >> >> /Contents 5 0 R >>")
+    addObject(ref bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Resources << /ColorSpace << /Shared /DeviceRGB >> /XObject << /Im 6 0 R >> >> /Contents 5 0 R >>")
+    addStreamObject(ref bytes, 5, "", cast([..] const u8, "q 10 0 0 10 0 0 cm /Im Do Q"))
+    addStreamObject(ref bytes, 6, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /Shared /BitsPerComponent 8", [52_u8, 69, 101])
+    bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
 
     let document = expect Document.decode(bytes.toSlice())
     let gray     = unwrap document.pages[0].items[0].imageValue()

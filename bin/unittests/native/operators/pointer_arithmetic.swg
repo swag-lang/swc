@@ -12,7 +12,7 @@ alias PointerArithmeticStrictU8     = u8
 #test
 {
     var x0: s32
-    var p:  [*]s32 = cast([*]s32, &x0)
+    var p:  [*]s32 = cast([*]s32, ref x0)
 
     var off1: u8 = 1
 
@@ -41,19 +41,19 @@ alias PointerArithmeticStrictU8     = u8
     Swag.require((p - c2) == 1)
 }
 
-#assert(#typeof(cast([*] s32?, null) - cast([*] s32?, null)) == s64)
+#assert(#typeof(cast(maybe [*] s32, null) - cast(maybe [*] s32, null)) == s64)
 
 #test
 {
     var data: [5] s32 = [10, 20, 30, 40, 50]
-    let base = cast([*] s32, &data[0])
+    let base = cast([*] s32, ref data[0])
     let p2   = base + 2
     let p4   = 4 + base
     let p1   = p4 - 3
 
-    Swag.require(p2[] == 30)
-    Swag.require(p4[] == 50)
-    Swag.require(p1[] == 20)
+    Swag.require(deref p2 == 30)
+    Swag.require(deref p4 == 50)
+    Swag.require(deref p1 == 20)
     Swag.require((p4 - base) == 4)
     Swag.require((p2 - p1) == 1)
 }
@@ -61,7 +61,7 @@ alias PointerArithmeticStrictU8     = u8
 #test
 {
     var data: [4] u8 = [0, 1, 2, 3]
-    var ptr = cast([*] u8, &data[0])
+    var ptr = cast([*] u8, ref data[0])
     ptr += 1_u8
     Swag.require(ptr[0] == 1_u8)
     Swag.require(ptr[1] == 2_u8)
@@ -72,14 +72,14 @@ alias PointerArithmeticStrictU8     = u8
 #test
 {
     var data: [5] s32 = [10, 20, 30, 40, 50]
-    let base = cast(PointerArithmeticStrictS32Ptr, &data[0])
+    let base = cast(PointerArithmeticStrictS32Ptr, ref data[0])
     let p2   = base + 2
     let p4   = 4 + base
     let p1   = p4 - 3
 
-    Swag.require(cast(const *s32, p2)[] == 30)
-    Swag.require(cast(const *s32, p4)[] == 50)
-    Swag.require(cast(const *s32, p1)[] == 20)
+    Swag.require(deref cast(*const s32, p2) == 30)
+    Swag.require(deref cast(*const s32, p4) == 50)
+    Swag.require(deref cast(*const s32, p1) == 20)
     Swag.require((p4 - base) == 4)
     Swag.require((p2 - p1) == 1)
 }
@@ -87,7 +87,7 @@ alias PointerArithmeticStrictU8     = u8
 #test
 {
     var data: [4] u8 = [0, 1, 2, 3]
-    var ptr = cast(PointerArithmeticStrictU8Ptr, &data[0])
+    var ptr = cast(PointerArithmeticStrictU8Ptr, ref data[0])
     ptr += 1_u8
     Swag.require(cast([*] u8, ptr)[0] == 1_u8)
     Swag.require(cast([*] u8, ptr)[1] == 2_u8)
@@ -99,10 +99,10 @@ alias PointerArithmeticStrictU8     = u8
 {
     var data: [256] u8
     data[255] = 42
-    var ptr    = cast([*] u8, &data[0])
+    var ptr    = cast([*] u8, ref data[0])
     let offset = cast(PointerArithmeticStrictU8, 255)
     ptr += offset
-    Swag.require(ptr[] == 42)
+    Swag.require(deref ptr == 42)
     ptr -= offset
     Swag.require(ptr[255] == 42)
 }

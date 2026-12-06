@@ -22,7 +22,7 @@ func readRune(ok: bool)->rune fail
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect readRune(true))
-    catch { value = try readRune(true) } as errOutcome
+    catch { value = try readRune(true) } into errOutcome
     let err = errOutcome.value()
     Swag.require(err == null)
     Swag.require(value == 'é'_rune)
@@ -32,7 +32,7 @@ func readRune(ok: bool)->rune fail
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect readRune(false))
-    catch { value = try readRune(false) } as errOutcome
+    catch { value = try readRune(false) } into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(cast(u32, value) == 0)

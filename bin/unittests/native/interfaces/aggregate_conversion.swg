@@ -23,16 +23,16 @@ func read(holder: *Holder)->u32 => holder.item.value()
 #test
 {
     var value  = Value{37}
-    var holder = Holder{item: &value}
+    var holder = Holder{item: ref value}
     Swag.require(holder.count == 0)
-    Swag.require(read(&holder) == 37)
+    Swag.require(read(ref holder) == 37)
 }
 
 #test
 {
     var first  = Value{17}
     var second = Value{29}
-    var holders: [2] IValue = [&first, &second]
+    var holders: [2] IValue = [ref first, ref second]
     Swag.require(holders[0].value() == 17)
     Swag.require(holders[1].value() == 29)
 }
@@ -41,21 +41,21 @@ func read(holder: *Holder)->u32 => holder.item.value()
 {
     var first  = Value{17}
     var second = Value{29}
-    let holders: const [..] IValue = [&first, &second]
+    let holders: [..] const IValue = [ref first, ref second]
     Swag.require(holders[0].value() == 17)
     Swag.require(holders[1].value() == 29)
 }
 
 struct OptionalHolder
 {
-    item: IValue?
+    item: maybe IValue
 }
 
 #test
 {
     var value      = Value{43}
-    var named: OptionalHolder = OptionalHolder{item: &value}
-    var positional = OptionalHolder{&value}
+    var named: OptionalHolder = OptionalHolder{item: ref value}
+    var positional = OptionalHolder{ref value}
     Swag.require(named.item!.value() == 43)
     Swag.require(positional.item!.value() == 43)
 }
@@ -74,7 +74,7 @@ struct CallbackHolder
 #[Swag.NoInline]
 func runtimeNumber()->u32 => 51
 
-struct MessageBase { message: string? }
+struct MessageBase { message: maybe string }
 struct Message { using base: MessageBase }
 
 #test
@@ -89,12 +89,12 @@ struct Message { using base: MessageBase }
     let number                = runtimeNumber()
     var holder                = BoxHolder{value: number}
     var array: [1] any        = [number]
-    let slice: const [..] any = [number]
+    let slice: [..] const any = [number]
     Swag.require(assume cast(u32, holder.value) == 51)
     Swag.require(assume cast(u32, array[0]) == 51)
     Swag.require(assume cast(u32, slice[0]) == 51)
     Swag.require(holder.tail == 0)
 
-    let callback = CallbackHolder{callback: &runtimeNumber}
+    let callback = CallbackHolder{callback: ref runtimeNumber}
     Swag.require(callback.callback() == 51)
 }

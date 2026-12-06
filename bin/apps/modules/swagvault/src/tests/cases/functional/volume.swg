@@ -19,18 +19,18 @@ func raiseCryptoBatchTestError(marker: u32) fail
 {
     var keys: Crypto.Keys
     var records, plain: Array!{u8}
-    var batch = CryptoBatch{keys: &keys, records: records.toSlice(), plain: plain.toSlice()}
+    var batch = CryptoBatch{keys: ref keys, records: records.toSlice(), plain: plain.toSlice()}
     var task: Swag.Task
-    task.submit(func|&batch|()
+    task.submit(func|ref batch|()
     {
         scope
         {
-            catch raiseCryptoBatchTestError(17) { batch.keepFirstError(Swag.err) }
+            catch raiseCryptoBatchTestError(17) as e { batch.keepFirstError(e) }
         }
 
         scope
         {
-            catch raiseCryptoBatchTestError(23) { batch.keepFirstError(Swag.err) }
+            catch raiseCryptoBatchTestError(23) as e { batch.keepFirstError(e) }
         }
     })
     task.wait()
@@ -38,7 +38,7 @@ func raiseCryptoBatchTestError(marker: u32) fail
     var retained = batch.error
     batch.error.reset()
     var failureOutcome: Swag.Error
-    catch retained.raise() as failureOutcome
+    catch retained.raise() into failureOutcome
     let failure = failureOutcome.value()
     Swag.require(failure is CryptoBatchTestError)
     if failure is CryptoBatchTestError as typed
@@ -48,14 +48,14 @@ func raiseCryptoBatchTestError(marker: u32) fail
     }
 
     var emptyOutcome: Swag.Error
-    catch batch.error.raise() as emptyOutcome
+    catch batch.error.raise() into emptyOutcome
     let empty = emptyOutcome.value()
     Swag.require(empty == null)
 }
 
-func testPassword()->const [..] u8  => "correct horse battery staple"
-func wrongPassword()->const [..] u8 => "wrong password"
-func emptyBytes()->const [..] u8    => ""
+func testPassword()->[..] const u8  => "correct horse battery staple"
+func wrongPassword()->[..] const u8 => "wrong password"
+func emptyBytes()->[..] const u8    => ""
 
 func testContainerPath(tag: string)->String
 {
@@ -63,10 +63,10 @@ func testContainerPath(tag: string)->String
     return Path.combine(temp, Format.toString("vault_%_%.bin", tag, Guid64.random()))
 }
 
-func rejectsPassword(path: string, password: const [..] u8)->bool
+func rejectsPassword(path: string, password: [..] const u8)->bool
 {
     var openErrorOutcome: Swag.Error
-    discard catch Volume.open(path, password) as openErrorOutcome
+    discard catch Volume.open(path, password) into openErrorOutcome
     let openError = openErrorOutcome.value()
     return openError != null
 }
@@ -131,8 +131,8 @@ func flipHeaderByte(path: string, slot: u64)
     flipByteAt(path, HeaderAreaOffset + slot * HeaderSlotSize + HeaderRecordPrefixSize)
 }
 
-func secondPassword()->const [..] u8 => "a second way in entirely"
-func thirdPassword()->const [..] u8  => "yet another passphrase!!"
+func secondPassword()->[..] const u8 => "a second way in entirely"
+func thirdPassword()->[..] const u8  => "yet another passphrase!!"
 
 // A container large enough to hold more metadata than one header slot can.
 func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
@@ -240,8 +240,8 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     Swag.require(readComplete)
     var expectedLocator = expect Crypto.recordLocator(volume.keys.locator, HeaderLocatorKind, volume.activeSlot)
     Swag.require(Core.Crypto.constantTimeEqual(storedLocator[until HeaderLocatorCheckSize], expectedLocator[until HeaderLocatorCheckSize]))
-    let encodedSize     = Crypto.load32(&storedLocator[HeaderLocatorCheckSize])
-    let locatorMask     = Crypto.load32(&expectedLocator[HeaderLocatorCheckSize])
+    let encodedSize     = Crypto.load32(ref storedLocator[HeaderLocatorCheckSize])
+    let locatorMask     = Crypto.load32(ref expectedLocator[HeaderLocatorCheckSize])
     let storedPlainSize = encodedSize ^ locatorMask
     Swag.require(storedPlainSize and storedPlainSize <= HeaderPlainSize)
     Core.Crypto.secureClear(expectedLocator)
@@ -390,68 +390,68 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     let readOnlyId = expect volume.createNode("\\readonly.bin", false, FileAttributeReadOnly, emptyBytes())
 
     var duplicateErrorOutcome: Swag.Error
-    discard catch volume.createNode("\\FOLDER", true, 0, emptyBytes()) as duplicateErrorOutcome
+    discard catch volume.createNode("\\FOLDER", true, 0, emptyBytes()) into duplicateErrorOutcome
     let duplicateError = duplicateErrorOutcome.value()
     Swag.require(duplicateError != null)
     var parentErrorOutcome: Swag.Error
-    discard catch volume.createNode("\\missing\\file", false, 0, emptyBytes()) as parentErrorOutcome
+    discard catch volume.createNode("\\missing\\file", false, 0, emptyBytes()) into parentErrorOutcome
     let parentError = parentErrorOutcome.value()
     Swag.require(parentError != null)
     var nameErrorOutcome: Swag.Error
-    discard catch volume.createNode("\\.", false, 0, emptyBytes()) as nameErrorOutcome
+    discard catch volume.createNode("\\.", false, 0, emptyBytes()) into nameErrorOutcome
     let nameError = nameErrorOutcome.value()
     Swag.require(nameError != null)
     var notDirectoryErrorOutcome: Swag.Error
-    discard catch volume.createNode("\\readonly.bin\\child", false, 0, emptyBytes()) as notDirectoryErrorOutcome
+    discard catch volume.createNode("\\readonly.bin\\child", false, 0, emptyBytes()) into notDirectoryErrorOutcome
     let notDirectoryError = notDirectoryErrorOutcome.value()
     Swag.require(notDirectoryError != null)
 
     let data:   [1] u8 = [7]
     var output: [1] u8
     var readOnlyErrorOutcome: Swag.Error
-    discard catch volume.writeNode(readOnlyId, 0, data, false, false) as readOnlyErrorOutcome
+    discard catch volume.writeNode(readOnlyId, 0, data, false, false) into readOnlyErrorOutcome
     let readOnlyError = readOnlyErrorOutcome.value()
     Swag.require(readOnlyError != null)
     var readDirectoryErrorOutcome: Swag.Error
-    discard catch volume.readNode(folderId, 0, output) as readDirectoryErrorOutcome
+    discard catch volume.readNode(folderId, 0, output) into readDirectoryErrorOutcome
     let readDirectoryError = readDirectoryErrorOutcome.value()
     Swag.require(readDirectoryError != null)
     var writeDirectoryErrorOutcome: Swag.Error
-    discard catch volume.writeNode(folderId, 0, data, false, false) as writeDirectoryErrorOutcome
+    discard catch volume.writeNode(folderId, 0, data, false, false) into writeDirectoryErrorOutcome
     let writeDirectoryError = writeDirectoryErrorOutcome.value()
     Swag.require(writeDirectoryError != null)
     var resizeDirectoryErrorOutcome: Swag.Error
-    discard catch volume.resizeNode(folderId, 1) as resizeDirectoryErrorOutcome
+    discard catch volume.resizeNode(folderId, 1) into resizeDirectoryErrorOutcome
     let resizeDirectoryError = resizeDirectoryErrorOutcome.value()
     Swag.require(resizeDirectoryError != null)
     var nonEmptyErrorOutcome: Swag.Error
-    discard catch volume.deleteNode(folderId) as nonEmptyErrorOutcome
+    discard catch volume.deleteNode(folderId) into nonEmptyErrorOutcome
     let nonEmptyError = nonEmptyErrorOutcome.value()
     Swag.require(nonEmptyError != null)
     var rootDeleteErrorOutcome: Swag.Error
-    discard catch volume.deleteNode(1) as rootDeleteErrorOutcome
+    discard catch volume.deleteNode(1) into rootDeleteErrorOutcome
     let rootDeleteError = rootDeleteErrorOutcome.value()
     Swag.require(rootDeleteError != null)
     var rootRenameErrorOutcome: Swag.Error
-    discard catch volume.renameNode(1, "\\root", false) as rootRenameErrorOutcome
+    discard catch volume.renameNode(1, "\\root", false) into rootRenameErrorOutcome
     let rootRenameError = rootRenameErrorOutcome.value()
     Swag.require(rootRenameError != null)
     var cycleErrorOutcome: Swag.Error
-    discard catch volume.renameNode(folderId, "\\folder\\nested\\moved", false) as cycleErrorOutcome
+    discard catch volume.renameNode(folderId, "\\folder\\nested\\moved", false) into cycleErrorOutcome
     let cycleError = cycleErrorOutcome.value()
     Swag.require(cycleError != null)
 
     let firstId  = expect volume.createNode("\\first.bin", false, 0, emptyBytes())
     let secondId = expect volume.createNode("\\second.bin", false, 0, emptyBytes())
     var collisionErrorOutcome: Swag.Error
-    discard catch volume.renameNode(firstId, "\\second.bin", false) as collisionErrorOutcome
+    discard catch volume.renameNode(firstId, "\\second.bin", false) into collisionErrorOutcome
     let collisionError = collisionErrorOutcome.value()
     Swag.require(collisionError != null)
     expect volume.renameNode(firstId, "\\second.bin", true)
     Swag.require(volume.nodeById(secondId) == null)
     Swag.require(volume.resolve("\\second.bin")!.id == firstId)
     var typeErrorOutcome: Swag.Error
-    discard catch volume.renameNode(firstId, "\\folder", true) as typeErrorOutcome
+    discard catch volume.renameNode(firstId, "\\folder", true) into typeErrorOutcome
     let typeError = typeErrorOutcome.value()
     Swag.require(typeError != null)
 
@@ -494,7 +494,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
 
     var sizeErrorOutcome: Swag.Error
     var smallAttempt:     #decltype(expect Volume.create(path, testPassword(), MinimumSize - 1))
-    catch { smallAttempt = try Volume.create(path, testPassword(), MinimumSize - 1) } as sizeErrorOutcome
+    catch { smallAttempt = try Volume.create(path, testPassword(), MinimumSize - 1) } into sizeErrorOutcome
     let sizeError = sizeErrorOutcome.value()
     smallAttempt.close()
     Swag.require(sizeError != null)
@@ -504,19 +504,19 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     original.close()
     var duplicateErrorOutcome: Swag.Error
     var duplicate: #decltype(expect Volume.create(path, testPassword(), MinimumSize))
-    catch { duplicate = try Volume.create(path, testPassword(), MinimumSize) } as duplicateErrorOutcome
+    catch { duplicate = try Volume.create(path, testPassword(), MinimumSize) } into duplicateErrorOutcome
     let duplicateError = duplicateErrorOutcome.value()
     duplicate.close()
     Swag.require(duplicateError != null)
     Swag.require(File.exists(path))
 
     var openEmptyErrorOutcome: Swag.Error
-    discard catch Volume.open(path, emptyBytes()) as openEmptyErrorOutcome
+    discard catch Volume.open(path, emptyBytes()) into openEmptyErrorOutcome
     let openEmptyError = openEmptyErrorOutcome.value()
     Swag.require(openEmptyError != null)
     let missingPath = testContainerPath("missing")
     var missingErrorOutcome: Swag.Error
-    discard catch Volume.open(missingPath, testPassword()) as missingErrorOutcome
+    discard catch Volume.open(missingPath, testPassword()) into missingErrorOutcome
     let missingError = missingErrorOutcome.value()
     Swag.require(missingError != null)
 
@@ -795,7 +795,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     Swag.require(viaThird.resolve("\\secret.bin") != null)
 
     var sameSlotErrorOutcome: Swag.Error
-    discard catch viaThird.removePassword(thirdPassword(), thirdPassword()) as sameSlotErrorOutcome
+    discard catch viaThird.removePassword(thirdPassword(), thirdPassword()) into sameSlotErrorOutcome
     let sameSlotError = sameSlotErrorOutcome.value()
     Swag.require(sameSlotError != null)
     switch sameSlotError
@@ -815,16 +815,16 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     // The last remaining password cannot be removed: a container no password
     // opens is unrecoverable.
     var lastErrorOutcome: Swag.Error
-    discard catch last.removePassword(thirdPassword(), secondPassword()) as lastErrorOutcome
+    discard catch last.removePassword(thirdPassword(), secondPassword()) into lastErrorOutcome
     let lastError = lastErrorOutcome.value()
     Swag.require(lastError != null)
 
     var duplicateErrorOutcome: Swag.Error
-    discard catch last.addPassword(thirdPassword()) as duplicateErrorOutcome
+    discard catch last.addPassword(thirdPassword()) into duplicateErrorOutcome
     let duplicateError = duplicateErrorOutcome.value()
     Swag.require(duplicateError != null)
     var wrongCurrentErrorOutcome: Swag.Error
-    discard catch last.changePassword(secondPassword(), testPassword()) as wrongCurrentErrorOutcome
+    discard catch last.changePassword(secondPassword(), testPassword()) into wrongCurrentErrorOutcome
     let wrongCurrentError = wrongCurrentErrorOutcome.value()
     Swag.require(wrongCurrentError != null)
     last.close()
@@ -851,7 +851,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
 
     var reopened = expect Volume.open(path, testPassword())
     var error: Swag.Error
-    catch reopened.removePassword(testPassword(), secondPassword()) as error
+    catch reopened.removePassword(testPassword(), secondPassword()) into error
     let removalError = error.value()
     Swag.require(removalError != null)
     switch removalError
@@ -925,7 +925,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     Swag.require(progress.counts().ratio() == 0)
     Swag.require(not progress.isCanceled())
 
-    var volume = expect Volume.create(path, testPassword(), MinimumSize, &progress)
+    var volume = expect Volume.create(path, testPassword(), MinimumSize, ref progress)
     volume.close()
     Swag.require(progress.counts().ratio() == 1)
 }
@@ -942,8 +942,8 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     Swag.require(progress.isCanceled())
 
     var cancelErrorOutcome: Swag.Error
-    var stopped: #decltype(expect Volume.create(path, testPassword(), MinimumSize, &progress))
-    catch { stopped = try Volume.create(path, testPassword(), MinimumSize, &progress) } as cancelErrorOutcome
+    var stopped: #decltype(expect Volume.create(path, testPassword(), MinimumSize, ref progress))
+    catch { stopped = try Volume.create(path, testPassword(), MinimumSize, ref progress) } into cancelErrorOutcome
     let cancelError = cancelErrorOutcome.value()
     stopped.close()
     Swag.require(cancelError != null)
@@ -954,7 +954,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     progress.begin(0)
     Swag.require(not progress.isCanceled())
 
-    var created = expect Volume.create(path, testPassword(), MinimumSize, &progress)
+    var created = expect Volume.create(path, testPassword(), MinimumSize, ref progress)
     created.close()
     Swag.require(File.exists(path))
 }
@@ -1034,7 +1034,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     // A second way in still has to be a password: an unprotected slot beside a protected one
     // would undo the protection without saying so.
     var emptyAddErrorOutcome: Swag.Error
-    discard catch protected.addPassword(emptyBytes()) as emptyAddErrorOutcome
+    discard catch protected.addPassword(emptyBytes()) into emptyAddErrorOutcome
     let emptyAddError = emptyAddErrorOutcome.value()
     Swag.require(emptyAddError != null)
 
@@ -1067,11 +1067,11 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     // A container can only grow, and only by something: neither of those is a size a caller
     // can reasonably have meant.
     var sameErrorOutcome: Swag.Error
-    discard catch volume.grow(MinimumSize) as sameErrorOutcome
+    discard catch volume.grow(MinimumSize) into sameErrorOutcome
     let sameError = sameErrorOutcome.value()
     Swag.require(sameError != null)
     var smallerErrorOutcome: Swag.Error
-    discard catch volume.grow(MinimumSize - 1) as smallerErrorOutcome
+    discard catch volume.grow(MinimumSize - 1) into smallerErrorOutcome
     let smallerError = smallerErrorOutcome.value()
     Swag.require(smallerError != null)
 
@@ -1121,7 +1121,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     var stopped = expect Volume.open(path, testPassword())
     let previousPhysical = stopped.physicalSize
     var cancelErrorOutcome: Swag.Error
-    discard catch stopped.grow(MinimumSize + 64 * BlockRecordSize, &progress) as cancelErrorOutcome
+    discard catch stopped.grow(MinimumSize + 64 * BlockRecordSize, ref progress) into cancelErrorOutcome
     let cancelError = cancelErrorOutcome.value()
     Swag.require(cancelError != null)
     Swag.require(assume cast(Swagvault.Error, cancelError).kind == .Canceled)
@@ -1152,9 +1152,9 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     expect volume.commit()
     let fileId = expect volume.createNode("\\kept.bin", false, FileAttributeNormal, emptyBytes())
     var payload: [2 * BlockSize] u8
-    for &value, index in payload
+    for ref value, index in payload
     {
-        value[] = cast(u8, (index % 251))
+        deref value = cast(u8, (index % 251))
     }
 
     let bytesWritten2 = expect volume.writeNode(fileId, 0, payload, false, false)
@@ -1215,7 +1215,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     progress.cancel()
     let previousPhysical = volume.physicalSize
     var cancelErrorOutcome: Swag.Error
-    discard catch volume.resize(MinimumSize, &progress) as cancelErrorOutcome
+    discard catch volume.resize(MinimumSize, ref progress) into cancelErrorOutcome
     let cancelError = cancelErrorOutcome.value()
     Swag.require(cancelError != null and assume cast(Swagvault.Error, cancelError).kind == .Canceled)
     Swag.require(volume.containerSize == InitialSize)
@@ -1291,7 +1291,7 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
 
     // Every way in reports the same kind, whether it would have written a byte, a name, or a
     // key slot.
-    func refuses(err: any?)->bool
+    func refuses(err: maybe any)->bool
     {
         if err == null
         {
@@ -1307,43 +1307,43 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     }
 
     var writeErrorOutcome: Swag.Error
-    discard catch volume.writeNode(nodeId, 0, stored, false, false) as writeErrorOutcome
+    discard catch volume.writeNode(nodeId, 0, stored, false, false) into writeErrorOutcome
     let writeError = writeErrorOutcome.value()
     Swag.require(refuses(writeError))
     var createErrorOutcome: Swag.Error
-    discard catch volume.createNode("\\second.txt", false, FileAttributeNormal, emptyBytes()) as createErrorOutcome
+    discard catch volume.createNode("\\second.txt", false, FileAttributeNormal, emptyBytes()) into createErrorOutcome
     let createError = createErrorOutcome.value()
     Swag.require(refuses(createError))
     var renameErrorOutcome: Swag.Error
-    catch volume.renameNode(nodeId, "\\other.txt", false) as renameErrorOutcome
+    catch volume.renameNode(nodeId, "\\other.txt", false) into renameErrorOutcome
     let renameError = renameErrorOutcome.value()
     Swag.require(refuses(renameError))
     var resizeErrorOutcome: Swag.Error
-    catch volume.resizeNode(nodeId, 0) as resizeErrorOutcome
+    catch volume.resizeNode(nodeId, 0) into resizeErrorOutcome
     let resizeError = resizeErrorOutcome.value()
     Swag.require(refuses(resizeError))
     var deleteErrorOutcome: Swag.Error
-    catch volume.deleteNode(nodeId) as deleteErrorOutcome
+    catch volume.deleteNode(nodeId) into deleteErrorOutcome
     let deleteError = deleteErrorOutcome.value()
     Swag.require(refuses(deleteError))
     var commitErrorOutcome: Swag.Error
-    catch volume.commit() as commitErrorOutcome
+    catch volume.commit() into commitErrorOutcome
     let commitError = commitErrorOutcome.value()
     Swag.require(refuses(commitError))
     var checkpointErrorOutcome: Swag.Error
-    catch volume.checkpoint() as checkpointErrorOutcome
+    catch volume.checkpoint() into checkpointErrorOutcome
     let checkpointError = checkpointErrorOutcome.value()
     Swag.require(refuses(checkpointError))
     var passwordErrorOutcome: Swag.Error
-    catch volume.changePassword(testPassword(), secondPassword()) as passwordErrorOutcome
+    catch volume.changePassword(testPassword(), secondPassword()) into passwordErrorOutcome
     let passwordError = passwordErrorOutcome.value()
     Swag.require(refuses(passwordError))
     var addPasswordErrorOutcome: Swag.Error
-    discard catch volume.addPassword(secondPassword()) as addPasswordErrorOutcome
+    discard catch volume.addPassword(secondPassword()) into addPasswordErrorOutcome
     let addPasswordError = addPasswordErrorOutcome.value()
     Swag.require(refuses(addPasswordError))
     var removePasswordErrorOutcome: Swag.Error
-    catch volume.removePassword(testPassword(), secondPassword()) as removePasswordErrorOutcome
+    catch volume.removePassword(testPassword(), secondPassword()) into removePasswordErrorOutcome
     let removePasswordError = removePasswordErrorOutcome.value()
     Swag.require(refuses(removePasswordError))
 

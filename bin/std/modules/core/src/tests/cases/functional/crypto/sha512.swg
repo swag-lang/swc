@@ -120,8 +120,8 @@ func sha512_256DigestBytes(digest: Hash.Sha512_256.Digest)->[32] u8
 
 #test
 {
-    let key         = cast(const [..] u8, "Jefe")
-    let data        = cast(const [..] u8, "what do ya want for nothing?")
+    let key         = cast([..] const u8, "Jefe")
+    let data        = cast([..] const u8, "what do ya want for nothing?")
     let expected512 = sha512HexBytes("164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737")
     let expected384 = sha512HexBytes("af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649")
     Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha512.compute(key, data), expected512.toSlice()))
@@ -138,7 +138,7 @@ func sha512_256DigestBytes(digest: Hash.Sha512_256.Digest)->[32] u8
 {
     var key: [131] u8
     Memory.set(key.buffer, 0xAA_u8, key.count)
-    let data        = cast(const [..] u8, "Test Using Larger Than Block-Size Key - Hash Key First")
+    let data        = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     let expected512 = sha512HexBytes("80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598")
     let expected384 = sha512HexBytes("4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952")
     Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha512.compute(key, data), expected512.toSlice()))
@@ -195,7 +195,7 @@ func sha512PatternBytes(count: u64)->Array!{u8}
 }
 
 // One block per update takes the single-block path, while one call with many blocks pairs them.
-func sha512BlockByBlock(data: const [..] u8)->Hash.Sha512.Digest
+func sha512BlockByBlock(data: [..] const u8)->Hash.Sha512.Digest
 {
     var hash: Hash.Sha512
     var start = 0_u64
@@ -209,7 +209,7 @@ func sha512BlockByBlock(data: const [..] u8)->Hash.Sha512.Digest
     return hash.finalize()
 }
 
-func sha384BlockByBlock(data: const [..] u8)->Hash.Sha384.Digest
+func sha384BlockByBlock(data: [..] const u8)->Hash.Sha384.Digest
 {
     var hash: Hash.Sha384
     var start = 0_u64
@@ -233,7 +233,7 @@ func sha384BlockByBlock(data: const [..] u8)->Hash.Sha384.Digest
     }
 
     let message = million.toSlice()
-    let key     = cast(const [..] u8, "Jefe")
+    let key     = cast([..] const u8, "Jefe")
 
     let expected512     = sha512HexBytes("e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973ebde0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b")
     let expected384     = sha512HexBytes("9d0e1809716474cb086e834e310a4a1ced149e9c00f248527972cec5704c2a5b07b8b3dc38ecc4ebae97ddd87f3d8985")

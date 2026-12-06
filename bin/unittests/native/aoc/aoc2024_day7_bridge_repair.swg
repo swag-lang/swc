@@ -37,7 +37,7 @@ struct Equation
 
 struct EquationList
 {
-    data:      [*] Equation?
+    data:      maybe [*] Equation
     count:     u32
     capacity:  u32
     growCount: u32
@@ -90,7 +90,7 @@ func initEquationList(initialCapacity: u32)->EquationList
 {
     var result: EquationList
     result.capacity = initialCapacity
-    result.data     = cast([*] Equation?, testAlloc(cast(u64, initialCapacity) * cast(u64, #sizeof(Equation))))
+    result.data     = cast(maybe [*] Equation, testAlloc(cast(u64, initialCapacity) * cast(u64, #sizeof(Equation))))
     Swag.assert(result.data != null)
     return result
 }
@@ -110,7 +110,7 @@ func appendEquation(list: EquationList, eq: Equation)->EquationList
     if result.count == result.capacity
     {
         let newCapacity = result.capacity * 2_u32
-        result.data = cast([*] Equation?, testRealloc(result.data, cast(u64, newCapacity) * cast(u64, #sizeof(Equation))))
+        result.data = cast(maybe [*] Equation, testRealloc(result.data, cast(u64, newCapacity) * cast(u64, #sizeof(Equation))))
         Swag.assert(result.data != null)
         result.capacity  = newCapacity
         result.growCount += 1_u32
@@ -126,29 +126,29 @@ func appendEquation(list: EquationList, eq: Equation)->EquationList
 // Parsing
 // ---------------------------------------------------------------------------
 
-func parseU64(bytes: const [..] u8, pos: *u32)->u64
+func parseU64(bytes: [..] const u8, pos: *u32)->u64
 {
     var value: u64
-    while pos[] < bytes.count and isDigit(bytes[pos[]])
+    while deref pos < bytes.count and isDigit(bytes[deref pos])
     {
-        value = value * 10 + cast(u64, (bytes[pos[]] - '0'))
-        pos[] += 1
+        value = value * 10 + cast(u64, (bytes[deref pos] - '0'))
+        deref pos += 1
     }
 
     return value
 }
 
-func skipSpaces(bytes: const [..] u8, pos: *u32)
+func skipSpaces(bytes: [..] const u8, pos: *u32)
 {
-    while pos[] < bytes.count and bytes[pos[]] == ' '_u8
+    while deref pos < bytes.count and bytes[deref pos] == ' '_u8
     {
-        pos[] += 1
+        deref pos += 1
     }
 }
 
 func parseEquations(text: string)->EquationList
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var list  = initEquationList(InitialEquationCapacity)
     var pos: u32
 
@@ -161,18 +161,18 @@ func parseEquations(text: string)->EquationList
         }
 
         var eq: Equation
-        eq.target = parseU64(bytes, &pos)
+        eq.target = parseU64(bytes, ref pos)
 
         Swag.assert(pos < bytes.count and bytes[pos] == ':'_u8)
         pos += 1
-        skipSpaces(bytes, &pos)
+        skipSpaces(bytes, ref pos)
 
         while pos < bytes.count and not isLineBreak(bytes[pos])
         {
             Swag.assert(eq.operandCount < MaxOperands)
-            eq.operands[eq.operandCount] = parseU64(bytes, &pos)
+            eq.operands[eq.operandCount] = parseU64(bytes, ref pos)
             eq.operandCount += 1
-            skipSpaces(bytes, &pos)
+            skipSpaces(bytes, ref pos)
         }
 
         list = appendEquation(list, eq)

@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
 struct ImageDecoder
 {
     format:         ImageFormat
-    type:           const *TypeInfoStruct
+    type:           *const TypeInfoStruct
     checksGeometry: bool
 }
 
@@ -94,7 +94,7 @@ public interface IImageDecoder
     // Decodes one complete encoded buffer according to `opt`.
     //
     // Fails when the data is malformed, truncated, or uses unsupported features.
-    mtd decode(buf: const [..] u8, opt: DecodeOptions)->Image fail
+    mtd decode(buf: [..] const u8, opt: DecodeOptions)->Image fail
 }
 
 impl Image
@@ -102,16 +102,16 @@ impl Image
     var decoders: Array!{ImageDecoder}
 
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
-    func getDecoder(fileName: string)->*ImageDecoder?
+    func getDecoder(fileName: string)->maybe *ImageDecoder
     {
         var storage: String
-        let ext = normalizedImageExtension(fileName, &storage)
+        let ext = normalizedImageExtension(fileName, ref storage)
         if not ext.count
         {
             return null
         }
 
-        for &decoder in decoders where decoder.format.matchesLowercaseExtension(ext)
+        for ref decoder in decoders where decoder.format.matchesLowercaseExtension(ext)
         {
             return decoder
         }
@@ -119,9 +119,9 @@ impl Image
         return null
     }
 
-    func registerDecoderEntry(type: const *TypeInfoStruct, checksGeometry: bool)
+    func registerDecoderEntry(type: *const TypeInfoStruct, checksGeometry: bool)
     {
-        for &decoder in decoders where decoder.type == type
+        for ref decoder in decoders where decoder.type == type
         {
             return
         }
@@ -131,7 +131,7 @@ impl Image
     }
 
     // Decodes a buffer with one registered decoder type, enforcing the limits of `options`.
-    func decode(decoderType: const *TypeInfoStruct, bytes: const [..] u8, options: DecodeOptions, checksGeometry: bool)->Image fail
+    func decode(decoderType: *const TypeInfoStruct, bytes: [..] const u8, options: DecodeOptions, checksGeometry: bool)->Image fail
     {
         if options.maxInputBytes and bytes.count > options.maxInputBytes
         {
@@ -180,7 +180,7 @@ impl Image
 public impl Image
 {
     // Registers a decoder type unless it is already present.
-    func(T) registerDecoder()
+    func registerDecoder!{T}()
     {
         #assert(Reflection.hasInterface(#typeof(T), IImageDecoder))
         registerDecoder(#typeof(T))
@@ -191,7 +191,7 @@ public impl Image
     // `type` must implement [[Pixel.IImageDecoder]]. Its format method must return static
     // metadata without reading an instance. Registration updates the module's shared registry;
     // a decoding already in progress keeps using its selected type, including its metadata probe.
-    func registerDecoder(type: const *TypeInfoStruct)
+    func registerDecoder(type: *const TypeInfoStruct)
     {
         registerDecoderEntry(type, false)
     }
@@ -204,7 +204,7 @@ public impl Image
     {
         var result: #returntype
         result.reserve(decoders.count)
-        for &decoder in decoders
+        for ref decoder in decoders
         {
             result.add(decoder.format)
         }
@@ -220,7 +220,7 @@ public impl Image
     // No file is opened; `fileName` only selects the decoder. `options` bounds the input and the
     // decoded image. Fails when `bytes` is null, no decoder claims the extension, a limit is
     // exceeded, or the data is malformed or unsupported.
-    func decode(fileName: string, bytes: const [..] u8?, options: DecodeOptions = {})->Image fail
+    func decode(fileName: string, bytes: maybe [..] const u8, options: DecodeOptions = {})->Image fail
     {
         if not bytes
         {

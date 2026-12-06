@@ -157,7 +157,7 @@ struct RuntimeLiteralSetTarget
 impl RuntimeLiteralSetTarget
 {
     #[Swag.Implicit, Swag.NoInline]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         .calls += 1
 
@@ -192,7 +192,7 @@ struct RuntimeLiteralOverloadTarget
 impl RuntimeLiteralOverloadTarget
 {
     #[Swag.Implicit, Swag.NoInline]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         .tag   = 10
         .calls += 1
@@ -217,7 +217,7 @@ impl RuntimeLiteralOverloadTarget
     }
 
     #[Swag.Implicit, Swag.NoInline]
-    mtd(suffix: string) opSetLiteral(value: f32)
+    mtd opSetLiteral!{suffix: string}(value: f32)
     {
         .tag   = 20
         .calls += 1
@@ -339,8 +339,8 @@ func assertRuntimeLiteralOverloadSet(value: RuntimeLiteralOverloadTarget, expect
 #test
 {
     var target = RuntimeSetTarget{}
-    let ptr    = &target
-    ptr[] = 12_s32
+    let ptr    = ref target
+    deref ptr = 12_s32
 
     Swag.require(target.value == 12)
     Swag.require(target.tag == 10)

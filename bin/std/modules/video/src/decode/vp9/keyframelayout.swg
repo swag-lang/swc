@@ -169,25 +169,25 @@ private func readSegmentation(bits: *BitReader)->Segmentation fail
     return result
 }
 
-func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
+func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
 {
     var bits   = BitReader{bytes: bytes}
-    let header = try readFrameHeader(&bits)
+    let header = try readFrameHeader(ref bits)
     if header.kind != .Key
     {
         fail UnsupportedFormatError{"VP9 key picture layout needs a key picture"}
     }
 
-    return try readIntraFrameLayout(&bits, &header)
+    return try readIntraFrameLayout(ref bits, ref header)
 }
 
-func readIntraFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader)->KeyFrameLayout fail
+func readIntraFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader)->KeyFrameLayout fail
 {
     Swag.assert(header.kind == .Key or header.kind == .IntraOnly)
     return try readFrameTileLayout(bits, header, header.width)
 }
 
-func readInterFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool, switchableInterpolation: bool} fail
+func readInterFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool, switchableInterpolation: bool} fail
 {
     Swag.assert(header.kind == .Inter)
     let highPrecisionMotion     = try bits.read(1) != 0
@@ -200,10 +200,10 @@ func readInterFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader, wi
     return {tiles: (try readFrameTileLayout(bits, header, width)), highPrecisionMotion: highPrecisionMotion, switchableInterpolation: switchableInterpolation}
 }
 
-private func readFrameTileLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->KeyFrameLayout fail
+private func readFrameTileLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32)->KeyFrameLayout fail
 {
     var layout: KeyFrameLayout
-    layout.header = header[]
+    layout.header = deref header
     if not layout.header.errorResilient
     {
         layout.refreshFrameContext = try bits.read(1) != 0

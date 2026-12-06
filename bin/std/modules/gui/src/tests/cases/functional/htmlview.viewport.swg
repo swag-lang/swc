@@ -17,7 +17,7 @@ using Core, Pixel
     host.setup(560, 400)
     var style = HtmlStyle.theme()
     style.bodyFontSize = 18
-    let view = HtmlView.createText(&host.root, source, style)
+    let view = HtmlView.createText(ref host.root, source, style)
     view.resize(510, 191)
     view.applyLayout()
     Swag.require(view.scroll.needV and view.scroll.view.position.width < view.scroll.position.width)

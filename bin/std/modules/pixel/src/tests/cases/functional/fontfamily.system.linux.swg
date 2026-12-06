@@ -26,6 +26,6 @@ using Core
     Swag.require(not empty)
     family.faces[0].face.path = "/missing-swag-font-descriptor.ttf"
     var outcome: Swag.Error
-    discard catch FontFamily.createTypeFace(family, .Regular) as outcome
+    discard catch FontFamily.createTypeFace(family, .Regular) into outcome
     Swag.require(outcome.value() != null)
 }

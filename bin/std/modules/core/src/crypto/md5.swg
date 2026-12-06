@@ -4,13 +4,13 @@
 internal func addInputLength(count: *[2] u32, length: u64)
 {
     let lowBits = cast(u32, length << 3)
-    count[][0] += lowBits
-    if count[][0] < lowBits
+    (deref count)[0] += lowBits
+    if (deref count)[0] < lowBits
     {
-        count[][1] += 1
+        (deref count)[1] += 1
     }
 
-    count[][1] += cast(u32, length >> 29)
+    (deref count)[1] += cast(u32, length >> 29)
 }
 
 // Computes an MD5 digest incrementally.
@@ -57,7 +57,7 @@ public impl Md5
         length[1] = Math.nativeToLittleEndian(.count[1])
         transform(.state, bytes)
 
-        addInputLength(&.count, (needsExtra ? 128_u64 : 64_u64) - index)
+        addInputLength(ref .count, (needsExtra ? 128_u64 : 64_u64) - index)
         return encodeDigest(.state)
     }
 
@@ -68,19 +68,19 @@ public impl Md5
     }
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         let input    = data.buffer
         let inputLen = data.count
 
         var index = (.count[0] >> 3) & 0x3F
-        addInputLength(&.count, inputLen)
+        addInputLength(ref .count, inputLen)
 
         var i       = 0_u64
         let partLen = 64 - index
         if index and inputLen >= partLen
         {
-            Memory.copy(&.buffer[index], input, cast(u64, partLen))
+            Memory.copy(ref .buffer[index], input, cast(u64, partLen))
             transform(.state, .buffer.buffer)
             i     = partLen
             index = 0
@@ -93,11 +93,11 @@ public impl Md5
             i += blocks * 64
         }
 
-        Memory.copy(&.buffer[index], input + i, inputLen - i)
+        Memory.copy(ref .buffer[index], input + i, inputLen - i)
     }
 
     // Computes the MD5 digest of `buffer` in one operation.
-    func compute(buffer: const [..] u8)->Digest
+    func compute(buffer: [..] const u8)->Digest
     {
         let bufferLen = buffer.count
         if bufferLen < 120
@@ -108,7 +108,7 @@ public impl Md5
 
             if bufferLen
             {
-                Memory.copy(&block[0], buffer.buffer, bufferLen)
+                Memory.copy(ref block[0], buffer.buffer, bufferLen)
             }
 
             block[bufferLen] = 0x80
@@ -173,9 +173,9 @@ impl Md5
     func ff4(a, b, c, d, x: u32, shift: u8, constant: u32)->u32 => b + Math.rol((a + x + constant) + f4(b, c, d), shift)
 
     #[Swag.Inline]
-    func loadWord(words: const [*] u32, index: u32)->u32 => Math.littleEndianToNative(words[index])
+    func loadWord(words: [*] const u32, index: u32)->u32 => Math.littleEndianToNative(words[index])
 
-    func transform(state: [4] u32, blocks: const [*] u8, count = 1_u64)
+    func transform(state: [4] u32, blocks: [*] const u8, count = 1_u64)
     {
         var a = state[0]
         var b = state[1]
@@ -187,7 +187,7 @@ impl Md5
             let startB = b
             let startC = c
             let startD = d
-            let x      = cast(const [*] u32, blocks + index * 64)
+            let x      = cast([*] const u32, blocks + index * 64)
 
             // Round 1
             a = ff1(a, b, c, d, loadWord(x, 0), 7, 0xD76AA478)       // 1
@@ -275,7 +275,7 @@ impl Md5
     }
 
     #[Swag.Inline]
-    func encodeDigest(input: const [*] u32)->Digest
+    func encodeDigest(input: [*] const u32)->Digest
     {
         using Math
         var result: #returntype

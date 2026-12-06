@@ -9,8 +9,8 @@ func requireGeneralResult(text: string, numberFormat: Globalization.NumberFormat
 {
     var fastOutcome:    Swag.Error
     var generalOutcome: Swag.Error
-    let fast    = catch StrConv.Atod.parse(text, numberFormat) as fastOutcome orelse {0, 0, false}
-    let general = catch StrConv.Atod.parseGeneral(text, numberFormat) as generalOutcome orelse {0, 0, false}
+    let fast    = catch StrConv.Atod.parse(text, numberFormat) into fastOutcome orelse {0, 0, false}
+    let general = catch StrConv.Atod.parseGeneral(text, numberFormat) into generalOutcome orelse {0, 0, false}
 
     let fastError    = fastOutcome.value()
     let generalError = generalOutcome.value()
@@ -121,6 +121,6 @@ func requireGeneralResult(text: string, numberFormat: Globalization.NumberFormat
     Swag.require(exponent.value == 200 and exponent.eat == 4)
 
     var incompleteOutcome: Swag.Error
-    discard catch StrConv.Atod.parse("7e+]") as incompleteOutcome
+    discard catch StrConv.Atod.parse("7e+]") into incompleteOutcome
     Swag.require(incompleteOutcome.value() is Errors.SyntaxError)
 }

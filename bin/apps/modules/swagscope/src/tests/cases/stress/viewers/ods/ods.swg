@@ -12,7 +12,7 @@ using Core, Viewers
         let path = odsTestPackage(body)
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Ods.load(path) as error
+        discard catch Ods.load(path) into error
         Swag.require(error.value() is Errors.UnsupportedFormatError)
     }
 }
@@ -31,6 +31,6 @@ using Core, Viewers
     let path = odsTestPackage(body)
     defer discard catch File.delete(path)
     var error: Swag.Error
-    discard catch Ods.load(path) as error
+    discard catch Ods.load(path) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

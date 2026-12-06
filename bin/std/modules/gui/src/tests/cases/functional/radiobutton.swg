@@ -20,8 +20,8 @@ func radioButtonHeadlessChanged(_: *RadioButton)
     host.recordCommands()
     RadioButtonHeadlessChangedCount = 0
 
-    let radio = RadioButton.create(&host.root, "A", {20, 20, 120, 30}, RadioButtonHeadless_Command)
-    radio.sigChanged += &radioButtonHeadlessChanged
+    let radio = RadioButton.create(ref host.root, "A", {20, 20, 120, 30}, RadioButtonHeadless_Command)
+    radio.sigChanged += ref radioButtonHeadlessChanged
 
     Swag.require(not radio.isChecked())
 
@@ -46,8 +46,8 @@ func radioButtonHeadlessChanged(_: *RadioButton)
     host.recordCommands()
     RadioButtonHeadlessChangedCount = 0
 
-    let radio = RadioButton.create(&host.root, "A", {20, 20, 120, 30})
-    radio.sigChanged += &radioButtonHeadlessChanged
+    let radio = RadioButton.create(ref host.root, "A", {20, 20, 120, 30})
+    radio.sigChanged += ref radioButtonHeadlessChanged
 
     radio.setChecked(true)
     Swag.require(radio.isChecked())
@@ -65,8 +65,8 @@ func radioButtonHeadlessChanged(_: *RadioButton)
     host.setup(240, 200)
     host.recordCommands()
 
-    let a = RadioButton.create(&host.root, "A", {20, 20, 120, 30})
-    let b = RadioButton.create(&host.root, "B", {20, 60, 120, 30})
+    let a = RadioButton.create(ref host.root, "A", {20, 20, 120, 30})
+    let b = RadioButton.create(ref host.root, "B", {20, 60, 120, 30})
 
     Swag.require(host.wndAt({40, 35}) == a)
     Swag.require(host.wndAt({40, 75}) == b)
@@ -86,9 +86,9 @@ func radioButtonHeadlessChanged(_: *RadioButton)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 280)
-    let a = RadioButton.create(&host.root, "A", {20, 20, 160, 30})
-    let b = RadioButton.create(&host.root, "B", {20, 60, 160, 30})
-    let c = RadioButton.create(&host.root, "C", {20, 100, 160, 30})
+    let a = RadioButton.create(ref host.root, "A", {20, 20, 160, 30})
+    let b = RadioButton.create(ref host.root, "B", {20, 60, 160, 30})
+    let c = RadioButton.create(ref host.root, "C", {20, 100, 160, 30})
     a.groupId, b.groupId, c.groupId = "density"
 
     a.setChecked(true)
@@ -99,8 +99,8 @@ func radioButtonHeadlessChanged(_: *RadioButton)
     Swag.require(not a.isChecked() and b.isChecked() and not c.isChecked())
 
     // A separate group under the same parent is not disturbed.
-    let d = RadioButton.create(&host.root, "D", {20, 140, 160, 30})
-    let e = RadioButton.create(&host.root, "E", {20, 180, 160, 30})
+    let d = RadioButton.create(ref host.root, "D", {20, 140, 160, 30})
+    let e = RadioButton.create(ref host.root, "E", {20, 180, 160, 30})
     d.groupId, e.groupId = "align"
 
     d.setChecked(true)
@@ -115,9 +115,9 @@ func radioButtonHeadlessChanged(_: *RadioButton)
     var host: Testing.HeadlessHost
     host.setup(240, 200)
 
-    let a = RadioButton.create(&host.root, "A", {20, 20, 160, 30})
-    let b = RadioButton.create(&host.root, "B", {20, 60, 160, 30})
-    let c = RadioButton.create(&host.root, "C", {20, 100, 160, 30})
+    let a = RadioButton.create(ref host.root, "A", {20, 20, 160, 30})
+    let b = RadioButton.create(ref host.root, "B", {20, 60, 160, 30})
+    let c = RadioButton.create(ref host.root, "C", {20, 100, 160, 30})
     a.groupId, b.groupId, c.groupId = "choice"
     b.disable()
     a.setChecked(true)
@@ -134,9 +134,9 @@ func radioButtonHeadlessChanged(_: *RadioButton)
     var host: Testing.HeadlessHost
     host.setup(240, 200)
 
-    let a = RadioButton.create(&host.root, "A", {20, 20, 160, 30})
-    let b = RadioButton.create(&host.root, "B", {20, 60, 160, 30})
-    let c = RadioButton.create(&host.root, "C", {20, 100, 160, 30})
+    let a = RadioButton.create(ref host.root, "A", {20, 20, 160, 30})
+    let b = RadioButton.create(ref host.root, "B", {20, 60, 160, 30})
+    let c = RadioButton.create(ref host.root, "C", {20, 100, 160, 30})
     a.groupId, b.groupId, c.groupId = "choice"
     b.hide()
     a.setChecked(true)

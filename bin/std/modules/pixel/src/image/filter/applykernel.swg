@@ -7,7 +7,7 @@ impl Image
     // Each value lists the kernel size, the normalization divisor (zero for none), then the
     // weights row by row, from the top row of the picture.
     #[Swag.Incomplete]
-    public enum Kernel: const [..] s32
+    public enum Kernel: [..] const s32
     {
         GaussianBlur3x3Light  = [3, 8, 0, 1, 0, 1, 4, 1, 0, 1, 0]      // Light 3-by-3 Gaussian blur.
         GaussianBlur3x3Strong = [3, 20, 1, 2, 1, 2, 8, 2, 1, 2, 1]     // Stronger 3-by-3 Gaussian blur.
@@ -61,7 +61,7 @@ impl Image
             return
         }
 
-        let kernelValues = cast(const [..] s32, kernel)
+        let kernelValues = cast([..] const s32, kernel)
         var filterAlpha  = .pixelFormat.hasAlpha() and kernelValues[1] > 0
         for index in kernelValues.count - 2
         {
@@ -75,9 +75,9 @@ impl Image
         if not .hasStraightByteColors() or filterAlpha
         {
             var context = {kernel: kernelValues, dstImage: dstImage, filterAlpha: filterAlpha}
-            .visitPixels(&context)
+            .visitPixels(ref context)
             {
-                let params       = cast(const *#decltype(context), unwrap userData)[]
+                let params       = deref cast(*const #decltype(context), unwrap userData)
                 let radius       = params.kernel[0] / 2
                 var coefficients = params.kernel.buffer + 2
                 var sum          = PixelValue{0, 0, 0, 0}
@@ -93,7 +93,7 @@ impl Image
                         let sourceX     = Math.clamp(x + dx, 0, image.width - 1)
                         let source      = sourceRow + cast(u64, sourceX) * image.bytesPerPixel
                         let sample      = readLogicalPixelValue(source, image.pixelFormat, image.alphaMode)
-                        let coefficient = cast(f32, coefficients[])
+                        let coefficient = cast(f32, deref coefficients)
                         if params.filterAlpha
                         {
                             let weightedAlpha = sample.a * coefficient
@@ -152,8 +152,8 @@ impl Image
             return
         }
 
-        var context = {kernel: cast(const [..] s32, kernel), dstImage: dstImage}
-        .visitPixels(&context)
+        var context = {kernel: cast([..] const s32, kernel), dstImage: dstImage}
+        .visitPixels(ref context)
         {
             let params        = cast(*#decltype(context), unwrap userData)
             let radius        = params.kernel[0] / 2
@@ -176,7 +176,7 @@ impl Image
                 {
                     for kernelWidth
                     {
-                        let coefficient = coefficients[]
+                        let coefficient = deref coefficients
                         channel0Sum  += cast(s32, source[0]) * coefficient
                         channel1Sum  += cast(s32, source[1]) * coefficient
                         channel2Sum  += cast(s32, source[2]) * coefficient
@@ -197,7 +197,7 @@ impl Image
                     {
                         let sourceX     = Math.clamp(x + dx, 0, width - 1)
                         let source      = pixels + (sourceX * bytesPerPixel) + (sourceY * rowStride)
-                        let coefficient = coefficients[]
+                        let coefficient = deref coefficients
                         channel0Sum  += cast(s32, source[0]) * coefficient
                         channel1Sum  += cast(s32, source[1]) * coefficient
                         channel2Sum  += cast(s32, source[2]) * coefficient
@@ -245,7 +245,7 @@ impl Image
     {
         Swag.assert(.pixels.buffer != null)
         var result: #returntype = create(.width, .height, .pixelFormat, alphaMode: me.alphaMode)
-        .doKernel(&result, kernel)
+        .doKernel(ref result, kernel)
         result.metadata = .metadata
         return result
     }

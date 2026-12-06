@@ -86,7 +86,7 @@ impl Vec2
 #test
 {
     var v: Vec2 = Vec2{x: 6, y: 8}
-    let p       = cast(StructImplStrictVec2Ptr, &v)
+    let p       = cast(StructImplStrictVec2Ptr, ref v)
     Swag.require(p.length2() == 100)
     p.negate()
     Swag.require(v.x == -6)
@@ -128,7 +128,7 @@ impl Circle
 struct ListNode
 {
     value: s32
-    next:  *ListNode?
+    next:  maybe *ListNode
 }
 
 impl ListNode
@@ -149,8 +149,8 @@ impl ListNode
 #test
 {
     var c: ListNode = ListNode{value: 3, next: null}
-    var b: ListNode = ListNode{value: 2, next: &c}
-    var a: ListNode = ListNode{value: 1, next: &b}
+    var b: ListNode = ListNode{value: 2, next: ref c}
+    var a: ListNode = ListNode{value: 1, next: ref b}
     Swag.require(a.count() == 3)
     Swag.require(b.count() == 2)
     Swag.require(c.count() == 1)

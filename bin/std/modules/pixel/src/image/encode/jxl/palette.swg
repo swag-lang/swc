@@ -22,14 +22,14 @@ struct PaletteMap
 }
 
 #[Swag.Inline]
-func colorKey(source: const [*] u8, channels, red, blue: u32)->u32
+func colorKey(source: [*] const u8, channels, red, blue: u32)->u32
 {
     let rgb = cast(u32, source[red]) | (cast(u32, source[1]) << 8) | (cast(u32, source[blue]) << 16)
     return rgb | (channels == 4 ? cast(u32, source[3]) << 24 : 0_u32)
 }
 
 #[Swag.Inline]
-func paletteSlot(table: const *PaletteMap, palette: const *PaletteImage, key: u32)->u32
+func paletteSlot(table: *const PaletteMap, palette: *const PaletteImage, key: u32)->u32
 {
     var slot = cast(u32, ((cast(u64, key) * 0x9E37_79B9_u64) >> 21) & cast(u64, MapSize - 1))
     while table.slots[slot] and palette.colors[table.slots[slot] - 1] != key
@@ -40,7 +40,7 @@ func paletteSlot(table: const *PaletteMap, palette: const *PaletteImage, key: u3
     return slot
 }
 
-func(T) writeIndices(result: *PaletteImage, table: const *PaletteMap, image: const *Image, width, height, channels, red, blue: u32)
+func writeIndices!{T}(result: *PaletteImage, table: *const PaletteMap, image: *const Image, width, height, channels, red, blue: u32)
 {
     let source            = image.pixels.storage()
     let sourceStride      = cast(u64, image.rowStride)
@@ -59,7 +59,7 @@ func(T) writeIndices(result: *PaletteImage, table: const *PaletteMap, image: con
     }
 }
 
-func makePalette(image: const *Image, width, height, channels: u32, swapped: bool)->PaletteImage
+func makePalette(image: *const Image, width, height, channels: u32, swapped: bool)->PaletteImage
 {
     var result: PaletteImage
     if channels < 3 or cast(u64, width) * height < 1024
@@ -78,7 +78,7 @@ func makePalette(image: const *Image, width, height, channels: u32, swapped: boo
         for x in width
         {
             let key  = colorKey(row + x * channels, channels, red, blue)
-            let slot = paletteSlot(&table, &result, key)
+            let slot = paletteSlot(ref table, ref result, key)
             if not table.slots[slot]
             {
                 if result.count == MaximumPalette
@@ -105,17 +105,17 @@ func makePalette(image: const *Image, width, height, channels: u32, swapped: boo
     result.indices = Image.create(cast(s32, width), cast(s32, height), wide ? .Gray16 : .Gray8)
     if wide
     {
-        writeIndices!{u16}(&result, &table, image, width, height, channels, red, blue)
+        writeIndices!{u16}(ref result, ref table, image, width, height, channels, red, blue)
     }
     else
     {
-        writeIndices!{u8}(&result, &table, image, width, height, channels, red, blue)
+        writeIndices!{u8}(ref result, ref table, image, width, height, channels, red, blue)
     }
 
     return #move result
 }
 
-func(Sample, Runs: bool) writePaletteSamples(output: *BitOutput, model: const *EncodeModel, palette: const *PaletteImage, channels: u32)
+func writePaletteSamples!{Sample, Runs: bool}(output: *BitOutput, model: *const EncodeModel, palette: *const PaletteImage, channels: u32)
 {
     var colors: [4][MaximumPalette] u8
     for i in palette.count
@@ -128,10 +128,10 @@ func(Sample, Runs: bool) writePaletteSamples(output: *BitOutput, model: const *E
     }
 
     var run: OutputRun
-    writeRow!{u8, Sample, Runs, true}(output, model, &run, colors[0].buffer, colors[0].buffer, palette.count, 1)
+    writeRow!{u8, Sample, Runs, true}(output, model, ref run, colors[0].buffer, colors[0].buffer, palette.count, 1)
     for c in 1 until channels
     {
-        writeRow!{u8, Sample, Runs, false}(output, model, &run, colors[c].buffer, colors[c - 1].buffer, palette.count, 1)
+        writeRow!{u8, Sample, Runs, false}(output, model, ref run, colors[c].buffer, colors[c - 1].buffer, palette.count, 1)
     }
 
     if Runs
@@ -140,7 +140,7 @@ func(Sample, Runs: bool) writePaletteSamples(output: *BitOutput, model: const *E
     }
 }
 
-func(Sample) writePalette(output: *BitOutput, model: const *EncodeModel, palette: const *PaletteImage, channels: u32) fail
+func writePalette!{Sample}(output: *BitOutput, model: *const EncodeModel, palette: *const PaletteImage, channels: u32) fail
 {
     output.put(2, 3)     // Shared prediction tree and default weighted settings.
     output.put(2, 1)     // One transform.

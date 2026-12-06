@@ -48,7 +48,7 @@ impl IWnd for SettledPaintWnd
         host.setup(48, 32)
         Swag.require(host.app.renderer is RenderCpu and not host.app.renderer.needsNativeWindow())
         host.setReducedMotion(false)
-        let view = Wnd.create!{SettledPaintWnd}(&host.root, {0, 0, 48, 32})
+        let view = Wnd.create!{SettledPaintWnd}(ref host.root, {0, 0, 48, 32})
 
         // The first paint resolves style and can invalidate layout. Measure an idle tree
         // after that initialization, rather than requiring initialization to be paint-free.
@@ -72,14 +72,14 @@ impl IWnd for SettledPaintWnd
 {
     var cpu: RenderCpu
     var app: Application
-    app.setRenderer(&cpu)
+    app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(0, 0, 160, 96)
     Swag.require(not app.renderer.needsNativeWindow())
     Swag.require(surface.nativeRenderHandle() == null)
 
     surface.show()
-    let image = app.renderer.readRenderTarget(&surface.rt, 0, 0, surface.rc.width, surface.rc.height)
+    let image = app.renderer.readRenderTarget(ref surface.rt, 0, 0, surface.rc.width, surface.rc.height)
     Swag.require(image.isValid() and image.width == surface.rc.width and image.height == surface.rc.height)
 }
 
@@ -98,7 +98,7 @@ impl IWnd for SettledPaintWnd
     {
         for column in Columns
         {
-            discard PushButton.create(&host.root, "grid", Math.Rectangle{cast(f32, (column * 78 + 4)), cast(f32, (row * 46 + 4)), 70, 38})
+            discard PushButton.create(ref host.root, "grid", Math.Rectangle{cast(f32, (column * 78 + 4)), cast(f32, (row * 46 + 4)), 70, 38})
         }
     }
 
@@ -107,7 +107,7 @@ impl IWnd for SettledPaintWnd
 
     // The whole surface: every button is painted.
     host.surface.invalidate()
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.paintedWnds == Columns * Rows)
     Swag.require(host.surface.skippedWnds == 0)
 
@@ -117,7 +117,7 @@ impl IWnd for SettledPaintWnd
     // never reach the painter at all.
     host.surface.isDirty = false
     host.surface.invalidateRect({4, 4, 70, 38})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.paintedWnds + host.surface.skippedWnds == Columns * Rows)
     Swag.require(host.surface.paintedWnds < 12)
 }
@@ -129,17 +129,17 @@ impl IWnd for SettledPaintWnd
     var host: Testing.HeadlessHost
     host.setup(320, 200)
 
-    let button = PushButton.create(&host.root, "edge", {200, 120, 80, 40})
+    let button = PushButton.create(ref host.root, "edge", {200, 120, 80, 40})
     host.pump()
     host.root.applyLayout()
 
     host.surface.isDirty = false
     host.surface.invalidateRect(button.paintExtent(button.surfaceRect()))
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.paintedWnds == 1 and host.surface.skippedWnds == 0)
 
     host.surface.isDirty = false
     host.surface.invalidateRect({0, 0, 8, 8})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.paintedWnds == 0 and host.surface.skippedWnds == 1)
 }

@@ -21,7 +21,7 @@ using Core
     var style = Markdown.Style.theme()
     style.blockMargins      = {12, 18}
     style.headingTopSpacing = [40, 40, 40, 40, 40, 40]
-    let view = Markdown.View.createFile(&host.root, fileName, style)
+    let view = Markdown.View.createFile(ref host.root, fileName, style)
     view.resize(640, 480)
     view.applyLayout()
     for 80

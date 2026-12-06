@@ -34,12 +34,12 @@
 }
 
 // The address of a read-only field is a pointer to const, so a mutable pointer cannot bind it.
-func write(p: *s32) { p[] = 1 }
+func write(p: *s32) { deref p = 1 }
 
 #test
 {
     var c: AccessCounter
-    write(&c.count)     // swc-expected-error {{sema_err_cannot_cast_const}}
+    write(ref c.count)     // swc-expected-error {{sema_err_cannot_cast_const}}
 }
 
 #test

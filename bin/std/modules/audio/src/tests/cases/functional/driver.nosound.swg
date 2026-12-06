@@ -3,8 +3,8 @@
 
 using Swag, Core
 
-func checkBusCreation(channelCount: u32, parent: *Bus? = null) fail { (try Bus.create(channelCount, parent)).destroy() }
-func checkVoiceCreation(file: const *SoundFile) fail { (try Voice.create(file)).destroy() }
+func checkBusCreation(channelCount: u32, parent: maybe *Bus = null) fail { (try Bus.create(channelCount, parent)).destroy() }
+func checkVoiceCreation(file: *const SoundFile) fail { (try Voice.create(file)).destroy() }
 
 func audioStartNoSoundEngine()
 {
@@ -26,7 +26,7 @@ func audioStartNoSoundEngine()
 {
     Swag.require(not isEngineCreated())
     var errNoEngineOutcome: Swag.Error
-    discard catch outputVolume() as errNoEngineOutcome
+    discard catch outputVolume() into errNoEngineOutcome
     let errNoEngine = errNoEngineOutcome.value()
     Swag.require((errNoEngine is Errors.BadParameterError))
 
@@ -35,18 +35,18 @@ func audioStartNoSoundEngine()
     Swag.require(activeDriverKind() == .NoSound)
 
     var errDuplicateOutcome: Swag.Error
-    discard catch createEngine(.NoSound) as errDuplicateOutcome
+    discard catch createEngine(.NoSound) into errDuplicateOutcome
     let errDuplicate = errDuplicateOutcome.value()
     Swag.require((errDuplicate is Errors.BadParameterError))
 
     var errChannelsOutcome: Swag.Error
-    catch checkBusCreation(0) as errChannelsOutcome
+    catch checkBusCreation(0) into errChannelsOutcome
     let errChannels = errChannelsOutcome.value()
     Swag.require((errChannels is Errors.BadParameterError))
 
     var emptyFile:      SoundFile
     var errFileOutcome: Swag.Error
-    catch checkVoiceCreation(&emptyFile) as errFileOutcome
+    catch checkVoiceCreation(ref emptyFile) into errFileOutcome
     let errFile = errFileOutcome.value()
     Swag.require((errFile is Errors.BadParameterError))
 
@@ -72,10 +72,10 @@ func audioStartNoSoundEngine()
     audioAssertFloat(expect outputVolumeDb(), -6.0206, 0.0002)
 
     var invalidVolume: Swag.Error
-    discard catch setOutputVolume(Swag.F32.NaN) as invalidVolume
+    discard catch setOutputVolume(Swag.F32.NaN) into invalidVolume
     Swag.require(invalidVolume.value() is Errors.BadParameterError)
     audioAssertFloat(expect outputVolume(), 0.5, 0.0002)
-    discard catch setOutputVolume(Swag.F32.Max * 2) as invalidVolume
+    discard catch setOutputVolume(Swag.F32.Max * 2) into invalidVolume
     Swag.require(invalidVolume.value() is Errors.BadParameterError)
     audioAssertFloat(expect outputVolume(), 0.5, 0.0002)
 }
@@ -108,15 +108,15 @@ func audioStartNoSoundEngine()
     audioAssertFloat(expect child.volume(), 0.5, 0.0002)
     audioAssertFloat(expect child.volumeDb(), -6.0206, 0.0002)
     var invalidVolume: Swag.Error
-    discard catch child.setVolume(Swag.F32.NaN) as invalidVolume
+    discard catch child.setVolume(Swag.F32.NaN) into invalidVolume
     Swag.require(invalidVolume.value() is Errors.BadParameterError)
     audioAssertFloat(expect child.volume(), 0.5, 0.0002)
-    discard catch child.setVolume(Swag.F32.Max * 2) as invalidVolume
+    discard catch child.setVolume(Swag.F32.Max * 2) into invalidVolume
     Swag.require(invalidVolume.value() is Errors.BadParameterError)
     audioAssertFloat(expect child.volume(), 0.5, 0.0002)
     var invalidParent: Bus
     var err12Outcome:  Swag.Error
-    catch checkBusCreation(1, &invalidParent) as err12Outcome
+    catch checkBusCreation(1, ref invalidParent) into err12Outcome
     let err12 = err12Outcome.value()
     Swag.require((err12 is Errors.BadParameterError))
 
@@ -131,7 +131,7 @@ func audioStartNoSoundEngine()
     defer destroyEngine()
 
     var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     #assert(#typeof(voice) == *Voice)
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
     Swag.require(voice.requestedEncoding == .Pcm16)
@@ -145,30 +145,30 @@ func audioStartNoSoundEngine()
     audioAssertFloat(expect voice.volume(), 0.5, 0.0002)
     audioAssertFloat(expect voice.volumeDb(), -6.0206, 0.0002)
     var invalidVolume: Swag.Error
-    discard catch voice.setVolume(Swag.F32.NaN) as invalidVolume
+    discard catch voice.setVolume(Swag.F32.NaN) into invalidVolume
     Swag.require(invalidVolume.value() is Errors.BadParameterError)
     audioAssertFloat(expect voice.volume(), 0.5, 0.0002)
-    discard catch voice.setVolume(Swag.F32.Max * 2) as invalidVolume
+    discard catch voice.setVolume(Swag.F32.Max * 2) into invalidVolume
     Swag.require(invalidVolume.value() is Errors.BadParameterError)
     audioAssertFloat(expect voice.volume(), 0.5, 0.0002)
     discard expect voice.setFrequencyRatio(1.75)
     audioAssertFloat(handle.frequencyRatio, 1.75)
     audioAssertFloat(expect voice.frequencyRatio(), 1.75)
     var errInvalidRatioOutcome: Swag.Error
-    discard catch voice.setFrequencyRatio(0) as errInvalidRatioOutcome
+    discard catch voice.setFrequencyRatio(0) into errInvalidRatioOutcome
     let errInvalidRatio = errInvalidRatioOutcome.value()
     Swag.require((errInvalidRatio is Errors.BadParameterError))
-    discard catch voice.setFrequencyRatio(Swag.F32.NaN) as errInvalidRatioOutcome
+    discard catch voice.setFrequencyRatio(Swag.F32.NaN) into errInvalidRatioOutcome
     Swag.require(errInvalidRatioOutcome.value() is Errors.BadParameterError)
     let infiniteRatio = Swag.F32.Max * 2
-    discard catch voice.setFrequencyRatio(infiniteRatio) as errInvalidRatioOutcome
+    discard catch voice.setFrequencyRatio(infiniteRatio) into errInvalidRatioOutcome
     Swag.require(errInvalidRatioOutcome.value() is Errors.BadParameterError)
     audioAssertFloat(handle.frequencyRatio, 1.75)
 
-    let fixedVoice  = expect Voice.create(&file, .None)
+    let fixedVoice  = expect Voice.create(ref file, .None)
     let fixedHandle = cast(*NoSoundVoice, unwrap fixedVoice.handle)
     var errPitchControlOutcome: Swag.Error
-    discard catch fixedVoice.setFrequencyRatio(1.25) as errPitchControlOutcome
+    discard catch fixedVoice.setFrequencyRatio(1.25) into errPitchControlOutcome
     Swag.require(errPitchControlOutcome.value() is Errors.BadParameterError)
     audioAssertFloat(fixedHandle.frequencyRatio, 1)
     fixedVoice.destroy()
@@ -217,7 +217,7 @@ func audioStartNoSoundEngine()
     defer destroyEngine()
 
     var file   = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice  = expect Voice.create(&file)
+    let voice  = expect Voice.create(ref file)
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
     let oldBus = expect Bus.create(2)
     let newBus = expect Bus.create(2)
@@ -226,7 +226,7 @@ func audioStartNoSoundEngine()
     expect voice.setPan(0.25)
     g_FailNextNoSoundPanForTest = true
     var routeOutcome: Swag.Error
-    discard catch voice.setRouting([newBus]) as routeOutcome
+    discard catch voice.setRouting([newBus]) into routeOutcome
 
     Swag.require(routeOutcome.value() is Swag.SystemError)
     Swag.require(voice.routingBusCount == 1 and voice.routingBuses[0] == newBus)
@@ -243,7 +243,7 @@ func audioStartNoSoundEngine()
     defer destroyEngine()
 
     var file   = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice  = expect Voice.play(&file, .Default, .Loop)
+    let voice  = expect Voice.play(ref file, .Default, .Loop)
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
     Swag.require(voice.isPlaying() and handle.isPlaying)
     voice.destroy()
@@ -283,8 +283,8 @@ func audioStartNoSoundEngine()
 
     var monoFile     = expect SoundFile.load(audioGetTestDataPath("pcm8_mono_odd.wav"))
     var stereoFile   = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let monoVoice    = expect Voice.create(&monoFile)
-    let stereoVoice  = expect Voice.create(&stereoFile)
+    let monoVoice    = expect Voice.create(ref monoFile)
+    let stereoVoice  = expect Voice.create(ref stereoFile)
     let monoBus      = expect Bus.create(1)
     let stereoBus    = expect Bus.create(2)
     let monoHandle   = cast(*NoSoundVoice, unwrap monoVoice.handle)
@@ -292,7 +292,7 @@ func audioStartNoSoundEngine()
 
     expect monoVoice.setRouting([monoBus])
     var monoRouteOutcome: Swag.Error
-    discard catch monoVoice.setPan(-0.5) as monoRouteOutcome
+    discard catch monoVoice.setPan(-0.5) into monoRouteOutcome
     Swag.require(monoRouteOutcome.value() is Errors.BadParameterError)
     Swag.require((expect monoVoice.pan()) == 0 and monoHandle.pan == 0)
 
@@ -307,14 +307,14 @@ func audioStartNoSoundEngine()
     expect stereoVoice.setRouting([stereoBus])
     expect stereoVoice.setPan(0.25)
     var stereoRouteOutcome: Swag.Error
-    discard catch stereoVoice.setRouting([monoBus]) as stereoRouteOutcome
+    discard catch stereoVoice.setRouting([monoBus]) into stereoRouteOutcome
     Swag.require(stereoRouteOutcome.value() is Errors.BadParameterError)
     Swag.require(stereoHandle.busCount == 1 and stereoHandle.buses[0] == stereoBus)
 
     var nonFiniteOutcome: Swag.Error
-    discard catch stereoVoice.setPan(Swag.F32.NaN) as nonFiniteOutcome
+    discard catch stereoVoice.setPan(Swag.F32.NaN) into nonFiniteOutcome
     Swag.require(nonFiniteOutcome.value() is Errors.BadParameterError)
-    discard catch stereoVoice.setPan(Swag.F32.Max * 2) as nonFiniteOutcome
+    discard catch stereoVoice.setPan(Swag.F32.Max * 2) into nonFiniteOutcome
     Swag.require(nonFiniteOutcome.value() is Errors.BadParameterError)
     Swag.require((expect stereoVoice.pan()) == 0.25 and stereoHandle.pan == 0.25)
 
@@ -334,7 +334,7 @@ func audioStartNoSoundEngine()
     defer destroyEngine()
 
     var file   = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice  = expect Voice.create(&file)
+    let voice  = expect Voice.create(ref file)
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
     var buses: Array!{*Bus}
     for 17
@@ -358,7 +358,7 @@ func audioStartNoSoundEngine()
     }
 
     var tooManyOutcome: Swag.Error
-    discard catch voice.setRouting(buses.toSlice()) as tooManyOutcome
+    discard catch voice.setRouting(buses.toSlice()) into tooManyOutcome
     Swag.require(tooManyOutcome.value() is Errors.BadParameterError)
     Swag.require(handle.busCount == 16)
     for index in 16
@@ -368,7 +368,7 @@ func audioStartNoSoundEngine()
 
     var invalidBus: Bus
     var invalidRouteOutcome: Swag.Error
-    discard catch voice.setRouting([buses[0], &invalidBus]) as invalidRouteOutcome
+    discard catch voice.setRouting([buses[0], ref invalidBus]) into invalidRouteOutcome
     Swag.require(invalidRouteOutcome.value() is Errors.BadParameterError)
     Swag.require(handle.busCount == 16)
     for index in 16
@@ -408,11 +408,11 @@ func audioStartNoSoundEngine()
     defer scratch.release()
     defer context.allocator = originalAllocator
 
-    let scratchAllocator: IAllocator = &scratch
+    let scratchAllocator: IAllocator = ref scratch
     context.allocator = scratchAllocator
 
     discard expect Bus.create(2)
-    discard expect Voice.create(&file)
+    discard expect Voice.create(ref file)
 
     context.allocator = originalAllocator
     destroyEngine()
@@ -426,7 +426,7 @@ func audioStartNoSoundEngine()
     defer destroyEngine()
 
     var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"), preloadData: false)
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     discard expect voice.play()
     discard expect voice.updateNoSound()
     Swag.require(voice.stream.isOpen())
@@ -443,7 +443,7 @@ func audioStartNoSoundEngine()
     defer destroyEngine()
 
     var file   = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice  = expect Voice.create(&file)
+    let voice  = expect Voice.create(ref file)
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
 
     discard expect voice.play()

@@ -3,10 +3,10 @@
 
 using Swag, Core, Core.Errors
 
-func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
+func buildSfw(jpeg: [..] const u8, omitHuffman: bool)->Array!{u8}
 {
     var result: Array!{u8}
-    result.add(cast(const [..] u8, "SFW94A"))
+    result.add(cast([..] const u8, "SFW94A"))
     result.add([0x42_u8, 0xFF, 0xC8, 0x00, 0xFF, 0x42, 0x12])
     const EmbeddedHeader: [20] u8 = [0xFF, 0xC8, 0xFF, 0xD0, 0, 16,
                                      'S', 'F', 'W', '9', '4', 0, 0, 0, 0, 1, 0, 1, 0, 0]
@@ -101,18 +101,18 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
     var sfw    = buildSfw(jpeg.toSlice(), true)
     var error: Swag.Error
 
-    discard catch Image.decode("limited.sfw", sfw.toSlice(), {maxPixels: 63}) as error
+    discard catch Image.decode("limited.sfw", sfw.toSlice(), {maxPixels: 63}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("input-limit.sfw", sfw.toSlice(), {maxInputBytes: sfw.count - 1}) as error
+    discard catch Image.decode("input-limit.sfw", sfw.toSlice(), {maxInputBytes: sfw.count - 1}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.sfw", sfw.toSlice()[0 until sfw.count - 1]) as error
+    discard catch Image.decode("truncated.sfw", sfw.toSlice()[0 until sfw.count - 1]) into error
     Swag.require(error.value() is InvalidFormatError)
-    discard catch Image.decode("truncated-probe.sfw", sfw.toSlice()[0 until sfw.count - 1], {decodePixels: false}) as error
+    discard catch Image.decode("truncated-probe.sfw", sfw.toSlice()[0 until sfw.count - 1], {decodePixels: false}) into error
     Swag.require(error.value() is InvalidFormatError)
 
     // The test prefix and SOI/APP0 markers occupy 17 bytes before the APP0 length.
     sfw[17] = 0xFF
-    discard catch Image.decode("long-segment.sfw", sfw.toSlice()) as error
+    discard catch Image.decode("long-segment.sfw", sfw.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -135,7 +135,7 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
     var edge: [16] u8
     var sfw:  Array!{u8}
     sfw.add(Header)
-    sfw.add(Swag.makeSlice(cast(const [*] u8, imageBlock.buffer), #sizeof(#typeof(imageBlock))))
+    sfw.add(Swag.makeSlice(cast([*] const u8, imageBlock.buffer), #sizeof(#typeof(imageBlock))))
 
     // Unrelated data that looks like a JPEG does not override the indexed primary image.
     sfw.add([0xFF_u8, 0xC8, 0xFF, 0xD0, 0, 1, 0, 0])
@@ -149,6 +149,6 @@ func buildSfw(jpeg: const [..] u8, omitHuffman: bool)->Array!{u8}
     Swag.require(probe.width == 9 and probe.height == 3 and probe.pixels.isEmpty())
 
     var error: Swag.Error
-    discard catch Image.decode("truncated-indexed.sfw", sfw.toSlice()[0 until sfw.count - 1]) as error
+    discard catch Image.decode("truncated-indexed.sfw", sfw.toSlice()[0 until sfw.count - 1]) into error
     Swag.require(error.value() is InvalidFormatError)
 }

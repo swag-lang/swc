@@ -13,7 +13,7 @@ impl IAllocator for RetainedAllocation
 {
     mtd impl alloc(request: *AllocatorRequest) { .base.alloc(request) }
     mtd impl realloc(request: *AllocatorRequest) { .base.realloc(request) }
-    mtd impl free(request: *AllocatorRequest) { .request = request[] }
+    mtd impl free(request: *AllocatorRequest) { .request = deref request }
     mtd impl freeAll(request: *AllocatorRequest) { discard request }
     mtd impl assertAllocated(request: *AllocatorRequest) { .base.assertAllocated(request) }
 }
@@ -24,7 +24,7 @@ impl RetainedAllocation
     {
         if .request.address
         {
-            .base.free(&.request)
+            .base.free(ref .request)
         }
     }
 }
@@ -35,7 +35,7 @@ func allocateForJitSummary(size: u64 = 4)->*void
     var request: AllocatorRequest
     request.size = size
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     return unwrap request.address
 }
 
@@ -46,7 +46,7 @@ func releaseForJitSummary(pointer: *void, size: u64 = 4)
     request.address = pointer
     request.size    = size
     let allocator = unwrap Swag.getContext().allocator
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
@@ -84,9 +84,9 @@ func releaseWrapperForJitSummary(pointer: *void)
 func probeJitSummary()->s32
 {
     let pointer = cast(*s32, allocateForJitSummary())
-    pointer[] = 42
+    deref pointer = 42
     releaseWrapperForJitSummary(pointer)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return pointer[]     // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #run
@@ -95,7 +95,7 @@ func probeJitSummary()->s32
     var retained: RetainedAllocation
     retained.base = base
     let context = Swag.getContext()
-    context.allocator = &retained
+    context.allocator = ref retained
     defer context.allocator = base
     Swag.assert(probeJitSummary() == 42)
 }
@@ -130,15 +130,15 @@ func probeIndependentJitSummary()->s32
 {
     let pointer = cast(*s32, allocateForJitSummary())
     defer releaseForJitSummary(pointer)
-    pointer[] = 42
+    deref pointer = 42
     releaseCarrierForJitSummary(pointer)
     releaseIndependentForJitSummary(pointer)
-    return pointer[]
+    return deref pointer
 }
 
 struct JitOwner
 {
-    data:   [*] s32?
+    data:   maybe [*] s32
     marker: s32 = 42
 }
 
@@ -170,7 +170,7 @@ func releaseOwnedForJitSummary(owner: *JitOwner)
 func probeOwnedJitSummary()->s32
 {
     var owner = JitOwner{data: cast([*] s32, allocateForJitSummary())}
-    releaseOwnedForJitSummary(&owner)
+    releaseOwnedForJitSummary(ref owner)
     return owner.marker
 }
 

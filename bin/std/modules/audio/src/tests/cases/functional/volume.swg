@@ -28,6 +28,6 @@ using Swag, Core, Core.Errors
     defer destroyEngine()
 
     var failure: Swag.Error
-    discard catch setOutputVolumeDb(NotANumber) as failure
+    discard catch setOutputVolumeDb(NotANumber) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
 }

@@ -34,7 +34,7 @@ func expand4Half(value, table: Math.Simd.U8x16, multiplier: u8)->Math.Simd.U8x16
     return cast #bit(Math.Simd.U8x16, (cast #bit(Math.Simd.U16x8, nibbles) * cast(u16, multiplier)))
 }
 
-func defilterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u64)
+func defilterUpRow(source, previous: [*] const u8, destination: [*] u8, count: u64)
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     const BatchBytes  = 4 * VectorBytes
@@ -61,7 +61,7 @@ func defilterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u
     }
 }
 
-func expand4Row(source: const [*] u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
+func expand4Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
 {
     var src       = source
     var dst       = destination
@@ -92,7 +92,7 @@ func expand4Row(source: const [*] u8, destination: [*] u8, sampleCount: u64, mul
     }
 }
 
-func expand1Row(source: const [*] u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
+func expand1Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
 {
     var src       = source
     var dst       = destination
@@ -139,7 +139,7 @@ func expand1Row(source: const [*] u8, destination: [*] u8, sampleCount: u64, mul
     }
 }
 
-func expand2Row(source: const [*] u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
+func expand2Row(source: [*] const u8, destination: [*] u8, sampleCount: u64, multiplier: u8)
 {
     var src       = source
     var dst       = destination
@@ -213,7 +213,7 @@ func filterPaeth(left, up, upLeft: u8)->u8
 
 // Widens the low half of one in-bounds vector, one lane per pixel byte.
 #[Swag.Inline]
-func loadPixelLanes(source: const [*] u8)->Math.Simd.S16x8
+func loadPixelLanes(source: [*] const u8)->Math.Simd.S16x8
 {
     return cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(Math.Simd.load(source)))
 }
@@ -254,7 +254,7 @@ func paethPredict(left, up, upLeft: Math.Simd.S16x8)->Math.Simd.S16x8
 //
 // A step writes eight bytes whatever the pixel is wide: the bytes past the current pixel are
 // rewritten by the following step, and the scalar tail rewrites the last of them.
-func defilterAverageRow(source, previous: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+func defilterAverageRow(source, previous: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     var offset = 0_u64
     scope
@@ -284,7 +284,7 @@ func defilterAverageRow(source, previous: const [*] u8, destination: [*] u8, cou
 //
 // Same shape as [[Png.defilterAverageRow]], and for the same reason: the predictor of a byte
 // needs the byte one pixel to its left, which the scalar form has only just stored.
-func defilterPaethRow(source, previous: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+func defilterPaethRow(source, previous: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     var offset = 0_u64
     scope
@@ -313,7 +313,7 @@ func defilterPaethRow(source, previous: const [*] u8, destination: [*] u8, count
     }
 }
 
-func isZeroScanline(source: const [*] u8, count: u64)->bool
+func isZeroScanline(source: [*] const u8, count: u64)->bool
 {
     let zero   = Math.Simd.splat(0_u8)
     var offset = 0_u64
@@ -360,14 +360,14 @@ func paethPredictBytes(left, up, upLeft: Math.Simd.U8x16)->Math.Simd.U8x16
 
 // Paeth-filter two rows along a diagonal. The second row trails one pixel
 // behind the first, making both rows' left, above, and upper-left pixels available.
-func defilterPaethPair(firstSource, secondSource, previous: const [*] u8, first, second: [*] u8, count, bytesPerPixel: u64)
+func defilterPaethPair(firstSource, secondSource, previous: [*] const u8, first, second: [*] u8, count, bytesPerPixel: u64)
 {
     using Core, Math.Simd
 
     // The first pixel's predictor is Up. For pixels narrower than four
     // bytes, the next pixel or scalar tail replaces the provisional bytes.
-    let initialSource = cast #bit(U8x16, interleaveLow(splat(cast(const [*] u32, firstSource)[0]), splat(0_u32)))
-    let initialUp     = cast #bit(U8x16, interleaveLow(splat(cast(const [*] u32, previous)[0]), splat(0_u32)))
+    let initialSource = cast #bit(U8x16, interleaveLow(splat(cast([*] const u32, firstSource)[0]), splat(0_u32)))
+    let initialUp     = cast #bit(U8x16, interleaveLow(splat(cast([*] const u32, previous)[0]), splat(0_u32)))
     var packed        = cast #bit(U32x4, (initialSource + initialUp))
     cast([*] u32, first)[0] = packed[0]
     var left   = cast #bit(U8x16, packed)
@@ -376,10 +376,10 @@ func defilterPaethPair(firstSource, secondSource, previous: const [*] u8, first,
     var offset = bytesPerPixel
     while offset + 4 <= count
     {
-        let above  = splat(cast(const [*] u32, (previous + offset))[0])
+        let above  = splat(cast([*] const u32, (previous + offset))[0])
         let up     = cast #bit(U8x16, interleaveLow(above, packed))
-        let top    = splat(cast(const [*] u32, (firstSource + offset))[0])
-        let bottom = splat(cast(const [*] u32, (secondSource + offset - bytesPerPixel))[0])
+        let top    = splat(cast([*] const u32, (firstSource + offset))[0])
+        let bottom = splat(cast([*] const u32, (secondSource + offset - bytesPerPixel))[0])
         let delta  = cast #bit(U8x16, interleaveLow(top, bottom))
 
         left   = delta + paethPredictBytes(left, up, upLeft)
@@ -414,16 +414,16 @@ func packPaethPixels(p0, p1, p2, p3: u32)->Math.Simd.U32x4
 }
 
 #[Swag.Inline]
-func startingPaethPixel(source: const [*] u8, pixelBytes: u64)->u32
+func startingPaethPixel(source: [*] const u8, pixelBytes: u64)->u32
 {
     var sample = 0_u32
-    Memory.copy(&sample, source, pixelBytes)
+    Memory.copy(ref sample, source, pixelBytes)
     return sample
 }
 
 // Four rows share the predictor while trailing their preceding row by one pixel.
 // Resolve the starting ramp and the right edge one row at a time.
-func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count: u64, rowStep: s64, pixelBytes: u64)
+func defilterPaethFourRows(input, previous: [*] const u8, output: [*] u8, count: u64, rowStep: s64, pixelBytes: u64)
 {
     using Core, Math.Simd
     let inputStep = count + 1
@@ -435,7 +435,7 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
     {
         let source = input + row * inputStep
         let dest   = output + cast(s64, row) * rowStep
-        let above  = row ? cast(const [*] u8, dest - rowStep) : previous
+        let above  = row ? cast([*] const u8, dest - rowStep) : previous
         for offset in (3 - row) * pixelBytes
         {
             let left = offset >= pixelBytes ? dest[offset - pixelBytes] : 0_u8
@@ -445,9 +445,9 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
     }
 
     #[Swag.Mixin]
-    func word(source: const [*] u8)->u32
+    func word(source: [*] const u8)->u32
     {
-        return cast(const [*] u32, source)[0]
+        return cast([*] const u32, source)[0]
     }
 
     var left   = packPaethPixels(startingPaethPixel(output + 2 * pixelBytes, pixelBytes), startingPaethPixel(second + pixelBytes, pixelBytes), startingPaethPixel(third, pixelBytes), 0)
@@ -475,7 +475,7 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
     {
         let source = input + row * inputStep
         let dest   = output + cast(s64, row) * rowStep
-        let above  = row ? cast(const [*] u8, dest - rowStep) : previous
+        let above  = row ? cast([*] const u8, dest - rowStep) : previous
         for index in offset - row * pixelBytes until count
         {
             let leftPixel = index >= pixelBytes ? dest[index - pixelBytes] : 0_u8
@@ -485,7 +485,7 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
     }
 }
 
-func(PIXEL_BYTES: u64) scatterAdam7Row(source: const [*] u8, target: [*] u8, width: u32, targetStep: u64)
+func scatterAdam7Row!{PIXEL_BYTES: u64}(source: [*] const u8, target: [*] u8, width: u32, targetStep: u64)
 {
     var src       = source
     var dst       = target
@@ -520,7 +520,7 @@ func(PIXEL_BYTES: u64) scatterAdam7Row(source: const [*] u8, target: [*] u8, wid
 // the left sample, one for packed samples below eight bits. Returns false when
 // the dimensions, slice lengths, or a filter byte are invalid. Rows preceding an
 // invalid filter may already have been restored.
-public func restorePredictorRows(input: const [..] u8, output: [..] u8, rowBytes, pixelBytes: u64)->bool
+public func restorePredictorRows(input: [..] const u8, output: [..] u8, rowBytes, pixelBytes: u64)->bool
 {
     if not rowBytes or rowBytes > Swag.S64.Max or not pixelBytes or pixelBytes > rowBytes
     {
@@ -542,13 +542,13 @@ public func restorePredictorRows(input: const [..] u8, output: [..] u8, rowBytes
     return defilterRowsInto(count, input.buffer, output.buffer, rowBytes, cast(s64, rowBytes), pixelBytes)
 }
 
-private func defilterRowsInto(height: u64, input: const [*] u8, output: [*] u8, rowBytes: u64, rowStep: s64, filterOffset: u64, previous: const [*] u8? = null)->bool
+private func defilterRowsInto(height: u64, input: [*] const u8, output: [*] u8, rowBytes: u64, rowStep: s64, filterOffset: u64, previous: maybe [*] const u8 = null)->bool
 {
     var src  = input
     var dest = output
 
     var zeroRow: Array!{u8}
-    var up:      const [*] u8
+    var up:      [*] const u8
     if let above = previous
     {
         up = above
@@ -697,7 +697,7 @@ impl Decoder
 
     mtd getStrideOut(width: u32)->u64 => cast(u64, .inChannels) * width * (.header.bitDepth == 16 ? 2 : 1)
 
-    mtd defilterRows(height: u32, input, output: [*] u8, rowBytes: u64, rowStep: s64, previous: const [*] u8? = null)->bool
+    mtd defilterRows(height: u32, input, output: [*] u8, rowBytes: u64, rowStep: s64, previous: maybe [*] const u8 = null)->bool
     {
         // Packed samples still reference the previous byte of the row.
         let pixelBytes = .header.bitDepth < 8 ? 1_u64 : cast(u64, .inChannels) * (.header.bitDepth / 8)
@@ -761,7 +761,7 @@ impl Decoder
             while first < passHeight
             {
                 let count = Math.min(BatchRows, passHeight - first)
-                let prior = first ? cast(const [*] u8, storage) : null
+                let prior = first ? cast([*] const u8, storage) : null
                 if not .defilterRows(count, input, batch + frontBytes, packedBytes, cast(s64, rowBytes), prior)
                 {
                     return false

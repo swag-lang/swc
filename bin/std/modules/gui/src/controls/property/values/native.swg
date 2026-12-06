@@ -2,16 +2,16 @@ internal impl Properties
 {
     mtd refreshNative(item: *PropertiesItem)
     {
-        let typeNative = assume cast(const *Swag.TypeInfoNative, item.typeValue.pointedType)
+        let typeNative = assume cast(*const Swag.TypeInfoNative, item.typeValue.pointedType)
         let data       = item.data
 
         if item.sliderBox != null
         {
             #[Swag.Mixin]
-            func(T) setEd()
+            func setEd!{T}()
             {
                 let p = cast(*T, unwrap data)
-                item.sliderBox.slider.setValue(cast(f32, p[]))
+                item.sliderBox.slider.setValue(cast(f32, deref p))
             }
 
             item.sliderBox.invalidate()
@@ -35,10 +35,10 @@ internal impl Properties
         else if item.editBox != null
         {
             #[Swag.Mixin]
-            func(T) setEd()
+            func setEd!{T}()
             {
                 let p = cast(*T, unwrap data)
-                item.editBox.setText(Format.toString("%", p[]))
+                item.editBox.setText(Format.toString("%", deref p))
             }
 
             item.editBox.invalidate()
@@ -63,16 +63,16 @@ internal impl Properties
 
     mtd validateNative(item: *PropertiesItem)
     {
-        let typeNative = assume cast(const *Swag.TypeInfoNative, item.typeValue.pointedType)
+        let typeNative = assume cast(*const Swag.TypeInfoNative, item.typeValue.pointedType)
         let data       = item.data
 
         if item.sliderBox != null
         {
             #[Swag.Mixin]
-            func(T) setEd()
+            func setEd!{T}()
             {
                 var p = cast(*T, unwrap data)
-                p[] = cast(T, item.sliderBox.slider.value())
+                deref p = cast(T, item.sliderBox.slider.value())
             }
 
             switch typeNative.nativeKind
@@ -93,10 +93,10 @@ internal impl Properties
         else if item.editBox != null
         {
             #[Swag.Mixin]
-            func(T) setEd()
+            func setEd!{T}()
             {
                 var p = cast(*T, unwrap data)
-                p[] = catch StrConv.toNum!{T}(txt) orelse 0
+                deref p = catch StrConv.toNum!{T}(txt) orelse 0
             }
 
             let txt = item.editBox.text()
@@ -120,7 +120,7 @@ internal impl Properties
     }
 
     // Panel row: a full-width self-labeled composite (labeled slider or labeled edit box)
-    mtd constructNativePanel(item: *PropertiesItem, value: Swag.TypeValue, typeNative: const *Swag.TypeInfoNative)
+    mtd constructNativePanel(item: *PropertiesItem, value: Swag.TypeValue, typeNative: *const Swag.TypeInfoNative)
     {
         var dispName = itemDisplayName(value)
 
@@ -241,7 +241,7 @@ internal impl Properties
         }
     }
 
-    mtd constructNative(value: Swag.TypeValue, typeNative: const *Swag.TypeInfoNative, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructNative(value: Swag.TypeValue, typeNative: *const Swag.TypeInfoNative, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         let item = .addItem(value, data, parentItem)
 

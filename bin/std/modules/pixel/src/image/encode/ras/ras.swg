@@ -33,7 +33,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"RAS - Sun Rasterfile", ".ras;.sun;.sunras"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var encodeOptions: EncodeOptions
         if options.buffer != null
@@ -43,7 +43,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"Sun Raster encoder options must be Ras.EncodeOptions"}
             }
 
-            encodeOptions = cast(const *EncodeOptions, unwrap options.buffer)[]
+            encodeOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if encodeOptions.rle

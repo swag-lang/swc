@@ -4,14 +4,14 @@ using Core, Gui, Pixel
 
 impl ViewerWindow
 {
-    mtd printView()->*Wnd?
+    mtd printView()->maybe *Wnd
     {
         if .isExploring() or .currentFile.isEmpty() or .activeChoiceIndex >= .instances.count
         {
             return null
         }
 
-        let session = &.instances[.activeChoiceIndex]
+        let session = ref .instances[.activeChoiceIndex]
         let view    = session.view
         if not view or
            view != .currentView or
@@ -59,9 +59,9 @@ impl ViewerWindow
             let display = picture.imageView
             if display.hasPicture()
             {
-                var image = #move catch display.readPicture()
+                var image = #move catch display.readPicture() as e
                 {
-                    MessageDlg.error(owner, Gui.strings().print_InvalidPage, Swag.err)
+                    MessageDlg.error(owner, Gui.strings().print_InvalidPage, e)
                     return
                 }
 
@@ -82,9 +82,9 @@ impl ViewerWindow
             }
         }
 
-        let image = #move catch renderViewerForPrint(view, owner)
+        let image = #move catch renderViewerForPrint(view, owner) as e
         {
-            MessageDlg.error(owner, Gui.strings().print_InvalidPage, Swag.err)
+            MessageDlg.error(owner, Gui.strings().print_InvalidPage, e)
             return
         }
 
@@ -124,25 +124,25 @@ func renderViewerForPrint(view: *Wnd, surface: *Surface)->Image fail
         fail RenderResourceError{"The renderer could not allocate the viewer print target."}
     }
 
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
-    var paint   = PaintContext{painter: &painter, renderer}
+    var paint   = PaintContext{painter: ref painter, renderer}
     painter.setContentScale(scale)
     painter.begin()
-    painter.bindRenderTarget(&target, false)
+    painter.bindRenderTarget(ref target, false)
     painter.setColorMaskFull()
     painter.clear(view.themeColors().view_Bk)
     painter.setColorMaskColor()
     painter.pushClippingRect({0, 0, rect.width, rect.height})
     painter.translateTransform(-rect.x, -rect.y)
-    view.paint(&paint)
+    view.paint(ref paint)
     painter.popClippingRect()
     painter.unbindRenderTarget()
     painter.end()
     try painter.render()
 
-    let image = #move renderer.readRenderTarget(&target, 0, 0, width, height)
+    let image = #move renderer.readRenderTarget(ref target, 0, 0, width, height)
     if not image.isValid()
     {
         fail Errors.InvalidFormatError{}

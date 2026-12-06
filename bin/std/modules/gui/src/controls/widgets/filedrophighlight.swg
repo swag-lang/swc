@@ -65,7 +65,7 @@ impl IWnd for FileDropHighlight
 impl FileDropHighlight
 {
     // Creates a hidden overlay that fills `parent` and displays `prompt` while a file is dragged.
-    func create(parent: *Wnd, prompt: string, id: WndId? = null)->*FileDropHighlight
+    func create(parent: *Wnd, prompt: string, id: maybe WndId = null)->*FileDropHighlight
     {
         with let result = Wnd.create!{FileDropHighlight}(parent, null, {}, id)
         {

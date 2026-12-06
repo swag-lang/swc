@@ -10,7 +10,7 @@ using Swag, Core
     host.setup(440, 320)
     defer host.shutdown()
 
-    let menu = MenuCtrl.createPopup(&host.root)
+    let menu = MenuCtrl.createPopup(ref host.root)
     menu.addLabel("Capture")
     menu.addItem("Capture Area", "capture.area")
     menu.addItem("Unavailable", "capture.disabled", disabled: true)
@@ -19,26 +19,26 @@ using Swag, Core
     menu.addItem("Record Screen", "record.screen")
 
     var down = KeyEvent{kind: .Pressed, key: .Down}
-    menu.handleKeyboard(&down)
+    menu.handleKeyboard(ref down)
     Swag.require(down.accepted and menu.selectedIdx == 1)
-    menu.handleKeyboard(&down)
+    menu.handleKeyboard(ref down)
     Swag.require(menu.selectedIdx == 4)
 
     var letter = KeyEvent{kind: .Character, character: 'r'}
-    menu.handleKeyboard(&letter)
+    menu.handleKeyboard(ref letter)
     Swag.require(letter.accepted and menu.selectedIdx == 5)
-    menu.handleKeyboard(&letter)
+    menu.handleKeyboard(ref letter)
     Swag.require(menu.selectedIdx == 4)
 
     var home = KeyEvent{kind: .Pressed, key: .Home}
-    menu.handleKeyboard(&home)
+    menu.handleKeyboard(ref home)
     Swag.require(menu.selectedIdx == 1)
     var end = KeyEvent{kind: .Pressed, key: .End}
-    menu.handleKeyboard(&end)
+    menu.handleKeyboard(ref end)
     Swag.require(menu.selectedIdx == 5)
 
     var enter = KeyEvent{kind: .Pressed, key: .Return}
-    menu.handleKeyboard(&enter)
+    menu.handleKeyboard(ref enter)
     Swag.require(enter.accepted and menu.isModalEnded() and menu.modalResult() == "record.screen")
 }
 
@@ -49,23 +49,23 @@ using Swag, Core
     host.setup(440, 320)
     defer host.shutdown()
 
-    let menu = MenuCtrl.createPopup(&host.root)
+    let menu = MenuCtrl.createPopup(ref host.root)
     menu.addItem("Open", "document.open").accessKey = 'o'
     var open = KeyEvent{kind: .Character, key: .O, character: 'O', modifiers: .Alt}
-    menu.handleKeyboard(&open)
+    menu.handleKeyboard(ref open)
     Swag.require(open.accepted and menu.isModalEnded() and menu.modalResult() == "document.open")
 
-    let duplicate = MenuCtrl.createPopup(&host.root)
+    let duplicate = MenuCtrl.createPopup(ref host.root)
     duplicate.addItem("Open", "document.open").accessKey       = 'o'
     duplicate.addItem("Options", "document.options").accessKey = 'O'
     var ambiguous = KeyEvent{kind: .Character, key: .O, character: 'o', modifiers: .Alt}
-    duplicate.handleKeyboard(&ambiguous)
+    duplicate.handleKeyboard(ref ambiguous)
     Swag.require(not ambiguous.accepted and not duplicate.isModalEnded())
 
-    let unavailable = MenuCtrl.createPopup(&host.root)
+    let unavailable = MenuCtrl.createPopup(ref host.root)
     unavailable.addItem("Open", "document.open", disabled: true).accessKey = 'o'
     var disabled = KeyEvent{kind: .Character, key: .O, character: 'o', modifiers: .Alt}
-    unavailable.handleKeyboard(&disabled)
+    unavailable.handleKeyboard(ref disabled)
     Swag.require(not disabled.accepted and not unavailable.isModalEnded())
 }
 
@@ -76,28 +76,28 @@ using Swag, Core
     host.setup(440, 320)
     defer host.shutdown()
 
-    let menu    = MenuCtrl.createPopup(&host.root)
-    let submenu = MenuCtrl.createPopup(&host.root)
+    let menu    = MenuCtrl.createPopup(ref host.root)
+    let submenu = MenuCtrl.createPopup(ref host.root)
     submenu.addItem("Open", "document.open")
     menu.addPopup("More", submenu)
     menu.setSubmenuDirection(.Right)
     menu.computeLayoutPopup()
 
     var down = KeyEvent{kind: .Pressed, key: .Down}
-    menu.handleKeyboard(&down)
+    menu.handleKeyboard(ref down)
     Swag.require(down.accepted and menu.selectedIdx == 0)
 
     var right = KeyEvent{kind: .Pressed, key: .Right}
-    menu.handleKeyboard(&right)
+    menu.handleKeyboard(ref right)
     Swag.require(right.accepted and menu.subVisible == submenu)
 
     var left = KeyEvent{kind: .Pressed, key: .Left}
-    submenu.handleKeyboard(&left)
+    submenu.handleKeyboard(ref left)
     Swag.require(left.accepted)
     Swag.require(menu.subVisible == null and menu.selectedIdx == 0)
 
-    let leftMenu    = MenuCtrl.createPopup(&host.root)
-    let leftSubmenu = MenuCtrl.createPopup(&host.root)
+    let leftMenu    = MenuCtrl.createPopup(ref host.root)
+    let leftSubmenu = MenuCtrl.createPopup(ref host.root)
     leftSubmenu.addItem("Open", "document.open")
     leftMenu.addPopup("More", leftSubmenu)
     leftMenu.setSubmenuDirection(.Left)
@@ -105,13 +105,13 @@ using Swag, Core
     leftMenu.computeLayoutPopup()
 
     var selectLeft = KeyEvent{kind: .Pressed, key: .Down}
-    leftMenu.handleKeyboard(&selectLeft)
+    leftMenu.handleKeyboard(ref selectLeft)
     var openLeft = KeyEvent{kind: .Pressed, key: .Left}
-    leftMenu.handleKeyboard(&openLeft)
+    leftMenu.handleKeyboard(ref openLeft)
     Swag.require(openLeft.accepted and leftMenu.subVisible == leftSubmenu)
 
     var returnRight = KeyEvent{kind: .Pressed, key: .Right}
-    leftSubmenu.handleKeyboard(&returnRight)
+    leftSubmenu.handleKeyboard(ref returnRight)
     Swag.require(returnRight.accepted)
     Swag.require(leftMenu.subVisible == null and leftMenu.selectedIdx == 0)
 }
@@ -123,9 +123,9 @@ using Swag, Core
     host.setup(440, 320)
     defer host.shutdown()
 
-    let field = EditBox.create(&host.root, "", {10, 40, 180, 24})
-    let bar   = MenuCtrl.createBar(&host.root, {0, 0, 400, 0})
-    let file  = MenuCtrl.createPopup(&host.root)
+    let field = EditBox.create(ref host.root, "", {10, 40, 180, 24})
+    let bar   = MenuCtrl.createBar(ref host.root, {0, 0, 400, 0})
+    let file  = MenuCtrl.createPopup(ref host.root)
     file.addItem("Open", "document.open")
     bar.addPopup("File", file).accessKey = 'f'
     field.setFocus()
@@ -141,7 +141,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(400, 240)
-    let menu     = MenuCtrl.createPopup(&host.root)
+    let menu     = MenuCtrl.createPopup(ref host.root)
     let expected = "C:/Projects/A folder path longer than inline string storage/Documents"
     scope
     {
@@ -158,19 +158,19 @@ using Swag, Core
     var received: String
     var host:     Testing.HeadlessHost
     host.setup(400, 240)
-    let popup    = MenuCtrl.createPopup(&host.root)
-    let submenu  = MenuCtrl.createPopup(&host.root)
+    let popup    = MenuCtrl.createPopup(ref host.root)
+    let submenu  = MenuCtrl.createPopup(ref host.root)
     let expected = "Menu.Submenu.With.An.Allocated.Identifier"
     var source   = Core.String.from(expected)
 
     let item = popup.addPopup("More", submenu, id: source.toString())
     source[0] = 'X'
 
-    host.root.hookOnEvent = func|received = &received|(_, event)->bool
+    host.root.hookOnEvent = func|received = ref received|(_, event)->bool
     {
         if event is CommandStateEvent as state where state.kind == .Compute
         {
-            received[] = String.from(state.id)
+            deref received = String.from(state.id)
             return true
         }
 
@@ -188,7 +188,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(400, 120)
 
-    let bar    = MenuCtrl.createBar(&host.root, {0, 0, 380, 0})
+    let bar    = MenuCtrl.createBar(ref host.root, {0, 0, 380, 0})
     let hidden = bar.addItem("Hide", "menu.hide")
     let next   = bar.addItem("Next", "menu.next")
     bar.computeLayoutBar()
@@ -222,7 +222,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(400, 120)
 
-    let bar  = MenuCtrl.createBar(&host.root, {0, 0, 380, 0})
+    let bar  = MenuCtrl.createBar(ref host.root, {0, 0, 380, 0})
     let item = bar.addItem("Open", "menu.refresh")
     bar.computeLayoutBar()
     bar.dirtyLayout = false
@@ -253,7 +253,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(400, 240)
-    let menu = MenuCtrl.createPopup(&host.root)
+    let menu = MenuCtrl.createPopup(ref host.root)
     menu.addLabel("Capture keys")
     let note = menu.addNote("PrintScreen is unavailable")
     menu.addItem("Capture Area", "capture.area")
@@ -270,7 +270,7 @@ using Swag, Core
     var destroyed: u32
     var host:      Testing.HeadlessHost
     host.setup(360, 240)
-    let button = IconButton.create(&host.surfaceWnd, host.theme.icon(.Appearance, 20), {20, 20, 80, 32})
+    let button = IconButton.create(ref host.surfaceWnd, host.theme.icon(.Appearance, 20), {20, 20, 80, 32})
     let popup  = MenuCtrl.createPopup(button)
     let sub    = MenuCtrl.createPopup(popup)
     let nested = MenuCtrl.createPopup(sub)
@@ -279,18 +279,18 @@ using Swag, Core
     popup.addPopup("Submenu", sub)
     for menu in [popup, sub, nested]
     {
-        menu.hookOnEvent = func|count = &destroyed|(_, evt)->bool
+        menu.hookOnEvent = func|count = ref destroyed|(_, evt)->bool
         {
             if evt is DestroyEvent
             {
-                count[] += 1
+                deref count += 1
             }
 
             return false
         }
     }
 
-    host.app.sigFrame += func|host = &host|(_) { discard host.dismissPopupMenu() }
+    host.app.sigFrame += func|host = ref host|(_) { discard host.dismissPopupMenu() }
     discard popup.doModal(button, autoDestroy: true)
     host.app.sigFrame.clear()
     host.pump()
@@ -319,13 +319,13 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let bar = MenuCtrl.createBar(&host.root, {0, 0, 300, 0})
+    let bar = MenuCtrl.createBar(ref host.root, {0, 0, 300, 0})
     bar.addItem("New", Menu_New)
     Swag.require(bar.items.count == 1)
     Swag.require(bar.items[0]!.name.text == "New")
     Swag.require(bar.items[0]!.id == Menu_New)
 
-    let sub = MenuCtrl.createPopup(&host.root)
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     sub.addSeparator()
     sub.addItem("Quit", Menu_Quit, disabled: true)
@@ -355,9 +355,9 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     host.setup(320, 200)
 
     MenuResolvedLabel = "Open"
-    let bar = MenuCtrl.createBar(&host.root, {0, 0, 300, 0})
+    let bar = MenuCtrl.createBar(ref host.root, {0, 0, 300, 0})
     bar.addItem("New", Menu_New)
-    bar.addItem(&menuResolvedLabel, Menu_Open)
+    bar.addItem(ref menuResolvedLabel, Menu_Open)
 
     // The resolver already answers once, so the item is usable before any layout.
     Swag.require(bar.items[1]!.name.text == "Open")
@@ -382,11 +382,11 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     host.setup(320, 200)
 
     MenuResolvedLabel = "File"
-    let sub = MenuCtrl.createPopup(&host.root)
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Quit", Menu_Quit)
 
-    let bar = MenuCtrl.createBar(&host.root, {0, 0, 300, 0})
-    bar.addPopup(&menuResolvedLabel, sub)
+    let bar = MenuCtrl.createBar(ref host.root, {0, 0, 300, 0})
+    bar.addPopup(ref menuResolvedLabel, sub)
     Swag.require(bar.items[0]!.name.text == "File")
     Swag.require(bar.items[0]!.popup == sub)
 
@@ -396,7 +396,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     MenuResolvedLabel = "Fichier"
     var evt = NotifyEvent{}
     evt.kind = .LanguageChanged
-    bar.sendEvent(&evt)
+    bar.sendEvent(ref evt)
     Swag.require(bar.dirtyLayout)
 
     bar.computeLayoutBar()
@@ -413,7 +413,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(400, 200, 1.5)
 
-    let bar = MenuCtrl.createBar(&host.root, {0, 0, 380, 0})
+    let bar = MenuCtrl.createBar(ref host.root, {0, 0, 380, 0})
     bar.addItem("Affichage", Menu_New)
     bar.computeLayoutBar()
 
@@ -425,7 +425,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         var run: Pixel.RichString
         run.set(text)
         run.compute()
-        Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &run, format, scale)
+        Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref run, format, scale)
         return run.boundRect.width
     }
 
@@ -443,23 +443,23 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Open", Menu_Open)
     popup.addItem("Quit", Menu_Quit)
     MenuSelectedCount        = 0
-    popup.sigCommandSelected += &menuCommandSelected
+    popup.sigCommandSelected += ref menuCommandSelected
 
     var frameCount: u32
     var didClick:   bool
-    host.app.sigFrame += func|host = &host, popup, frames = &frameCount, didClick = &didClick|(_)
+    host.app.sigFrame += func|host = ref host, popup, frames = ref frameCount, didClick = ref didClick|(_)
     {
-        frames[] += 1
-        if not didClick[]
+        deref frames += 1
+        if not deref didClick
         {
             Swag.require(host.capturedPopupMenu() == popup)
             let menuItemClicked = host.clickPopupMenuItem(Menu_Open)
             Swag.require(menuItemClicked)
-            didClick[] = true
+            deref didClick = true
         }
     }
 
@@ -479,7 +479,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(360, 220)
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Open", Menu_Open)
 
     with let choices = StackLayoutCtrl.create(popup, .Left)
@@ -492,17 +492,17 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     popup.addWidget(choices)
 
     var clicked: bool
-    host.app.sigFrame += func|host = &host, popup, choice, clicked = &clicked|(_)
+    host.app.sigFrame += func|host = ref host, popup, choice, clicked = ref clicked|(_)
     {
-        if clicked[]
+        if deref clicked
         {
             return
         }
 
-        clicked[] = true
+        deref clicked = true
         Swag.require(host.capturedPopupMenu() == popup)
         var point = choice.surfaceRect().center()
-        choice.surface!.surfaceToScreen(&point)
+        choice.surface!.surfaceToScreen(ref point)
         host.moveMouse(point)
         Swag.require(choice.isHot, "the captured menu must forward hover to the nested button")
         host.clickWnd(choice)
@@ -523,7 +523,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     host.setup(360, 220)
     defer host.shutdown()
 
-    let menu   = MenuCtrl.createPopup(&host.root)
+    let menu   = MenuCtrl.createPopup(ref host.root)
     let row    = menu.addItem("Open", Menu_Open)
     let choice = IconButton.create(menu, {}, {0, 0, 48, 24}, flags: .Radio)
     choice.setText("3 s")
@@ -535,7 +535,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     let rowPoint = menu.localToSurface(Math.Point{menu.position.width * 0.5, row.pos + row.size * 0.5})
     host.moveMouse(rowPoint)
     var elapsed = TimerEvent{timer: unwrap menu.timer}
-    menu.sendEvent(&elapsed)
+    menu.sendEvent(ref elapsed)
     Swag.require(menu.mouseCapture() == null, "hovering a row must leave pointer capture free")
 
     host.moveMouse(choice.surfaceRect().center())
@@ -557,7 +557,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     for expected in ["Menu.Short", "Menu.Command.With.An.Allocated.Identifier"]
     {
         var id    = String.from(expected)
-        let popup = MenuCtrl.createPopup(&host.root)
+        let popup = MenuCtrl.createPopup(ref host.root)
         popup.addItem("Open", id.toString())
         host.clickPopupMenuItemWhenShown(expected)
 
@@ -580,9 +580,9 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(320, 200)
 
-    let sub = MenuCtrl.createPopup(&host.root)
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("System language", Menu_Open)
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.updateFlags(.HideShortcuts)
     let item = popup.addPopup("Language", sub)
     popup.computeLayoutPopup()
@@ -600,8 +600,8 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let popup = MenuCtrl.createPopup(&host.root)
-    let sub   = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let sub   = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     popup.addPopup("More", sub)
     popup.setSubmenuDirection(.Right)
@@ -610,14 +610,14 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var didOpen:     bool
     var didClick:    bool
     var hidTogether: bool
-    sub.sigCommandSelected += func|popup, sub, hidTogether = &hidTogether|(_, _)
+    sub.sigCommandSelected += func|popup, sub, hidTogether = ref hidTogether|(_, _)
     {
-        hidTogether[] = popup.isHidden() and sub.isHidden()
+        deref hidTogether = popup.isHidden() and sub.isHidden()
     }
 
-    host.app.sigFrame += func|host = &host, popup, sub, opened = &didOpen, clicked = &didClick|(_)
+    host.app.sigFrame += func|host = ref host, popup, sub, opened = ref didOpen, clicked = ref didClick|(_)
     {
-        if not opened[]
+        if not deref opened
         {
             let submenuOpened = host.openPopupSubMenu("More")
             Swag.require(submenuOpened)
@@ -627,13 +627,13 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
             host.moveMouse(host.mousePos)
             host.fireTimer(popup.timer)
             Swag.require(popup.subVisible == sub)
-            opened[] = true
+            deref opened = true
         }
-        else if not clicked[]
+        else if not deref clicked
         {
             let menuItemClicked = host.clickPopupMenuItem(Menu_Open)
             Swag.require(menuItemClicked)
-            clicked[] = true
+            deref clicked = true
         }
     }
 
@@ -654,15 +654,15 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(320, 200)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Actual size", Menu_Open)
     popup.addItem("Fit to view", Menu_Quit)
 
     let anchor = Math.Point{310, 40}
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, anchor, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, anchor, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -673,7 +673,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         Swag.require(Math.abs(popup.position.x + popup.anchorPosition - anchor.x) < 0.5)
         let menuItemClicked = host.clickPopupMenuItem(Menu_Open)
         Swag.require(menuItemClicked)
-        checked[] = true
+        deref checked = true
     }
 
     let modalResult = popup.doModal(anchor, .AnchorTopCenter, autoDestroy: true)
@@ -687,17 +687,17 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Open", Menu_Open)
 
     var didDismiss: bool
-    host.app.sigFrame += func|host = &host, dismissed = &didDismiss|(_)
+    host.app.sigFrame += func|host = ref host, dismissed = ref didDismiss|(_)
     {
-        if not dismissed[]
+        if not deref dismissed
         {
             let menuDismissed = host.dismissPopupMenu()
             Swag.require(menuDismissed)
-            dismissed[] = true
+            deref dismissed = true
         }
     }
 
@@ -717,16 +717,16 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     for index in 8
     {
         popup.addItem(Format.toString("Caption %", index).toString(), Menu_Open)
     }
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -736,7 +736,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         Swag.require(popup.position.right() <= host.root.position.width - margin)
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal({310, 18}, .AnchorBottomCenter, autoDestroy: true)
@@ -750,15 +750,15 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(320, 200)
 
-    let popup = MenuCtrl.createPopup(&host.root)
-    let sub   = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let sub   = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     popup.addPopup("More choices", sub)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, sub, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, sub, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -769,7 +769,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         Swag.require(sub.position.right() <= popup.position.x + 2 * popup.themeMetrics().menuPopup_ShadowSize)
         let menuItemClicked = host.clickPopupMenuItem(Menu_Open)
         Swag.require(menuItemClicked)
-        checked[] = true
+        deref checked = true
     }
 
     let modalResult = popup.doModal({315, 50}, .AnchorTopCenter, autoDestroy: true)
@@ -784,19 +784,19 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(640, 220)
 
-    let narrow = MenuCtrl.createPopup(&host.root)
+    let narrow = MenuCtrl.createPopup(ref host.root)
     narrow.addItem("Open", Menu_Open)
-    let wide = MenuCtrl.createPopup(&host.root)
+    let wide = MenuCtrl.createPopup(ref host.root)
     wide.addItem("A child command too wide to fit on the right side of its parent menu", Menu_Open)
 
-    let popup      = MenuCtrl.createPopup(&host.root)
+    let popup      = MenuCtrl.createPopup(ref host.root)
     let narrowItem = popup.addPopup("Narrow", narrow)
     let wideItem   = popup.addPopup("Wide", wide)
 
     var stage: u32
-    host.app.sigFrame += func|host = &host, popup, narrow, narrowItem, wideItem, stage = &stage|(_)
+    host.app.sigFrame += func|host = ref host, popup, narrow, narrowItem, wideItem, stage = ref stage|(_)
     {
-        if stage[] == 0
+        if deref stage == 0
         {
             Swag.require(narrowItem.submenuOpensLeft)
             Swag.require(wideItem.submenuOpensLeft)
@@ -809,12 +809,12 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
             Swag.require(submenuOpened)
             Swag.require(narrow.position.right() <= rightEdge + 0.5)
             Swag.require(host.dismissPopupMenu())
-            stage[] = 1
+            deref stage = 1
         }
-        else if stage[] == 1
+        else if deref stage == 1
         {
             Swag.require(host.dismissPopupMenu())
-            stage[] = 2
+            deref stage = 2
         }
     }
 
@@ -829,17 +829,17 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(520, 220)
 
-    let popup = MenuCtrl.createPopup(&host.root)
-    let sub   = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let sub   = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     popup.addPopup("More choices", sub)
     popup.setSubmenuDirection(.Left)
     Swag.require(popup.submenuDirection == .Left)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, sub, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, sub, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -849,7 +849,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         Swag.require(sub.position.right() <= popup.position.x + 2 * popup.themeMetrics().menuPopup_ShadowSize)
         let menuItemClicked = host.clickPopupMenuItem(Menu_Open)
         Swag.require(menuItemClicked)
-        checked[] = true
+        deref checked = true
     }
 
     let modalResult = popup.doModal({280, 50}, autoDestroy: true)
@@ -864,7 +864,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Open", Menu_Open)
     popup.addItem("Hidden", "Menu.Hidden")
     popup.addSeparator()
@@ -893,10 +893,10 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let bar = MenuCtrl.createBar(&host.root, {0, 0, 300, 0})
+    let bar = MenuCtrl.createBar(ref host.root, {0, 0, 300, 0})
     bar.addItem("New", Menu_New)
 
-    let sub = MenuCtrl.createPopup(&host.root)
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     bar.addPopup("File", sub)
 
@@ -912,8 +912,8 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let bar = MenuCtrl.createBar(&host.root, {0, 0, 300, 0})
-    let sub = MenuCtrl.createPopup(&host.root)
+    let bar = MenuCtrl.createBar(ref host.root, {0, 0, 300, 0})
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     bar.addPopup("File", sub)
 
@@ -939,8 +939,8 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     let metrics = host.root.themeMetrics()
-    let bar     = MenuCtrl.createBar(&host.root, {0, 0, 300, 0})
-    let sub     = MenuCtrl.createPopup(&host.root)
+    let bar     = MenuCtrl.createBar(ref host.root, {0, 0, 300, 0})
+    let sub     = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     bar.addPopup("File", sub)
 
@@ -962,7 +962,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     var host: Testing.HeadlessHost
     host.setup(480, 320)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Keep", Menu_New)
     popup.addSeparator()
     let destroy = popup.addItem("Clear All…", Menu_Quit)
@@ -970,9 +970,9 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     Swag.require(destroy.critical and not popup.items[0]!.critical)
 
     var placed: bool
-    host.app.sigFrame += func|host = &host, popup, placed = &placed|(_)
+    host.app.sigFrame += func|host = ref host, popup, placed = ref placed|(_)
     {
-        if placed[]
+        if deref placed
         {
             return
         }
@@ -981,7 +981,7 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         let body   = popup.surfaceRect()
         Swag.require(Math.abs(body.right() - shadow - 400) <= 1 and Math.abs(body.y + shadow - 40) <= 1)
         Swag.require(host.dismissPopupMenu())
-        placed[] = true
+        deref placed = true
     }
 
     discard popup.doModal({400, 40}, .TopRight, autoDestroy: true)
@@ -997,25 +997,25 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     host.setup(440, 320)
     defer host.shutdown()
 
-    let field = EditBox.create(&host.root, "", {200, 200, 160, 30})
+    let field = EditBox.create(ref host.root, "", {200, 200, 160, 30})
     field.setFocus()
-    let button = IconButton.createQuiet(&host.root)
+    let button = IconButton.createQuiet(ref host.root)
     button.setIcon(host.theme.icon(.Folder, 16))
     button.setPosition({10, 10, 44, 34})
     for keys in [[Input.Key.End, Input.Key.Return], [Input.Key.Escape, Input.Key.Escape]]
     {
-        let popup = MenuCtrl.createPopup(&host.root)
+        let popup = MenuCtrl.createPopup(ref host.root)
         popup.addItem("First", "menu.first")
         popup.addItem("Second", "menu.second")
         var pressed: bool
-        host.app.sigFrame += func|host = &host, keys, pressed = &pressed|(_)
+        host.app.sigFrame += func|host = ref host, keys, pressed = ref pressed|(_)
         {
-            if pressed[] or not host.capturedPopupMenu()
+            if deref pressed or not host.capturedPopupMenu()
             {
                 return
             }
 
-            pressed[] = true
+            deref pressed = true
             host.keyPress(keys[0])
             if keys[1] != keys[0]
             {

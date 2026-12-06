@@ -87,7 +87,7 @@ perform primitive operations ('Swag.sqrt', 'Swag.memcpy', 'Swag.atomicAdd').
 
 #test
 {
-    var values: const [..] s32 = [10, 20, 30]
+    var values: [..] const s32 = [10, 20, 30]
 
     Swag.require(values.count == 3)
     let data = values.buffer
@@ -130,19 +130,31 @@ families, and the family says what it annotates.
 
 # Type Qualifiers
 
-`?` is a type suffix and takes part in conversions. Write it immediately after the
-complete type; `*T?` is a nullable pointer and `*(T?)` is a pointer to a nullable slot.
-A binding left unnamed is spelled `_`, never `?`, so `_: *T?` reads as one name and one
-type (see the chapter on unused values and names). The bare `null` token is a value:
+`maybe` and `const` are type prefixes, like `*`, `[..]` and `[N]`: each applies to the type
+that follows it, so no precedence rule is needed. `maybe *s32` is a nullable
+pointer; `*maybe *s32` is a pointer to a nullable slot. `const` sits directly before the type it
+makes read-only: `*const Point` is a pointer to a read-only `Point`, and `[..] const s32` is a
+slice of read-only `s32`. A binding left unnamed is spelled `_`, never `?`, so `_: maybe *T`
+reads as one name and one type (see the chapter on unused values and names). The bare `null`
+token is a value:
 */
 
 #test
 {
-    let missing: *s32? = null
+    let missing: maybe *s32 = null
     Swag.require(missing == null)
+
+    var storage = 5
+    var holder: maybe *s32 = ref storage
+    let slot: *maybe *s32 = ref holder
+    Swag.require(deref slot != null)
 }
 
 /**
+`maybe` is a contextual word: it starts a type only when a type follows it, and stays an
+ordinary identifier everywhere else. The old suffix `*s32?` and the old order `const *T` are
+rejected with a report that names the replacement.
+
 '#simd' builds a packed vector whose lanes compute element-wise.
 It accepts 16-byte array shapes and the 32-byte shapes '[8] u32' and
 '[4] u64'. See the simd chapter for their layout and operations.
@@ -299,7 +311,7 @@ view in an 'if value is T as name' or 'case T as name' pattern.
 
     switch value
     {
-    case string as text: Swag.require(text[] == "text")
+    case string as text: Swag.require(deref text == "text")
     default: Swag.require(false)
     }
 }

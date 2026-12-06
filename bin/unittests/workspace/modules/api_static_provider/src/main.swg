@@ -33,7 +33,7 @@ struct StaticInferredDepOwner
 
 struct StaticInlineBuffer
 {
-    public buffer: [*] u8?
+    public buffer: maybe [*] u8
 }
 
 #[Swag.Opaque]
@@ -65,7 +65,7 @@ impl DepCalculator
 impl StaticInferredDepOwner
 {
     #[Swag.Inline]
-    mtd getNamespaced() => &.namespaced
+    mtd getNamespaced() => ref .namespaced
 }
 
 impl StaticInlineBuffer

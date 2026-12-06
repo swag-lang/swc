@@ -22,7 +22,7 @@
     let restored = Linux.dup2(saved, 2)
     Swag.require(restored == 2)
     var bytes: [64]u8
-    let read = Linux.read(descriptors[0], &bytes, bytes.count)
+    let read = Linux.read(descriptors[0], ref bytes, bytes.count)
     Swag.require(read == cast(s64, Text.count - 8))
     Swag.require(cast(string, bytes[until cast(u64, read)]) == Text[until Text.count - 8])
 }
@@ -41,7 +41,7 @@
     defer discard Linux.close(saved)
     defer discard Linux.dup2(saved, 2)
     var before, after: Linux.sigset_t
-    let queried = Linux.pthread_sigmask(Linux.SIG_BLOCK, null, &before)
+    let queried = Linux.pthread_sigmask(Linux.SIG_BLOCK, null, ref before)
     Swag.require(queried == 0)
     let redirected = Linux.dup2(descriptors[1], 2)
     Swag.require(redirected == 2)
@@ -50,7 +50,7 @@
     let error    = Linux.errno()
     let restored = Linux.dup2(saved, 2)
     Swag.require(restored == 2 and error == Linux.EINVAL)
-    let queriedAfter = Linux.pthread_sigmask(Linux.SIG_BLOCK, null, &after)
+    let queriedAfter = Linux.pthread_sigmask(Linux.SIG_BLOCK, null, ref after)
     Swag.require(queriedAfter == 0)
-    Swag.require(Linux.sigismember(&before, Linux.SIGPIPE) == Linux.sigismember(&after, Linux.SIGPIPE))
+    Swag.require(Linux.sigismember(ref before, Linux.SIGPIPE) == Linux.sigismember(ref after, Linux.SIGPIPE))
 }

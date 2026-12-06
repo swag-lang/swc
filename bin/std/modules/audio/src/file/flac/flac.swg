@@ -17,7 +17,7 @@ using Core, Core.Errors
 private const FrameHeaderBytes = 16_u64
 
 // The polynomial a FLAC frame header protects itself with, clause 9.1.
-private func headerCrc8(bytes: const [..] u8)->u8
+private func headerCrc8(bytes: [..] const u8)->u8
 {
     var crc = 0_u8
     for value in bytes
@@ -59,7 +59,7 @@ private const FrameCrcTable: [8, 256] u16 = #run
     return table
 }
 
-private func frameCrc16Table(bytes: const [..] u8, initial: u16)->u16
+private func frameCrc16Table(bytes: [..] const u8, initial: u16)->u16
 {
     var checksum = initial
     var offset   = 0_u64
@@ -85,7 +85,7 @@ private func frameCrc16Table(bytes: const [..] u8, initial: u16)->u16
 }
 
 // FLAC's frame trailer protects the complete header and coded subframes.
-internal func frameCrc16(bytes: const [..] u8, initial = 0_u16)->u16
+internal func frameCrc16(bytes: [..] const u8, initial = 0_u16)->u16
 {
     #static if not Core.BIG_ENDIAN
     {
@@ -106,7 +106,7 @@ internal func frameCrc16(bytes: const [..] u8, initial = 0_u16)->u16
 // A FLAC frame states no length, so a reader finds the end of one by finding the start of the
 // next. The sync code alone cannot decide that — the same fourteen bits occur inside coded
 // residuals — so the header's own checksum identifies a candidate.
-private func frameHeaderSize(bytes: const [..] u8, offset: u64)->u64
+private func frameHeaderSize(bytes: [..] const u8, offset: u64)->u64
 {
     if bytes.count - offset < 5
     {
@@ -204,12 +204,12 @@ private func frameHeaderSize(bytes: const [..] u8, offset: u64)->u64
     return size + 1
 }
 
-private func findFrameSync(bytes: const [..] u8, start, end: u64)->u64
+private func findFrameSync(bytes: [..] const u8, start, end: u64)->u64
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
 
     #[Swag.Inline]
-    func syncMask(data: const [*] u8)->Math.Simd.U8x16
+    func syncMask(data: [*] const u8)->Math.Simd.U8x16
     {
         let leading  = Math.Simd.load(data) == Math.Simd.splat(0xFF_u8)
         let trailing = (Math.Simd.load(data + 1) & Math.Simd.splat(0xFC_u8)) == Math.Simd.splat(0xF8_u8)
@@ -268,7 +268,7 @@ private struct Prologue
 }
 
 // A Vorbis comment can override FLAC's default speaker positions with a WAVE mask.
-internal func readQuadSpeakerMask(bytes: const [..] u8)->u32 fail
+internal func readQuadSpeakerMask(bytes: [..] const u8)->u32 fail
 {
     const Key = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK="
     var reader = ByteStream.openRead(bytes)
@@ -526,10 +526,10 @@ private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, pack
 internal func openFile(path: string)->SoundFile fail
 {
     var source   = try ByteSource.openFile(path, .ReadWrite)
-    let prologue = try readPrologue(&source)
+    let prologue = try readPrologue(ref source)
 
     var packets: Array!{SoundPacket}
-    let frames = try readFrameIndex(&source, prologue.firstFrame, prologue.mediaEnd, &packets)
+    let frames = try readFrameIndex(ref source, prologue.firstFrame, prologue.mediaEnd, ref packets)
     if not packets.count
     {
         fail InvalidFormatError{"FLAC file carries no audio frame"}

@@ -3,7 +3,7 @@ using Core, Gui
 const TestFrames = 50
 
 var app:      Application
-var g_Button: *PushButton?
+var g_Button: maybe *PushButton
 
 func centerButton(view: *Wnd)
 {
@@ -35,7 +35,7 @@ func onEvent(view: *Wnd, evt: IEvent)->bool
     surface.setTitle("GUI1 Button")
 
     let view = surface.view()
-    view.hookOnEvent = &onEvent
+    view.hookOnEvent = ref onEvent
     with g_Button = PushButton.create(view, "Push Button")
     {
         .sigPressed += func(button) { button.setText("Pressed") }

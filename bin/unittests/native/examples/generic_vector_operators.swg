@@ -2,7 +2,7 @@
 
 // Real-life example: a generic 3D vector with overloaded unary and binary operators.
 
-struct(T) Vector3
+struct Vector3!{T}
 {
     x: T
     y: T
@@ -12,7 +12,7 @@ struct(T) Vector3
 impl Vector3
 {
     // Unary operators: +, -, ~
-    func(op: Swag.Operator) opUnary(const me)->Vector3!{T}
+    func opUnary!{op: Swag.Operator}(const me)->Vector3!{T}
         where op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op
@@ -30,7 +30,7 @@ impl Vector3
     }
 
     // Binary operators: vector op vector
-    func(op: Swag.Operator) opBinary(const me, other: Vector3!{T})->Vector3!{T}
+    func opBinary!{op: Swag.Operator}(const me, other: Vector3!{T})->Vector3!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -52,7 +52,7 @@ impl Vector3
 
     // Binary operators: vector op scalar
     #[Swag.Commutative(.Add, .Mul)]
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Vector3!{T}
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vector3!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -73,7 +73,7 @@ impl Vector3
     }
 
     // Binary operators that need a distinct scalar op vector order
-    func(op: Swag.Operator) opBinaryRight(const me, scalar: T)->Vector3!{T}
+    func opBinaryRight!{op: Swag.Operator}(const me, scalar: T)->Vector3!{T}
         where op == .Sub or op == .Div
     {
         #static switch op
@@ -333,7 +333,7 @@ impl Vector3
 {
     var a: Vector3!{s32} = {x: 1, y: 0, z: 0}
     var b: Vector3!{s32} = {x: 0, y: 1, z: 0}
-    let d = Vector3!{s32}.dot(&a, &b)
+    let d = Vector3!{s32}.dot(ref a, ref b)
 
     Swag.require(d == 0)
 }
@@ -343,7 +343,7 @@ impl Vector3
 {
     var a: Vector3!{s32} = {x: 2, y: 3, z: 4}
     var b: Vector3!{s32} = {x: 2, y: 3, z: 4}
-    let d = Vector3!{s32}.dot(&a, &b)
+    let d = Vector3!{s32}.dot(ref a, ref b)
 
     // 4 + 9 + 16 = 29
     Swag.require(d == 29)

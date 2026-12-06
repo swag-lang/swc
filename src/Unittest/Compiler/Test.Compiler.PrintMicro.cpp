@@ -418,9 +418,9 @@ func fillRangeMutable()->u32
 #run
 {
     // Request code for faulting functions without executing their out-of-bounds writes.
-    let overlong = &fillRangeOverlong
-    let negative = &fillRangeNegative
-    let mutated = &fillRangeMutable
+    let overlong = ref fillRangeOverlong
+    let negative = ref fillRangeNegative
+    let mutated = ref fillRangeMutable
     discard overlong, negative, mutated
     Swag.assert(fillExactly() == 1)
     Swag.assert(fillDynamic(0) == 0)
@@ -477,7 +477,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroShowsValueParameterReadsLeavingTheL
     constexpr std::string_view SOURCE = R"(#global private
 struct View
 {
-    data:  const [*] s64
+    data:  [*] const s64
     count: u64
 }
 
@@ -495,7 +495,7 @@ func sumValue(dst: [*] s64, view: View)->s64
 }
 
 #[Swag.NoInline]
-func sumPointer(dst: [*] s64, view: const *View)->s64
+func sumPointer(dst: [*] s64, view: *const View)->s64
 {
     var total = 0_s64
     for i in view.count
@@ -511,9 +511,9 @@ func sumPointer(dst: [*] s64, view: const *View)->s64
 {
     let src: [4] s64 = [1, -2, 3, 40]
     var dst: [4] s64
-    let view = View{&src[0], 4}
-    Swag.assert(sumValue(&dst[0], view) == 42)
-    Swag.assert(sumPointer(&dst[0], &view) == 42)
+    let view = View{ref src[0], 4}
+    Swag.assert(sumValue(ref dst[0], view) == 42)
+    Swag.assert(sumPointer(ref dst[0], ref view) == 42)
     Swag.assert(dst[3] == 40)
 }
 )";
@@ -557,7 +557,7 @@ func writeLocals(value: u64)->u64
 #[Swag.NoInline]
 func writeThroughPointer(target: *u64, value: u64)
 {
-    target[] = value
+    deref target = value
 }
 
 #[Swag.NoInline]
@@ -585,7 +585,7 @@ func writeAfterBorrowingCall(value: Pair)->u64
 {
     Swag.assert(writeLocals(2) == 9)
     var value: u64
-    writeThroughPointer(&value, 5)
+    writeThroughPointer(ref value, 5)
     Swag.assert(value == 5)
     var pair = Pair{2, 3}
     Swag.assert(writeBorrowingLocals(pair) == 50)
@@ -625,7 +625,7 @@ struct Pair { first, second: u64 }
 #[Swag.Inline]
 func bump(table: *[4] u32, index: u32)
 {
-    table[][index] = table[][index] + 7
+    (deref table)[index] = (deref table)[index] + 7
 }
 
 #[Swag.NoInline]
@@ -634,8 +634,8 @@ func writeFrameThroughPointer(count: u32)->u32
     var table: [4] u32
     for i in count
     {
-        bump(&table, 1)
-        bump(&table, i & 3)
+        bump(ref table, 1)
+        bump(ref table, i & 3)
     }
     return table[1] + table[2]
 }
@@ -652,7 +652,7 @@ func writeFrameWhileBorrowed(seed: u64)->u64
 {
     var value = Pair{seed, seed + 1}
     var other = Pair{seed + 2, seed + 3}
-    return readAlongsideWrite(value, &other) + other.first
+    return readAlongsideWrite(value, ref other) + other.first
 }
 
 #run
@@ -737,7 +737,7 @@ late var g_item: *Item
 func readAfterStore(count: u32)->s32
 {
     g_storage.value = 2
-    g_item = &g_storage
+    g_item = ref g_storage
     var total = g_item.value
     for count { total += g_item.value }
     return total
@@ -784,7 +784,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroHoistsLoadsOutOfLoopsWithAJumpTable
     constexpr std::string_view SOURCE = R"(#global private
 
 #[Swag.NoInline]
-func interpret(code: const [..] u8)->u64
+func interpret(code: [..] const u8)->u64
 {
     var x  = 1_u64
     var pc = 0_u64

@@ -38,7 +38,7 @@ internal func nativeAttributes(directory: s32, name: string, metadata: Linux.Str
         var target: Linux.stat
         for
         {
-            if Linux.fstatat(directory, native.storage(), &target, 0) == 0
+            if Linux.fstatat(directory, native.storage(), ref target, 0) == 0
             {
                 if (target.st_mode & Linux.S_IFMT) == Linux.S_IFDIR
                 {

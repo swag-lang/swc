@@ -18,7 +18,7 @@ struct SlideTable
 
 impl SlideTable
 {
-    func parse(source: string, theme: const *SlideTheme, pageWidth: f32)->SlideTable fail
+    func parse(source: string, theme: *const SlideTheme, pageWidth: f32)->SlideTable fail
     {
         var result:       #returntype
         var scan                     = Package.Scanner.create(source)
@@ -44,7 +44,7 @@ impl SlideTable
             coveredRows.add(0)
         }
 
-        func cellFill(source: string, theme: const *SlideTheme)->String fail
+        func cellFill(source: string, theme: *const SlideTheme)->String fail
         {
             var result:    String
             var cellScan     = Package.Scanner.create(source)
@@ -52,7 +52,7 @@ impl SlideTable
             var inProperties = false
             var inFill       = false
             var inColor      = false
-            while cellScan.next(&cellToken)
+            while cellScan.next(ref cellToken)
             {
                 if cellToken.kind == .Start
                 {
@@ -109,7 +109,7 @@ impl SlideTable
             return result
         }
 
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -284,7 +284,7 @@ impl SlideTable
                 {
                     let cellSource = source[cellStart until scan.offset]
                     var images: Package.ImageCatalog
-                    let cellText   = try SlideText.parse(cellSource, &images, theme, pageWidth)
+                    let cellText   = try SlideText.parse(cellSource, ref images, theme, pageWidth)
                     result.requiresSimplified = result.requiresSimplified or cellText.requiresSimplified
                     var cellPlainText = cellText.plainText
                     cellPlainText.trim()

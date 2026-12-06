@@ -44,7 +44,7 @@ func silent(value: bool)
 }
 
 // Writes a formatted message unless console output is silent.
-func printf(message: string?, params: ...)
+func printf(message: maybe string, params: ...)
 {
     if g_SilentMode or message == null
     {
@@ -70,7 +70,7 @@ func print(params: ...)
 
     for v in params
     {
-        StrConv.convertAny(&buf, v, convFmt, null)
+        StrConv.convertAny(ref buf, v, convFmt, null)
     }
 
     printf(buf.toString())

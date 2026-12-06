@@ -35,7 +35,7 @@ private const AvcMinFrameThreads = 2_u32
 // One decoded H.264 frame waiting for its display turn.
 private struct PendingFrame
 {
-    frame: *H264.Frame?
+    frame: maybe *H264.Frame
     rank:  u64
 }
 
@@ -51,7 +51,7 @@ private enum AvcLaneState
 #[Swag.NoCopy]
 struct AvcFrameThread
 {
-    decode:   Swag.Task!{*H264.Frame?}     // The picture this lane decodes, or its error.
+    decode:   Swag.Task!{maybe *H264.Frame}     // The picture this lane decodes, or its error.
     executor: Swag.Executor     // The lane's own thread, so its decoder stays on it.
 }
 
@@ -127,14 +127,14 @@ struct AvcStream
 impl AvcStream
 {
     // Configures every decoder context and builds the display-order tables.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
     {
         if not config.count
         {
             fail InvalidFormatError{"H.264 track has no decoder configuration"}
         }
 
-        for &decoder, lane in .decoders
+        for ref decoder, lane in .decoders
         {
             try decoder.configure(config)
             .annexPpsEpoch[lane] = 0
@@ -180,7 +180,7 @@ impl AvcStream
         .stopFrameThreads()
         .releasePending()
         .clearFrameThreads()
-        for &decoder in .decoders
+        for ref decoder in .decoders
         {
             decoder.restart()
         }
@@ -254,7 +254,7 @@ impl AvcStream
     // from a new chunk can precede the tail of the previous one. Ranks already returned remain
     // fixed. The live decode pipeline continues when the insertion is beyond every sample already
     // handed to it; only an overlap with in-flight work requires a restart from the preceding sync.
-    mtd appendFrames(frames: const [..] SampleEntry) fail
+    mtd appendFrames(frames: [..] const SampleEntry) fail
     {
         if not frames.count
         {
@@ -330,7 +330,7 @@ impl AvcStream
             .stopFrameThreads()
             .releasePending()
             .clearFrameThreads()
-            for &decoder in .decoders
+            for ref decoder in .decoders
             {
                 decoder.restart()
             }
@@ -460,7 +460,7 @@ impl AvcStream
         {
             .releasePending()
             .clearFrameThreads()
-            for &decoder in .decoders
+            for ref decoder in .decoders
             {
                 decoder.restart()
             }
@@ -554,7 +554,7 @@ impl AvcStream
         for .threadedCount
         {
             let lane        = .threaded[index].lane
-            let frameThread = &.frameThreads[lane]
+            let frameThread = ref .frameThreads[lane]
             if frameThread.decode.isDone()
             {
                 let frame = catch frameThread.decode.take() orelse null
@@ -639,13 +639,13 @@ impl AvcStream
 
         defer #fail .laneStates[lane] = .Free
 
-        let decoder = &.decoders[lane]
+        let decoder = ref .decoders[lane]
         if .lastSetupLane != AvcNoLane and lane != .lastSetupLane
         {
-            decoder.inheritPredictionState(&.decoders[.lastSetupLane])
+            decoder.inheritPredictionState(ref .decoders[.lastSetupLane])
         }
 
-        let payload = &.payloads[lane]
+        let payload = ref .payloads[lane]
         while .nextDecode < .frames.count and .nextDecode < .decodeLimit
         {
             let entry = .frames[.nextDecode]
@@ -657,8 +657,8 @@ impl AvcStream
             try readStoredFrame(source, entry, .prefix.toSlice(), payload)
             if .readsAnnexB
             {
-                try packAnnexAccessUnit(payload.toSlice(), &.annexPacket)
-                Core.swap(payload, &.annexPacket)
+                try packAnnexAccessUnit(payload.toSlice(), ref .annexPacket)
+                Core.swap(payload, ref .annexPacket)
             }
 
             let rank = cast(u64, .rankOfSample[.nextDecode])
@@ -673,8 +673,8 @@ impl AvcStream
                 fail InvalidFormatError{"H.264 access unit carries no picture"}
             }
 
-            let frameThread = &.frameThreads[lane]
-            frameThread.decode.submit(func|decoder|()->*H264.Frame? fail
+            let frameThread = ref .frameThreads[lane]
+            frameThread.decode.submit(func|decoder|()->maybe *H264.Frame fail
             {
                 // A lane that shuts down before reaching this picture leaves it undecoded.
                 if Swag.isCancelled()
@@ -685,7 +685,7 @@ impl AvcStream
 
                 defer #fail decoder.failPreparedAccessUnit()
                 return try decoder.decodePreparedAccessUnit()
-            }, executor: &frameThread.executor)
+            }, executor: ref frameThread.executor)
 
             .threaded[.threadedTail] = {lane, rank}
             .threadedTail  = (.threadedTail + 1) % AvcMaxFrameThreads

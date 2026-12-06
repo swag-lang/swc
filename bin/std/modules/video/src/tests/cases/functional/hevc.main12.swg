@@ -8,12 +8,12 @@ const Height       = 64_u64
 const FrameCount   = 12_u64
 const PictureBytes = Width * Height * 3
 
-func sampleAt(bytes: const [*] u8, offset: u64)->u16
+func sampleAt(bytes: [*] const u8, offset: u64)->u16
 {
     return cast(u16, bytes[offset]) | (cast(u16, bytes[offset + 1]) << 8)
 }
 
-func requireNativePicture(picture: *Hevc.Frame, reference: const [..] u8)
+func requireNativePicture(picture: *Hevc.Frame, reference: [..] const u8)
 {
     Swag.require(picture.bitDepth == 12 and picture.visibleWidth == Width and picture.visibleHeight == Height)
     let rank = cast(u64, picture.poc)
@@ -57,8 +57,8 @@ func requireNativePicture(picture: *Hevc.Frame, reference: const [..] u8)
     var decoder: Hevc.Decoder
     var unit:    AnnexBNal
     var seen   = 0_u32
-    expect scanner.open(&source)
-    while expect scanner.next(&source, &unit)
+    expect scanner.open(ref source)
+    while expect scanner.next(ref source, ref unit)
     {
         let started = expect decoder.readNalUnit(bytes.toSlice()[unit.payload until unit.payload + unit.size])
         if started and decoder.finishedFrame
@@ -76,7 +76,7 @@ func requireNativePicture(picture: *Hevc.Frame, reference: const [..] u8)
     Swag.require(seen == (1_u32 << FrameCount) - 1)
 }
 
-func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
+func requireReducedPlane(plane: [..] const u8, reference: [*] const u8)
 {
     for value, index in plane
     {
@@ -95,7 +95,7 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
         var picture: PlanarFrame
         for index in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 3, 8, 0, 11]
         {
-            expect reader.decodeFramePlanesInto(&picture, index)
+            expect reader.decodeFramePlanesInto(ref picture, index)
             let frame = reference.storage() + index * PictureBytes
             requireReducedPlane(picture.luma.toSlice(), frame)
             requireReducedPlane(picture.chromaB.toSlice(), frame + Width * Height * 2)
@@ -116,9 +116,9 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
     sps.bitDepthLuma    = 12
     sps.bitDepthChroma  = 12
     var current, first, second: Hevc.Frame
-    current.prepare(&sps)
-    first.prepare(&sps)
-    second.prepare(&sps)
+    current.prepare(ref sps)
+    first.prepare(ref sps)
+    second.prepare(ref sps)
     for y in 8_u32
     {
         for x in 8_u32
@@ -133,11 +133,11 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
 
     var pps:     Hevc.Pps
     var decoder: Hevc.Decoder
-    decoder.activeSps            = &sps
-    decoder.activePps            = &pps
-    decoder.current              = &current
-    decoder.refList.frames[0, 0] = &first
-    decoder.refList.frames[1, 0] = &second
+    decoder.activeSps            = ref sps
+    decoder.activePps            = ref pps
+    decoder.current              = ref current
+    decoder.refList.frames[0, 0] = ref first
+    decoder.refList.frames[1, 0] = ref second
     var motion: Hevc.PuMotion
     motion.predFlags = 3
     motion.refIdx[0] = 0
@@ -147,7 +147,7 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
     motion.mv[1, 0]  = 2
     motion.mv[1, 1]  = 2
 
-    decoder.interPredict(4, 4, 8, 8, &motion)
+    decoder.interPredict(4, 4, 8, 8, ref motion)
     Swag.require(current.lumaAtMutable(4, 4)[0] == 2047)
 
     pps.weightedBipred                      = true
@@ -158,7 +158,7 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
     decoder.header.weights[1, 0].lumaWeight = 1
     decoder.header.weights[0, 0].lumaOffset = 5
     decoder.header.weights[1, 0].lumaOffset = -2
-    decoder.interPredict(4, 4, 8, 8, &motion)
+    decoder.interPredict(4, 4, 8, 8, ref motion)
     Swag.require(current.lumaAtMutable(4, 4)[0] == 3127)
 }
 
@@ -173,7 +173,7 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
         rows[row, 4] = 4095
     }
 
-    decoder.filterLumaVerticalQuad(&rows[0, 4], 8, false, false, false, 384, 4095)
+    decoder.filterLumaVerticalQuad(ref rows[0, 4], 8, false, false, false, 384, 4095)
     for row in 4_u32
     {
         Swag.require(rows[row, 3] == 384 and rows[row, 4] == 3711)
@@ -187,13 +187,13 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
     sps.bitDepthLuma = 12
     var pps:     Hevc.Pps
     var decoder: Hevc.Decoder
-    decoder.activeSps          = &sps
-    decoder.activePps          = &pps
+    decoder.activeSps          = ref sps
+    decoder.activePps          = ref pps
     decoder.coefficients[0]    = 32767
     decoder.coefficientColumns = 1
     decoder.coefficientRows[0] = 1
     let block = Hevc.TransformBlock{size: 4, log2Size: 2, qp: 75}
-    decoder.reconstructResidual(&block)
+    decoder.reconstructResidual(ref block)
     Swag.require(decoder.coefficients[0] == 32767 and decoder.residual[0] == 4096)
 }
 
@@ -202,7 +202,7 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
 {
     var sps = Hevc.Sps{chromaFormatIdc: 1, bitDepthLuma: 12, bitDepthChroma: 12, strongIntraSmoothing: true}
     var decoder: Hevc.Decoder
-    decoder.activeSps = &sps
+    decoder.activeSps = ref sps
     var reference = Hevc.IntraReference{size: 32, count: 129}
     for index in reference.count
     {
@@ -211,7 +211,7 @@ func requireReducedPlane(plane: const [..] u8, reference: const [*] u8)
 
     reference.setTop(5, 3000)
 
-    decoder.filterReference(&reference, 32, 5, 0, Hevc.IntraPlanar, 12)
+    decoder.filterReference(ref reference, 32, 5, 0, Hevc.IntraPlanar, 12)
     for index in reference.count
     {
         Swag.require(reference.samples[index] == 4095)

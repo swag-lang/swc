@@ -9,7 +9,7 @@ enum MiniBarKind { None, Single, Text, Step, Multi }
 // than across it, kept in the user data of the glyph.
 func alignUserData(align: FormTextAlign, vertical: bool)->*void => cast(*void, cast(u64, align) + (vertical ? AlignVerticalFlag : 0))
 
-func alignOfUserData(data: *void?)->FormTextAlign
+func alignOfUserData(data: maybe *void)->FormTextAlign
 {
     switch cast(u64, data) & ~AlignVerticalFlag
     {
@@ -20,7 +20,7 @@ func alignOfUserData(data: *void?)->FormTextAlign
     }
 }
 
-func alignIsVertical(data: *void?)->bool => (cast(u64, data) & AlignVerticalFlag) != 0
+func alignIsVertical(data: maybe *void)->bool => (cast(u64, data) & AlignVerticalFlag) != 0
 const AlignVerticalFlag = 0x100_u64
 
 // The bar that stands next to the selection, carrying what applies to it. Every button is also a
@@ -34,11 +34,11 @@ struct SelectionBar
     late main:     *MainWnd
 
     shownKind:     MiniBarKind = .None     // The kind of selection the bar was last filled for.
-    shownForm:     *BaseForm?              // The form the bar was filled for, whose face, size and style it shows.
-    faceButton:    *IconButton?            // Current text face, opened as a filtered choice popup.
-    sizeButton:    *IconButton?            // Current text size, opened through the same choice popup.
-    stepNumber:    *Stepper?
-    choicePopover: *TextChoicePopover?     // Open face or size list, if any.
+    shownForm:     maybe *BaseForm              // The form the bar was filled for, whose face, size and style it shows.
+    faceButton:    maybe *IconButton            // Current text face, opened as a filtered choice popup.
+    sizeButton:    maybe *IconButton            // Current text size, opened through the same choice popup.
+    stepNumber:    maybe *Stepper
+    choicePopover: maybe *TextChoicePopover     // Open face or size list, if any.
 }
 
 impl SelectionBar
@@ -216,7 +216,7 @@ impl SelectionBar
                     let popover = ColorPopover.open(assume cast(*IconButton, button),
                                                     appStrings().ui_PropColor,
                                                     main.propWnd.slotColor(slot),
-                                                    &main.recentColors)
+                                                    ref main.recentColors)
                     popover.hangFrom(button, main.selectionSurfaceRect())
                     popover.sigColorChanged += func|main, button, slot, var first = true|(pop)
                     {
@@ -377,7 +377,7 @@ impl SelectionBar
     // Adds the shapes a step marker can take to the mini-bar, the one in force checked.
     mtd addStepKinds()
     {
-        let found = catch cast(*FormStep?, .main.getCapture()?.getSelectedBaseForm()) orelse null
+        let found = catch cast(maybe *FormStep, .main.getCapture()?.getSelectedBaseForm()) orelse null
         if not found
         {
             return
@@ -416,7 +416,7 @@ impl SelectionBar
     // Adds the number of the selected step marker to the mini-bar, as a stepper.
     mtd addStepNumber()
     {
-        let found = catch cast(*FormStep?, .main.getCapture()?.getSelectedBaseForm()) orelse null
+        let found = catch cast(maybe *FormStep, .main.getCapture()?.getSelectedBaseForm()) orelse null
         if not found
         {
             return

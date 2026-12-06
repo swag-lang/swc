@@ -52,7 +52,7 @@ private const MaxDefaultRootNames = 4_u32
 // Returns the operating-system identifier of the running process.
 internal func currentProcessId()->u32 => cast(u32, Process.currentProcessId())
 
-internal func findRunArgumentIn(arguments: const [..] string, name: string)->{ found: bool, value: String }
+internal func findRunArgumentIn(arguments: [..] const string, name: string)->{ found: bool, value: String }
 {
     var result: #returntype
     for arg in arguments
@@ -432,10 +432,10 @@ func isInsideCorpus(path: string)->bool => isInsideDirectory(g_CorpusRoot.toStri
 internal func sandboxSpecialDirectory(what: SpecialDirectory)->String
 {
     var kind   = what
-    let name   = Reflection.enumName(SpecialDirectory, &kind, fullyQualified: false)
+    let name   = Reflection.enumName(SpecialDirectory, ref kind, fullyQualified: false)
     var result = Path.combine(g_SandboxRoot.toString(), name.toString())
 
-    Path.normalize(&result)
+    Path.normalize(ref result)
     if not Directory.exists(result)
     {
         discard catch Directory.create(result)
@@ -511,7 +511,7 @@ internal func containsReparsePoint(path: string)->bool fail
             let prefix = fullPath[until end]
             var attributes: File.FileAttributes
             var outcome:    Swag.Error
-            catch { attributes = try File.attributes(prefix) } as outcome
+            catch { attributes = try File.attributes(prefix) } into outcome
             let error = outcome.value()
             if error != null
             {

@@ -46,10 +46,10 @@ using Core
     var catalog: FontCatalog
     discard expect catalog.addFile(getTestDataPath("segoeui.ttf"))
     var outcome: Swag.Error
-    discard catch catalog.addFile(path.toString()) as outcome
+    discard catch catalog.addFile(path.toString()) into outcome
     Swag.require(outcome.value() != null and catalog.toSlice().count == 1)
     outcome = {}
-    discard catch catalog.addFile(makeTempImagePath(".missing")) as outcome
+    discard catch catalog.addFile(makeTempImagePath(".missing")) into outcome
     Swag.require(outcome.value() != null and catalog.toSlice().count == 1)
 }
 
@@ -99,17 +99,17 @@ using Core
         for table in tables
         {
             let record = 12_u64 + table * 16
-            let offset = read32(&bytes, record + 8)
-            let tag    = read32(&bytes, record)
+            let offset = read32(ref bytes, record + 8)
+            let tag    = read32(ref bytes, record)
             if tag == 0x68656164
             {
-                write16(&bytes, offset + 44, italic ? 2_u16 : 0_u16)
+                write16(ref bytes, offset + 44, italic ? 2_u16 : 0_u16)
             }
             else if tag == 0x4F532F32
             {
-                write16(&bytes, offset + 4, weight)
-                write16(&bytes, offset + 6, width)
-                write16(&bytes, offset + 62, italic ? 1_u16 : 0_u16)
+                write16(ref bytes, offset + 4, weight)
+                write16(ref bytes, offset + 6, width)
+                write16(ref bytes, offset + 62, italic ? 1_u16 : 0_u16)
                 foundStyle = true
             }
         }

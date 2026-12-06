@@ -14,7 +14,7 @@ struct LanAudit
     password:          [MaxPasswordBytes] u8
 }
 
-func parseLabel(bytes: const [..] u8, startIndex: u32)->u16
+func parseLabel(bytes: [..] const u8, startIndex: u32)->u16
 {
     return (cast(u16, bytes[startIndex]) << 8) | cast(u16, bytes[startIndex + 1])
 }
@@ -54,7 +54,7 @@ func edgeIndex(fromComputer, toComputer: u32)->u32
     return fromComputer * MaxComputers + toComputer
 }
 
-func findComputerIndex(labels: const [..] u16, labelCount: u32, target: u16)->u32
+func findComputerIndex(labels: [..] const u16, labelCount: u32, target: u16)->u32
 {
     for idx in labelCount
     {
@@ -85,7 +85,7 @@ func countBits(value: u32)->u32
     return result
 }
 
-func isClique(mask: u32, adjacency: const [..] bool, computerCount: u32)->bool
+func isClique(mask: u32, adjacency: [..] const bool, computerCount: u32)->bool
 {
     for index in computerCount
     {
@@ -118,7 +118,7 @@ func isClique(mask: u32, adjacency: const [..] bool, computerCount: u32)->bool
     return true
 }
 
-func buildPassword(outPassword: [..] u8, outLength: *u32, labels: const [..] u16, computerCount: u32, mask: u32)
+func buildPassword(outPassword: [..] u8, outLength: *u32, labels: [..] const u16, computerCount: u32, mask: u32)
 {
     var selected:      [MaxComputers] u16
     var selectedCount: u32
@@ -171,10 +171,10 @@ func buildPassword(outPassword: [..] u8, outLength: *u32, labels: const [..] u16
         length              += 1
     }
 
-    outLength[] = length
+    deref outLength = length
 }
 
-func passwordLess(leftPassword: const [..] u8, leftLength: u32, rightPassword: const [..] u8, rightLength: u32)->bool
+func passwordLess(leftPassword: [..] const u8, leftLength: u32, rightPassword: [..] const u8, rightLength: u32)->bool
 {
     let commonLength = Swag.min(leftLength, rightLength)
 
@@ -196,7 +196,7 @@ func passwordLess(leftPassword: const [..] u8, leftLength: u32, rightPassword: c
 
 func passwordMatches(audit: LanAudit, expected: string)->bool
 {
-    let expectedBytes = cast(const [..] u8, expected)
+    let expectedBytes = cast([..] const u8, expected)
     if audit.passwordLength != cast(u32, expectedBytes.count)
     {
         return false
@@ -214,7 +214,7 @@ func passwordMatches(audit: LanAudit, expected: string)->bool
     return true
 }
 
-func auditLan(connections: const [..] string)->LanAudit
+func auditLan(connections: [..] const string)->LanAudit
 {
     var result:         LanAudit
     var labels:         [MaxComputers] u16
@@ -225,7 +225,7 @@ func auditLan(connections: const [..] string)->LanAudit
 
     for line in connections
     {
-        let bytes = cast(const [..] u8, line)
+        let bytes = cast([..] const u8, line)
         Swag.assert(bytes.count == 5)
         Swag.assert(bytes[2] == '-'_u8)
 
@@ -312,7 +312,7 @@ func auditLan(connections: const [..] string)->LanAudit
         var candidatePasswordSlice: [..] u8 = candidatePassword
         var resultPasswordSlice:    [..] u8 = result.password
         var candidateLength:        u32
-        buildPassword(candidatePasswordSlice, &candidateLength, labelSlice, computerCount, mask)
+        buildPassword(candidatePasswordSlice, ref candidateLength, labelSlice, computerCount, mask)
 
         if cliqueSize > result.largestCliqueSize or passwordLess(candidatePasswordSlice, candidateLength, resultPasswordSlice, result.passwordLength)
         {

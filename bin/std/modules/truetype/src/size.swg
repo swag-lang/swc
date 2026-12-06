@@ -23,7 +23,7 @@ public struct SizeMetrics
 
 impl SizeMetrics
 {
-    mtd set(face: const *Face, pixelWidth, pixelHeight: u32) fail
+    mtd set(face: *const Face, pixelWidth, pixelHeight: u32) fail
     {
         let xScale     = try checkedScaleFixed(pixelWidth, face.unitsPerEm)
         let yScale     = try checkedScaleFixed(pixelHeight, face.unitsPerEm)

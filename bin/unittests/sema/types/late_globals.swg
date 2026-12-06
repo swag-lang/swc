@@ -33,6 +33,6 @@ func lateSemaPresence()->bool
 // Assignment sets it; the target is not a guarded read.
 func lateSemaAssign()
 {
-    g_lateSemaItem = &g_lateSemaStorage
+    g_lateSemaItem = ref g_lateSemaStorage
     g_lateSemaName = "hi"
 }

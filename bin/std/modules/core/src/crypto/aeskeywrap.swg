@@ -29,7 +29,7 @@ private func aesKeyWrapWriteLength(value: u32, destination: [*] u8)
     }
 }
 
-private func aesKeyWrapReadLength(source: const [*] u8)->u32
+private func aesKeyWrapReadLength(source: [*] const u8)->u32
 {
     var value = 0_u32
     for index in 4
@@ -41,14 +41,14 @@ private func aesKeyWrapReadLength(source: const [*] u8)->u32
 }
 
 #[Swag.NoInline]
-private func(Rounds: u32) aesKeyUnwrapFixedRoundsHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
+private func aesKeyUnwrapFixedRoundsHardware!{Rounds: u32}(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
     const LowWord:  U64x2 = [Swag.U64.Max, 0]
     const HighWord: U64x2 = [0, Swag.U64.Max]
     let words      = cast([*] u64, data.buffer)
     let blockCount = data.count / 8
     let saved      = cast(*u64, a)
-    var packed     = Swag.vecSplat(saved[]) & LowWord
+    var packed     = Swag.vecSplat(deref saved) & LowWord
     var step       = blockCount * 6
     for 6
     {
@@ -58,25 +58,25 @@ private func(Rounds: u32) aesKeyUnwrapFixedRoundsHardware(aes: *Aes, a: *[AesKey
             let counter   = Swag.vecSplat(Swag.byteSwap(step)) & LowWord
             let encrypted = Swag.vecSplat(words[index]) & HighWord
             let block     = (packed & LowWord) ^ counter ^ encrypted
-            var state     = cast #bit (U8x16, block) ^ aes[].roundKey(Rounds)
+            var state     = cast #bit (U8x16, block) ^ (deref aes).roundKey(Rounds)
             for round in 1 until Rounds
             {
-                state = Swag.vecAesDecryptRound(state, aes[].roundKey(Rounds - round))
+                state = Swag.vecAesDecryptRound(state, (deref aes).roundKey(Rounds - round))
             }
 
-            packed       = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, aes[].roundKey(0)))
+            packed       = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, (deref aes).roundKey(0)))
             words[index] = packed[1]
             step         -= 1
         }
     }
 
-    saved[] = packed[0]
+    deref saved = packed[0]
 }
 
 private func aesKeyUnwrapLargeHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
-    aes[].prepareHardwareDecryption()
-    switch aes[].hardwareRoundCount()
+    (deref aes).prepareHardwareDecryption()
+    switch (deref aes).hardwareRoundCount()
     {
     case 10: aesKeyUnwrapFixedRoundsHardware!{10}(aes, a, data)
     case 12: aesKeyUnwrapFixedRoundsHardware!{12}(aes, a, data)
@@ -84,17 +84,17 @@ private func aesKeyUnwrapLargeHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] 
     }
 }
 
-private func(Decrypt: bool) aesKeyWrapRoundsHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
+private func aesKeyWrapRoundsHardware!{Decrypt: bool}(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
     #static if Decrypt
     {
-        aes[].prepareHardwareDecryption()
+        (deref aes).prepareHardwareDecryption()
     }
 
     let words      = cast([*] u64, data.buffer)
     let blockCount = data.count / 8
     let saved      = cast(*u64, a)
-    var chain      = saved[]
+    var chain      = deref saved
     var packed, counter: U64x2
     packed[0] = chain
     var step = Decrypt ? blockCount * 6 : 1_u64
@@ -109,7 +109,7 @@ private func(Decrypt: bool) aesKeyWrapRoundsHardware(aes: *Aes, a: *[AesKeyWrapI
                 counter[0] = mask
                 packed[1]  = words[index]
                 let block = cast #bit (U8x16, packed ^ counter)
-                packed       = cast #bit (U64x2, aes[].decryptBlockHardware!{true}(block))
+                packed       = cast #bit (U64x2, (deref aes).decryptBlockHardware!{true}(block))
                 words[index] = packed[1]
             }
             else
@@ -118,7 +118,7 @@ private func(Decrypt: bool) aesKeyWrapRoundsHardware(aes: *Aes, a: *[AesKeyWrapI
                 input[0] = chain
                 input[1] = words[index]
                 let block  = cast #bit (U8x16, input)
-                let result = cast #bit (U64x2, aes[].encryptBlockHardware(block))
+                let result = cast #bit (U64x2, (deref aes).encryptBlockHardware(block))
                 chain        = result[0] ^ mask
                 words[index] = result[1]
             }
@@ -129,13 +129,13 @@ private func(Decrypt: bool) aesKeyWrapRoundsHardware(aes: *Aes, a: *[AesKeyWrapI
 
     #static if Decrypt
     {
-        saved[] = packed[0]
-        Crypto.secureClear(Swag.makeSlice(&packed, 1))
+        deref saved = packed[0]
+        Crypto.secureClear(Swag.makeSlice(ref packed, 1))
     }
     else
     {
-        saved[] = chain
-        Crypto.secureClear(Swag.makeSlice(&chain, 1))
+        deref saved = chain
+        Crypto.secureClear(Swag.makeSlice(ref chain, 1))
     }
 }
 
@@ -143,11 +143,11 @@ private func aesKeyWrapWrapCore(aes: *Aes, initialA: [AesKeyWrapIntegritySize] u
 {
     let blockCount = (output.count - AesKeyWrapIntegritySize) / 8
     var a = initialA
-    Swag.memcpy(output.buffer, &a[0], 8)
-    if aes[].usesHardwareRounds()
+    Swag.memcpy(output.buffer, ref a[0], 8)
+    if (deref aes).usesHardwareRounds()
     {
-        aesKeyWrapRoundsHardware!{false}(aes, &a, output[8 until])
-        Swag.memcpy(output.buffer, &a[0], 8)
+        aesKeyWrapRoundsHardware!{false}(aes, ref a, output[8 until])
+        Swag.memcpy(output.buffer, ref a[0], 8)
         Crypto.secureClear(a)
         return
     }
@@ -160,17 +160,17 @@ private func aesKeyWrapWrapCore(aes: *Aes, initialA: [AesKeyWrapIntegritySize] u
         {
             var block:     [16] u8
             var encrypted: [16] u8
-            Swag.memcpy(&block[0], &a[0], 8)
-            Swag.memcpy(&block[8], output.buffer + 8 + index * 8, 8)
-            try aes[].encryptBlock(block, encrypted)
+            Swag.memcpy(ref block[0], ref a[0], 8)
+            Swag.memcpy(ref block[8], output.buffer + 8 + index * 8, 8)
+            try (deref aes).encryptBlock(block, encrypted)
             let roundNumber = blockCount * round + index + 1
-            aesKeyWrapWriteRound(roundNumber, &block[0])
+            aesKeyWrapWriteRound(roundNumber, ref block[0])
             for byte in 8
             {
                 a[byte] = encrypted[byte] ^ block[byte]
             }
 
-            Swag.memcpy(output.buffer + 8 + index * 8, &encrypted[8], 8)
+            Swag.memcpy(output.buffer + 8 + index * 8, ref encrypted[8], 8)
             Crypto.secureClear(block)
             Crypto.secureClear(encrypted)
             index += 1
@@ -179,16 +179,16 @@ private func aesKeyWrapWrapCore(aes: *Aes, initialA: [AesKeyWrapIntegritySize] u
         round += 1
     }
 
-    Swag.memcpy(output.buffer, &a[0], 8)
+    Swag.memcpy(output.buffer, ref a[0], 8)
     Crypto.secureClear(a)
 }
 
-private func aesKeyWrapUnwrapCore(aes: *Aes, input: const [..] u8, a: *[AesKeyWrapIntegritySize] u8, output: [..] u8) fail
+private func aesKeyWrapUnwrapCore(aes: *Aes, input: [..] const u8, a: *[AesKeyWrapIntegritySize] u8, output: [..] u8) fail
 {
     let blockCount = output.count / 8
-    Swag.memcpy(&a[][0], input.buffer, 8)
+    Swag.memcpy(ref (deref a)[0], input.buffer, 8)
     Swag.memcpy(output.buffer, input.buffer + 8, output.count)
-    if aes[].usesHardwareRounds()
+    if (deref aes).usesHardwareRounds()
     {
         #static if not #safety(Swag.SafetyWhat.ValueBorrow)
         {
@@ -216,19 +216,19 @@ private func aesKeyWrapUnwrapCore(aes: *Aes, input: const [..] u8, a: *[AesKeyWr
             let roundNumber = blockCount * round + index + 1
             for byte in 8
             {
-                block[byte] = a[][byte]
+                block[byte] = (deref a)[byte]
             }
 
-            aesKeyWrapWriteRound(roundNumber, &block[0])
+            aesKeyWrapWriteRound(roundNumber, ref block[0])
             for byte in 8
             {
-                block[byte] ^= a[][byte]
+                block[byte] ^= (deref a)[byte]
             }
 
-            Swag.memcpy(&block[8], output.buffer + index * 8, 8)
-            try aes[].decryptBlock(block, decrypted)
-            Swag.memcpy(&a[][0], &decrypted[0], 8)
-            Swag.memcpy(output.buffer + index * 8, &decrypted[8], 8)
+            Swag.memcpy(ref block[8], output.buffer + index * 8, 8)
+            try (deref aes).decryptBlock(block, decrypted)
+            Swag.memcpy(ref (deref a)[0], ref decrypted[0], 8)
+            Swag.memcpy(output.buffer + index * 8, ref decrypted[8], 8)
             Crypto.secureClear(block)
             Crypto.secureClear(decrypted)
         }
@@ -240,7 +240,7 @@ private func aesKeyWrapUnwrapCore(aes: *Aes, input: const [..] u8, a: *[AesKeyWr
 // `wrappingKey` must be a 16, 24, or 32-byte AES key. `keyData` must contain at least two
 // 64-bit blocks, and `wrapped` must be exactly eight bytes longer. The output is authenticated
 // by the standard 64-bit integrity value; input and output must be disjoint.
-func aesKeyWrap(wrappingKey, keyData: const [..] u8, wrapped: [..] u8) fail
+func aesKeyWrap(wrappingKey, keyData: [..] const u8, wrapped: [..] u8) fail
 {
     if keyData.count < 16 or
        keyData.count % 8 or
@@ -253,14 +253,14 @@ func aesKeyWrap(wrappingKey, keyData: const [..] u8, wrapped: [..] u8) fail
     var aes = try Aes.create(wrappingKey)
     defer aes.clear()
     Swag.memcpy(wrapped.buffer + AesKeyWrapIntegritySize, keyData.buffer, keyData.count)
-    try aesKeyWrapWrapCore(&aes, AesKeyWrapIv, wrapped)
+    try aesKeyWrapWrapCore(ref aes, AesKeyWrapIv, wrapped)
 }
 
 // Unwraps key material with AES-KW (RFC 3394), failing on an invalid integrity value.
 //
 // `wrapped` must contain at least 24 bytes and be 64-bit aligned. `keyData` must be exactly
 // eight bytes shorter; it is left untouched when integrity verification fails.
-func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
+func aesKeyUnwrap(wrappingKey, wrapped: [..] const u8, keyData: [..] u8) fail
 {
     if wrapped.count < 24 or wrapped.count % 8 or keyData.count != wrapped.count - 8
     {
@@ -284,7 +284,7 @@ func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
 
     defer Crypto.secureClear(temporary)
     var a: [AesKeyWrapIntegritySize] u8
-    try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary)
+    try aesKeyWrapUnwrapCore(ref aes, wrapped, ref a, temporary)
     let valid = Crypto.constantTimeEqual(a, AesKeyWrapIv)
     Crypto.secureClear(a)
     if not valid
@@ -292,7 +292,7 @@ func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
         fail Errors.BadParameterError{"AES-KW integrity check failed"}
     }
 
-    Swag.memcpy(keyData.buffer, &temporary[0], keyData.count)
+    Swag.memcpy(keyData.buffer, ref temporary[0], keyData.count)
 }
 
 // Wraps 1 to 2^32-1 bytes with AES-KWP (RFC 5649), adding zero padding and an encoded length.
@@ -300,7 +300,7 @@ func aesKeyUnwrap(wrappingKey, wrapped: const [..] u8, keyData: [..] u8) fail
 // `wrapped` must have the RFC 5649 output length: 16 bytes for key data up to eight bytes,
 // otherwise the next multiple of eight bytes plus the eight-byte integrity value. Input and
 // output must be disjoint.
-func aesKeyWrapWithPadding(wrappingKey, keyData: const [..] u8, wrapped: [..] u8) fail
+func aesKeyWrapWithPadding(wrappingKey, keyData: [..] const u8, wrapped: [..] u8) fail
 {
     if keyData.count == 0 or keyData.count > Swag.U32.Max
     {
@@ -317,15 +317,15 @@ func aesKeyWrapWithPadding(wrappingKey, keyData: const [..] u8, wrapped: [..] u8
     var aes = try Aes.create(wrappingKey)
     defer aes.clear()
     var initialA: [AesKeyWrapIntegritySize] u8
-    Swag.memcpy(&initialA[0], &AesKeyWrapPaddedIvPrefix[0], 4)
-    aesKeyWrapWriteLength(cast(u32, keyData.count), &initialA[4])
+    Swag.memcpy(ref initialA[0], ref AesKeyWrapPaddedIvPrefix[0], 4)
+    aesKeyWrapWriteLength(cast(u32, keyData.count), ref initialA[4])
 
     if paddedLength == 8
     {
         var block: [16] u8
-        Swag.memcpy(&block[0], &initialA[0], 8)
+        Swag.memcpy(ref block[0], ref initialA[0], 8)
         defer Crypto.secureClear(block)
-        Swag.memcpy(&block[8], keyData.buffer, keyData.count)
+        Swag.memcpy(ref block[8], keyData.buffer, keyData.count)
         try aes.encryptBlock(block, wrapped)
     }
     else
@@ -337,7 +337,7 @@ func aesKeyWrapWithPadding(wrappingKey, keyData: const [..] u8, wrapped: [..] u8
             Memory.set(data + keyData.count, 0_u8, paddedLength - keyData.count)
         }
 
-        try aesKeyWrapWrapCore(&aes, initialA, wrapped)
+        try aesKeyWrapWrapCore(ref aes, initialA, wrapped)
     }
 
     Crypto.secureClear(initialA)
@@ -347,7 +347,7 @@ func aesKeyWrapWithPadding(wrappingKey, keyData: const [..] u8, wrapped: [..] u8
 //
 // `keyData` needs capacity for at least `wrapped.count - 8` bytes. Returns the actual key-data
 // length and leaves the destination untouched if the integrity value, length, or padding is invalid.
-func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] u8)->u64 fail
+func aesKeyUnwrapWithPadding(wrappingKey, wrapped: [..] const u8, keyData: [..] u8)->u64 fail
 {
     if wrapped.count < 16 or wrapped.count % 8 or keyData.count < wrapped.count - 8
     {
@@ -376,13 +376,13 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
     {
         var block: [16] u8
         try aes.decryptBlock(wrapped, block)
-        Swag.memcpy(&a[0], &block[0], 8)
-        Swag.memcpy(&temporary[0], &block[8], 8)
+        Swag.memcpy(ref a[0], ref block[0], 8)
+        Swag.memcpy(ref temporary[0], ref block[8], 8)
         Crypto.secureClear(block)
     }
     else
     {
-        try aesKeyWrapUnwrapCore(&aes, wrapped, &a, temporary)
+        try aesKeyWrapUnwrapCore(ref aes, wrapped, ref a, temporary)
     }
 
     var invalid = 0_u8
@@ -391,7 +391,7 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
         invalid |= a[index] ^ AesKeyWrapPaddedIvPrefix[index]
     }
 
-    let messageLength = aesKeyWrapReadLength(&a[4])
+    let messageLength = aesKeyWrapReadLength(ref a[4])
     let validLength   = messageLength > paddedLength - 8 and messageLength <= paddedLength
     if not validLength
     {
@@ -412,6 +412,6 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: const [..] u8, keyData: [..] 
         fail Errors.BadParameterError{"AES-KWP integrity, length, or padding check failed"}
     }
 
-    Swag.memcpy(keyData.buffer, &temporary[0], messageLength)
+    Swag.memcpy(keyData.buffer, ref temporary[0], messageLength)
     return messageLength
 }

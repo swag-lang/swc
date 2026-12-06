@@ -37,7 +37,7 @@
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     var source              = Image.create(1, 1, .BGRA8)
     var oldImage            = renderer.addImage(source)
     var oldTarget           = renderer.createRenderTarget(1, 1)
@@ -53,28 +53,28 @@
     var replacementTarget = renderer.createRenderTarget(1, 1)
     defer
     {
-        renderer.removeTexture(&replacementImage)
-        renderer.deleteRenderTarget(&replacementTarget)
+        renderer.removeTexture(ref replacementImage)
+        renderer.deleteRenderTarget(ref replacementTarget)
     }
 
     Swag.require(replacementImage.handle == oldTextureHandle)
     Swag.require(replacementTarget.handle == oldTargetHandle)
     Swag.require(replacementTarget.colorBuffer.handle == oldColorHandle)
 
-    renderer.removeTexture(&oldImage)
-    renderer.deleteRenderTarget(&oldTarget)
+    renderer.removeTexture(ref oldImage)
+    renderer.deleteRenderTarget(ref oldTarget)
     Swag.require(not oldImage.isValid() and oldImage.handle == InvalidTextureHandle)
     Swag.require(oldTarget.handle == InvalidRenderTargetHandle)
     Swag.require(replacementImage.isValid() and replacementTarget.colorBuffer.isValid())
     Swag.require(renderer.readTexturePixels(replacementImage, .BGRA8).count == 4)
-    Swag.require(renderer.readRenderTarget(&replacementTarget, 0, 0, 1, 1).isValid())
+    Swag.require(renderer.readRenderTarget(ref replacementTarget, 0, 0, 1, 1).isValid())
 }
 
 // A painter recorded with a render target retired by reset fails before using a reused handle.
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 2, height: 2})
     var oldTarget = renderer.acquireRenderTarget(1, 1)
     var painter   = Painter.create(renderer)
@@ -91,11 +91,11 @@
     Swag.require(replacement.handle == oldTarget.handle)
 
     var errorOutcome: Swag.Error
-    discard catch renderer.draw(&painter) as errorOutcome
+    discard catch renderer.draw(ref painter) into errorOutcome
     Swag.require(errorOutcome.value() is RenderResourceError)
     painter.begin()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     Swag.require(renderer.readRenderTarget(replacement, 0, 0, 1, 1).isValid())
     renderer.deleteRenderTarget(replacement)
 }
@@ -104,7 +104,7 @@
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 2, height: 2})
     var oldTarget = renderer.createRenderTarget(1, 1)
     var painter   = Painter.create(renderer)
@@ -118,7 +118,7 @@
     Swag.require(replacement.colorBuffer.handle == oldTarget.colorBuffer.handle)
 
     var errorOutcome: Swag.Error
-    discard catch renderer.draw(&painter) as errorOutcome
+    discard catch renderer.draw(ref painter) into errorOutcome
     Swag.require(errorOutcome.value() is RenderResourceError)
     Swag.require(renderer.readRenderTarget(replacement, 0, 0, 1, 1).isValid())
 }
@@ -127,7 +127,7 @@
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     var oldTarget = renderer.acquireRenderTarget(1, 1)
     var painter   = Painter.create(renderer)
     painter.begin()
@@ -137,7 +137,7 @@
     cpu.reset()
     var replacement = renderer.acquireRenderTarget(1, 1)
     Swag.require(replacement.handle == oldTarget.handle)
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     Swag.require(replacement.colorBuffer.isValid())
     Swag.require(renderer.readRenderTarget(replacement, 0, 0, 1, 1).isValid())
     renderer.deleteRenderTarget(replacement)
@@ -182,7 +182,7 @@
     }
 
     var exhausted: Swag.Error
-    catch { discard try TextureGeneration.claim() } as exhausted
+    catch { discard try TextureGeneration.claim() } into exhausted
     Swag.require(exhausted.value() is RenderResourceError)
 
     let available = generations.count - 1

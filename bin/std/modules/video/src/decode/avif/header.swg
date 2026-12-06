@@ -17,20 +17,20 @@ struct SequenceInfo
 struct DecodePacket
 {
     sequence: SequenceInfo
-    tile:     const [..] u8
+    tile:     [..] const u8
     adaptive: bool
 }
 
 struct ObuReader
 {
-    bytes:    const [..] u8
+    bytes:    [..] const u8
     position: u64
 }
 
 struct Obu
 {
     kind:    u8
-    payload: const [..] u8
+    payload: [..] const u8
 }
 
 impl ObuReader
@@ -83,7 +83,7 @@ impl ObuReader
     }
 }
 
-func readSequence(bytes: const [..] u8)->SequenceInfo fail
+func readSequence(bytes: [..] const u8)->SequenceInfo fail
 {
     var bits    = BitReader{bytes: bytes}
     let profile = try bits.read(3)
@@ -159,7 +159,7 @@ func readSequence(bytes: const [..] u8)->SequenceInfo fail
     return {width, height, cast(u8, level), superRes, color, separateUv, twelveBit ? 12_u8 : highDepth ? 10_u8 : 8_u8}
 }
 
-func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->DecodePacket fail
+func readFrame(bytes: [..] const u8, sequence: SequenceInfo)->DecodePacket fail
 {
     var bits    = BitReader{bytes: bytes}
     let frozen  = try bits.read(1)
@@ -214,7 +214,7 @@ func readFrame(bytes: const [..] u8, sequence: SequenceInfo)->DecodePacket fail
     return {sequence, bytes[bits.position / 8 until bytes.count], not frozen}
 }
 
-func readAv1(bytes: const [..] u8)->DecodePacket fail
+func readAv1(bytes: [..] const u8)->DecodePacket fail
 {
     var input    = ObuReader{bytes: bytes}
     var sequence = try input.readObu()

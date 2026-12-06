@@ -70,7 +70,7 @@ func propagates(present: bool)->s32 fail
 // Catch and inspect.
 func catchesAndInspects(present: bool)->s32
 {
-    let value = catch load(present) { return -assume cast(LoadError, Swag.err).code }
+    let value = catch load(present) as e { return -assume cast(LoadError, e).code }
     return value
 }
 
@@ -84,13 +84,13 @@ func dismisses(present: bool)->s32
 // flow. This statement catch handles the failure of the helper that writes the result.
 func loadInto(out: *s32, present: bool) fail
 {
-    out[] = try load(present)
+    deref out = try load(present)
 }
 
 func handlesOnFailure(present: bool)->s32
 {
     var result = -1_s32
-    catch loadInto(&result, present)
+    catch loadInto(ref result, present)
     {
         result = -2
     }

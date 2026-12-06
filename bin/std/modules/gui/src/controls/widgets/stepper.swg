@@ -92,8 +92,8 @@ impl IWnd for Stepper
 
         let clientRect = .clientRect()
         .focusRingRadius = rects.edit_SquareBk.radius
-        theme.drawSubRect(painter, clientRect, &rects.edit_SquareBk, colorBk)
-        theme.drawSubRect(painter, clientRect, &rects.edit_SquareBorder, colorBorder)
+        theme.drawSubRect(painter, clientRect, ref rects.edit_SquareBk, colorBk)
+        theme.drawSubRect(painter, clientRect, ref rects.edit_SquareBorder, colorBorder)
 
         var valueRect = clientRect
         valueRect.x = .decreaseBtn.position.right()
@@ -158,7 +158,7 @@ impl Stepper
     // A zero height takes the height of a field and a zero width the width the theme gives a
     // stepper; the theme height is also the floor, so the value is never clipped.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*Stepper
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Stepper
     {
         Swag.assert(parent != null)
         let metrics = parent.themeMetrics()

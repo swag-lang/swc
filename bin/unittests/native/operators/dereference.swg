@@ -17,8 +17,8 @@ struct DereferenceStrictAA
     }
 
     var st: AA
-    var v:  *AA = &st
-    var v1      = v[]
+    var v:  *AA = ref st
+    var v1      = deref v
     #assert(#typeof(v1) == AA)
     Swag.require(v1.x == 0)
 }
@@ -27,8 +27,8 @@ struct DereferenceStrictAA
 #test
 {
     var st = DereferenceStrictAA{x: 12}
-    let v  = cast(DereferenceStrictAAPtr, &st)
-    var v1 = v[]
+    let v  = cast(DereferenceStrictAAPtr, ref st)
+    var v1 = deref v
     #assert(#typeof(v1) == DereferenceStrictAA)
     Swag.require(v1.x == 12)
 }
@@ -37,7 +37,7 @@ struct DereferenceStrictAA
 #test
 {
     var st = DereferenceStrictAA{x: 19}
-    let v  = cast(DereferenceStrictAAPtr, &st)
+    let v  = cast(DereferenceStrictAAPtr, ref st)
     Swag.require(v.x == 19)
 }
 
@@ -45,7 +45,7 @@ struct DereferenceStrictAA
 #test
 {
     var st = DereferenceStrictAA{x: 23}
-    let v  = cast(DereferenceStrictAAPtr, &st)
+    let v  = cast(DereferenceStrictAAPtr, ref st)
     v.x = 31
     Swag.require(st.x == 31)
 }
@@ -59,8 +59,8 @@ struct DereferenceStrictAA
     }
 
     var st: AA
-    var v:  const *AA = &st
-    var v1 = v[]
+    var v:  *const AA = ref st
+    var v1 = deref v
     #assert(#typeof(v1) == AA)
     Swag.require(v1.x == 0)
 }
@@ -74,8 +74,8 @@ struct DereferenceStrictAA
     }
 
     var st: AA
-    var v  = &st
-    var v1 = v[]
+    var v  = ref st
+    var v1 = deref v
     #assert(#typeof(v) == *AA)
     #assert(#typeof(v1) == AA)
     Swag.require(v1.x == 0)
@@ -90,9 +90,9 @@ struct DereferenceStrictAA
     }
 
     var st: AA
-    var v:  *AA = &st
-    var pp      = &v
-    var v1      = pp[]
+    var v:  *AA = ref st
+    var pp      = ref v
+    var v1      = deref pp
     #assert(#typeof(pp) == **AA)
     #assert(#typeof(v1) == *AA)
     Swag.require(v1 == v)
@@ -107,7 +107,7 @@ struct DereferenceStrictAA
     }
 
     var st: AA
-    var v1 = (&st)[]
+    var v1 = deref (ref st)
     #assert(#typeof(v1) == AA)
     Swag.require(v1.x == 0)
 }

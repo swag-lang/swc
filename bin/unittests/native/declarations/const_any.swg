@@ -106,8 +106,8 @@
 
 #test
 {
-    const A: any? = null
-    #assert(#typeof(A) == any?)
+    const A: maybe any = null
+    #assert(#typeof(A) == maybe any)
     Swag.require(A == null)
 }
 

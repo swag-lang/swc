@@ -20,24 +20,24 @@ func publishIfZero(ptr: *u32, value: u32)
 #test
 {
     var word = 0x1234_u32
-    Swag.require(atomGetU32(&word) == 0x1234)
+    Swag.require(atomGetU32(ref word) == 0x1234)
     word = 7
-    Swag.require(atomGetU32(&word) == 7)
+    Swag.require(atomGetU32(ref word) == 7)
 
     var byte = 200_u8
-    Swag.require(atomGetU8(&byte) == 200)
+    Swag.require(atomGetU8(ref byte) == 200)
 
     var wide = -5_s64
-    Swag.require(atomGetS64(&wide) == -5)
+    Swag.require(atomGetS64(ref wide) == -5)
 }
 
 // A compare-exchange whose result is discarded still writes
 #test
 {
     var flag = 0_u32
-    publishIfZero(&flag, 5)
+    publishIfZero(ref flag, 5)
     Swag.require(flag == 5)
-    publishIfZero(&flag, 9)
+    publishIfZero(ref flag, 9)
     Swag.require(flag == 5)
 }
 
@@ -46,7 +46,7 @@ func publishIfZero(ptr: *u32, value: u32)
 {
     var flag  = 0_u32
     var turns = 0
-    while Swag.atomicLoad(&flag) == 0
+    while Swag.atomicLoad(ref flag) == 0
     {
         turns += 1
         if turns == 3
@@ -62,7 +62,7 @@ func publishIfZero(ptr: *u32, value: u32)
 #test
 {
     var flag    = 0x100_u32
-    let isClear = func|flag = &flag|()->bool => not Swag.atomicLoad(flag)
+    let isClear = func|flag = ref flag|()->bool => not Swag.atomicLoad(flag)
 
     Swag.require(not isClear())
     flag = 0
@@ -70,7 +70,7 @@ func publishIfZero(ptr: *u32, value: u32)
     flag = 1
     Swag.require(not isClear())
 
-    let waitForFlag = func|flag = &flag|()->u32
+    let waitForFlag = func|flag = ref flag|()->u32
     {
         var turns = 0_u32
         while not Swag.atomicLoad(flag)

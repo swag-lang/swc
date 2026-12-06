@@ -115,7 +115,7 @@ impl IWnd for Header
             var labelPosBk = labelPos
             labelPosBk.x     -= (metrics.header_Separator * 0.5)
             labelPosBk.width += metrics.header_Separator
-            theme.drawSubRect(painter, labelPosBk, &theme.rects.selectionBox_Bk, .clicked ? colors.headerItem_ClickedBk : colors.headerItem_HotBk)
+            theme.drawSubRect(painter, labelPosBk, ref theme.rects.selectionBox_Bk, .clicked ? colors.headerItem_ClickedBk : colors.headerItem_HotBk)
         }
 
         labelPos.moveLeft(.itemPadding)
@@ -192,12 +192,12 @@ impl IWnd for Header
         }
 
         var format: RichStringFormat
-        theme.setTextColors(&format, colorText)
+        theme.setTextColors(ref format, colorText)
         format.horzAlignment = item.horzAlign
         format.vertAlignment = band > 0 ? .Bottom : .Center
         format.flags         = .Clip
         format.font          = .font()
-        Theme.drawIconText(painter, labelPos, item.icon, &item.name, format, metrics.iconText_Margin)
+        Theme.drawIconText(painter, labelPos, item.icon, ref item.name, format, metrics.iconText_Margin)
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -213,8 +213,8 @@ impl IWnd for Header
         clientRect.offset(.scrollPos)
         switch .form
         {
-        case .Flat:        theme.drawSubRect(painter, clientRect, &rects.header_FlatBk, colors.header_Bk)
-        case .Round:       theme.drawSubRect(painter, clientRect, &rects.header_RoundBk, colors.header_Bk)
+        case .Flat:        theme.drawSubRect(painter, clientRect, ref rects.header_FlatBk, colors.header_Bk)
+        case .Round:       theme.drawSubRect(painter, clientRect, ref rects.header_RoundBk, colors.header_Bk)
         case .Transparent: break
         }
 
@@ -451,7 +451,7 @@ impl Header
 
     // Creates an empty header using the current theme height by default.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*Header
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Header
     {
         Swag.assert(parent != null)
 

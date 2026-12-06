@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.NoInline]
-func prefetchRow(row: const [*] u8, count: u64)->u32
+func prefetchRow(row: [*] const u8, count: u64)->u32
 {
     var sum = 0_u32
     for i in 0 until count
@@ -22,11 +22,11 @@ func prefetchRow(row: const [*] u8, count: u64)->u32
         data[i] = cast(u32, i)
     }
 
-    Swag.prefetch(&data[0])
+    Swag.prefetch(ref data[0])
     Swag.prefetch(data.buffer + data.count)
     Swag.prefetch(null)
 
-    let missing: *u32? = null
+    let missing: maybe *u32 = null
     Swag.prefetch(missing)
 
     for i in 0 until data.count

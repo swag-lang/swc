@@ -14,11 +14,11 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "sound"
         .staticName   = "Sound"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Sound)
-        .create       = &createViewer
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "pacman_beginning.wav"
     }
 
@@ -32,7 +32,7 @@ func viewerPlugin()->Viewer.Plugin
 private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
     var tags   = SoundTags.read(fileName, withPicture: true)
-    var sleeve = embeddedSleeve(&tags, cast(s32, maxSide))
+    var sleeve = embeddedSleeve(ref tags, cast(s32, maxSide))
     if sleeve.isValid()
     {
         return sleeve
@@ -51,15 +51,15 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 
     var points: Array!{WaveformPoint}
     points.resize(Math.min(frames, cast(u64, width - 16)))
-    var reducer = WaveformReducer{&points, frames, points.count, sound.numChannels()}
-    try sound.decodePcm16(0, frames, func|reducer = &reducer|(samples: const [..] s16)->bool
+    var reducer = WaveformReducer{ref points, frames, points.count, sound.numChannels()}
+    try sound.decodePcm16(0, frames, func|reducer = ref reducer|(samples: [..] const s16)->bool
     {
         reducer.consume(samples)
         return true
     })
     reducer.finish()
 
-    let painter = &canvas.painter
+    let painter = ref canvas.painter
     let middle  = cast(f32, height) * 0.5
     for point, index in points
     {
@@ -229,7 +229,7 @@ func encodingText(encoding: SoundFileEncoding)->string
 struct WaveformView
 {
     using wnd:  Wnd
-    panel:      *Panel?     // Player the wave seeks, when a click chooses a place.
+    panel:      maybe *Panel     // Player the wave seeks, when a click chooses a place.
     samples:    Array!{WaveformPoint}
     readyCount: u64     // Points the builder has published so far.
     duration:   f32
@@ -342,7 +342,7 @@ impl WaveformReducer
 {
     // Folds interleaved `samples` into the waveform points, keeping for each point the peak and
     // mean level of its frames mixed to mono. A point is ready once the frames move past it.
-    mtd consume(samples: const [..] s16)
+    mtd consume(samples: [..] const s16)
     {
         let frames = samples.count / .channels
         for frame in frames
@@ -355,7 +355,7 @@ impl WaveformReducer
                 if target != .currentPoint
                 {
                     let body = .sampleCount ? cast(f32, (.sum / cast(f64, .sampleCount))) : 0
-                    .points[][.currentPoint] = WaveformPoint{.peak, body}
+                    (deref .points)[.currentPoint] = WaveformPoint{.peak, body}
                     .readyCount   = .currentPoint + 1
                     .currentPoint = target
                     .peak         = 0
@@ -391,7 +391,7 @@ impl WaveformReducer
             return
         }
 
-        .points[][.currentPoint] = WaveformPoint{.peak, cast(f32, (.sum / cast(f64, .sampleCount)))}
+        (deref .points)[.currentPoint] = WaveformPoint{.peak, cast(f32, (.sum / cast(f64, .sampleCount)))}
         .readyCount = .currentPoint + 1
     }
 }
@@ -534,8 +534,8 @@ struct Panel
     levelsRead:    bool            // Whether the whole recording was measured, set with `levels`.
     levelsShown:   bool            // Whether the sheet has been told the levels are known.
 
-    voice:             *Voice?
-    timer:             *Timer?
+    voice:             maybe *Voice
+    timer:             maybe *Timer
     duration:          f32
     elapsed:           f32
     engineReady:       bool
@@ -545,11 +545,11 @@ struct Panel
     transportInset:    f32     // Foot of the page the host's held transport covers.
     sceneSilent:       bool
     sceneManaged:      bool
-    sceneToggle:       (func||()->bool)?
-    sceneStop:         (func||()->bool)?
+    sceneToggle:       maybe func||()->bool
+    sceneStop:         maybe func||()->bool
     silentOrigin:      f32
     silentClock:       Time.Stopwatch
-    sceneSeek:         (func||(f32))?
+    sceneSeek:         maybe func||(f32)
     keepPlayingHidden: bool
     muted:             bool
     volume:            f32 = 1
@@ -734,7 +734,7 @@ impl Panel
             // Give the waveform the middle of the cell, above the floating transport.
             let inset = theme.metrics.floating_Inset
             let area  = Math.max(0, room.height - .stripInset())
-            result.titleSize = area >= 4 * themeActionButtonSize(&theme.metrics) ? theme.metrics.defaultFontSize + 2 : 0
+            result.titleSize = area >= 4 * themeActionButtonSize(ref theme.metrics) ? theme.metrics.defaultFontSize + 2 : 0
             let titleHeight = result.titleSize ? theme.createDefaultFont(result.titleSize, .Bold).height + CreditGap : 0
             let waveHeight  = Math.min(WaveHeight, area * 0.25)
             let top         = .stripInset() + Math.max(0, (area * 0.8 - titleHeight - waveHeight) * 0.5)
@@ -859,7 +859,7 @@ impl Panel
         if not .retireRequested
         {
             .retireRequested = true
-            .stopTimer(&.timer)
+            .stopTimer(ref .timer)
 
             if .voice
             {
@@ -900,14 +900,14 @@ impl Panel
     // this one synchronized count without copying the whole wave.
     mtd publishWaveform(count: u64)
     {
-        Sync.scopedLock(&.waveformLock)
+        Sync.scopedLock(ref .waveformLock)
         .waveformBuilt = count
     }
 
     // Returns how many waveform points the worker has published.
     mtd publishedWaveformCount()->u64
     {
-        Sync.scopedLock(&.waveformLock)
+        Sync.scopedLock(ref .waveformLock)
         return .waveformBuilt
     }
 
@@ -925,20 +925,20 @@ impl Panel
             return
         }
 
-        var reducer = WaveformReducer{&.waveform.samples, frameCount, pointCount, channels}
+        var reducer = WaveformReducer{ref .waveform.samples, frameCount, pointCount, channels}
 
         // A source narrower than 16 bits is widened by shifting, so its top value sits lower.
         let storage = .sound.sampleStorageBits()
         reducer.levels.ceiling = storage < 16 ? cast(s16, 32767 - ((1 << (16 - storage)) - 1)) : 32767
         var decoded = true
         var published: u64
-        catch .sound.decodePcm16(func|reducer = &reducer, published = &published, view = me|(samples: const [..] s16)->bool
+        catch .sound.decodePcm16(func|reducer = ref reducer, published = ref published, view = me|(samples: [..] const s16)->bool
         {
             reducer.consume(samples)
-            if reducer.readyCount > published[]
+            if reducer.readyCount > deref published
             {
                 view.publishWaveform(reducer.readyCount)
-                published[] = reducer.readyCount
+                deref published = reducer.readyCount
             }
 
             return not Swag.isCancelled()
@@ -950,7 +950,7 @@ impl Panel
         reducer.finish()
         if decoded and not Swag.isCancelled() and reducer.levels.samples
         {
-            Sync.scopedLock(&.waveformLock)
+            Sync.scopedLock(ref .waveformLock)
             .levels     = reducer.levels
             .levelsRead = true
         }
@@ -969,7 +969,7 @@ impl Panel
         }
 
         .waveform.samples.resize(pointCount)
-        .waveformTask.submit(func|view = me|() { view.buildWaveformInBackground() }, .taskNotifier(&.waveformTask), .Background)
+        .waveformTask.submit(func|view = me|() { view.buildWaveformInBackground() }, .taskNotifier(ref .waveformTask), .Background)
     }
 
     mtd syncWaveform()
@@ -1043,7 +1043,7 @@ impl Panel
 
         catch
         {
-            .voice = try Voice.create(&.sound)
+            .voice = try Voice.create(ref .sound)
             catch .voice.setVolume(.muted or .sceneSilent ? 0 : .volume)
             if .playbackRate != 1
             {
@@ -1160,7 +1160,7 @@ impl Panel
     {
         var accepted: Array!{Landmark}
         var previous = -1_f32
-        for &mark in .landmarks where mark.source == .Sidecar
+        for ref mark in .landmarks where mark.source == .Sidecar
         {
             if mark.seconds > .duration or mark.seconds < previous
             {
@@ -1178,7 +1178,7 @@ impl Panel
     mtd addSessionMarker()
     {
         let seconds = Math.clamp(.playbackPosition(), 0, .duration)
-        for &mark in .landmarks where mark.source == .Session and Math.abs(mark.seconds - seconds) < 0.25
+        for ref mark in .landmarks where mark.source == .Session and Math.abs(mark.seconds - seconds) < 0.25
         {
             return
         }
@@ -1280,7 +1280,7 @@ impl Panel
         entries.add(strings.cmd_PreviousLandmark, .GoTo, func|view = me|() { view.seekPreviousLandmark() }, disabled: .landmarks.isEmpty(), bindId: "scope.sound.previousLandmark")
         entries.add(strings.cmd_NextLandmark, .GoTo, func|view = me|() { view.seekNextLandmark() }, disabled: .landmarks.isEmpty(), bindId: "scope.sound.nextLandmark")
         entries.add(strings.cmd_AddMarker, .GoTo, func|view = me|() { view.addSessionMarker() }, disabled: not ready, bindId: "scope.sound.addMarker")
-        for &mark, index in .landmarks
+        for ref mark, index in .landmarks
         {
             let title = Format.toString("% · % · %", mark.label, Viewer.timeText(mark.seconds), landmarkSourceText(mark.source))
             entries.add(title, .GoTo, func|view = me, index|() { view.seekLandmark(index) })
@@ -1606,7 +1606,7 @@ impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task != &.openTask or not .openTask.isDone()
+        if evt.task != ref .openTask or not .openTask.isDone()
         {
             evt.accepted = false
             return
@@ -1618,7 +1618,7 @@ impl IWnd for Panel
             return
         }
 
-        catch .completeOpen() { .services.failed(me, Viewer.failureText(Swag.err)) }
+        catch .completeOpen() as e { .services.failed(me, Viewer.failureText(e)) }
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)
@@ -1672,7 +1672,7 @@ impl IWnd for Panel
         .retireBlocking()
         if .cover.isValid()
         {
-            .app().renderer.removeTexture(&.cover)
+            .app().renderer.removeTexture(ref .cover)
         }
     }
 
@@ -2003,7 +2003,7 @@ impl Panel
             let cueSidecar = readCueSidecar(view.openFileName)
             opened.landmarks       = #move cueSidecar.markers
             opened.landmarkWarning = cueSidecar.invalid
-            opened.coverImage      = embeddedSleeve(&opened.tags)
+            opened.coverImage      = embeddedSleeve(ref opened.tags)
             if not opened.coverImage.isValid()
             {
                 opened.coverImage = localSleeve(view.openFileName)
@@ -2012,7 +2012,7 @@ impl Panel
             opened.sound = try SoundFile.load(view.openFileName, preloadData: false)
             return opened
         },
-                               result.taskNotifier(&result.openTask))
+                               result.taskNotifier(ref result.openTask))
         return result
     }
 }
@@ -2112,7 +2112,7 @@ func embeddedSleeve(tags: *SoundTags, side = cast(s32, CoverSize * 2))->Image
         result = catch Image.decode(tags.pictureExtension.toString(), tags.picture.toSlice()) orelse {}
         if result.isValid()
         {
-            fitSleeve(&result, side)
+            fitSleeve(ref result, side)
         }
     }
 
@@ -2142,7 +2142,7 @@ func localSleeve(fileName: string)->Image
         }
 
         var image = catch Image.load(candidate) { continue }
-        fitSleeve(&image)
+        fitSleeve(ref image)
         return image
     }
 

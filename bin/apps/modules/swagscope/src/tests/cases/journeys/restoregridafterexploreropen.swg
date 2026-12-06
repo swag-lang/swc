@@ -21,11 +21,11 @@ using Audio, Core, Gui
     workspace.openScene([folder, other], .Grid4, manual: true)
     let grid        = unwrap workspace.scene()
     let explorer    = workspace.activeDocument()
-    let folderReady = func|explorer, folder = &folder|()->bool
+    let folderReady = func|explorer, folder = ref folder|()->bool
     {
         return explorer.isExploring() and
                not explorer.explorer!.load.started and
-               Path.equals(explorer.explorer!.listing.path, folder[])
+               Path.equals(explorer.explorer!.listing.path, deref folder)
     }
 
     journey.waitFor("Explorer opened in the grid", folderReady)

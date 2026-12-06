@@ -10,7 +10,7 @@ using Swag, Core, Pixel
 // change to any control's colors, corners or measures moves its row of this image.
 func buildCharterWall(host: *Testing.HeadlessHost)
 {
-    let root = &host.root
+    let root = ref host.root
     const Left = 24.0
 
     // Buttons: primary, secondary, quiet, destructive, disabled, and a secondary under the pointer.
@@ -176,8 +176,8 @@ func buildCharterWall(host: *Testing.HeadlessHost)
 {
     var host: Testing.HeadlessHost
     host.setup(840, 500)
-    buildCharterWall(&host)
+    buildCharterWall(ref host)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "controls.charter.ink")
+    Pixel.Testing.assertImageGolden(ref image, "controls.charter.ink")
 }

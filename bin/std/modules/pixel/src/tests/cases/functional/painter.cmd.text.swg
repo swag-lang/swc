@@ -17,7 +17,7 @@ private func richTextColor(font: *Font, colorIdx: s32)->u32
 
     var painter: Painter
     painter.begin()
-    painter.drawRichString({0, 0, 80, 32}, &text, format)
+    painter.drawRichString({0, 0, 80, 32}, ref text, format)
     painter.end()
     return painter.vertexBuffer[0].color
 }
@@ -28,12 +28,12 @@ private func richTextColor(font: *Font, colorIdx: s32)->u32
 #test
 {
     var cache: FontCache
-    let font = makeTextTestFont(&cache, 36, .Msdf)
+    let font = makeTextTestFont(ref cache, 36, .Msdf)
     var run  = Painter.shapeRun("H", font)
-    run.glyphs[0].desc = &g_CapturedHeadingGlyph
+    run.glyphs[0].desc = ref g_CapturedHeadingGlyph
     var painter: Painter
     painter.begin()
-    painter.drawShapedRun(0, 0, &run, font, {})
+    painter.drawShapedRun(0, 0, ref run, font, {})
     painter.end()
 
     Swag.require(painter.vertexBuffer.count == 6)
@@ -47,9 +47,9 @@ private func richTextColor(font: *Font, colorIdx: s32)->u32
 #test
 {
     var cache: FontCache
-    let font = makeTextTestFont(&cache, 36, .Msdf)
+    let font = makeTextTestFont(ref cache, 36, .Msdf)
     var run  = Painter.shapeRun("H", font)
-    run.glyphs[0].desc = &g_CapturedHeadingGlyph
+    run.glyphs[0].desc = ref g_CapturedHeadingGlyph
     let glyph = run.glyphs[0]
     for i in 1 until 512
     {
@@ -62,7 +62,7 @@ private func richTextColor(font: *Font, colorIdx: s32)->u32
     for i in 0 until 64
     {
         discard i
-        painter.drawShapedRun(0, 0, &run, font, {})
+        painter.drawShapedRun(0, 0, ref run, font, {})
     }
 
     painter.end()
@@ -93,7 +93,7 @@ private func richTextColor(font: *Font, colorIdx: s32)->u32
 #test
 {
     var cache: FontCache
-    let font     = makeTextTestFont(&cache, 16, .Bitmap)
+    let font     = makeTextTestFont(ref cache, 16, .Bitmap)
     let expected = richTextColor(font, 0)
     Swag.require(richTextColor(font, -1) == expected)
     Swag.require(richTextColor(font, 4) == expected)

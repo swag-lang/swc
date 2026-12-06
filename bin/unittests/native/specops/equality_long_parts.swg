@@ -45,13 +45,13 @@ struct CountingTable
 }
 
 #[Swag.NoInline]
-func sameLongBytes(a, b: *LongBytes)->bool => a[] == b[]
+func sameLongBytes(a, b: *LongBytes)->bool => deref a == deref b
 
 #[Swag.NoInline]
-func sameCellTable(a, b: *CellTable)->bool => a[] == b[]
+func sameCellTable(a, b: *CellTable)->bool => deref a == deref b
 
 #[Swag.NoInline]
-func sameCountingTable(a, b: *CountingTable)->bool => a[] == b[]
+func sameCountingTable(a, b: *CountingTable)->bool => deref a == deref b
 
 #test
 {
@@ -62,18 +62,18 @@ func sameCountingTable(a, b: *CountingTable)->bool => a[] == b[]
         b.words[i] = a.words[i]
     }
 
-    Swag.require(sameLongBytes(&a, &b))
+    Swag.require(sameLongBytes(ref a, ref b))
     for i in 40
     {
         b.words[i] ^= 1
-        Swag.require(not sameLongBytes(&a, &b))
+        Swag.require(not sameLongBytes(ref a, ref b))
         b.words[i] ^= 1
     }
 
     b.tail[2] = 9
-    Swag.require(not sameLongBytes(&a, &b))
+    Swag.require(not sameLongBytes(ref a, ref b))
     b.tail[2] = 0
-    Swag.require(sameLongBytes(&a, &b))
+    Swag.require(sameLongBytes(ref a, ref b))
 }
 
 #test
@@ -89,12 +89,12 @@ func sameCountingTable(a, b: *CountingTable)->bool => a[] == b[]
         b.cells[i].value = cast(s32, i)
     }
 
-    Swag.require(sameCellTable(&a, &b))
+    Swag.require(sameCellTable(ref a, ref b))
     b.cells[8].name = "z"
-    Swag.require(not sameCellTable(&a, &b))
+    Swag.require(not sameCellTable(ref a, ref b))
     b.cells[8].name  = "i"
     b.cells[0].value = 7
-    Swag.require(not sameCellTable(&a, &b))
+    Swag.require(not sameCellTable(ref a, ref b))
 }
 
 #test
@@ -107,11 +107,11 @@ func sameCountingTable(a, b: *CountingTable)->bool => a[] == b[]
     }
 
     g_CountingEqualCalls = 0
-    Swag.require(sameCountingTable(&a, &b))
+    Swag.require(sameCountingTable(ref a, ref b))
     Swag.require(g_CountingEqualCalls == 7)
 
     b.items[3].value     = 99
     g_CountingEqualCalls = 0
-    Swag.require(not sameCountingTable(&a, &b))
+    Swag.require(not sameCountingTable(ref a, ref b))
     Swag.require(g_CountingEqualCalls == 4)
 }

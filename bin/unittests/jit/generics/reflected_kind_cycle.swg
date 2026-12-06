@@ -16,7 +16,7 @@ impl Pool
 
 struct Leaf
 {
-    owner: *Holder?
+    owner: maybe *Holder
 }
 
 struct Holder

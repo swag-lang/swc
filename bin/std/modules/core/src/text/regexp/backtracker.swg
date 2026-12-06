@@ -51,8 +51,8 @@ impl Backtracker
     // The budget bounds how far the branches are explored. A caller that has another engine to
     // fall back on passes a small one and treats a refusal as "ask the other engine"; the
     // default is large enough that only a genuinely pathological pattern reaches it.
-    mtd run(program: const *Program,
-            hay: const [..] u8,
+    mtd run(program: *const Program,
+            hay: [..] const u8,
             start: u64,
             limit: u64,
             anchored: bool,
@@ -101,7 +101,7 @@ impl Backtracker
     // back to; a step that fails takes the last one back. That matters because a repetition is
     // a branch per byte: both the call and the container access would be paid once per byte a
     // greedy repetition consumes.
-    mtd step(program: const *Program, hay: const [..] u8, startPc: u32, startPos: u64)->bool
+    mtd step(program: *const Program, hay: [..] const u8, startPc: u32, startPos: u64)->bool
     {
         // The program and the capture slots are read once per instruction, so they are read
         // through pointers: an indexed container access is a call, and this loop turns once per
@@ -271,7 +271,7 @@ impl Backtracker
 
     // Returns how many bytes of the subject at 'pos' repeat 'referenced', or 'NoSlot' when
     // it does not appear there.
-    mtd matchReference(hay: const [..] u8, referenced: const [..] u8, pos: u64)->u64
+    mtd matchReference(hay: [..] const u8, referenced: [..] const u8, pos: u64)->u64
     {
         let referenceBytes = referenced.count
         if referenceBytes == 0

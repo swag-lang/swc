@@ -102,7 +102,7 @@ using Swag, Core
 
     func countOf(lib: *LibraryWnd, folder: string)->String
     {
-        for path, i in lib.tabFolders where path[] == folder
+        for path, i in lib.tabFolders where deref path == folder
         {
             return lib.folderTabs.items[i]!.count
         }
@@ -118,7 +118,7 @@ using Swag, Core
     var previousWritten:  DateTime
     var previousRevision: u64
     var hadCached = false
-    for &cached in lib.folderCounts where cached.folder == sub
+    for ref cached in lib.folderCounts where cached.folder == sub
     {
         previousWritten  = cached.written
         previousRevision = cached.revision
@@ -137,7 +137,7 @@ using Swag, Core
     Swag.require(countOf(lib, sub) == (stillCurrent ? "7" : "1"))
 
     // An outdated timestamp must recount even if the cached number looks valid.
-    for &cached in lib.folderCounts where cached.folder == sub
+    for ref cached in lib.folderCounts where cached.folder == sub
     {
         cached.written = {}
         cached.count   = 7
@@ -146,7 +146,7 @@ using Swag, Core
     lib.updateFolderTabs()
     Swag.require(countOf(lib, sub) == "1")
 
-    for &cached in lib.folderCounts where cached.folder == sub
+    for ref cached in lib.folderCounts where cached.folder == sub
     {
         cached.count = 7
     }
@@ -211,7 +211,7 @@ using Swag, Core
     let favorite = true
     let rating   = 4_u8
     let library  = f.setupLibraryWnd()
-    library.updateMetadata(path, tags: &tags, favorite: &favorite, rating: &rating)
+    library.updateMetadata(path, tags: ref tags, favorite: ref favorite, rating: ref rating)
     Swag.require(g_CaptureSaves.writing(path))
     Swag.require(g_CaptureSaves.flush(path).isEmpty())
 
@@ -256,7 +256,7 @@ using Swag, Core
     f.capture.changed = true
     expect f.capture.scheduleSave()
     let rating = 3_u8
-    f.main.queueCaptureMetadata(path, rating: &rating)
+    f.main.queueCaptureMetadata(path, rating: ref rating)
     Swag.require(g_CaptureSaves.writing(path))
     Swag.require(g_CaptureSaves.flush(path).isEmpty())
 
@@ -381,7 +381,7 @@ using Swag, Core
     f.main.copyLibraryImage(firstPath)
     let firstJob = unwrap f.main.copyJob
     let rating   = 4_u8
-    f.main.queueCaptureMetadata(secondPath, rating: &rating)
+    f.main.queueCaptureMetadata(secondPath, rating: ref rating)
     f.main.copyLibraryImage(secondPath)
     firstJob.task.wait()
     f.gui.pump()
@@ -431,7 +431,7 @@ using Swag, Core
     Memory.delete(capture)
 
     let rating = 4_u8
-    f.main.queueCaptureMetadata(source, rating: &rating)
+    f.main.queueCaptureMetadata(source, rating: ref rating)
     f.main.requestLibraryExport(source, target, false)
     Swag.require(f.main.exportJob == null and f.main.exportTimer != null)
     Swag.require(g_CaptureSaves.flush(source).isEmpty())
@@ -483,7 +483,7 @@ using Swag, Core
     Swag.require(lib.tabFolders.contains(Library.getTrashFolder()))
 
     // The recycle bin is one of the tabs; choosing it opens it and names the page after it.
-    for folder, i in lib.tabFolders where folder[] == Library.getTrashFolder()
+    for folder, i in lib.tabFolders where deref folder == Library.getTrashFolder()
     {
         lib.folderTabs.setSelectedIndex(cast(u32, i))
         break
@@ -512,11 +512,11 @@ using Swag, Core
     lib.updateFolderMode()
 
     var results: Lens.Results
-    lib.describeLens(&results)
-    var trash: *Lens.Entry?
+    lib.describeLens(ref results)
+    var trash: maybe *Lens.Entry
     for section in results.sections where section!.label == appStrings().ui_BarFolders
     {
-        for &entry in section.entries where entry.title == appStrings().act_RecycleBin
+        for ref entry in section.entries where entry.title == appStrings().act_RecycleBin
         {
             trash = entry
         }
@@ -687,11 +687,11 @@ using Swag, Core
 
     Clipboard.addImage(Gui.Testing.indexedImage(4, 4))
     var evt = Gui.Testing.commandState(ActionCopyPaste.Paste)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.Paste, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.Paste, ref evt))
     Swag.require(evt.disabled)
 
     evt = Gui.Testing.commandState(ActionCopyPaste.CopyAsImage)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage, ref evt))
     Swag.require(not evt.disabled)
     Swag.require(Gui.Testing.actionExecute!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage))
     Swag.require(f.main.copyJob != null)

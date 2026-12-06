@@ -95,7 +95,7 @@ func memcpyPastEnd()
 {
     var source:      [16] u8
     var destination: [4] u8
-    Swag.memcpy(&destination[0], &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(ref destination[0], ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -107,7 +107,7 @@ func memcpySourcePastEnd()
 {
     var source:      [4] u8
     var destination: [16] u8
-    Swag.memcpy(&destination[0], &source[0], destination.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(ref destination[0], ref source[0], destination.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -119,7 +119,7 @@ func memmovePastEnd()
 {
     var source:      [16] u8
     var destination: [4] u8
-    Swag.memmove(&destination[0], &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(ref destination[0], ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -131,7 +131,7 @@ func memmoveSourcePastEnd()
 {
     var source:      [4] u8
     var destination: [16] u8
-    Swag.memmove(&destination[0], &source[0], destination.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(ref destination[0], ref source[0], destination.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -142,7 +142,7 @@ func memmoveSourcePastEnd()
 func memsetPastEnd()
 {
     var destination: [4] u8
-    Swag.memset(&destination[0], 0, 5)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memset(ref destination[0], 0, 5)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -154,7 +154,7 @@ func memcpyDynamicPastEnd(index: u64)
 {
     var source:      [4] u8
     var destination: [4] u8
-    Swag.memcpy(&destination[index], &source[0], 2)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(ref destination[index], ref source[0], 2)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -165,7 +165,7 @@ func memcpyDynamicPastEnd(index: u64)
 func memmoveDynamicPastEnd(index: u64)
 {
     var storage: [4] u8
-    Swag.memmove(&storage[index], &storage[0], 2)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(ref storage[index], ref storage[0], 2)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -177,7 +177,7 @@ func memcpyDynamicSourcePastEnd(index: u64)
 {
     var source:      [4] u8
     var destination: [4] u8
-    Swag.memcpy(&destination[0], &source[index], 2)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(ref destination[0], ref source[index], 2)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -189,7 +189,7 @@ func memmoveDynamicSourcePastEnd(index: u64)
 {
     var source:      [4] u8
     var destination: [4] u8
-    Swag.memmove(&destination[0], &source[index], 2)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(ref destination[0], ref source[index], 2)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -200,7 +200,7 @@ func memmoveDynamicSourcePastEnd(index: u64)
 func memsetDynamicPastEnd(index: u64)
 {
     var destination: [4] u8
-    Swag.memset(&destination[index], 0, 2)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memset(ref destination[index], 0, 2)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -211,7 +211,7 @@ func memsetDynamicPastEnd(index: u64)
 func memsetDynamicNegative(index: s64)
 {
     var destination: [4] u8
-    Swag.memset(&destination[index], 0, 1)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memset(ref destination[index], 0, 1)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -222,7 +222,7 @@ func memsetDynamicNegative(index: s64)
 func memsetEmptyOnePast()
 {
     var destination: [4] u8
-    Swag.memset(&destination[4], 0, 0)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memset(ref destination[4], 0, 0)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -234,28 +234,28 @@ func copyFromDynamicInterior(index: u64)->u8
 {
     var source:      [4] u8
     var destination: [4] u8
-    Swag.memcpy(&destination[index], &source[index], 4 - index)
+    Swag.memcpy(ref destination[index], ref source[index], 4 - index)
     return destination[3]
 }
 
 func moveFromDynamicInterior(index: u64)->u8
 {
     var storage: [4] u8
-    Swag.memmove(&storage[index], &storage[index], 4 - index)
+    Swag.memmove(ref storage[index], ref storage[index], 4 - index)
     return storage[3]
 }
 
 func fillDynamicInterior(index: u64)->u8
 {
     var destination: [4] u8
-    Swag.memset(&destination[index], 0, 4 - index)
+    Swag.memset(ref destination[index], 0, 4 - index)
     return destination[3]
 }
 
 func fillDynamicWideInterior(index: u64)->u16
 {
     var destination: [4] u16
-    Swag.memset(&destination[index], 0, (4 - index) * 2)
+    Swag.memset(ref destination[index], 0, (4 - index) * 2)
     return destination[3]
 }
 
@@ -271,7 +271,7 @@ func copyArrayExactly()->u8
 {
     var source:      [4] u8
     var destination: [4] u8
-    Swag.memcpy(&destination[0], &source[0], source.count)
+    Swag.memcpy(ref destination[0], ref source[0], source.count)
     return destination[3]
 }
 

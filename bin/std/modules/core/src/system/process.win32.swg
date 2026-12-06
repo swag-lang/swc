@@ -116,7 +116,7 @@ internal func removeVariableNative(name: string) fail
 func quoteArgument(value: string)->String
 {
     var result: #returntype
-    appendQuoted(&result, value)
+    appendQuoted(ref result, value)
     return result
 }
 
@@ -124,7 +124,7 @@ func quoteArgument(value: string)->String
 //
 // Normal process calls pass the vector directly in [[Core.Env.StartInfo.arguments]]. This helper
 // is for native interoperability with that grammar; it does not escape cmd.exe shell syntax.
-func joinArguments(arguments: const [..] string)->String
+func joinArguments(arguments: [..] const string)->String
 {
     var result: #returntype
     for argument, index in arguments
@@ -134,7 +134,7 @@ func joinArguments(arguments: const [..] string)->String
             result.append(" ")
         }
 
-        appendQuoted(&result, argument)
+        appendQuoted(ref result, argument)
     }
 
     return result
@@ -212,14 +212,14 @@ private func nativePath(path: string)->String
 // Closes `handle` and clears it, so a repeated release is a no-op.
 private func releaseHandle(handle: *ProcessHandle)
 {
-    let native = cast(HANDLE, handle[])
+    let native = cast(HANDLE, deref handle)
     if not native
     {
         return
     }
 
     CloseHandle(native)
-    handle[] = null
+    deref handle = null
 }
 
 // Prepares one standard stream of the child and returns the handle it is given.
@@ -240,14 +240,14 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
         attributes.bInheritHandle = TRUE
 
         var readEnd, writeEnd: HANDLE
-        try CreatePipe(&readEnd, &writeEnd, &attributes, 0)
+        try CreatePipe(ref readEnd, ref writeEnd, ref attributes, 0)
 
-        parentEnd[] = childWrites ? readEnd : writeEnd
-        childEnd[]  = childWrites ? writeEnd : readEnd
+        deref parentEnd = childWrites ? readEnd : writeEnd
+        deref childEnd  = childWrites ? writeEnd : readEnd
 
         // Only the child's end may be inherited. A duplicate of this side living in the child
         // would hold the pipe open after the child exits, and the reader would never see the end.
-        try SetHandleInformation(cast(HANDLE, parentEnd[]), HANDLE_FLAG_INHERIT, 0)
+        try SetHandleInformation(cast(HANDLE, deref parentEnd), HANDLE_FLAG_INHERIT, 0)
     }
 
     // Normalizes a missing standard handle to null for a process detached from any console.
@@ -273,7 +273,7 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
         return try CreateFileW(name.buffer,
                                GENERIC_READ | GENERIC_WRITE,
                                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                               &attributes,
+                               ref attributes,
                                OPEN_EXISTING,
                                0,
                                null)
@@ -285,7 +285,7 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
         try createRedirectionPipe(parentEnd, ownedChildEnd, childWrites)
 
     case .Discard:
-        ownedChildEnd[] = try openNullDevice()
+        deref ownedChildEnd = try openNullDevice()
 
     case .Inherit:
 
@@ -298,14 +298,14 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
         }
     }
 
-    return ownedChildEnd[]
+    return deref ownedChildEnd
 }
 
 internal func startProcessNative(info: StartInfo)->Process fail
 {
     // Builds the zero-terminated block of 'name=value' entries expected by CreateProcessW.
     // Windows reads the entries without regard to case, so sort them that way.
-    func buildEnvironmentBlock(environment: const *ProcessEnvironment)->Array!{u16}
+    func buildEnvironmentBlock(environment: *const ProcessEnvironment)->Array!{u16}
     {
         var entries: Array!{String}
         for name, value in environment.variables
@@ -338,28 +338,28 @@ internal func startProcessNative(info: StartInfo)->Process fail
     // own copy: one left open here would hold a pipe open and its reader would never see the
     // end of the stream.
     var ownedInput, ownedOutput, ownedError: ProcessHandle
-    defer releaseHandle(&ownedInput)
-    defer releaseHandle(&ownedOutput)
-    defer releaseHandle(&ownedError)
+    defer releaseHandle(ref ownedInput)
+    defer releaseHandle(ref ownedOutput)
+    defer releaseHandle(ref ownedError)
 
     let anyRedirection = info.standardInput != .Inherit or
                          info.standardOutput != .Inherit or
                          info.standardError != .Inherit
     let childInput = try prepareChildStream(info.standardInput,
-                                            &result.inputPipe,
-                                            &ownedInput,
+                                            ref result.inputPipe,
+                                            ref ownedInput,
                                             STD_INPUT_HANDLE,
                                             anyRedirection,
                                             childWrites: false)
     let childOutput = try prepareChildStream(info.standardOutput,
-                                             &result.outputPipe,
-                                             &ownedOutput,
+                                             ref result.outputPipe,
+                                             ref ownedOutput,
                                              STD_OUTPUT_HANDLE,
                                              anyRedirection,
                                              childWrites: true)
     let childError = try prepareChildStream(info.standardError,
-                                            &result.errorPipe,
-                                            &ownedError,
+                                            ref result.errorPipe,
+                                            ref ownedError,
                                             STD_ERROR_HANDLE,
                                             anyRedirection,
                                             childWrites: true)
@@ -383,7 +383,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
         for argument in info.arguments
         {
             commandLine.append(" ")
-            appendQuoted(&commandLine, argument)
+            appendQuoted(ref commandLine, argument)
         }
     }
 
@@ -443,8 +443,8 @@ internal func startProcessNative(info: StartInfo)->Process fail
                        creationFlags,
                        environmentPtr,
                        directoryPtr,
-                       &startup,
-                       &information)
+                       ref startup,
+                       ref information)
 
     result.adoptStarted(information.hProcess, information.dwProcessId)
 
@@ -511,11 +511,11 @@ impl Process
 
     internal mtd closeNative()
     {
-        releaseHandle(&.handle)
-        releaseHandle(&.jobHandle)
-        releaseHandle(&.inputPipe)
-        releaseHandle(&.outputPipe)
-        releaseHandle(&.errorPipe)
+        releaseHandle(ref .handle)
+        releaseHandle(ref .jobHandle)
+        releaseHandle(ref .inputPipe)
+        releaseHandle(ref .outputPipe)
+        releaseHandle(ref .errorPipe)
     }
 
     // Returns what the process and everything it started consumed.
@@ -532,7 +532,7 @@ impl Process
         }
 
         var accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
-        if QueryInformationJobObject(cast(HANDLE, .jobHandle), JobObjectBasicAccountingInformation, cast(LPVOID, &accounting), #sizeof(accounting), null)
+        if QueryInformationJobObject(cast(HANDLE, .jobHandle), JobObjectBasicAccountingInformation, cast(LPVOID, ref accounting), #sizeof(accounting), null)
         {
             // A job reports its times in 100-nanosecond units.
             result.userTime     = Time.Duration.fromSeconds(cast(f64, accounting.TotalUserTime) / 10_000_000.0)
@@ -541,7 +541,7 @@ impl Process
         }
 
         var limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        if QueryInformationJobObject(cast(HANDLE, .jobHandle), JobObjectExtendedLimitInformation, cast(LPVOID, &limits), #sizeof(limits), null)
+        if QueryInformationJobObject(cast(HANDLE, .jobHandle), JobObjectExtendedLimitInformation, cast(LPVOID, ref limits), #sizeof(limits), null)
         {
             result.peakMemory        = limits.PeakJobMemoryUsed
             result.peakProcessMemory = limits.PeakProcessMemoryUsed
@@ -554,21 +554,21 @@ impl Process
     internal mtd collectExitCode() fail
     {
         var code: DWORD
-        try GetExitCodeProcess(cast(HANDLE, .handle), &code)
+        try GetExitCodeProcess(cast(HANDLE, .handle), ref code)
         .status = cast #bit (s32, code)
         .exited = true
     }
 
     internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
     {
-        let handle = cast(HANDLE, pipe[])
+        let handle = cast(HANDLE, deref pipe)
         if not handle
         {
             return
         }
 
         var available: DWORD
-        if not PeekNamedPipe(handle, null, 0, null, &available, null)
+        if not PeekNamedPipe(handle, null, 0, null, ref available, null)
         {
             releaseHandle(pipe)
             return
@@ -580,7 +580,7 @@ impl Process
         while remaining != 0
         {
             var read: DWORD
-            if not ReadFile(handle, &buffer[0], cast(u32, Math.min(remaining, buffer.count)), &read, null) or not read
+            if not ReadFile(handle, ref buffer[0], cast(u32, Math.min(remaining, buffer.count)), ref read, null) or not read
             {
                 releaseHandle(pipe)
                 return
@@ -640,7 +640,7 @@ impl Process
         while offset < data.count
         {
             var written: DWORD
-            try WriteFile(handle, data.buffer + offset, cast(u32, Math.min(data.count - offset, cast(u64, Swag.U32.Max))), &written, null)
+            try WriteFile(handle, data.buffer + offset, cast(u32, Math.min(data.count - offset, cast(u64, Swag.U32.Max))), ref written, null)
             if not written
             {
                 try failWinError(ERROR_NO_DATA)
@@ -652,7 +652,7 @@ impl Process
 
     internal mtd closeStandardInputNative()
     {
-        releaseHandle(&.inputPipe)
+        releaseHandle(ref .inputPipe)
     }
 
     // Returns the current operating-system process identifier.

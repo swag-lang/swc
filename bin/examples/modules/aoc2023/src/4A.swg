@@ -44,7 +44,7 @@ func day4A()
     var total = 0_u64
     for l in lines
     {
-        let cardRecord          = Tokenize.split(l[], ':'_u8)
+        let cardRecord          = Tokenize.split(deref l, ':'_u8)
         let numberLists         = Tokenize.split(cardRecord[1], '|'_u8)
         let winningNumberTokens = Tokenize.split(numberLists[0], ' '_u8)
         let drawnNumberTokens   = Tokenize.split(numberLists[1], ' '_u8)

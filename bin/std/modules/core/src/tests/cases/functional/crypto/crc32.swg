@@ -4,7 +4,7 @@
 using Swag
 
 #[Swag.Safety(.Overflow, false)]
-func crc32Reference(buffer: const [..] u8, seed: u32 = 0, polynomial = 0xEDB8_8320_u32)->u32
+func crc32Reference(buffer: [..] const u8, seed: u32 = 0, polynomial = 0xEDB8_8320_u32)->u32
 {
     var crc = ~seed
 
@@ -27,7 +27,7 @@ func crc32Reference(buffer: const [..] u8, seed: u32 = 0, polynomial = 0xEDB8_83
     return ~crc
 }
 
-func assertCrc32(buffer: const [..] u8, seed: u32 = 0)
+func assertCrc32(buffer: [..] const u8, seed: u32 = 0)
 {
     let expected = crc32Reference(buffer, seed)
 

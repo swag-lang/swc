@@ -16,11 +16,11 @@ using Core
         let source  = Format.toString(Source, rule)
         let drawing = expect Svg.Drawing.parse(source.toString(), {preferScanFills: true})
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.init()
         defer renderer.end()
 
-        let tiled = drawing.rasterizeWithSampleTileSide(renderer, 37, 29, 1, 8, &cpu)
+        let tiled = drawing.rasterizeWithSampleTileSide(renderer, 37, 29, 1, 8, ref cpu)
         let whole = drawing.rasterize(37, 29, 1)
         Swag.require(tiled.isValid() and whole.isValid())
         Swag.require(tiled.pixelColor(0, 0).argb == 0x00FF_FFFF)
@@ -65,11 +65,11 @@ using Core
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
-    let tiled = drawing.rasterizeWithSampleTileSide(renderer, 48, 32, 1, 8, &cpu)
+    let tiled = drawing.rasterizeWithSampleTileSide(renderer, 48, 32, 1, 8, ref cpu)
     let whole = drawing.rasterize(48, 32, 1)
     Swag.require(tiled.isValid() and whole.isValid())
     Swag.require(tiled.pixelColor(4, 3).a == 0)
@@ -121,12 +121,12 @@ using Core
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
     let whole = drawing.rasterize(33, 25, 1)
-    let tiled = drawing.rasterizeWithSampleTileSide(renderer, 33, 25, 1, 8, &cpu)
+    let tiled = drawing.rasterizeWithSampleTileSide(renderer, 33, 25, 1, 8, ref cpu)
     Swag.require(whole.isValid() and tiled.isValid())
     Swag.require(whole.pixelColor(4, 10).a == 0)
     Swag.require(whole.pixelColor(5, 10).a == 95)
@@ -264,13 +264,13 @@ using Core
 
     let drawing = expect Svg.Drawing.parse(source.toString(), {preferScanFills: true})
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
     const Width  = 292
     const Height = 244
-    let tiled = drawing.rasterizeWithSampleTileSide(renderer, Width, Height, 1, 128, &cpu)
+    let tiled = drawing.rasterizeWithSampleTileSide(renderer, Width, Height, 1, 128, ref cpu)
     Swag.require(tiled.isValid())
     for 3
     {
@@ -318,7 +318,7 @@ using Core
     let drawing   = expect Svg.Drawing.parse(compound.toString(), options)
     let reference = expect Svg.Drawing.parse(rows.toString(), options)
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -326,7 +326,7 @@ using Core
     {
         let width    = extent[0]
         let height   = extent[1]
-        let actual   = drawing.rasterizeWithSampleTileSide(renderer, width, height, 1, 128, &cpu)
+        let actual   = drawing.rasterizeWithSampleTileSide(renderer, width, height, 1, 128, ref cpu)
         let expected = reference.rasterize(width, height, 1)
         Swag.require(actual.isValid() and expected.isValid())
         let probe = width / 36
@@ -372,14 +372,14 @@ using Core
             serial.append(path.toString())
             if index == 319
             {
-                compound(&serial, false)
+                compound(ref serial, false)
             }
         }
 
         if not phase
         {
-            compound(&grouped, true)
-            compound(&serial, true)
+            compound(ref grouped, true)
+            compound(ref serial, true)
         }
     }
 
@@ -406,12 +406,12 @@ using Core
           <path d='M6.25 4.75h16.5v5.25h-16.5z'/>
         </svg>""", {preferScanFills: true})
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
-    let packed = drawing.rasterizeWithSampleTileSide(renderer, Width, 14, 1, 32, &cpu)
-    let scalar = drawing.rasterizeWithSampleTileSide(renderer, Width, 14, 1, 3, &cpu)
+    let packed = drawing.rasterizeWithSampleTileSide(renderer, Width, 14, 1, 32, ref cpu)
+    let scalar = drawing.rasterizeWithSampleTileSide(renderer, Width, 14, 1, 3, ref cpu)
     Swag.require(packed.isValid() and scalar.isValid())
     Swag.require(packed.pixelColor(0, 7).a > 0)
     Swag.require(packed.pixelColor(13, 7).a == 255)
@@ -433,11 +433,11 @@ using Core
     let drawing   = expect Svg.Drawing.parse(source.toString(), options)
     let reference = expect Svg.Drawing.parse(Preprojected, options)
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
-    let tiled    = drawing.rasterizeWithSampleTileSide(renderer, 32, 24, 1, 8, &cpu)
+    let tiled    = drawing.rasterizeWithSampleTileSide(renderer, 32, 24, 1, 8, ref cpu)
     let expected = reference.rasterize(32, 24, 1)
     Swag.require(tiled.isValid() and expected.isValid())
     Swag.require(tiled.pixelColor(31, 0).a == 255)

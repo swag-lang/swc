@@ -247,15 +247,15 @@ using Swag
     Swag.require(not Path.equals("SRC/Tests/Core.swg", "src/tests/other.swg"))
 
     var normalized: String = "src\\tests\\core.swg"
-    Path.normalize(&normalized)
+    Path.normalize(ref normalized)
     Swag.require(normalized == (WINDOWS ? "src/tests/core.swg" : #raw "src\tests\core.swg"))
 
     normalized = #raw "C:\src\tests\core.swg"
-    Path.normalize(&normalized)
+    Path.normalize(ref normalized)
     Swag.require(normalized == (WINDOWS ? "C:/src/tests/core.swg" : #raw "C:\src\tests\core.swg"))
 
     normalized = #raw "\\?\C:\src\tests\trailing. "
-    Path.normalize(&normalized)
+    Path.normalize(ref normalized)
     Swag.require(normalized == #raw "\\?\C:\src\tests\trailing. ")
 }
 

@@ -2,7 +2,7 @@
 
 using Core, Core.Compress
 
-func encode(input: const [..] u8, preset: string)->Array!{u8}
+func encode(input: [..] const u8, preset: string)->Array!{u8}
 {
     switch preset
     {
@@ -38,7 +38,7 @@ func encode(input: const [..] u8, preset: string)->Array!{u8}
     return {}
 }
 
-func decode(input: const [..] u8, output: [..] u8, preset: string)
+func decode(input: [..] const u8, output: [..] u8, preset: string)
 {
     switch preset
     {
@@ -56,7 +56,7 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     }
 }
 
-func decodeOwned(input: const [..] u8, preset: string, size: u64)->Array!{u8}
+func decodeOwned(input: [..] const u8, preset: string, size: u64)->Array!{u8}
 {
     switch preset
     {

@@ -6,7 +6,7 @@
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
     func shmget(key: s32, size: u64, flags: s32)->s32
-    func shmat(id: s32, address: const *void?, flags: s32)->*void?
-    func shmdt(address: const *void)->s32
-    func shmctl(id: s32, command: s32, buffer: *void?)->s32
+    func shmat(id: s32, address: maybe *const void, flags: s32)->maybe *void
+    func shmdt(address: *const void)->s32
+    func shmctl(id: s32, command: s32, buffer: maybe *void)->s32
 }

@@ -3,7 +3,7 @@ using Core, Gui
 // One drive Swag Vault currently exposes, and the container behind it.
 struct MountedDrive
 {
-    volume:         *MountedVault?     // Live mount, owned by this entry until it is unmounted.
+    volume:         maybe *MountedVault     // Live mount, owned by this entry until it is unmounted.
     path:           String             // Container file the drive reads and writes.
     drive:          String             // Stable backend destination identifier persisted by Swag Vault.
     mountLabel:     String             // Host-facing destination name shown on the vault's row.
@@ -28,9 +28,9 @@ struct MountedDrives
 impl MountedDrives
 {
     // Returns the drive exposing the container at `path`, or null when that vault is locked.
-    mtd find(path: string)->*MountedDrive?
+    mtd find(path: string)->maybe *MountedDrive
     {
-        for &one in .drives where one.path == path
+        for ref one in .drives where one.path == path
         {
             return one
         }
@@ -41,7 +41,7 @@ impl MountedDrives
     // Returns the index of the drive exposing the container at `path`, or `Swag.U64.Max`.
     mtd indexOf(path: string)->u64
     {
-        for &one, index in .drives where one.path == path
+        for ref one, index in .drives where one.path == path
         {
             return index
         }
@@ -52,7 +52,7 @@ impl MountedDrives
     // Reads again what each live mount holds and has free.
     mtd refreshSpace()
     {
-        for &one in .drives where one.volume
+        for ref one in .drives where one.volume
         {
             let space = one.volume.space()
             one.totalBytes     = space.total
@@ -64,7 +64,7 @@ impl MountedDrives
     //
     // The caller becomes responsible for closing and releasing what it gets back: this model
     // holds a mount only while it shows it.
-    mtd detach(index: u64)->*MountedVault?
+    mtd detach(index: u64)->maybe *MountedVault
     {
         Swag.assert(index < .drives.count)
         let result = .drives[index].volume

@@ -35,7 +35,7 @@ func inlineOwnedForward(value: #move Owner)->u64 => consume(#move value)
 #test
 {
     var value: Owner = Owner{value: 353}
-    let caught       = Swag.catchPanic(func|&value|() { discard borrowedForward(value) })
+    let caught       = Swag.catchPanic(func|ref value|() { discard borrowedForward(value) })
     Swag.require(caught.raised)
     Swag.require(caught.message() == "write overlaps storage borrowed by a value argument")
     Swag.require(value.value == 353)

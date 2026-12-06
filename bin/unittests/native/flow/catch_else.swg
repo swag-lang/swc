@@ -24,10 +24,10 @@ var g_catchElseTrace = 0
 func catchElseRun(ok: bool)->s32
 {
     g_catchElseTrace = 0
-    catch catchElseMayFail(ok)
+    catch catchElseMayFail(ok) as ex
     {
         g_catchElseTrace = 1
-        let e = assume cast(CatchElseError, Swag.err)
+        let e = assume cast(CatchElseError, ex)
         g_catchElseTrace = e.code
     }
     g_catchElseTrace += 1000

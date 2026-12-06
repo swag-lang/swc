@@ -5,7 +5,7 @@ func takesType(t: typeinfo)->bool
     return t != null
 }
 
-func(T) takesGenericType()->bool
+func takesGenericType!{T}()->bool
 {
     return takesType(T)
 }
@@ -23,7 +23,7 @@ func takesType1(t: typeinfo)->bool
     return t != null
 }
 
-func(T) takesGenericType1()->bool
+func takesGenericType1!{T}()->bool
 {
     return takesType1(T)
 }

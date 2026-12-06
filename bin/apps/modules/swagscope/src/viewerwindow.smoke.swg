@@ -7,7 +7,7 @@ impl ViewerWindow
     {
         var pathErrorOutcome: Swag.Error
         var absolute:         #decltype(expect Path.absolute(directory))
-        catch { absolute = try Path.absolute(directory) } as pathErrorOutcome
+        catch { absolute = try Path.absolute(directory) } into pathErrorOutcome
         let pathError = pathErrorOutcome.value()
         if pathError != null or not Directory.exists(absolute)
         {
@@ -34,7 +34,7 @@ impl ViewerWindow
             Console.println(message)
         }
 
-        .stopTimer(&.smokeTimer)
+        .stopTimer(ref .smokeTimer)
 
         .smokeRunning = false
         .app().postQuitEvent(exitCode)
@@ -62,7 +62,7 @@ impl ViewerWindow
             return
         }
 
-        let plugin  = &.index.plugins[.smokeSpecIndex]
+        let plugin  = ref .index.plugins[.smokeSpecIndex]
         let key     = plugin.key
         let fixture = plugin.smokeFixture
 
@@ -134,7 +134,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = &.instances[.activeChoiceIndex]
+        let instance = ref .instances[.activeChoiceIndex]
         if not instance.failureReason.isEmpty()
         {
             .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' cannot open '%': %", key, fileName, instance.failureReason))

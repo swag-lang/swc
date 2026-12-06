@@ -17,12 +17,12 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let question = MessageDlg.create(&host.surface, "Reload viewerchrome.swg? The reading position is kept.", {title: "The file changed on disk.", mark: .Question})
+    let question = MessageDlg.create(ref host.surface, "Reload viewerchrome.swg? The reading position is kept.", {title: "The file changed on disk.", mark: .Question})
     question.addButton("Reload", Dialog.BtnOk, true)
     question.addButton("Ignore", Dialog.BtnCancel)
     question.adaptSizeToMessage()
-    var image = renderDialog(&host, &question.dialog)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.message.ink")
+    var image = renderDialog(ref host, ref question.dialog)
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.message.ink")
 }
 
 // A failure uses its critical mark and mono detail on Papier.
@@ -34,11 +34,11 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let failure = MessageDlg.create(&host.surface, "The file is damaged.", {title: "Cannot open this file.", failure: true, detail: "Error code: 0x80070017"})
+    let failure = MessageDlg.create(ref host.surface, "The file is damaged.", {title: "Cannot open this file.", failure: true, detail: "Error code: 0x80070017"})
     failure.addButton(strings().dlg_Close, Dialog.BtnOk, true)
     failure.adaptSizeToMessage()
-    var image = renderDialog(&host, &failure.dialog)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.error.paper")
+    var image = renderDialog(ref host, ref failure.dialog)
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.error.paper")
 }
 
 // A single-line prompt keeps its selected value and primary action on Encre.
@@ -48,9 +48,9 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let prompt = EditDlg.createSingleLine(&host.surface, {title: "Go to Address", message: "Decimal, or hexadecimal preceded by 0x.", text: "0x0001F400", confirmButtonText: "Go"})
-    var image  = renderDialog(&host, &prompt.dialog)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.prompt.ink")
+    let prompt = EditDlg.createSingleLine(ref host.surface, {title: "Go to Address", message: "Decimal, or hexadecimal preceded by 0x.", text: "0x0001F400", confirmButtonText: "Go"})
+    var image  = renderDialog(ref host, ref prompt.dialog)
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.prompt.ink")
 }
 
 // A password form keeps labels above their fields on Papier.
@@ -62,14 +62,14 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let form = FormDlg.create(&host.surface, {title: "Change Password", confirmButtonText: "Apply"})
+    let form = FormDlg.create(ref host.surface, {title: "Change Password", confirmButtonText: "Apply"})
     discard form.form.addPasswordField("Current password")
     discard form.form.addPasswordField("New password")
     discard form.form.addPasswordField("Confirm", placeholder: "Type the new password again", help: "Leave empty to remove only the password.")
     form.form.computeLayout()
     form.adaptSizeToForm()
-    var image = renderDialog(&host, &form.dialog)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.form.paper")
+    var image = renderDialog(ref host, ref form.dialog)
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.form.paper")
 }
 
 // The About sheet keeps its identity and links legible on Encre.
@@ -79,15 +79,15 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let about = AboutDlg.create(&host.surface, {
+    let about = AboutDlg.create(ref host.surface, {
         surfaceTitle: "Swag Scope",
         contentTitle: "Swag Scope",
         message: "Code, text, Markdown, HTML, PDF, images, video, sound, MIDI, fonts, tables, subtitles, archives.\n\nCreated with <a>Swag</a> · <a>Source</a>\nCopyright © 2026 Christophe Beaudet",
         surfaceIcon: {},
         contentIcon: host.theme.icon(.About, host.theme.metrics.dialog_TileSize),
         identity: "0.1.1173 · 28 October 2026"})
-    var image = renderDialog(&host, &about.dialog)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.about.ink")
+    var image = renderDialog(ref host, ref about.dialog)
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.about.ink")
 }
 
 // A keyboard navigation gesture outlines the default answer at a scaled display size, where
@@ -105,7 +105,7 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     }
 
     let suffix = light ? "paper" : "ink"
-    let dlg    = MessageDlg.create(&host.surface, "The file could not be found.\n\nRemove it from the file history?", {title: "File not found.", mark: .Warning})
+    let dlg    = MessageDlg.create(ref host.surface, "The file could not be found.\n\nRemove it from the file history?", {title: "File not found.", mark: .Warning})
     dlg.addButton(strings().dlg_Yes, Dialog.BtnYes)
     let no = dlg.addButton(strings().dlg_No, Dialog.BtnNo, true)
     dlg.adaptSizeToMessage()
@@ -114,8 +114,8 @@ func renderDialog(host: *Testing.HeadlessHost, dlg: *Dialog)->Image
     host.keyPress(.Tab, .Shift)
 
     Swag.require(no.hasVisibleFocus())
-    let image = renderDialog(&host, &dlg.dialog)
-    Pixel.Testing.assertImageGolden(&image, Format.toString("dialogs.message.focus.%", suffix).toString())
+    let image = renderDialog(ref host, ref dlg.dialog)
+    Pixel.Testing.assertImageGolden(ref image, Format.toString("dialogs.message.focus.%", suffix).toString())
 }
 
 // Returns `count` bytes of text, for a file of a known size.
@@ -158,15 +158,15 @@ func filler(count: u64)->String
     opt.mode          = .SelectFile
     opt.showDrives    = false
     opt.initialFolder = folder.toString()
-    let dlg = FileDlg.create(&host.surface, opt)
+    let dlg = FileDlg.create(ref host.surface, opt)
 
     // Keep folders and files visible together so their glyphs can be compared.
 
     pinBrowserDates(dlg.browser)
     dlg.browser.listCtrl.selectLine(0)
 
-    let image = renderDialog(&host, &dlg.dialog)
-    Pixel.Testing.assertImageGolden(&image, Format.toString("dialogs.file.%", light ? "paper" : "ink").toString())
+    let image = renderDialog(ref host, ref dlg.dialog)
+    Pixel.Testing.assertImageGolden(ref image, Format.toString("dialogs.file.%", light ? "paper" : "ink").toString())
     dlg.surface!.destroy()
     host.pump()
 }
@@ -210,7 +210,7 @@ func filler(count: u64)->String
             opt.filters.add({name: "PNG Image", extensions: ".png"})
         }
 
-        let dlg = FileDlg.create(&host.surface, opt)
+        let dlg = FileDlg.create(ref host.surface, opt)
         if mode == .SelectFiles
         {
             dlg.browser.pathField.setText(".md")
@@ -235,23 +235,23 @@ func filler(count: u64)->String
             name = "files"
         }
 
-        let image = renderDialog(&host, &dlg.dialog)
-        Pixel.Testing.assertImageGolden(&image, Format.toString("dialogs.file.%.%", name, suffix).toString())
+        let image = renderDialog(ref host, ref dlg.dialog)
+        Pixel.Testing.assertImageGolden(ref image, Format.toString("dialogs.file.%.%", name, suffix).toString())
         dlg.surface!.destroy()
         host.pump()
     }
 
     // The two questions a file box asks on the way: the name of a new folder, and whether a
     // save replaces a file.
-    let folderBox = FileDlg.createNewFolderBox(&host.surface, "Documents / swag")
-    var image     = renderDialog(&host, &folderBox.dlg.dialog)
-    Pixel.Testing.assertImageGolden(&image, Format.toString("dialogs.file.newfolder.%", suffix).toString())
+    let folderBox = FileDlg.createNewFolderBox(ref host.surface, "Documents / swag")
+    var image     = renderDialog(ref host, ref folderBox.dlg.dialog)
+    Pixel.Testing.assertImageGolden(ref image, Format.toString("dialogs.file.newfolder.%", suffix).toString())
     folderBox.dlg.surface!.destroy()
     host.pump()
 
-    let replace = FileDlg.createReplaceBox(&host.surface, "rapport.pdf", "2.4 MB · modified 2026-10-27 11:20")
-    image = renderDialog(&host, &replace.dialog)
-    Pixel.Testing.assertImageGolden(&image, Format.toString("dialogs.file.replace.%", suffix).toString())
+    let replace = FileDlg.createReplaceBox(ref host.surface, "rapport.pdf", "2.4 MB · modified 2026-10-27 11:20")
+    image = renderDialog(ref host, ref replace.dialog)
+    Pixel.Testing.assertImageGolden(ref image, Format.toString("dialogs.file.replace.%", suffix).toString())
     replace.surface!.destroy()
     host.pump()
 }

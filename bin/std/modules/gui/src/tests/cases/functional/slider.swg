@@ -36,11 +36,11 @@ func sliderHeadlessReset()
     host.setup(280, 80)
     sliderHeadlessReset()
 
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 100)
-    slider.sigStartChange += &sliderHeadlessStart
-    slider.sigChanged     += &sliderHeadlessChanged
-    slider.sigEndChange   += &sliderHeadlessEnd
+    slider.sigStartChange += ref sliderHeadlessStart
+    slider.sigChanged     += ref sliderHeadlessChanged
+    slider.sigEndChange   += ref sliderHeadlessEnd
 
     slider.setValue(50)
     Swag.require(Math.abs(slider.value() - 50) < 0.01)
@@ -63,7 +63,7 @@ func sliderHeadlessReset()
     host.setup(280, 80)
     sliderHeadlessReset()
 
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 10, 1)
 
     slider.setValue(3.4)
@@ -78,7 +78,7 @@ func sliderHeadlessReset()
 {
     var host: Testing.HeadlessHost
     host.setup(280, 80)
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 10, 6)
     slider.setValue(10)
 
@@ -93,7 +93,7 @@ func sliderHeadlessReset()
 {
     var host: Testing.HeadlessHost
     host.setup(280, 80)
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 1, 1)
 
     slider.setValue(0.4)
@@ -107,7 +107,7 @@ func sliderHeadlessReset()
 {
     var host: Testing.HeadlessHost
     host.setup(280, 80)
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(-9.6, -0.4)
     slider.flags.add(.Integer)
 
@@ -127,10 +127,10 @@ func sliderHeadlessReset()
     host.setup(280, 80)
     sliderHeadlessReset()
 
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 100)
-    slider.sigStartChange += &sliderHeadlessStart
-    slider.sigEndChange   += &sliderHeadlessEnd
+    slider.sigStartChange += ref sliderHeadlessStart
+    slider.sigEndChange   += ref sliderHeadlessEnd
 
     host.mouseDown({210, 35})
     Swag.require(slider.isMoving)
@@ -157,7 +157,7 @@ func sliderHeadlessReset()
     host.setup(280, 80)
     sliderHeadlessReset()
 
-    let slider = Slider.create(&host.root, {20, 20, 220, 30}, null, true)
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30}, null, true)
     slider.setBounds(0, 100)
     slider.setRange(20, 80)
 
@@ -166,9 +166,9 @@ func sliderHeadlessReset()
     Swag.require(slider.lowerRatio <= slider.upperRatio)
 
     sliderHeadlessReset()
-    slider.sigStartChange += &sliderHeadlessStart
-    slider.sigChanged     += &sliderHeadlessChanged
-    slider.sigEndChange   += &sliderHeadlessEnd
+    slider.sigStartChange += ref sliderHeadlessStart
+    slider.sigChanged     += ref sliderHeadlessChanged
+    slider.sigEndChange   += ref sliderHeadlessEnd
     slider.setRange(-20, 120)
     Swag.require(Math.abs(slider.lowerValue() - 0) < 0.01)
     Swag.require(Math.abs(slider.upperValue() - 100) < 0.01)
@@ -184,10 +184,10 @@ func sliderHeadlessReset()
     host.setup(280, 80)
     sliderHeadlessReset()
 
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 100)
     slider.setValue(50)
-    slider.sigChanged += &sliderHeadlessChanged
+    slider.sigChanged += ref sliderHeadlessChanged
     host.focus(slider)
 
     // Default step is 5% of the range = 5 units.
@@ -216,7 +216,7 @@ func sliderHeadlessReset()
     host.setup(280, 80)
     sliderHeadlessReset()
 
-    let slider = Slider.create(&host.root, {20, 20, 220, 30})
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30})
     slider.setBounds(0, 10, 1)
     slider.setValue(5)
     host.focus(slider)

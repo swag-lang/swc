@@ -6,14 +6,14 @@ using Win32
 
 internal impl FileStream
 {
-    mtd writePrefixed(prefix, body: const [..] u8) fail
+    mtd writePrefixed(prefix, body: [..] const u8) fail
     {
         try .writeAll(prefix)
         try .writeAll(body)
     }
 
     // Writes each borrowed bucket completely using the ordinary file handle.
-    mtd writeBuckets(buffer: const *ConcatBuffer) fail
+    mtd writeBuckets(buffer: *const ConcatBuffer) fail
     {
         for chunk in buffer where chunk.count
         {
@@ -22,7 +22,7 @@ internal impl FileStream
     }
 
     // Writes a bounded batch of borrowed byte spans in order.
-    mtd writeSpans(spans: const [..] WriteSpan) fail
+    mtd writeSpans(spans: [..] const WriteSpan) fail
     {
         Swag.assert(.isOpen() and .canWrite and spans.count <= WriteSpanBatchSize)
         for span in spans where span.count
@@ -35,7 +35,7 @@ internal impl FileStream
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {
         var read: DWORD
-        if not ReadFile(.handle, buffer, length, &read, null)
+        if not ReadFile(.handle, buffer, length, ref read, null)
         {
             try failWinError(GetLastError())
         }
@@ -44,10 +44,10 @@ internal impl FileStream
     }
 
     // Writes up to `length` bytes from borrowed storage and returns the number written.
-    mtd writeNative(buffer: const *void, length: u32)->u32 fail
+    mtd writeNative(buffer: *const void, length: u32)->u32 fail
     {
         var written: DWORD
-        catch { discard try WriteFile(.handle, buffer, length, &written, null) } { try Errors.transformWinErrors(Swag.err) }
+        catch { discard try WriteFile(.handle, buffer, length, ref written, null) } as e { try Errors.transformWinErrors(e) }
         return written
     }
 
@@ -68,7 +68,7 @@ internal impl FileStream
     }
 
     // Rewrites a file range and returns to the caller's known append position.
-    mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, resume: u64) fail
+    mtd writeAllAtKeepingPosition(offset: u64, buffer: [..] const u8, resume: u64) fail
     {
         try .writeAllAt(offset, buffer)
         if offset + buffer.count != resume
@@ -92,27 +92,27 @@ internal impl FileStream
     mtd sizeNative()->u64 fail
     {
         var result: LARGE_INTEGER
-        catch GetFileSizeEx(cast(HANDLE, .handle), &result) { try Errors.transformWinErrors(Swag.err, .name) }
+        catch GetFileSizeEx(cast(HANDLE, .handle), ref result) as e { try Errors.transformWinErrors(e, .name) }
         return cast(u64, result)
     }
 
     // Truncates or extends the file at the current stream position.
     mtd resizeNative() fail
     {
-        catch SetEndOfFile(cast(HANDLE, .handle)) { try Errors.transformWinErrors(Swag.err, .name) }
+        catch SetEndOfFile(cast(HANDLE, .handle)) as e { try Errors.transformWinErrors(e, .name) }
     }
 
     // Flushes buffered file data through the Windows file handle.
     mtd flushNative() fail
     {
-        catch FlushFileBuffers(cast(HANDLE, .handle)) { try Errors.transformWinErrors(Swag.err, .name) }
+        catch FlushFileBuffers(cast(HANDLE, .handle)) as e { try Errors.transformWinErrors(e, .name) }
     }
 
     // Returns the current byte offset from the beginning of the file.
     mtd positionNative()->u64 fail
     {
         var result: LARGE_INTEGER
-        catch SetFilePointerEx(cast(HANDLE, .handle), 0, &result, FILE_CURRENT) { try Errors.transformWinErrors(Swag.err, .name) }
+        catch SetFilePointerEx(cast(HANDLE, .handle), 0, ref result, FILE_CURRENT) as e { try Errors.transformWinErrors(e, .name) }
         return cast(u64, result)
     }
 
@@ -131,7 +131,7 @@ internal impl FileStream
         // `SetFilePointer` form truncates every offset with bit 31 set, so a file of 2 GB or more
         // cannot be addressed through it at all.
         var position: LARGE_INTEGER
-        catch SetFilePointerEx(cast(HANDLE, .handle), cast #bit (LARGE_INTEGER, offset), &position, seekMode) { try Errors.transformWinErrors(Swag.err, .name) }
+        catch SetFilePointerEx(cast(HANDLE, .handle), cast #bit (LARGE_INTEGER, offset), ref position, seekMode) as e { try Errors.transformWinErrors(e, .name) }
         return cast(u64, position)
     }
 }

@@ -106,7 +106,7 @@ private const MantissaReadPadding = (MaxChannels + 1) * SamplesPerBlock * 2 + 4
 
 private struct BitReader
 {
-    data:    const [*] u8
+    data:    [*] const u8
     size:    u64
     bitPos:  u64
     overrun: bool
@@ -114,7 +114,7 @@ private struct BitReader
 
 private impl BitReader
 {
-    internal func create(data: const [*] u8, size: u64)->BitReader => BitReader{data, size}
+    internal func create(data: [*] const u8, size: u64)->BitReader => BitReader{data, size}
 
     // Dolby syntax fields and mantissas use at most 16 bits.
     #[Swag.Inline]
@@ -129,7 +129,7 @@ private impl BitReader
     }
 
     #[Swag.Inline]
-    mtd(Guarded: bool) readAligned(count: u32)->u32
+    mtd readAligned!{Guarded: bool}(count: u32)->u32
     {
         let start     = .bitPos
         let byteStart = start >> 3
@@ -139,7 +139,7 @@ private impl BitReader
         {
             if byteStart + 4 <= .size
             {
-                word = Math.bigEndianToNative(cast(const [*] u32, .data + byteStart)[0])
+                word = Math.bigEndianToNative(cast([*] const u32, .data + byteStart)[0])
             }
             else
             {
@@ -153,7 +153,7 @@ private impl BitReader
         }
         else
         {
-            word = Math.bigEndianToNative(cast(const [*] u32, .data + byteStart)[0])
+            word = Math.bigEndianToNative(cast([*] const u32, .data + byteStart)[0])
         }
 
         return word << cast(u32, (start & 7))
@@ -203,17 +203,17 @@ private impl BitReader
     }
 
     #[Swag.Inline]
-    mtd(Guarded: bool) readMantissa(count: u32)->u32
+    mtd readMantissa!{Guarded: bool}(count: u32)->u32
         => .readAligned!{Guarded}(count) >> (32 - count)
 
     #[Swag.Inline]
-    mtd(Guarded: bool) readSignedMantissa(count: u32)->s32
+    mtd readSignedMantissa!{Guarded: bool}(count: u32)->s32
         => cast #bit(s32, .readAligned!{Guarded}(count)) >> (32 - count)
 
     // Adjacent signed quantizers can share a single aligned word load when
     // they fit in the bits remaining in that word.
     #[Swag.Inline]
-    mtd(Guarded: bool) readSignedPair(first, second: u32)->[2] s32
+    mtd readSignedPair!{Guarded: bool}(first, second: u32)->[2] s32
     {
         let packed = .readAligned!{Guarded}(first + second)
         var result: [2] s32
@@ -251,7 +251,7 @@ private var g_FftTwiddleImag: [128] f64
 
 // The two supported transform sizes have fixed butterfly strides.
 #[Swag.Inline]
-private func(Size: u64, Half: u64) inverseFftStage(real, imaginary: [*] f64)
+private func inverseFftStage!{Size: u64, Half: u64}(real, imaginary: [*] f64)
 {
     const Width = Half * 2
     for group in Size / Width
@@ -262,8 +262,8 @@ private func(Size: u64, Half: u64) inverseFftStage(real, imaginary: [*] f64)
             let offset      = pair * 2
             let left        = base + offset
             let right       = left + Half
-            let twiddleReal = Simd.load(&g_FftTwiddleReal[Half + offset])
-            let twiddleImag = Simd.load(&g_FftTwiddleImag[Half + offset])
+            let twiddleReal = Simd.load(ref g_FftTwiddleReal[Half + offset])
+            let twiddleImag = Simd.load(ref g_FftTwiddleImag[Half + offset])
             let rightReal   = Simd.load(real + right)
             let rightImag   = Simd.load(imaginary + right)
             let productReal = twiddleReal * rightReal - twiddleImag * rightImag
@@ -278,7 +278,7 @@ private func(Size: u64, Half: u64) inverseFftStage(real, imaginary: [*] f64)
     }
 }
 
-private func(Size: u64, FirstStageDone: bool = false) inverseFft(real, imaginary: [*] f64)
+private func inverseFft!{Size: u64, FirstStageDone: bool = false}(real, imaginary: [*] f64)
 {
     #static if not FirstStageDone
     {
@@ -318,7 +318,7 @@ private func writeSynthesisSample(output: [*] s16, offset: u64, value, window, p
 
 // Carry two consecutive radix-two stages through each four-way group.
 #[Swag.Inline]
-private func(Half: u64) inverseFftPair(real, imaginary: [*] f64)
+private func inverseFftPair!{Half: u64}(real, imaginary: [*] f64)
 {
     const Width = 4 * Half
     for group in 128 / Width
@@ -332,8 +332,8 @@ private func(Half: u64) inverseFftPair(real, imaginary: [*] f64)
             let c      = a + 2 * Half
             let d      = a + 3 * Half
 
-            let firstC    = Simd.load(&g_FftTwiddleReal[Half + offset])
-            let firstS    = Simd.load(&g_FftTwiddleImag[Half + offset])
+            let firstC    = Simd.load(ref g_FftTwiddleReal[Half + offset])
+            let firstS    = Simd.load(ref g_FftTwiddleImag[Half + offset])
             let br        = Simd.load(real + b)
             let bi        = Simd.load(imaginary + b)
             let dr        = Simd.load(real + d)
@@ -349,8 +349,8 @@ private func(Half: u64) inverseFftPair(real, imaginary: [*] f64)
             let upperEvenImag = ci + diRotated
             let upperOddReal  = cr - drRotated
             let upperOddImag  = ci - diRotated
-            let cEven         = Simd.load(&g_FftTwiddleReal[2 * Half + offset])
-            let sEven         = Simd.load(&g_FftTwiddleImag[2 * Half + offset])
+            let cEven         = Simd.load(ref g_FftTwiddleReal[2 * Half + offset])
+            let sEven         = Simd.load(ref g_FftTwiddleImag[2 * Half + offset])
             let evenReal      = cEven * upperEvenReal - sEven * upperEvenImag
             let evenImag      = cEven * upperEvenImag + sEven * upperEvenReal
             let ar            = Simd.load(real + a)
@@ -362,8 +362,8 @@ private func(Half: u64) inverseFftPair(real, imaginary: [*] f64)
             Simd.store(real + c, firstReal - evenReal)
             Simd.store(imaginary + c, firstImag - evenImag)
 
-            let cOdd       = Simd.load(&g_FftTwiddleReal[3 * Half + offset])
-            let sOdd       = Simd.load(&g_FftTwiddleImag[3 * Half + offset])
+            let cOdd       = Simd.load(ref g_FftTwiddleReal[3 * Half + offset])
+            let sOdd       = Simd.load(ref g_FftTwiddleImag[3 * Half + offset])
             let oddReal    = cOdd * upperOddReal - sOdd * upperOddImag
             let oddImag    = cOdd * upperOddImag + sOdd * upperOddReal
             let secondReal = ar - brRotated
@@ -377,7 +377,7 @@ private func(Half: u64) inverseFftPair(real, imaginary: [*] f64)
 }
 
 #[Swag.Inline]
-private func(Upper: bool) writeMonoHalf(real, imaginary, delay: [*] f64, destination: [*] s16)
+private func writeMonoHalf!{Upper: bool}(real, imaginary, delay: [*] f64, destination: [*] s16)
 {
     const Reverse  = cast(Simd.U64x2, [1_u64, 0])
     const MixA     = cast(Simd.U64x2, [0_u64, 2])
@@ -411,8 +411,8 @@ private func(Upper: bool) writeMonoHalf(real, imaginary, delay: [*] f64, destina
 
         let a    = Simd.permute2(even, odd, MixA)
         let b    = Simd.permute2(even, odd, MixB)
-        let pcmA = (Twice * (a * Simd.load(&g_MonoWindow[offset]) + Simd.load(delay + offset))) * Gain
-        let pcmB = (Twice * (b * Simd.load(&g_MonoWindow[offset + 2]) + Simd.load(delay + offset + 2))) * Gain
+        let pcmA = (Twice * (a * Simd.load(ref g_MonoWindow[offset]) + Simd.load(delay + offset))) * Gain
+        let pcmB = (Twice * (b * Simd.load(ref g_MonoWindow[offset + 2]) + Simd.load(delay + offset + 2))) * Gain
 
         // Above 2^52, adjacent double values differ by one. The offset of
         // 1.5 * 2^52 leaves room for both signs and has low 32 bits zero.
@@ -425,8 +425,8 @@ private func(Upper: bool) writeMonoHalf(real, imaginary, delay: [*] f64, destina
         var nextB = Simd.permute2(futureEven, futureOdd, MixB)
         #static if Upper
         {
-            nextA *= Simd.permute(Simd.load(&g_MonoWindow[254 - offset]), Reverse)
-            nextB *= Simd.permute(Simd.load(&g_MonoWindow[252 - offset]), Reverse)
+            nextA *= Simd.permute(Simd.load(ref g_MonoWindow[254 - offset]), Reverse)
+            nextB *= Simd.permute(Simd.load(ref g_MonoWindow[252 - offset]), Reverse)
         }
 
         Simd.store(delay + offset, nextA)
@@ -434,7 +434,7 @@ private func(Upper: bool) writeMonoHalf(real, imaginary, delay: [*] f64, destina
     }
 }
 
-private func imdctLong(coefficients: const [*] f64, output: [*] s16, stride: u32, delay: [*] f64)
+private func imdctLong(coefficients: [*] const f64, output: [*] s16, stride: u32, delay: [*] f64)
 {
     var real, imaginary: [128] f64
     for k in 64
@@ -457,7 +457,7 @@ private func imdctLong(coefficients: const [*] f64, output: [*] s16, stride: u32
         imaginary[index + 1] = i0 - i1
     }
 
-    inverseFft!{128, true}(&real, &imaginary)
+    inverseFft!{128, true}(ref real, ref imaginary)
 
     for index in 64
     {
@@ -484,7 +484,7 @@ private func imdctLong(coefficients: const [*] f64, output: [*] s16, stride: u32
     }
 }
 
-private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: [*] f64)
+private func imdctMonoLong(coefficients: [*] const f64, output: [*] s16, delay: [*] f64)
 {
     var real, imaginary: [128] f64
 
@@ -500,10 +500,10 @@ private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: 
         let b0  = Simd.permute2(Simd.load(coefficients + low), Simd.load(coefficients + low + 2), Even)
         let a1  = Simd.permute2(Simd.load(coefficients + hi - 128), Simd.load(coefficients + hi - 130), Odd)
         let b1  = Simd.permute2(Simd.load(coefficients + low + 128), Simd.load(coefficients + low + 130), Even)
-        let c0  = Simd.load(&g_LongCos[k])
-        let s0  = Simd.load(&g_LongSin[k])
-        let c1  = Simd.load(&g_LongCos[k + 64])
-        let s1  = Simd.load(&g_LongSin[k + 64])
+        let c0  = Simd.load(ref g_LongCos[k])
+        let s0  = Simd.load(ref g_LongSin[k])
+        let c1  = Simd.load(ref g_LongCos[k + 64])
+        let s1  = Simd.load(ref g_LongSin[k + 64])
         let r0  = a0 * c0 - b0 * s0
         let i0  = b0 * c0 + a0 * s0
         let r1  = a1 * c1 - b1 * s1
@@ -511,32 +511,32 @@ private func imdctMonoLong(coefficients: const [*] f64, output: [*] s16, delay: 
 
         let first  = g_FftReverse[k]
         let second = g_FftReverse[k + 1]
-        Simd.store(&real[first], Simd.permute2(r0 + r1, r0 - r1, Even))
-        Simd.store(&real[second], Simd.permute2(r0 + r1, r0 - r1, Odd))
-        Simd.store(&imaginary[first], Simd.permute2(i0 + i1, i0 - i1, Even))
-        Simd.store(&imaginary[second], Simd.permute2(i0 + i1, i0 - i1, Odd))
+        Simd.store(ref real[first], Simd.permute2(r0 + r1, r0 - r1, Even))
+        Simd.store(ref real[second], Simd.permute2(r0 + r1, r0 - r1, Odd))
+        Simd.store(ref imaginary[first], Simd.permute2(i0 + i1, i0 - i1, Even))
+        Simd.store(ref imaginary[second], Simd.permute2(i0 + i1, i0 - i1, Odd))
     }
 
-    inverseFftPair!{2}(&real, &imaginary)
-    inverseFftPair!{8}(&real, &imaginary)
-    inverseFftPair!{32}(&real, &imaginary)
+    inverseFftPair!{2}(ref real, ref imaginary)
+    inverseFftPair!{8}(ref real, ref imaginary)
+    inverseFftPair!{32}(ref real, ref imaginary)
 
     for pair in 64
     {
         let bin = 2 * pair
-        let r   = Simd.load(&real[bin])
-        let i   = Simd.load(&imaginary[bin])
-        let c   = Simd.load(&g_LongCos[bin])
-        let s   = Simd.load(&g_LongSin[bin])
-        Simd.store(&real[bin], r * c - i * s)
-        Simd.store(&imaginary[bin], i * c + r * s)
+        let r   = Simd.load(ref real[bin])
+        let i   = Simd.load(ref imaginary[bin])
+        let c   = Simd.load(ref g_LongCos[bin])
+        let s   = Simd.load(ref g_LongSin[bin])
+        Simd.store(ref real[bin], r * c - i * s)
+        Simd.store(ref imaginary[bin], i * c + r * s)
     }
 
-    writeMonoHalf!{false}(&real, &imaginary, delay, output)
-    writeMonoHalf!{true}(&real, &imaginary, delay, output)
+    writeMonoHalf!{false}(ref real, ref imaginary, delay, output)
+    writeMonoHalf!{true}(ref real, ref imaginary, delay, output)
 }
 
-private func imdctShort(coefficients: const [*] f64, output: [*] f64)
+private func imdctShort(coefficients: [*] const f64, output: [*] f64)
 {
     var realA, imagA, realB, imagB: [64] f64
     for k in 64
@@ -552,8 +552,8 @@ private func imdctShort(coefficients: const [*] f64, output: [*] f64)
         imagB[index] = b2 * g_ShortCos[k] + a2 * g_ShortSin[k]
     }
 
-    inverseFft!{64}(&realA, &imagA)
-    inverseFft!{64}(&realB, &imagB)
+    inverseFft!{64}(ref realA, ref imagA)
+    inverseFft!{64}(ref realB, ref imagB)
     var postRealA, postImagA, postRealB, postImagB: [64] f64
     for index in 64
     {
@@ -594,7 +594,7 @@ private var g_StereoTwiddleReal, g_StereoTwiddleImag: [256] f32
 private var g_StereoWindow: [512] f32
 
 #[Swag.Inline]
-private func(Half: u64) fftStereoStage(fft: *StereoSpectrum)
+private func fftStereoStage!{Half: u64}(fft: *StereoSpectrum)
 {
     const Width = 2 * Half
     for group in 128 / Width
@@ -605,23 +605,23 @@ private func(Half: u64) fftStereoStage(fft: *StereoSpectrum)
             let offset      = row * 4
             let left        = base + offset
             let right       = left + 2 * Half
-            let r           = Simd.load(&fft.real[right])
-            let i           = Simd.load(&fft.imaginary[right])
-            let c           = Simd.load(&g_StereoTwiddleReal[2 * Half + offset])
-            let w           = Simd.load(&g_StereoTwiddleImag[2 * Half + offset])
+            let r           = Simd.load(ref fft.real[right])
+            let i           = Simd.load(ref fft.imaginary[right])
+            let c           = Simd.load(ref g_StereoTwiddleReal[2 * Half + offset])
+            let w           = Simd.load(ref g_StereoTwiddleImag[2 * Half + offset])
             let productReal = r * c - i * w
             let productImag = i * c + r * w
-            let leftReal    = Simd.load(&fft.real[left])
-            let leftImag    = Simd.load(&fft.imaginary[left])
-            Simd.store(&fft.real[left], leftReal + productReal)
-            Simd.store(&fft.imaginary[left], leftImag + productImag)
-            Simd.store(&fft.real[right], leftReal - productReal)
-            Simd.store(&fft.imaginary[right], leftImag - productImag)
+            let leftReal    = Simd.load(ref fft.real[left])
+            let leftImag    = Simd.load(ref fft.imaginary[left])
+            Simd.store(ref fft.real[left], leftReal + productReal)
+            Simd.store(ref fft.imaginary[left], leftImag + productImag)
+            Simd.store(ref fft.real[right], leftReal - productReal)
+            Simd.store(ref fft.imaginary[right], leftImag - productImag)
         }
     }
 }
 
-private func prepareStereoSpectrum(fft: *StereoSpectrum, left, right: const [*] f64)
+private func prepareStereoSpectrum(fft: *StereoSpectrum, left, right: [*] const f64)
 {
     for k in 128
     {
@@ -647,14 +647,14 @@ private func prepareStereoSpectrum(fft: *StereoSpectrum, left, right: const [*] 
     for group in 64
     {
         let index = 4 * group
-        let r     = Simd.load(&fft.real[index])
-        let i     = Simd.load(&fft.imaginary[index])
+        let r     = Simd.load(ref fft.real[index])
+        let i     = Simd.load(ref fft.imaginary[index])
         let r0    = Simd.permute(r, DuplicateFirst)
         let i0    = Simd.permute(i, DuplicateFirst)
         let r1    = Simd.permute(r, DuplicateLast)
         let i1    = Simd.permute(i, DuplicateLast)
-        Simd.store(&fft.real[index], r0 + r1 * SumAndDifference)
-        Simd.store(&fft.imaginary[index], i0 + i1 * SumAndDifference)
+        Simd.store(ref fft.real[index], r0 + r1 * SumAndDifference)
+        Simd.store(ref fft.imaginary[index], i0 + i1 * SumAndDifference)
     }
 
     fftStereoStage!{2}(fft)
@@ -667,17 +667,17 @@ private func prepareStereoSpectrum(fft: *StereoSpectrum, left, right: const [*] 
     for group in 64
     {
         let index = group * 4
-        let r     = Simd.load(&fft.real[index])
-        let i     = Simd.load(&fft.imaginary[index])
-        let c     = Simd.load(&g_StereoCos[index])
-        let w     = Simd.load(&g_StereoSin[index])
-        Simd.store(&fft.real[index], r * c - i * w)
-        Simd.store(&fft.imaginary[index], i * c + r * w)
+        let r     = Simd.load(ref fft.real[index])
+        let i     = Simd.load(ref fft.imaginary[index])
+        let c     = Simd.load(ref g_StereoCos[index])
+        let w     = Simd.load(ref g_StereoSin[index])
+        Simd.store(ref fft.real[index], r * c - i * w)
+        Simd.store(ref fft.imaginary[index], i * c + r * w)
     }
 }
 
 #[Swag.Inline]
-private func(Upper: bool, Stride: u32) writeStereoHalf(fft: const *StereoSpectrum, delay: [*] f32, destination: [*] s16)
+private func writeStereoHalf!{Upper: bool, Stride: u32}(fft: *const StereoSpectrum, delay: [*] f32, destination: [*] s16)
 {
     // Reverse the time samples and keep the two channel lanes in order.
     const ReverseFrames = cast(Simd.U32x4, [2_u32, 3, 0, 1])
@@ -695,23 +695,23 @@ private func(Upper: bool, Stride: u32) writeStereoHalf(fft: const *StereoSpectru
         if Upper
         {
             offset     += 256
-            even       = -Simd.load(&fft.real[bin])
-            odd        = Simd.permute(Simd.load(&fft.imaginary[128 + mirror]), ReverseFrames)
-            futureEven = Simd.load(&fft.imaginary[bin])
-            futureOdd  = -Simd.permute(Simd.load(&fft.real[128 + mirror]), ReverseFrames)
+            even       = -Simd.load(ref fft.real[bin])
+            odd        = Simd.permute(Simd.load(ref fft.imaginary[128 + mirror]), ReverseFrames)
+            futureEven = Simd.load(ref fft.imaginary[bin])
+            futureOdd  = -Simd.permute(Simd.load(ref fft.real[128 + mirror]), ReverseFrames)
         }
         else
         {
-            even       = -Simd.load(&fft.imaginary[128 + bin])
-            odd        = Simd.permute(Simd.load(&fft.real[mirror]), ReverseFrames)
-            futureEven = -Simd.load(&fft.real[128 + bin])
-            futureOdd  = Simd.permute(Simd.load(&fft.imaginary[mirror]), ReverseFrames)
+            even       = -Simd.load(ref fft.imaginary[128 + bin])
+            odd        = Simd.permute(Simd.load(ref fft.real[mirror]), ReverseFrames)
+            futureEven = -Simd.load(ref fft.real[128 + bin])
+            futureOdd  = Simd.permute(Simd.load(ref fft.imaginary[mirror]), ReverseFrames)
         }
 
         let a       = Simd.permute2(even, odd, MixFirst)
         let b       = Simd.permute2(even, odd, MixLast)
-        let sampleA = (a * Simd.load(&g_StereoWindow[offset]) + Simd.load(delay + offset)) * Gain
-        let sampleB = (b * Simd.load(&g_StereoWindow[offset + 4]) + Simd.load(delay + offset + 4)) * Gain
+        let sampleA = (a * Simd.load(ref g_StereoWindow[offset]) + Simd.load(delay + offset)) * Gain
+        let sampleB = (b * Simd.load(ref g_StereoWindow[offset + 4]) + Simd.load(delay + offset + 4)) * Gain
         let pcmA    = Simd.truncateToS32(Swag.min(Swag.max(sampleA, Low), High))
         let pcmB    = Simd.truncateToS32(Swag.min(Swag.max(sampleB, Low), High))
         let packed  = Simd.packSigned(pcmA, pcmB)
@@ -733,8 +733,8 @@ private func(Upper: bool, Stride: u32) writeStereoHalf(fft: const *StereoSpectru
         var nextB = Simd.permute2(futureEven, futureOdd, MixLast)
         if Upper
         {
-            nextA *= Simd.permute(Simd.load(&g_StereoWindow[508 - offset]), ReverseFrames)
-            nextB *= Simd.permute(Simd.load(&g_StereoWindow[504 - offset]), ReverseFrames)
+            nextA *= Simd.permute(Simd.load(ref g_StereoWindow[508 - offset]), ReverseFrames)
+            nextB *= Simd.permute(Simd.load(ref g_StereoWindow[504 - offset]), ReverseFrames)
         }
 
         Simd.store(delay + offset, nextA)
@@ -761,7 +761,7 @@ impl StereoImdct
         .active = false
     }
 
-    mtd(Stride: u32) processPair(left, right: *Imdct, leftSpectrum, rightSpectrum: const [*] f64, output: [*] s16)
+    mtd processPair!{Stride: u32}(left, right: *Imdct, leftSpectrum, rightSpectrum: [*] const f64, output: [*] s16)
     {
         if not .active
         {
@@ -775,16 +775,16 @@ impl StereoImdct
         }
 
         var fft: StereoSpectrum
-        prepareStereoSpectrum(&fft, leftSpectrum, rightSpectrum)
-        writeStereoHalf!{false, Stride}(&fft, &.delay[0], output)
-        writeStereoHalf!{true, Stride}(&fft, &.delay[0], output)
+        prepareStereoSpectrum(ref fft, leftSpectrum, rightSpectrum)
+        writeStereoHalf!{false, Stride}(ref fft, ref .delay[0], output)
+        writeStereoHalf!{true, Stride}(ref fft, ref .delay[0], output)
     }
 
     mtd restore(states: *[MaxChannels] Imdct)
-        => .restorePair(&states[][0], &states[][1])
+        => .restorePair(ref (deref states)[0], ref (deref states)[1])
 
-    mtd process(states: *[MaxChannels] Imdct, coefficients: const [*] f64, output: [*] s16)
-        => .processPair!{2}(&states[][0], &states[][1], coefficients, coefficients + SamplesPerBlock, output)
+    mtd process(states: *[MaxChannels] Imdct, coefficients: [*] const f64, output: [*] s16)
+        => .processPair!{2}(ref (deref states)[0], ref (deref states)[1], coefficients, coefficients + SamplesPerBlock, output)
 }
 
 // Six decoded channels imply the 3/2 layout with LFE.
@@ -817,30 +817,30 @@ impl SurroundImdct
         }
     }
 
-    mtd process(states: *[MaxChannels] Imdct, coefficients: const *[MaxChannels, SamplesPerBlock] f64, shortBlocks: const *[MaxFullBandwidthChannels] bool, destination: [*] s16)
+    mtd process(states: *[MaxChannels] Imdct, coefficients: *const ([MaxChannels, SamplesPerBlock] f64), shortBlocks: *const ([MaxFullBandwidthChannels] bool), destination: [*] s16)
     {
         for pair in .pairs.count
         {
             let output     = 2 * pair
             let left       = SurroundWaveChannels[output]
             let right      = SurroundWaveChannels[output + 1]
-            let leftShort  = left < MaxFullBandwidthChannels and shortBlocks[][left]
-            let rightShort = right < MaxFullBandwidthChannels and shortBlocks[][right]
-            let state      = &.pairs[pair]
+            let leftShort  = left < MaxFullBandwidthChannels and (deref shortBlocks)[left]
+            let rightShort = right < MaxFullBandwidthChannels and (deref shortBlocks)[right]
+            let state      = ref .pairs[pair]
             if not leftShort and not rightShort
             {
-                state.processPairFused!{MaxChannels}(&states[][left], &states[][right], &coefficients[][left, 0], &coefficients[][right, 0], destination + output)
+                state.processPairFused!{MaxChannels}(ref (deref states)[left], ref (deref states)[right], ref (deref coefficients)[left, 0], ref (deref coefficients)[right, 0], destination + output)
             }
             else
             {
-                state.restorePair(&states[][left], &states[][right])
-                states[][left].process(&coefficients[][left, 0], leftShort, destination + output, MaxChannels)
-                states[][right].process(&coefficients[][right, 0], rightShort, destination + output + 1, MaxChannels)
+                state.restorePair(ref (deref states)[left], ref (deref states)[right])
+                (deref states)[left].process(ref (deref coefficients)[left, 0], leftShort, destination + output, MaxChannels)
+                (deref states)[right].process(ref (deref coefficients)[right, 0], rightShort, destination + output + 1, MaxChannels)
             }
         }
     }
 
-    mtd(Stride: u32) processMapped(states: *[MaxChannels] Imdct, coefficients: const [*] f64, shortBlocks: const *[MaxFullBandwidthChannels] bool, acmod, nfchans: u32, lfe: bool, destination: [*] s16)
+    mtd processMapped!{Stride: u32}(states: *[MaxChannels] Imdct, coefficients: [*] const f64, shortBlocks: *const ([MaxFullBandwidthChannels] bool), acmod, nfchans: u32, lfe: bool, destination: [*] s16)
     {
         let layout = 2 * acmod + (lfe ? 1 : 0)
         if layout != .layout
@@ -849,7 +849,7 @@ impl SurroundImdct
             // channel count. Restore each old pair before assigning its buffers.
             for pair in Stride / 2
             {
-                .pairs[pair].restorePair(&states[][.sourceChannels[2 * pair]], &states[][.sourceChannels[2 * pair + 1]])
+                .pairs[pair].restorePair(ref (deref states)[.sourceChannels[2 * pair]], ref (deref states)[.sourceChannels[2 * pair + 1]])
             }
 
             for channel in Stride
@@ -865,53 +865,53 @@ impl SurroundImdct
             let output        = 2 * pair
             let left          = .sourceChannels[output]
             let right         = .sourceChannels[output + 1]
-            let leftShort     = left < nfchans and shortBlocks[][left]
-            let rightShort    = right < nfchans and shortBlocks[][right]
+            let leftShort     = left < nfchans and (deref shortBlocks)[left]
+            let rightShort    = right < nfchans and (deref shortBlocks)[right]
             let leftSpectrum  = coefficients + left * SamplesPerBlock
             let rightSpectrum = coefficients + right * SamplesPerBlock
-            let pairState     = &.pairs[pair]
+            let pairState     = ref .pairs[pair]
             if not leftShort and not rightShort
             {
-                pairState.processPairFused!{Stride}(&states[][left], &states[][right], leftSpectrum, rightSpectrum, destination + output)
+                pairState.processPairFused!{Stride}(ref (deref states)[left], ref (deref states)[right], leftSpectrum, rightSpectrum, destination + output)
             }
             else
             {
-                pairState.restorePair(&states[][left], &states[][right])
-                states[][left].process(leftSpectrum, leftShort, destination + output, Stride)
-                states[][right].process(rightSpectrum, rightShort, destination + output + 1, Stride)
+                pairState.restorePair(ref (deref states)[left], ref (deref states)[right])
+                (deref states)[left].process(leftSpectrum, leftShort, destination + output, Stride)
+                (deref states)[right].process(rightSpectrum, rightShort, destination + output + 1, Stride)
             }
         }
 
         if Stride & 1
         {
             let source     = .sourceChannels[Stride - 1]
-            let shortBlock = source < nfchans and shortBlocks[][source]
-            states[][source].process(coefficients + source * SamplesPerBlock, shortBlock, destination + Stride - 1, Stride)
+            let shortBlock = source < nfchans and (deref shortBlocks)[source]
+            (deref states)[source].process(coefficients + source * SamplesPerBlock, shortBlock, destination + Stride - 1, Stride)
         }
     }
 }
 
 impl Imdct
 {
-    mtd reset() => Memory.set(&.delay, 0, #sizeof(.delay))
+    mtd reset() => Memory.set(ref .delay, 0, #sizeof(.delay))
 
     // Write the channel at its interleaved stride after applying the synthesis window.
-    mtd process(coefficients: const [*] f64, shortBlocks: bool, output: [*] s16, stride: u32)
+    mtd process(coefficients: [*] const f64, shortBlocks: bool, output: [*] s16, stride: u32)
     {
         if not shortBlocks
         {
             if stride == 1
             {
-                imdctMonoLong(coefficients, output, &.delay[0])
+                imdctMonoLong(coefficients, output, ref .delay[0])
                 return
             }
 
-            imdctLong(coefficients, output, stride, &.delay[0])
+            imdctLong(coefficients, output, stride, ref .delay[0])
             return
         }
 
         var time: [512] f64
-        imdctShort(coefficients, &time)
+        imdctShort(coefficients, ref time)
         for index in 256
         {
             time[index]       *= WINDOW[index]
@@ -1028,7 +1028,7 @@ private impl DitherGenerator
 
     // Four consecutive BAP-zero bins consume four dither states in order.
     #[Swag.Inline]
-    mtd(Scaled: bool, Quad: u64) writeDitherGroup(seed: Simd.U32x4, destination: [*] f64, gains: const [*] f64, couplingScale: f64)->u32
+    mtd writeDitherGroup!{Scaled: bool, Quad: u64}(seed: Simd.U32x4, destination: [*] f64, gains: [*] const f64, couplingScale: f64)->u32
     {
         const Advance   = cast(Simd.U32x4, DitherQuads[Quad].multipliers)
         const Increment = cast(Simd.U32x4, DitherQuads[Quad].increments)
@@ -1056,14 +1056,14 @@ private impl DitherGenerator
     }
 
     #[Swag.Inline]
-    mtd(Scaled: bool) writeQuad(destination: [*] f64, gains: const [*] f64, couplingScale: f64)
+    mtd writeQuad!{Scaled: bool}(destination: [*] f64, gains: [*] const f64, couplingScale: f64)
     {
         .state = .writeDitherGroup!{Scaled, 0}(Simd.splat(.state), destination, gains, couplingScale)
     }
 
     // Compute adjacent groups directly from their shared starting state.
     #[Swag.Inline]
-    mtd(Scaled: bool, Quads: u64) writeDitherRun(destination: [*] f64, gains: const [*] f64, couplingScale: f64)
+    mtd writeDitherRun!{Scaled: bool, Quads: u64}(destination: [*] f64, gains: [*] const f64, couplingScale: f64)
     {
         let seed = Simd.splat(.state)
         discard .writeDitherGroup!{Scaled, 0}(seed, destination, gains, couplingScale)
@@ -1147,7 +1147,7 @@ private const AllocationHearingThresholds: [9, 50] s32 = #run
     return result
 }
 
-private func bitAllocation(rateIndex: u32, start, end: s32, exponents: const [*] s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: const *DeltaAllocation?, result: [*] s32, gains: [*] f64) fail
+private func bitAllocation(rateIndex: u32, start, end: s32, exponents: [*] const s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: maybe *const DeltaAllocation, result: [*] s32, gains: [*] f64) fail
 {
     if start < 0 or end <= start or end > 253
     {
@@ -1297,7 +1297,7 @@ internal func mantissaScale(exponent: s32)->f64 => cast #bit (f64, cast(u64, (10
 
 // Shift out one signed digit at a time. The trailing 1 marks the empty group.
 // Reserved codes retain the full group length with zero-valued digits.
-private func(Bits: u32, Levels: u32, Digits: u32) packedMantissaCodes()->[1 << Bits] u32
+private func packedMantissaCodes!{Bits: u32, Levels: u32, Digits: u32}()->[1 << Bits] u32
 {
     var result: [1 << Bits] u32
     var validCodes = 1_u32
@@ -1374,11 +1374,11 @@ impl MantissaReader
     func create(reader: *BitReader)->MantissaReader => MantissaReader{reader}
 
     #[Swag.Inline]
-    mtd(Guarded: bool) readSignedPair(first, second: u32)->[2] s32
+    mtd readSignedPair!{Guarded: bool}(first, second: u32)->[2] s32
         => .reader.readSignedPair!{Guarded}(first, second)
 
     #[Swag.Inline]
-    mtd(Guarded: bool, NonZero: bool) getPrepared(code: s32, gain: f64)->f64
+    mtd getPrepared!{Guarded: bool, NonZero: bool}(code: s32, gain: f64)->f64
     {
         if code >= 6
         {
@@ -1403,7 +1403,7 @@ impl MantissaReader
 }
 
 #[Swag.Inline]
-private func(Guarded: bool, WideDither: bool, Dither: bool) readChannelMantissas(mantissas: *MantissaReader, noise: *DitherGenerator, output: [*] f64, codes: const [*] s32, gains: const [*] f64, end: u64, zero: Simd.S32x4)
+private func readChannelMantissas!{Guarded: bool, WideDither: bool, Dither: bool}(mantissas: *MantissaReader, noise: *DitherGenerator, output: [*] f64, codes: [*] const s32, gains: [*] const f64, end: u64, zero: Simd.S32x4)
 {
     // Dither assigns every otherwise-zero coefficient in the coded range.
     let clearFrom = Dither ? end : 0_u64
@@ -1416,7 +1416,7 @@ private func(Guarded: bool, WideDither: bool, Dither: bool) readChannelMantissas
         {
             let firstBits  = cast(u32, code - 1)
             let secondBits = cast(u32, codes[bin + 1] - 1)
-            if ((mantissas.reader[].bitPos & 7) + firstBits + secondBits) <= 32
+            if (((deref mantissas.reader).bitPos & 7) + firstBits + secondBits) <= 32
             {
                 let values = mantissas.readSignedPair!{Guarded}(firstBits, secondBits)
                 output[bin]     = cast(f64, values[0]) * gains[bin]
@@ -1455,7 +1455,7 @@ private func(Guarded: bool, WideDither: bool, Dither: bool) readChannelMantissas
     }
 }
 
-private func(Guarded: bool, WideDither: bool) readPreparedMantissas(reader: *BitReader, block: const *Ac3Block, channelCount: u32, lfe: bool, coefficients: [*] f64, prepared: const *PreparedMantissaGains, noise: *DitherGenerator)
+private func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *BitReader, block: *const Ac3Block, channelCount: u32, lfe: bool, coefficients: [*] f64, prepared: *const PreparedMantissaGains, noise: *DitherGenerator)
 {
     var mantissas    = MantissaReader.create(reader)
     var couplingRead = false
@@ -1464,24 +1464,24 @@ private func(Guarded: bool, WideDither: bool) readPreparedMantissas(reader: *Bit
     for channel in channelCount
     {
         let output = coefficients + channel * SamplesPerBlock
-        let codes  = cast(const [*] s32, &block.channelBap[channel, 0])
-        let gains  = cast(const [*] f64, &prepared.channel[channel, 0])
+        let codes  = cast([*] const s32, ref block.channelBap[channel, 0])
+        let gains  = cast([*] const f64, ref prepared.channel[channel, 0])
         let end    = cast(u64, block.channelEnd[channel])
         let dither = block.dither[channel]
         let zero   = Simd.splat(0_s32)
 
         if dither
         {
-            readChannelMantissas!{Guarded, WideDither, true}(&mantissas, noise, output, codes, gains, end, zero)
+            readChannelMantissas!{Guarded, WideDither, true}(ref mantissas, noise, output, codes, gains, end, zero)
         }
         else
         {
-            readChannelMantissas!{Guarded, WideDither, false}(&mantissas, noise, output, codes, gains, end, zero)
+            readChannelMantissas!{Guarded, WideDither, false}(ref mantissas, noise, output, codes, gains, end, zero)
         }
 
         if block.coupling and block.channelCoupled[channel] and not couplingRead
         {
-            let codes = cast(const [*] s32, &block.couplingBap)
+            let codes = cast([*] const s32, ref block.couplingBap)
             for quad in block.couplingSubbands * 3
             {
                 let first = quad * 4
@@ -1529,7 +1529,7 @@ private func(Guarded: bool, WideDither: bool) readPreparedMantissas(reader: *Bit
                 if WideDither and dither and ((zeroedQuads >> cast(u32, firstQuad)) & 7) == 7
                 {
                     let offset = firstQuad * 4
-                    noise.writeDitherRun!{true, 3}(destination + offset, &prepared.coupling[offset], scale)
+                    noise.writeDitherRun!{true, 3}(destination + offset, ref prepared.coupling[offset], scale)
                     continue
                 }
 
@@ -1539,7 +1539,7 @@ private func(Guarded: bool, WideDither: bool) readPreparedMantissas(reader: *Bit
                     let source = group * 4
                     if dither and (zeroedQuads & (1_u64 << cast(u32, group)))
                     {
-                        noise.writeQuad!{true}(destination + source, &prepared.coupling[source], scale)
+                        noise.writeQuad!{true}(destination + source, ref prepared.coupling[source], scale)
                     }
                     else
                     {
@@ -1624,7 +1624,7 @@ private func initializeDolbyCore()
 
 // Carry two consecutive radix-two stages through each four-way group.
 #[Swag.Inline]
-private func(Half: u64) fftStereoPair(fft: *StereoSpectrum)
+private func fftStereoPair!{Half: u64}(fft: *StereoSpectrum)
 {
     const Width = 4 * Half
     for group in 128 / Width
@@ -1638,51 +1638,51 @@ private func(Half: u64) fftStereoPair(fft: *StereoSpectrum)
             let c      = a + 4 * Half
             let d      = a + 6 * Half
 
-            let firstC    = Simd.load(&g_StereoTwiddleReal[2 * Half + offset])
-            let firstS    = Simd.load(&g_StereoTwiddleImag[2 * Half + offset])
-            let br        = Simd.load(&fft.real[b])
-            let bi        = Simd.load(&fft.imaginary[b])
-            let dr        = Simd.load(&fft.real[d])
-            let di        = Simd.load(&fft.imaginary[d])
+            let firstC    = Simd.load(ref g_StereoTwiddleReal[2 * Half + offset])
+            let firstS    = Simd.load(ref g_StereoTwiddleImag[2 * Half + offset])
+            let br        = Simd.load(ref fft.real[b])
+            let bi        = Simd.load(ref fft.imaginary[b])
+            let dr        = Simd.load(ref fft.real[d])
+            let di        = Simd.load(ref fft.imaginary[d])
             let brRotated = br * firstC - bi * firstS
             let biRotated = bi * firstC + br * firstS
             let drRotated = dr * firstC - di * firstS
             let diRotated = di * firstC + dr * firstS
 
-            let cr            = Simd.load(&fft.real[c])
-            let ci            = Simd.load(&fft.imaginary[c])
+            let cr            = Simd.load(ref fft.real[c])
+            let ci            = Simd.load(ref fft.imaginary[c])
             let upperEvenReal = cr + drRotated
             let upperEvenImag = ci + diRotated
             let upperOddReal  = cr - drRotated
             let upperOddImag  = ci - diRotated
-            let cEven         = Simd.load(&g_StereoTwiddleReal[4 * Half + offset])
-            let sEven         = Simd.load(&g_StereoTwiddleImag[4 * Half + offset])
+            let cEven         = Simd.load(ref g_StereoTwiddleReal[4 * Half + offset])
+            let sEven         = Simd.load(ref g_StereoTwiddleImag[4 * Half + offset])
             let evenReal      = upperEvenReal * cEven - upperEvenImag * sEven
             let evenImag      = upperEvenImag * cEven + upperEvenReal * sEven
-            let ar            = Simd.load(&fft.real[a])
-            let ai            = Simd.load(&fft.imaginary[a])
+            let ar            = Simd.load(ref fft.real[a])
+            let ai            = Simd.load(ref fft.imaginary[a])
             let firstReal     = ar + brRotated
             let firstImag     = ai + biRotated
-            Simd.store(&fft.real[a], firstReal + evenReal)
-            Simd.store(&fft.imaginary[a], firstImag + evenImag)
-            Simd.store(&fft.real[c], firstReal - evenReal)
-            Simd.store(&fft.imaginary[c], firstImag - evenImag)
+            Simd.store(ref fft.real[a], firstReal + evenReal)
+            Simd.store(ref fft.imaginary[a], firstImag + evenImag)
+            Simd.store(ref fft.real[c], firstReal - evenReal)
+            Simd.store(ref fft.imaginary[c], firstImag - evenImag)
 
-            let cOdd       = Simd.load(&g_StereoTwiddleReal[6 * Half + offset])
-            let sOdd       = Simd.load(&g_StereoTwiddleImag[6 * Half + offset])
+            let cOdd       = Simd.load(ref g_StereoTwiddleReal[6 * Half + offset])
+            let sOdd       = Simd.load(ref g_StereoTwiddleImag[6 * Half + offset])
             let oddReal    = upperOddReal * cOdd - upperOddImag * sOdd
             let oddImag    = upperOddImag * cOdd + upperOddReal * sOdd
             let secondReal = ar - brRotated
             let secondImag = ai - biRotated
-            Simd.store(&fft.real[b], secondReal + oddReal)
-            Simd.store(&fft.imaginary[b], secondImag + oddImag)
-            Simd.store(&fft.real[d], secondReal - oddReal)
-            Simd.store(&fft.imaginary[d], secondImag - oddImag)
+            Simd.store(ref fft.real[b], secondReal + oddReal)
+            Simd.store(ref fft.imaginary[b], secondImag + oddImag)
+            Simd.store(ref fft.real[d], secondReal - oddReal)
+            Simd.store(ref fft.imaginary[d], secondImag - oddImag)
         }
     }
 }
 
-private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: const [*] f64)
+private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: [*] const f64)
 {
     for k in 128
     {
@@ -1708,14 +1708,14 @@ private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: const
     for group in 64
     {
         let index = 4 * group
-        let r     = Simd.load(&fft.real[index])
-        let i     = Simd.load(&fft.imaginary[index])
+        let r     = Simd.load(ref fft.real[index])
+        let i     = Simd.load(ref fft.imaginary[index])
         let r0    = Simd.permute(r, DuplicateFirst)
         let i0    = Simd.permute(i, DuplicateFirst)
         let r1    = Simd.permute(r, DuplicateLast)
         let i1    = Simd.permute(i, DuplicateLast)
-        Simd.store(&fft.real[index], r0 + r1 * SumAndDifference)
-        Simd.store(&fft.imaginary[index], i0 + i1 * SumAndDifference)
+        Simd.store(ref fft.real[index], r0 + r1 * SumAndDifference)
+        Simd.store(ref fft.imaginary[index], i0 + i1 * SumAndDifference)
     }
 
     fftStereoPair!{2}(fft)
@@ -1725,18 +1725,18 @@ private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: const
     for group in 64
     {
         let index = group * 4
-        let r     = Simd.load(&fft.real[index])
-        let i     = Simd.load(&fft.imaginary[index])
-        let c     = Simd.load(&g_StereoCos[index])
-        let w     = Simd.load(&g_StereoSin[index])
-        Simd.store(&fft.real[index], r * c - i * w)
-        Simd.store(&fft.imaginary[index], i * c + r * w)
+        let r     = Simd.load(ref fft.real[index])
+        let i     = Simd.load(ref fft.imaginary[index])
+        let c     = Simd.load(ref g_StereoCos[index])
+        let w     = Simd.load(ref g_StereoSin[index])
+        Simd.store(ref fft.real[index], r * c - i * w)
+        Simd.store(ref fft.imaginary[index], i * c + r * w)
     }
 }
 
 impl StereoImdct
 {
-    mtd(Stride: u32) processPairFused(left, right: *Imdct, leftSpectrum, rightSpectrum: const [*] f64, output: [*] s16)
+    mtd processPairFused!{Stride: u32}(left, right: *Imdct, leftSpectrum, rightSpectrum: [*] const f64, output: [*] s16)
     {
         if not .active
         {
@@ -1750,13 +1750,13 @@ impl StereoImdct
         }
 
         var fft: StereoSpectrum
-        prepareStereoSpectrumFused(&fft, leftSpectrum, rightSpectrum)
-        writeStereoHalf!{false, Stride}(&fft, &.delay[0], output)
-        writeStereoHalf!{true, Stride}(&fft, &.delay[0], output)
+        prepareStereoSpectrumFused(ref fft, leftSpectrum, rightSpectrum)
+        writeStereoHalf!{false, Stride}(ref fft, ref .delay[0], output)
+        writeStereoHalf!{true, Stride}(ref fft, ref .delay[0], output)
     }
 
-    mtd processFused(states: *[MaxChannels] Imdct, coefficients: const [*] f64, output: [*] s16)
+    mtd processFused(states: *[MaxChannels] Imdct, coefficients: [*] const f64, output: [*] s16)
     {
-        .processPairFused!{2}(&states[][0], &states[][1], coefficients, coefficients + SamplesPerBlock, output)
+        .processPairFused!{2}(ref (deref states)[0], ref (deref states)[1], coefficients, coefficients + SamplesPerBlock, output)
     }
 }

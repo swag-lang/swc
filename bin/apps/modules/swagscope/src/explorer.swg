@@ -9,7 +9,7 @@ const ExplorerModeValues:          [5] ExplorerMode          = [.Names, .Details
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
 
-func explorerBoardName(text: const *AppStrings, index: u64)->string
+func explorerBoardName(text: *const AppStrings, index: u64)->string
 {
     switch index
     {
@@ -120,9 +120,9 @@ func explorerFileTime(time, now: Time.DateTime, language: string)->String
 }
 
 // Returns the duration a thumbnail is labelled with, in seconds, or zero when it carries none.
-func thumbnailDuration(image: const *Image)->u64
+func thumbnailDuration(image: *const Image)->u64
 {
-    for &record in image.metadata where record.isTag(cast(const [..] u8, Viewer.ThumbnailDurationTag))
+    for ref record in image.metadata where record.isTag(cast([..] const u8, Viewer.ThumbnailDurationTag))
     {
         return catch StrConv.toU64(cast(string, record.toSlice())) orelse 0
     }
@@ -191,12 +191,12 @@ struct Explorer
     requested:           String
     requestedFolder:     String
     load:                ExplorerListingLoad
-    watchTimer:          *Timer?
+    watchTimer:          maybe *Timer
     refreshPending:      bool
-    dragSource:          *Wnd?
+    dragSource:          maybe *Wnd
     dragOrigin:          Math.Point
     dragPath:            String
-    pendingFolderSource: *Wnd?
+    pendingFolderSource: maybe *Wnd
     pendingFolderPath:   String
     draggingFile:        bool
     previews:            Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
@@ -223,7 +223,7 @@ struct Explorer
     cacheClear:          ExplorerCacheClear
     clearingCaches:      bool
     cacheRoot:           String
-    toast:               *Toast?
+    toast:               maybe *Toast
     forcedBoard:         ExplorerBoard     // The board the view menu forces, when `forced`.
     forced:              bool
     holdsMedia:          bool     // Whether the page shows films or albums, whose pictures may come from online.
@@ -341,7 +341,7 @@ impl Explorer
 
                 let explorer = unwrap list.ancestorByType!{Explorer}()
                 let index    = explorer.shown[row]
-                let entry    = &explorer.entries[index]
+                let entry    = ref explorer.entries[index]
                 line.setItem(0, entry.name, explorer.entryIcon(index))
                 if explorer.mode == .Details
                 {
@@ -810,7 +810,7 @@ impl Explorer
 
         .sortOrder.sort(func|explorer, column, descending|(first, second)->s32
         {
-            return explorer.entries[first].compareForSort(&explorer.entries[second], column, descending)
+            return explorer.entries[first].compareForSort(ref explorer.entries[second], column, descending)
         })
         .updateSortIndicators()
         .fill()
@@ -950,7 +950,7 @@ impl Explorer
 
         let selected   = .selected
         let generation = .generation
-        let previous   = .window.privacy.selectedMusicId(&.entries[selected])
+        let previous   = .window.privacy.selectedMusicId(ref .entries[selected])
         let dialog     = .createMusicChoiceDialog(previous)
         if dialog.doModal() != Dialog.BtnOk
         {
@@ -970,7 +970,7 @@ impl Explorer
             return
         }
 
-        .window.privacy.rememberMusicChoice(&.entries[selected], String.toLower(text), .listing.isArchive ? .listing.path.toString() : .entries[selected].path.toString())
+        .window.privacy.rememberMusicChoice(ref .entries[selected], String.toLower(text), .listing.isArchive ? .listing.path.toString() : .entries[selected].path.toString())
         .retirePreviews()
         .requestPreview()
     }
@@ -1011,7 +1011,7 @@ impl Explorer
         }
 
         var selectedPath = String.from(.entries[.selected].path)
-        Path.normalize(&selectedPath)
+        Path.normalize(ref selectedPath)
         return Path.equals(selectedPath, path)
     }
 
@@ -1031,7 +1031,7 @@ impl Explorer
         }
 
         .window.setPlayMode(.Folder)
-        let entry = &.entries[.selected]
+        let entry = ref .entries[.selected]
         if not entry.albumTrack.isEmpty()
         {
             .window.queueFile(entry.albumTrack)
@@ -1052,7 +1052,7 @@ impl Explorer
 
         for index in .shown
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if entry.directory or .theme().fileGlyph(entry.name, false, 16).index != cast(s32, ThemeIcons.FileAudio)
             {
                 continue
@@ -1081,7 +1081,7 @@ impl Explorer
         {
             .mode  = .SelectFolder
             .title = all ? appStrings().cmd_ExtractAll : appStrings().cmd_Extract
-            .state = &me.window.fileDlgState
+            .state = ref me.window.fileDlgState
         }
 
         let dialog = FileDlg.create(unwrap .window.surface, options)
@@ -1123,13 +1123,13 @@ impl Explorer
                 return
             }
 
-            let entry = &.entries[.selected]
+            let entry = ref .entries[.selected]
             strip = .folder
             if entry.directory
             {
-                for &member in .listing.archive.entries where Utf8.startsWith(member.path, entry.path)
+                for ref member in .listing.archive.entries where Utf8.startsWith(member.path, entry.path)
                 {
-                    members.add(member[])
+                    members.add(deref member)
                 }
             }
             else if entry.archiveIndex < .listing.archive.entries.count
@@ -1211,7 +1211,7 @@ impl Explorer
         .refreshQuietMenus()
     }
 
-    mtd navigate(path: string, folder: string = "", remember = true, restore: const *ExplorerFolderState? = null)
+    mtd navigate(path: string, folder: string = "", remember = true, restore: maybe *const ExplorerFolderState = null)
     {
         .clearFileDrag()
         .rememberView()
@@ -1232,7 +1232,7 @@ impl Explorer
             let state = restore and restore.matches(path, folder) ? restore : .window.privacy.folderView(path, folder)
             if state
             {
-                .restoredView  = state[]
+                .restoredView  = deref state
                 .restoringView = true
                 state.apply(me)
             }
@@ -1313,13 +1313,13 @@ impl Explorer
     {
         if not .isLocallyVisible()
         {
-            .stopTimer(&.watchTimer)
+            .stopTimer(ref .watchTimer)
         }
         else if not .load.started
         {
             if not .load.watcher.isOpen()
             {
-                .stopTimer(&.watchTimer)
+                .stopTimer(ref .watchTimer)
             }
             else if not .watchTimer
             {
@@ -1341,7 +1341,7 @@ impl Explorer
         .previewSettings.clear()
         .setStatus(appStrings().explore_ClearingCaches)
         .retirePreviews()
-        for &entry in .entries
+        for ref entry in .entries
         {
             entry.duration  = 0
             entry.technical = {}
@@ -1450,7 +1450,7 @@ impl Explorer
                     member += '/'_u8
                 }
 
-                for &entry in .listing.archive.entries where Utf8.startsWith(entry.path, member)
+                for ref entry in .listing.archive.entries where Utf8.startsWith(entry.path, member)
                 {
                     .navigate(.listing.path, member)
                     return true
@@ -1539,7 +1539,7 @@ impl Explorer
         let point      = breadcrumb.surfaceToLocal(position) + breadcrumb.scrollPos
         var path       = .listing.path.toString()
         var folder     = .folder.toString()
-        for &item in breadcrumb.items where item.bodyRect.contains(point) or item.arrowRect.contains(point)
+        for ref item in breadcrumb.items where item.bodyRect.contains(point) or item.arrowRect.contains(point)
         {
             let tag   = item.tag.toString()
             let split = Utf8.indexOf(tag, "\n")
@@ -1595,7 +1595,7 @@ impl Explorer
             .requestPreview()
         }
 
-        let entry = &.entries[.shown[row]]
+        let entry = ref .entries[.shown[row]]
         let path  = String.from(entry.path)
         if .listing.isArchive
         {
@@ -1706,7 +1706,7 @@ impl Explorer
         children.sort(func(a, b)->s32 { return Text.compareNames(a.name, b.name) })
         .menuPaths.clear()
         .menuPaths.reserve(children.count)
-        for &child in children where child.directory
+        for ref child in children where child.directory
         {
             let target = .listing.isArchive and path == .listing.path.toString() ?
                          Format.toString("%\n%", path, child.path) : Format.toString("%\n", child.path)
@@ -1714,7 +1714,7 @@ impl Explorer
         }
 
         var item: u64
-        for &child in children where child.directory
+        for ref child in children where child.directory
         {
             let target   = .menuPaths[item].toString()
             let selected = index + 1 < breadcrumb.items.count and breadcrumb.items[index + 1].tag == target
@@ -1782,9 +1782,9 @@ impl Explorer
 
     private mtd clearTextures()
     {
-        for &entry in .entries where entry.texture.isValid()
+        for ref entry in .entries where entry.texture.isValid()
         {
-            .app().renderer.removeTexture(&entry.texture)
+            .app().renderer.removeTexture(ref entry.texture)
         }
 
         .cached.clear()
@@ -1830,7 +1830,7 @@ impl Explorer
         var files, films: u64
         for index in .shown
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if entry.directory
             {
                 continue
@@ -1838,7 +1838,7 @@ impl Explorer
 
             files += 1
             var pluginIndex: u64
-            if .window.index.namePlugin(entry.path, &pluginIndex) and .window.index.plugins[pluginIndex].key == "video"
+            if .window.index.namePlugin(entry.path, ref pluginIndex) and .window.index.plugins[pluginIndex].key == "video"
             {
                 films += 1
             }
@@ -1887,7 +1887,7 @@ impl Explorer
         var oneAlbum = true
         for index in .shown
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if entry.directory and entry.albumTrack.isEmpty() and entry.children == Swag.U64.Max
             {
                 continue
@@ -1948,16 +1948,16 @@ impl Explorer
 
     mtd entryIcon(index: u64, size: f32 = 16)->Icon
     {
-        let entry = &.entries[index]
+        let entry = ref .entries[index]
         if entry.directory
         {
             return .theme().icon(.Folder, size)
         }
 
         var pluginIndex: u64
-        if .window.index.namePlugin(entry.path, &pluginIndex)
+        if .window.index.namePlugin(entry.path, ref pluginIndex)
         {
-            return .window.pluginIcon(&.window.index.plugins[pluginIndex], size)
+            return .window.pluginIcon(ref .window.index.plugins[pluginIndex], size)
         }
 
         return .theme().icon(.OpenFile, size)
@@ -1966,7 +1966,7 @@ impl Explorer
     // Keeps folders navigable in file-kind filters, while the folder choice isolates them.
     private mtd matchesKind(index: u64)->bool
     {
-        let entry = &.entries[index]
+        let entry = ref .entries[index]
         if .kindFilter == .All
         {
             return true
@@ -1983,7 +1983,7 @@ impl Explorer
         }
 
         var pluginIndex: u64
-        if not .window.index.namePlugin(entry.path, &pluginIndex)
+        if not .window.index.namePlugin(entry.path, ref pluginIndex)
         {
             return false
         }
@@ -2037,7 +2037,7 @@ impl Explorer
         for position in .entries.count
         {
             let index = sorted ? .sortOrder[position] : position
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if not .matchesKind(index)
             {
                 continue
@@ -2051,7 +2051,7 @@ impl Explorer
                 }
 
                 matches.clear()
-                Viewer.collectTextMatches(entry.name, &matcher, 0, 0, 0, &matches)
+                Viewer.collectTextMatches(entry.name, ref matcher, 0, 0, 0, ref matches)
                 if matches.isEmpty()
                 {
                     continue
@@ -2076,7 +2076,7 @@ impl Explorer
         .holdsMedia    = false
         for index in .shown
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             if isFilmFile(entry) or
                not entry.albumTrack.isEmpty() or
                (not entry.directory and albumAudio(entry.name))
@@ -2104,7 +2104,7 @@ impl Explorer
             var tracks, albumFolders, films: u64
             for index in .shown
             {
-                let entry = &.entries[index]
+                let entry = ref .entries[index]
                 if isFilmFile(entry)
                 {
                     films += 1
@@ -2121,7 +2121,7 @@ impl Explorer
                 {
                     tracks += 1
                     var known = false
-                    for one in albums where one[] == entry.music.title
+                    for one in albums where deref one == entry.music.title
                     {
                         known = true
                     }
@@ -2177,7 +2177,7 @@ impl Explorer
 
         if .listing.isArchive and .shown.count
         {
-            let zip = &.listing.archive
+            let zip = ref .listing.archive
             count = Format.toString(appStrings().explore_ArchiveSummary, count, StrConv.toDisplaySize(zip.compressedSize), StrConv.toDisplaySize(zip.uncompressedSize))
         }
 
@@ -2423,7 +2423,7 @@ impl Explorer
             let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
             if row < .shown.count
             {
-                let entry = &.entries[.shown[row]]
+                let entry = ref .entries[.shown[row]]
                 if not entry.path.isEmpty()
                 {
                     if entry.directory
@@ -2503,7 +2503,7 @@ impl Explorer
         .clearFileDrag()
         .draggingFile = true
         defer .draggingFile = false
-        discard source.startDrag(&data, .Copy)
+        discard source.startDrag(ref data, .Copy)
         return true
     }
 
@@ -2566,9 +2566,9 @@ impl Explorer
     {
         for index in reversed(.temporaryFiles.count)
         {
-            let file     = &.temporaryFiles[index]
+            let file     = ref .temporaryFiles[index]
             var retained = .listing.path == file.file
-            for location in .history.entries where Utf8.startsWith(location[], file.file)
+            for location in .history.entries where Utf8.startsWith(deref location, file.file)
             {
                 retained = true
             }
@@ -2669,7 +2669,7 @@ impl Explorer
             return
         }
 
-        let entry = &.entries[index]
+        let entry = ref .entries[index]
         if entry.directory
         {
             if not .isLocallyVisible()
@@ -2702,7 +2702,7 @@ impl Explorer
     // a file up again, or only Open.
     mtd openActionName()->String
     {
-        let entry = .selected < .entries.count ? &.entries[.selected] : null
+        let entry = .selected < .entries.count ? ref .entries[.selected] : null
         let point = entry and not entry.directory ? .window.resumePoint(entry.path) : null
         return point ? point.positionText() : String.from(appStrings().cmd_OpenChosen)
     }
@@ -2772,7 +2772,7 @@ impl Explorer
 
         .generation += 1
         .clearTextures()
-        for &entry in .entries
+        for ref entry in .entries
         {
             entry.attempted     = false
             entry.onlinePending = false
@@ -2817,10 +2817,10 @@ impl Explorer
                     return false
                 }
 
-                let selected = &.entries[.selected]
+                let selected = ref .entries[.selected]
                 var pluginIndex: u64
                 let movie    = File.exists(selected.path) and
-                               .window.index.namePlugin(selected.path, &pluginIndex) and
+                               .window.index.namePlugin(selected.path, ref pluginIndex) and
                                .window.index.plugins[pluginIndex].key == "video"
                 let music = File.exists(selected.path) and albumAudio(selected.path)
                 if (selected.directory and selected.albumTrack.isEmpty()) or
@@ -2899,7 +2899,7 @@ impl Explorer
             }
 
             let old = .cached[evict]
-            .app().renderer.removeTexture(&.entries[old].texture)
+            .app().renderer.removeTexture(ref .entries[old].texture)
             .entries[old].attempted = false
             .cached.removeAtOrdered(evict)
             if old == .selected
@@ -2908,7 +2908,7 @@ impl Explorer
             }
         }
 
-        let entry = &.entries[wanted]
+        let entry = ref .entries[wanted]
         if .listing.isArchive and entry.archiveIndex >= .listing.archive.entries.count
         {
             return false
@@ -2935,7 +2935,7 @@ impl Explorer
            Reader.canOpen(entry.path)
         {
             let settings = catch ThumbnailSettings.decode(preview.settings) orelse {}
-            if onlinePreviewWanted(entry.path, &settings, entry.duration)
+            if onlinePreviewWanted(entry.path, ref settings, entry.duration)
             {
                 online = true
             }
@@ -3020,7 +3020,7 @@ impl IWnd for Explorer
         if .load.claim(evt)
         {
             var listing: ExplorerListing
-            let error = .load.finish(&listing)
+            let error = .load.finish(ref listing)
             if .load.path != .requested or
                .load.folder != .requestedFolder or
                .load.sortColumn != .sortColumn or
@@ -3125,7 +3125,7 @@ impl IWnd for Explorer
                         if not replacing and .cached.count >= 128
                         {
                             let old = .cached[0]
-                            .app().renderer.removeTexture(&.entries[old].texture)
+                            .app().renderer.removeTexture(ref .entries[old].texture)
                             .entries[old].attempted = false
                             .cached.removeAtOrdered(0)
                             if old == .selected
@@ -3136,26 +3136,26 @@ impl IWnd for Explorer
 
                         if replacing
                         {
-                            .app().renderer.removeTexture(&.entries[preview.index].texture)
+                            .app().renderer.removeTexture(ref .entries[preview.index].texture)
                         }
 
                         .entries[preview.index].texture = uploaded
-                        .entries[preview.index].framing = ThumbnailFraming.fromImage(&preview.image)
-                        let duration = thumbnailDuration(&preview.image)
+                        .entries[preview.index].framing = ThumbnailFraming.fromImage(ref preview.image)
+                        let duration = thumbnailDuration(ref preview.image)
                         if duration or not preview.online
                         {
                             .entries[preview.index].duration = duration
                         }
 
-                        .entries[preview.index].movie = MovieSummary.fromImage(&preview.image)
-                        let technical = MediaInfoData.fromVideoThumbnail(&preview.image)
+                        .entries[preview.index].movie = MovieSummary.fromImage(ref preview.image)
+                        let technical = MediaInfoData.fromVideoThumbnail(ref preview.image)
                         if technical.rows.count
                         {
                             .entries[preview.index].technical = #move technical
                         }
 
-                        var music      = MusicSummary.fromImage(&preview.image)
-                        let localMusic = &.entries[preview.index].music
+                        var music      = MusicSummary.fromImage(ref preview.image)
+                        let localMusic = ref .entries[preview.index].music
                         if not localMusic.track.isEmpty()
                         {
                             music.track = localMusic.track
@@ -3285,7 +3285,7 @@ impl IWnd for Explorer
 }
 
 // Reports whether `entry` is a film file: what the video reader opens, apart from album audio.
-private func isFilmFile(entry: const *ExplorerEntry)->bool => not entry.directory and not albumAudio(entry.name) and Reader.canOpen(entry.name)
+private func isFilmFile(entry: *const ExplorerEntry)->bool => not entry.directory and not albumAudio(entry.name) and Reader.canOpen(entry.name)
 
 private struct ExplorerNameScroll
 {
@@ -3307,7 +3307,7 @@ struct ExplorerGrid
     spinners:        Array!{*Spinner}
     busy:            Array!{bool}     // Which spinners a visible tile claimed during the current paint.
     spinnerUse:      u64
-    nameTimer:       *Timer?
+    nameTimer:       maybe *Timer
     nameScrolls:     [2] ExplorerNameScroll     // At most the hovered and selected titles.
     rows:            bool     // Whether the entries stand one per line, as an archive lists them.
     posters:         bool     // Whether the tiles stand upright, as the posters of a folder of films.
@@ -3317,8 +3317,8 @@ struct ExplorerGrid
     contentHeight:   f32
     albumCover:      Math.Rectangle
     albumText:       Math.Rectangle
-    playButton:      *PushButton?
-    shuffleButton:   *PushButton?
+    playButton:      maybe *PushButton
+    shuffleButton:   maybe *PushButton
 }
 
 impl ExplorerGrid
@@ -3415,7 +3415,7 @@ impl ExplorerGrid
     {
         if .rows
         {
-            .stopTimer(&.nameTimer)
+            .stopTimer(ref .nameTimer)
             .board   = .Grid
             .posters = false
             .refreshAlbumButtons()
@@ -3435,7 +3435,7 @@ impl ExplorerGrid
         .refreshAlbumButtons()
         if .board == .Album
         {
-            .stopTimer(&.nameTimer)
+            .stopTimer(ref .nameTimer)
             .layoutAlbum()
             return
         }
@@ -3497,7 +3497,7 @@ impl ExplorerGrid
         var y = stacked ? Math.max(.albumText.bottom(), .albumCover.bottom() + .themeMetrics().btnPush_Height + AlbumGap) : .albumText.bottom()
         for index, at in explorer.shown
         {
-            let entry = &explorer.entries[index]
+            let entry = ref explorer.entries[index]
             if entry.directory or .theme().fileGlyph(entry.name, false, 16).index != cast(s32, ThemeIcons.FileAudio)
             {
                 continue
@@ -3586,7 +3586,7 @@ impl ExplorerGrid
     mtd paintTile(painter: *Painter, row: u64, tile: Math.Rectangle)
     {
         let index   = .explorer.shown[row]
-        let entry   = &.explorer.entries[index]
+        let entry   = ref .explorer.entries[index]
         let glyph   = .theme().fileGlyph(entry.name, entry.directory, 32)
         let name    = safeMediaText(.tileName(entry))
         let facts   = .reading(entry)
@@ -3619,7 +3619,7 @@ impl ExplorerGrid
 
         options.previewPainter = func|grid = me, index|(_, painter, tile)->bool
         {
-            let entry = &grid.explorer.entries[index]
+            let entry = ref grid.explorer.entries[index]
             let glyph = grid.theme().fileGlyph(entry.name, entry.directory, 16)
             if entry.texture.isValid() and
                (entry.texture.width > 1 or entry.texture.height > 1 or glyph.index == cast(s32, ThemeIcons.FileImage) or glyph.index == cast(s32, ThemeIcons.FileVideo))
@@ -3656,7 +3656,7 @@ impl ExplorerGrid
             return false
         }
 
-        FileTile.paint(me, painter, tile, &content, options)
+        FileTile.paint(me, painter, tile, ref content, options)
 
         // A file left in its middle carries how far it was read along the foot of its picture.
         if not entry.directory
@@ -3673,7 +3673,7 @@ impl ExplorerGrid
 
     private mtd positionTileSpinner(index: u64, tile: Math.Rectangle)
     {
-        let entry = &.explorer.entries[index]
+        let entry = ref .explorer.entries[index]
         let slot  = .explorer.previewSlot(index)
 
         // Keep the generic tile under the spinner until a local image or online artwork is ready.
@@ -3709,7 +3709,7 @@ impl ExplorerGrid
     // Draws what a file of the mixed board is, as its picture shows it, and returns whether it
     // did: a PDF its first page on a paper card, code its first lines in mono, Markdown its
     // heading over its lines, a font "Aa".
-    mtd paintCard(painter: *Painter, tile: Math.Rectangle, entry: const *ExplorerEntry)->bool
+    mtd paintCard(painter: *Painter, tile: Math.Rectangle, entry: *const ExplorerEntry)->bool
     {
         let colors = .themeColors()
         let ext    = Path.lowercaseExtension(entry.name)
@@ -3835,7 +3835,7 @@ impl ExplorerGrid
 
     // Returns the same title the tile paints: a catalogue title when the board has one, otherwise
     // the file name.
-    mtd tileName(entry: const *ExplorerEntry)->String
+    mtd tileName(entry: *const ExplorerEntry)->String
     {
         if .posters and entry.movie.title.length
         {
@@ -3864,12 +3864,12 @@ impl ExplorerGrid
         painter.setAntialiased(true)
 
         // The cover is the picture of the first track that has one.
-        var cover: const *ExplorerEntry?
-        var first: const *ExplorerEntry?
+        var cover: maybe *const ExplorerEntry
+        var first: maybe *const ExplorerEntry
         var tracks, seconds, bytes: u64
         for index, at in explorer.shown where .places[at].height > 0
         {
-            let entry = &explorer.entries[index]
+            let entry = ref explorer.entries[index]
             if not first
             {
                 first = entry
@@ -3892,7 +3892,7 @@ impl ExplorerGrid
             if explorer.thumbnailCrop == .None
             {
                 let content = FileTile.Content{texture: cover.texture}
-                FileTile.paint(me, painter, coverRect, &content, {fit: .Contain, showCaption: false})
+                FileTile.paint(me, painter, coverRect, ref content, {fit: .Contain, showCaption: false})
             }
             else
             {
@@ -3967,7 +3967,7 @@ impl ExplorerGrid
             }
 
             number += 1
-            let entry   = &explorer.entries[index]
+            let entry   = ref explorer.entries[index]
             let chosen  = explorer.isSelected(index)
             let centerY = place.vertCenter()
             if chosen
@@ -3993,7 +3993,7 @@ impl ExplorerGrid
     }
 
     // Returns what a file weighs, written at the right of its facts; nothing for a folder.
-    mtd sizeText(entry: const *ExplorerEntry)->String
+    mtd sizeText(entry: *const ExplorerEntry)->String
     {
         if entry.directory or not entry.size or .posters or .board == .Covers
         {
@@ -4026,7 +4026,7 @@ impl ExplorerGrid
         for row in first until end
         {
             let index   = explorer.shown[row]
-            let entry   = &explorer.entries[index]
+            let entry   = ref explorer.entries[index]
             let rect    = Math.Rectangle{CellInset, CellInset + cast(f32, row) * .cell.y, .cell.x, .cell.y}
             let centerY = rect.vertCenter()
             if explorer.isSelected(index)
@@ -4066,7 +4066,7 @@ impl ExplorerGrid
                 size = StrConv.toDisplaySize(entry.size)
                 if ratioWidth >= 3 and entry.archiveIndex < explorer.listing.archive.entries.count
                 {
-                    let member = &explorer.listing.archive.entries[entry.archiveIndex]
+                    let member = ref explorer.listing.archive.entries[entry.archiveIndex]
 
                     // The bar measures what packing saved: a stored member keeps an empty track, so a
                     // full bar never reads as a member that did not pack at all.
@@ -4093,7 +4093,7 @@ impl ExplorerGrid
 
     // Returns the facts written under the name of a tile, at the left: the year and length of a
     // film, the length of anything else that plays, how many items a folder holds.
-    mtd reading(entry: const *ExplorerEntry)->String
+    mtd reading(entry: *const ExplorerEntry)->String
     {
         var result: #returntype
         if .board == .Covers and not entry.albumTrack.isEmpty()
@@ -4239,13 +4239,13 @@ impl ExplorerGrid
 
     mtd startNameScroll()
     {
-        .stopTimer(&.nameTimer)
+        .stopTimer(ref .nameTimer)
         for scroll in .nameScrolls where scroll.endTick and scroll.tick
         {
             .invalidateRect(.nameScrollRect(scroll.row))
         }
 
-        Swag.init(&.nameScrolls, 1)
+        Swag.init(ref .nameScrolls, 1)
         if .rows or .board == .Album or not .isVisible() or .app().isReducedMotion()
         {
             return
@@ -4261,7 +4261,7 @@ impl ExplorerGrid
                 continue
             }
 
-            let name = safeMediaText(.tileName(&.explorer.entries[index]))
+            let name = safeMediaText(.tileName(ref .explorer.entries[index]))
             let end  = FileTile.nameScrollTicks(me, name, .tile.x, .explorer.entryIcon(index, .themeMetrics().chevron_Size))
             if not end
             {
@@ -4374,13 +4374,13 @@ impl IWnd for ExplorerGrid
 
         if not .isVisible() or .surface!.isMinimized or .app().isReducedMotion()
         {
-            Swag.init(&.nameScrolls, 1)
-            .stopTimer(&.nameTimer)
+            Swag.init(ref .nameScrolls, 1)
+            .stopTimer(ref .nameTimer)
             return
         }
 
         var moving = false
-        for &scroll in .nameScrolls where scroll.endTick
+        for ref scroll in .nameScrolls where scroll.endTick
         {
             let rect = .nameScrollRect(scroll.row)
             scroll.tick += scroll.step
@@ -4400,7 +4400,7 @@ impl IWnd for ExplorerGrid
 
         if not moving
         {
-            .stopTimer(&.nameTimer)
+            .stopTimer(ref .nameTimer)
         }
     }
 
@@ -4553,7 +4553,7 @@ impl IWnd for ExplorerGrid
     private mtd tileToolTip(row: u64)->String
     {
         let text   = appStrings()
-        let entry  = &.explorer.entries[.explorer.shown[row]]
+        let entry  = ref .explorer.entries[.explorer.shown[row]]
         var result = safeMediaText(.tileName(entry))
         result += Format.toString("\n%: %", text.explore_Type, entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File))
         if not entry.directory
@@ -4572,7 +4572,7 @@ impl IWnd for ExplorerGrid
         }
 
         var pluginIndex: u64
-        if not entry.directory and .explorer.window.index.namePlugin(entry.path, &pluginIndex)
+        if not entry.directory and .explorer.window.index.namePlugin(entry.path, ref pluginIndex)
         {
             result += Format.toString("\n%", .explorer.window.index.plugins[pluginIndex].displayName())
         }

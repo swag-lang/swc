@@ -13,8 +13,8 @@ func borrowedDequeEnds(values: Deque!{DequeBorrowedItem})->s32
 {
     let first = values.frontPtr()
     let last  = values.backPtr()
-    #assert(#typeof(first) == const *DequeBorrowedItem)
-    #assert(#typeof(last) == const *DequeBorrowedItem)
+    #assert(#typeof(first) == *const DequeBorrowedItem)
+    #assert(#typeof(last) == *const DequeBorrowedItem)
     return first.value * 10 + last.value
 }
 
@@ -40,7 +40,7 @@ func borrowedDequeEnds(values: Deque!{DequeBorrowedItem})->s32
     }
 }
 
-func assertDeque(values: Deque!{s32}, expected: const [..] s32)->bool
+func assertDeque(values: Deque!{s32}, expected: [..] const s32)->bool
 {
     if values.count != expected.count
     {
@@ -58,13 +58,13 @@ func assertDeque(values: Deque!{s32}, expected: const [..] s32)->bool
     return true
 }
 
-func assertConstDequeBorrow(values: const *Deque!{s32})->s32
+func assertConstDequeBorrow(values: *const Deque!{s32})->s32
 {
     var total = 0
-    for &item, index in values[]
+    for ref item, index in deref values
     {
-        #assert(#typeof(item) == const *s32)
-        total += item[] + cast(s32, index)
+        #assert(#typeof(item) == *const s32)
+        total += deref item + cast(s32, index)
     }
 
     return total
@@ -72,11 +72,11 @@ func assertConstDequeBorrow(values: const *Deque!{s32})->s32
 
 func assertMutableDequeBorrow(values: *Deque!{s32})
 {
-    for &item in values[]
+    for ref item in deref values
     {
         #assert(#typeof(item) == *s32)
-        item[] += 1
-        item[] -= 1
+        deref item += 1
+        deref item -= 1
     }
 }
 
@@ -90,8 +90,8 @@ func assertMutableDequeBorrow(values: *Deque!{s32})
 
     let expected: [4] s32 = [0, 1, 2, 3]
     Swag.require(assertDeque(values, expected))
-    Swag.require(assertConstDequeBorrow(&values) == 12)
-    assertMutableDequeBorrow(&values)
+    Swag.require(assertConstDequeBorrow(ref values) == 12)
+    assertMutableDequeBorrow(ref values)
     Swag.require(values.front() == 0 and values.back() == 3)
     values[1] = 10
     Swag.require(values[1] == 10)
@@ -200,14 +200,14 @@ func assertMutableDequeBorrow(values: *Deque!{s32})
             }
         }
 
-        let first    = &values[0]
-        let last     = &values[values.count - 1]
+        let first    = ref values[0]
+        let last     = ref values[values.count - 1]
         let capacity = values.capacity()
         Swag.require(values.frontPtr() == first)
         Swag.require(values.backPtr() == last)
         Swag.require(values.capacity() == capacity)
-        values.frontPtr()[] = 10
-        values.backPtr()[]  = 20
+        deref values.frontPtr() = 10
+        deref values.backPtr()  = 20
         Swag.require(values.popFront() == 10)
         Swag.require(values.popBack() == 20)
     }

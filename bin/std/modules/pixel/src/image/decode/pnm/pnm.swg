@@ -11,7 +11,7 @@ internal struct Decoder {}
 
 private struct Input
 {
-    source: const [..] u8
+    source: [..] const u8
     offset: u64
 }
 
@@ -95,7 +95,7 @@ impl Input
         return cast(string, .source[start until .offset])
     }
 
-    mtd readLine()->const [..] u8 fail
+    mtd readLine()->[..] const u8 fail
     {
         let start = .offset
         while .offset < .source.count and .source[.offset] != 10
@@ -210,7 +210,7 @@ private func decodeBitmap(input: *Input, image: *Image, binary: bool) fail
     }
 }
 
-private func(WIDE: bool) decodeSamples(input: *Input, image: *Image, maxValue: u32, binary: bool) fail
+private func decodeSamples!{WIDE: bool}(input: *Input, image: *Image, maxValue: u32, binary: bool) fail
 {
     let output        = image.pixels.storage()
     let height        = cast(u64, image.height)
@@ -224,7 +224,7 @@ private func(WIDE: bool) decodeSamples(input: *Input, image: *Image, maxValue: u
             let words = cast([*] u16, target)
             if binary
             {
-                let row = cast(const [*] u16, input.source.buffer + input.offset)
+                let row = cast([*] const u16, input.source.buffer + input.offset)
                 if maxValue == Swag.U16.Max
                 {
                     for sample in samplesPerRow
@@ -301,7 +301,7 @@ private func checkGeometry(width, height: u32, format: PixelFormat, options: Dec
 
 private func readPamField(line: *Input, field: *u32) fail
 {
-    if field[]
+    if deref field
     {
         fail InvalidFormatError{"Netpbm PAM header repeats a required field"}
     }
@@ -312,10 +312,10 @@ private func readPamField(line: *Input, field: *u32) fail
         fail InvalidFormatError{"Netpbm PAM header field requires one positive decimal value"}
     }
 
-    field[] = value
+    deref field = value
 }
 
-private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fail
+private func decodePam(buffer: [..] const u8, options: DecodeOptions)->Image fail
 {
     var input = Input{buffer, 0}
     var magic = Input{try input.readLine(), 0}
@@ -346,16 +346,16 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
             continue
 
         case "WIDTH":
-            try readPamField(&line, &width)
+            try readPamField(ref line, ref width)
 
         case "HEIGHT":
-            try readPamField(&line, &height)
+            try readPamField(ref line, ref height)
 
         case "DEPTH":
-            try readPamField(&line, &depth)
+            try readPamField(ref line, ref depth)
 
         case "MAXVAL":
-            try readPamField(&line, &maxValue)
+            try readPamField(ref line, ref maxValue)
 
         case "TUPLTYPE":
             if tuple.count
@@ -452,17 +452,17 @@ private func decodePam(buffer: const [..] u8, options: DecodeOptions)->Image fai
     var image = Image.create(imageWidth, imageHeight, format)
     if wide
     {
-        try decodeSamples!{true}(&input, &image, maxValue, true)
+        try decodeSamples!{true}(ref input, ref image, maxValue, true)
     }
     else
     {
-        try decodeSamples!{false}(&input, &image, maxValue, true)
+        try decodeSamples!{false}(ref input, ref image, maxValue, true)
     }
 
     return #move image
 }
 
-private func(SWAP: bool) scalePfm(source: const [*] u32, target: [*] f32, count: u64, factor: f32)
+private func scalePfm!{SWAP: bool}(source: [*] const u32, target: [*] f32, count: u64, factor: f32)
 {
     using Math.Simd
     var i: u64
@@ -498,7 +498,7 @@ private func(SWAP: bool) scalePfm(source: const [*] u32, target: [*] f32, count:
     }
 }
 
-private func decodePfm(buffer: const [..] u8, options: DecodeOptions)->Image fail
+private func decodePfm(buffer: [..] const u8, options: DecodeOptions)->Image fail
 {
     var input  = Input{buffer, 2}
     let width  = try input.readDecimal()
@@ -528,7 +528,7 @@ private func decodePfm(buffer: const [..] u8, options: DecodeOptions)->Image fai
 
     // PFM and Image both place the bottom row first.
     var image     = Image.create(imageWidth, imageHeight, format)
-    let source    = cast(const [*] u32, buffer.buffer + input.offset)
+    let source    = cast([*] const u32, buffer.buffer + input.offset)
     let target    = cast([*] u32, image.pixels.storage())
     let factor    = Math.abs(scale.value)
     let swapBytes = (scale.value > 0) != Core.BIG_ENDIAN
@@ -571,7 +571,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"Netpbm portable anymap", ".pnm;.pbm;.pgm;.ppm;.pam;.pfm"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         if buffer.count < 3 or
            buffer[0] != 'P' or
@@ -632,15 +632,15 @@ internal impl IImageDecoder for Decoder
         var image = Image.create(imageWidth, imageHeight, format)
         if bitmap
         {
-            try decodeBitmap(&input, &image, binary)
+            try decodeBitmap(ref input, ref image, binary)
         }
         else if wide
         {
-            try decodeSamples!{true}(&input, &image, maxValue, binary)
+            try decodeSamples!{true}(ref input, ref image, maxValue, binary)
         }
         else
         {
-            try decodeSamples!{false}(&input, &image, maxValue, binary)
+            try decodeSamples!{false}(ref input, ref image, maxValue, binary)
         }
 
         return #move image

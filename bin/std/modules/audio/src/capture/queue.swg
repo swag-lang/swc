@@ -177,7 +177,7 @@ impl CaptureQueue
     // The input is copied before return. A fully overlapping block is discarded. If the queue
     // is full, its oldest block is dropped; that loss appears as a gap on a later `pop`.
     // Invalid input or timestamps leave the queue and timeline unchanged.
-    mtd push(samples: const [..] s16, firstTick: u64)->SamplePlacement fail
+    mtd push(samples: [..] const s16, firstTick: u64)->SamplePlacement fail
     {
         if not samples.count or
            samples.count % .channels or
@@ -194,7 +194,7 @@ impl CaptureQueue
         }
 
         let frames    = samples.count / .channels
-        let placement = try capturePlacement(&.timeline, .idleSilent, frames, firstTick)
+        let placement = try capturePlacement(ref .timeline, .idleSilent, frames, firstTick)
 
         if not placement.acceptedFrames
         {
@@ -210,13 +210,13 @@ impl CaptureQueue
         }
 
         let tail = (.head + .count) % .slotCount
-        let slot = &.slots[tail]
+        let slot = ref .slots[tail]
         slot.startSample = placement.startSample
         slot.firstTick   = firstTick
         slot.frameCount  = cast(u32, placement.acceptedFrames)
         slot.generation  = .generation
         let offset = cast(u64, tail) * .blockFrames * .channels
-        Memory.copy(&.storage[offset], samples.buffer + placement.discardedFrames * .channels, placement.acceptedFrames * .channels * #sizeof(s16))
+        Memory.copy(ref .storage[offset], samples.buffer + placement.discardedFrames * .channels, placement.acceptedFrames * .channels * #sizeof(s16))
         .count      += 1
         .idleSilent = false
         return placement
@@ -234,7 +234,7 @@ impl CaptureQueue
         {
             let chunkFrames = Math.min(frameCount - frameOffset, .blockFrames)
             let tick        = try captureTickAt(firstTick, frameOffset, timeline.sampleRate, timeline.clockFrequency)
-            let placement   = try capturePlacement(&timeline, idleSilent, chunkFrames, tick)
+            let placement   = try capturePlacement(ref timeline, idleSilent, chunkFrames, tick)
             if placement.acceptedFrames
             {
                 idleSilent = false
@@ -262,7 +262,7 @@ impl CaptureQueue
 
         let slot   = .slots[.head]
         let offset = cast(u64, .head) * .blockFrames * .channels
-        samples.add(Swag.makeSlice(&.storage[offset], cast(u64, slot.frameCount) * .channels))
+        samples.add(Swag.makeSlice(ref .storage[offset], cast(u64, slot.frameCount) * .channels))
         info.startSample       = slot.startSample
         info.firstTick         = slot.firstTick
         info.frameCount        = slot.frameCount

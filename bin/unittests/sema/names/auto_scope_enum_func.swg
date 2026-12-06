@@ -13,7 +13,7 @@ enum OverFlags: u8
 func overload(_: s32, _: OverA)->s32 { return 10 }
 func overload(_: f32, _: OverB)->f32 { return 20.0 }
 func withFlags(e: OverFlags)->OverFlags { return e }
-func(T) addFlagsByUfcs(flags: *T, value: T) { flags[] |= value }
+func addFlagsByUfcs!{T}(flags: *T, value: T) { deref flags |= value }
 
 func semaTest001()
 {

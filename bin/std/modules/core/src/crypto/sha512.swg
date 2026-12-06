@@ -66,7 +66,7 @@ private func sha512ExtendPair(schedule: [*] u64, index: u64)->Math.Simd.U64x2
 }
 
 #[Swag.Inline]
-private func(Extend: bool) sha512SchedulePair(index: u64, schedule: [*] u64)->Math.Simd.U64x2
+private func sha512SchedulePair!{Extend: bool}(index: u64, schedule: [*] u64)->Math.Simd.U64x2
 {
     using Math
 
@@ -101,7 +101,7 @@ private const Sha512QuadConstants = #run
 
 // Words `4 * index` through `4 * index + 3` of both blocks fill two quads.
 #[Swag.Inline]
-private func(High: bool) loadSha512Quad(input: const [*] u8, index: u64)->Sha512Quad
+private func loadSha512Quad!{High: bool}(input: [*] const u8, index: u64)->Sha512Quad
 {
     const Swap: Sha512QuadBytes = [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8,
                                    7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8]
@@ -114,8 +114,8 @@ private func(High: bool) loadSha512Quad(input: const [*] u8, index: u64)->Sha512
         const Pattern: Sha512QuadWords = [0, 1, 8, 9, 2, 3, 10, 11]
     }
 
-    let first  = Swag.vecPermute(cast(const [*] Sha512QuadBytes, input)[index], Swap)
-    let second = Swag.vecPermute(cast(const [*] Sha512QuadBytes, input + Sha512BlockSize)[index], Swap)
+    let first  = Swag.vecPermute(cast([*] const Sha512QuadBytes, input)[index], Swap)
+    let second = Swag.vecPermute(cast([*] const Sha512QuadBytes, input + Sha512BlockSize)[index], Swap)
     return cast #bit (Sha512Quad, Swag.vecShuffle2(cast #bit (Sha512QuadWords, first), cast #bit (Sha512QuadWords, second), Pattern))
 }
 
@@ -157,7 +157,7 @@ private func sha512RoundSecond(a, b, c: u64)->u64
 // its constant-added word at `scheduled[2 * i]`. With `Extend`, the group first stores the four
 // quads it reads in `quads`, extending the window `q0` to `q7` whose oldest half alternates.
 #[Swag.Mixin]
-private func(Index: u64, Extend: bool) sha512QuadRoundGroup()
+private func sha512QuadRoundGroup!{Index: u64, Extend: bool}()
 {
     scope
     {
@@ -258,7 +258,7 @@ impl Sha512Core
         }
     }
 
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         var remaining = data.count
         if remaining == 0
@@ -318,7 +318,7 @@ impl Sha512Core
 
     // A fresh context leaves its block zero-initialized.
     #[Swag.Inline]
-    mtd computeFresh(data: const [..] u8)
+    mtd computeFresh(data: [..] const u8)
     {
         if data.count < 112
         {
@@ -382,7 +382,7 @@ impl Sha512Core
     }
 
     // The keyed prefix occupies one block and the outer input is one digest.
-    mtd(DigestWords: u64) finishHmacOuter(digest: const [*] u64)->const [*] u64
+    mtd finishHmacOuter!{DigestWords: u64}(digest: [*] const u64)->[*] const u64
     {
         const DigestSize   = DigestWords * #sizeof(u64)
         const LengthOffset = 112
@@ -434,7 +434,7 @@ impl Sha512Core
     }
 
     // Round `index` reads its constant-added word at `scheduled[2 * index]`.
-    mtd compressScheduled(scheduled: const [*] u64)
+    mtd compressScheduled(scheduled: [*] const u64)
     {
         loadRoundState()
         sha512QuadRoundGroup!{0, false}()
@@ -451,10 +451,10 @@ impl Sha512Core
     }
 
     // Compresses the first block while extending the schedules of both blocks into `quads`.
-    mtd compressBlockPair(input: const [*] u8, quads: [*] Sha512Quad)
+    mtd compressBlockPair(input: [*] const u8, quads: [*] Sha512Quad)
     {
-        let constants = cast(const [*] Sha512Quad, Sha512QuadConstants.buffer)
-        let scheduled = cast(const [*] u64, quads)
+        let constants = cast([*] const Sha512Quad, Sha512QuadConstants.buffer)
+        let scheduled = cast([*] const u64, quads)
         var q0        = loadSha512Quad!{false}(input, 0)
         var q1        = loadSha512Quad!{true}(input, 0)
         var q2        = loadSha512Quad!{false}(input, 1)
@@ -486,7 +486,7 @@ impl Sha512Core
         addRoundState()
     }
 
-    private mtd transformBlocks(buf: const [*] u8, blockCount = 1_u64)
+    private mtd transformBlocks(buf: [*] const u8, blockCount = 1_u64)
     {
         using Math
 
@@ -500,7 +500,7 @@ impl Sha512Core
             for pair in pairedCount / 2
             {
                 .compressBlockPair(buf + pair * 2 * Sha512BlockSize, quads.buffer)
-                .compressScheduled(cast(const [*] u64, quads.buffer) + 1)
+                .compressScheduled(cast([*] const u64, quads.buffer) + 1)
             }
 
             .countBlocks(pairedCount)
@@ -511,7 +511,7 @@ impl Sha512Core
         let schedule = words.buffer
         for block in pairedCount until blockCount
         {
-            let input = cast(const [*] u64, buf + block * Sha512BlockSize)
+            let input = cast([*] const u64, buf + block * Sha512BlockSize)
             for pair in Sha512ScheduleWords / 2
             {
                 let index     = pair * 2
@@ -524,7 +524,7 @@ impl Sha512Core
 
             // Rotate the roles of the locals through all eight positions.
             #[Swag.Mixin]
-            func(Index: u64, Extend: bool) compressGroup()
+            func compressGroup!{Index: u64, Extend: bool}()
             {
                 scope
                 {
@@ -580,7 +580,7 @@ impl Sha512Core
 }
 
 #[Swag.Inline]
-private func(Words: u64) truncateSha512Digest(state: const [*] u64)->[Words] u64
+private func truncateSha512Digest!{Words: u64}(state: [*] const u64)->[Words] u64
 {
     var digest: #returntype
     for index in Words
@@ -592,7 +592,7 @@ private func(Words: u64) truncateSha512Digest(state: const [*] u64)->[Words] u64
 }
 
 #[Swag.Inline]
-private func truncateSha512_224Digest(state: const [*] u64)->[7] u32
+private func truncateSha512_224Digest(state: [*] const u64)->[7] u32
 {
     var digest: #returntype
     for index in digest.count
@@ -613,22 +613,22 @@ public struct Sha512
 impl Sha512
 {
     #[Swag.Inline]
-    mtd finishHmacInner()->const [*] u64
+    mtd finishHmacInner()->[*] const u64
     {
         .core.finalizeBlocks()
         return .core.state.buffer
     }
 
     #[Swag.Inline]
-    mtd finishHmacOuter(digest: const [*] u64)->const [*] u64 => .core.finishHmacOuter!{8}(digest)
+    mtd finishHmacOuter(digest: [*] const u64)->[*] const u64 => .core.finishHmacOuter!{8}(digest)
 
     #[Swag.Inline]
-    mtd const hmacPrefixState()->const *[8] u64 => &.core.state
+    mtd const hmacPrefixState()->*const ([8] u64) => ref .core.state
 
     #[Swag.Inline]
-    mtd compressHmacDigestBlock(prefix: const *[8] u64, block: const [*] u8)->const [*] u64
+    mtd compressHmacDigestBlock(prefix: *const ([8] u64), block: [*] const u8)->[*] const u64
     {
-        .core.state = prefix[]
+        .core.state = deref prefix
         .core.transformBlocks(block)
         return .core.state.buffer
     }
@@ -643,7 +643,7 @@ public impl Sha512
     mtd reset() => .core.reset(Sha512DigestSize, 0)
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         if not .core.digestSize
         {
@@ -668,7 +668,7 @@ public impl Sha512
     }
 
     // Computes the SHA-512 digest of `data` in one operation.
-    func compute(data: const [..] u8)->Digest
+    func compute(data: [..] const u8)->Digest
     {
         var hash: Sha512
         hash.reset()
@@ -686,17 +686,17 @@ public struct Sha384
 impl Sha384
 {
     #[Swag.Inline]
-    mtd finishHmacInner()->const [*] u64
+    mtd finishHmacInner()->[*] const u64
     {
         .core.finalizeBlocks()
         return .core.state.buffer
     }
 
     #[Swag.Inline]
-    mtd finishHmacOuter(digest: const [*] u64)->const [*] u64 => .core.finishHmacOuter!{6}(digest)
+    mtd finishHmacOuter(digest: [*] const u64)->[*] const u64 => .core.finishHmacOuter!{6}(digest)
 
     #[Swag.Inline]
-    mtd const hmacPrefixState()->const *[8] u64 => &.core.state
+    mtd const hmacPrefixState()->*const ([8] u64) => ref .core.state
 }
 
 public impl Sha384
@@ -708,7 +708,7 @@ public impl Sha384
     mtd reset() => .core.reset(Sha384DigestSize, 1)
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         if not .core.digestSize
         {
@@ -734,7 +734,7 @@ public impl Sha384
     }
 
     // Computes the SHA-384 digest of `data` in one operation.
-    func compute(data: const [..] u8)->Digest
+    func compute(data: [..] const u8)->Digest
     {
         var hash: Sha384
         hash.reset()
@@ -758,7 +758,7 @@ public impl Sha512_224
     mtd reset() => .core.reset(Sha512_224DigestSize, 2)
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         if not .core.digestSize
         {
@@ -784,7 +784,7 @@ public impl Sha512_224
     }
 
     // Computes the SHA-512/224 digest of `data` in one operation.
-    func compute(data: const [..] u8)->Digest
+    func compute(data: [..] const u8)->Digest
     {
         var hash: Sha512_224
         hash.reset()
@@ -808,7 +808,7 @@ public impl Sha512_256
     mtd reset() => .core.reset(Sha512_256DigestSize, 3)
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         if not .core.digestSize
         {
@@ -834,7 +834,7 @@ public impl Sha512_256
     }
 
     // Computes the SHA-512/256 digest of `data` in one operation.
-    func compute(data: const [..] u8)->Digest
+    func compute(data: [..] const u8)->Digest
     {
         var hash: Sha512_256
         hash.reset()

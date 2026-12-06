@@ -14,13 +14,13 @@ struct ShelfBins
 #[Swag.Opaque]
 struct ReversedShelfBins
 {
-    source: const *ShelfBins
+    source: *const ShelfBins
 }
 
 impl ReversedShelfBins
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         #inject(stmt, item = .source.evening, index = 3_u64)
@@ -38,15 +38,15 @@ impl ShelfBins
     }
 
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
 
-            #inject(stmt, item = cast(*s32, &(me.morning)), index = 0_u64)
-            #inject(stmt, item = cast(*s32, &(me.lunch)), index = 1_u64)
-            #inject(stmt, item = cast(*s32, &(me.afternoon)), index = 2_u64)
-            #inject(stmt, item = cast(*s32, &(me.evening)), index = 3_u64)
+            #inject(stmt, item = cast(*s32, ref (me.morning)), index = 0_u64)
+            #inject(stmt, item = cast(*s32, ref (me.lunch)), index = 1_u64)
+            #inject(stmt, item = cast(*s32, ref (me.afternoon)), index = 2_u64)
+            #inject(stmt, item = cast(*s32, ref (me.evening)), index = 3_u64)
         }
         else
         {
@@ -68,7 +68,7 @@ impl ShelfBins
     }
 
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
 
@@ -116,11 +116,11 @@ func reverseCode(bins: ShelfBins)->s32
     Swag.require(countUnits(bins) == 20)
     Swag.require(reverseCode(bins) == 8642)
 
-    for &writeUnits, slot in bins
+    for ref writeUnits, slot in bins
     {
         if slot != 1_u64
         {
-            writeUnits[] += 3 + cast(s32, slot)
+            deref writeUnits += 3 + cast(s32, slot)
         }
     }
 

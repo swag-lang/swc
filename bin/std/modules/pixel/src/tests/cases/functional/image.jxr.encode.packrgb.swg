@@ -28,7 +28,7 @@ using Swag, Core
         let word    = packing == .Rgb101010
         Swag.require(decoded.width == rgb.width and decoded.height == rgb.height)
         Swag.require(decoded.pixelFormat == (word ? PixelFormat.RGB16 : PixelFormat.RGB8))
-        let output = cast(const [*]u16, decoded.pixels.storage())
+        let output = cast([*] const u16, decoded.pixels.storage())
         for i in rgb.byteCount
         {
             let maximum = word ? 1023_u32 : packing == .Rgb565 and i % 3 == 1 ? 63_u32 : 31_u32

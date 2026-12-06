@@ -56,7 +56,7 @@ try createEngine()
 defer destroyEngine()
 
 let sound = try SoundFile.load("assets/notify.wav")
-try Voice.play(&sound)
+try Voice.play(ref sound)
 ```
 
 Voices provide sample-frame seeking and an output-device playback cursor suitable for an

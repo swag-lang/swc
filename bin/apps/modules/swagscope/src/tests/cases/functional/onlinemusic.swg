@@ -12,10 +12,10 @@ using Core, Net, Pixel, Audio
     var search = MusicSearch{count: 1}
     search.groups.add(group)
     let tags = SoundTags{album: "A collaboration", artist: "Artist One & Artist Two"}
-    Swag.require(search.choose(&tags) == 0)
+    Swag.require(search.choose(ref tags) == 0)
     let compilation = SoundTags{album: "A collaboration", artist: "Guest Performer", albumArtist: "Artist One & Artist Two"}
-    Swag.require(search.choose(&compilation) == 0)
-    let local = localMusicSummary(&compilation)
+    Swag.require(search.choose(ref compilation) == 0)
+    let local = localMusicSummary(ref compilation)
     Swag.require(local.title == "A collaboration" and
                  local.artist == "Guest Performer" and
                  local.albumArtist == "Artist One & Artist Two" and
@@ -30,7 +30,7 @@ struct MusicServerFixture
     requests:      [3] String
 }
 
-func serveChosenMusic(thread: const *Threading.Thread)
+func serveChosenMusic(thread: *const Threading.Thread)
 {
     let fixture = cast(*MusicServerFixture, unwrap thread.userParam)
     var stream  = expect fixture.listener.accept()
@@ -48,10 +48,10 @@ func serveChosenMusic(thread: const *Threading.Thread)
 
     let body     = "{\"id\":\"48140466-cff6-3222-bd55-63c27e43190d\",\"title\":\"Discovery\",\"artist-credit\":[{\"name\":\"Daft Punk\"}]}"
     let response = Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n%", body.count, body)
-    sendMusicBytes(&stream, cast(const [..] u8, response.toString()))
+    sendMusicBytes(ref stream, cast([..] const u8, response.toString()))
 }
 
-func serveMusicRetry(thread: const *Threading.Thread)
+func serveMusicRetry(thread: *const Threading.Thread)
 {
     let fixture = cast(*MusicServerFixture, unwrap thread.userParam)
     for index in 2
@@ -71,13 +71,13 @@ func serveMusicRetry(thread: const *Threading.Thread)
 
         if index == 0
         {
-            sendMusicBytes(&stream, cast(const [..] u8, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+            sendMusicBytes(ref stream, cast([..] const u8, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
             continue
         }
 
         let body     = "{\"count\":1,\"release-groups\":[{\"id\":\"48140466-cff6-3222-bd55-63c27e43190d\",\"title\":\"Discovery\",\"artist-credit\":[{\"name\":\"Daft Punk\"}]}]}"
         let response = Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n%", body.count, body)
-        sendMusicBytes(&stream, cast(const [..] u8, response.toString()))
+        sendMusicBytes(ref stream, cast([..] const u8, response.toString()))
     }
 }
 
@@ -86,16 +86,16 @@ func serveMusicRetry(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MusicServerFixture{listener: &listener, port: endpoint.port}
+    var fixture  = MusicServerFixture{listener: ref listener, port: endpoint.port}
     var thread: Threading.Thread
-    expect thread.init(&serveMusicRetry, &fixture)
+    expect thread.init(ref serveMusicRetry, ref fixture)
     expect thread.start()
     let source = MusicSource{apiHost: "127.0.0.1", apiPort: endpoint.port, secure: false}
     let tags   = SoundTags{album: "Discovery", artist: "Daft Punk"}
     var error: Swag.Error
-    discard catch OnlineMusic.lookup(&tags, source) as error
+    discard catch OnlineMusic.lookup(ref tags, source) into error
     Swag.require(error.value() != null)
-    let music = expect OnlineMusic.lookup(&tags, source)
+    let music = expect OnlineMusic.lookup(ref tags, source)
     thread.wait()
     Swag.require(music.title == "Discovery" and fixture.requests[1].length > 0)
 }
@@ -106,28 +106,28 @@ func serveMusicRetry(thread: const *Threading.Thread)
     Swag.require(validMusicId(id) and not validMusicId("bad-id"))
     var choices: Array!{MusicChoice}
     var entry = ExplorerEntry{path: "C:/music/test.mp3", size: 10, creationStamp: 1, modifiedStamp: 2}
-    setMusicChoice(&choices, &entry, id)
-    Swag.require(musicChoiceId(choices.toSlice(), &entry) == id)
+    setMusicChoice(ref choices, ref entry, id)
+    Swag.require(musicChoiceId(choices.toSlice(), ref entry) == id)
     entry.modifiedStamp += 1
-    Swag.require(musicChoiceId(choices.toSlice(), &entry) == "")
-    setMusicChoice(&choices, &entry, "")
+    Swag.require(musicChoiceId(choices.toSlice(), ref entry) == "")
+    setMusicChoice(ref choices, ref entry, "")
     Swag.require(choices.isEmpty())
 
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MusicServerFixture{listener: &listener, port: endpoint.port}
+    var fixture  = MusicServerFixture{listener: ref listener, port: endpoint.port}
     var thread: Threading.Thread
-    expect thread.init(&serveChosenMusic, &fixture)
+    expect thread.init(ref serveChosenMusic, ref fixture)
     expect thread.start()
     let source = MusicSource{apiHost: "127.0.0.1", apiPort: endpoint.port, secure: false}
     let tags: SoundTags
-    var music  = expect OnlineMusic.lookup(&tags, source, chosenId: id)
+    var music  = expect OnlineMusic.lookup(ref tags, source, chosenId: id)
     thread.wait()
     Swag.require(music.id == id and music.artistText() == "Daft Punk")
     Swag.require(Utf8.contains(fixture.requests[0].toString(), "/ws/2/release-group/48140466-cff6-3222-bd55-63c27e43190d?"))
 }
 
-func sendMusicBytes(stream: *TcpStream, bytes: const [..] u8)
+func sendMusicBytes(stream: *TcpStream, bytes: [..] const u8)
 {
     var offset = 0_u64
     while offset < bytes.count
@@ -142,7 +142,7 @@ func sendMusicBytes(stream: *TcpStream, bytes: const [..] u8)
     }
 }
 
-func serveMusic(thread: const *Threading.Thread)
+func serveMusic(thread: *const Threading.Thread)
 {
     let fixture = cast(*MusicServerFixture, unwrap thread.userParam)
     for index in 3
@@ -163,15 +163,15 @@ func serveMusic(thread: const *Threading.Thread)
         if index == 1
         {
             let redirect = Format.toString("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:%/cover.jpg\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", fixture.port)
-            sendMusicBytes(&stream, cast(const [..] u8, redirect.toString()))
+            sendMusicBytes(ref stream, cast([..] const u8, redirect.toString()))
             continue
         }
 
         let json   = "{\"count\":1,\"release-groups\":[{\"id\":\"48140466-cff6-3222-bd55-63c27e43190d\",\"title\":\"Discovery\",\"first-release-date\":\"2001-03-12\",\"artist-credit\":[{\"name\":\"Daft Punk\",\"artist\":{\"name\":\"Daft Punk\"}}]}]}"
-        let body   = index == 0 ? cast(const [..] u8, json) : fixture.poster.toSlice()
+        let body   = index == 0 ? cast([..] const u8, json) : fixture.poster.toSlice()
         let header = Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n", body.count)
-        sendMusicBytes(&stream, cast(const [..] u8, header.toString()))
-        sendMusicBytes(&stream, body)
+        sendMusicBytes(ref stream, cast([..] const u8, header.toString()))
+        sendMusicBytes(ref stream, body)
     }
 }
 
@@ -189,7 +189,7 @@ func serveMusic(thread: const *Threading.Thread)
                     "//evil.example/image", "https://archive.org:81/image", "/bad%zz"]
     {
         var error: Swag.Error
-        discard catch coverRedirect(invalid, current, source) as error
+        discard catch coverRedirect(invalid, current, source) into error
         Swag.require(error.value() != null)
     }
 }
@@ -199,34 +199,34 @@ func serveMusic(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MusicServerFixture{listener: &listener, port: endpoint.port}
+    var fixture  = MusicServerFixture{listener: ref listener, port: endpoint.port}
     var image    = Image.create(8, 8, .RGB8)
     let encoded  = expect image.encode("cover.jpg")
     fixture.poster.add(unwrap encoded.toSlice())
     var thread: Threading.Thread
-    expect thread.init(&serveMusic, &fixture)
+    expect thread.init(ref serveMusic, ref fixture)
     expect thread.start()
 
     let source = MusicSource{apiHost: "127.0.0.1", apiPort: endpoint.port,
                              artHost: "127.0.0.1", artPort: endpoint.port, secure: false}
     let tags  = SoundTags{album: "Discovery", artist: "Daft Punk", year: "2001"}
-    var music = expect OnlineMusic.lookup(&tags, source)
+    var music = expect OnlineMusic.lookup(ref tags, source)
     let bytes = expect music.coverBytes(source)
     var cover = expect Image.decode("cover.jpg", bytes.toSlice())
     thread.wait()
     listener.close()
-    let reused = expect OnlineMusic.lookup(&tags, source)
+    let reused = expect OnlineMusic.lookup(ref tags, source)
     Swag.require(reused.id == music.id)
     let guest = SoundTags{album: "Discovery", artist: "Guest", albumArtist: "Daft Punk", year: "2001"}
-    Swag.require((expect OnlineMusic.lookup(&guest, source)).id == music.id)
+    Swag.require((expect OnlineMusic.lookup(ref guest, source)).id == music.id)
     let reusedCover = expect music.coverBytes(source)
     Swag.require(reusedCover.count == bytes.count)
     Swag.require(music.title == "Discovery" and cover.isValid())
     Swag.require(Utf8.contains(fixture.requests[0].toString(), "/ws/2/release-group/"))
     Swag.require(Utf8.contains(fixture.requests[1].toString(), "/front-250"))
     Swag.require(Utf8.contains(fixture.requests[2].toString(), "/cover.jpg"))
-    music.label(&cover, &tags)
-    let summary = MusicSummary.fromImage(&cover)
+    music.label(ref cover, ref tags)
+    let summary = MusicSummary.fromImage(ref cover)
     Swag.require(summary.title == "Discovery" and summary.artist == "Daft Punk")
-    Swag.require(cachedMediaIsFresh(&cover, Time.Timestamp.utcNow().ticks))
+    Swag.require(cachedMediaIsFresh(ref cover, Time.Timestamp.utcNow().ticks))
 }

@@ -51,7 +51,7 @@ impl CaptureHints
         if not screenRoom.isEmpty()
         {
             var origin = screenRoom.topLeft()
-            .surface?.screenToSurface(&origin)
+            .surface?.screenToSurface(ref origin)
             origin = parent.surfaceToLocal(origin)
             let scale = parent.deviceScale()
             bounds = {origin.x, origin.y, screenRoom.width / scale, screenRoom.height / scale}

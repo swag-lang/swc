@@ -34,7 +34,7 @@ struct WriteLayout
     bigEndian:             bool
 }
 
-func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
+func planWrite(source: *const Image, options: EncodeOptions)->WriteLayout fail
 {
     let depth = options.bitDepth
     if depth != 8 and depth != 10 and depth != 12 and depth != 16
@@ -99,7 +99,7 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
             WriteHeaderBytes + pitch * height, options.bigEndian}
 }
 
-func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
+func writeHeader(header: [*] u8, width, height: s32, layout: *const WriteLayout)
 {
     let big = layout.bigEndian
     Memory.set(header, 0, WriteHeaderBytes)
@@ -138,7 +138,7 @@ func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
     Dpx.save32(header + 1072, UndefinedFloat, big)
 }
 
-func expandBytes(source: const [*] u8, target: [*] u16, count: u64)
+func expandBytes(source: [*] const u8, target: [*] u16, count: u64)
 {
     using Math.Simd
     var i: u64
@@ -156,7 +156,7 @@ func expandBytes(source: const [*] u8, target: [*] u16, count: u64)
     }
 }
 
-func narrowWords(source: const [*] u16, target: [*] u8, count: u64)
+func narrowWords(source: [*] const u16, target: [*] u8, count: u64)
 {
     using Math.Simd
     var i: u64
@@ -174,7 +174,7 @@ func narrowWords(source: const [*] u16, target: [*] u8, count: u64)
     }
 }
 
-func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *WriteLayout)
+func writeRows!{Big: bool}(image: *const Image, target: [*] u8, layout: *const WriteLayout)
 {
     let height    = cast(u64, image.height)
     let stride    = cast(u64, image.rowStride)
@@ -210,7 +210,7 @@ func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *Wr
         {
             if not fromBytes
             {
-                narrowWords(cast(const [*] u16, source), row, count)
+                narrowWords(cast([*] const u16, source), row, count)
             }
             else if not blueFirst
             {
@@ -246,7 +246,7 @@ func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *Wr
             continue
         }
 
-        var words = cast(const [*] u16, source)
+        var words = cast([*] const u16, source)
         if fromBytes
         {
             expandBytes(source, expanded.storage(), count)
@@ -280,7 +280,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"Cineon - Kodak Cineon", ".cin"}
 
-    mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
     {
         var settings: EncodeOptions
         if options
@@ -290,19 +290,19 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"Cineon encoder options must be Cineon.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, options.buffer)[]
+            settings = deref cast(*const EncodeOptions, options.buffer)
         }
 
-        let layout = try planWrite(&img, settings)
+        let layout = try planWrite(ref img, settings)
         let bytes  = buf.reserveInPlace(layout.total)
-        writeHeader(bytes, img.width, img.height, &layout)
+        writeHeader(bytes, img.width, img.height, ref layout)
         if layout.bigEndian
         {
-            writeRows!{true}(&img, bytes + WriteHeaderBytes, &layout)
+            writeRows!{true}(ref img, bytes + WriteHeaderBytes, ref layout)
         }
         else
         {
-            writeRows!{false}(&img, bytes + WriteHeaderBytes, &layout)
+            writeRows!{false}(ref img, bytes + WriteHeaderBytes, ref layout)
         }
     }
 }

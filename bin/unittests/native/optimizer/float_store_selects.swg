@@ -16,7 +16,7 @@ func bounce(ps: [..] Particle)
 {
     for i in ps.count
     {
-        let p = &ps[i]
+        let p = ref ps[i]
         p.vy -= 0.01
         p.y  += p.vy
         if p.y < 0
@@ -32,7 +32,7 @@ func bounceRef(ps: [..] Particle)
 {
     for i in ps.count
     {
-        let p = &ps[i]
+        let p = ref ps[i]
         p.vy -= 0.01
         p.y  += p.vy
         if p.y < 0
@@ -48,7 +48,7 @@ func flip(ps: [..] Particle, k: f32)
 {
     for i in ps.count
     {
-        let p = &ps[i]
+        let p = ref ps[i]
         p.x += p.vx
         p.y += p.vy
         if k < 0
@@ -64,7 +64,7 @@ func flipRef(ps: [..] Particle, k: f32)
 {
     for i in ps.count
     {
-        let p = &ps[i]
+        let p = ref ps[i]
         p.x += p.vx
         p.y += p.vy
         if k < 0

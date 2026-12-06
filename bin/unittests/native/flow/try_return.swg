@@ -62,7 +62,7 @@ func tryReturnInnerOwned(x: u64)->TryReturnOwned fail
     return {tag: cast(u32, x)}
 }
 
-func tryReturnCode(err: any?)->s32
+func tryReturnCode(err: maybe any)->s32
 {
     if err is TryReturnError as error
     {
@@ -126,9 +126,9 @@ func tryReturnInHandler(x: u64)->u32 fail
     catch
     {
         return try tryReturnInner(x)
-    }
+    } as e
     {
-        tryReturnSeen = tryReturnCode(Swag.err)
+        tryReturnSeen = tryReturnCode(e)
     }
     return 100
 }
@@ -153,16 +153,16 @@ func tryReturnOwned(x: u64)->TryReturnOwned fail => try tryReturnInnerOwned(x)
     for 100
     {
         Swag.require(expect tryReturnBare(6) == 12)
-        discard catch tryReturnBare(9) { tryReturnSeen = tryReturnCode(Swag.err) }
+        discard catch tryReturnBare(9) as e { tryReturnSeen = tryReturnCode(e) }
         Swag.require(tryReturnSeen == 9)
 
         Swag.require(expect tryReturnBesideCatch(4) == 8)
-        discard catch tryReturnBesideCatch(5) { tryReturnSeen = tryReturnCode(Swag.err) }
+        discard catch tryReturnBesideCatch(5) as e { tryReturnSeen = tryReturnCode(e) }
         Swag.require(tryReturnSeen == 5)
 
         let parsed = expect tryReturnParsed(6)
         Swag.require(parsed.value == 6 and parsed.eat == 6 and not parsed.ovf)
-        discard catch tryReturnParsed(11) { tryReturnSeen = tryReturnCode(Swag.err) }
+        discard catch tryReturnParsed(11) as e { tryReturnSeen = tryReturnCode(e) }
         Swag.require(tryReturnSeen == 11)
         Swag.require(Swag.getContext().errorIndex == depth)
     }
@@ -173,13 +173,13 @@ func tryReturnOwned(x: u64)->TryReturnOwned fail => try tryReturnInnerOwned(x)
     let depth = Swag.getContext().errorIndex
     tryReturnCleanups = 0
     Swag.require(expect tryReturnClosedDefer(2) == 12)
-    discard catch tryReturnClosedDefer(3) { tryReturnSeen = tryReturnCode(Swag.err) }
+    discard catch tryReturnClosedDefer(3) as e { tryReturnSeen = tryReturnCode(e) }
     Swag.require(tryReturnSeen == 3)
     Swag.require(tryReturnCleanups == 2)
 
     tryReturnCleanups = 0
     Swag.require(expect tryReturnDefer(2) == 4)
-    discard catch tryReturnDefer(13) { tryReturnSeen = tryReturnCode(Swag.err) }
+    discard catch tryReturnDefer(13) as e { tryReturnSeen = tryReturnCode(e) }
     Swag.require(tryReturnSeen == 13)
     Swag.require(tryReturnCleanups == 20)
 
@@ -195,7 +195,7 @@ func tryReturnOwned(x: u64)->TryReturnOwned fail => try tryReturnInnerOwned(x)
 {
     let depth = Swag.getContext().errorIndex
     Swag.require(expect tryReturnCallsInlined(2) == 12)
-    discard catch tryReturnCallsInlined(3) { tryReturnSeen = tryReturnCode(Swag.err) }
+    discard catch tryReturnCallsInlined(3) as e { tryReturnSeen = tryReturnCode(e) }
     Swag.require(tryReturnSeen == 5)
 
     tryReturnDropped = 0
@@ -205,7 +205,7 @@ func tryReturnOwned(x: u64)->TryReturnOwned fail => try tryReturnInnerOwned(x)
         Swag.require(owned.tag == 4)
     }
     Swag.require(tryReturnDropped == 4)
-    discard catch tryReturnOwned(17) { tryReturnSeen = tryReturnCode(Swag.err) }
+    discard catch tryReturnOwned(17) as e { tryReturnSeen = tryReturnCode(e) }
     Swag.require(tryReturnSeen == 17)
     Swag.require(tryReturnDropped == 4)
     Swag.require(Swag.getContext().errorIndex == depth)

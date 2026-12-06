@@ -17,12 +17,12 @@ const ReferenceText = "RFC 1952 test payload\n"
 {
     var gzip: Gzip
     let decoded = expect gzip.decompress(ReferenceMember)
-    Swag.require(Slice.equals(decoded.toSlice(), cast(const [..] u8, ReferenceText)))
+    Swag.require(Slice.equals(decoded.toSlice(), cast([..] const u8, ReferenceText)))
 
     for size in ReferenceMember.count
     {
         var error: Swag.Error
-        discard catch gzip.decompress(ReferenceMember[until size]) as error
+        discard catch gzip.decompress(ReferenceMember[until size]) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -38,7 +38,7 @@ const ReferenceText = "RFC 1952 test payload\n"
     {
         member[index] ^= 0x20
         var error: Swag.Error
-        discard catch gzip.decompress(member.toSlice()) as error
+        discard catch gzip.decompress(member.toSlice()) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
         member[index] ^= 0x20
     }
@@ -61,13 +61,13 @@ const ReferenceText = "RFC 1952 test payload\n"
     let destination = output[1 until output.count - 1]
     let written     = expect gzip.decompressInto(destination, members.toSlice())
     Swag.require(written == Expected.count)
-    Swag.require(Slice.equals(destination, cast(const [..] u8, Expected)))
+    Swag.require(Slice.equals(destination, cast([..] const u8, Expected)))
     Swag.require(output[0] == 79 and output[output.count - 1] == 93)
     let decodedEmpty = expect gzip.decompress(empty.toSlice(), maxOutputSize: 0)
     Swag.require(decodedEmpty.count == 0)
 
     var intoError: Swag.Error
-    discard catch gzip.decompressInto(destination[until destination.count - 1], members.toSlice()) as intoError
+    discard catch gzip.decompressInto(destination[until destination.count - 1], members.toSlice()) into intoError
     Swag.require(intoError.value() is Errors.UnsupportedFormatError)
     Swag.require(output[0] == 79 and output[output.count - 1] == 93)
 }
@@ -80,21 +80,21 @@ const ReferenceText = "RFC 1952 test payload\n"
     members.add(compressed.toSlice())
     members.add(compressed.toSlice())
     var result: Array!{u8}
-    result.add(cast(const [..] u8, "prefix"))
+    result.add(cast([..] const u8, "prefix"))
 
     var limitError: Swag.Error
-    catch gzip.decompress(&result, members.toSlice(), maxOutputSize: ReferenceText.count) as limitError
+    catch gzip.decompress(ref result, members.toSlice(), maxOutputSize: ReferenceText.count) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
-    Swag.require(Slice.equals(result.toSlice(), cast(const [..] u8, "prefix")))
+    Swag.require(Slice.equals(result.toSlice(), cast([..] const u8, "prefix")))
 
     members[members.count - 8] ^= 0x80
     var checksumError: Swag.Error
-    catch gzip.decompress(&result, members.toSlice()) as checksumError
+    catch gzip.decompress(ref result, members.toSlice()) into checksumError
     Swag.require(checksumError.value() is Errors.InvalidFormatError)
-    Swag.require(Slice.equals(result.toSlice(), cast(const [..] u8, "prefix")))
+    Swag.require(Slice.equals(result.toSlice(), cast([..] const u8, "prefix")))
 
     var overlapError: Swag.Error
-    discard catch gzip.decompressInto(members.toSlice(), members.toSlice()) as overlapError
+    discard catch gzip.decompressInto(members.toSlice(), members.toSlice()) into overlapError
     Swag.require(overlapError.value() is Errors.BadParameterError)
 }
 
@@ -122,7 +122,7 @@ const ReferenceText = "RFC 1952 test payload\n"
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(4096, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: Swag.IAllocator = &scratch
+    let allocator: Swag.IAllocator = ref scratch
     Memory.withAllocator(allocator)
     {
         let fallback = expect gzip.compressParallel(data.toSlice(), .BestSpeed)

@@ -22,7 +22,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     var host: Testing.HeadlessHost
     host.setup(420, 100)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 420, 40})
+    let row   = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 420, 40})
     let combo = ComboBox.create(row)
     host.pump()
     let initial = combo.position.width
@@ -106,7 +106,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.setup(240, 80)
     host.setReducedMotion(false)
 
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.addItem("One")
     combo.setSelectedIndex(0, notify: false)
 
@@ -114,13 +114,13 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.app.notifyThemeChanged()
     host.notify(.ThemeChanged)
     combo.invalidate()
-    discard host.render(&host.root)
+    discard host.render(ref host.root)
 
     host.theme.setLight()
     host.app.notifyThemeChanged()
     host.notify(.ThemeChanged)
     combo.invalidate()
-    discard host.render(&host.root)
+    discard host.render(ref host.root)
 
     Swag.require(combo.aniBk.cur() == Color.fromVector4(combo.aniBk.destVec4))
     Swag.require(combo.aniBorder.cur() == Color.fromVector4(combo.aniBorder.destVec4))
@@ -133,7 +133,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 80)
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26}, mode: .Editable)
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26}, mode: .Editable)
     combo.addItem("One")
     combo.addItem("Two")
     combo.addItem("Three")
@@ -159,8 +159,8 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     ComboHeadlessChangedCount = 0
     ComboHeadlessLastIdx      = 0
 
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
-    combo.sigChanged += &comboHeadlessChanged
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
+    combo.sigChanged += ref comboHeadlessChanged
     combo.addItem("One", ComboHeadless_Item1)
     combo.addItem("Two", ComboHeadless_Item2)
     combo.addItem("Three", ComboHeadless_Item3)
@@ -199,7 +199,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.setup(240, 80)
     host.recordCommands()
 
-    let combo    = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo    = ComboBox.create(ref host.root, {20, 20, 160, 26})
     let expected = "ComboBox.Dynamic.Command.Identifier"
     var source   = Core.String.from(expected)
     combo.addItem("One", source.toString())
@@ -216,7 +216,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 80)
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.addItem("One")
     combo.addItem("Two")
     combo.setSelectedIndex(1)
@@ -233,7 +233,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 80)
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26}, null, ComboBoxMode.Editable)
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26}, null, ComboBoxMode.Editable)
     Swag.require(combo.editBox != null)
     combo.addItem("Alpha")
     combo.addItem("Beta")
@@ -251,7 +251,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.setup(240, 80)
     ComboHeadlessChangedCount = 0
 
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.addItem("One")
     combo.addItem("Two")
     combo.addSeparator()
@@ -288,7 +288,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 200)
-    let combo = ComboBox.create(&host.root, {20, 20, 160, 26})
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
     combo.addItem("One")
     combo.addItem("Two")
     host.focus(combo)
@@ -310,8 +310,8 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     var host: Testing.HeadlessHost
     host.setup(360, 180)
 
-    let document = RichEditCtrl.create(&host.root, {20, 20, 180, 100})
-    let combo    = ComboBox.create(&host.root, {220, 20, 120, 26})
+    let document = RichEditCtrl.create(ref host.root, {20, 20, 180, 100})
+    let combo    = ComboBox.create(ref host.root, {220, 20, 120, 26})
     document.setText("Document")
     combo.addItem("One")
     combo.addItem("Two")
@@ -319,7 +319,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.clickWnd(document)
     Swag.require(document.hasFocus())
     var comboPoint = combo.surfaceRect().center()
-    combo.surface!.surfaceToScreen(&comboPoint)
+    combo.surface!.surfaceToScreen(ref comboPoint)
     host.mouseDown(comboPoint)
     Swag.require(combo.hasFocus() and not combo.hasVisibleFocus())
     Swag.require(combo.popup != null)
@@ -346,8 +346,8 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     var host: Testing.HeadlessHost
     host.setup(360, 180)
 
-    let document = EditBox.create(&host.root, "Document", {20, 20, 180, 26})
-    let combo    = ComboBox.create(&host.root, {220, 20, 120, 26})
+    let document = EditBox.create(ref host.root, "Document", {20, 20, 180, 26})
+    let combo    = ComboBox.create(ref host.root, {220, 20, 120, 26})
     combo.addItem("One")
     combo.addItem("Two")
 
@@ -368,7 +368,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.setup(480, 120)
     defer host.shutdown()
 
-    with let combo = Gui.ComboBox.create(&host.root, {20, 20, 300, 32}, flags: .Segmented)
+    with let combo = Gui.ComboBox.create(ref host.root, {20, 20, 300, 32}, flags: .Segmented)
     {
         discard .addItem("Straight")
         discard .addItem("Curve")
@@ -376,11 +376,11 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     }
 
     var changes = 0
-    combo.sigChanged += func|changes = &changes|(_, _) { changes[] += 1 }
+    combo.sigChanged += func|changes = ref changes|(_, _) { deref changes += 1 }
 
     // The second half of the frame is the second segment.
     var pt = combo.localToSurface(Math.Point{225, 16})
-    combo.surface!.surfaceToScreen(&pt)
+    combo.surface!.surfaceToScreen(ref pt)
     host.click(pt)
     Swag.require(combo.selectedIndex == 1 and changes == 1)
 
@@ -388,7 +388,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.keyPress(.Left)
     Swag.require(combo.selectedIndex == 0 and changes == 2)
 
-    var image = host.render(&host.root)
+    var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }
 
@@ -397,7 +397,7 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
 {
     var host: Testing.HeadlessHost
     host.setup(480, 120)
-    let combo = ComboBox.create(&host.root, flags: .Segmented)
+    let combo = ComboBox.create(ref host.root, flags: .Segmented)
 
     let styles       = [FontFamilyStyle.Regular, FontFamilyStyle.Bold, FontFamilyStyle.Italic, FontFamilyStyle.BoldItalic]
     var contentWidth = 0_f32

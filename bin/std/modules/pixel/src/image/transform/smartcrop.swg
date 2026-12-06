@@ -100,7 +100,7 @@ impl Image
             {
                 let x0 = Math.max(0, x - radius)
                 let x1 = Math.min(w - 1, x + radius)
-                let S  = sumRect(&ii, w, h, x0, y0, x1 + 1, y1 + 1)
+                let S  = sumRect(ref ii, w, h, x0, y0, x1 + 1, y1 + 1)
                 let n  = cast(f32, ((x1 - x0 + 1) * (y1 - y0 + 1)))
                 dst[y * w + x] = cast(f32, (S / n))
             }
@@ -181,7 +181,7 @@ impl Image
     {
         var f   = {lum: lum, sat: sat}
         let mec = cast #unconst (*Image, me)
-        mec.visitPixels(&f)
+        mec.visitPixels(ref f)
         {
             let p      = image.pixelColor(x, y)
             let params = cast(*#decltype(f), unwrap userData)
@@ -206,7 +206,7 @@ impl Image
     func buildEdgeDistanceMap(edges: *Array!{f32}, w, h: s32)->Array!{f32}
     {
         // blur edge magnitude
-        let B = boxBlurViaIntegral(edges[], w, h, 3)
+        let B = boxBlurViaIntegral(deref edges, w, h, 3)
 
         // invert & gently sharpen far-from-edge regions
         var D: #returntype
@@ -271,7 +271,7 @@ impl Image
         var lum, sat: Array!{f32}
         lum.resize(N)
         sat.resize(N)
-        .extractLumSat(&lum, &sat)
+        .extractLumSat(ref lum, ref sat)
 
         // integral images of luminance for local contrast
         var ii, iiSq: Array!{f32}
@@ -296,7 +296,7 @@ impl Image
         var lumBlur = boxBlurViaIntegral(lum, w, h, 1)
         var edgeMag: Array!{f32}
         edgeMag.resize(N)
-        sobelMagFromLumBlur(&lumBlur, w, h, &edgeMag)
+        sobelMagFromLumBlur(ref lumBlur, w, h, ref edgeMag)
 
         // Downsampled local contrast (same as before)
         const R = SALIENCY_RADIUS
@@ -343,9 +343,9 @@ impl Image
         }
 
         // Normalize features, then combine
-        let {a: cLo, b: cHi} = estimatePercentiles(&contrast, N, 0.01, 0.99)
-        let {a: sLo, b: sHi} = estimatePercentiles(&sat, N, 0.01, 0.99)
-        let {a: eLo, b: eHi} = estimatePercentiles(&edgeMag, N, 0.01, 0.99)
+        let {a: cLo, b: cHi} = estimatePercentiles(ref contrast, N, 0.01, 0.99)
+        let {a: sLo, b: sHi} = estimatePercentiles(ref sat, N, 0.01, 0.99)
+        let {a: eLo, b: eHi} = estimatePercentiles(ref edgeMag, N, 0.01, 0.99)
 
         let cDen = Math.max(1e-6, cHi - cLo)
         let sDen = Math.max(1e-6, sHi - sLo)
@@ -395,7 +395,7 @@ impl Image
         var E: Array!{f32}
         if needEdges and opts.edgePenalty > 0.01
         {
-            E = buildEdgeDistanceMap(&Eedge, w, h)
+            E = buildEdgeDistanceMap(ref Eedge, w, h)
         }
         else
         {
@@ -429,9 +429,9 @@ impl Image
 
         with var ctx: #returntype
         {
-            .iiS     = &pack.iiS
-            .iiT     = &pack.iiT
-            .iiE     = &pack.iiE
+            .iiS     = ref pack.iiS
+            .iiT     = ref pack.iiT
+            .iiE     = ref pack.iiE
             .w       = w
             .h       = h
             .imgArea = imgArea
@@ -611,7 +611,7 @@ impl Image
         var pack = .buildFeaturePack(w, h, opts, (opts.edgePenalty > 0.01))
 
         let imgArea = cast(f32, (w * h))
-        var ctx     = prepareScoreCtx(w, h, &pack, imgArea, opts, 0.0)     // single-scale ignores shrink prior
+        var ctx     = prepareScoreCtx(w, h, ref pack, imgArea, opts, 0.0)     // single-scale ignores shrink prior
 
         var bestX, bestY   = 0
         var bestScore: f32 = -1.0e30
@@ -625,7 +625,7 @@ impl Image
         {
             for var x0 = 0; x0 <= maxX; x0 += stride
             {
-                let result = scoreWindow(&ctx, x0, y0, cropW, cropH)
+                let result = scoreWindow(ref ctx, x0, y0, cropW, cropH)
                 if result.score > bestScore + Math.ConstF32.Epsilon or (Math.abs(result.score - bestScore) <= Math.ConstF32.Epsilon and result.d2 < bestD2)
                 {
                     bestScore = result.score
@@ -645,7 +645,7 @@ impl Image
         {
             for x0 in rx0 to rx1
             {
-                let result = scoreWindow(&ctx, x0, y0, cropW, cropH)
+                let result = scoreWindow(ref ctx, x0, y0, cropW, cropH)
                 if result.score > bestScore + Math.ConstF32.Epsilon
                 {
                     bestScore = result.score
@@ -669,7 +669,7 @@ impl Image
         var pack = .buildFeaturePack(w, h, opts, true)
 
         let imgArea = cast(f32, (w * h))
-        var ctx     = prepareScoreCtx(w, h, &pack, imgArea, opts, cast(f32, opts.shrinkPrior))
+        var ctx     = prepareScoreCtx(w, h, ref pack, imgArea, opts, cast(f32, opts.shrinkPrior))
 
         let minArea = opts.minCoverage * imgArea
         let steps   = Math.clamp(opts.maxSearchSteps, 5, 20)
@@ -715,7 +715,7 @@ impl Image
             {
                 for var x0 = 0; x0 <= maxX; x0 += strideX
                 {
-                    let r = scoreWindow(&ctx, x0, y0, cw, ch)
+                    let r = scoreWindow(ref ctx, x0, y0, cw, ch)
                     if r.score > bestScore + Math.ConstF32.Epsilon or (Math.abs(r.score - bestScore) <= Math.ConstF32.Epsilon and r.d2 < bestCenterD2)
                     {
                         bestScore    = r.score
@@ -741,7 +741,7 @@ impl Image
 
         scope
         {
-            let rr = refinePosition(&ctx, bestX, bestY, bestW, bestH, 2)
+            let rr = refinePosition(ref ctx, bestX, bestY, bestW, bestH, 2)
             if rr.score > bestScore + Math.ConstF32.Epsilon
             {
                 bestScore    = rr.score
@@ -750,7 +750,7 @@ impl Image
                 bestCenterD2 = rr.d2
             }
 
-            let sr = tryScaledVariants(&ctx, aspect, imgAspect, bestX, bestY, bestW, bestH)
+            let sr = tryScaledVariants(ref ctx, aspect, imgAspect, bestX, bestY, bestW, bestH)
             if sr.score > bestScore + Math.ConstF32.Epsilon
             {
                 bestScore    = sr.score
@@ -761,7 +761,7 @@ impl Image
                 bestCenterD2 = sr.d2
             }
 
-            let rr2 = refinePosition(&ctx, bestX, bestY, bestW, bestH, 1)
+            let rr2 = refinePosition(ref ctx, bestX, bestY, bestW, bestH, 1)
             if rr2.score > bestScore + Math.ConstF32.Epsilon
             {
                 bestX = rr2.x
@@ -809,7 +809,7 @@ impl Image
 
         var ii   = buildIntegral(pack.sblur, w, h)
         let area = cast(f32, (rect.width * rect.height))
-        let sumS = sumRect(&ii, w, h, cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.right()), cast(s32, rect.bottom()))
+        let sumS = sumRect(ref ii, w, h, cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.right()), cast(s32, rect.bottom()))
         return sumS / area
     }
 
@@ -817,8 +817,8 @@ impl Image
     {
         let w    = .width, h = .height
         var pack = .buildFeaturePack(w, h, opts, true)
-        var ctx  = prepareScoreCtx(w, h, &pack, cast(f32, (w * h)), opts, cast(f32, opts.shrinkPrior))
-        let r    = scoreWindow(&ctx, cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.width), cast(s32, rect.height))
+        var ctx  = prepareScoreCtx(w, h, ref pack, cast(f32, (w * h)), opts, cast(f32, opts.shrinkPrior))
+        let r    = scoreWindow(ref ctx, cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.width), cast(s32, rect.height))
         return r.score
     }
 }

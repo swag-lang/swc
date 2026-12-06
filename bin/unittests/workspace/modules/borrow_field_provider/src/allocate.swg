@@ -6,6 +6,6 @@ func allocate(size: u64)->*void
 {
     var req: AllocatorRequest
     req.size = size
-    Swag.getContext().allocator!.alloc(&req)
+    Swag.getContext().allocator!.alloc(ref req)
     return unwrap req.address
 }

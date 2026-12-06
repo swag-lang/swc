@@ -134,9 +134,9 @@ impl IActionUI for ActionCopyPaste
             main.copyLibraryImage(capture.file)
 
         case .CopyAsImage:
-            catch capture.copyAll()
+            catch capture.copyAll() as e
             {
-                MessageDlg.error(unwrap main.surface, appStrings().msg_FailedCopyCapture, Swag.err)
+                MessageDlg.error(unwrap main.surface, appStrings().msg_FailedCopyCapture, e)
                 return true
             }
 

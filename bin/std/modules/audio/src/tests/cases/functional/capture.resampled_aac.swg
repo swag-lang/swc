@@ -14,8 +14,8 @@ using Swag, Core
     defer discard catch File.delete(path)
 
     var queue     = expect CaptureQueue.create(OutputRate, 2, 0, ClockRate, blockFrames: 1_024, slots: 8, tolerance: 0)
-    var feeder    = expect CaptureResampledFeeder.create(&queue, SourceRate)
-    var track     = expect CaptureAacTrack.create(&queue)
+    var feeder    = expect CaptureResampledFeeder.create(ref queue, SourceRate)
+    var track     = expect CaptureAacTrack.create(ref queue)
     var source:  [960 * 2] f32
     var encoded: Array!{u8}
     var file:    Array!{u8}
@@ -46,8 +46,8 @@ using Swag, Core
                                          0.07 * Math.sin(Math.ConstF64.TwoPi * 12_000.0 * time))
         }
 
-        expect feeder.pushFloat32(Swag.makeSlice(&source[0], source.count), firstTick, firstFrame)
-        while expect track.nextPacket(&encoded, &info)
+        expect feeder.pushFloat32(Swag.makeSlice(ref source[0], source.count), firstTick, firstFrame)
+        while expect track.nextPacket(ref encoded, ref info)
         {
             Swag.require(info.startSample == packets.count * 1_024)
             synthetic += info.syntheticFrames
@@ -58,7 +58,7 @@ using Swag, Core
     }
 
     expect feeder.finish()
-    while expect track.finish(&encoded, &info)
+    while expect track.finish(ref encoded, ref info)
     {
         Swag.require(info.startSample == packets.count * 1_024)
         synthetic += info.syntheticFrames
@@ -76,7 +76,7 @@ using Swag, Core
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, OutputRate, 2, packets.count * 1_024, packets.toSlice(), track.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

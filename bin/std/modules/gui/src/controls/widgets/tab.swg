@@ -52,7 +52,7 @@ struct TabItem
     public
     {
         using item:       Item            // Embedded label, icon, identifier, and user data.
-        readonly view:    *Wnd?           // Page view owned by the tab control, if any.
+        readonly view:    maybe *Wnd           // Page view owned by the tab control, if any.
         readonly visible: bool = true     // Whether this item appears in the bar and can be selected.
 
         // A reading after the label, such as how many things the page holds, set in the
@@ -99,8 +99,8 @@ struct Tab
     }
 
     // Bar layout and overflow state, recomputed by the layout pass.
-    buttonPopup:       *IconButton?           // Button that opens the overflow list.
-    popup:             *PopupListCtrl?        // Overflow list while it is open.
+    buttonPopup:       maybe *IconButton           // Button that opens the overflow list.
+    popup:             maybe *PopupListCtrl        // Overflow list while it is open.
     firstVisibleIndex: u32                    // First tab the bar can show.
     hotIndex:          u32 = Swag.U32.Max     // Tab under the mouse.
     barHeight:         f32                    // Height the bar measured for itself.
@@ -145,8 +145,8 @@ impl IWnd for Tab
         let rects   = .themeRects()
 
         // Item image
-        var subRect:       *ThemeImageRect?
-        var subRectBorder: *ThemeImageRect?
+        var subRect:       maybe *ThemeImageRect
+        var subRectBorder: maybe *ThemeImageRect
         var colorImg:      Color
         var colorText:     Color
         var colorBorder:   Color
@@ -171,13 +171,13 @@ impl IWnd for Tab
         case .Round:
             if idx == .selectedIndex
             {
-                subRect   = &rects.tabItem_RoundSelected
+                subRect   = ref rects.tabItem_RoundSelected
                 colorImg  = colors.tabItem_RoundSelected
                 colorText = colors.tabItem_SelectedText
             }
             else if idx == .hotIndex
             {
-                subRect   = &rects.tabItem_RoundHot
+                subRect   = ref rects.tabItem_RoundHot
                 colorImg  = colors.tabItem_RoundHot
                 colorText = colors.tabItem_HotText
             }
@@ -189,13 +189,13 @@ impl IWnd for Tab
         case .Button:
             if idx == .selectedIndex
             {
-                subRect   = &rects.tabItem_ButtonSelected
+                subRect   = ref rects.tabItem_ButtonSelected
                 colorImg  = colors.tabItem_ButtonSelected
                 colorText = colors.tabItem_SelectedText
             }
             else if idx == .hotIndex
             {
-                subRect   = &rects.tabItem_ButtonHot
+                subRect   = ref rects.tabItem_ButtonHot
                 colorImg  = colors.tabItem_ButtonHot
                 colorText = colors.tabItem_HotText
             }
@@ -207,24 +207,24 @@ impl IWnd for Tab
         case .PushButton:
             if idx == .selectedIndex
             {
-                subRect       = &rects.tabItem_PushButtonSelected
-                subRectBorder = &rects.tabItem_PushButtonBorder
+                subRect       = ref rects.tabItem_PushButtonSelected
+                subRectBorder = ref rects.tabItem_PushButtonBorder
                 colorImg      = colors.tabItem_PushButtonSelected
                 colorText     = colors.tabItem_PushButtonSelectedText
                 colorBorder   = colors.tabItem_PushButtonSelectedBorder
             }
             else if idx == .hotIndex
             {
-                subRect       = &rects.tabItem_PushButtonHot
-                subRectBorder = &rects.tabItem_PushButtonBorder
+                subRect       = ref rects.tabItem_PushButtonHot
+                subRectBorder = ref rects.tabItem_PushButtonBorder
                 colorImg      = colors.tabItem_PushButtonHot
                 colorText     = colors.tabItem_PushButtonHotText
                 colorBorder   = colors.tabItem_PushButtonHotBorder
             }
             else
             {
-                subRect       = &rects.tabItem_PushButtonBk
-                subRectBorder = &rects.tabItem_PushButtonBorder
+                subRect       = ref rects.tabItem_PushButtonBk
+                subRectBorder = ref rects.tabItem_PushButtonBorder
                 colorImg      = colors.tabItem_PushButtonBk
                 colorText     = colors.tabItem_PushButtonText
                 colorBorder   = colors.tabItem_PushButtonBorder
@@ -288,7 +288,7 @@ impl IWnd for Tab
 
         var format: RichStringFormat
         v.aniText.apply(me, colorText)
-        theme.setTextColors(&format, v.aniText.cur())
+        theme.setTextColors(ref format, v.aniText.cur())
         format.horzAlignment = .Center
         format.vertAlignment = .Center
         format.flags         = .Clip
@@ -297,7 +297,7 @@ impl IWnd for Tab
         // A count follows the label in the fixed-width face, the two centred together.
         if v.count.isEmpty()
         {
-            Theme.drawIconText(painter, labelPos, v.icon, &v.name, format, metrics.iconText_Margin)
+            Theme.drawIconText(painter, labelPos, v.icon, ref v.name, format, metrics.iconText_Margin)
         }
         else
         {
@@ -307,7 +307,7 @@ impl IWnd for Tab
             var words = labelPos
             words.x     = Math.round(labelPos.horzCenter() - (label + TabCountGap + count) * 0.5)
             words.width = label
-            Theme.drawIconText(painter, words, v.icon, &v.name, format, metrics.iconText_Margin)
+            Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
             painter.drawString(words.right() + TabCountGap, mono.opticalLineTop(labelPos.vertCenter()), v.count, mono, colors.faintText)
         }
 
@@ -337,8 +337,8 @@ impl IWnd for Tab
             switch .barForm
             {
             case .Flat:        painter.fillRect(clientRect, colors.tabBar_FlatBk)
-            case .FlatRound:   theme.drawSubRect(painter, clientRect, &rects.tabBar_FlatRoundBk, colors.tabBar_FlatBk)
-            case .Round:       theme.drawSubRect(painter, clientRect, &rects.tabBar_RoundBk, colors.tabBar_RoundBk)
+            case .FlatRound:   theme.drawSubRect(painter, clientRect, ref rects.tabBar_FlatRoundBk, colors.tabBar_FlatBk)
+            case .Round:       theme.drawSubRect(painter, clientRect, ref rects.tabBar_RoundBk, colors.tabBar_RoundBk)
             case .Transparent: break
             }
 
@@ -352,7 +352,7 @@ impl IWnd for Tab
         }
 
         // Paint border and back
-        var subRect: *ThemeImageRect?
+        var subRect: maybe *ThemeImageRect
         var colorBk: Color
 
         var clientRect = .clientRect()
@@ -360,11 +360,11 @@ impl IWnd for Tab
         switch .viewForm
         {
         case .Flat:
-            subRect = &rects.tabView_FlatBk
+            subRect = ref rects.tabView_FlatBk
             colorBk = colors.tabView_FlatBk
 
         case .Round:
-            subRect = &rects.tabView_RoundBk
+            subRect = ref rects.tabView_RoundBk
             colorBk = colors.tabView_RoundBk
 
         case .None:
@@ -907,7 +907,7 @@ impl Tab
 {
     // Creates an empty, keyboard-focusable tab control.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*Tab
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Tab
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{Tab}(parent, null, position, id)
@@ -1001,7 +1001,7 @@ impl Tab
     //
     // The first tab added becomes the selected one; the page of any later tab starts hidden.
     #[Swag.Discardable]
-    mtd addItem(name: string, icon: Icon = {}, view: *Wnd? = null)->*TabItem
+    mtd addItem(name: string, icon: Icon = {}, view: maybe *Wnd = null)->*TabItem
     {
         let isFirst = .selectedIndex == Swag.U32.Max
         if view
@@ -1052,7 +1052,7 @@ impl Tab
     // Sets a reading after a tab label, such as a count, or removes it with `null`.
     //
     // Resizes the tab bar to fit the new reading.
-    mtd setItemCount(index: u32, count: string?)
+    mtd setItemCount(index: u32, count: maybe string)
     {
         Swag.assert(index < .items.count)
         let item = unwrap .items[index]
@@ -1186,7 +1186,7 @@ impl Tab
         }
 
         let oldIndex = .selectedIndex
-        var oldView: *Wnd?
+        var oldView: maybe *Wnd
         if oldIndex < .items.count
         {
             let oldItem = unwrap .items[oldIndex]
@@ -1220,8 +1220,8 @@ impl Tab
         options.easing   = .EaseOut
         discard .app().animator.animateRectangleBorrowed(me,
                                                          AnimationChannel.from("Gui.Tab.SelectionRail"),
-                                                         &.selectionRail,
-                                                         &destination,
+                                                         ref .selectionRail,
+                                                         ref destination,
                                                          func|tab=me|(_, value)
                                                          {
                                                              tab.selectionRail = value
@@ -1235,7 +1235,7 @@ impl Tab
     }
 
     // Returns the selected item, or null when the control is empty.
-    mtd const selectedItem()->*TabItem?
+    mtd const selectedItem()->maybe *TabItem
     {
         if .selectedIndex >= .items.count
         {

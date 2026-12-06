@@ -6,7 +6,7 @@
     let saved = info.arguments
     defer info.arguments = saved
     let values: [6] string = ["", "two words", "a\"b", "tail\\", "\t", "café"]
-    info.arguments = Swag.makeSlice(&values[0], values.count)
+    info.arguments = Swag.makeSlice(ref values[0], values.count)
     let actual = Swag.args()
     Swag.assert(actual.count == values.count)
     for expected, index in values

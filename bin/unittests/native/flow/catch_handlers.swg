@@ -52,9 +52,9 @@ func handlerEnum()->HandlerEnum fail
 
 func handlerEarlyReturn(succeeds: bool)->s32
 {
-    let value = catch handlerValue(succeeds)
+    let value = catch handlerValue(succeeds) as e
     {
-        return -assume cast(HandlerError, Swag.err).code
+        return -assume cast(HandlerError, e).code
     }
     return value
 }
@@ -66,7 +66,7 @@ func handlerRequired(succeeds: bool)->RequiredResult
 
 func handlerRethrow() fail
 {
-    discard catch handlerValue(false) { fail Swag.err }
+    discard catch handlerValue(false) as e { fail e }
 }
 
 var HandlerDrops: s32
@@ -103,19 +103,19 @@ func handlerOwnedFailure() fail
 #test
 {
     var total  = 0
-    let first  = catch handlerValue(false) orelse assume cast(HandlerError, Swag.err).code
-    let second = catch handlerValue(false) orelse assume cast(HandlerError, Swag.err).code + 1
+    let first  = catch handlerValue(false) as e orelse assume cast(HandlerError, e).code
+    let second = catch handlerValue(false) as e orelse assume cast(HandlerError, e).code + 1
     Swag.require(first == 7 and second == 8)
 
     let error = 100
-    discard catch handlerValue(false)
+    discard catch handlerValue(false) as e
     {
-        total += assume cast(HandlerError, Swag.err).code
-        discard catch handlerValue(false)
+        total += assume cast(HandlerError, e).code
+        discard catch handlerValue(false) as ex
         {
-            total += assume cast(HandlerError, Swag.err).code
+            total += assume cast(HandlerError, ex).code
         }
-        total += assume cast(HandlerError, Swag.err).code
+        total += assume cast(HandlerError, e).code
     }
     Swag.require(error == 100 and total == 21)
 }
@@ -140,9 +140,9 @@ func handlerOwnedFailure() fail
 #test
 {
     var saved: Swag.Error
-    catch handlerRethrow()
+    catch handlerRethrow() as e
     {
-        saved.capture(Swag.err)
+        saved.capture(e)
     }
     let error = saved.value()
     Swag.require(error is HandlerError)
@@ -154,9 +154,9 @@ func handlerOwnedFailure() fail
 #test
 {
     var dropsInside = -1
-    catch handlerOwnedFailure()
+    catch handlerOwnedFailure() as e
     {
-        Swag.require(assume cast(HandlerOwnedError, Swag.err).code == 11)
+        Swag.require(assume cast(HandlerOwnedError, e).code == 11)
         defer dropsInside = HandlerDrops
     }
     Swag.require(dropsInside >= 0 and HandlerDrops == dropsInside + 1)
@@ -164,16 +164,16 @@ func handlerOwnedFailure() fail
 
 func handlerStoreInto(owner: *Swag.Error)
 {
-    catch handlerRethrow() as owner[]
+    catch handlerRethrow() into deref owner
 }
 
 #test
 {
     var owner: Swag.Error
     var value = -1
-    catch { value = try handlerValue(true) } as owner
+    catch { value = try handlerValue(true) } into owner
     Swag.require(value == 42 and owner.isEmpty())
-    catch { value = try handlerValue(false) } as owner
+    catch { value = try handlerValue(false) } into owner
     Swag.require(value == 42 and not owner.isEmpty())
 }
 
@@ -204,7 +204,7 @@ func handlerOwnerIndex()->u64
 {
     var owners: [1] Swag.Error
     HandlerOwnerEvaluations = 0
-    let value = catch handlerValue(false) as owners[handlerOwnerIndex()] orelse 17
+    let value = catch handlerValue(false) into owners[handlerOwnerIndex()] orelse 17
     Swag.require(value == 17 and HandlerOwnerEvaluations == 1)
     Swag.require(not owners[0].isEmpty())
 }
@@ -212,15 +212,15 @@ func handlerOwnerIndex()->u64
 #test
 {
     var error: Swag.Error
-    handlerStoreInto(&error)
+    handlerStoreInto(ref error)
     let caught = error.value()
     Swag.require(assume cast(HandlerError, caught).code == 7)
-    discard catch handlerValue(true) as error
+    discard catch handlerValue(true) into error
     Swag.require(error.isEmpty())
 
-    let value = catch handlerValue(false) as error orelse 17
+    let value = catch handlerValue(false) into error orelse 17
     Swag.require(value == 17 and not error.isEmpty())
-    catch handlerRethrow() as error
+    catch handlerRethrow() into error
     Swag.require(assume cast(HandlerError, error.value()).code == 7)
 }
 
@@ -229,12 +229,12 @@ func handlerOwnerIndex()->u64
     var owner: Swag.Error
     var handlers = 0
     catch {
-        discard catch handlerValue(false)
+        discard catch handlerValue(false) as e
         {
             handlers += 1
-            fail Swag.err
+            fail e
         }
-    } as owner
+    } into owner
     Swag.require(handlers == 1)
     Swag.require(assume cast(HandlerError, owner.value()).code == 7)
 }
@@ -243,8 +243,8 @@ func handlerOwnerIndex()->u64
 {
     var owner: Swag.Error
     catch {
-        catch { fail 19_s32 } { fail Swag.err }
-    } as owner
+        catch { fail 19_s32 } as e { fail e }
+    } into owner
     Swag.require(assume cast(s32, owner.value()) == 19)
 }
 
@@ -256,7 +256,7 @@ func handlerIdentity(value: s32)->s32 fail
 #test
 {
     var owner: Swag.Error
-    let value: s64 = catch handlerIdentity(catch handlerValue(false) { fail Swag.err }) as owner orelse 41
+    let value: s64 = catch handlerIdentity(catch handlerValue(false) as e { fail e }) into owner orelse 41
     Swag.require(value == 41)
     Swag.require(assume cast(HandlerError, owner.value()).code == 7)
 }

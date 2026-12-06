@@ -45,7 +45,7 @@ impl LoopEdgeGrid
         .horizontal.resize(cast(u64, columns) * rows)
     }
 
-    mtd(PerSegment: bool) recordBlock(x, y, columns, rows, transform: u32, chroma: bool)
+    mtd recordBlock!{PerSegment: bool}(x, y, columns, rows, transform: u32, chroma: bool)
     {
         let transformSize = PerSegment ? transform & LoopWidthMask : transform
         let segment       = PerSegment ? cast(u8, transform & ~cast(u32, LoopWidthMask)) : 0_u8

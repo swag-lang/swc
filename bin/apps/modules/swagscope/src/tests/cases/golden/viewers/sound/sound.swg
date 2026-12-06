@@ -17,9 +17,9 @@ using Core, Pixel, Gui, Audio, Viewers
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName.toString(), false)
+    let window = framedViewerWindow(ref host, fileName.toString(), false)
     let view   = assume cast(*Sound.Panel, window.instances[window.activeChoiceIndex].view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     finishWaveform(view)
 
     // Photographed mid-playback, with the tags a recording carries.
@@ -32,6 +32,6 @@ using Core, Pixel, Gui, Audio, Viewers
     view.invalidate()
     host.settleAnimations(window, 4)
 
-    var image = host.render(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.sound.ink")
+    var image = host.render(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.sound.ink")
 }

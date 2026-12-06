@@ -4,10 +4,10 @@ using Swag
 
 #[Extension, Swag.PlaceHolder]
 {
-    func glMultiDrawArraysIndirectCount(mode: GLenum, indirect: const *GLvoid?, drawcount: GLintptr, maxdrawcount: GLsizei, stride: GLsizei)
-    func glMultiDrawElementsIndirectCount(mode: GLenum, type: GLenum, indirect: const *GLvoid?, drawcount: GLintptr, maxdrawcount: GLsizei, stride: GLsizei)
+    func glMultiDrawArraysIndirectCount(mode: GLenum, indirect: maybe *const GLvoid, drawcount: GLintptr, maxdrawcount: GLsizei, stride: GLsizei)
+    func glMultiDrawElementsIndirectCount(mode: GLenum, type: GLenum, indirect: maybe *const GLvoid, drawcount: GLintptr, maxdrawcount: GLsizei, stride: GLsizei)
     func glPolygonOffsetClamp(factor: GLfloat, units: GLfloat, clamp: GLfloat)
-    func glSpecializeShader(shader: GLuint, pEntryPoint: const *GLchar?, numSpecializationConstants: GLuint, pConstantIndex: const *GLuint?, pConstantValue: const *GLuint?)
+    func glSpecializeShader(shader: GLuint, pEntryPoint: maybe *const GLchar, numSpecializationConstants: GLuint, pConstantIndex: maybe *const GLuint, pConstantValue: maybe *const GLuint)
 }
 
 const GL_CONTEXT_FLAG_NO_ERROR_BIT          = 0x00000008

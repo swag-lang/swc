@@ -25,38 +25,38 @@ func testMasterKey(seed: u8)->[Crypto.MasterKeySize] u8
     var nonce:  [Crypto.NonceSize] u8
     var cipher: [6] u8
     var tag:    [Crypto.TagSize] u8
-    expect Crypto.seal(&keys, 7, 11, plain, nonce, cipher, tag)
+    expect Crypto.seal(ref keys, 7, 11, plain, nonce, cipher, tag)
     Swag.require(not Slice.equals(cipher, plain))
 
     var opened: [6] u8
-    var authenticated = expect Crypto.open(&keys, 7, 11, nonce, cipher, tag, opened)
+    var authenticated = expect Crypto.open(ref keys, 7, 11, nonce, cipher, tag, opened)
     Swag.require(authenticated)
     Swag.require(Slice.equals(opened, plain))
 
     cipher[0]     ^= 1
-    authenticated = expect Crypto.open(&keys, 7, 11, nonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref keys, 7, 11, nonce, cipher, tag, opened)
     Swag.require(not authenticated)
     cipher[0]     ^= 1
     tag[Crypto.TagSize - 1] ^= 1
-    authenticated = expect Crypto.open(&keys, 7, 11, nonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref keys, 7, 11, nonce, cipher, tag, opened)
     Swag.require(not authenticated)
     tag[Crypto.TagSize - 1] ^= 1
     nonce[0]      ^= 1
-    authenticated = expect Crypto.open(&keys, 7, 11, nonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref keys, 7, 11, nonce, cipher, tag, opened)
     Swag.require(not authenticated)
     nonce[0]      ^= 1
-    authenticated = expect Crypto.open(&keys, 8, 11, nonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref keys, 8, 11, nonce, cipher, tag, opened)
     Swag.require(not authenticated)
-    authenticated = expect Crypto.open(&keys, 7, 12, nonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref keys, 7, 12, nonce, cipher, tag, opened)
     Swag.require(not authenticated)
 
     // Another master key never opens the same record.
     var otherKeys = expect Crypto.deriveKeys(testMasterKey(2))
-    authenticated = expect Crypto.open(&otherKeys, 7, 11, nonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref otherKeys, 7, 11, nonce, cipher, tag, opened)
     Swag.require(not authenticated)
 
     var shortNonce: [Crypto.NonceSize - 1] u8
-    authenticated = expect Crypto.open(&keys, 7, 11, shortNonce, cipher, tag, opened)
+    authenticated = expect Crypto.open(ref keys, 7, 11, shortNonce, cipher, tag, opened)
     Swag.require(not authenticated)
 
     keys.clear()
@@ -104,8 +104,8 @@ func testMasterKey(seed: u8)->[Crypto.MasterKeySize] u8
     // A key slot wraps the master key under the key derived once for the whole
     // slot area. Wrapped bytes never repeat because each slot draws a fresh nonce.
     let master        = testMasterKey(5)
-    let password      = cast(const [..] u8, "slot password")
-    let wrongPassword = cast(const [..] u8, "slot passwore")
+    let password      = cast([..] const u8, "slot password")
+    let wrongPassword = cast([..] const u8, "slot passwore")
     let salt: [Crypto.SaltSize] u8 = [11]
     var slotKey       = expect Crypto.deriveSlotKey(password, salt)
     var wrongSlotKey  = expect Crypto.deriveSlotKey(wrongPassword, salt)
@@ -156,8 +156,8 @@ func testMasterKey(seed: u8)->[Crypto.MasterKeySize] u8
 {
     // Version 1 uses one fixed KDF profile. Derivation is reproducible and both
     // the password and the common salt contribute to the resulting key.
-    let password = cast(const [..] u8, "profiles")
-    let differentPassword = cast(const [..] u8, "profilet")
+    let password = cast([..] const u8, "profiles")
+    let differentPassword = cast([..] const u8, "profilet")
     let salt: [Crypto.SaltSize] u8 = [17]
     let differentSalt: [Crypto.SaltSize] u8 = [18]
 

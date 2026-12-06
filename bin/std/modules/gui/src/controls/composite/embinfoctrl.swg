@@ -42,7 +42,7 @@ struct InfoBar
         }
     }
 
-    timer:      *Timer?     // Active auto-dismiss timer.
+    timer:      maybe *Timer     // Active auto-dismiss timer.
     ground:     Color       // Tinted ground of the current kind, painted on the control corner.
     dismissing: bool        // Whether the bar is leaving: its words fade, then its height closes.
 }
@@ -130,7 +130,7 @@ impl InfoBar
     // [[Gui.InfoBarFlags.Bottom]] docks the bar at the bottom instead. `height` is in logical
     // units, and `autoDismissDelay` applies with [[Gui.InfoBarFlags.AutoDismiss]].
     #[Swag.Discardable]
-    func create(parent: *Wnd, message: string?, kind: InfoBarKind, flags = InfoBarFlags.None, height: f32 = 40, autoDismissDelay: Time.Duration = 4_s)->*InfoBar
+    func create(parent: *Wnd, message: maybe string, kind: InfoBarKind, flags = InfoBarFlags.None, height: f32 = 40, autoDismissDelay: Time.Duration = 4_s)->*InfoBar
     {
         Swag.assert(parent != null)
         Swag.assert(height > 0, "information bar height must be positive")
@@ -182,7 +182,7 @@ impl InfoBar
         // A notice opens its own height, then its words fade in.
         if parent.surface and not parent.app().isReducedMotion()
         {
-            let animator = &parent.app().animator
+            let animator = ref parent.app().animator
             bar.resize(bar.position.width, 0, false)
             bar.label.setPresentationOpacity(0)
             discard animator.animateLayoutHeight(bar, height)
@@ -198,7 +198,7 @@ impl InfoBar
     }
 
     // Changes the displayed message.
-    mtd setText(message: string?)
+    mtd setText(message: maybe string)
     {
         .label.setText(message)
     }
@@ -244,7 +244,7 @@ impl InfoBar
         }
 
         let metrics  = .themeMetrics()
-        let animator = &.app().animator
+        let animator = ref .app().animator
         animator.cancel(.label, AnimationChannel.from("Gui.Notice.Words"))
         animator.cancel(me, AnimationChannel.from("Gui.Layout.Height"))
 

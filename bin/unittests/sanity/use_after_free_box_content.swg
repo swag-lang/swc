@@ -16,7 +16,7 @@ struct BoxItem
 
 struct BoxOwner
 {
-    item:  *BoxItem?
+    item:  maybe *BoxItem
     count: s32
 }
 
@@ -25,7 +25,7 @@ func boxAlloc(size: u64)->*void
 {
     var request: AllocatorRequest
     request.size = size
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
     return unwrap request.address
 }
 
@@ -35,7 +35,7 @@ func boxFree(pointer: *void, size: u64)
     var request: AllocatorRequest
     request.address = pointer
     request.size    = size
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
@@ -43,12 +43,12 @@ func boxNewItem()->*BoxItem => cast(*BoxItem, boxAlloc(#sizeof(BoxItem)))
 
 // Releases the item the box holds, then empties the box.
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
-func boxStop(box: *(*BoxItem?))
+func boxStop(box: *maybe *BoxItem)
 {
-    if let item = box[]
+    if let item = deref box
     {
         boxFree(item, #sizeof(BoxItem))
-        box[] = null
+        deref box = null
     }
 }
 
@@ -56,19 +56,19 @@ impl BoxOwner
 {
     // The same release, read straight through the box.
     #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
-    mtd stop(field: *(*BoxItem?))
+    mtd stop(field: *maybe *BoxItem)
     {
-        if field[]
+        if deref field
         {
-            boxFree(unwrap field[], #sizeof(BoxItem))
+            boxFree(unwrap deref field, #sizeof(BoxItem))
         }
-        field[] = null
+        deref field = null
     }
 
     #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
     mtd finish()
     {
-        .stop(&.item)
+        .stop(ref .item)
     }
 }
 
@@ -84,7 +84,7 @@ impl BoxOwner
     Swag.require(owner.item == null)
 
     owner.item = boxNewItem()
-    boxStop(&owner.item)
+    boxStop(ref owner.item)
     owner.count = 2
     Swag.require(owner.count == 2)
     Swag.require(owner.item == null)
@@ -95,8 +95,8 @@ impl BoxOwner
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {
-    var item: *BoxItem? = boxNewItem()
-    boxStop(&item)
+    var item: maybe *BoxItem = boxNewItem()
+    boxStop(ref item)
     Swag.require(item == null)
 
     var owner: BoxOwner
@@ -113,8 +113,8 @@ func boxReadOldCopy()->s32
 {
     let item = boxNewItem()
     item.value = 4
-    var box: *BoxItem? = item
-    boxStop(&box)         // swc-expected-note {{sanity_note_pointer_released_here}}
+    var box: maybe *BoxItem = item
+    boxStop(ref box)         // swc-expected-note {{sanity_note_pointer_released_here}}
     return item.value     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
@@ -126,7 +126,7 @@ func boxReadOldCopy()->s32
 
 // Releasing the box itself still releases the storage the caller passed.
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
-func boxFreeBox(box: *(*BoxItem?))
+func boxFreeBox(box: *maybe *BoxItem)
 {
     boxFree(box, #sizeof(*BoxItem))
 }
@@ -134,23 +134,23 @@ func boxFreeBox(box: *(*BoxItem?))
 #[Swag.Sanity(.Lifecycle, true)]
 func boxFreeLocalBox()
 {
-    var box: *BoxItem? = null     // swc-expected-note {{sema_note_borrow_source_declared_here}}
-    boxFreeBox(&box)     // swc-expected-error {{sanity_err_free_borrowed}}
+    var box: maybe *BoxItem = null     // swc-expected-note {{sema_note_borrow_source_declared_here}}
+    boxFreeBox(ref box)     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 #[Swag.NoInline]
-func boxStopWrapper(box: *(*BoxItem?)) => boxStop(box)
+func boxStopWrapper(box: *maybe *BoxItem) => boxStop(box)
 
 #[Swag.NoInline]
-func boxStopOuter(box: *(*BoxItem?)) => boxStopWrapper(box)
+func boxStopOuter(box: *maybe *BoxItem) => boxStopWrapper(box)
 
 #[Swag.Sanity(.Lifecycle, true)]
 func boxReadOldCopyThroughWrappers()->s32
 {
     let item = boxNewItem()
     item.value = 5
-    var box: *BoxItem? = item
-    boxStopOuter(&box)     // swc-expected-note {{sanity_note_pointer_released_here}}
+    var box: maybe *BoxItem = item
+    boxStopOuter(ref box)     // swc-expected-note {{sanity_note_pointer_released_here}}
     return item.value      // swc-expected-error {{sanity_err_use_after_free}}
 }
 
@@ -164,11 +164,11 @@ func boxReadOldCopyThroughWrappers()->s32
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {
-    var box: *BoxItem? = boxNewItem()
-    boxStopOuter(&box)
+    var box: maybe *BoxItem = boxNewItem()
+    boxStopOuter(ref box)
     Swag.require(box == null)
     box       = boxNewItem()
     box.value = 6
     Swag.require(box.value == 6)
-    boxStopOuter(&box)
+    boxStopOuter(ref box)
 }

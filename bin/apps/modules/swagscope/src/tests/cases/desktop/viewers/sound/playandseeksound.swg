@@ -22,13 +22,13 @@ using Core, Gui, Pixel, Audio, Viewers
     let player = assume cast(*Sound.Panel, window.currentView)
     Swag.require(player.engineReady and player.playButton.isEnabled())
 
-    var input = Testing.DesktopInput.create(&journey.app, journey.surface)
-    input.click(&player.playButton.wnd)
+    var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
+    input.click(ref player.playButton.wnd)
     journey.waitFor("native playback", func|player|()->bool => player.playing)
-    input.click(&player.muteButton.wnd)
+    input.click(ref player.muteButton.wnd)
     journey.waitFor("native mute", func|player|()->bool => player.muted and player.muteButton.isChecked)
-    input.click(&player.forwardButton.wnd)
+    input.click(ref player.forwardButton.wnd)
     journey.waitFor("native forward seek", func|player|()->bool => player.elapsed > 0)
-    input.click(&player.stopButton.wnd)
+    input.click(ref player.stopButton.wnd)
     journey.waitFor("native stop", func|player|()->bool => not player.playing and player.elapsed == 0)
 }

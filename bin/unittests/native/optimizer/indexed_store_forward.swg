@@ -44,8 +44,8 @@ func fill(cells: [*] Cell, count: u64)
     var other: [6] Cell
 
     // Distinct arrays: every reload sees the value stored through `cells`.
-    fill(&cells[0], 6)
-    update(&cells[0], &other[0], 6)
+    fill(ref cells[0], 6)
+    update(ref cells[0], ref other[0], 6)
     for i in 6
     {
         let n = cast(s32, i)
@@ -59,8 +59,8 @@ func fill(cells: [*] Cell, count: u64)
     }
 
     // The same array twice: the store through `other` replaces the field.
-    fill(&cells[0], 6)
-    update(&cells[0], &cells[0], 6)
+    fill(ref cells[0], 6)
+    update(ref cells[0], ref cells[0], 6)
     for i in 6
     {
         let n = cast(s32, i)

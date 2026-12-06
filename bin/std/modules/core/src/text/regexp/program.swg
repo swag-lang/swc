@@ -81,7 +81,7 @@ impl Program
     // The reverse form matches the same language read backwards; it exists so a search can
     // find where a match starts once the forward pass has found where it ends. It carries no
     // capture slots, since nothing reads captures from it.
-    func compile(ast: const *Ast, reverse: bool, rootNode = NoNode)->Program fail
+    func compile(ast: *const Ast, reverse: bool, rootNode = NoNode)->Program fail
     {
         var result: #returntype
 
@@ -136,7 +136,7 @@ impl Program
     // Emission runs backwards, from the end of the pattern towards its start, so every
     // instruction already knows where it continues and nothing has to be patched later. The
     // two repetition forms that need a cycle are the only exception.
-    mtd emit(ast: const *Ast, node: u32, next: u32)->u32 fail
+    mtd emit(ast: *const Ast, node: u32, next: u32)->u32 fail
     {
         let current = ast.nodes[node]
 
@@ -149,7 +149,7 @@ impl Program
             return .emitLiteral(current.value, next)
 
         case .Class:
-            return .emitClass(&ast.classes[current.classIndex], next)
+            return .emitClass(ref ast.classes[current.classIndex], next)
 
         case .Assert:
 
@@ -245,12 +245,12 @@ impl Program
     // The one-byte sequences — the ASCII part of the class — are not part of that alternation:
     // they become one set instruction, so that reading a byte against them costs one bit test
     // whatever the class looks like.
-    mtd emitClass(value: const *RuneClass, next: u32)->u32
+    mtd emitClass(value: *const RuneClass, next: u32)->u32
     {
         var sequences: Array!{ByteSequence}
-        for &r in value.ranges
+        for ref r in value.ranges
         {
-            appendUtf8Sequences(&sequences, r.lo, r.hi)
+            appendUtf8Sequences(ref sequences, r.lo, r.hi)
         }
 
         if sequences.isEmpty()
@@ -263,7 +263,7 @@ impl Program
         var singles = 0_u32
         var longer: Array!{ByteSequence}
 
-        for &seq in sequences
+        for ref seq in sequences
         {
             if seq.count != 1
             {
@@ -337,7 +337,7 @@ impl Program
 
     // Emits a repetition. The counted forms unroll, which is what keeps the machine free of
     // counters: a program is a graph of positions, and every engine is a walk over it.
-    mtd emitRepeat(ast: const *Ast, node: u32, next: u32)->u32 fail
+    mtd emitRepeat(ast: *const Ast, node: u32, next: u32)->u32 fail
     {
         let current = ast.nodes[node]
         let child   = ast.kids[current.first]
@@ -479,7 +479,7 @@ impl Program
             var reachesMatch = false
             seen.fill(false)
 
-            if not .closeOverKeepingMatch(roots.toSlice(), &reachable, &seen, &reachesMatch)
+            if not .closeOverKeepingMatch(roots.toSlice(), ref reachable, ref seen, ref reachesMatch)
             {
                 return false
             }
@@ -507,7 +507,7 @@ impl Program
                     return false
                 }
 
-                me.addAcceptedBytes(pc, &set, &added)
+                me.addAcceptedBytes(pc, ref set, ref added)
             }
 
             sets.add(set)
@@ -519,7 +519,7 @@ impl Program
     }
 
     // The same walk as 'closeOver', but a match is reported rather than refused.
-    mtd const closeOverKeepingMatch(roots: const [..] u32, out: *Array!{u32}, seen: *Array!{bool}, reachesMatch: *bool)->bool
+    mtd const closeOverKeepingMatch(roots: [..] const u32, out: *Array!{u32}, seen: *Array!{bool}, reachesMatch: *bool)->bool
     {
         var stack: Array!{u32}
         stack.add(roots)
@@ -547,7 +547,7 @@ impl Program
                 out.add(pc)
 
             case .Match:
-                reachesMatch[] = true
+                deref reachesMatch = true
 
             default:
 
@@ -579,7 +579,7 @@ impl Program
         {
             var reachable: Array!{u32}
             seen.fill(false)
-            if not .closeOver(roots.toSlice(), &reachable, &seen)
+            if not .closeOver(roots.toSlice(), ref reachable, ref seen)
             {
                 return
             }
@@ -593,11 +593,11 @@ impl Program
             var count = 0_u32
             for pc in reachable
             {
-                me.addAcceptedBytes(pc, &set, &count)
+                me.addAcceptedBytes(pc, ref set, ref count)
             }
 
             sets.add(set)
-            scores.add(setScore(&set))
+            scores.add(setScore(ref set))
             counts.add(count)
 
             roots.clear()
@@ -612,7 +612,7 @@ impl Program
     //
     // Returns false when the walk meets the end of a match or a backreference, which is where
     // the caller must stop: nothing is required of the offsets beyond it.
-    mtd const closeOver(roots: const [..] u32, out: *Array!{u32}, seen: *Array!{bool})->bool
+    mtd const closeOver(roots: [..] const u32, out: *Array!{u32}, seen: *Array!{bool})->bool
     {
         var stack: Array!{u32}
         stack.add(roots)
@@ -658,7 +658,7 @@ impl Program
         var boundary: [257] bool
         boundary[0] = true
 
-        for &inst in .insts
+        for ref inst in .insts
         {
             if inst.kind == InstKind.ByteRange
             {
@@ -764,7 +764,7 @@ impl Program
             }
         }
 
-        added[] += set.members - before
+        deref added += set.members - before
     }
 }
 
@@ -782,7 +782,7 @@ func isWordByte(value: u8)->bool
 //
 // A word boundary reads scalar values, not bytes: the letters outside ASCII are word
 // characters, so `\bcat\b` must not match inside a word that begins with one.
-func assertionHolds(kind: AssertKind, hay: const [..] u8, pos: u64)->bool
+func assertionHolds(kind: AssertKind, hay: [..] const u8, pos: u64)->bool
 {
     let count = hay.count
 

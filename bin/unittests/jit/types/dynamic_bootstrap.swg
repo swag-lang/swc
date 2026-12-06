@@ -21,7 +21,7 @@ impl IDynamicBootstrapReader for DynamicBootstrapReader
 func dynamicBootstrapValue()->s32
 {
     var boxed: any = 42_s32
-    return (catch cast(const *s32?, boxed) orelse null)![]
+    return deref unwrap (catch cast(maybe *const s32, boxed) orelse null)
 }
 
 const dynamicBootstrapResult = #run dynamicBootstrapValue()

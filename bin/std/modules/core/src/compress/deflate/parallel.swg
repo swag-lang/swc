@@ -3,7 +3,7 @@
 
 const MaxDeflateFragments = 8_u64
 
-func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel, allocator: Swag.IAllocator?)->u64
+func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel, allocator: maybe Swag.IAllocator)->u64
 {
     const FragmentBytes = 512_u64 * 1024
     let allocatorType: typeinfo = Swag.Allocator
@@ -20,7 +20,7 @@ func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel, allocator:
     return Math.min(MaxDeflateFragments, (size - 1) / FragmentBytes + 1)
 }
 
-func encodeDeflateFragments(parts: *[MaxDeflateFragments] Array!{u8}, buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy, count: u64, allocator: Swag.IAllocator) fail
+func encodeDeflateFragments(parts: *[MaxDeflateFragments] Array!{u8}, buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy, count: u64, allocator: Swag.IAllocator) fail
 {
     let chunk = (buffer.count - 1) / count + 1
     try parallel for |parts, buffer, level, strategy, count, chunk, allocator| index in count
@@ -31,7 +31,7 @@ func encodeDeflateFragments(parts: *[MaxDeflateFragments] Array!{u8}, buffer: co
         {
             var encoder: Deflate
             encoder.init(level, strategy, flags: .Zero)
-            try encoder.compressFragment(&parts[][index], buffer[start until start + size], continued: index + 1 < count)
+            try encoder.compressFragment(ref (deref parts)[index], buffer[start until start + size], continued: index + 1 < count)
         }
     }
 }

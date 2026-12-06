@@ -5,28 +5,28 @@ using Swag
 
 // Returns whether `type` is a struct whose name is `name`.
 #[ConstExpr]
-func isNamedStruct(type: typeinfo?, name: string?)->bool
+func isNamedStruct(type: maybe typeinfo, name: maybe string)->bool
 {
     if not isStruct(type)
     {
         return false
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, type)
+    let typeStruct = assume cast(*const TypeInfoStruct, type)
     return typeStruct.structName == name
 }
 
 // Returns the reflected method `name` of a struct type, or null when it does not exist.
 #[ConstExpr]
-func findMethod(type: typeinfo?, name: string?)->const *TypeValue?
+func findMethod(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
 {
     if not isStruct(type)
     {
         return null
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, type)
-    for &it in typeStruct.methods where it.name == name
+    let typeStruct = assume cast(*const TypeInfoStruct, type)
+    for ref it in typeStruct.methods where it.name == name
     {
         return it
     }
@@ -36,15 +36,15 @@ func findMethod(type: typeinfo?, name: string?)->const *TypeValue?
 
 // Returns the reflected field `name` of a struct type, or null when it does not exist.
 #[ConstExpr]
-func findField(type: typeinfo?, name: string?)->const *TypeValue?
+func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
 {
     if not isStruct(type)
     {
         return null
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, type)
-    for &it in typeStruct.fields where it.name == name
+    let typeStruct = assume cast(*const TypeInfoStruct, type)
+    for ref it in typeStruct.fields where it.name == name
     {
         return it
     }
@@ -63,7 +63,7 @@ func fieldCrc(type: typeinfo, name: string)->u32 => findField(type, name)?.crc o
 //
 // The copy follows [[Core.Reflection.assign]]. Nothing happens when a pointer or the field type is null.
 #[ConstExpr]
-func readFieldValue(destination: *void?, field: const *TypeValue?, source: *void?)
+func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *void)
 {
     if not destination or not field or not source
     {
@@ -83,7 +83,7 @@ func readFieldValue(destination: *void?, field: const *TypeValue?, source: *void
 //
 // The copy follows [[Core.Reflection.assign]]. Nothing happens when a pointer or the field type is null.
 #[ConstExpr]
-func writeFieldValue(destination: *void?, field: const *TypeValue?, source: const *void?)
+func writeFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *const void)
 {
     if not destination or not field or not source
     {
@@ -101,11 +101,11 @@ func writeFieldValue(destination: *void?, field: const *TypeValue?, source: cons
 
 // Returns whether a struct type has the method `name`.
 #[ConstExpr]
-func hasMethod(type: typeinfo?, name: string?)->bool => findMethod(type, name) != null
+func hasMethod(type: maybe typeinfo, name: maybe string)->bool => findMethod(type, name) != null
 
 // Returns whether values of `type` can use the default `<=>` comparison.
 #[ConstExpr]
-func canCompare(type: typeinfo?)->bool
+func canCompare(type: maybe typeinfo)->bool
 {
     if not type
     {
@@ -115,18 +115,18 @@ func canCompare(type: typeinfo?)->bool
     switch type.kind
     {
     case .Alias:
-        let typeAlias = assume cast(const *TypeInfoAlias, type)
+        let typeAlias = assume cast(*const TypeInfoAlias, type)
         return canCompare(typeAlias.rawType)
 
     case .Enum:
-        let typeEnum = assume cast(const *TypeInfoEnum, type)
+        let typeEnum = assume cast(*const TypeInfoEnum, type)
         return canCompare(typeEnum.rawType)
 
     case .Pointer:
         return true
 
     case .Native:
-        let typeNative = assume cast(const *TypeInfoNative, type)
+        let typeNative = assume cast(*const TypeInfoNative, type)
         switch typeNative.nativeKind
         {
         case .S8, .S16, .S32, .S64, .U8, .U16, .U32, .U64, .F32, .F64, .Rune, .String: return true
@@ -144,27 +144,27 @@ func canCompare(type: typeinfo?)->bool
 #[ConstExpr, Inline]
 {
     // Returns whether values of `type` must be dropped.
-    func hasDrop(type: typeinfo?)->bool => type and (type.flags & TypeInfoFlags.HasDrop)
+    func hasDrop(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasDrop)
 
     // Returns whether values of `type` need a post-move hook after their bytes are relocated.
-    func hasPostMove(type: typeinfo?)->bool => type and (type.flags & TypeInfoFlags.HasPostMove)
+    func hasPostMove(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasPostMove)
 
     // Returns whether values of `type` need a post-copy hook after their bytes are copied.
-    func hasPostCopy(type: typeinfo?)->bool => type and (type.flags & TypeInfoFlags.HasPostCopy)
+    func hasPostCopy(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasPostCopy)
 
     // Returns whether values of `type` contain identity slots managed by [[Swag.DynCast]], in embedded fields and array elements included.
     //
     // Initialize new storage and use typed assignments when copying a view of such a value into a
     // new complete object.
-    func hasDynamicStorage(type: typeinfo?)->bool => type and (type.flags & TypeInfoFlags.HasDynamicStorage)
+    func hasDynamicStorage(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasDynamicStorage)
 
     // Returns whether values of `type` can be copied.
-    func canCopy(type: typeinfo?)->bool => type and (type.flags & TypeInfoFlags.CanCopy)
+    func canCopy(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.CanCopy)
 
     // Returns whether values of `type` are plain data that can be copied and relocated as raw bytes.
     //
     // A plain-data type has no drop, post-move, or post-copy hook and no dynamic identity storage.
-    func isPod(type: typeinfo?)->bool
+    func isPod(type: maybe typeinfo)->bool
     {
         if not type
         {
@@ -181,14 +181,14 @@ func canCompare(type: typeinfo?)->bool
 
 // Returns whether a struct type implements the interface `itf`.
 #[ConstExpr]
-func hasInterface(type: typeinfo?, itf: typeinfo)->bool
+func hasInterface(type: maybe typeinfo, itf: typeinfo)->bool
 {
     if not isStruct(type)
     {
         return false
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, type)
+    let typeStruct = assume cast(*const TypeInfoStruct, type)
     for it in typeStruct.interfaces
     {
         // Compare with the canonical crc so a '?'-qualified interface type matches the

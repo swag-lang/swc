@@ -22,10 +22,10 @@ func plainDouble(value: u64)->u64 => value * 2
     var hits = 0_u32
 
     // A closure literal, a closure variable and a plain function all widen.
-    expect runFallible(func|&hits|() { hits += 1 })
-    let counter = func|&hits|() { hits += 1 }
+    expect runFallible(func|ref hits|() { hits += 1 })
+    let counter = func|ref hits|() { hits += 1 }
     expect runFallible(counter)
-    let doubled: func(u64)->u64 fail = &plainDouble
+    let doubled: func(u64)->u64 fail = ref plainDouble
     let twice = expect doubled(21)
     Swag.require(hits == 2 and twice == 42)
 
@@ -33,7 +33,7 @@ func plainDouble(value: u64)->u64 => value * 2
     let seven = expect produce(func()->u64 => 7)
     Swag.require(seven == 7)
     var errorOutcome: Swag.Error
-    discard catch produce(func()->u64 fail { fail WideningFailure{3} }) as errorOutcome
+    discard catch produce(func()->u64 fail { fail WideningFailure{3} }) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is WideningFailure)
 }
@@ -49,7 +49,7 @@ func failAfterWidenedCall(counter: func||()) fail
 {
     var hits = 0_u32
     var errorOutcome: Swag.Error
-    catch failAfterWidenedCall(func|&hits|() { hits += 1 }) as errorOutcome
+    catch failAfterWidenedCall(func|ref hits|() { hits += 1 }) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is WideningFailure and hits == 1)
 }

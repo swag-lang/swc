@@ -16,7 +16,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
 #test
 {
     let input: [3] u8 = [0xCA, 0x74, 0x05]
-    let start         = cast(const [*] u8, input.buffer)
+    let start         = cast([*] const u8, input.buffer)
 
     var stream: Compress.BitStream
     stream.reset(input)
@@ -41,12 +41,12 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
     var stream: Compress.BitStream
     stream.reset(input)
 
-    let checked = Swag.catchPanic(func|&stream|() { callBitStreamPeek32(&stream) })
+    let checked = Swag.catchPanic(func|ref stream|() { callBitStreamPeek32(ref stream) })
     Swag.require(checked.raised)
     Swag.require(checked.message() == "bit width exceeds 32 bits")
 
     stream.refill()
-    let unchecked = Swag.catchPanic(func|&stream|() { callBitStreamPeekUnchecked32(&stream) })
+    let unchecked = Swag.catchPanic(func|ref stream|() { callBitStreamPeekUnchecked32(ref stream) })
     Swag.require(unchecked.raised)
     Swag.require(unchecked.message() == "bit width exceeds 32 bits")
 }
@@ -96,7 +96,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
 {
     // Exercise the bulk refill from a byte slice whose address is not u64-aligned.
     var backing: [72] u8
-    let base   = cast(u64, cast(const [*] u8, backing.buffer))
+    let base   = cast(u64, cast([*] const u8, backing.buffer))
     let offset = (1 + 8 - (base & 7)) & 7
     var input  = backing[offset to offset + 64]
     for i in 64
@@ -104,7 +104,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
         input[i] = cast #bit (u8, (i * 173 + 41))
     }
 
-    Swag.require((cast(u64, cast(const [*] u8, input.buffer)) & 7) == 1)
+    Swag.require((cast(u64, cast([*] const u8, input.buffer)) & 7) == 1)
 
     var stream: Compress.BitStream
     stream.reset(input)
@@ -157,7 +157,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
 #test
 {
     let input: [3] u8 = [0xAA, 0xBB, 0xCC]
-    let start         = cast(const [*] u8, input.buffer)
+    let start         = cast([*] const u8, input.buffer)
 
     var stream: Compress.BitStream
     stream.reset(input)
@@ -180,7 +180,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
 
     let expected: [3] u8 = [0x10, 0x20, 0x30]
     var bytes:    [3] u8
-    stream.readBytes(3, &bytes[0])
+    stream.readBytes(3, ref bytes[0])
 
     Swag.require(Slice.equals(bytes, expected))
     Swag.require(stream.readBits(8) == 0x40)
@@ -195,13 +195,13 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
     littleEndianView.reset(input)
     let expectedDirect: [4] u8 = [0x10, 0x20, 0x30, 0x40]
     var direct:         [4] u8
-    littleEndianView.read32(&direct[0])
+    littleEndianView.read32(ref direct[0])
     Swag.require(Slice.equals(direct, expectedDirect))
 
     var bigEndianView: Compress.BitStream
     bigEndianView.reset(input)
     var converted: [4] u8
-    bigEndianView.read32Be(&converted[0])
+    bigEndianView.read32Be(ref converted[0])
 
     #static if BIG_ENDIAN
     {

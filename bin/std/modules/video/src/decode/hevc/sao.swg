@@ -59,7 +59,7 @@ struct SaoParameters
 
 private struct SaoEdgeBlock
 {
-    source:      const [*] u16
+    source:      [*] const u16
     destination: [*] u16
     stride:      u64
     rx, ry:      s32
@@ -73,7 +73,7 @@ impl Decoder
     mtd readSaoParameters(rx, ry: s32) fail
     {
         let sps    = unwrap .activeSps
-        let header = &.header
+        let header = ref .header
         let index  = cast(u64, ry) * cast(u64, sps.widthInCtbs) + cast(u64, rx)
 
         var merged = false
@@ -209,7 +209,7 @@ impl Decoder
         {
             // A plane without offsets already holds its final samples.
             var hasOffsets = false
-            for &parameters in .sao where parameters.typeIdx[component]
+            for ref parameters in .sao where parameters.typeIdx[component]
             {
                 hasOffsets = true
                 break
@@ -220,8 +220,8 @@ impl Decoder
                 continue
             }
 
-            let plane   = component == 0 ? &frame.luma : component == 1 ? &frame.chromaB : &frame.chromaR
-            let scratch = component == 0 ? &.saoSource : component == 1 ? &.saoSourceChromaB : &.saoSourceChromaR
+            let plane   = component == 0 ? ref frame.luma : component == 1 ? ref frame.chromaB : ref frame.chromaR
+            let scratch = component == 0 ? ref .saoSource : component == 1 ? ref .saoSourceChromaB : ref .saoSourceChromaR
             scratch.resize(plane.count)
             Core.swap(scratch, plane)
 
@@ -251,7 +251,7 @@ impl Decoder
     }
 
     // Applies one block's offsets or copies a span of unchanged blocks, clause 8.7.3.2.
-    private mtd applySaoBlock(parameters: const *SaoParameters, component: u32, rx, endRx, ry: s32)
+    private mtd applySaoBlock(parameters: *const SaoParameters, component: u32, rx, endRx, ry: s32)
     {
         let sps      = unwrap .activeSps
         let frame    = unwrap .current
@@ -273,7 +273,7 @@ impl Decoder
             return
         }
 
-        var source:      const [*] u16
+        var source:      [*] const u16
         var destination: [*] u16
         var stride:      u64
         if not component
@@ -298,7 +298,7 @@ impl Decoder
             let bytes = cast(u64, width) * #sizeof(u16)
             for height
             {
-                Memory.copy(&destination[line], &source[line], bytes)
+                Memory.copy(ref destination[line], ref source[line], bytes)
                 line += stride
             }
 
@@ -327,12 +327,12 @@ impl Decoder
 
                 while column + 8 <= width
                 {
-                    let samples = Simd.load(&source[line + cast(u64, column)])
+                    let samples = Simd.load(ref source[line + cast(u64, column)])
                     let bands   = (cast #bit(Simd.S16x8, (samples >> shift)) - positions) & masks
                     let offset  = lookupSaoOffsets(table, Math.min(bands, lastEntry))
 
                     let values = cast #bit(Simd.S16x8, samples) + offset
-                    Simd.store(&destination[line + cast(u64, column)], cast #bit(Simd.U16x8, Math.max(Math.min(values, maxima), zeros)))
+                    Simd.store(ref destination[line + cast(u64, column)], cast #bit(Simd.U16x8, Math.max(Math.min(values, maxima), zeros)))
                     column += 8
                 }
 
@@ -372,7 +372,7 @@ impl Decoder
             for row in height
             {
                 let line = origin + cast(u64, (y0 + row)) * stride + cast(u64, x0)
-                Memory.copy(&destination[line], &source[line], cast(u64, width) * #sizeof(u16))
+                Memory.copy(ref destination[line], ref source[line], cast(u64, width) * #sizeof(u16))
             }
 
             return
@@ -381,7 +381,7 @@ impl Decoder
         for y in y0 until yBegin
         {
             let line = origin + cast(u64, y) * stride + cast(u64, x0)
-            Memory.copy(&destination[line], &source[line], cast(u64, width) * #sizeof(u16))
+            Memory.copy(ref destination[line], ref source[line], cast(u64, width) * #sizeof(u16))
         }
 
         for y in yBegin until yEnd
@@ -389,19 +389,19 @@ impl Decoder
             let line = origin + cast(u64, y) * stride
             if xBegin > x0
             {
-                Memory.copy(&destination[line + cast(u64, x0)], &source[line + cast(u64, x0)], cast(u64, (xBegin - x0)) * #sizeof(u16))
+                Memory.copy(ref destination[line + cast(u64, x0)], ref source[line + cast(u64, x0)], cast(u64, (xBegin - x0)) * #sizeof(u16))
             }
 
             if xEnd < x0 + width
             {
-                Memory.copy(&destination[line + cast(u64, xEnd)], &source[line + cast(u64, xEnd)], cast(u64, (x0 + width - xEnd)) * #sizeof(u16))
+                Memory.copy(ref destination[line + cast(u64, xEnd)], ref source[line + cast(u64, xEnd)], cast(u64, (x0 + width - xEnd)) * #sizeof(u16))
             }
         }
 
         for y in yEnd until y0 + height
         {
             let line = origin + cast(u64, y) * stride + cast(u64, x0)
-            Memory.copy(&destination[line], &source[line], cast(u64, width) * #sizeof(u16))
+            Memory.copy(ref destination[line], ref source[line], cast(u64, width) * #sizeof(u16))
         }
 
         // Two neighbor comparisons produce entries zero through four. Entry two is flat.
@@ -421,14 +421,14 @@ impl Decoder
 
             while x + 8 <= xEnd
             {
-                let centre = cast #bit(Simd.S16x8, Simd.load(&source[centreLine + cast(u64, x)]))
-                let first  = cast #bit(Simd.S16x8, Simd.load(&source[firstLine + cast(u64, (x + h0))]))
-                let second = cast #bit(Simd.S16x8, Simd.load(&source[secondLine + cast(u64, (x + h1))]))
+                let centre = cast #bit(Simd.S16x8, Simd.load(ref source[centreLine + cast(u64, x)]))
+                let first  = cast #bit(Simd.S16x8, Simd.load(ref source[firstLine + cast(u64, (x + h0))]))
+                let second = cast #bit(Simd.S16x8, Simd.load(ref source[secondLine + cast(u64, (x + h1))]))
 
                 let category = twos + signOfDifference(centre, first) + signOfDifference(centre, second)
                 let shift    = lookupSaoOffsets(table, category)
 
-                Simd.store(&destination[centreLine + cast(u64, x)], cast #bit(Simd.U16x8, Math.max(Math.min(centre + shift, maxima), zeros)))
+                Simd.store(ref destination[centreLine + cast(u64, x)], cast #bit(Simd.U16x8, Math.max(Math.min(centre + shift, maxima), zeros)))
                 x += 8
             }
 
@@ -455,14 +455,14 @@ impl Decoder
         {
             let offset = origin + cast(u64, y0) * stride + cast(u64, x0)
             let block  = SaoEdgeBlock{source + offset, destination + offset, stride, rx, ry, width, height}
-            .restoreSaoEdges(&block, eoClass)
+            .restoreSaoEdges(ref block, eoClass)
         }
     }
 
     // An edge filter may use a sample outside the CTB only when its slice and tile allow it.
     // Interior samples use the same SIMD pass. A diagonal corner compares with the diagonal
     // CTB directly, since the two side neighbours can belong to different slices.
-    private mtd const restoreSaoEdges(block: const *SaoEdgeBlock, eoClass: u32)
+    private mtd const restoreSaoEdges(block: *const SaoEdgeBlock, eoClass: u32)
     {
         let sps     = unwrap .activeSps
         let columns = cast(u64, sps.widthInCtbs)

@@ -94,10 +94,10 @@ func lifecycleSafetyEnabled()->bool
 #test
 {
     var a = UamItem{x: 4}
-    let p = &a.x        // swc-expected-note {{sema_note_borrow_taken_here}}
+    let p = ref a.x        // swc-expected-note {{sema_note_borrow_taken_here}}
     var b = #move a     // swc-expected-note {{sanity_note_move_origin}}
     discard b
-    Swag.require(p[] == 4)     // swc-expected-error {{sanity_err_use_after_move}}
+    Swag.require(deref p == 4)     // swc-expected-error {{sanity_err_use_after_move}}
 }
 
 // ---------------------------------------------------------------------------
@@ -124,8 +124,8 @@ func lifecycleSafetyEnabled()->bool
     var a = UamItem{x: 5, y: 6}
     var b = #move a
     a.x = 27
-    let wide = cast(*u64, &a.x)
-    Swag.require(wide[] == 0)     // swc-expected-error {{sanity_err_use_after_move}}
+    let wide = cast(*u64, ref a.x)
+    Swag.require(deref wide == 0)     // swc-expected-error {{sanity_err_use_after_move}}
     discard b
 }
 
@@ -134,10 +134,10 @@ func lifecycleSafetyEnabled()->bool
 #test
 {
     var a = UamItem{x: 3, y: 4}
-    let p = &a.y
+    let p = ref a.y
     var b = #move a
     a.x = 25
-    p[] = 26     // swc-expected-error {{sanity_err_write_after_move}}
+    deref p = 26     // swc-expected-error {{sanity_err_write_after_move}}
     discard b
 }
 
@@ -210,10 +210,10 @@ var g_takeBranch = false
 #test
 {
     var a = UamDropped{x: 3}
-    Swag.drop(&a)
+    Swag.drop(ref a)
     opaque()
     Swag.require(a.x == 0xDDDD_DDDD)
-    Swag.init(&a)
+    Swag.init(ref a)
     Swag.require(a.x == 9)
 }
 

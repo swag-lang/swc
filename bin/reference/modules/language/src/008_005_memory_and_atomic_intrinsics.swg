@@ -12,14 +12,14 @@ are expressed in bytes. All block pointers must be non-null, including when the 
     var source      = [1_u8, 2, 3, 4]
     var destination = [0_u8, 0, 0, 0]
 
-    Swag.memcpy(&destination[0], &source[0], source.count)
-    Swag.require(Swag.memcmp(&destination[0], &source[0], source.count) == 0)
+    Swag.memcpy(ref destination[0], ref source[0], source.count)
+    Swag.require(Swag.memcmp(ref destination[0], ref source[0], source.count) == 0)
 
-    Swag.memmove(&destination[1], &destination[0], 3)
+    Swag.memmove(ref destination[1], ref destination[0], 3)
     Swag.require(destination[0] == 1 and destination[1] == 1)
     Swag.require(destination[2] == 2 and destination[3] == 3)
 
-    Swag.memset(&destination[0], 0_u8, destination.count)
+    Swag.memset(ref destination[0], 0_u8, destination.count)
     Swag.require(destination[0] == 0 and destination[1] == 0)
     Swag.require(destination[2] == 0 and destination[3] == 0)
 }
@@ -35,13 +35,13 @@ exchange.
 {
     var counter = 10_s32
 
-    let beforeAdd = Swag.atomicAdd(&counter, 5)
+    let beforeAdd = Swag.atomicAdd(ref counter, 5)
     Swag.require(beforeAdd == 10 and counter == 15)
 
-    let beforeExchange = Swag.atomicExchange(&counter, 20)
+    let beforeExchange = Swag.atomicExchange(ref counter, 20)
     Swag.require(beforeExchange == 15 and counter == 20)
 
-    let beforeCompareExchange = Swag.atomicCompareExchange(&counter, 20, 30)
+    let beforeCompareExchange = Swag.atomicCompareExchange(ref counter, 20, 30)
     Swag.require(beforeCompareExchange == 20 and counter == 30)
 }
 
@@ -55,10 +55,10 @@ it: a loop polling a value that another thread publishes reads memory on every i
 #test
 {
     var flag = 0_u32
-    Swag.require(Swag.atomicLoad(&flag) == 0)
+    Swag.require(Swag.atomicLoad(ref flag) == 0)
 
-    discard Swag.atomicExchange(&flag, 1)
-    Swag.require(Swag.atomicLoad(&flag) == 1)
+    discard Swag.atomicExchange(ref flag, 1)
+    Swag.require(Swag.atomicLoad(ref flag) == 1)
 }
 
 /**
@@ -73,8 +73,8 @@ states what that write does not order.
 #test
 {
     var flag = 0_u32
-    Swag.atomicStore(&flag, 1)
-    Swag.require(Swag.atomicLoad(&flag) == 1)
+    Swag.atomicStore(ref flag, 1)
+    Swag.require(Swag.atomicLoad(ref flag) == 1)
 }
 
 /**

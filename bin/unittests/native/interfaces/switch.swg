@@ -98,7 +98,7 @@ func fallthroughToBase(evt: IEvent)->s32
     }
 }
 
-func classifyNil(evt: IEvent?)->s32
+func classifyNil(evt: maybe IEvent)->s32
 {
     switch evt
     {
@@ -115,7 +115,7 @@ func classifyNil(evt: IEvent?)->s32
     var mouse: MouseEvent
     var key:   KeyEvent
     var base:  EventBase
-    var empty: IEvent?
+    var empty: maybe IEvent
 
     Swag.require(dispatchEvent(cast(IEvent, wheel)) == 15)
     Swag.require(dispatchEvent(cast(IEvent, mouse)) == 12)

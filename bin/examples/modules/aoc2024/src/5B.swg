@@ -33,7 +33,7 @@ func day5B()
 
         if readingRules
         {
-            let rulePages = Tokenize.split(line[], '|'_u8)
+            let rulePages = Tokenize.split(deref line, '|'_u8)
             Swag.assert(rulePages.count == 2)
 
             let beforePage = expect StrConv.toS32(rulePages[0])
@@ -42,7 +42,7 @@ func day5B()
         }
         else
         {
-            var update = Slice.map(Tokenize.split(line[], ','_u8).toSlice(),
+            var update = Slice.map(Tokenize.split(deref line, ','_u8).toSlice(),
                                    func(x) => expect StrConv.toS32(x))
             Swag.assert(not update.isEmpty())
 

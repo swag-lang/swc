@@ -30,7 +30,7 @@ impl CaptureJourney
 {
     mtd setup()
     {
-        .app             = &g_App
+        .app             = ref g_App
         .savedKeepRatio  = g_KeepRatio
         .savedResizeMode = g_ResizeMode
         .savedWidth      = g_Width
@@ -43,7 +43,7 @@ impl CaptureJourney
 
         .app.setStatePath(Library.getStatePath())
         .app.setAppIcon(expect Image.decode(".png", AppIcon))
-        registerAppStrings(&.app.resources)
+        registerAppStrings(ref .app.resources)
         .surface = expect .app.createSurface(40, 40, 1100, 760, surfaceId: "capture-test-journey")
         .surface.setTitle(ProductName)
         .main    = MainWnd.create(.surface.wnd)
@@ -52,7 +52,7 @@ impl CaptureJourney
 
         // Application.run sends this startup event before its first frame.
         var firstFrame = FrameEvent{firstFrame: true}
-        .surface.wnd.view.sendEvent(&firstFrame)
+        .surface.wnd.view.sendEvent(ref firstFrame)
         .watch.start()
         let main = .main
         .waitFor("startup", func|main|()->bool => main.recentWnd.loadDone and
@@ -69,16 +69,16 @@ impl CaptureJourney
         discard g_CaptureSaves.flush()
         .main.libWnd.requestClose()
         .surface.destroy()
-        Swag.drop(&g_Library, 1)
-        Swag.init(&g_Library, 1)
+        Swag.drop(ref g_Library, 1)
+        Swag.init(ref g_Library, 1)
         discard catch Directory.delete(.root, recurse: true)
         g_KeepRatio  = .savedKeepRatio
         g_ResizeMode = .savedResizeMode
         g_Width      = .savedWidth
         g_Height     = .savedHeight
         g_Main       = null
-        Swag.drop(&g_App, 1)
-        Swag.init(&g_App, 1)
+        Swag.drop(ref g_App, 1)
+        Swag.init(ref g_App, 1)
     }
 
     // The native event loop yields on idle turns; readiness comes from the task's visible state.
@@ -141,29 +141,29 @@ impl CaptureJourney
         .main.newCapture(Testing.indexedImage(width, height), sourceKind: .Clipboard)
         let capture = unwrap .main.editWnd.getCapture()
         var path    = String.from(capture.file)
-        .waitFor("new capture saved", func|&path|()->bool => File.exists(path))
+        .waitFor("new capture saved", func|ref path|()->bool => File.exists(path))
         return path
     }
 
     mtd selectScreenArea(overlay: *CaptureRectWnd)
     {
         var pointer = MouseEvent{kind: .Pressed, button: .Left, surfacePos: {24, 24}}
-        overlay.sendEvent(&pointer)
+        overlay.sendEvent(ref pointer)
         pointer.kind       = .Move
         pointer.surfacePos = {120, 88}
-        overlay.sendEvent(&pointer)
+        overlay.sendEvent(ref pointer)
         pointer.kind = .Released
-        overlay.sendEvent(&pointer)
+        overlay.sendEvent(ref pointer)
     }
 
     // Finish a picture through the in-place bar, optionally starting from an open hub.
-    mtd finishInPlacePicture(hub: *ResidentPanel?, cancel = false, command = ActionCapture.Area)
+    mtd finishInPlacePicture(hub: maybe *ResidentPanel, cancel = false, command = ActionCapture.Area)
     {
         let app = .app
         var finished: bool
         expect Clipboard.resetFake()
         defer app.sigFrame.clear()
-        app.sigFrame += func|journey = me, cancel, command, &finished|(_)
+        app.sigFrame += func|journey = me, cancel, command, ref finished|(_)
         {
             if finished
             {
@@ -184,7 +184,7 @@ impl CaptureJourney
                     if cancel
                     {
                         var key = KeyEvent{kind: .Pressed, key: .Escape}
-                        editor.sendEvent(&key)
+                        editor.sendEvent(ref key)
                         Swag.require(key.accepted)
                         finished = true
                         return
@@ -195,9 +195,9 @@ impl CaptureJourney
                         if item.wnd is PushButton as button where button.text() == appStrings().act_InpCopy
                         {
                             var pointer = MouseEvent{kind: .Pressed, button: .Left, surfacePos: button.surfaceRect().center()}
-                            button.sendEvent(&pointer)
+                            button.sendEvent(ref pointer)
                             pointer.kind = .Released
-                            button.sendEvent(&pointer)
+                            button.sendEvent(ref pointer)
                             finished = true
                             return
                         }
@@ -232,9 +232,9 @@ impl CaptureJourney
         var selected: bool
         main.captureOptions.pictureDestination = .Editor
         defer app.sigFrame.clear()
-        app.sigFrame += func|journey = me, selected = &selected|(_)
+        app.sigFrame += func|journey = me, selected = ref selected|(_)
         {
-            if selected[]
+            if deref selected
             {
                 return
             }
@@ -245,7 +245,7 @@ impl CaptureJourney
                 if surface.view() is CaptureRectWnd as overlay
                 {
                     journey.selectScreenArea(overlay)
-                    selected[] = true
+                    deref selected = true
                     return
                 }
             }
@@ -265,31 +265,31 @@ impl CaptureJourney
         var stage: u32
         main.captureOptions.pictureDestination = .InPlace
         defer app.sigFrame.clear()
-        app.sigFrame += func|journey = me, stage = &stage|(_)
+        app.sigFrame += func|journey = me, stage = ref stage|(_)
         {
             Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "in-place picture journey timed out")
-            if stage[] == 0
+            if deref stage == 0
             {
                 for surface in journey.app.surfaces
                 {
                     if surface.view() is CaptureRectWnd as overlay
                     {
                         journey.selectScreenArea(overlay)
-                        stage[] = 1
+                        deref stage = 1
                         return
                     }
                 }
             }
-            else if stage[] == 1
+            else if deref stage == 1
             {
                 for surface in journey.app.surfaces
                 {
                     if surface.view() is InPlaceEditWnd as editor
                     {
                         var key = KeyEvent{kind: .Pressed, key: .Escape, modifiers: .None}
-                        editor.sendEvent(&key)
+                        editor.sendEvent(ref key)
                         Swag.require(key.accepted)
-                        stage[] = 2
+                        deref stage = 2
                         return
                     }
                 }
@@ -309,84 +309,84 @@ impl CaptureJourney
         var pausedCount: u64
         let main  = .main
         let app   = .app
-        let watch = &.watch
+        let watch = ref .watch
         defer app.sigFrame.clear()
 
         main.captureOptions.recordCountdown = ending == .CancelCountdown
         main.captureOptions.captureCursor   = false
-        app.sigFrame += func|journey = me, ending, watch, stage = &stage, pausedCount = &pausedCount|(_)
+        app.sigFrame += func|journey = me, ending, watch, stage = ref stage, pausedCount = ref pausedCount|(_)
         {
-            Swag.require(watch[].elapsedMilliseconds() < 38_000, "recording journey timed out")
+            Swag.require((deref watch).elapsedMilliseconds() < 38_000, "recording journey timed out")
 
-            if stage[] == 0
+            if deref stage == 0
             {
                 for surface in g_App.surfaces
                 {
                     if surface.view() is CaptureRectWnd as overlay
                     {
                         journey.selectScreenArea(overlay)
-                        stage[] = 1
+                        deref stage = 1
                         return
                     }
                 }
             }
 
-            if stage[] == 1
+            if deref stage == 1
             {
                 for surface in g_App.surfaces
                 {
                     if surface.view() is InPlaceEditWnd as editor
                     {
                         var key = KeyEvent{kind: .Pressed, key: .Return, modifiers: .None}
-                        editor.sendEvent(&key)
+                        editor.sendEvent(ref key)
                         Swag.require(key.accepted)
-                        stage[] = 2
+                        deref stage = 2
                         return
                     }
                 }
             }
 
-            if stage[] == 2 and g_Recorder
+            if deref stage == 2 and g_Recorder
             {
                 let recorder = unwrap g_Recorder
                 let hud      = unwrap recorder.hud
                 let count    = recorder.writer.frameCount()
                 if ending == .CancelCountdown and recorder.state == .Counting
                 {
-                    stage[] = 5
+                    deref stage = 5
                     hud.cancelButton.sigPressed.call(hud.cancelButton)
                     return
                 }
                 else if ending == .PauseThenStop and count >= 1
                 {
-                    pausedCount[] = count
-                    stage[]       = 3
+                    deref pausedCount = count
+                    deref stage       = 3
                     hud.pauseButton.sigPressed.call(hud.pauseButton)
                     return
                 }
                 else if ending != .PauseThenStop and ending != .CancelCountdown and count >= 2
                 {
-                    stage[] = 5
+                    deref stage = 5
                     let button = ending == .Cancel ? hud.cancelButton : hud.stopButton
                     button.sigPressed.call(button)
                     return
                 }
             }
 
-            if stage[] == 3 and g_Recorder
+            if deref stage == 3 and g_Recorder
             {
                 let recorder = unwrap g_Recorder
                 Swag.require(recorder.state == .Paused)
                 let hud = unwrap recorder.hud
-                stage[] = 4
+                deref stage = 4
                 hud.pauseButton.sigPressed.call(hud.pauseButton)
                 return
             }
 
-            if stage[] == 4 and g_Recorder and g_Recorder!.writer.frameCount() > pausedCount[]
+            if deref stage == 4 and g_Recorder and g_Recorder!.writer.frameCount() > deref pausedCount
             {
                 let hud = unwrap g_Recorder!.hud
-                stage[] = 5
+                deref stage = 5
                 hud.stopButton.sigPressed.call(hud.stopButton)
             }
         }
@@ -428,16 +428,16 @@ impl CaptureJourney
         var pointer      = MouseEvent{kind: .Move, button: .Left, surfacePos: first}
         if hover
         {
-            target.onMouseEvent(&pointer)
+            target.onMouseEvent(ref pointer)
         }
 
         pointer.kind = .Pressed
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
         pointer.kind       = .Move
         pointer.surfacePos = last
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
         pointer.kind = .Released
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
     }
 
     mtd surfacePoint(point: Math.Point)->Math.Point
@@ -455,9 +455,9 @@ impl CaptureJourney
         let app = .app
         g_KeepRatio = false
         defer app.sigFrame.clear()
-        app.sigFrame += func|app, width, height, answered = &answered|(_)
+        app.sigFrame += func|app, width, height, answered = ref answered|(_)
         {
-            if answered[] or app.surfaces.count < 2
+            if deref answered or app.surfaces.count < 2
             {
                 return
             }
@@ -482,7 +482,7 @@ impl CaptureJourney
             }
 
             Swag.require(foundWidth and foundHeight)
-            answered[] = true
+            deref answered = true
             Swag.require(dialog.closeWithResult(Dialog.BtnOk))
         }
 
@@ -495,15 +495,15 @@ impl CaptureJourney
         var answered: bool
         let app = .app
         defer app.sigFrame.clear()
-        app.sigFrame += func|app, answer, answered = &answered|(_)
+        app.sigFrame += func|app, answer, answered = ref answered|(_)
         {
-            if answered[] or app.surfaces.count < 2
+            if deref answered or app.surfaces.count < 2
             {
                 return
             }
 
             let dialog = assume cast(*Dialog, app.surfaces.back().view())
-            answered[] = true
+            deref answered = true
             Swag.require(dialog.closeWithResult(answer))
         }
 
@@ -520,22 +520,22 @@ impl CaptureJourney
         let count        = capture.forms.count
         let target: IWnd = view
         var pointer      = MouseEvent{kind: .Pressed, button: .Left, surfacePos: .surfacePoint(first)}
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
         pointer.kind       = .Move
         pointer.surfacePos = .surfacePoint(second)
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
         pointer.kind = .Released
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
 
         pointer.kind       = .Pressed
         pointer.surfacePos = .surfacePoint(third)
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
         pointer.kind = .Released
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
 
         pointer.kind       = .DoubleClick
         pointer.surfacePos = .surfacePoint(fourth)
-        target.onMouseEvent(&pointer)
+        target.onMouseEvent(ref pointer)
         .waitFor("polygon drawn", func|capture, count|()->bool => capture.forms.count == count + 1)
     }
 }

@@ -8,7 +8,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.odp"), true, 560, 400)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.odp"), true, 560, 400)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     defer discard catch host.app.setLanguage(ReferenceLanguage)
@@ -16,5 +16,5 @@ using Core, Gui, Viewers
     host.notify(.LanguageChanged)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.odp.notes.empty.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.odp.notes.empty.fr.paper")
 }

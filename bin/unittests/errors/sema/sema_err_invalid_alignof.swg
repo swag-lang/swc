@@ -2,7 +2,7 @@
 
 namespace NS {}
 
-struct(T) GenericAlignofProbe
+struct GenericAlignofProbe!{T}
 {
     value: T
 }

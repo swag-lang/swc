@@ -5,7 +5,7 @@ interface IValue
     mtd value()->s32
 }
 
-func(T) readValue(value: *T)->s32
+func readValue!{T}(value: *T)->s32
     where T is IValue     // swc-expected-note {{the constraint 'where T is IValue' is declared here}}
 {
     let view: IValue = value
@@ -24,17 +24,17 @@ impl IValue for Present
 #test
 {
     var value: Missing
-    discard readValue(&value)     // swc-expected-error {{sema_err_function_where_failed}}
+    discard readValue(ref value)     // swc-expected-error {{sema_err_function_where_failed}}
 }
 
 #test
 {
     var value: Present
-    discard readValue(&value)
-    discard readValue!{Present}(&value)
+    discard readValue(ref value)
+    discard readValue!{Present}(ref value)
 }
 
-struct(T) ValueHolder
+struct ValueHolder!{T}
     where T is IValue     // swc-expected-note {{the constraint 'where T is IValue' is declared here}}
 {
     value: T
@@ -45,7 +45,7 @@ struct(T) ValueHolder
     var holder: ValueHolder!{Missing}     // swc-expected-error {{sema_err_generic_struct_where_failed}}
 }
 
-func(T) overloaded(value: *T)->s32
+func overloaded!{T}(value: *T)->s32
     where T is IValue     // swc-expected-note {{the constraint 'where T is IValue' is declared here}}
 {
     let view: IValue = value
@@ -57,10 +57,10 @@ func overloaded(value: bool)->s32 { discard value; return 0 }
 #test
 {
     var value: Missing
-    discard overloaded(&value)     // swc-expected-error {{sema_err_generic_function_instantiation_failed}}
+    discard overloaded(ref value)     // swc-expected-error {{sema_err_generic_function_instantiation_failed}}
 }
 
-func(T) rejectedCall(value: T)
+func rejectedCall!{T}(value: T)
     where accepts(T)     // swc-expected-note {{the constraint 'where accepts(T)' is declared here}}
 {}
 
@@ -72,7 +72,7 @@ func accepts(type: typeinfo)->bool { discard type; return false }
     rejectedCall(1)     // swc-expected-error {{sema_err_function_where_failed}}
 }
 
-func(T) rejectedBlock(value: T)
+func rejectedBlock!{T}(value: T)
     where { return false }     // swc-expected-note {{the constraint 'where { return false }' is declared here}}
 {}
 
@@ -82,7 +82,7 @@ func(T) rejectedBlock(value: T)
 }
 
 // swc-expected-note@+2 {{accepts(T))' is declared here}}
-func(T) rejectedMultiline(value: T)
+func rejectedMultiline!{T}(value: T)
     where (T is IValue and
            accepts(T)) {}
 

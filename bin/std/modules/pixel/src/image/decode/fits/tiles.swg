@@ -5,13 +5,13 @@
 
 using Swag, Core, Core.Errors
 
-private func compressedTile(table: const [..] u8, layout: const *TiledLayout, entry: TileReference, row: u64, allowEmpty = false)->const [..] u8 fail
+private func compressedTile(table: [..] const u8, layout: *const TiledLayout, entry: TileReference, row: u64, allowEmpty = false)->[..] const u8 fail
 {
     let address = table.buffer + row * layout.rowSize + entry.column
     var length, start: u64
     if entry.descriptorBytes == 8
     {
-        let words = cast(const [*] u32, address)
+        let words = cast([*] const u32, address)
         length = Math.bigEndianToNative(words[0])
         start  = Math.bigEndianToNative(words[1])
         if length > S32.Max or start > S32.Max
@@ -21,7 +21,7 @@ private func compressedTile(table: const [..] u8, layout: const *TiledLayout, en
     }
     else
     {
-        let words = cast(const [*] u64, address)
+        let words = cast([*] const u64, address)
         length = Math.bigEndianToNative(words[0])
         start  = Math.bigEndianToNative(words[1])
         if length > S64.Max or start > S64.Max
@@ -114,7 +114,7 @@ private func unshuffleTile(output, input: [*] u8, count, planeSamples, bytesPerS
 
 private const DoubleBlockSamples = 512_u64
 
-private func(Stride: u64) decodeDoubleSpan(output, input: [*] u8, count, planeSamples: u64, wire: [*] u8?, layout: const *Layout)
+private func decodeDoubleSpan!{Stride: u64}(output, input: [*] u8, count, planeSamples: u64, wire: maybe [*] u8, layout: *const Layout)
 {
     if not wire
     {
@@ -130,7 +130,7 @@ private func(Stride: u64) decodeDoubleSpan(output, input: [*] u8, count, planeSa
     }
 }
 
-internal func readTileTable(buffer: const [..] u8, layout: const *Layout)->const [..] u8 fail
+internal func readTileTable(buffer: [..] const u8, layout: *const Layout)->[..] const u8 fail
 {
     if layout.tile.dataBytes > buffer.count - layout.offset
     {
@@ -140,7 +140,7 @@ internal func readTileTable(buffer: const [..] u8, layout: const *Layout)->const
     return buffer[layout.offset until layout.offset + layout.tile.dataBytes]
 }
 
-private func unpackGzipTile(codec: *Compress.Gzip, output: [*] u8, count: u64, encoded: const [..] u8) fail
+private func unpackGzipTile(codec: *Compress.Gzip, output: [*] u8, count: u64, encoded: [..] const u8) fail
 {
     let actual = try codec.decompressInto(Swag.makeSlice(output, count), encoded)
     if actual != count
@@ -149,7 +149,7 @@ private func unpackGzipTile(codec: *Compress.Gzip, output: [*] u8, count: u64, e
     }
 }
 
-private func(Stride: u64) decodeDoubleTile(output, decoded: [*] u8, w, h, d: u64, wire: [*] u8?, layout: const *Layout)
+private func decodeDoubleTile!{Stride: u64}(output, decoded: [*] u8, w, h, d: u64, wire: maybe [*] u8, layout: *const Layout)
 {
     let width            = cast(u64, layout.width)
     let tilePlaneSamples = w * h
@@ -175,9 +175,9 @@ private func(Stride: u64) decodeDoubleTile(output, decoded: [*] u8, w, h, d: u64
     }
 }
 
-private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const *Layout, nativeWords, doubleTiles: bool, first, end: u64) fail
+private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const Layout, nativeWords, doubleTiles: bool, first, end: u64) fail
 {
-    let tiles           = &layout.tile
+    let tiles           = ref layout.tile
     let width           = cast(u64, layout.width)
     let height          = cast(u64, layout.height)
     let planes          = cast(u64, layout.planes)
@@ -227,7 +227,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
             }
             else if tiles.compression == .HCompress
             {
-                try decodeHCompress(&hcompress, integers, w, h, encoded, 4, tiles.hSmooth)
+                try decodeHCompress(ref hcompress, integers, w, h, encoded, 4, tiles.hSmooth)
             }
             else if tiles.compression == .Plio
             {
@@ -235,7 +235,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
             }
             else
             {
-                try unpackGzipTile(&gzip, integers, sampleCount * 4, encoded)
+                try unpackGzipTile(ref gzip, integers, sampleCount * 4, encoded)
                 if tiles.compression == .ShuffledGzip
                 {
                     reordered.reserve(sampleCount * 4)
@@ -253,7 +253,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
         }
         else if tiles.compression == .HCompress and not quantized
         {
-            try decodeHCompress(&hcompress, decoded, w, h, encoded, bytesPerSample, tiles.hSmooth)
+            try decodeHCompress(ref hcompress, decoded, w, h, encoded, bytesPerSample, tiles.hSmooth)
         }
         else if tiles.compression == .Plio and not quantized
         {
@@ -276,12 +276,12 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
             {
                 fallbackWords.reserve(decodedBytes)
                 let raw = fallbackWords.storage()
-                try unpackGzipTile(&gzip, raw, decodedBytes, packet)
+                try unpackGzipTile(ref gzip, raw, decodedBytes, packet)
                 decodeDoubleSamples!{1}(decoded, raw, sampleCount, 1, 0)
             }
             else
             {
-                try unpackGzipTile(&gzip, decoded, decodedBytes, packet)
+                try unpackGzipTile(ref gzip, decoded, decodedBytes, packet)
                 if quantizedFloats and not BIG_ENDIAN
                 {
                     Dpx.swapSampleBytes!{32}(decoded, decoded, sampleCount)
@@ -305,7 +305,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
 
         if doubleTiles
         {
-            var wire: [*] u8?
+            var wire: maybe [*] u8
             if shuffled
             {
                 doubleWords.reserve(Math.min(DoubleBlockSamples, w * h) * 8)
@@ -337,7 +337,7 @@ private func decodeTileRange(target: [*] u8, data: const [..] u8, layout: const 
     }
 }
 
-internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *Layout, nativeWords = false, doubleTiles = false) fail
+internal func decodeTiles(target: [*] u8, data: [..] const u8, layout: *const Layout, nativeWords = false, doubleTiles = false) fail
 {
     const MaxWorkers      = 4_u32
     const MinEncodedBytes = 512_u64 * 1024
@@ -349,7 +349,7 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
 
     // The inflated, shuffled and quantized tile buffers each fit this bound.
     const MaxTileBytes = 1024_u64 * 1024
-    let tiles       = &layout.tile
+    let tiles       = ref layout.tile
     let step        = tiles.size
     let width       = cast(u64, layout.width)
     let height      = cast(u64, layout.height)
@@ -383,9 +383,9 @@ internal func decodeTiles(target: [*] u8, data: const [..] u8, layout: const *La
             {
                 let first = index * count / jobs
                 let end   = (index + 1) * count / jobs
-                catch decodeTileRange(target, data, layout, false, doubleTiles, first, end)
+                catch decodeTileRange(target, data, layout, false, doubleTiles, first, end) as e
                 {
-                    failure[index].capture(Swag.err)
+                    failure[index].capture(e)
                 }
             }
 

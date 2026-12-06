@@ -8,7 +8,7 @@ using Core
 {
     var host: Testing.HeadlessHost
     host.setup(400, 100)
-    let bar = PathBar.create(&host.root)
+    let bar = PathBar.create(ref host.root)
     bar.setPosition({0, 0, 400, 32})
     const Root = #os == Swag.TargetOs.Windows ? "Z:/" : "/"
     let shortPath = Path.combine(Root, "Films")
@@ -20,7 +20,7 @@ using Core
     Swag.require(bar.breadcrumb.items[1].name == "Films")
     Swag.require(bar.breadcrumb.scrollPos.x == 0)
     var navigated: String
-    bar.sigNavigate += func|&navigated|(_, path) { navigated = path }
+    bar.sigNavigate += func|ref navigated|(_, path) { navigated = path }
     host.click(bar.breadcrumb.localToSurface(bar.breadcrumb.items[0].bodyRect.center()))
     Swag.require(navigated == Root)
     bar.setPath(longPath.toString())
@@ -37,7 +37,7 @@ using Core
     Swag.require(not bar.edit.isLocallyVisible() and bar.pathScroll.isLocallyVisible())
 
     var submitted: String
-    bar.sigSubmitted += func|&submitted|(_, path) { submitted = path }
+    bar.sigSubmitted += func|ref submitted|(_, path) { submitted = path }
     bar.beginEdit()
     bar.edit.setText("C:/Pictures")
     host.keyPress(.Return)
@@ -50,18 +50,18 @@ using Core
 {
     var host: Testing.HeadlessHost
     host.setup(400, 120)
-    let bar = PathBar.create(&host.root)
+    let bar = PathBar.create(ref host.root)
     bar.setPosition({0, 0, 400, 32})
     bar.setPath("Original")
-    let button = PushButton.create(&host.root, "Outside")
+    let button = PushButton.create(ref host.root, "Outside")
     button.setPosition({0, 52, 100, 32})
     button.focusPolicy = .None
-    let search = EditBox.create(&host.root, "")
+    let search = EditBox.create(ref host.root, "")
     search.setPosition({120, 52, 100, 32})
     var pressed, submitted, finished: bool
-    button.sigPressed   += func|&pressed|(_) { pressed = true }
-    bar.sigSubmitted    += func|&submitted|(_, _) { submitted = true }
-    bar.sigEditFinished += func|&finished|(_) { finished = true }
+    button.sigPressed   += func|ref pressed|(_) { pressed = true }
+    bar.sigSubmitted    += func|ref submitted|(_, _) { submitted = true }
+    bar.sigEditFinished += func|ref finished|(_) { finished = true }
     host.root.applyLayout()
 
     bar.beginEdit()
@@ -95,7 +95,7 @@ using Core
     host.surface.flags = .StandardWindow
 
     let strip    = host.surfaceWnd.stripHeight()
-    with let bar = PathBar.create(&host.surfaceWnd)
+    with let bar = PathBar.create(ref host.surfaceWnd)
     {
         .focusPolicy = .Click
         .setPosition({40, 8, 420, strip - 8})
@@ -114,8 +114,8 @@ using Core
     Swag.require(host.surfaceWnd.hitTestCaption(empty))
 
     var screen = empty
-    host.surface.surfaceToScreen(&screen)
-    Swag.require(host.surface.windowAt(screen) == &host.surfaceWnd)
+    host.surface.surfaceToScreen(ref screen)
+    Swag.require(host.surface.windowAt(screen) == ref host.surfaceWnd)
     host.click(screen)
     Swag.require(not bar.edit.isLocallyVisible())
 
@@ -142,7 +142,7 @@ using Core
     // The same path in a content header keeps its single-click editing affordance.
     bar.setPosition({40, strip + 8, 420, strip - 8})
     screen = bar.localToSurface(Math.Point{bar.position.width - 20, bar.position.height * 0.5})
-    host.surface.surfaceToScreen(&screen)
+    host.surface.surfaceToScreen(ref screen)
     host.click(screen)
     Swag.require(bar.edit.isLocallyVisible())
 }

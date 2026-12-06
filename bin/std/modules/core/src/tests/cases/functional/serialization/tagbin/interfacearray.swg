@@ -92,13 +92,13 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
         holder.things.add(t)
     }
 
-    defer releaseTagBinArrayHolder(&holder)
+    defer releaseTagBinArrayHolder(ref holder)
 
     let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
-    let bytes = expect Serialization.TagBin.encodeNamed(&holder, TagBinArrayHolder, schema)
+    let bytes = expect Serialization.TagBin.encodeNamed(ref holder, TagBinArrayHolder, schema)
     var loaded: TagBinArrayHolder
-    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), &loaded, TagBinArrayHolder, schema)
-    defer releaseTagBinArrayHolder(&loaded)
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref loaded, TagBinArrayHolder, schema)
+    defer releaseTagBinArrayHolder(ref loaded)
 
     Swag.require(loaded.things.count == 3)
     for it, i in loaded.things
@@ -114,11 +114,11 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
     defer Memory.delete(thing)
 
     Reflection.registerType(#typeof(TagBinUnkeyedThing))
-    var holder = TagBinUnkeyedHolder{thing: cast(ITagBinArrayThing, thing[])}
+    var holder = TagBinUnkeyedHolder{thing: cast(ITagBinArrayThing, deref thing)}
 
     var errOutcome: Swag.Error
     let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
-    discard catch Serialization.TagBin.encodeNamed(&holder, #typeof(holder), schema) as errOutcome
+    discard catch Serialization.TagBin.encodeNamed(ref holder, #typeof(holder), schema) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "registered type key"))
@@ -132,11 +132,11 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
 
     Reflection.registerType(#typeof(TagBinDuplicateThingA))
     Reflection.registerType(#typeof(TagBinDuplicateThingB))
-    var holder = TagBinDuplicateHolder{thing: cast(ITagBinArrayThing, thing[])}
+    var holder = TagBinDuplicateHolder{thing: cast(ITagBinArrayThing, deref thing)}
 
     var errOutcome: Swag.Error
     let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
-    discard catch Serialization.TagBin.encodeNamed(&holder, #typeof(holder), schema) as errOutcome
+    discard catch Serialization.TagBin.encodeNamed(ref holder, #typeof(holder), schema) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "does not resolve to one registered type"))

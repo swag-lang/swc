@@ -20,16 +20,16 @@ func writeU32BigEndian(result: *ConcatBuffer, value: u32)
 }
 
 #[Swag.Inline]
-private func(CHANNELS: u64, SWAP: bool) readPixel(source: const [*] u8)->u32
+private func readPixel!{CHANNELS: u64, SWAP: bool}(source: [*] const u8)->u32
 {
     var pixel: u32
     #static if CHANNELS == 4
     {
-        pixel = cast(const *u32, source)[]
+        pixel = deref cast(*const u32, source)
     }
     else
     {
-        pixel = cast(u32, cast(const *u16, source)[]) | (cast(u32, source[2]) << 16) | 0xFF00_0000_u32
+        pixel = cast(u32, deref cast(*const u16, source)) | (cast(u32, source[2]) << 16) | 0xFF00_0000_u32
     }
 
     #static if SWAP
@@ -44,13 +44,13 @@ private func(CHANNELS: u64, SWAP: bool) readPixel(source: const [*] u8)->u32
 private func writePixelChunk(target: [*] u8, pixel, previous: u32, index: *[64] u32)->u64
 {
     let indexPosition = hashWord(pixel)
-    if index[][indexPosition] == pixel
+    if (deref index)[indexPosition] == pixel
     {
         target[0] = indexPosition
         return 1
     }
 
-    index[][indexPosition] = pixel
+    (deref index)[indexPosition] = pixel
     if (pixel ^ previous) < 0x0100_0000_u32
     {
         let dr = cast(s32, (pixel & 255)) - cast(s32, (previous & 255))
@@ -71,16 +71,16 @@ private func writePixelChunk(target: [*] u8, pixel, previous: u32, index: *[64] 
             return 2
         }
 
-        cast(*u32, target)[] = (pixel << 8) | 0xFE
+        deref cast(*u32, target) = (pixel << 8) | 0xFE
         return 4
     }
 
     target[0] = 0xFF
-    cast(*u32, target + 1)[] = pixel
+    deref cast(*u32, target + 1) = pixel
     return 5
 }
 
-private func(CHANNELS: u64, SWAP: bool) writeUniformChunks(result: *ConcatBuffer, pixels: const [*] u8, count: u64)->bool
+private func writeUniformChunks!{CHANNELS: u64, SWAP: bool}(result: *ConcatBuffer, pixels: [*] const u8, count: u64)->bool
 {
     if count < 256
     {
@@ -118,7 +118,7 @@ private func(CHANNELS: u64, SWAP: bool) writeUniformChunks(result: *ConcatBuffer
     {
         var first: [5] u8
         var index: [64] u32
-        let used = writePixelChunk(first.buffer, pixel, InitialPixel, &index)
+        let used = writePixelChunk(first.buffer, pixel, InitialPixel, ref index)
         result.addBytes(Swag.makeSlice(first.buffer, used))
         runs -= 1
     }
@@ -134,7 +134,7 @@ private func(CHANNELS: u64, SWAP: bool) writeUniformChunks(result: *ConcatBuffer
     return true
 }
 
-private func(CHANNELS: u64, SWAP: bool) writeChunks(result: *ConcatBuffer, image: const *Image)
+private func writeChunks!{CHANNELS: u64, SWAP: bool}(result: *ConcatBuffer, image: *const Image)
 {
     const BatchSize = 4096
 
@@ -189,7 +189,7 @@ private func(CHANNELS: u64, SWAP: bool) writeChunks(result: *ConcatBuffer, image
                 run         = 0
             }
 
-            used     += writePixelChunk(bytes + used, pixel, previous, &index)
+            used     += writePixelChunk(bytes + used, pixel, previous, ref index)
             previous = pixel
         }
     }
@@ -210,7 +210,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"QOI - Quite OK Image", ".qoi"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
     {
         if not image.isValid()
         {
@@ -237,10 +237,10 @@ internal impl IImageEncoder for Encoder
 
         switch image.pixelFormat
         {
-        case .RGB8:  writeChunks!{3, false}(result, &image)
-        case .BGR8:  writeChunks!{3, true}(result, &image)
-        case .RGBA8: writeChunks!{4, false}(result, &image)
-        case .BGRA8: writeChunks!{4, true}(result, &image)
+        case .RGB8:  writeChunks!{3, false}(result, ref image)
+        case .BGR8:  writeChunks!{3, true}(result, ref image)
+        case .RGBA8: writeChunks!{4, false}(result, ref image)
+        case .BGRA8: writeChunks!{4, true}(result, ref image)
         default:     unreachable
         }
 

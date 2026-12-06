@@ -50,7 +50,7 @@ func discardIsolatedScopeFixture(file: string)
 }
 
 // Compares an image against the application's viewer goldens.
-func assertScopeImageGolden(image: const *Pixel.Image, name: string)
+func assertScopeImageGolden(image: *const Pixel.Image, name: string)
 {
     Pixel.Testing.assertImageGolden(image, name)
 }
@@ -111,7 +111,7 @@ func testViewerPlugin(create: Viewer.PluginCreate)->Viewer.Plugin
 }
 
 // Creates one plugin through the same host API used by the application window.
-func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string, commandParent: *Wnd? = null, actionParent: *Wnd? = null, infoParent: *Wnd? = null, icon: Icon = {}, services: Viewer.HostServices = {}, waitForText = true)->ViewerSession
+func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string, commandParent: maybe *Wnd = null, actionParent: maybe *Wnd = null, infoParent: maybe *Wnd = null, icon: Icon = {}, services: Viewer.HostServices = {}, waitForText = true)->ViewerSession
 {
     var result: #returntype
     if plugin.attach
@@ -123,7 +123,7 @@ func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string
     {
         .thumbnail       = false
         .embedded        = false
-        .session         = &result
+        .session         = ref result
         .documentParent  = contentParent
         .sidePanelParent = contentParent
         .sideSplitter    = null
@@ -137,7 +137,7 @@ func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string
         .window          = null
     }
 
-    let host: Viewer.Host = &pluginHost
+    let host: Viewer.Host = ref pluginHost
     plugin.create(host)
     if waitForText and plugin.key == PlainText.ViewerKey and result.view
     {
@@ -157,7 +157,7 @@ func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string
 func collectViewerMatches(collect: Viewer.CollectSearchMatches, text: string, matches: *Array!{Viewer.SearchMatch})
 {
     var progress = 0_u64
-    while not collect(text, {}, &progress, matches)
+    while not collect(text, {}, ref progress, matches)
     {
         Threading.Thread.sleep(1_ms)
     }
@@ -165,7 +165,7 @@ func collectViewerMatches(collect: Viewer.CollectSearchMatches, text: string, ma
 
 // Completes a viewer worker deterministically, then lets the headless GUI deliver the event that
 // publishes its result. A result already delivered by an earlier pump is left as it is.
-func(T) completeViewerBackgroundLoad(host: *Testing.HeadlessHost, load: *T)
+func completeViewerBackgroundLoad!{T}(host: *Testing.HeadlessHost, load: *T)
 {
     load.task.wait()
     host.pump()
@@ -247,7 +247,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
     var steps = 0_u32
     while window.activeChoiceIndex < window.instances.count and steps < 4_096
     {
-        let instance = &window.instances[window.activeChoiceIndex]
+        let instance = ref window.instances[window.activeChoiceIndex]
         if not instance.view or not instance.isLoading or not instance.isLoading()
         {
             break
@@ -267,7 +267,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
             host.pump()
             if window.activeChoiceIndex < window.instances.count
             {
-                let current = &window.instances[window.activeChoiceIndex]
+                let current = ref window.instances[window.activeChoiceIndex]
                 if not current.view or not current.isLoading or not current.isLoading()
                 {
                     break
@@ -279,7 +279,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
             // viewer happened to be still loading at this point, which is a race, not a state.
             Threading.Thread.sleep(1_ms)
             let lingering = window.viewerBarTimer != null
-            window.stopTimer(&window.viewerBarTimer)
+            window.stopTimer(ref window.viewerBarTimer)
             host.fireTimers()
             if lingering and not window.viewerBarTimer
             {
@@ -297,7 +297,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
         Swag.drainWork()
         host.pump()
         host.fireTimers()
-        discard host.render(&host.surfaceWnd)
+        discard host.render(ref host.surfaceWnd)
     }
 
     Swag.require(not window.readingCover.isLocallyVisible())
@@ -363,7 +363,7 @@ func completeTextReads(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 struct StoredZipFile
 {
     name:  string
-    bytes: const [..] u8
+    bytes: [..] const u8
 }
 
 private func appendZipU16(bytes: *Array!{u8}, value: u16)
@@ -379,7 +379,7 @@ private func appendZipU32(bytes: *Array!{u8}, value: u32)
 }
 
 // Returns a ZIP archive holding `files` uncompressed and in order, with UTF-8 names.
-func storedZipBytes(files: const [..] StoredZipFile)->Array!{u8}
+func storedZipBytes(files: [..] const StoredZipFile)->Array!{u8}
 {
     var result:  #returntype
     var crcs:    Array!{u32}
@@ -389,18 +389,18 @@ func storedZipBytes(files: const [..] StoredZipFile)->Array!{u8}
         let crc = Hash.Crc32.compute(file.bytes)
         crcs.add(crc)
         offsets.add(cast(u32, result.count))
-        appendZipU32(&result, 0x04034B50)
-        appendZipU16(&result, 20)
-        appendZipU16(&result, 1 << 11)
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU32(&result, crc)
-        appendZipU32(&result, cast(u32, file.bytes.count))
-        appendZipU32(&result, cast(u32, file.bytes.count))
-        appendZipU16(&result, cast(u16, file.name.count))
-        appendZipU16(&result, 0)
-        result.add(cast(const [..] u8, file.name))
+        appendZipU32(ref result, 0x04034B50)
+        appendZipU16(ref result, 20)
+        appendZipU16(ref result, 1 << 11)
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU32(ref result, crc)
+        appendZipU32(ref result, cast(u32, file.bytes.count))
+        appendZipU32(ref result, cast(u32, file.bytes.count))
+        appendZipU16(ref result, cast(u16, file.name.count))
+        appendZipU16(ref result, 0)
+        result.add(cast([..] const u8, file.name))
         result.add(file.bytes)
     }
 
@@ -408,35 +408,35 @@ func storedZipBytes(files: const [..] StoredZipFile)->Array!{u8}
     let directoryAt = result.count
     for file, index in files
     {
-        appendZipU32(&result, 0x02014B50)
-        appendZipU16(&result, 20)
-        appendZipU16(&result, 20)
-        appendZipU16(&result, 1 << 11)
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU32(&result, crcs[index])
-        appendZipU32(&result, cast(u32, file.bytes.count))
-        appendZipU32(&result, cast(u32, file.bytes.count))
-        appendZipU16(&result, cast(u16, file.name.count))
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU16(&result, 0)
-        appendZipU32(&result, 0)
-        appendZipU32(&result, offsets[index])
-        result.add(cast(const [..] u8, file.name))
+        appendZipU32(ref result, 0x02014B50)
+        appendZipU16(ref result, 20)
+        appendZipU16(ref result, 20)
+        appendZipU16(ref result, 1 << 11)
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU32(ref result, crcs[index])
+        appendZipU32(ref result, cast(u32, file.bytes.count))
+        appendZipU32(ref result, cast(u32, file.bytes.count))
+        appendZipU16(ref result, cast(u16, file.name.count))
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU16(ref result, 0)
+        appendZipU32(ref result, 0)
+        appendZipU32(ref result, offsets[index])
+        result.add(cast([..] const u8, file.name))
     }
 
     let directorySize = result.count - directoryAt
-    appendZipU32(&result, 0x06054B50)
-    appendZipU16(&result, 0)
-    appendZipU16(&result, 0)
-    appendZipU16(&result, cast(u16, files.count))
-    appendZipU16(&result, cast(u16, files.count))
-    appendZipU32(&result, cast(u32, directorySize))
-    appendZipU32(&result, cast(u32, directoryAt))
-    appendZipU16(&result, 0)
+    appendZipU32(ref result, 0x06054B50)
+    appendZipU16(ref result, 0)
+    appendZipU16(ref result, 0)
+    appendZipU16(ref result, cast(u16, files.count))
+    appendZipU16(ref result, cast(u16, files.count))
+    appendZipU32(ref result, cast(u32, directorySize))
+    appendZipU32(ref result, cast(u32, directoryAt))
+    appendZipU16(ref result, 0)
     return result
 }
 
@@ -454,7 +454,7 @@ func shipFrame(host: *Testing.HeadlessHost)
 }
 
 // Builds the shipped frame at the test viewport, ready to open a document.
-func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600, fallbackFaces: const [..] (*TypeFace) = [])->*ViewerWindow
+func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
 {
     host.setup(width, height)
     if fallbackFaces.count
@@ -477,13 +477,13 @@ func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.applyTheme(cast(u32, light ? AppearanceTheme.Light : AppearanceTheme.Dark))
     return window
 }
 
 // Opens `fileName` in the shipped frame and lets the viewer finish loading.
-func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: const [..] (*TypeFace) = [])->*ViewerWindow
+func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
 {
     let window = createFramedViewerWindow(host, light, width, height, fallbackFaces)
     window.openFile(fileName)
@@ -501,7 +501,7 @@ func goldenTempFile(name: string)->String
     return Path.combine(Path.directoryName(random) orelse "", name)
 }
 
-func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: const [..] (*TypeFace) = [])->*ViewerWindow
+func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
 {
     let window = openFramedViewerWindow(host, fileName, light, width, height, fallbackFaces)
     host.settleAnimations(window, 4)
@@ -531,7 +531,7 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 func picturedViewer(fileName: string, light: bool, golden: string, width = 960, height = 600)
 {
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(&host, fileName, light, width, height)
+    let window = openFramedViewerWindow(ref host, fileName, light, width, height)
     if window.choices[window.activeChoiceIndex].key == "image"
     {
         let view = assume cast(*Picture.Panel, window.currentView)
@@ -553,7 +553,7 @@ func picturedViewer(fileName: string, light: bool, golden: string, width = 960, 
         Swag.require(window.siblings.count == 2 and window.siblingIndex == 0)
     }
 
-    photographViewer(&host, window, golden)
+    photographViewer(ref host, window, golden)
 }
 
 // Opens `fileName` in the viewer named `key` rather than the one it opens in.
@@ -576,7 +576,7 @@ func photographViewer(host: *Testing.HeadlessHost, window: *ViewerWindow, golden
 {
     window.applyLayout()
     var image = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, golden)
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 func picturedFixture(name: string)->String => scopeTestDataPath(name, #curlocation)

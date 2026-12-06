@@ -43,7 +43,7 @@ private struct Repeated
 private struct Reader
 {
     fileName:     string = ""
-    late archive: const *Archive.Zip
+    late archive: *const Archive.Zip
     styles:       Odf.StyleCatalog
     document:     Document
     paragraph:    String
@@ -94,16 +94,16 @@ impl Document
     func load(fileName: string)->Document fail
     {
         let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
-        let parts   = Package.PartReader{fileName, &archive, texts().err_Invalid, texts().err_TooLarge}
+        let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let content = try parts.text("content.xml")
         var reader: Reader
         reader.fileName = fileName
-        reader.archive  = &archive
+        reader.archive  = ref archive
         try reader.styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
         try reader.styles.read(content)
         reader.styles.finish()
         var result = try reader.read(content)
-        result.properties = Package.DocumentProperties.read(fileName, &archive)
+        result.properties = Package.DocumentProperties.read(fileName, ref archive)
         return result
     }
 }
@@ -140,8 +140,8 @@ private impl Reader
         }
 
         var escaped: String
-        Package.appendHtmlEscaped(&escaped, .runText)
-        .run.appendHtml(&.paragraph, escaped)
+        Package.appendHtmlEscaped(ref escaped, .runText)
+        .run.appendHtml(ref .paragraph, escaped)
         .runText.clear()
     }
 
@@ -149,7 +149,7 @@ private impl Reader
     {
         .ensureParagraph()
         .flushRun()
-        .run.appendHtml(&.paragraph, source)
+        .run.appendHtml(ref .paragraph, source)
     }
 
     mtd finishSpecial()
@@ -164,7 +164,7 @@ private impl Reader
         .paragraph += " <small>["
         .paragraph += .specialLabel
         .paragraph += ": "
-        Package.appendHtmlEscaped(&.paragraph, .specialText)
+        Package.appendHtmlEscaped(ref .paragraph, .specialText)
         .paragraph += "]</small>"
         .specialText.clear()
         .specialLabel.clear()
@@ -192,14 +192,14 @@ private impl Reader
         .inlines.clear()
     }
 
-    mtd startParagraph(token: const *Package.Token)
+    mtd startParagraph(token: *const Package.Token)
     {
         .finishParagraph()
         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
         .document.simplified = .document.simplified or properties.limited
         .run      = {}
         .run.size = 24
-        properties.applyRun(&.run)
+        properties.applyRun(ref .run)
         var level = properties.paragraph.heading()
         if token.isElement("h")
         {
@@ -226,11 +226,11 @@ private impl Reader
         }
 
         .document.html += Format.toString("<% style=\"", .tag)
-        Package.appendHtmlEscaped(&.document.html, css)
+        Package.appendHtmlEscaped(ref .document.html, css)
         .document.html += "\">"
     }
 
-    mtd repeated(token: const *Package.Token, attribute: string)->Repeated fail
+    mtd repeated(token: *const Package.Token, attribute: string)->Repeated fail
     {
         var result: #returntype
         result.start      = .document.html.count
@@ -272,7 +272,7 @@ private impl Reader
 
     mtd image(path: string, width, height: u32, description: string)->String
     {
-        return Odf.imageHtml(.fileName, .archive, path, width, height, description, &.encodedBytes)
+        return Odf.imageHtml(.fileName, .archive, path, width, height, description, ref .encodedBytes)
     }
 
     mtd finishFrame()
@@ -313,7 +313,7 @@ private impl Reader
         var body    = Swag.U64.Max
         var skip    = Swag.U64.Max
         var sawBody = false
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -352,14 +352,14 @@ private impl Reader
                     }
                     else if token.isElement("p") or token.isElement("h")
                     {
-                        .startParagraph(&token)
+                        .startParagraph(ref token)
                     }
                     else if token.isElement("span") or token.isElement("a")
                     {
                         .flushRun()
                         var item       = Inline{name: token.name, run: .run}
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Text)
-                        properties.applyRun(&.run)
+                        properties.applyRun(ref .run)
                         .document.simplified = .document.simplified or properties.limited
                         if token.isElement("a")
                         {
@@ -368,7 +368,7 @@ private impl Reader
                             if item.link
                             {
                                 .paragraph += "<a href=\""
-                                Package.appendHtmlEscaped(&.paragraph, href)
+                                Package.appendHtmlEscaped(ref .paragraph, href)
                                 .paragraph += "\">"
                             }
                         }
@@ -400,7 +400,7 @@ private impl Reader
                     {
                         .flushRun()
                         .paragraph += "<a id=\""
-                        Package.appendHtmlEscaped(&.paragraph, token.attribute("name") orelse "")
+                        Package.appendHtmlEscaped(ref .paragraph, token.attribute("name") orelse "")
                         .paragraph += "\"></a>"
                     }
                     else if token.isElement("frame")
@@ -460,7 +460,7 @@ private impl Reader
                         .finishParagraph()
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
                         .document.html += "<table style=\""
-                        Package.appendHtmlEscaped(&.document.html, properties.cellCss)
+                        Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
                         .document.html       += "\">"
                         .document.tables     += 1
                         .document.simplified = .document.simplified or properties.limited
@@ -468,16 +468,16 @@ private impl Reader
                     else if token.isElement("table-row")
                     {
                         .finishParagraph()
-                        .rows.add(try .repeated(&token, "number-rows-repeated"))
+                        .rows.add(try .repeated(ref token, "number-rows-repeated"))
                         .document.html += "<tr>"
                     }
                     else if token.isElement("table-cell")
                     {
                         .finishParagraph()
-                        .cells.add(try .repeated(&token, "number-columns-repeated"))
+                        .cells.add(try .repeated(ref token, "number-columns-repeated"))
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Cell)
                         .document.html += "<td style=\""
-                        Package.appendHtmlEscaped(&.document.html, properties.cellCss)
+                        Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
                         .document.html       += "\">"
                         .document.simplified = .document.simplified or
                                                properties.limited or

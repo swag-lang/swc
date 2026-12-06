@@ -29,7 +29,7 @@ alias UnaryDouble = func(f64)->f64
     for path in ["", "/swag_missing_native_library.so"]
     {
         var failure: Swag.Error
-        discard catch NativeLibrary.load(path) as failure
+        discard catch NativeLibrary.load(path) into failure
         Swag.require((failure.value() is Swag.SystemError))
     }
 }

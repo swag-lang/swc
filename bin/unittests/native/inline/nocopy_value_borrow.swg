@@ -43,7 +43,7 @@ impl IScore for NoCopyPair
 // The `#ast` branch makes the callee read its parameter through generated code, which forces a
 // home for every parameter of an ordinary inline.
 #[Swag.Inline]
-func(T) scoreOf(value: T)->u32
+func scoreOf!{T}(value: T)->u32
 {
     #static if #defined(T.IScore)
     {
@@ -56,11 +56,11 @@ func(T) scoreOf(value: T)->u32
 }
 
 #[Swag.Inline]
-func(T) plain(value: T)->u32
+func plain!{T}(value: T)->u32
 {
     #static if #sizeof(T) == 4
     {
-        return cast(const *u32, &value)[]
+        return deref cast(*const u32, ref value)
     }
     else
     {
@@ -68,7 +68,7 @@ func(T) plain(value: T)->u32
     }
 }
 
-func scoreCaller(value: *NoCopySmall)->u32 => scoreOf(value[])
+func scoreCaller(value: *NoCopySmall)->u32 => scoreOf(deref value)
 
 #test
 {
@@ -79,7 +79,7 @@ func scoreCaller(value: *NoCopySmall)->u32 => scoreOf(value[])
     Swag.require(scoreOf(small) == 21)
     Swag.require(scoreOf(pair) == 7)
     Swag.require(scoreOf(wide) == 24)
-    Swag.require(scoreCaller(&small) == 21)
+    Swag.require(scoreCaller(ref small) == 21)
 
     Swag.require(plain(small) == 7)
     Swag.require(plain(pair) == 8)

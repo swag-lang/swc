@@ -24,15 +24,15 @@ private func buildDitherSequence()->[DitherLength] f32
 
 private const DitherSequence = #run buildDitherSequence()
 
-private func readTileScalar(row: const [*] u8, field: TileScalar)->f64
+private func readTileScalar(row: [*] const u8, field: TileScalar)->f64
 {
     let address = row + field.column
     if field.bytes == 4
     {
-        return cast(f64, cast #bit(f32, Math.bigEndianToNative(cast(const [*] u32, address)[0])))
+        return cast(f64, cast #bit(f32, Math.bigEndianToNative(cast([*] const u32, address)[0])))
     }
 
-    return cast #bit(f64, Math.bigEndianToNative(cast(const [*] u64, address)[0]))
+    return cast #bit(f64, Math.bigEndianToNative(cast([*] const u64, address)[0]))
 }
 
 private struct Quantization
@@ -45,7 +45,7 @@ private struct Quantization
 }
 
 #[Swag.Safety(.NaN, false)]
-private func(T) restoreQuantized(output: [*] T, input: const [*] u32, count: u64, parameters: const *Quantization)
+private func restoreQuantized!{T}(output: [*] T, input: [*] const u32, count: u64, parameters: *const Quantization)
 {
     let mode = parameters.dithered
     var seed = parameters.seed
@@ -90,9 +90,9 @@ private func(T) restoreQuantized(output: [*] T, input: const [*] u32, count: u64
     }
 }
 
-internal func reconstructQuantized(output: [*] u8, input: const [*] u8, count: u64, row: const [*] u8, index: u64, layout: const *Layout, nativeFloats: bool) fail
+internal func reconstructQuantized(output: [*] u8, input: [*] const u8, count: u64, row: [*] const u8, index: u64, layout: *const Layout, nativeFloats: bool) fail
 {
-    let format = &layout.tile.quantized
+    let format = ref layout.tile.quantized
     let scale  = readTileScalar(row, format.scale)
     let zero   = readTileScalar(row, format.zero)
     if not Math.isFinite(scale) or not Math.isFinite(zero)
@@ -101,23 +101,23 @@ internal func reconstructQuantized(output: [*] u8, input: const [*] u8, count: u
     }
 
     let blank = format.blank.bytes ?
-                cast #bit(s32, Math.bigEndianToNative(cast(const [*] u32, row + format.blank.column)[0])) :
+                cast #bit(s32, Math.bigEndianToNative(cast([*] const u32, row + format.blank.column)[0])) :
                 format.defaultBlank
     let dithered  = format.mode != .Nearest
     let seed      = dithered ? (index + format.ditherSeed - 1) % DitherLength : 0_u64
     let transform = Quantization{scale * layout.scale, zero * layout.scale + layout.zero, format.hasBlank,
                                  blank, dithered, format.mode == .PreserveZero, seed}
-    let words = cast(const [*] u32, input)
+    let words = cast([*] const u32, input)
     if nativeFloats
     {
-        restoreQuantized!{f32}(cast([*] f32, output), words, count, &transform)
+        restoreQuantized!{f32}(cast([*] f32, output), words, count, ref transform)
     }
     else if layout.bitpix == -32
     {
-        restoreQuantized!{u32}(cast([*] u32, output), words, count, &transform)
+        restoreQuantized!{u32}(cast([*] u32, output), words, count, ref transform)
     }
     else
     {
-        restoreQuantized!{u64}(cast([*] u64, output), words, count, &transform)
+        restoreQuantized!{u64}(cast([*] u64, output), words, count, ref transform)
     }
 }

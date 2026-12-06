@@ -10,7 +10,7 @@ internal impl Properties
     // The window into which a row's trailing action widgets are placed. Grid docks them on the row
     // cell; list places them on the name label in local content coordinates. Null for rows with no
     // label in list mode.
-    mtd rowActionArea(item: *PropertiesItem)->*Wnd? => .isGridLike() ? item.line : cast(*Wnd?, item.label)
+    mtd rowActionArea(item: *PropertiesItem)->maybe *Wnd => .isGridLike() ? item.line : cast(maybe *Wnd, item.label)
 }
 
 impl Properties
@@ -149,7 +149,7 @@ internal impl Properties
 
     mtd listContentWidth()->f32 => .listContentWidthFromUseful(.listUsefulWidth())
 
-    mtd setListContentPadding(wnd: *Wnd?)
+    mtd setListContentPadding(wnd: maybe *Wnd)
     {
         if .isGridLike() or not wnd
         {
@@ -169,7 +169,7 @@ internal impl Properties
     // lined up with the editors whatever the control width.
     mtd listActionRight()->f32 => .listContentWidthFromUseful(cast(f32, .editorWidth)) - PropRevertGap
 
-    mtd positionListActionButton(item: *PropertiesItem, btn: *IconButton?)
+    mtd positionListActionButton(item: *PropertiesItem, btn: maybe *IconButton)
     {
         if .isGridLike() or not btn or item.label == null
         {
@@ -225,7 +225,7 @@ internal impl Properties
 
     // The panel's single-line composites own their visible captions. The hidden field label
     // still carries the reflected name, but it has no place in the rendered row.
-    mtd panelCaption(item: *PropertiesItem)->*Label?
+    mtd panelCaption(item: *PropertiesItem)->maybe *Label
     {
         if item.sliderBox != null
         {

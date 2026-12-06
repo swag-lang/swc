@@ -2,13 +2,13 @@
 
 private func assertionCondition(count: *s32)->bool
 {
-    count[] += 1
+    deref count += 1
     return true
 }
 
 private func assertionMessage(count: *s32)->string
 {
-    count[] += 10
+    deref count += 10
     return "assertion message"
 }
 
@@ -17,11 +17,11 @@ private func assertionMessage(count: *s32)->string
 #test
 {
     var count = 0
-    Swag.assert(assertionCondition(&count), assertionMessage(&count))
+    Swag.assert(assertionCondition(ref count), assertionMessage(ref count))
     Swag.require(count == 1)
     #[Swag.Safety(.Assert, false)]
     {
-        Swag.assert(assertionCondition(&count), assertionMessage(&count))
+        Swag.assert(assertionCondition(ref count), assertionMessage(ref count))
         Swag.assert(false)
     }
 

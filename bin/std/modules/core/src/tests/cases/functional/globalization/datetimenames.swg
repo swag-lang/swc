@@ -20,7 +20,7 @@ using Swag
 #test
 {
     var format: Globalization.DateTimeFormatInfo
-    let invalidMonth = Swag.catchPanic(func|&format|()
+    let invalidMonth = Swag.catchPanic(func|ref format|()
     {
         discard format.monthName(0)
     })

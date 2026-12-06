@@ -4,7 +4,7 @@
 // a rewrite. It sits between the comparison and the conditional move that reads its flags.
 struct ScalePlane
 {
-    pixels: [*] u8?
+    pixels: maybe [*] u8
     count:  u64
     width:  s32
     height: s32
@@ -40,7 +40,7 @@ func scaleSelectedWidths(decoder: *ScaleDecoder, kind: s32)->s32
         {
             for x in size
             {
-                let reference = decoder.kind == 2 ? &decoder.future.planes[channel] : &decoder.past.planes[channel]
+                let reference = decoder.kind == 2 ? ref decoder.future.planes[channel] : ref decoder.past.planes[channel]
                 var value: s32
                 if kind != 5
                 {
@@ -48,7 +48,7 @@ func scaleSelectedWidths(decoder: *ScaleDecoder, kind: s32)->s32
                 }
                 if kind == 10 or kind == 5
                 {
-                    value += scalePlaneWidth(&decoder.future.planes[channel], cast(s32, x), cast(s32, y))
+                    value += scalePlaneWidth(ref decoder.future.planes[channel], cast(s32, x), cast(s32, y))
                 }
                 sum += value
             }
@@ -68,7 +68,7 @@ func scaleSelectedWidths(decoder: *ScaleDecoder, kind: s32)->s32
     }
 
     decoder.kind = 2
-    Swag.require(scaleSelectedWidths(&decoder, 2) == 384)
+    Swag.require(scaleSelectedWidths(ref decoder, 2) == 384)
     decoder.kind = 3
-    Swag.require(scaleSelectedWidths(&decoder, 4) == 38_400)
+    Swag.require(scaleSelectedWidths(ref decoder, 4) == 38_400)
 }

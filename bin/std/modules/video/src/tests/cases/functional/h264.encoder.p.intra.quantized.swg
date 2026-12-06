@@ -48,7 +48,7 @@ private impl Nv12Frame
         }
     }
 
-    mtd setPIntraDecoded(frame: const *PlanarFrame)
+    mtd setPIntraDecoded(frame: *const PlanarFrame)
     {
         .width  = frame.width
         .height = frame.height
@@ -63,7 +63,7 @@ private impl Nv12Frame
     }
 }
 
-private func samePIntraPicture(a, b: const *PlanarFrame)->bool
+private func samePIntraPicture(a, b: *const PlanarFrame)->bool
 {
     return a.width == b.width and
            a.height == b.height and
@@ -85,8 +85,8 @@ private func samePIntraPicture(a, b: const *PlanarFrame)->bool
     changed.fillPIntraFlat(64, 64, 91, 121, 137)
     var encoder = expect H264.Encoder.create(64, 64, 60, 28, 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&key, 0, 3_000))
-    let first = expect encoder.encode(&flat, 3_000, 3_000)
+    expect writer.addPacket(expect encoder.encode(ref key, 0, 3_000))
+    let first = expect encoder.encode(ref flat, 3_000, 3_000)
     Swag.require(first.bytes.count <= 512)
     expect writer.addPacket(first)
     expect writer.flush()
@@ -95,27 +95,27 @@ private func samePIntraPicture(a, b: const *PlanarFrame)->bool
     {
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&decoded, 1)
-        decodedSource.setPIntraDecoded(&decoded)
+        expect prefix.decodeFramePlanesInto(ref decoded, 1)
+        decodedSource.setPIntraDecoded(ref decoded)
     }
 
-    let held = expect encoder.encode(&flat, 6_000, 3_000)
+    let held = expect encoder.encode(ref flat, 6_000, 3_000)
     Swag.require(held.bytes.count <= 32)
     expect writer.addPacket(held)
-    let decodedHeld = expect encoder.encode(&decodedSource, 9_000, 3_000)
+    let decodedHeld = expect encoder.encode(ref decodedSource, 9_000, 3_000)
     Swag.require(decodedHeld.bytes.count <= 32)
     expect writer.addPacket(decodedHeld)
-    expect writer.addPacket(expect encoder.encode(&changed, 12_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref changed, 12_000, 3_000))
     expect writer.end()
     var reader = expect Reader.open(path)
     var p1, p2, p3, p4: PlanarFrame
-    expect reader.decodeFramePlanesInto(&p1, 1)
-    expect reader.decodeFramePlanesInto(&p2, 2)
-    expect reader.decodeFramePlanesInto(&p3, 3)
-    expect reader.decodeFramePlanesInto(&p4, 4)
-    Swag.require(samePIntraPicture(&p1, &p2))
-    Swag.require(samePIntraPicture(&p1, &p3))
-    Swag.require(not samePIntraPicture(&p3, &p4))
+    expect reader.decodeFramePlanesInto(ref p1, 1)
+    expect reader.decodeFramePlanesInto(ref p2, 2)
+    expect reader.decodeFramePlanesInto(ref p3, 3)
+    expect reader.decodeFramePlanesInto(ref p4, 4)
+    Swag.require(samePIntraPicture(ref p1, ref p2))
+    Swag.require(samePIntraPicture(ref p1, ref p3))
+    Swag.require(not samePIntraPicture(ref p3, ref p4))
 }
 
 // QP 36 also uses flat P intra when it is smaller than inter. A repeated raw
@@ -129,8 +129,8 @@ private func samePIntraPicture(a, b: const *PlanarFrame)->bool
     flat.fillPIntraFlat(64, 64, 83, 117, 141)
     var encoder = expect H264.Encoder.create(64, 64, 60, 36, 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&key, 0, 3_000))
-    let first = expect encoder.encode(&flat, 3_000, 3_000)
+    expect writer.addPacket(expect encoder.encode(ref key, 0, 3_000))
+    let first = expect encoder.encode(ref flat, 3_000, 3_000)
     Swag.require(first.bytes.count < 1_000)
     expect writer.addPacket(first)
     expect writer.flush()
@@ -139,24 +139,24 @@ private func samePIntraPicture(a, b: const *PlanarFrame)->bool
     {
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&decoded, 1)
-        decodedSource.setPIntraDecoded(&decoded)
+        expect prefix.decodeFramePlanesInto(ref decoded, 1)
+        decodedSource.setPIntraDecoded(ref decoded)
     }
 
-    let held = expect encoder.encode(&flat, 6_000, 3_000)
+    let held = expect encoder.encode(ref flat, 6_000, 3_000)
     Swag.require(held.bytes.count <= 32)
     expect writer.addPacket(held)
-    let decodedHeld = expect encoder.encode(&decodedSource, 9_000, 3_000)
+    let decodedHeld = expect encoder.encode(ref decodedSource, 9_000, 3_000)
     Swag.require(decodedHeld.bytes.count <= 32)
     expect writer.addPacket(decodedHeld)
     expect writer.end()
     var reader = expect Reader.open(path)
     var p1, p2, p3: PlanarFrame
-    expect reader.decodeFramePlanesInto(&p1, 1)
-    expect reader.decodeFramePlanesInto(&p2, 2)
-    expect reader.decodeFramePlanesInto(&p3, 3)
-    Swag.require(samePIntraPicture(&p1, &p2))
-    Swag.require(samePIntraPicture(&p1, &p3))
+    expect reader.decodeFramePlanesInto(ref p1, 1)
+    expect reader.decodeFramePlanesInto(ref p2, 2)
+    expect reader.decodeFramePlanesInto(ref p3, 3)
+    Swag.require(samePIntraPicture(ref p1, ref p2))
+    Swag.require(samePIntraPicture(ref p1, ref p3))
     var squaredError = 0_u64
     for index in p1.luma.count
     {
@@ -177,13 +177,13 @@ private func samePIntraPicture(a, b: const *PlanarFrame)->bool
     flat.fillPIntraFlat(130, 74, 83, 117, 141)
     var encoder = expect H264.Encoder.create(130, 74, 60, 28, 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 130, 74, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&key, 0, 3_000))
-    expect writer.addPacket(expect encoder.encode(&flat, 3_000, 3_000))
-    expect writer.addPacket(expect encoder.encode(&flat, 6_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref key, 0, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref flat, 3_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref flat, 6_000, 3_000))
     expect writer.end()
     var reader = expect Reader.open(path)
     var p1, p2: PlanarFrame
-    expect reader.decodeFramePlanesInto(&p1, 1)
-    expect reader.decodeFramePlanesInto(&p2, 2)
-    Swag.require(samePIntraPicture(&p1, &p2))
+    expect reader.decodeFramePlanesInto(ref p1, 1)
+    expect reader.decodeFramePlanesInto(ref p2, 2)
+    Swag.require(samePIntraPicture(ref p1, ref p2))
 }

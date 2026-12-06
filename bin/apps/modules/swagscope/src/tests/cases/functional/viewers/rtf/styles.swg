@@ -21,7 +21,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = "{\\rtf1\\ansi{\\colortbl;\\red255\\green0\\blue0;} A {\\fs36\\cf1 red} normal \\fs30 big \\plain reset.\\par}"
-    let path   = writeTempFile("group-styles.rtf", cast(const [..] u8, source))
+    let path   = writeTempFile("group-styles.rtf", cast([..] const u8, source))
     defer discard catch File.delete(path)
     let document = expect Rtf.Document.load(path)
     Swag.require(Utf8.contains(document.html, "<span style=\"font-size:18pt;color:#FF0000;\">red</span> normal "))
@@ -32,13 +32,13 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source  = "{\\f0 Segoe UI{\\*\\falt Secret};}{\\f7 Caf\\'e9;}{\\f8 Evil'\\{font;}}}"
-    let catalog = expect Rtf.Catalog.parse(cast(const [..] u8, source), 0, 2, true)
+    let catalog = expect Rtf.Catalog.parse(cast([..] const u8, source), 0, 2, true)
     Swag.require(catalog.fonts.count == 2 and
                  catalog.fonts[0].family == "Segoe UI" and
                  catalog.fonts[1].family == "Café")
     Swag.require(catalog.limited)
     let binary = "\\bin4 {}\\x;\\red1\\green2\\blue3;}"
-    let colors = expect Rtf.Catalog.parse(cast(const [..] u8, binary), 0, 2, false)
+    let colors = expect Rtf.Catalog.parse(cast([..] const u8, binary), 0, 2, false)
     Swag.require(colors.colors.count == 2 and colors.colors[0].isEmpty() and colors.colors[1] == "010203")
 }
 
@@ -48,15 +48,15 @@ using Core, Gui, Gui.Testing, Viewers
     for table in ["{\\colortbl;\\red999;}", "{\\colortbl;\\red-1;}", "{\\fonttbl{\\f0 Unclosed;"]
     {
         let source = Format.toString("{\\rtf1\\ansi % Readable.\\par}", table)
-        let path   = writeTempFile("bad-style-table.rtf", cast(const [..] u8, source.toString()))
+        let path   = writeTempFile("bad-style-table.rtf", cast([..] const u8, source.toString()))
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Rtf.Document.load(path) as error
+        discard catch Rtf.Document.load(path) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
     let source = "{\\rtf1\\ansi \\f999\\cf999\\fs9999 Readable.\\par}"
-    let path   = writeTempFile("unknown-style.rtf", cast(const [..] u8, source))
+    let path   = writeTempFile("unknown-style.rtf", cast([..] const u8, source))
     defer discard catch File.delete(path)
     let document = expect Rtf.Document.load(path)
     Swag.require(document.simplifiedStyles and Utf8.contains(document.html, "Readable."))
@@ -67,7 +67,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = "{\\rtf1\\ansi \\pard\\sb0\\sa0\\fi240 First.\\par {\\qc\\li360\\sb120 Centered.\\par}Left again.}"
-    let path   = writeTempFile("paragraph-styles.rtf", cast(const [..] u8, source))
+    let path   = writeTempFile("paragraph-styles.rtf", cast([..] const u8, source))
     defer discard catch File.delete(path)
     let document = expect Rtf.Document.load(path)
     Swag.require(Utf8.contains(document.html, "margin-top:0pt;margin-bottom:0pt;text-indent:12pt"))

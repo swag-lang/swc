@@ -48,14 +48,14 @@ func keySlotIndex(random: u64)->u64 => random & (KeySlotCount - 1)
 func randomKeySlotIndex()->u64 fail
 {
     var random: u64
-    try Core.Crypto.randomBytes(Swag.makeSlice(cast([*] u8, &random), #sizeof(random)))
+    try Core.Crypto.randomBytes(Swag.makeSlice(cast([*] u8, ref random), #sizeof(random)))
     return keySlotIndex(random)
 }
 
 impl KeySlot
 {
     // Builds a slot that unwraps `master` with the container-wide password key.
-    func create(slotKey, master: const [..] u8, index: u64)->KeySlot fail
+    func create(slotKey, master: [..] const u8, index: u64)->KeySlot fail
     {
         Swag.assert(slotKey.count == Crypto.KeySize)
         Swag.assert(master.count == Crypto.MasterKeySize)
@@ -68,7 +68,7 @@ impl KeySlot
 
     // Unwraps the master key into `master`, reporting whether this slot belongs
     // to the already-derived password key.
-    mtd const unwrapKey(slotKey: const [..] u8, index: u64, master: [..] u8)->bool fail
+    mtd const unwrapKey(slotKey: [..] const u8, index: u64, master: [..] u8)->bool fail
     {
         Swag.assert(slotKey.count == Crypto.KeySize)
         Swag.assert(master.count == Crypto.MasterKeySize)
@@ -82,27 +82,27 @@ impl KeySlot
         try Core.Crypto.randomBytes(result)
 
         var offset = 0_u64
-        Swag.memcpy(&result[offset], &.nonce[0], Crypto.NonceSize)
+        Swag.memcpy(ref result[offset], ref .nonce[0], Crypto.NonceSize)
         offset += Crypto.NonceSize
-        Swag.memcpy(&result[offset], &.wrapped[0], Crypto.MasterKeySize)
+        Swag.memcpy(ref result[offset], ref .wrapped[0], Crypto.MasterKeySize)
         offset += Crypto.MasterKeySize
-        Swag.memcpy(&result[offset], &.tag[0], Crypto.TagSize)
+        Swag.memcpy(ref result[offset], ref .tag[0], Crypto.TagSize)
         return result
     }
 
     // Rebuilds a slot from its on-disk payload. Any byte pattern decodes: an
     // unused slot simply fails to unwrap.
-    func decode(record: const [..] u8)->KeySlot
+    func decode(record: [..] const u8)->KeySlot
     {
         Swag.assert(record.count == KeySlotPayloadSize)
 
         var result: #returntype
         var offset = 0_u64
-        Swag.memcpy(&result.nonce[0], record.buffer + offset, Crypto.NonceSize)
+        Swag.memcpy(ref result.nonce[0], record.buffer + offset, Crypto.NonceSize)
         offset += Crypto.NonceSize
-        Swag.memcpy(&result.wrapped[0], record.buffer + offset, Crypto.MasterKeySize)
+        Swag.memcpy(ref result.wrapped[0], record.buffer + offset, Crypto.MasterKeySize)
         offset += Crypto.MasterKeySize
-        Swag.memcpy(&result.tag[0], record.buffer + offset, Crypto.TagSize)
+        Swag.memcpy(ref result.tag[0], record.buffer + offset, Crypto.TagSize)
         return result
     }
 

@@ -22,11 +22,11 @@ using Core
     Swag.require(extended.sampleAspectWidth == 1024 and extended.sampleAspectHeight == 768)
 }
 
-private func assertInvalidFrameNumberSize(payload: const [..] u8)
+private func assertInvalidFrameNumberSize(payload: [..] const u8)
 {
     var sps:      H264.Sps
     var rejected: Swag.Error
-    discard catch sps.parse(payload) as rejected
+    discard catch sps.parse(payload) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -80,6 +80,6 @@ private func assertInvalidFrameNumberSize(payload: const [..] u8)
                           0x00, 0x08, 0x00, 0x00, 0x00, 0x1D]
     var sps:      H264.Sps
     var rejected: Swag.Error
-    discard catch sps.parse(OverflowCrop) as rejected
+    discard catch sps.parse(OverflowCrop) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }

@@ -29,7 +29,7 @@ private func testAtlasUpload(mode: FontRenderMode)
     let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
     let font = cache.createFont(face, 24, mode)
     discard font.getGlyphDesc('A')
-    let atlas = &font.cache.atlases[0]
+    let atlas = ref font.cache.atlases[0]
     var uploaded: Array!{u8}
     uploaded.add(atlas.data.toSlice())
     atlas.dirty      = false
@@ -73,7 +73,7 @@ private func testAtlasUpload(mode: FontRenderMode)
     let font = cache.createFont(face, 24, .Bitmap)
 
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 96, height: 48})
     var painter = Painter.create(renderer)
     painter.begin()
@@ -90,7 +90,7 @@ private func testAtlasUpload(mode: FontRenderMode)
     }
 
     Swag.require(uploadCommands == 1)
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     renderer.end()
 }
 
@@ -111,9 +111,9 @@ private func testAtlasUpload(mode: FontRenderMode)
 }
 
 // Returns where `desc` stands in its atlas of `font`, in texels, and the bytes of its first texel.
-private func glyphCell(font: *Font, desc: const *GlyphDesc)->{x: u64, y: u64, atlas: *GlyphAtlas}
+private func glyphCell(font: *Font, desc: *const GlyphDesc)->{x: u64, y: u64, atlas: *GlyphAtlas}
 {
-    let atlas = &font.cache.atlases[desc.atlasIndex]
+    let atlas = ref font.cache.atlases[desc.atlasIndex]
     let x     = cast(u64, Math.round(desc.uv.x * cast(f32, atlas.width))) / cast(u64, atlas.bytesPerPixel)
     let y     = cast(u64, Math.round(desc.uv.y * cast(f32, atlas.height)))
     return {x, y, atlas}

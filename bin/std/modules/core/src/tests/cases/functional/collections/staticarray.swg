@@ -37,7 +37,7 @@ func resetStaticArrayDropTrace()
 
 func visitStructStaticArray(values: *StaticArray!{StaticArrayVisitProbe, 4_u64})->s32
 {
-    for value, index in values[] where value.value != 12
+    for value, index in deref values where value.value != 12
     {
         if index == 0
         {
@@ -65,13 +65,13 @@ func visitStructStaticArrayReverse(values: *StaticArray!{StaticArrayVisitProbe, 
     return score
 }
 
-func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
+func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
 {
-    let front = values[].frontPtr()
-    let back  = values[].backPtr()
-    #assert(#typeof(front) == const *s32)
-    #assert(#typeof(back) == const *s32)
-    return front[] + back[]
+    let front = (deref values).frontPtr()
+    let back  = (deref values).backPtr()
+    #assert(#typeof(front) == *const s32)
+    #assert(#typeof(back) == *const s32)
+    return deref front + deref back
 }
 
 #test
@@ -83,7 +83,7 @@ func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
 
     Swag.require(values.count == 4)
     Swag.require(Slice.equals(values.toSlice(), seed))
-    Swag.require(assertConstStaticArrayEnds(&values) == 5)
+    Swag.require(assertConstStaticArrayEnds(ref values) == 5)
 }
 
 // A rejected replacement leaves the existing array intact.
@@ -94,7 +94,7 @@ func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
     values.add(10)
     values.add(20)
 
-    let failed = Swag.catchPanic(func|&values, oversized|()
+    let failed = Swag.catchPanic(func|ref values, oversized|()
     {
         values.opSet(oversized)
     })
@@ -145,7 +145,7 @@ func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
     Swag.require(values.count == 3)
     Swag.require(values[0] == 1 and values[1] == 2 and values[2] == 3)
 
-    let fullArray = Swag.catchPanic(func|&values|() { values.addOnce(4) })
+    let fullArray = Swag.catchPanic(func|ref values|() { values.addOnce(4) })
     Swag.require(fullArray.raised)
     Swag.require(values.count == 3)
     Swag.require(values[0] == 1 and values[1] == 2 and values[2] == 3)
@@ -197,7 +197,7 @@ func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
     values.add({value: 2})
     values.add({value: 3})
 
-    for &value in values
+    for ref value in values
     {
         value.value += 10
     }
@@ -205,8 +205,8 @@ func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
     Swag.require(values[0].value == 11)
     Swag.require(values[1].value == 12)
     Swag.require(values[2].value == 13)
-    Swag.require(visitStructStaticArray(&values) == 15)
-    Swag.require(visitStructStaticArrayReverse(&values) == 28)
+    Swag.require(visitStructStaticArray(ref values) == 15)
+    Swag.require(visitStructStaticArrayReverse(ref values) == 28)
 }
 
 #test
@@ -303,8 +303,8 @@ func assertConstStaticArrayEnds(values: const *StaticArray!{s32, 4_u64})->s32
     s.add("one")
     s.add("two")
     s.add("three")
-    s.insertBorrowedAt(0, &s[2])
+    s.insertBorrowedAt(0, ref s[2])
     Swag.require(s.count == 4 and s[0] == "three" and s[1] == "one" and s[2] == "two" and s[3] == "three")
-    s.insertBorrowedAt(1, &s[3])
+    s.insertBorrowedAt(1, ref s[3])
     Swag.require(s.count == 5 and s[1] == "three" and s[2] == "one" and s[4] == "three")
 }

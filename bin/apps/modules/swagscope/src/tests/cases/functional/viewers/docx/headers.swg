@@ -43,6 +43,6 @@ using Core, Viewers
 #test
 {
     var error: Swag.Error
-    discard catch Docx.HeaderFooterReader.parse("<w:document><w:p/></w:document>") as error
+    discard catch Docx.HeaderFooterReader.parse("<w:document><w:p/></w:document>") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }

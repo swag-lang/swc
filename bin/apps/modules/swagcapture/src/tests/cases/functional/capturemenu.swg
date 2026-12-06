@@ -7,7 +7,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -21,9 +21,9 @@ using Swag, Core
     host.finishAnimations()
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -38,7 +38,7 @@ using Swag, Core
         let center = (first.x + last.right()) * 0.5
         Swag.require(Math.abs(center - menu.surfaceRect().horzCenter()) <= 0.5)
 
-        captured[] = true
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 

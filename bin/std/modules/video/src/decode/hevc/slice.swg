@@ -76,7 +76,7 @@ func isBlaNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalBlaN
 func isReferenceNal(nalType: u32)->bool => nalType >= NalBlaWLp or (nalType & 1) != 0
 
 // Reads the common part of an independent slice that identifies its display picture.
-func readSlicePictureFields(reader: *BitReader, sps: const *Sps, pps: const *Pps, nalType: u32)->{ sliceType: u32, output: bool, pocLsb: u32 } fail
+func readSlicePictureFields(reader: *BitReader, sps: *const Sps, pps: *const Pps, nalType: u32)->{ sliceType: u32, output: bool, pocLsb: u32 } fail
 {
     discard reader.read(pps.numExtraSliceHeaderBits)
     let kind = reader.ue()
@@ -178,19 +178,19 @@ struct SliceHeader
 impl SliceHeader
 {
     // Returns the reference picture set this slice uses.
-    mtd const activeRps(sps: const *Sps)->const *ShortTermRps
+    mtd const activeRps(sps: *const Sps)->*const ShortTermRps
     {
         if .usesLocalRps
         {
-            return &.localRps
+            return ref .localRps
         }
 
-        return &sps.shortTermRps[.shortTermRpsIdx]
+        return ref sps.shortTermRps[.shortTermRpsIdx]
     }
 
     // Reads the reference sets shared by reconstruction and Annex B output indexing.
     #[Swag.Inline]
-    mtd readReferencePictureFields(reader: *BitReader, sps: const *Sps) fail
+    mtd readReferencePictureFields(reader: *BitReader, sps: *const Sps) fail
     {
         .shortTermRpsSpsFlag = reader.bit() != 0
         if not .shortTermRpsSpsFlag
@@ -202,7 +202,7 @@ impl SliceHeader
                 sets[index] = sps.shortTermRps[index]
             }
 
-            try readShortTermRps(reader, &sets[0], sps.numShortTermRps, sps.numShortTermRps)
+            try readShortTermRps(reader, ref sets[0], sps.numShortTermRps, sps.numShortTermRps)
             .localRps     = sets[sps.numShortTermRps]
             .usesLocalRps = true
         }
@@ -283,7 +283,7 @@ impl SliceHeader
     //
     // `previous` is the independent slice segment header this picture is already using, which a
     // dependent segment inherits everything but its own address from.
-    mtd read(reader: *BitReader, sps: const *Sps, pps: const *Pps, nalType: u32, previous: const *SliceHeader) fail
+    mtd read(reader: *BitReader, sps: *const Sps, pps: *const Pps, nalType: u32, previous: *const SliceHeader) fail
     {
         .firstSliceInPic = reader.bit() != 0
         if isIrapNal(nalType)
@@ -496,7 +496,7 @@ impl SliceHeader
     }
 
     // Returns `NumPicTotalCurr`, the pictures this slice may predict from, clause 7.4.7.1.
-    mtd const picTotalCurr(sps: const *Sps)->u32
+    mtd const picTotalCurr(sps: *const Sps)->u32
     {
         var total = .activeRps(sps).usedCount()
         for index in .numLongTermSps + .numLongTermPics where .ltUsedByCurr[index]
@@ -508,7 +508,7 @@ impl SliceHeader
     }
 
     // Reads the entry point offsets and the header extension that follow every segment.
-    private mtd readEntryPoints(reader: *BitReader, pps: const *Pps) fail
+    private mtd readEntryPoints(reader: *BitReader, pps: *const Pps) fail
     {
         if pps.tilesEnabled or pps.entropyCodingSync
         {
@@ -567,7 +567,7 @@ impl SliceHeader
     //
     // The standard omits the flag of a reference picture that is the current picture itself,
     // which only screen content coding can produce; every picture here therefore carries one.
-    private mtd readPredWeightTable(reader: *BitReader, sps: const *Sps) fail
+    private mtd readPredWeightTable(reader: *BitReader, sps: *const Sps) fail
     {
         .hasWeights = true
         .lumaLog2WeightDenom   = reader.ue()
@@ -606,7 +606,7 @@ impl SliceHeader
 
             for index in .numRefIdx[list]
             {
-                let weight = &.weights[list, index]
+                let weight = ref .weights[list, index]
                 weight.lumaWeight = 1 << .lumaLog2WeightDenom
                 if weight.lumaFlag
                 {
@@ -637,7 +637,7 @@ impl SliceHeader
     }
 
     // Takes everything a dependent slice segment inherits from the segment it continues.
-    private mtd inheritFrom(previous: const *SliceHeader)
+    private mtd inheritFrom(previous: *const SliceHeader)
     {
         let address    = .segmentAddress
         let dependent  = .dependent
@@ -645,7 +645,7 @@ impl SliceHeader
         let ppsId      = .ppsId
         let priorPics  = .noOutputOfPriorPics
 
-        me[] = previous[]
+        deref me = deref previous
 
         .segmentAddress       = address
         .dependent            = dependent

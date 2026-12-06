@@ -218,7 +218,7 @@ impl Matrix4x4
     // Replaces this matrix with its inverse; the determinant must be nonzero.
     mtd invert()
     {
-        me[] = me.inverted()
+        deref me = me.inverted()
     }
 
     // Returns the inverse matrix; its determinant must be nonzero.

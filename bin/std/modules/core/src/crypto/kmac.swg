@@ -40,14 +40,14 @@ private func kmacEncodeRight(value: u64, destination: *[9] u8)->u64
     for index in byteCount
     {
         let shift = cast(u32, (byteCount - 1 - index) * 8)
-        destination[][index] = cast(u8, (value >> shift) & 0xFF)
+        (deref destination)[index] = cast(u8, (value >> shift) & 0xFF)
     }
 
-    destination[][byteCount] = cast(u8, byteCount)
+    (deref destination)[byteCount] = cast(u8, byteCount)
     return byteCount + 1
 }
 
-private func kmacBytepadString(state: *[25] u64, rate: u64, value: const [..] u8) fail
+private func kmacBytepadString(state: *[25] u64, rate: u64, value: [..] const u8) fail
 {
     if value.count > Swag.U64.Max / 8
     {
@@ -61,7 +61,7 @@ private func kmacBytepadString(state: *[25] u64, rate: u64, value: const [..] u8
     Hash.absorbKmacBytepad(state, rate, prefix[until length], value)
 }
 
-private func kmacBytepadPrefix(state: *[25] u64, rate: u64, customization: const [..] u8) fail
+private func kmacBytepadPrefix(state: *[25] u64, rate: u64, customization: [..] const u8) fail
 {
     if customization.count > Swag.U64.Max / 8
     {
@@ -81,7 +81,7 @@ private func kmacBytepadPrefix(state: *[25] u64, rate: u64, customization: const
     Hash.absorbKmacBytepad(state, rate, prefix[until length], customization)
 }
 
-private func kmacCompute(securityBits: u64, key, message, customization: const [..] u8, output: [..] u8, xof: bool) fail
+private func kmacCompute(securityBits: u64, key, message, customization: [..] const u8, output: [..] u8, xof: bool) fail
 {
     let minimumKeySize = securityBits / 8
     if key.count < minimumKeySize or not output.count
@@ -99,19 +99,19 @@ private func kmacCompute(securityBits: u64, key, message, customization: const [
     defer Crypto.secureClear(state)
     if customization.count
     {
-        try kmacBytepadPrefix(&state, rate, customization)
+        try kmacBytepadPrefix(ref state, rate, customization)
     }
     else
     {
-        Hash.seedEmptyKmacKeccak(&state, rate)
+        Hash.seedEmptyKmacKeccak(ref state, rate)
     }
 
-    try kmacBytepadString(&state, rate, key)
+    try kmacBytepadString(ref state, rate, key)
 
     var outputLengthEncoding: [9] u8
     let outputBits    = xof ? 0 : output.count * 8
-    let encodedLength = kmacEncodeRight(outputBits, &outputLengthEncoding)
-    Hash.finalizeKmacKeccak(&state, rate, message, outputLengthEncoding[until encodedLength], output)
+    let encodedLength = kmacEncodeRight(outputBits, ref outputLengthEncoding)
+    Hash.finalizeKmacKeccak(ref state, rate, message, outputLengthEncoding[until encodedLength], output)
     Crypto.secureClear(outputLengthEncoding)
 }
 
@@ -119,7 +119,7 @@ private func kmacCompute(securityBits: u64, key, message, customization: const [
 //
 // `key` must contain at least 16 bytes. `output` selects the fixed tag length; `customization`
 // separates applications that share a key.
-func kmac128(key, message, customization: const [..] u8, output: [..] u8) fail
+func kmac128(key, message, customization: [..] const u8, output: [..] u8) fail
 {
     try kmacCompute(128, key, message, customization, output, false)
 }
@@ -128,7 +128,7 @@ func kmac128(key, message, customization: const [..] u8, output: [..] u8) fail
 //
 // `key` must contain at least 32 bytes. `output` selects the fixed tag length; `customization`
 // separates applications that share a key.
-func kmac256(key, message, customization: const [..] u8, output: [..] u8) fail
+func kmac256(key, message, customization: [..] const u8, output: [..] u8) fail
 {
     try kmacCompute(256, key, message, customization, output, false)
 }
@@ -136,7 +136,7 @@ func kmac256(key, message, customization: const [..] u8, output: [..] u8) fail
 // Computes KMACXOF128, whose output length does not affect the sponge input.
 //
 // The key must contain at least 16 bytes.
-func kmacXof128(key, message, customization: const [..] u8, output: [..] u8) fail
+func kmacXof128(key, message, customization: [..] const u8, output: [..] u8) fail
 {
     try kmacCompute(128, key, message, customization, output, true)
 }
@@ -144,7 +144,7 @@ func kmacXof128(key, message, customization: const [..] u8, output: [..] u8) fai
 // Computes KMACXOF256, whose output length does not affect the sponge input.
 //
 // The key must contain at least 32 bytes.
-func kmacXof256(key, message, customization: const [..] u8, output: [..] u8) fail
+func kmacXof256(key, message, customization: [..] const u8, output: [..] u8) fail
 {
     try kmacCompute(256, key, message, customization, output, true)
 }

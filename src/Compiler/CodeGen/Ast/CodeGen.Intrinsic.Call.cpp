@@ -260,7 +260,7 @@ namespace
             pointerSourceRef = codeGen.node(pointerSourceRef).cast<AstParenExpr>().nodeExprRef;
 
         if (!pointerSourceRef.isValid() || !codeGen.node(pointerSourceRef).is(AstNodeId::UnaryExpr) ||
-            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id != TokenId::SymAmpersand)
+            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id != TokenId::KwdRef)
             return AstNodeRef::invalid();
 
         const AstNodeRef elementRef = codeGen.node(pointerSourceRef).cast<AstUnaryExpr>().nodeExprRef;

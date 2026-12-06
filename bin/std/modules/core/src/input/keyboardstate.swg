@@ -35,6 +35,6 @@ impl KeyboardState
     // Marks every key as released.
     mtd clear()
     {
-        Memory.clear(&.pressed, #sizeof(.pressed))
+        Memory.clear(ref .pressed, #sizeof(.pressed))
     }
 }

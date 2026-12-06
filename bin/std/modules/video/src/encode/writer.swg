@@ -11,7 +11,7 @@ using Core, Core.Errors, Pixel
 internal struct EncoderDesc
 {
     format: StreamFormat
-    type:   const *Swag.TypeInfoStruct
+    type:   *const Swag.TypeInfoStruct
 }
 
 // Encodes one video format, one frame at a time, into a byte sink.
@@ -41,7 +41,7 @@ interface IEncoder
     //
     // `options` is `null` for defaults, or points to the encoder-specific options structure —
     // [[Avi.EncodeOptions]] for AVI. A format with nothing to configure ignores it.
-    mtd begin(sink: *ByteSink, info: StreamInfo, options: any?) fail
+    mtd begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
 
     // Encodes one frame and appends it to the stream.
     //
@@ -68,8 +68,8 @@ struct Writer
         sink:              ByteSink         // Bytes of the encoded stream.
         info:              StreamInfo       // Geometry and rate the stream was opened with.
         format:            StreamFormat     // Format claimed by the selected encoder.
-        encoder:           IEncoder?        // Encoder instance owned by this writer.
-        encoderType:       const *Swag.TypeInfoStruct?     // Concrete encoder type, used to release it.
+        encoder:           maybe IEncoder        // Encoder instance owned by this writer.
+        encoderType:       maybe *const Swag.TypeInfoStruct     // Concrete encoder type, used to release it.
         frames:            u64              // Number of frames appended so far.
         isEnded:           bool             // Whether finalization was attempted and frame writes stopped.
         isFinalized:       bool             // Whether encoder finalization and sink close both succeeded.
@@ -85,7 +85,7 @@ impl Writer
     //
     // `T` must implement [[Video.IEncoder]]. Registration stores its format and its type;
     // instances are created on demand, one per open writer.
-    func(T) registerEncoder()
+    func registerEncoder!{T}()
     {
         #assert(Reflection.hasInterface(#typeof(T), IEncoder))
 
@@ -95,7 +95,7 @@ impl Writer
     // Non-generic bridge used by registerEncoder after its body is instantiated in the caller's
     // module. The registry itself remains module-internal.
     #[Swag.NoDoc]
-    func registerEncoderImplementation(type: const *Swag.TypeInfoStruct, itf: IEncoder)
+    func registerEncoderImplementation(type: *const Swag.TypeInfoStruct, itf: IEncoder)
     {
         for encoder in encoders where encoder.type == type
         {
@@ -125,7 +125,7 @@ impl Writer
     func canCreate(fileName: string)->bool => findEncoder(fileName) != null
 
     // Returns the registered encoder claiming `fileName`, or `null` when none does.
-    internal func findEncoder(fileName: string)->const *EncoderDesc?
+    internal func findEncoder(fileName: string)->maybe *const EncoderDesc
     {
         for encoder in encoders where encoder.format.matches(fileName)
         {
@@ -159,14 +159,14 @@ impl Writer
     //
     // try writer.end()
     // ```
-    func create(fileName: string, width, height: s32, frameRate: FrameRate, options: any? = null)->Writer fail
+    func create(fileName: string, width, height: s32, frameRate: FrameRate, options: maybe any = null)->Writer fail
     {
         var result: #returntype
         try result.validate(fileName, width, height, frameRate)
 
         // Let the encoder validate its options and prepare its header before replacing a file.
         var headerBuffer: ConcatBuffer
-        result.sink = ByteSink.createMemory(&headerBuffer)
+        result.sink = ByteSink.createMemory(ref headerBuffer)
         try result.start(fileName, options)
 
         let header = headerBuffer.toArray()
@@ -181,7 +181,7 @@ impl Writer
     // `fileName` selects the encoder by extension; no file is opened. `buffer` is borrowed,
     // must stay valid until the writer is ended, and holds the whole encoded stream, so this
     // is for a stream a caller already knows is bounded.
-    func createMemory(fileName: string, buffer: *ConcatBuffer, width, height: s32, frameRate: FrameRate, options: any? = null)->Writer fail
+    func createMemory(fileName: string, buffer: *ConcatBuffer, width, height: s32, frameRate: FrameRate, options: maybe any = null)->Writer fail
     {
         var result: #returntype
         try result.validate(fileName, width, height, frameRate)
@@ -214,7 +214,7 @@ impl Writer
     }
 
     // Selects the encoder for `fileName`, creates its instance, and writes the stream header.
-    private mtd start(fileName: string, options: any?) fail
+    private mtd start(fileName: string, options: maybe any) fail
     {
         let selected = unwrap findEncoder(fileName)
         .format      = selected.format
@@ -222,7 +222,7 @@ impl Writer
 
         // The registry only ever holds types that implement the interface, so the table resolves.
         .encoder = unwrap Swag.makeInterface(Memory.new(selected.type), selected.type, IEncoder)
-        try .encoder.begin(&.sink, .info, options)
+        try .encoder.begin(ref .sink, .info, options)
     }
 
     // Releases the encoder instance and the sink when the writer leaves scope.
@@ -263,7 +263,7 @@ impl Writer
         }
 
         var failure: Swag.Error
-        catch .encoder.addFrame(&.sink, image) as failure
+        catch .encoder.addFrame(ref .sink, image) into failure
         if not failure.isEmpty()
         {
             .isEnded = true
@@ -298,14 +298,14 @@ impl Writer
 
         .isEnded = true
         var failure: Swag.Error
-        catch .encoder.end(&.sink) as failure
+        catch .encoder.end(ref .sink) into failure
         if not failure.isEmpty()
         {
             .finalizationError = failure
             try .finalizationError.raise()
         }
 
-        catch .sink.close() as failure
+        catch .sink.close() into failure
         if not failure.isEmpty()
         {
             .finalizationError = failure

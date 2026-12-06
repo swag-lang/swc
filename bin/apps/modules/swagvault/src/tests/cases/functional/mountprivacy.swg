@@ -10,7 +10,7 @@ using Core, Gui
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let mount  = Memory.new!{MountedVault}()
     expect mount.privacy.open(root)
     window.mountedDrives.drives.add({volume: mount, path: "test-vault", drive: root})

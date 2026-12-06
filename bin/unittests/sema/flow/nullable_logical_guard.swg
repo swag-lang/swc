@@ -5,7 +5,7 @@ struct NullableLogicalGuardItem
     value: s32
 }
 
-func nullableLogicalGuardOrFallthrough(item: *NullableLogicalGuardItem?)->s32
+func nullableLogicalGuardOrFallthrough(item: maybe *NullableLogicalGuardItem)->s32
 {
     if not item or item.value == 0
     {
@@ -15,7 +15,7 @@ func nullableLogicalGuardOrFallthrough(item: *NullableLogicalGuardItem?)->s32
     return item.value
 }
 
-func nullableLogicalGuardOrElse(item: *NullableLogicalGuardItem?)->s32
+func nullableLogicalGuardOrElse(item: maybe *NullableLogicalGuardItem)->s32
 {
     if not item or item.value == 0
     {
@@ -27,7 +27,7 @@ func nullableLogicalGuardOrElse(item: *NullableLogicalGuardItem?)->s32
     }
 }
 
-func nullableLogicalGuardAndThen(item: *NullableLogicalGuardItem?)->s32
+func nullableLogicalGuardAndThen(item: maybe *NullableLogicalGuardItem)->s32
 {
     if item and item.value != 0
     {
@@ -37,7 +37,7 @@ func nullableLogicalGuardAndThen(item: *NullableLogicalGuardItem?)->s32
     return 0
 }
 
-func nullableLogicalGuardKeepsVarStorageNullable(item: *NullableLogicalGuardItem?)->*NullableLogicalGuardItem?
+func nullableLogicalGuardKeepsVarStorageNullable(item: maybe *NullableLogicalGuardItem)->maybe *NullableLogicalGuardItem
 {
     if not item
     {

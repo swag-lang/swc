@@ -9,7 +9,7 @@ struct BitStream
 {
     internal
     {
-        stream:     const [..] u8?     // Borrowed input bytes.
+        stream:     maybe [..] const u8     // Borrowed input bytes.
         curByte:    u64      // Index of the next byte to load into 'codeBuffer'.
         codeBuffer: u64      // Buffered low-order bits.
         numBits:    u8       // Number of buffered bits.
@@ -20,7 +20,7 @@ struct BitStream
 impl BitStream
 {
     // Resets the stream over `buffer`, which it borrows until the next reset.
-    mtd reset(buffer: const [..] u8)
+    mtd reset(buffer: [..] const u8)
     {
         Swag.init(me, 1)
         .stream = buffer
@@ -63,7 +63,7 @@ impl BitStream
         if .numBits <= 56 and .curByte <= (.stream).count and (.stream).count - .curByte >= 8
         {
             var chunk: u64
-            Memory.copy(cast([*] void, &chunk), cast(const [*] void, unwrap .currentPointer()), #sizeof(chunk))
+            Memory.copy(cast([*] void, ref chunk), cast([*] const void, unwrap .currentPointer()), #sizeof(chunk))
             chunk       = Math.littleEndianToNative(chunk)
             .codeBuffer |= chunk << #wrap .numBits
             let nbytes = (64 - cast(u64, .numBits)) >> 3

@@ -57,25 +57,25 @@ struct UnsupportedOptions
     point: UnsupportedValue
 }
 
-func parseFailed(args: const [..] string)->bool
+func parseFailed(args: [..] const string)->bool
 {
     var options:    BasicOptions
     var errOutcome: Swag.Error
-    discard catch CommandLine.parse(&options, args) as errOutcome
+    discard catch CommandLine.parse(ref options, args) into errOutcome
     let err = errOutcome.value()
     return err != null
 }
 
-func parseAdvancedFailed(args: const [..] string)->bool
+func parseAdvancedFailed(args: [..] const string)->bool
 {
     var options:     AdvancedOptions
     var err2Outcome: Swag.Error
-    discard catch CommandLine.parse(&options, args) as err2Outcome
+    discard catch CommandLine.parse(ref options, args) into err2Outcome
     let err2 = err2Outcome.value()
     return err2 != null
 }
 
-func assertStringValues(values: Array!{String}, expected: const [..] string)->bool
+func assertStringValues(values: Array!{String}, expected: [..] const string)->bool
 {
     if values.count != expected.count
     {
@@ -125,7 +125,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
     var options = BasicOptions{}
     let args: [7] string = ["-delta", "-7", "-count", "-12", "-enabled", "-mode", "Gamma"]
 
-    let result = expect CommandLine.parse(&options, args)
+    let result = expect CommandLine.parse(ref options, args)
 
     Swag.require(options.delta == -7)
     Swag.require(options.count == -12)
@@ -176,7 +176,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: NameOptions
-    let result = expect CommandLine.parse(&options, ["-n:Alice"])
+    let result = expect CommandLine.parse(ref options, ["-n:Alice"])
     Swag.require(options.name == "Alice")
     Swag.require(result.isSet.name)
 }
@@ -184,7 +184,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: NameOptions
-    let result = expect CommandLine.parse(&options, ["-n:-Alice"])
+    let result = expect CommandLine.parse(ref options, ["-n:-Alice"])
     Swag.require(options.name == "-Alice")
     Swag.require(result.isSet.name)
 }
@@ -192,7 +192,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: NameOptions
-    let result = expect CommandLine.parse(&options, ["-n=", "Alice"], {captureUnknown: true})
+    let result = expect CommandLine.parse(ref options, ["-n=", "Alice"], {captureUnknown: true})
     let split  = CommandLine.splitArguments(["-n="], {})
 
     Swag.require(options.name.isEmpty())
@@ -205,7 +205,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: NumericOptions
-    let result = expect CommandLine.parse(&options, ["-enabled", "false"])
+    let result = expect CommandLine.parse(ref options, ["-enabled", "false"])
     Swag.require(not options.enabled)
     Swag.require(result.isSet.enabled)
     Swag.require(not result.isSet.threshold)
@@ -214,7 +214,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var value = 0_f32
-    let rest  = expect StrConv.parseValue(&value, f32, "-0.5")
+    let rest  = expect StrConv.parseValue(ref value, f32, "-0.5")
     Swag.require(rest.count == 0)
     Swag.require(value == -0.5)
 }
@@ -222,7 +222,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: NumericOptions
-    let result = expect CommandLine.parse(&options, ["-threshold", "-0.5"])
+    let result = expect CommandLine.parse(ref options, ["-threshold", "-0.5"])
     Swag.require(options.threshold == -0.5)
     Swag.require(result.isSet.threshold)
     Swag.require(not result.isSet.enabled)
@@ -231,7 +231,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: ArrayOptions
-    let result = expect CommandLine.parse(&options, ["-values:-1", "2", "3"])
+    let result = expect CommandLine.parse(ref options, ["-values:-1", "2", "3"])
     Swag.require(Slice.equals(options.values.toSlice(), [-1, 2, 3]))
     Swag.require(not result.isSet.labels)
     Swag.require(result.isSet.values)
@@ -240,7 +240,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: ArrayOptions
-    let result = expect CommandLine.parse(&options, ["-labels", "Bob Smith", "Alice"])
+    let result = expect CommandLine.parse(ref options, ["-labels", "Bob Smith", "Alice"])
     Swag.require(assertStringValues(options.labels, ["Bob Smith", "Alice"]))
     Swag.require(not result.isSet.values)
     Swag.require(result.isSet.labels)
@@ -249,7 +249,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: ArrayOptions
-    let result = expect CommandLine.parse(&options, ["-labels:-Bob", "Alice"])
+    let result = expect CommandLine.parse(ref options, ["-labels:-Bob", "Alice"])
     Swag.require(assertStringValues(options.labels, ["-Bob", "Alice"]))
     Swag.require(not result.isSet.values)
     Swag.require(result.isSet.labels)
@@ -271,7 +271,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 {
     var options: UnsupportedOptions
     var error:   Swag.Error
-    discard catch CommandLine.parse(&options, ["-point", "0,0"]) as error
+    discard catch CommandLine.parse(ref options, ["-point", "0,0"]) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -279,7 +279,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: BasicOptions
-    let result = expect CommandLine.parse(&options, ["--delta", "-7", "-Count", "-12", "--e-na_bled"])
+    let result = expect CommandLine.parse(ref options, ["--delta", "-7", "-Count", "-12", "--e-na_bled"])
 
     Swag.require(options.delta == -7)
     Swag.require(options.count == -12)
@@ -291,7 +291,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: BasicOptions
-    let result = expect CommandLine.parse(&options, ["run", "snake", "-count", "3"], {capturePositionals: true})
+    let result = expect CommandLine.parse(ref options, ["run", "snake", "-count", "3"], {capturePositionals: true})
 
     Swag.require(result.positionals.count == 2)
     Swag.require(result.positionals[0] == "run")
@@ -305,7 +305,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: BasicOptions
-    let result = expect CommandLine.parse(&options, ["--seed", "123", "-count", "3", "--rebuild", "--out:dir with space"], {captureUnknown: true})
+    let result = expect CommandLine.parse(ref options, ["--seed", "123", "-count", "3", "--rebuild", "--out:dir with space"], {captureUnknown: true})
 
     Swag.require(options.count == 3)
     Swag.require(result.unknown.count == 4)
@@ -319,7 +319,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: BasicOptions
-    let result = expect CommandLine.parse(&options,
+    let result = expect CommandLine.parse(ref options,
                                           ["  --seed  ", "  123  ", "--out:dir with space  "],
                                           {captureUnknown: true})
 
@@ -333,7 +333,7 @@ func assertStringValues(values: Array!{String}, expected: const [..] string)->bo
 #test
 {
     var options: ArrayOptions
-    let result = expect CommandLine.parse(&options, ["-labels", "Bob", "-labels", "Alice"])
+    let result = expect CommandLine.parse(ref options, ["-labels", "Bob", "-labels", "Alice"])
     Swag.require(assertStringValues(options.labels, ["Bob", "Alice"]))
     Swag.require(result.isSet.labels)
 }

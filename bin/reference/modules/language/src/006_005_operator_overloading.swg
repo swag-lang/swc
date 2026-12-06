@@ -17,9 +17,9 @@ a compile-time error and is reported where it occurs.
 
 A container hands out element addresses with 'opIndexPtr', the place-forming twin of the
 value-returning 'opIndex'. The compiler selects 'opIndexPtr' in place contexts — a member
-access or method call on 'v[i]', the address '&v[i]', a nested index, or an assignment when
+access or method call on 'v[i]', the address 'ref v[i]', a nested index, or an assignment when
 no dedicated write operator matches — and 'opIndex' for plain value reads. Declare a 'const'
-overload returning 'const *T' so read-only receivers get a read-only element address.
+overload returning '*const T' so read-only receivers get a read-only element address.
 'opIndexPtr' is never evaluated at compile time.
 
 A literal suffix stays a string ('opSetLiteral'), because the set of suffixes is open-ended
@@ -92,7 +92,7 @@ struct AutoComparable
 }
 
 #[Swag.Operators(opEquals, opCompare)]
-struct(T) AutoComparableBox
+struct AutoComparableBox!{T}
 {
     value: T
 }
@@ -139,19 +139,19 @@ impl Struct
     }
 
     // Return the address of an element instead of its value. Selected in place contexts:
-    // a member access or method call on 'v[i]', the address '&v[i]', a nested index, or
+    // a member access or method call on 'v[i]', the address 'ref v[i]', a nested index, or
     // an assignment when no dedicated write operator matches.
     func opIndexPtr(me, index: OneType)->*AnotherType
     {
         discard index
-        return &me.x
+        return ref me.x
     }
 
     // The 'const' overload serves read-only receivers with a read-only element address.
-    func opIndexPtr(const me, index: OneType)->const *AnotherType
+    func opIndexPtr(const me, index: OneType)->*const AnotherType
     {
         discard index
-        return &me.x
+        return ref me.x
     }
 
     // Called when .count is used (typically in a 'for' block) to return the count of elements
@@ -161,7 +161,7 @@ impl Struct
     }
 
     // Called when .buffer is used; returns a pointer to the underlying data of type WhateverType
-    func opData(me)->*WhateverType?
+    func opData(me)->maybe *WhateverType
     {
         return null
     }
@@ -221,8 +221,8 @@ impl Struct
     func opSet(me, other: AnotherType) { discard other }
 
     // Assign a literal value with a specific suffix to the struct (generic)
-    func(suffix: string) opSetLiteral(me, value: OneType) {}
-    func(suffix: string) opSetLiteral(me, value: AnotherType) {}
+    func opSetLiteral!{suffix: string}(me, value: OneType) {}
+    func opSetLiteral!{suffix: string}(me, value: AnotherType) {}
 
     // Assign to an indexed position via '[?] ='. All index parameters must have the same type.
     // 'opIndexSet' keeps priority over writing through the 'opIndexPtr' element address.
@@ -236,7 +236,7 @@ impl Struct
 
     // Binary operation. 'op' is the 'Swag.Operator' member the compiler asks for:
     // Add, Sub, Mul, Div, Mod, BitOr, BitAnd, BitXor, Shl, Shr
-    func(op: Swag.Operator) opBinary(me, other: OneType)->Struct
+    func opBinary!{op: Swag.Operator}(me, other: OneType)->Struct
         where op == .Add or op == .Sub
     {
         #static switch op
@@ -246,19 +246,19 @@ impl Struct
         }
     }
 
-    func(op: Swag.Operator) opBinary(me, other: AnotherType)->Struct
+    func opBinary!{op: Swag.Operator}(me, other: AnotherType)->Struct
     {
         return {1, 2}
     }
 
     // Binary operation when this struct is the right operand
     // Examples: OneType + myStruct, AnotherType * myStruct
-    func(op: Swag.Operator) opBinaryRight(me, other: OneType)->Struct
+    func opBinaryRight!{op: Swag.Operator}(me, other: OneType)->Struct
     {
         return {1, 2}
     }
 
-    func(op: Swag.Operator) opBinaryRight(me, other: AnotherType)->Struct
+    func opBinaryRight!{op: Swag.Operator}(me, other: AnotherType)->Struct
     {
         return {1, 2}
     }
@@ -266,28 +266,28 @@ impl Struct
     // A commutative opBinary can also be used when the struct is the right operand.
     // Restrict the operators when a generic opBinary also handles non-commutative ones.
     #[Swag.Commutative(.Add, .Mul)]
-    func(op: Swag.Operator) opBinary(me, other: u32)->Struct
+    func opBinary!{op: Swag.Operator}(me, other: u32)->Struct
     {
         return {1, 2}
     }
 
     // Unary operation. 'op' is one of Not, Pos, Neg, BitNot.
     // Unary '-' arrives as 'Neg', so it never collides with the binary 'Sub'.
-    func(op: Swag.Operator) opUnary(me)->Struct
+    func opUnary!{op: Swag.Operator}(me)->Struct
     {
         return {1, 2}
     }
 
     // Compound assignment. 'op' is one of AddAssign, SubAssign, MulAssign, DivAssign,
     // ModAssign, BitOrAssign, BitAndAssign, BitXorAssign, ShlAssign, ShrAssign.
-    func(op: Swag.Operator) opAssign(me, other: OneType) {}
-    func(op: Swag.Operator) opAssign(me, other: AnotherType) {}
+    func opAssign!{op: Swag.Operator}(me, other: OneType) {}
+    func opAssign!{op: Swag.Operator}(me, other: AnotherType) {}
 
     // Indexed assignment with operator 'op'. All index parameters must have the same type.
     // 'opIndexAssign' keeps priority over writing through the 'opIndexPtr' element address.
-    func(op: Swag.Operator) opIndexAssign(me, index: OneType, value: OneType) {}
-    func(op: Swag.Operator) opIndexAssign(me, row: OneType, column: OneType, value: OneType) {}
-    func(op: Swag.Operator) opIndexAssign(me, index: OneType, value: AnotherType) {}
+    func opIndexAssign!{op: Swag.Operator}(me, index: OneType, value: OneType) {}
+    func opIndexAssign!{op: Swag.Operator}(me, row: OneType, column: OneType, value: OneType) {}
+    func opIndexAssign!{op: Swag.Operator}(me, index: OneType, value: AnotherType) {}
 
     // -------------------------------------------------------------------------
     // Iteration ('for' support)
@@ -297,6 +297,6 @@ impl Struct
     // Alternative traversals are ordinary view types that define their own opVisit.
     #[Swag.Macro]
     {
-        func(ptr: bool) opVisit(me, stmt: #code) {}
+        func opVisit!{ptr: bool}(me, stmt: #code) {}
     }
 }

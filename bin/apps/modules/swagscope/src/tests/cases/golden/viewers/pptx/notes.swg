@@ -8,7 +8,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.poi-sample.pptx"), false, 760, 460)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), false, 760, 460)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showSlide(1)
     panel.showNotes()
@@ -17,5 +17,5 @@ using Core, Gui, Viewers
     host.notify(.LanguageChanged)
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.pptx.notes.fr.encre")
+    assertScopeImageGolden(ref image, "viewer.pptx.notes.fr.encre")
 }

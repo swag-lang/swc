@@ -23,7 +23,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
     var sampleRate   = 0_u32
     var channelCount = 0_u32
     var speakerMask  = 0_u32
-    var window:         const [..] u8 = []
+    var window:         [..] const u8 = []
     var windowStart:    u64
     var previousHeader: [HeaderBytes] u8
     var previousSize:   u64
@@ -55,10 +55,10 @@ internal func openElementaryStream(path: string)->SoundFile fail
 
         // Repeated core headers carry the same decoded dimensions and packet size.
         // Own the previous bytes so a window refill cannot invalidate the comparison.
-        if headerSize != previousSize or Memory.compare(header.buffer, &previousHeader[0], headerSize) != 0
+        if headerSize != previousSize or Memory.compare(header.buffer, ref previousHeader[0], headerSize) != 0
         {
             info = try frameInfo(header)
-            Memory.copy(&previousHeader[0], header.buffer, headerSize)
+            Memory.copy(ref previousHeader[0], header.buffer, headerSize)
             previousSize = headerSize
         }
 

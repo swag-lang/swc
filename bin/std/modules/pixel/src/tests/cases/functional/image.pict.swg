@@ -65,7 +65,7 @@ private func endPict(data: *Array!{u8})
         data.add(cast(u8, 80 + value))
     }
 
-    endPict(&data)
+    endPict(ref data)
 
     Swag.require(Image.canLoad("PHOTO.PICT") and Image.canLoad("photo.pct"))
     let image = expect Image.decode("direct.pct", data.toSlice())
@@ -81,12 +81,12 @@ private func endPict(data: *Array!{u8})
     Swag.require(probe.width == 17 and probe.height == 2 and probe.pixelFormat == .RGB8 and not probe.isValid())
 
     var outcome: Swag.Error
-    catch { discard try Image.decode("direct.pict", data.toSlice(), {maxPixels: 33}) } as outcome
+    catch { discard try Image.decode("direct.pict", data.toSlice(), {maxPixels: 33}) } into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("direct.pict", data.toSlice()[0 until data.count - 1]) } as outcome
+    catch { discard try Image.decode("direct.pict", data.toSlice()[0 until data.count - 1]) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     data[123] = 0x81
-    catch { discard try Image.decode("direct.pict", data.toSlice()) } as outcome
+    catch { discard try Image.decode("direct.pict", data.toSlice()) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -96,7 +96,7 @@ private func endPict(data: *Array!{u8})
     var data = makePict(67, 1, 4, 512)
     const Row: [10] u8 = [0, 8, 190, 160, 190, 4, 190, 5, 190, 6]
     data.add(Row)
-    endPict(&data)
+    endPict(ref data)
     let image = expect Image.decode("alpha.pict", data.toSlice())
     Swag.require(image.width == 67 and image.height == 1 and image.pixelFormat == .RGBA8)
     for x in 67_u64
@@ -112,7 +112,7 @@ private func endPict(data: *Array!{u8})
     var data = makePict(67, 1, 3)
     const Row: [7] u8 = [6, 190, 40, 190, 50, 190, 60]
     data.add(Row)
-    endPict(&data)
+    endPict(ref data)
     let image = expect Image.decode("short-prefix.pict", data.toSlice())
     let value = image.pixels.storage() + 66 * 3
     Swag.require(value[0] == 40 and value[1] == 50 and value[2] == 60)

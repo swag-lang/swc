@@ -100,7 +100,7 @@ private impl NavigationReader
         return .navigation.entries.count - 1
     }
 
-    mtd start(token: const *Package.Token) fail
+    mtd start(token: *const Package.Token) fail
     {
         if .depth >= NavigationDepthLimit
         {
@@ -162,7 +162,7 @@ private impl NavigationReader
         }
     }
 
-    mtd end(token: const *Package.Token) fail
+    mtd end(token: *const Package.Token) fail
     {
         if not .depth or .elements.back() != token.name
         {
@@ -228,19 +228,19 @@ impl Navigation
         var scan   = Package.Scanner.create(source)
         scan.allowDocumentType = true
         var token: Package.Token
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             switch token.kind
             {
             case .Start:
-                try reader.start(&token)
+                try reader.start(ref token)
                 if token.empty
                 {
-                    try reader.end(&token)
+                    try reader.end(ref token)
                 }
 
             case .End:
-                try reader.end(&token)
+                try reader.end(ref token)
 
             case .Text:
                 try reader.text(token.text)
@@ -256,9 +256,9 @@ impl Navigation
     }
 
     // Discards destinations outside the spine while preserving safe partial navigation.
-    mtd bind(chapters: const [..] Chapter)
+    mtd bind(chapters: [..] const Chapter)
     {
-        for &entry in .entries
+        for ref entry in .entries
         {
             entry.title.trim()
             if entry.title.isEmpty() or entry.path.isEmpty()

@@ -3,19 +3,19 @@
 using Core
 
 #[Swag.ConstExpr]
-func(F) signalParameterType(index: u64)->typeinfo
+func signalParameterType!{F}(index: u64)->typeinfo
 {
     return cast(typeinfo, unwrap (#typeof(F).parameters)![index].pointedType)
 }
 
 #[Swag.ConstExpr]
-private func(F) signalParameterCount()->u64
+private func signalParameterCount!{F}()->u64
 {
     let parameters = #typeof(F).parameters
     return parameters ? parameters!.count : 0
 }
 
-private struct(First: u64, Count: u64) SignalArgumentSource
+private struct SignalArgumentSource!{First: u64, Count: u64}
 {
     #static if Count == 0
     {
@@ -40,7 +40,7 @@ private struct(First: u64, Count: u64) SignalArgumentSource
 // of a derived widget reads its fields without a cast. The owner emits with itself as the
 // first argument.
 #[Swag.Signal]
-struct(T) SigArray
+struct SigArray!{T}
 {
     callbacks:    Array!{T}     // Registered callbacks in invocation order.
     suspendDepth: u32           // Number of unmatched `disable` calls.
@@ -49,7 +49,7 @@ struct(T) SigArray
 impl SigArray
 {
     // Registers a callback through the `+=` operator.
-    mtd(op: Swag.Operator) opAssign(fn: T)
+    mtd opAssign!{op: Swag.Operator}(fn: T)
     {
         #assert(op == .AddAssign)
         .add(fn)

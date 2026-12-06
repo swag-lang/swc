@@ -51,11 +51,11 @@ func applyTransform(cb: Transform, data: FuncData, extra: s32)->s32
 
 #test
 {
-    let direct:    Transform = &addTransform
-    let alternate: Transform = &scaleTransform
+    let direct:    Transform = ref addTransform
+    let alternate: Transform = ref scaleTransform
 
-    var holder:    TransformHolder = TransformHolder{cb: &addTransform}
-    let callbacks: [2] Transform   = [&addTransform, alternate]
+    var holder:    TransformHolder = TransformHolder{cb: ref addTransform}
+    let callbacks: [2] Transform   = [ref addTransform, alternate]
 
     Swag.require(direct({base: 10, delta: 2}, 3) == 15)
     Swag.require(alternate({base: 10, delta: 2}, 3) == 32)
@@ -67,8 +67,8 @@ func applyTransform(cb: Transform, data: FuncData, extra: s32)->s32
 
 #test
 {
-    let reduce:   Reducer     = &sumReducer
-    let reducers: [2] Reducer = [reduce, &weightedReducer]
+    let reduce:   Reducer     = ref sumReducer
+    let reducers: [2] Reducer = [reduce, ref weightedReducer]
 
     Swag.require(reduce(1, 2, 3, 4) == 10)
     Swag.require(reducers[0](5, 6, 7) == 18)

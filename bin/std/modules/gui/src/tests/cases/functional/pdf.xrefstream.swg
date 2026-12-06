@@ -24,16 +24,16 @@ private func appendXrefField(bytes: *Array!{u8}, value: u64, width: u64)
                                      Rows,
                                      Rows * fields)
         var bytes: Array!{u8}
-        bytes.add(cast(const [..] u8, header.toString()))
+        bytes.add(cast([..] const u8, header.toString()))
         let generation = widths[2] == 3 ? 65536_u64 : 255_u64
         for i in Rows
         {
-            appendXrefField(&bytes, 1, widths[0])
-            appendXrefField(&bytes, 0x0102FE + i, widths[1])
-            appendXrefField(&bytes, generation, widths[2])
+            appendXrefField(ref bytes, 1, widths[0])
+            appendXrefField(ref bytes, 0x0102FE + i, widths[1])
+            appendXrefField(ref bytes, generation, widths[2])
         }
 
-        bytes.add(cast(const [..] u8, "\nendstream\nendobj\n"))
+        bytes.add(cast([..] const u8, "\nendstream\nendobj\n"))
         var parser  = PdfParser{bytes: bytes.toSlice()}
         let section = parser.readXrefStreamSection(0)
         Swag.require(section.ok and parser.xref.count == Rows)

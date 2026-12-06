@@ -13,8 +13,8 @@ operations that reallocate its buffer while the slice is in use.
 */
 #test
 {
-    var a: [..] bool?
-    #assert(#sizeof(a) == #sizeof(*void?) + #sizeof(u64))
+    var a: maybe [..] bool
+    #assert(#sizeof(a) == #sizeof(maybe *void) + #sizeof(u64))
 }
 
 /**
@@ -30,7 +30,7 @@ The empty slice is present and has a count of zero. Without a destination type,
 */
 #test
 {
-    var a: const [..] u32 = [10, 20, 30, 40, 50]
+    var a: [..] const u32 = [10, 20, 30, 40, 50]
     Swag.require(a.count == 5)
     Swag.require(a[0] == 10)
     Swag.require(a[4] == 50)
@@ -41,13 +41,13 @@ The empty slice is present and has a count of zero. Without a destination type,
     Swag.require(a[1] == 2)
 }
 
-func emptySliceCount(values: const [..] u32)->u64        => values.count
-func emptySliceDefault(values: const [..] u32 = [])->u64 => values.count
-func emptySliceReturn()->const [..] u32 => []
+func emptySliceCount(values: [..] const u32)->u64        => values.count
+func emptySliceDefault(values: [..] const u32 = [])->u64 => values.count
+func emptySliceReturn()->[..] const u32 => []
 
 #test
 {
-    let empty: const [..] u32 = []
+    let empty: [..] const u32 = []
     Swag.require(empty.count == 0)
     Swag.require(empty != null)
     Swag.require(emptySliceCount([]) == 0)
@@ -63,7 +63,7 @@ the number of elements.
 */
 #test
 {
-    var a: const [..] u32 = [10, 20, 30, 40, 50]
+    var a: [..] const u32 = [10, 20, 30, 40, 50]
     let count = a.count
     let addr  = a.buffer
 
@@ -84,7 +84,7 @@ The 'Swag.makeSlice' intrinsic creates a slice from a pointer and an element cou
 {
     var array: [4] u32 = [10, 20, 30, 40]
 
-    let slice: [..] u32 = Swag.makeSlice(cast([*] u32, &array[0]) + 2, 2)
+    let slice: [..] u32 = Swag.makeSlice(cast([*] u32, ref array[0]) + 2, 2)
     Swag.require(slice.count == 2)
     Swag.require(slice[0] == 30)
     Swag.require(slice[1] == 40)
@@ -96,7 +96,7 @@ The 'Swag.makeSlice' intrinsic creates a slice from a pointer and an element cou
 /**
 # Slicing Strings
 
-A byte slice over string storage has type 'const [..] u8': the elements are
+A byte slice over string storage has type '[..] const u8': the elements are
 read-only. This 'const' qualifies the viewed data, independently of whether the
 slice binding uses 'let' or 'var'. A range applied directly to a string returns
 a string view.
@@ -104,7 +104,7 @@ a string view.
 #test
 {
     let str = "string"
-    let strSlice: const [..] u8 = Swag.makeSlice(str.buffer, 2)
+    let strSlice: [..] const u8 = Swag.makeSlice(str.buffer, 2)
     Swag.require(strSlice[0] == 's')
     Swag.require(strSlice[1] == 't')
 }
@@ -230,7 +230,7 @@ A pointer can be transformed into a slice by specifying a range.
 #test
 {
     var arr   = [10, 20, 30, 40]
-    let ptr   = &arr[2]
+    let ptr   = ref arr[2]
     let slice = ptr[0 to 1]
     Swag.require(slice[0] == 30)
     Swag.require(slice[1] == 40)
@@ -262,6 +262,6 @@ all, which is what a '?' slice records.
     Swag.require(whole.buffer == head.buffer)
     Swag.require(whole != head)
 
-    let missing: const [..] u8? = null
+    let missing: maybe [..] const u8 = null
     Swag.require(missing == null)
 }

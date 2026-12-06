@@ -20,7 +20,7 @@ using Core, Gui, Pixel
     main.sendCommandEvent(ActionFile.DupCapture)
     journey.waitFor("active duplicate written", func|main|()->bool => main.duplicateJob == null and g_Library.files.count == 2)
     journey.openLibrary(2)
-    var copy: *LibraryItem?
+    var copy: maybe *LibraryItem
     for item in main.libWnd.view.items where item.fi.fullName != original
     {
         copy = item
@@ -28,7 +28,7 @@ using Core, Gui, Pixel
 
     Swag.require(copy != null)
     main.libWnd.view.openItem(copy)
-    journey.waitFor("duplicate opened", func|main, &original|()->bool
+    journey.waitFor("duplicate opened", func|main, ref original|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and opened and opened.file != original and opened.forms.count == 1
@@ -40,16 +40,16 @@ using Core, Gui, Pixel
     var answered: bool
     let app = journey.app
     defer app.sigFrame.clear()
-    app.sigFrame += func|app, answered = &answered|(_)
+    app.sigFrame += func|app, answered = ref answered|(_)
     {
-        if answered[] or app.surfaces.count < 2
+        if deref answered or app.surfaces.count < 2
         {
             return
         }
 
         let dialog = assume cast(*EditDlg, app.surfaces.back().view())
         dialog.edit!.setText("Reviewed copy")
-        answered[] = true
+        deref answered = true
         Swag.require(dialog.closeWithResult(Dialog.BtnOk))
     }
 
@@ -58,7 +58,7 @@ using Core, Gui, Pixel
     journey.waitFor("copy renamed", func|main|()->bool => main.editWnd.getCapture()!.title == "Reviewed copy")
 
     journey.confirmCommand(ActionFile.DeleteCapture, Dialog.BtnYes)
-    journey.waitFor("copy removed", func|&duplicatePath|()->bool => not File.exists(duplicatePath))
+    journey.waitFor("copy removed", func|ref duplicatePath|()->bool => not File.exists(duplicatePath))
     Swag.require(File.exists(original))
     journey.openLibrary(1)
     Swag.require(main.libWnd.view.items[0].fi.fullName == original)

@@ -143,7 +143,7 @@ private func dirDescriptor(opened: *void, dirName: string)->s32 fail
 
 // A null read leaves errno for the caller to distinguish end of directory from failure.
 #[Swag.Inline]
-private func readDirEntry(opened: *void)->*Linux.dirent?
+private func readDirEntry(opened: *void)->maybe *Linux.dirent
 {
     for
     {
@@ -176,7 +176,7 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
             return result
         }
 
-        let name     = cast(string, cast(cstring, &entry.d_name[0]))
+        let name     = cast(string, cast(cstring, ref entry.d_name[0]))
         let fullName = Path.combine(dirName, name)
         var info     = try File.nativeInfoAt(descriptor, name, fullName)
         result.add(#move info)
@@ -214,7 +214,7 @@ internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
             continue
         }
 
-        let name = cast(string, cast(cstring, &entry.d_name[0]))
+        let name = cast(string, cast(cstring, ref entry.d_name[0]))
         if name == "." or name == ".."
         {
             continue
@@ -262,7 +262,7 @@ func drives()->Array!{String} fail
         }
 
         var duplicate = false
-        for &previous in result where previous[] == path
+        for ref previous in result where deref previous == path
         {
             duplicate = true
         }
@@ -445,7 +445,7 @@ func freeSpace(dirName: string)->u64 fail
     var space: Linux.statvfs
     for
     {
-        if Linux.fstatvfs(descriptor, &space) == 0
+        if Linux.fstatvfs(descriptor, ref space) == 0
         {
             break
         }

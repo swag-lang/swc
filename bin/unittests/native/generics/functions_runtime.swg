@@ -1,10 +1,10 @@
 #global private
 
-func(N: s32) constSquare()->s32      => N * N
-func(N: s32, M: s32) constSum()->s32 => N + M
-func(N: s32 = 5, M: s32 = 10) constDefaults()->s32 => N + M
+func constSquare!{N: s32}()->s32      => N * N
+func constSum!{N: s32, M: s32}()->s32 => N + M
+func constDefaults!{N: s32 = 5, M: s32 = 10}()->s32 => N + M
 
-func(T, N: s32) fillArray(value: T)->[N] T
+func fillArray!{T, N: s32}(value: T)->[N] T
 {
     var result: [N] T
     for var i = 0; i < N; i += 1
@@ -14,7 +14,7 @@ func(T, N: s32) fillArray(value: T)->[N] T
     return result
 }
 
-func(T, N: s32) sumN(values: [N] T)->T
+func sumN!{T, N: s32}(values: [N] T)->T
 {
     var total: T = 0
     for var i = 0; i < N; i += 1
@@ -24,8 +24,8 @@ func(T, N: s32) sumN(values: [N] T)->T
     return total
 }
 
-func(T) toS32(value: T)->s32         => cast(s32, value)
-func(T) castAndDouble(value: T)->s32 => toS32(value) * 2
+func toS32!{T}(value: T)->s32         => cast(s32, value)
+func castAndDouble!{T}(value: T)->s32 => toS32(value) * 2
 
 #test
 {

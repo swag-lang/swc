@@ -59,7 +59,7 @@ private func roundPrediction(samples, rounding, maxima: Simd.S16x8, shift: u32)-
 }
 
 #[Swag.Inline]
-private func filterLumaUnsigned4(source: const [*] u16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
+private func filterLumaUnsigned4(source: [*] const u16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
 {
     var sum = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.load(source), Simd.load(source + stride))), taps.pair0)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.load(source + 2 * stride), Simd.load(source + 3 * stride))), taps.pair1)
@@ -69,7 +69,7 @@ private func filterLumaUnsigned4(source: const [*] u16, stride: u64, taps: LumaT
 }
 
 #[Swag.Inline]
-private func(Bias: s32) filterLumaSigned4(source: const [*] s16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
+private func filterLumaSigned4!{Bias: s32}(source: [*] const s16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
 {
     var sum = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source)), cast #bit(Simd.U16x8, Simd.load(source + stride)))), taps.pair0)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source + 2 * stride)), cast #bit(Simd.U16x8, Simd.load(source + 3 * stride)))), taps.pair1)
@@ -80,7 +80,7 @@ private func(Bias: s32) filterLumaSigned4(source: const [*] s16, stride: u64, ta
 }
 
 #[Swag.Inline]
-private func filterChromaUnsigned4(source: const [*] u16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
+private func filterChromaUnsigned4(source: [*] const u16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
 {
     var sum = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.load(source), Simd.load(source + stride))), taps.pair0)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.load(source + 2 * stride), Simd.load(source + 3 * stride))), taps.pair1)
@@ -88,7 +88,7 @@ private func filterChromaUnsigned4(source: const [*] u16, stride: u64, taps: Chr
 }
 
 #[Swag.Inline]
-private func filterChromaSigned4(source: const [*] s16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
+private func filterChromaSigned4(source: [*] const s16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
 {
     var sum = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source)), cast #bit(Simd.U16x8, Simd.load(source + stride)))), taps.pair0)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source + 2 * stride)), cast #bit(Simd.U16x8, Simd.load(source + 3 * stride)))), taps.pair1)
@@ -96,7 +96,7 @@ private func filterChromaSigned4(source: const [*] s16, stride: u64, taps: Chrom
 }
 
 #[Swag.Inline]
-private func filterLumaUnsigned8(source: const [*] u16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
+private func filterLumaUnsigned8(source: [*] const u16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
 {
     var first0  = Simd.load(source)
     var second0 = Simd.load(source + stride)
@@ -118,7 +118,7 @@ private func filterLumaUnsigned8(source: const [*] u16, stride: u64, taps: LumaT
 }
 
 #[Swag.Inline]
-private func filterLumaSigned8(source: const [*] s16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
+private func filterLumaSigned8(source: [*] const s16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
 {
     var first0  = cast #bit(Simd.U16x8, Simd.load(source))
     var second0 = cast #bit(Simd.U16x8, Simd.load(source + stride))
@@ -152,9 +152,9 @@ private func interleaveHorizontal8(even, odd: Simd.S32x4, shift: u32)->Simd.S16x
 }
 
 #[Swag.Inline]
-private func filterLumaHorizontal8(source: const [*] u16, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
+private func filterLumaHorizontal8(source: [*] const u16, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
 {
-    let samples = cast(const [*] s16, source)
+    let samples = cast([*] const s16, source)
     var even    = Simd.mulAddPairs(Simd.load(samples), pair0)
     var odd     = Simd.mulAddPairs(Simd.load(samples + 1), pair0)
     even += Simd.mulAddPairs(Simd.load(samples + 2), pair1)
@@ -167,16 +167,16 @@ private func filterLumaHorizontal8(source: const [*] u16, pair0, pair1, pair2, p
 }
 
 #[Swag.Inline]
-private func filterChromaHorizontal8(source: const [*] u16, taps: ChromaTaps, shift: u32)->Simd.S16x8
+private func filterChromaHorizontal8(source: [*] const u16, taps: ChromaTaps, shift: u32)->Simd.S16x8
 {
-    let samples = cast(const [*] s16, source)
+    let samples = cast([*] const s16, source)
     let even    = Simd.mulAddPairs(Simd.load(samples), taps.pair0) + Simd.mulAddPairs(Simd.load(samples + 2), taps.pair1)
     let odd     = Simd.mulAddPairs(Simd.load(samples + 1), taps.pair0) + Simd.mulAddPairs(Simd.load(samples + 3), taps.pair1)
     return interleaveHorizontal8(even, odd, shift)
 }
 
 #[Swag.Inline]
-private func(Bias: s32) filterLumaSigned8Parts(source: const [*] s16, stride: u64, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
+private func filterLumaSigned8Parts!{Bias: s32}(source: [*] const s16, stride: u64, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
 {
     var first0  = cast #bit(Simd.U16x8, Simd.load(source))
     var second0 = cast #bit(Simd.U16x8, Simd.load(source + stride))
@@ -198,7 +198,7 @@ private func(Bias: s32) filterLumaSigned8Parts(source: const [*] s16, stride: u6
 }
 
 #[Swag.Inline]
-private func filterChromaUnsigned8(source: const [*] u16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
+private func filterChromaUnsigned8(source: [*] const u16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
 {
     var first0  = Simd.load(source)
     var second0 = Simd.load(source + stride)
@@ -212,7 +212,7 @@ private func filterChromaUnsigned8(source: const [*] u16, stride: u64, taps: Chr
 }
 
 #[Swag.Inline]
-private func filterChromaSigned8(source: const [*] s16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
+private func filterChromaSigned8(source: [*] const s16, stride: u64, taps: ChromaTaps, shift: u32)->Simd.S16x8
 {
     var first0  = cast #bit(Simd.U16x8, Simd.load(source))
     var second0 = cast #bit(Simd.U16x8, Simd.load(source + stride))
@@ -232,7 +232,7 @@ impl Decoder
     // Each list is interpolated into its own buffer at the internal precision the standard keeps
     // between the two stages, and the two are combined once, so a bi-predicted block rounds once
     // rather than twice.
-    mtd interPredict(xPb, yPb, nPbW, nPbH: s32, motion: const *PuMotion)
+    mtd interPredict(xPb, yPb, nPbW, nPbH: s32, motion: *const PuMotion)
     {
         let sps        = unwrap .activeSps
         let usesL0     = (motion.predFlags & 1) != 0
@@ -261,7 +261,7 @@ impl Decoder
                 let denominator = component == 0 ? .header.lumaLog2WeightDenom : .header.chromaLog2WeightDenom
                 for list in ListCount where (cast(u32, motion.predFlags) & (1_u32 << list)) != 0
                 {
-                    let entry = &.header.weights[list, cast(u32, motion.refIdx[list])]
+                    let entry = ref .header.weights[list, cast(u32, motion.refIdx[list])]
                     if (not component and (entry.lumaWeight != 1 << denominator or entry.lumaOffset != 0)) or (component and (entry.chromaWeight[component - 1] != 1 << denominator or entry.chromaOffset[component - 1] != 0))
                     {
                         identityWeights = false
@@ -347,7 +347,7 @@ impl Decoder
     // Averages two integer-position predictions directly into the reconstructed picture.
     private mtd averageIntegerPrediction(reference0, reference1: *Frame, component: u32, source0X, source0Y, source1X, source1Y, destinationX, destinationY: s32, width, height: u32)
     {
-        var source0, source1:             const [*] u16
+        var source0, source1:             [*] const u16
         var source0Stride, source1Stride: u64
         var source0Width, source0Height:  s32
         var source1Width, source1Height:  s32
@@ -441,7 +441,7 @@ impl Decoder
     // Copies one integer-position prediction directly into the reconstructed picture.
     private mtd copyIntegerPrediction(reference: *Frame, component: u32, sourceX, sourceY, destinationX, destinationY: s32, width, height: u32)
     {
-        var source:                    const [*] u16
+        var source:                    [*] const u16
         var sourceStride:              u64
         var sourceWidth, sourceHeight: s32
         var destination:               [*] u16
@@ -474,7 +474,7 @@ impl Decoder
            sourceX + cast(s32, width) <= sourceWidth + pad and
            sourceY + cast(s32, height) <= sourceHeight + pad
         {
-            func(const RowSamples: u64) copyRows(dst: [*] u16, src: const [*] u16, dstStride, srcStride: u64, rows: u32)
+            func copyRows!{RowSamples: u64}(dst: [*] u16, src: [*] const u16, dstStride, srcStride: u64, rows: u32)
             {
                 var out  = dst
                 var line = src
@@ -539,7 +539,7 @@ impl Decoder
     // copy instead of a clamp inside the filter loop.
     private mtd const gatherReference(frame: *Frame, component: u32, xInt, yInt: s32, width, height, before, taps: u32, destination: [*] u16, destinationStride: u64)
     {
-        var plane:  const [*] u16
+        var plane:  [*] const u16
         var stride: u64
         var planeWidth, planeHeight: s32
         if not component
@@ -611,12 +611,12 @@ impl Decoder
     private mtd interpolateLumaGathered(frame: *Frame, xInt, yInt: s32, width, height, xFrac, yFrac, list: u32)
     {
         var gathered: [MaxRefSide * MaxRefSide] u16
-        .gatherReference(frame, 0, xInt, yInt, width, height, 3, 8, &gathered[0], cast(u64, MaxRefSide))
-        .interpolateLumaWindow(&gathered[0], cast(u64, MaxRefSide), width, height, xFrac, yFrac, list)
+        .gatherReference(frame, 0, xInt, yInt, width, height, 3, 8, ref gathered[0], cast(u64, MaxRefSide))
+        .interpolateLumaWindow(ref gathered[0], cast(u64, MaxRefSide), width, height, xFrac, yFrac, list)
     }
 
     #[Swag.NoInline]
-    private mtd interpolateLumaWindow(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32)
+    private mtd interpolateLumaWindow(reference: [*] const u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32)
     {
         let bitDepth = .activeSps!.bitDepthLuma
         let shift1   = Math.min(4_u32, bitDepth - 8)
@@ -635,8 +635,8 @@ impl Decoder
                     var column = 0_u32
                     while column + 8 <= width
                     {
-                        let pixels = Simd.load(&reference[source + cast(u64, column)]) << shift3
-                        Simd.store(&.predBuffer[list, row * width + column], cast #bit(Simd.S16x8, pixels))
+                        let pixels = Simd.load(ref reference[source + cast(u64, column)]) << shift3
+                        Simd.store(ref .predBuffer[list, row * width + column], cast #bit(Simd.S16x8, pixels))
                         column += 8
                     }
 
@@ -656,8 +656,8 @@ impl Decoder
                     for row in height
                     {
                         let source = cast(u64, (row + 3)) * referenceStride + 3
-                        let pixels = Simd.load(&reference[source]) << shift3
-                        storeLow4(&.predBuffer[list, row * width], cast #bit(Simd.S16x8, pixels))
+                        let pixels = Simd.load(ref reference[source]) << shift3
+                        storeLow4(ref .predBuffer[list, row * width], cast #bit(Simd.S16x8, pixels))
                         var column = 4_u32
                         while column < width
                         {
@@ -690,15 +690,15 @@ impl Decoder
                 var column = 0_u32
                 while column + 8 <= width
                 {
-                    let samples  = &reference[source + cast(u64, column)]
+                    let samples  = ref reference[source + cast(u64, column)]
                     let filtered = filterLumaHorizontal8(samples, lumaTapsX.pair0, lumaTapsX.pair1, lumaTapsX.pair2, lumaTapsX.pair3, shift1)
-                    Simd.store(&.predBuffer[list, row * width + column], filtered)
+                    Simd.store(ref .predBuffer[list, row * width + column], filtered)
                     column += 8
                 }
 
                 if column + 4 <= width
                 {
-                    storeLow4(&.predBuffer[list, row * width + column], filterLumaUnsigned4(&reference[source + cast(u64, column)], 1, lumaTapsX, shift1))
+                    storeLow4(ref .predBuffer[list, row * width + column], filterLumaUnsigned4(ref reference[source + cast(u64, column)], 1, lumaTapsX, shift1))
                     column += 4
                 }
 
@@ -725,15 +725,15 @@ impl Decoder
                 var column = 0_u32
                 while column + 8 <= width
                 {
-                    let source = &reference[cast(u64, row) * referenceStride + cast(u64, (column + 3))]
-                    Simd.store(&.predBuffer[list, row * width + column], filterLumaUnsigned8(source, referenceStride, lumaTapsY, shift1))
+                    let source = ref reference[cast(u64, row) * referenceStride + cast(u64, (column + 3))]
+                    Simd.store(ref .predBuffer[list, row * width + column], filterLumaUnsigned8(source, referenceStride, lumaTapsY, shift1))
                     column += 8
                 }
 
                 if column + 4 <= width
                 {
-                    let source = &reference[cast(u64, row) * referenceStride + cast(u64, (column + 3))]
-                    storeLow4(&.predBuffer[list, row * width + column], filterLumaUnsigned4(source, referenceStride, lumaTapsY, shift1))
+                    let source = ref reference[cast(u64, row) * referenceStride + cast(u64, (column + 3))]
+                    storeLow4(ref .predBuffer[list, row * width + column], filterLumaUnsigned4(source, referenceStride, lumaTapsY, shift1))
                     column += 4
                 }
 
@@ -758,7 +758,7 @@ impl Decoder
         // Four extra samples cover the high lanes of the final four-lane SIMD load.
         if cast(u64, width) * cast(u64, (height + 7)) + 4 <= 64 * 64
         {
-            .interpolateLumaBoth(reference, referenceStride, width, height, xFrac, yFrac, list, cast([*] s16, &.predSamples[0]))
+            .interpolateLumaBoth(reference, referenceStride, width, height, xFrac, yFrac, list, cast([*] s16, ref .predSamples[0]))
         }
         else
         {
@@ -767,14 +767,14 @@ impl Decoder
     }
 
     #[Swag.NoInline]
-    private mtd interpolateLumaBothLarge(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32)
+    private mtd interpolateLumaBothLarge(reference: [*] const u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32)
     {
         var intermediate: [MaxRefSide * MaxPredSide] s16
-        .interpolateLumaBoth(reference, referenceStride, width, height, xFrac, yFrac, list, &intermediate[0])
+        .interpolateLumaBoth(reference, referenceStride, width, height, xFrac, yFrac, list, ref intermediate[0])
     }
 
     #[Swag.Inline]
-    private mtd interpolateLumaBoth(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32, intermediate: [*] s16)
+    private mtd interpolateLumaBoth(reference: [*] const u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32, intermediate: [*] s16)
     {
         if .activeSps!.bitDepthLuma == 12
         {
@@ -787,7 +787,7 @@ impl Decoder
     }
 
     #[Swag.NoInline]
-    private mtd(Bias: s32) interpolateLumaBothCentered(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32, intermediate: [*] s16)
+    private mtd interpolateLumaBothCentered!{Bias: s32}(reference: [*] const u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32, intermediate: [*] s16)
     {
         let shift1    = Math.min(4_u32, .activeSps!.bitDepthLuma - 8)
         let shift2    = 6_u32
@@ -807,13 +807,13 @@ impl Decoder
             var column = 0_u32
             while column + 8 <= width
             {
-                Simd.store(&intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterLumaHorizontal8(&reference[source + cast(u64, column)], x0, x1, x2, x3, shift1))
+                Simd.store(ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterLumaHorizontal8(ref reference[source + cast(u64, column)], x0, x1, x2, x3, shift1))
                 column += 8
             }
 
             if column + 4 <= width
             {
-                storeLow4(&intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterLumaUnsigned4(&reference[source + cast(u64, column)], 1, lumaTapsX, shift1))
+                storeLow4(ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterLumaUnsigned4(ref reference[source + cast(u64, column)], 1, lumaTapsX, shift1))
                 column += 4
             }
 
@@ -835,15 +835,15 @@ impl Decoder
             var column = 0_u32
             while column + 8 <= width
             {
-                let source = &intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
-                Simd.store(&.predBuffer[list, row * width + column], filterLumaSigned8Parts!{Bias}(source, cast(u64, width), y0, y1, y2, y3, shift2))
+                let source = ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
+                Simd.store(ref .predBuffer[list, row * width + column], filterLumaSigned8Parts!{Bias}(source, cast(u64, width), y0, y1, y2, y3, shift2))
                 column += 8
             }
 
             if column + 4 <= width
             {
-                let source = &intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
-                storeLow4(&.predBuffer[list, row * width + column], filterLumaSigned4!{Bias}(source, cast(u64, width), lumaTapsY, shift2))
+                let source = ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
+                storeLow4(ref .predBuffer[list, row * width + column], filterLumaSigned4!{Bias}(source, cast(u64, width), lumaTapsY, shift2))
                 column += 4
             }
 
@@ -894,7 +894,7 @@ impl Decoder
         {
             // Residual reconstruction starts after prediction, so its scratch can hold
             // the small window without allocating or initializing a second buffer.
-            let gathered = cast([*] u16, &.residual[0])
+            let gathered = cast([*] u16, ref .residual[0])
             .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, gathered, stride)
             .interpolateChromaWindow(gathered, stride, width, height, xFrac, yFrac, list)
             return
@@ -902,12 +902,12 @@ impl Decoder
 
         // A full-size 4:4:4 prediction needs 64x64 chroma samples plus filter taps.
         var gathered: [67 * 67] u16
-        .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, &gathered[0], stride)
-        .interpolateChromaWindow(&gathered[0], stride, width, height, xFrac, yFrac, list)
+        .gatherReference(frame, component, xInt, yInt, width, height, 1, 4, ref gathered[0], stride)
+        .interpolateChromaWindow(ref gathered[0], stride, width, height, xFrac, yFrac, list)
     }
 
     #[Swag.NoInline]
-    private mtd interpolateChromaWindow(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32)
+    private mtd interpolateChromaWindow(reference: [*] const u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32)
     {
         let bitDepth = .activeSps!.bitDepthChroma
         let shift1   = Math.min(4_u32, bitDepth - 8)
@@ -927,8 +927,8 @@ impl Decoder
                     var column = 0_u32
                     while column + 8 <= width
                     {
-                        let pixels = Simd.load(&reference[source + cast(u64, column)]) << shift3
-                        Simd.store(&.predBuffer[list, row * width + column], cast #bit(Simd.S16x8, pixels))
+                        let pixels = Simd.load(ref reference[source + cast(u64, column)]) << shift3
+                        Simd.store(ref .predBuffer[list, row * width + column], cast #bit(Simd.S16x8, pixels))
                         column += 8
                     }
 
@@ -948,9 +948,9 @@ impl Decoder
                         let source = cast(u64, (row + 1)) * referenceStride + 1
 
                         // The chroma window may not contain eight samples; read only four.
-                        let low    = cast(const [*] u64, &reference[source])[0]
+                        let low    = cast([*] const u64, ref reference[source])[0]
                         let pixels = cast #bit(Simd.U16x8, Simd.splat(low)) << shift3
-                        storeLow4(&.predBuffer[list, row * width], cast #bit(Simd.S16x8, pixels))
+                        storeLow4(ref .predBuffer[list, row * width], cast #bit(Simd.S16x8, pixels))
                         var column = 4_u32
                         while column < width
                         {
@@ -983,13 +983,13 @@ impl Decoder
                 var column = 0_u32
                 while column + 8 <= width
                 {
-                    Simd.store(&.predBuffer[list, row * width + column], filterChromaHorizontal8(&reference[source + cast(u64, column)], chromaTapsX, shift1))
+                    Simd.store(ref .predBuffer[list, row * width + column], filterChromaHorizontal8(ref reference[source + cast(u64, column)], chromaTapsX, shift1))
                     column += 8
                 }
 
                 if column + 4 <= width
                 {
-                    storeLow4(&.predBuffer[list, row * width + column], filterChromaUnsigned4(&reference[source + cast(u64, column)], 1, chromaTapsX, shift1))
+                    storeLow4(ref .predBuffer[list, row * width + column], filterChromaUnsigned4(ref reference[source + cast(u64, column)], 1, chromaTapsX, shift1))
                     column += 4
                 }
 
@@ -1016,15 +1016,15 @@ impl Decoder
                 var column = 0_u32
                 while column + 8 <= width
                 {
-                    let source = &reference[cast(u64, row) * referenceStride + cast(u64, (column + 1))]
-                    Simd.store(&.predBuffer[list, row * width + column], filterChromaUnsigned8(source, referenceStride, chromaTapsY, shift1))
+                    let source = ref reference[cast(u64, row) * referenceStride + cast(u64, (column + 1))]
+                    Simd.store(ref .predBuffer[list, row * width + column], filterChromaUnsigned8(source, referenceStride, chromaTapsY, shift1))
                     column += 8
                 }
 
                 if column + 4 <= width
                 {
-                    let source = &reference[cast(u64, row) * referenceStride + cast(u64, (column + 1))]
-                    storeLow4(&.predBuffer[list, row * width + column], filterChromaUnsigned4(source, referenceStride, chromaTapsY, shift1))
+                    let source = ref reference[cast(u64, row) * referenceStride + cast(u64, (column + 1))]
+                    storeLow4(ref .predBuffer[list, row * width + column], filterChromaUnsigned4(source, referenceStride, chromaTapsY, shift1))
                     column += 4
                 }
 
@@ -1046,20 +1046,20 @@ impl Decoder
 
         // Intra and inter prediction do not overlap on a decoder. The chroma window is at
         // most 64 by 67 samples, including the three filter rows.
-        let intermediate = cast([*] s16, &.predSamples[0])
+        let intermediate = cast([*] s16, ref .predSamples[0])
         for row in height + 3
         {
             let source = cast(u64, row) * referenceStride
             var column = 0_u32
             while column + 8 <= width
             {
-                Simd.store(&intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterChromaHorizontal8(&reference[source + cast(u64, column)], chromaTapsX, shift1))
+                Simd.store(ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterChromaHorizontal8(ref reference[source + cast(u64, column)], chromaTapsX, shift1))
                 column += 8
             }
 
             if column + 4 <= width
             {
-                storeLow4(&intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterChromaUnsigned4(&reference[source + cast(u64, column)], 1, chromaTapsX, shift1))
+                storeLow4(ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)], filterChromaUnsigned4(ref reference[source + cast(u64, column)], 1, chromaTapsX, shift1))
                 column += 4
             }
 
@@ -1081,15 +1081,15 @@ impl Decoder
             var column = 0_u32
             while column + 8 <= width
             {
-                let source = &intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
-                Simd.store(&.predBuffer[list, row * width + column], filterChromaSigned8(source, cast(u64, width), chromaTapsY, shift2))
+                let source = ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
+                Simd.store(ref .predBuffer[list, row * width + column], filterChromaSigned8(source, cast(u64, width), chromaTapsY, shift2))
                 column += 8
             }
 
             if column + 4 <= width
             {
-                let source = &intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
-                storeLow4(&.predBuffer[list, row * width + column], filterChromaSigned4(source, cast(u64, width), chromaTapsY, shift2))
+                let source = ref intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
+                storeLow4(ref .predBuffer[list, row * width + column], filterChromaSigned4(source, cast(u64, width), chromaTapsY, shift2))
                 column += 4
             }
 
@@ -1108,9 +1108,9 @@ impl Decoder
     }
 
     // Combines the interpolated lists into the picture, clause 8.5.3.3.4.
-    private mtd combinePrediction(component: u32, x, y: s32, width, height: u32, motion: const *PuMotion, sps: const *Sps, identityWeights: bool)
+    private mtd combinePrediction(component: u32, x, y: s32, width, height: u32, motion: *const PuMotion, sps: *const Sps, identityWeights: bool)
     {
-        let header   = &.header
+        let header   = ref .header
         let frame    = unwrap .current
         let bitDepth = component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
@@ -1158,16 +1158,16 @@ impl Decoder
                 var column = 0_u32
                 while column + 8 <= width
                 {
-                    let first  = Simd.load(&.predBuffer[0, base + column])
-                    let second = Simd.load(&.predBuffer[1, base + column])
+                    let first  = Simd.load(ref .predBuffer[0, base + column])
+                    let second = Simd.load(ref .predBuffer[1, base + column])
                     Simd.store(out + column, roundPrediction(Simd.addSaturating(first, second), rounding, maxima, shift2))
                     column += 8
                 }
 
                 if column + 4 <= width
                 {
-                    let first  = Simd.load(&.predBuffer[0, base + column])
-                    let second = Simd.load(&.predBuffer[1, base + column])
+                    let first  = Simd.load(ref .predBuffer[0, base + column])
+                    let second = Simd.load(ref .predBuffer[1, base + column])
                     storeLow4(out + column, roundPrediction(Simd.addSaturating(first, second), rounding, maxima, shift2))
                     column += 4
                 }
@@ -1194,14 +1194,14 @@ impl Decoder
             var column = 0_u32
             while column + 8 <= width
             {
-                let pixels = Simd.load(&.predBuffer[list, base + column])
+                let pixels = Simd.load(ref .predBuffer[list, base + column])
                 Simd.store(out + column, roundPrediction(pixels, rounding, maxima, shift1))
                 column += 8
             }
 
             if column + 4 <= width
             {
-                let pixels = Simd.load(&.predBuffer[list, base + column])
+                let pixels = Simd.load(ref .predBuffer[list, base + column])
                 storeLow4(out + column, roundPrediction(pixels, rounding, maxima, shift1))
                 column += 4
             }
@@ -1216,9 +1216,9 @@ impl Decoder
     }
 
     // Combines the interpolated lists with the weights the slice header carries, clause 8.5.3.3.4.3.
-    private mtd combineWeighted(destination: [*] u16, stride: u64, component, width, height: u32, motion: const *PuMotion, usesL0, usesL1: bool, bitDepth: u32, maximum, bias0, bias1: s32)
+    private mtd combineWeighted(destination: [*] u16, stride: u64, component, width, height: u32, motion: *const PuMotion, usesL0, usesL1: bool, bitDepth: u32, maximum, bias0, bias1: s32)
     {
-        let header      = &.header
+        let header      = ref .header
         let shift1      = Math.max(2_u32, 14 - bitDepth)
         let denom       = component == 0 ? header.lumaLog2WeightDenom : header.chromaLog2WeightDenom
         let log2Wd      = denom + shift1
@@ -1233,7 +1233,7 @@ impl Decoder
                 continue
             }
 
-            let entry = &header.weights[list, cast(u32, motion.refIdx[list])]
+            let entry = ref header.weights[list, cast(u32, motion.refIdx[list])]
             if not component
             {
                 weight[list] = entry.lumaWeight
@@ -1259,8 +1259,8 @@ impl Decoder
                 var column = 0_u32
                 while column + 8 <= width
                 {
-                    let first  = Simd.load(&.predBuffer[0, base + column])
-                    let second = Simd.load(&.predBuffer[1, base + column])
+                    let first  = Simd.load(ref .predBuffer[0, base + column])
+                    let second = Simd.load(ref .predBuffer[1, base + column])
                     let low    = (Simd.widenLow(first) * weight[0] + Simd.widenLow(second) * weight[1] + rounding) >> (log2Wd + 1)
                     let high   = (Simd.widenHigh(first) * weight[0] + Simd.widenHigh(second) * weight[1] + rounding) >> (log2Wd + 1)
                     Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
@@ -1269,8 +1269,8 @@ impl Decoder
 
                 if column + 4 <= width
                 {
-                    let first  = Simd.load(&.predBuffer[0, base + column])
-                    let second = Simd.load(&.predBuffer[1, base + column])
+                    let first  = Simd.load(ref .predBuffer[0, base + column])
+                    let second = Simd.load(ref .predBuffer[1, base + column])
                     let low    = (Simd.widenLow(first) * weight[0] + Simd.widenLow(second) * weight[1] + rounding) >> (log2Wd + 1)
                     storeLow4(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(low, maxima), zeros)))
                     column += 4
@@ -1297,7 +1297,7 @@ impl Decoder
             var column = 0_u32
             while column + 8 <= width
             {
-                let pixels = Simd.load(&.predBuffer[list, base + column])
+                let pixels = Simd.load(ref .predBuffer[list, base + column])
                 let low    = ((Simd.widenLow(pixels) * weight[list] + rounding) >> log2Wd) + offset[list]
                 let high   = ((Simd.widenHigh(pixels) * weight[list] + rounding) >> log2Wd) + offset[list]
                 Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
@@ -1306,7 +1306,7 @@ impl Decoder
 
             if column + 4 <= width
             {
-                let pixels = Simd.load(&.predBuffer[list, base + column])
+                let pixels = Simd.load(ref .predBuffer[list, base + column])
                 let low    = ((Simd.widenLow(pixels) * weight[list] + rounding) >> log2Wd) + offset[list]
                 storeLow4(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(low, maxima), zeros)))
                 column += 4

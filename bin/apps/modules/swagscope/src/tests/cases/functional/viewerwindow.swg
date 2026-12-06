@@ -14,23 +14,23 @@ private func encodeTestState(fields: Serialization.Value)->Array!{u8}
     let schema = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
     var document = expect Serialization.Value.record(schema, 1)
     expect document.addField(1, fields)
-    return expect Serialization.TagBin.encode(&document)
+    return expect Serialization.TagBin.encode(ref document)
 }
 
 internal func saveViewerState(window: *ViewerWindow, legacyViewer = false)->String
 {
     var fields:     Serialization.Value
     var serializer: Serialization.Serializer
-    expect serializer.startNamed(&fields, true)
+    expect serializer.startNamed(ref fields, true)
     expect serializer.beginSection(.Unordered)
     if legacyViewer
     {
         var oldPreferences: Array!{LegacyViewerPreference}
         oldPreferences.add({"text", "hex"})
-        expect serializer.serialize("ViewerWindow.preferences", &oldPreferences)
+        expect serializer.serialize("ViewerWindow.preferences", ref oldPreferences)
     }
 
-    expect window.serializeState(&serializer)
+    expect window.serializeState(ref serializer)
     expect serializer.endSection()
     expect serializer.end()
     let wire = encodeTestState(fields)
@@ -41,10 +41,10 @@ internal func saveViewerTabWidthState(textWidth, codeWidth: s32)->String
 {
     var fields:     Serialization.Value
     var serializer: Serialization.Serializer
-    expect serializer.startNamed(&fields, true)
+    expect serializer.startNamed(ref fields, true)
     expect serializer.beginSection(.Unordered)
-    expect serializer.serialize("ViewerWindow.textTabWidth", &textWidth)
-    expect serializer.serialize("ViewerWindow.codeTabWidth", &codeWidth)
+    expect serializer.serialize("ViewerWindow.textTabWidth", ref textWidth)
+    expect serializer.serialize("ViewerWindow.codeTabWidth", ref codeWidth)
     expect serializer.endSection()
     expect serializer.end()
     let wire = encodeTestState(fields)
@@ -56,7 +56,7 @@ internal func lensHasEntry(window: *ViewerWindow, title: string)->bool
 {
     for section in window.lens.results.sections
     {
-        for &entry in section!.entries where entry.title == title
+        for ref entry in section!.entries where entry.title == title
         {
             return true
         }
@@ -65,14 +65,14 @@ internal func lensHasEntry(window: *ViewerWindow, title: string)->bool
     return false
 }
 
-internal func loadViewerState(window: *ViewerWindow, bytes: const [..] u8)
+internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
 {
     let document = expect Serialization.TagBin.decode(bytes)
     var fields = expect document.field(0)
     var serializer: Serialization.Serializer
-    expect serializer.startNamed(&fields.value, false)
+    expect serializer.startNamed(ref fields.value, false)
     expect serializer.beginSection(.Unordered)
-    expect window.serializeState(&serializer)
+    expect window.serializeState(ref serializer)
     expect serializer.endSection()
     expect serializer.end()
 }
@@ -84,7 +84,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: const [..] u8)
     defer MarkdownText.g_ViewerSettings = previous
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     for percent in [150_u32, 0, 400]
     {
         MarkdownText.g_ViewerSettings.zoomPercent = percent
@@ -104,7 +104,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: const [..] u8)
     defer Code.setDefaultTabWidth(previousCodeWidth)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     PlainText.setDefaultTabWidth(2)
     Code.setDefaultTabWidth(8)
@@ -114,7 +114,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: const [..] u8)
 
     var reopenedHost: Testing.HeadlessHost
     reopenedHost.setup(880, 560)
-    let reopened = ViewerWindow.create(&reopenedHost.surfaceWnd, createViewerPluginRegistry())
+    let reopened = ViewerWindow.create(ref reopenedHost.surfaceWnd, createViewerPluginRegistry())
     loadViewerState(reopened, saved.toSlice())
     Swag.require(reopened.textTabWidth == 2 and reopened.codeTabWidth == 8)
     Swag.require(PlainText.defaultTabWidth() == 2 and Code.defaultTabWidth() == 8)
@@ -129,7 +129,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: const [..] u8)
     defer Code.setDefaultTabWidth(previousCodeWidth)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window  = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let damaged = saveViewerTabWidthState(3, 16)
     loadViewerState(window, damaged.toSlice())
     Swag.require(window.textTabWidth == 4 and window.codeTabWidth == 4)
@@ -143,7 +143,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: const [..] u8)
     defer Midi.g_ViewerSettings = previous
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     Midi.g_ViewerSettings = {pitchLabelMode: .MidiNumber, keyboardWidthMode: 2}
     let saved = saveViewerState(window)
@@ -165,7 +165,7 @@ internal func viewerFixturePath()->String
 {
     var result: #returntype
     result = Path.combine(testSourceRoot(#curlocation), "datas/comprehensive.txt")
-    Path.normalize(&result)
+    Path.normalize(ref result)
     return result
 }
 
@@ -173,22 +173,22 @@ func hexViewerFixturePath()->String
 {
     var result: #returntype
     result = Path.combine(testSourceRoot(#curlocation), "datas/viewer.hex")
-    Path.normalize(&result)
+    Path.normalize(ref result)
     return result
 }
 
 func markTestViewerRetired(wnd: *Wnd)->bool
 {
     let retired = cast(*bool, unwrap wnd.userData)
-    retired[] = true
+    deref retired = true
     return true
 }
 
 func delayTestViewerRetirement(wnd: *Wnd)->bool
 {
     let calls = cast(*u32, unwrap wnd.userData)
-    calls[] += 1
-    return calls[] >= 2
+    deref calls += 1
+    return deref calls >= 2
 }
 
 // Waits for the summary the text viewer publishes once its background analysis lands.
@@ -250,15 +250,15 @@ func createSidePanelFixture(host: Viewer.Host)
     var host: Testing.HeadlessHost
     host.setup(720, 460)
 
-    let infoParent = Wnd.create!{Wnd}(&host.root, {0, 0, 720, 40})
-    var session    = openTestViewer(testViewerPlugin(&createSidePanelFixture), &host.root, "fixture.panel", infoParent: infoParent)
+    let infoParent = Wnd.create!{Wnd}(ref host.root, {0, 0, 720, 40})
+    var session    = openTestViewer(testViewerPlugin(ref createSidePanelFixture), ref host.root, "fixture.panel", infoParent: infoParent)
     host.root.applyLayout()
 
     Swag.require(session.view != null and
                  session.sidePanelHost != null and
                  session.sidePanel != null and
                  session.sidePanelButton != null)
-    Swag.require(session.sidePanelHost.parent == &host.root and session.sidePanel.parent == session.sidePanelHost)
+    Swag.require(session.sidePanelHost.parent == ref host.root and session.sidePanel.parent == session.sidePanelHost)
     Swag.require(session.sidePanelButton.parent == infoParent)
     let gutter = host.root.themeMetrics().floating_Inset
     Swag.require(session.sidePanelHost.backgroundStyle == .Transparent and session.sidePanel.backgroundStyle == .Transparent)
@@ -285,22 +285,22 @@ func createSidePanelFixture(host: Viewer.Host)
 {
     const Source = "Cat catalog cat catapult\ncat"
     var matches: Array!{Viewer.SearchMatch}
-    Viewer.collectTextMatches(Source, "cat", {}, 0, 0, 0, &matches)
+    Viewer.collectTextMatches(Source, "cat", {}, 0, 0, 0, ref matches)
     Swag.require(matches.count == 5)
 
     matches.clear()
-    Viewer.collectTextMatches(Source, "cat", {wholeWord: true}, 0, 0, 0, &matches)
+    Viewer.collectTextMatches(Source, "cat", {wholeWord: true}, 0, 0, 0, ref matches)
     Swag.require(matches.count == 3 and
                  matches[0].offset == 0 and
                  matches[1].offset == 12 and
                  matches[2].offset == 25)
 
     matches.clear()
-    Viewer.collectTextMatches(Source, "cat", {matchCase: true, wholeWord: true}, 0, 0, 0, &matches)
+    Viewer.collectTextMatches(Source, "cat", {matchCase: true, wholeWord: true}, 0, 0, 0, ref matches)
     Swag.require(matches.count == 2 and matches[0].offset == 12 and matches[1].offset == 25)
 
     matches.clear()
-    Viewer.collectTextMatches(Source, #raw "c.t(a)?", {regularExpression: true}, 0, 0, 0, &matches)
+    Viewer.collectTextMatches(Source, #raw "c.t(a)?", {regularExpression: true}, 0, 0, 0, ref matches)
     Swag.require(matches.count == 5 and matches[0].length == 3 and matches[1].length == 4)
     Swag.require(Viewer.patternIsValid(#raw "c.t(a)?", {regularExpression: true}))
     Swag.require(not Viewer.patternIsValid("(", {regularExpression: true}))
@@ -338,8 +338,8 @@ func createSidePanelFixture(host: Viewer.Host)
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 200, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 200, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, viewerSession.view)
     {
@@ -366,9 +366,9 @@ func createSidePanelFixture(host: Viewer.Host)
     view.editor.setScrollPosition({0, 0})
     let beforeEnd = view.editor.scrollPosition()
     var end       = KeyEvent{kind: .Pressed, key: .End, modifiers: .Control}
-    let handled   = view.hookOnChildEvent!(view.editor, &end)
+    let handled   = view.hookOnChildEvent!(view.editor, ref end)
     Swag.require(handled)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     discard host.render(view)
     Swag.require(view.editor.scrollPosition().y > beforeEnd.y)
 }
@@ -382,17 +382,17 @@ func createSidePanelFixture(host: Viewer.Host)
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 240, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 240, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     let view          = assume cast(*PlainText.Panel, viewerSession.view)
-    completeTextStatistics(&host, view)
+    completeTextStatistics(ref host, view)
 
     Swag.require(view.statistics.lines == 2 and view.statistics.words == 3)
     let details = view.detailsText()
     Swag.require(Utf8.contains(details.toSlice(), "2 lines") and Utf8.contains(details.toSlice(), "3 words"))
 }
 
-internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
+internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 {
     let tempDirectory = Env.getSpecialDirectory(.Temp)
     let fileName      = Path.combine(tempDirectory, Format.toString("scope_%_%", Guid64.random(), suffix))
@@ -412,9 +412,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(800, 560)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(first, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.searchBox.setText("needle")
     Swag.require(window.searchTimer != null)
 
@@ -445,8 +445,8 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 240, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, wideFile, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 240, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, wideFile, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, viewerSession.view)
     {
@@ -459,7 +459,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(view.editor.text() == "Hello, wide world")
 
     var options: OptionSheet.Page
-    view.describeOptions(&options)
+    view.describeOptions(ref options)
     var encodingRows = 0
     for row in options.rows where row.label == PlainText.texts().ui_Encoding
     {
@@ -482,8 +482,8 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 240, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, file, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 240, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, file, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, viewerSession.view)
     {
@@ -495,7 +495,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     // A reader who disagrees with the detection corrects it, and the same bytes read differently.
     view.applyEncoding(.Utf16Le)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.encoding == .Utf16Le)
     Swag.require(view.editor.text() != "café naïve\n")
 }
@@ -518,8 +518,8 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 240, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, file, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 240, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, file, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, viewerSession.view)
     {
@@ -528,7 +528,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     }
 
     Swag.require(view.encoding == .Utf8 and view.isStreaming())
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.encoding == .Windows1252)
     Swag.require(Utf8.endsWith(view.editor.text(), "é\n"))
     Swag.require(not Utf8.contains(view.editor.text(), PlainText.texts().ui_NotText))
@@ -572,13 +572,13 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
 
     for one in files
     {
-        window.openFile(one[])
-        completeQueuedViewerFile(&host, window)
+        window.openFile(deref one)
+        completeQueuedViewerFile(ref host, window)
     }
 
     Swag.require(window.folderHistory.count == ViewerWindow.FolderHistoryCount)
@@ -588,7 +588,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     window.lens.open(Format.toString("/%", Path.fileName(selectedFolder) orelse selectedFolder.toString()))
     host.keyPress(.Return)
     host.pump()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == selectedFile)
     Swag.require(window.folderHistory[0].folder == selectedFolder)
 }
@@ -613,13 +613,13 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
 
     for one in names
     {
-        window.openFile(one[])
-        completeQueuedViewerFile(&host, window)
+        window.openFile(deref one)
+        completeQueuedViewerFile(ref host, window)
     }
 
     Swag.require(window.recent.count == 3)
@@ -667,20 +667,20 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
 
     for one in names
     {
-        window.openFile(one[])
-        completeQueuedViewerFile(&host, window)
+        window.openFile(deref one)
+        completeQueuedViewerFile(ref host, window)
     }
 
     window.applyLayout()
 
     // Reopen a recent file without changing the order of its history.
     window.queueFile(names[1], remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == names[1])
 
     var clipboardImage = Image.create(2, 2, .BGRA8)
@@ -706,7 +706,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     // The document menu has no history action; those commands belong to the lens and home.
     window.queueFile(names[0])
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let folderMenu = window.createFileActionsMenu()
     defer folderMenu.destroy()
     for item in folderMenu.items
@@ -730,17 +730,17 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     let second = Path.combine(folder, "other.txt")
     for one in [first, second]
     {
-        discard expect File.writeAllText(one[], "a readable line\n")
+        discard expect File.writeAllText(deref one, "a readable line\n")
     }
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
 
     window.openFile(first)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices.count == 3 and window.choices[0].key == PlainText.ViewerKey)
     Swag.require(window.activeChoiceIndex == 0 and window.fileViewerChoices.isEmpty())
 
@@ -760,18 +760,18 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(window.fileViewer(first) == "hex")
 
     window.openFile(second)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey)
     window.openFile(first)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "hex")
     window.reloadCurrentFile()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "hex")
 
     // An old resume point may name an alternate viewer; it cannot select it in a fresh session.
     window.openFile(second)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     var point: ViewerResumePoint
     point.file           = first
     point.reading.viewer = "hex"
@@ -780,22 +780,22 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     let state = saveViewerState(window, legacyViewer: true)
     var nextHost: Testing.HeadlessHost
     nextHost.setup(960, 680)
-    let fresh = ViewerWindow.create(&nextHost.surfaceWnd, createViewerPluginRegistry())
+    let fresh = ViewerWindow.create(ref nextHost.surfaceWnd, createViewerPluginRegistry())
     loadViewerState(fresh, state.toSlice())
     Swag.require(fresh.fileViewerChoices.isEmpty())
     Swag.require(fresh.resumePoint(first) != null)
     fresh.resumeFile(first)
-    completeQueuedViewerFile(&nextHost, fresh)
+    completeQueuedViewerFile(ref nextHost, fresh)
     Swag.require(fresh.choices[fresh.activeChoiceIndex].key == PlainText.ViewerKey)
 
     window.openFile(first)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.selectViewer(0)
     Swag.require(window.fileViewerChoices.isEmpty())
     window.openFile(second)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.openFile(first)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey)
 }
 
@@ -813,7 +813,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     host.setup(960, 680)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     Swag.require(window.themeIndex == cast(u32, AppearanceTheme.Document))
     window.applyTheme(window.themeIndex)
     Swag.require(window.appearanceButton.appearanceTheme == .Document and host.app.appearance == .System)
@@ -853,16 +853,16 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     host.app.setStatePath(stateFile)
-    shipFrame(&host)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.applyTheme(window.themeIndex)
     window.openFile(lightPage, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.appearanceButton.appearanceTheme == .Document)
     Swag.require(host.theme.colors.ground == ThemeColors.papierPalette().ground)
 
     window.openFile(darkPage, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(host.theme.colors.ground == ThemeColors.encrePalette().ground)
 
     host.activateOptionRowWhenShown(Gui.strings().appearance_Theme)
@@ -889,7 +889,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     host.setup(960, 680)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     Swag.require(not window.appearanceButton.sigAboutRequested.isEmpty())
     let capabilities = window.aboutViewerList()
     Swag.require(Utf8.contains(capabilities.toSlice(), "<b>Archive</b>"))
@@ -910,9 +910,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     host.setup(960, 680)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Open).name == "Open…")
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Close).name == "Close File")
 
@@ -956,9 +956,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     Swag.require(not view.load.isPending() and view.pdfView.pageCount() == 2)
 
@@ -966,7 +966,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(window.searchBox.hasFocus())
     window.searchBox.setText("second")
     Swag.require(window.searchBox.hasFocus())
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchComplete and window.searchMatches.count == 1 and window.searchIndex == 0)
     Swag.require(window.searchCountLabel.text() == "1/1")
     Swag.require(window.searchNext.isEnabled() and window.searchPrevious.isEnabled())
@@ -974,7 +974,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(window.searchBox.hasFocus())
 
     window.searchBox.setText("absent")
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchComplete and window.searchMatches.isEmpty())
     Swag.require(window.searchCountLabel.text() == "0/0")
 }
@@ -990,12 +990,12 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.showSearch()
     window.searchBox.setText("cat")
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
 
     Swag.require(window.searchMatches.count == 5 and window.searchIndex == 0 and window.searchMatch == 0)
     Swag.require(window.searchCountLabel.text() == "1/5")
@@ -1006,7 +1006,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     let basic = assume cast(*PlainText.Panel, window.currentView)
     Swag.require(basic.editor.selectedText() == "Cat")
     var matchBounds: Math.Rectangle
-    Swag.require(basic.searchBounds(&matchBounds))
+    Swag.require(basic.searchBounds(ref matchBounds))
     Swag.require(window.searchOverlay.position.width == Math.round(matchBounds.width + ViewerSearchOverlay.InsetX * 2))
     Swag.require(window.searchOverlay.position.height >= ViewerSearchOverlay.MarkMinHeight and
                  window.searchOverlay.position.height < Math.round(matchBounds.height))
@@ -1027,12 +1027,12 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     window.searchWholeWordOption = true
     window.restartSearch()
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchMatches.count == 3 and window.searchCountLabel.text() == "1/3")
 
     window.searchMatchCaseOption = true
     window.restartSearch()
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchMatches.count == 2 and
                  window.searchMatch == 12 and
                  window.searchCountLabel.text() == "1/2")
@@ -1041,7 +1041,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     window.searchMatchCaseOption = false
     discard window.searchBox.revalidate()
     window.searchBox.setText(#raw "c.t(a)?")
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchBox.isValid() and window.searchMatches.count == 3)
 
     window.searchBox.setText("(")
@@ -1052,12 +1052,12 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     discard window.searchBox.revalidate()
 
     window.searchBox.setText("absent")
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchMatches.isEmpty() and window.searchCountLabel.text() == "0/0")
     Swag.require(window.searchBox.hasFocus() and not window.searchOverlay.isLocallyVisible())
 
     window.searchBox.setText("cat")
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(not window.searchBox.children.isEmpty())
     window.searchBox.setText(null)
     Swag.require(not (window.searchBox.text()).count)
@@ -1091,9 +1091,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     var markdownIndex = Swag.U32.Max
     for choice, choiceIndex in window.choices where choice.key == "markdown"
@@ -1105,7 +1105,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     window.selectViewer(markdownIndex)
     window.showSearch()
     window.searchBox.setText(Query)
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchMatches.count == 3 and window.searchMatch == offsets[0])
 
     for 2_048 where not window.searchOverlay.isLocallyVisible()
@@ -1147,29 +1147,29 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     let markdown = assume cast(*Markdown.View, window.currentView)
     var bounds: Math.Rectangle
-    Swag.require(markdown.searchMatchRect(&bounds))
+    Swag.require(markdown.searchMatchRect(ref bounds))
 
     let beforeSearchPage = bounds.y
     host.keyPress(.PageDown)
     for 2_048 where bounds.y >= beforeSearchPage
     {
         host.fireTimers()
-        discard markdown.searchMatchRect(&bounds)
+        discard markdown.searchMatchRect(ref bounds)
     }
 
-    Swag.require(markdown.searchMatchRect(&bounds))
+    Swag.require(markdown.searchMatchRect(ref bounds))
     let afterSearchPage = bounds.y
     Swag.require(afterSearchPage < beforeSearchPage)
     Swag.require(window.searchBox.hasFocus())
 
     markdown.setFocus()
     host.keyPress(.PageUp)
-    Swag.require(markdown.searchMatchRect(&bounds))
+    Swag.require(markdown.searchMatchRect(ref bounds))
     Swag.require(bounds.y > afterSearchPage)
     Swag.require(markdown.hasFocus())
 
     window.searchBox.setText(null)
-    Swag.require(not markdown.searchMatchRect(&bounds))
+    Swag.require(not markdown.searchMatchRect(ref bounds))
     Swag.require(not window.searchOverlay.isLocallyVisible())
 }
 
@@ -1182,7 +1182,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.updateCommandState()
     host.surfaceWnd.sendResizeEvent()
 
@@ -1202,14 +1202,14 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     // The glyph opens the command menu, not the lens; Esc closes it.
     var opened: bool
-    host.app.sigFrame += func|host = &host, window, opened = &opened|(_)
+    host.app.sigFrame += func|host = ref host, window, opened = ref opened|(_)
     {
-        if opened[] or not host.capturedPopupMenu()
+        if deref opened or not host.capturedPopupMenu()
         {
             return
         }
 
-        opened[] = true
+        deref opened = true
         Swag.require(not window.lens.isOpen())
         host.keyPress(.Escape)
     }
@@ -1235,7 +1235,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .applyLayout()
@@ -1248,7 +1248,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(window.mainSplitter.dockStyle == .Center)
     Swag.require(window.mainSplitter.items.count == 3 and window.mainSplitter.items[ViewerWindow.DocumentPanelIndex]!.view == window.documentHost)
     Swag.require(window.documentHost.position.x >= 0)
-    Swag.require(window.appearanceButton.parent == &host.surfaceWnd and window.appearanceButton.isLocallyVisible())
+    Swag.require(window.appearanceButton.parent == ref host.surfaceWnd and window.appearanceButton.isLocallyVisible())
     Swag.require(window.searchBar.parent == window and
                  window.searchBar.dockStyle == .None and
                  not window.searchBar.isLocallyVisible())
@@ -1344,13 +1344,13 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(viewerFixturePath())
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
 
     // The find strip waits for its command, then reserves space above the document.
@@ -1381,14 +1381,14 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     // A viewer without search puts the bar away and the keyboard back.
     let midiFile = Path.combine(Path.combine(testSourceRoot(#curlocation), "datas"), "viewer.mid")
     window.openFile(midiFile)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not window.searchBar.isLocallyVisible() and not window.searchBox.isEnabled())
     Swag.require(not window.searchBox.hasFocus())
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Find).hidden)
 
     // The bar the reader asked for comes back with a viewer that searches, until it is put away.
     window.openFile(viewerFixturePath())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.searchBar.isLocallyVisible() and window.searchBox.isEnabled())
     window.hideSearch()
     Swag.require(not window.searchBar.isLocallyVisible() and not window.searchShown)
@@ -1403,7 +1403,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(ViewerWindow.MinWidth, 680)
         .applyLayout()
@@ -1444,9 +1444,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     host.setup(960, 680)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(scopeTestDataPath("viewer.arabic.ttf"), remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     let position = host.surface.position
     let flags    = host.surface.flags
@@ -1482,11 +1482,11 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     host.setup(640, 420)
 
     var index    = createViewerPluginRegistry()
-    let window   = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, #move index)
     let failed   = Wnd.create!{Wnd}(window)
     let commands = Wnd.create!{Wnd}(window.viewerBar)
     var retired: bool
-    failed.userData = &retired
+    failed.userData = ref retired
     window.choices.add(ViewerPluginChoice{pluginIndex: 0, key: "html"})
     window.instances.add(ViewerSession{view: failed, commands: commands, retire: func|failed|()->bool => markTestViewerRetired(failed)})
     window.currentView       = failed
@@ -1518,7 +1518,7 @@ func downwardArrows(wnd: *Wnd)->u64
 
     for child in wnd.children
     {
-        result += downwardArrows(child[])
+        result += downwardArrows(deref child)
     }
 
     return result
@@ -1530,11 +1530,11 @@ func downwardArrows(wnd: *Wnd)->u64
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     for name in ["comprehensive.txt", "sample.cpp", "viewer.hex", "viewer.groove.mid", "viewer.pdf", "title.png", "viewer.page.html"]
     {
         window.openFile(scopeTestDataPath(name), remember: false)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(window.readingLine.isLocallyVisible())
         Swag.require(downwardArrows(window.readingLine) == 0)
     }
@@ -1551,16 +1551,16 @@ func downwardArrows(wnd: *Wnd)->u64
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(800, 560)
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
     let errorView = assume cast(*ViewerErrorView, window.currentView)
     Swag.require(errorView.actions.isLocallyVisible() and errorView.actions.children.count >= 2)
     Swag.require(assume cast(*PushButton, errorView.actions.children.back()).text() == appStrings().ui_MenuOpenDefault)
 
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     defer expect host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     Swag.require(assume cast(*PushButton, errorView.actions.children.back()).text() == "Ouvrir avec l'application par défaut")
@@ -1568,7 +1568,7 @@ func downwardArrows(wnd: *Wnd)->u64
     var hex = Swag.U64.Max
     for child, i in errorView.actions.children
     {
-        let button = assume cast(*PushButton, child[])
+        let button = assume cast(*PushButton, deref child)
         for choice in window.choices where choice.key == "hex" and
                                            Format.toString(appStrings().ui_ViewAsChoice, window.index.plugins[choice.pluginIndex].displayName()) == button.text()
         {
@@ -1581,7 +1581,7 @@ func downwardArrows(wnd: *Wnd)->u64
     Swag.require(alternative.text() == "Voir comme Hexadécimal")
     window.applyLayout()
     host.clickWnd(alternative)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "hex")
     Swag.require(not (window.currentView is ViewerErrorView))
 }
@@ -1597,10 +1597,10 @@ var selectionRetireCalls: u32
         selectionRetireCalls = 0
         var host: Testing.HeadlessHost
         host.setup(800, 560)
-        let window    = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window    = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         let imageFile = scopeTestDataPath("viewer.jpg")
         window.openFile(imageFile, remember: false)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
 
         let imageIndex = window.activeChoiceIndex
         let old        = unwrap window.currentView
@@ -1612,7 +1612,7 @@ var selectionRetireCalls: u32
         }
 
         Swag.require(hexIndex != Swag.U32.Max)
-        old.userData = &selectionRetireCalls
+        old.userData = ref selectionRetireCalls
         window.instances[imageIndex].isLoading = func()->bool => true
         window.instances[imageIndex].retire    = func|old|()->bool => delayTestViewerRetirement(old)
         let children = window.documentPanel.children.count
@@ -1625,7 +1625,7 @@ var selectionRetireCalls: u32
         {
             let nextFile = viewerFixturePath()
             window.openFile(nextFile, remember: false)
-            completeQueuedViewerFile(&host, window)
+            completeQueuedViewerFile(ref host, window)
             Swag.require(window.currentFile == nextFile and window.choices[window.activeChoiceIndex].key == "text")
         }
         else if action == 2
@@ -1637,22 +1637,22 @@ var selectionRetireCalls: u32
         else if action == 3
         {
             window.selectViewer(imageIndex)
-            completeQueuedViewerFile(&host, window)
+            completeQueuedViewerFile(ref host, window)
             Swag.require(window.currentView != old and window.choices[window.activeChoiceIndex].key == "image")
         }
         else
         {
             var ended: Swag.Task
-            ended.submit(func() {}, old.taskNotifier(&ended))
+            ended.submit(func() {}, old.taskNotifier(ref ended))
             ended.wait()
             host.pump()
             Swag.require(window.currentView == old and window.startupTimer != null)
             host.fireTimer(window.startupTimer)
-            completeQueuedViewerFile(&host, window)
+            completeQueuedViewerFile(ref host, window)
             Swag.require(window.activeChoiceIndex == hexIndex and not window.instances[imageIndex].view)
 
             window.selectViewer(imageIndex)
-            completeQueuedViewerFile(&host, window)
+            completeQueuedViewerFile(ref host, window)
             Swag.require(window.activeChoiceIndex == imageIndex and window.currentView is Picture.Panel)
         }
 
@@ -1669,11 +1669,11 @@ var selectionRetireCalls: u32
     host.setup(800, 560)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     let old    = Wnd.create!{Wnd}(window)
     old.setPosition({19, 73, 617, 389})
     var retireCalls: u32
-    old.userData = &retireCalls
+    old.userData = ref retireCalls
     window.instances.add(ViewerSession{view: old, retire: func|old|()->bool => delayTestViewerRetirement(old)})
     window.currentView       = old
     window.activeChoiceIndex = 0
@@ -1694,7 +1694,7 @@ var selectionRetireCalls: u32
 
     // The viewer's work ends the way every viewer's does, with a task event to one of its windows.
     var ended: Swag.Task
-    ended.submit(func() {}, old.taskNotifier(&ended))
+    ended.submit(func() {}, old.taskNotifier(ref ended))
     ended.wait()
     host.pump()
     Swag.require(retireCalls == 1 and window.startupTimer != null)
@@ -1712,7 +1712,7 @@ var selectionRetireCalls: u32
     host.setup(800, 560)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.pendingFile = "sample.svg"
     window.updateLoadingIndicator()
 
@@ -1733,7 +1733,7 @@ var selectionRetireCalls: u32
     host.setup(800, 560)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.currentView     = Wnd.create!{Wnd}(window)
     window.currentCommands = Wnd.create!{Wnd}(window.viewerBar)
     window.instances.resize(1)
@@ -1756,13 +1756,13 @@ var selectionRetireCalls: u32
     var host: Testing.HeadlessHost
     host.setup(1000, 720)
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    with let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     {
         .resize(1000, 720)
         .openFile(hexViewerFixturePath())
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     var hexChoice = Swag.U32.Max
     for choice, index in window.choices where choice.key == "hex"
     {
@@ -1771,7 +1771,7 @@ var selectionRetireCalls: u32
 
     Swag.require(hexChoice != Swag.U32.Max)
     window.selectViewer(hexChoice)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     // The panel is turned on from the lens, its toggle staying off the window.
     let button = assume cast(*IconButton, window.currentSidePanelButton)
@@ -1818,9 +1818,9 @@ var selectionRetireCalls: u32
     host.setup(800, 560)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     // The lens takes the keyboard while it is open and gives it back to the document.
     let textView = assume cast(*PlainText.Panel, window.currentView)
@@ -1867,7 +1867,7 @@ var selectionRetireCalls: u32
     host.setup(800, 560)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(firstFile)
     host.fireTimer(window.startupTimer)
     window.choiceLoad.task.wait()
@@ -1879,7 +1879,7 @@ var selectionRetireCalls: u32
     // The replacement keeps the outgoing view on screen until its own first chunk is published,
     // so the swap is observed once that chunk is in rather than as soon as the file is chosen.
     window.openFile(secondFile)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != discardedView)
 
     // A test can keep the timer's address for identity after the host has reclaimed it. Firing
@@ -1892,12 +1892,12 @@ var selectionRetireCalls: u32
 {
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Close).hidden)
 
     window.openFile(viewerFixturePath())
-    completeQueuedViewerFile(&host, window)
-    completeViewerStatistics(&host, window)
+    completeQueuedViewerFile(ref host, window)
+    completeViewerStatistics(ref host, window)
 
     window.searchBox.setText("verification marker")
     let recentCount = window.recent.count
@@ -1923,7 +1923,7 @@ var selectionRetireCalls: u32
     Swag.require(window.recent.count == recentCount)
 
     window.openFile(viewerFixturePath())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not window.currentFile.isEmpty() and not window.sendComputeCommandStateEvent(ViewerCommands.Close).hidden)
 }
 
@@ -1934,7 +1934,7 @@ var selectionRetireCalls: u32
     {
         var host: Testing.HeadlessHost
         host.setup(880, 560)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.openFile(viewerFixturePath(), remember: false)
         if started
         {
@@ -1968,13 +1968,13 @@ var selectionRetireCalls: u32
     host.notify(.ThemeChanged)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     let file   = viewerFixturePath()
     window.resize(960, 680)
     window.applyLayout()
 
     var point = window.documentPanel.surfaceRect().center()
-    window.surface!.surfaceToScreen(&point)
+    window.surface!.surfaceToScreen(ref point)
     Swag.require(host.dragFilesOver(point, [file.toString()]) == DropEffect.Copy)
     Swag.require(window.dropHighlight.isLocallyVisible())
     Swag.require(window.dropHighlight.parent == window)
@@ -1997,7 +1997,7 @@ var selectionRetireCalls: u32
     Swag.require(host.dropFiles(point, [file.toString()]) == DropEffect.Copy)
     Swag.require(not window.dropHighlight.isLocallyVisible())
     Swag.require(window.pendingFile == file and window.startupTimer != null)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == file)
 
     Swag.require(host.dragFilesOver(point, [file.toString()]) == DropEffect.Copy)
@@ -2025,13 +2025,13 @@ var selectionRetireCalls: u32
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(Path.combine(folder, "pic1.png"))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     window.rebuildSiblings()
     Swag.require(window.siblings.count == 5)
@@ -2041,15 +2041,15 @@ var selectionRetireCalls: u32
     window.rebuildSiblings()
     Swag.require(window.siblings.count == 2)
     window.navigate(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic2.jpg")
     window.navigate(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic1.png")
 
     // A kind nothing registers falls back to the extension.
     window.openFile(Path.combine(folder, "notes.txt"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.rebuildSiblings()
     Swag.require(window.siblings.count == 2)
 
@@ -2095,13 +2095,13 @@ var selectionRetireCalls: u32
     host.setup(960, 680)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
 
     // The text editor owns the caret keys: with the keyboard parked on a toolbar button, the
     // arrow reaches the editor instead of walking the folder, and the keyboard follows it.
     window.openFile(Path.combine(folder, "t1.txt"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let textView = assume cast(*PlainText.Panel, window.currentView)
     let outside  = IconButton.create(window, {}, {0, 0, 32, 32})
     outside.focusPolicy = .Tab
@@ -2113,24 +2113,24 @@ var selectionRetireCalls: u32
 
     // Image gestures stay with images even when the same-kind navigation filter is off.
     window.openFile(Path.combine(folder, "pic1.svg"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not window.folderSameKind)
     outside.setFocus()
     host.keyPress(Input.Key.Right)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic2.svg")
     host.keyPress(Input.Key.Right)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic1.svg")
 
     let imageView = assume cast(*Picture.Panel, window.currentView)
     imageView.previousButton.sigPressed.call(imageView.previousButton)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic2.svg")
 }
 
 // Writes `names` as copies of the sample vector picture into a fresh folder, and returns that folder.
-func createPictureFolder(stem: string, names: const [..] string)->String
+func createPictureFolder(stem: string, names: [..] const string)->String
 {
     let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("%_%", stem, Guid64.random()))
     expect Directory.create(folder)
@@ -2163,15 +2163,15 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(Path.combine(folder, "pic0.svg"))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.openFile(window.folderFiles[20], remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     window.applyLayout()
 
@@ -2181,7 +2181,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     Swag.require(window.folderReadingFiles.contains(window.currentFile))
 
     Swag.require(window.continueFile(.Folder))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let secondIndex = window.siblingIndex
     Swag.require(secondIndex == firstIndex + 1)
     Swag.require(window.folderReadingFiles.contains(window.currentFile))
@@ -2204,32 +2204,32 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(Path.combine(folder, "pic1.svg"))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.setFolderSameKind(false)
     window.setPlayMode(.Folder)
     let recentCount = window.recent.count
 
     Swag.require(window.continueFile(.Folder))
     Swag.require(Path.fileName(window.pendingFile) == "pic2.svg")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.continueFile(.Folder))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic3.svg")
     Swag.require(window.continueFile(.Folder))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic1.svg")
     Swag.require(window.folderReadingFiles.count == 1 and window.folderReadingFiles[0] == window.currentFile)
     Swag.require(window.recent.count == recentCount)
 
     // The one text file has nothing of its kind to go on with, in either folder mode.
     window.openFile(Path.combine(folder, "notes.txt"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not window.continueFile(.Folder) and not window.continueFile(.Shuffle))
     Swag.require(window.pendingFile.isEmpty())
 }
@@ -2239,7 +2239,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 {
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.currentFile = "song.wav"
     window.folderFiles.add("song.wav")
     window.folderFiles.add("notes.txt")
@@ -2263,13 +2263,13 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(Path.combine(folder, "pic1.svg"))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.setPlayMode(.Shuffle)
 
     // Three continuations from the first picture reach the three others, whatever their order.
@@ -2281,7 +2281,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
         let picked = Path.fileName(window.pendingFile) orelse ""
         Swag.require(picked != "pic1.svg" and not seen.contains(String.from(picked)))
         seen.add(picked)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
     }
 
     // Every file has had its turn: a new round starts, and not with the one that just ended.
@@ -2289,7 +2289,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     Swag.require(window.continueFile(.Shuffle))
     Swag.require(window.folderReadingFiles.count == 1)
     Swag.require(Path.fileName(window.pendingFile.toString()) != last.toString())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 }
 
 // A viewer that has finished its file is answered by the play mode: stay, present it again, or
@@ -2307,13 +2307,13 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(Path.combine(folder, "pic1.svg"))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = unwrap window.currentView
 
     Swag.require(window.playMode == .Once)
@@ -2335,14 +2335,14 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 
     Swag.require(reportViewerFinished(view) == .Next)
     Swag.require(Path.fileName(window.pendingFile) == "pic2.svg" and window.slideTimer == null)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.stillView == window.currentView and window.slideTimer != null)
     host.fireTimer(window.slideTimer)
     Swag.require(window.slideTimer == null and Path.fileName(window.pendingFile) == "pic1.svg")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     window.openFile(Path.combine(folder, "notes.txt"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.stillView == null and window.slideTimer == null)
     Swag.require(reportViewerFinished(window.currentView) == .Replay and window.pendingFile.isEmpty())
 }
@@ -2356,16 +2356,16 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(Path.combine(folder, "picture.svg"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let picture = assume cast(*Picture.Panel, window.currentView)
     let opener  = picture.playModeButton
     window.setFullScreen(true)
     window.pointerPosition = {0, 0}
 
     var checked: u32
-    host.app.sigFrame += func|host = &host, window, opener, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, window, opener, checked = ref checked|(_)
     {
         let sheet = host.capturedOptionSheet()
         let menu  = host.capturedPopupMenu()
@@ -2374,7 +2374,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
             return
         }
 
-        checked[] += 1
+        deref checked += 1
         host.fireTimer(window.viewerBarTimer)
         Swag.require(window.viewerBarShown and opener.isVisible())
         if sheet
@@ -2417,11 +2417,11 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     host.setup(960, 680)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
     Swag.require(window.playMode == .Once)
     window.openFile(Path.combine(folder, "picture.svg"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let imageView = assume cast(*Picture.Panel, window.currentView)
     let button    = imageView.playModeButton
     Swag.require(button.parent == window.currentCommands)
@@ -2452,12 +2452,12 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     // The modes are one choice and the paces another: each page checks exactly the value in
     // force, and each mode carries the glyph the button shows for it.
     var options: OptionSheet.Page
-    button.playback.addOptionRows(&options, button.view, showSlideDuration: true)
+    button.playback.addOptionRows(ref options, button.view, showSlideDuration: true)
     Swag.require(options.rows.count == 2)
     Swag.require(options.rows[0].value == appStrings().ui_PlayFolder and options.rows[1].value == "10 s")
 
     var modes: OptionSheet.Page
-    options.rows[0].buildLink(&modes)
+    options.rows[0].buildLink(ref modes)
     let icons = [ThemeIcons.PlayOnce, .RepeatOne, .RepeatAll, .Shuffle]
     for entry in 4
     {
@@ -2466,7 +2466,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     }
 
     var paces: OptionSheet.Page
-    options.rows[1].buildLink(&paces)
+    options.rows[1].buildLink(ref paces)
     for entry in Viewer.SlideChoices.count
     {
         Swag.require(paces.rows[entry].checked == (entry == 2))
@@ -2479,10 +2479,10 @@ func createPictureFolder(stem: string, names: const [..] string)->String
         break
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not button.isVisible())
     window.selectViewer(0)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.revealViewerBar()
     Swag.require(button.isVisible())
     window.showEmpty(appStrings().ui_Unsupported)
@@ -2494,9 +2494,9 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(viewerFixturePath(), remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     let view = assume cast(*PlainText.Panel, window.currentView)
     window.sendCommandEvent(ViewerCommands.Lens)
@@ -2515,7 +2515,7 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     Swag.require(window.lens.chosenEntry()!.checked == wrapping)
     window.lens.runChosen()
     Swag.require(not window.lens.isOpen() and view.wrapping != wrapping)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
 }
 
 // Common task vocabulary reaches the real command in either shipped language.
@@ -2523,9 +2523,9 @@ func createPictureFolder(stem: string, names: const [..] string)->String
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     for french in [false, true]
     {

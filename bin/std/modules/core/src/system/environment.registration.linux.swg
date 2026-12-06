@@ -4,7 +4,7 @@
 #[Swag.NoCopy]
 private struct DesktopRegistration
 {
-    library:            *void?
+    library:            maybe *void
     late createKeyFile: Linux.g_key_file_new_fn
     late freeKeyFile:   Linux.g_key_file_unref_fn
     late loadKeyFile:   Linux.g_key_file_load_from_file_fn
@@ -33,7 +33,7 @@ private impl DesktopRegistration
 
     func load()->DesktopRegistration fail
     {
-        func(T) symbol(handle: *void, name: string)->T fail
+        func symbol!{T}(handle: *void, name: string)->T fail
         {
             let pointer = Linux.dlsym(handle, String.from(name).storage())
             if not pointer
@@ -97,7 +97,7 @@ private impl DesktopRegistration
 
     func validText(value: string)->bool
     {
-        if value.count == 0 or value.count > 4096 or not Utf8.isValid(cast(const [..] u8, value))
+        if value.count == 0 or value.count > 4096 or not Utf8.isValid(cast([..] const u8, value))
         {
             return false
         }
@@ -165,7 +165,7 @@ private impl DesktopRegistration
         }
 
         var length: u64
-        let data = .keyFileData(keyFile, &length, null)
+        let data = .keyFileData(keyFile, ref length, null)
         if not data
         {
             fail Swag.SystemError{"cannot serialize the desktop entry"}

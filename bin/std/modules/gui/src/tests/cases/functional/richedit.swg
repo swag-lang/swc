@@ -26,7 +26,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(420, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 400, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 200})
     ed.marginLeft = 4
     ed.setText("first\nsecond")
     Swag.require(ed.leftMargin() == 4)
@@ -46,9 +46,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(420, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 400, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 200})
     var lexer: RichEditLexerSwag
-    ed.setLexer(&lexer)
+    ed.setLexer(ref lexer)
     ed.setText("Swag.assert(value)\nSwag.vecSplat(value)\nSwag.CompilerCommand.Test\nSwag.custom(value)\nUserSwag.assert(value)\n#[Swag.Inline]\nunwrap nullable\nunwrapped")
     ed.lexAll()
 
@@ -101,9 +101,9 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 460, 180})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 460, 180})
     var lexer: RichEditLexerSwag
-    editor.setLexer(&lexer)
+    editor.setLexer(ref lexer)
     editor.setText(source)
     editor.lexAll()
 
@@ -123,9 +123,9 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 460, 180})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 460, 180})
     var lexer: RichEditLexerSwag
-    editor.setLexer(&lexer)
+    editor.setLexer(ref lexer)
     editor.setText("#raw /* gap\n*/ \"C:\\\" parallel\n\"\"\" // inside\n\"x\"\n\"\"\" is\n\"broken\nnot 0xFF+1 1..2 1E-3\n#raw \"\"\"\n\\\"\"\" return\n// scope\nscope")
     editor.lexAll()
 
@@ -149,7 +149,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     Swag.require(ed.commandForShortcut(Input.Key.Down, Input.KeyModifiers.Shift) == .SelectRuneDown)
     Swag.require(ed.commandForShortcut(Input.Key.Down, Input.KeyModifiers.Control) == .ScrollLineDown)
 
@@ -172,21 +172,21 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(360, 260)
 
-    let dlg = Dialog.create(&host.surface, 320, 230, title: "Edit")
+    let dlg = Dialog.create(ref host.surface, 320, 230, title: "Edit")
     let ed  = RichEditCtrl.create(dlg.view(), {16, 16, 280, 120})
     dlg.addButton("Ok", Dialog.BtnOk, true)
     dlg.addButton("Cancel", Dialog.BtnCancel)
     dlg.applyLayout()
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, ed, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, ed, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
-        checked[] = true
+        deref checked = true
         ed.setFocus()
 
         host.keyPress(Input.Key.Return)
@@ -210,7 +210,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setFocus()
 
     host.sendRune(Input.Key.K, '\x0B', .Control)
@@ -225,7 +225,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("Hello")
     Swag.require(ed.text() == "Hello")
 
@@ -242,7 +242,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 120)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 100})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 100})
     var text: Core.String
     for 80
     {
@@ -273,9 +273,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 120)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 100})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 100})
     var notified: bool
-    ed.sigScrollPositionChanged += func|&notified|(_, _, newPosition)
+    ed.sigScrollPositionChanged += func|ref notified|(_, _, newPosition)
     {
         notified = newPosition.y > 0
     }
@@ -300,7 +300,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 120)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 100})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 100})
     for 20
     {
         ed.addText("one line\n")
@@ -336,7 +336,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("Selectable")
     ed.selectAll()
     Swag.require(ed.selectedText() == "Selectable")
@@ -348,7 +348,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("foo bar baz")
     ed.setSelection({0, 0}, {0, 4})
     ed.selectWord()
@@ -366,7 +366,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("\t")
     ed.tabSize = 0
     let tabEnd = ed.cursorDisplayPosition({0, 1}).x
@@ -392,7 +392,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(360, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 340, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 340, 200})
     ed.setText("abcdef")
     host.root.applyLayout()
     discard host.render(ed)
@@ -416,7 +416,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("abc")
 
     // An undoable edit is bracketed by pushUndo()/popUndo().
@@ -438,7 +438,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("First line")
 
     host.clickPopupMenuItemWhenShown(RichEditCtrl.CtxSelectAll)
@@ -472,7 +472,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(360, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 340, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 340, 200})
     ed.marginLeft  = 12
     ed.marginRight = 12
     ed.setFlags(.ReadOnly | .WordWrap)
@@ -512,7 +512,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(420, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 400, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 200})
     ed.clear()
     let cursor = ed.cursorAt({20, 20})
     Swag.require(cursor.lineIndex == 0 and cursor.charPosInLine == 0)
@@ -524,7 +524,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(420, 220)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 400, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 200})
     ed.setText("content")
     ed.setSelection({0, 0}, {0, 1})
     ed.setRectangularSelection(true)
@@ -562,7 +562,7 @@ impl IRichEditLexer for CountingLexer
     mtd impl setup(_: *RichEditCtrl) {}
     mtd impl setupTheme(_: *RichEditCtrl) {}
     mtd impl insertRune(_: *RichEditCtrl, _: rune)->bool => false
-    mtd impl compute(_: *RichEditLine?, _: *RichEditLine, _: *RichEditLine?) { .lexed += 1 }
+    mtd impl compute(_: maybe *RichEditLine, _: *RichEditLine, _: maybe *RichEditLine) { .lexed += 1 }
 }
 
 // A viewport change must not re-lex the document. Lexing reads the text, not the rectangle it is
@@ -573,9 +573,9 @@ impl IRichEditLexer for CountingLexer
     var host: Testing.HeadlessHost
     host.setup(420, 260)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 400, 240})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 240})
     var lexer: CountingLexer
-    ed.setLexer(&lexer)
+    ed.setLexer(ref lexer)
 
     var text: Core.String
     for 200
@@ -603,7 +603,7 @@ impl IRichEditLexer for CountingLexer
     var host: Testing.HeadlessHost
     host.setup(420, 260)
 
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 400, 240})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 240})
     ed.setFlags(.WordWrap)
 
     var text: Core.String
@@ -636,11 +636,11 @@ impl IRichEditLexer for CountingLexer
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("first\nsecond")
 
     var moves: u32
-    ed.sigCaretMoved += func|&moves|(_) { moves += 1 }
+    ed.sigCaretMoved += func|ref moves|(_) { moves += 1 }
 
     ed.setCursorPos({1, 3})
     Swag.require(moves == 1 and ed.cursorLogicalLineIndex() == 1 and ed.cursorLogicalCharPos() == 3)
@@ -666,7 +666,7 @@ impl IRichEditLexer for CountingLexer
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let ed = RichEditCtrl.create(&host.root, {0, 0, 300, 200})
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 200})
     ed.setText("a short line")
     discard host.render(ed)
     let view = ed.scrollWnd.paddedClientRect().width

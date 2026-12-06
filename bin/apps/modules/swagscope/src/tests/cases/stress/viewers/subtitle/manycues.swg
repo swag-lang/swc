@@ -19,7 +19,7 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var session = openTestViewer(Captions.viewerPlugin(), &host.root, file, infoParent: &host.root)
+    var session = openTestViewer(Captions.viewerPlugin(), ref host.root, file, infoParent: ref host.root)
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Captions.Panel, session.view)
     Swag.require(view.track!.cueCount() == 12_000)
@@ -28,10 +28,10 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.sheet.rows.count == 12_000)
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(session.collectMatches, "needle", &matches)
+    collectViewerMatches(session.collectMatches, "needle", ref matches)
     Swag.require(matches.count == 12_000)
     Swag.require(session.revealMatch(matches[matches.count - 1], "needle"))
     Swag.require(view.currentCue == 11_999)
-    var image = host.render(&host.root)
+    var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }

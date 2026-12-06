@@ -56,18 +56,18 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"WBMP - Wireless Bitmap", ".wbmp;.wbm"}
 
-    mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
     {
         var stream     = ByteStream.openRead(bytes)
-        let bitmapType = try readInteger(&stream)
+        let bitmapType = try readInteger(ref stream)
         let flags      = try stream.readNative!{u8}()
         if bitmapType or flags
         {
             fail UnsupportedFormatError{"WBMP requires a type 0 bitmap without header extensions"}
         }
 
-        let width  = try readInteger(&stream)
-        let height = try readInteger(&stream)
+        let width  = try readInteger(ref stream)
+        let height = try readInteger(ref stream)
         if width > S32.Max or height > S32.Max
         {
             fail UnsupportedFormatError{"WBMP dimensions exceed the image limits"}
@@ -97,12 +97,12 @@ impl IImageDecoder for Decoder
             let target = result.pixels.storage() + cast(u64, (height - row - 1)) * width
             for index in fullBytes
             {
-                Memory.copy(target + index * 8, &GrayPixels[source[index]][0], 8)
+                Memory.copy(target + index * 8, ref GrayPixels[source[index]][0], 8)
             }
 
             if tail
             {
-                Memory.copy(target + fullBytes * 8, &GrayPixels[source[fullBytes]][0], tail)
+                Memory.copy(target + fullBytes * 8, ref GrayPixels[source[fullBytes]][0], tail)
             }
         }
 

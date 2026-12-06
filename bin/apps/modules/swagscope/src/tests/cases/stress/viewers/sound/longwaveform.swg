@@ -28,18 +28,18 @@ func storeWavSize(bytes: *Array!{u8}, at: u64, value: u32)
         wav[initialSize + index] = 0
     }
 
-    storeWavSize(&wav, 4, cast(u32, 36 + PayloadSize))
-    storeWavSize(&wav, 40, cast(u32, PayloadSize))
+    storeWavSize(ref wav, 4, cast(u32, 36 + PayloadSize))
+    storeWavSize(ref wav, 40, cast(u32, PayloadSize))
     expect File.writeAllBytes(file, wav.toSlice())
 
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     host.setup(820, 480)
-    var session = openTestViewer(Sound.viewerPlugin(), &host.root, file, commandParent: &host.root)
+    var session = openTestViewer(Sound.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
     Swag.require(session.view != null)
     let view = assume cast(*Sound.Panel, session.view)
-    waitForSoundOpen(&host, view)
+    waitForSoundOpen(ref host, view)
     finishWaveform(view)
     Swag.require(Math.abs(view.duration - 300) < 0.01)
     Swag.require(view.waveform.samples.count == 4_096 and
@@ -49,6 +49,6 @@ func storeWavSize(bytes: *Array!{u8}, at: u64, value: u32)
     host.root.applyLayout()
     view.seekSeconds(270)
     Swag.require(Math.abs(view.elapsed - 270) < 0.01 and view.waveform.progress > 0.89)
-    var image = host.render(&host.root)
+    var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }

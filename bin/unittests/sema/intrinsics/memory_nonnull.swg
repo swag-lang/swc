@@ -9,35 +9,35 @@ func rejectNullFillTarget()
 func rejectNullCopyTarget()
 {
     var byte: u8
-    Swag.memcpy(null, &byte, 0)     // swc-expected-error {{sema_err_cannot_cast}}
+    Swag.memcpy(null, ref byte, 0)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 func rejectNullCopySource()
 {
     var byte: u8
-    Swag.memcpy(&byte, null, 0)     // swc-expected-error {{sema_err_cannot_cast}}
+    Swag.memcpy(ref byte, null, 0)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 func rejectNullMoveTarget()
 {
     var byte: u8
-    Swag.memmove(null, &byte, 0)     // swc-expected-error {{sema_err_cannot_cast}}
+    Swag.memmove(null, ref byte, 0)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 func rejectNullMoveSource()
 {
     var byte: u8
-    Swag.memmove(&byte, null, 0)     // swc-expected-error {{sema_err_cannot_cast}}
+    Swag.memmove(ref byte, null, 0)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 func rejectNullCompareLeft()
 {
     var byte: u8
-    discard Swag.memcmp(null, &byte, 0)     // swc-expected-error {{sema_err_cannot_cast}}
+    discard Swag.memcmp(null, ref byte, 0)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 func rejectNullCompareRight()
 {
     var byte: u8
-    discard Swag.memcmp(&byte, null, 0)     // swc-expected-error {{sema_err_cannot_cast}}
+    discard Swag.memcmp(ref byte, null, 0)     // swc-expected-error {{sema_err_cannot_cast}}
 }

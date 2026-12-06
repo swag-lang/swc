@@ -21,7 +21,7 @@ func checkMonochrome(input, reference: string, studioRange: bool)
     var picture: PlanarFrame
     for rank in [0_u64, 1, 2, 3, 4, 5, 6, 7, 1, 7, 0]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25.0, 0.000001))
         Swag.require(picture.isValid() and picture.chromaShift == 1 and not picture.fullHeightChroma)
         Swag.require(picture.studioRange == studioRange)
@@ -35,7 +35,7 @@ func checkMonochrome(input, reference: string, studioRange: bool)
     }
 
     var expectedRgb: Image
-    picture.view().convertToRgb(&expectedRgb)
+    picture.view().convertToRgb(ref expectedRgb)
     let rgb = expect reader.decodeFrame(0)
     Swag.require(rgb.pixelFormat == .RGB8 and rgb.width == MonoWidth and rgb.height == MonoHeight)
     Swag.require(Slice.equals(rgb.pixels.toSlice(), expectedRgb.pixels.toSlice()))
@@ -63,11 +63,11 @@ func checkMonochrome(input, reference: string, studioRange: bool)
     var dec:   H264.Decoder
     var slice: H264.Slice
     var mb:    H264.Mb
-    dec.sps   = &sps
-    dec.pps   = &pps
-    slice.dec = &dec
+    dec.sps   = ref sps
+    dec.pps   = ref pps
+    slice.dec = ref dec
 
     var rejected: Swag.Error
-    discard catch slice.parseIntraMb(&mb, 5, fromCabac: true) as rejected
+    discard catch slice.parseIntraMb(ref mb, 5, fromCabac: true) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }

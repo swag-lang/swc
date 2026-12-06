@@ -38,12 +38,12 @@ struct GridMap
     height: u32
     startX: u32
     startY: u32
-    cells:  [*] u8?
+    cells:  maybe [*] u8
 }
 
 struct IndexBuffer
 {
-    data:      [*] u32?
+    data:      maybe [*] u32
     count:     u32
     capacity:  u32
     growCount: u32
@@ -69,7 +69,7 @@ func cellIndex(x, y, width: u32)->u32
 
 func allocBytes(size: u32)->[*] u8
 {
-    let ptr = cast([*] u8?, testAlloc(cast(u64, size)))
+    let ptr = cast(maybe [*] u8, testAlloc(cast(u64, size)))
     Swag.assert(ptr != null)
     return ptr
 }
@@ -102,7 +102,7 @@ func initIndexBuffer(initialCapacity: u32)->IndexBuffer
 {
     var result: IndexBuffer
     result.capacity = initialCapacity
-    result.data     = cast([*] u32?, testAlloc(cast(u64, initialCapacity) * cast(u64, #sizeof(u32))))
+    result.data     = cast(maybe [*] u32, testAlloc(cast(u64, initialCapacity) * cast(u64, #sizeof(u32))))
     Swag.assert(result.data != null)
     return result
 }
@@ -114,7 +114,7 @@ func appendIndex(buffer: IndexBuffer, value: u32)->IndexBuffer
     if result.count == result.capacity
     {
         let newCapacity = result.capacity * 2_u32
-        result.data = cast([*] u32?, testRealloc(result.data, cast(u64, newCapacity) * cast(u64, #sizeof(u32))))
+        result.data = cast(maybe [*] u32, testRealloc(result.data, cast(u64, newCapacity) * cast(u64, #sizeof(u32))))
         Swag.assert(result.data != null)
         result.capacity  = newCapacity
         result.growCount += 1_u32
@@ -142,23 +142,23 @@ func directionDelta(outDx: *s32, outDy: *s32, dir: Direction)
     switch #complete dir
     {
     case Direction.Up:
-        outDx[] = 0
-        outDy[] = -1
+        deref outDx = 0
+        deref outDy = -1
         break
 
     case Direction.Right:
-        outDx[] = 1
-        outDy[] = 0
+        deref outDx = 1
+        deref outDy = 0
         break
 
     case Direction.Down:
-        outDx[] = 0
-        outDy[] = 1
+        deref outDx = 0
+        deref outDy = 1
         break
 
     case Direction.Left:
-        outDx[] = -1
-        outDy[] = 0
+        deref outDx = -1
+        deref outDy = 0
         break
     }
 }
@@ -170,7 +170,7 @@ func inBounds(x, y: s32, grid: GridMap)->bool
 
 func parseGrid(outGrid: *GridMap, text: string)
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
 
     var width: u32
     while width < bytes.count and not isLineBreak(bytes[width])
@@ -239,7 +239,7 @@ func parseGrid(outGrid: *GridMap, text: string)
         }
     }
 
-    outGrid[] = result
+    deref outGrid = result
 }
 
 func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: GridMap)
@@ -261,7 +261,7 @@ func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: Gr
 
     let startIndex = cellIndex(grid.startX, grid.startY, grid.width)
     visited[startIndex] = 1_u8
-    outVisitedCount[]   = 1_u32
+    deref outVisitedCount   = 1_u32
     trace = appendIndex(trace, startIndex)
 
     while true
@@ -271,7 +271,7 @@ func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: Gr
         seenStates[stateIndex] = 1_u8
 
         var dx, dy: s32
-        directionDelta(&dx, &dy, dir)
+        directionDelta(ref dx, ref dy, dir)
 
         let nextX = x + dx
         let nextY = y + dy
@@ -293,12 +293,12 @@ func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: Gr
         if visited[nextIndex] == 0_u8
         {
             visited[nextIndex] = 1_u8
-            outVisitedCount[]  += 1_u32
+            deref outVisitedCount  += 1_u32
             trace = appendIndex(trace, nextIndex)
         }
     }
 
-    outTrace[] = trace
+    deref outTrace = trace
 }
 
 func doesObstacleCauseLoop(grid: GridMap, obstacleIndex: u32)->bool
@@ -323,7 +323,7 @@ func doesObstacleCauseLoop(grid: GridMap, obstacleIndex: u32)->bool
         seenStates[stateIndex] = 1_u8
 
         var dx, dy: s32
-        directionDelta(&dx, &dy, dir)
+        directionDelta(ref dx, ref dy, dir)
 
         let nextX = x + dx
         let nextY = y + dy
@@ -373,12 +373,12 @@ func countLoopObstacles(grid: GridMap, trace: IndexBuffer)->u32
 func auditPatrol(text: string)->PatrolReport
 {
     var grid: GridMap
-    parseGrid(&grid, text)
+    parseGrid(ref grid, text)
     defer freeGrid(grid)
 
     var visitedCount: u32
     var trace:        IndexBuffer
-    collectVisitedTrace(&visitedCount, &trace, grid)
+    collectVisitedTrace(ref visitedCount, ref trace, grid)
     defer freeIndexBuffer(trace)
 
     var result: PatrolReport

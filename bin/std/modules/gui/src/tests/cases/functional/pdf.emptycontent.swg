@@ -21,7 +21,7 @@ using Core, Pdf
     var parser = PdfParser{bytes: bytes.toSlice()}
     var metadata: Metadata
     var pages:    Array!{PageSource}
-    expect indexDocument(&parser, &metadata, &pages)
+    expect indexDocument(ref parser, ref metadata, ref pages)
     Swag.require(pages.count == 4 and metadata.title == document.metadata.title)
     Swag.require(parser.dict(pages[0].objectId, "Contents") == InvalidNode)
     Swag.require(parser.dict(pages[1].objectId, "Contents") != InvalidNode)

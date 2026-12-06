@@ -7,13 +7,13 @@ using Core, Gui
 // language also applies to the next launch, and a folder from history keeps its own name.
 #test
 {
-    func launch(host: *Testing.HeadlessHost, saved: const [..] u8)->*ViewerWindow
+    func launch(host: *Testing.HeadlessHost, saved: [..] const u8)->*ViewerWindow
     {
         host.setup(ViewerWindow.MinWidth, 420)
         shipFrame(host)
-        registerAppStrings(&host.app.resources)
+        registerAppStrings(ref host.app.resources)
 
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.home.useSystemPlaces = true
         if saved.count
         {
@@ -27,7 +27,7 @@ using Core, Gui
         return window
     }
 
-    func assertPlaces(home: *ViewerHome, names: const [..] string)
+    func assertPlaces(home: *ViewerHome, names: [..] const string)
     {
         Testing.assertContentFits(home)
         Swag.require(not home.explored and home.places.count == names.count)
@@ -42,7 +42,7 @@ using Core, Gui
     scope
     {
         var host: Testing.HeadlessHost
-        let window     = launch(&host, saved.toSlice())
+        let window     = launch(ref host, saved.toSlice())
         let home       = window.home
         let generation = home.placesGeneration
         Swag.require(home.openButton.text() == "Open File…")
@@ -57,7 +57,7 @@ using Core, Gui
     }
 
     var host: Testing.HeadlessHost
-    let window = launch(&host, saved.toSlice())
+    let window = launch(ref host, saved.toSlice())
     let home   = window.home
     defer expect host.app.setLanguage(ReferenceLanguage)
     Swag.require(home.openButton.text() == "Ouvrir un fichier…")
@@ -67,6 +67,6 @@ using Core, Gui
 
     window.rememberExplored(scopeTestDataDirectory())
     home.refresh()
-    completeHomeFolders(&host, home)
+    completeHomeFolders(ref host, home)
     Swag.require(home.explored and home.places.count == 1 and home.placeName(0) == "datas")
 }

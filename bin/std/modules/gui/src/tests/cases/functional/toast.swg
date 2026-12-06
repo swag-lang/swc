@@ -10,8 +10,8 @@ using Swag, Core
     host.setup(240, 180)
     var actionCount: u32
 
-    let toast = Toast.create(&host.root)
-    toast.sigAction += func|&actionCount|(_) { actionCount += 1 }
+    let toast = Toast.create(ref host.root)
+    toast.sigAction += func|ref actionCount|(_) { actionCount += 1 }
     toast.show("A long message that needs more room than this narrow surface can give it", action: "Undo")
 
     Swag.require(toast.actionRect.width > 0)
@@ -32,7 +32,7 @@ using Swag, Core
     host.setup(480, 360)
     defer host.shutdown()
 
-    let toast = Toast.create(&host.root)
+    let toast = Toast.create(ref host.root)
     toast.show("Saved", "capture.mp4")
     let resting = toast.position
 

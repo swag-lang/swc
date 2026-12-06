@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
 
 internal struct Decoder {}
 
-private func imageFormat(container: const *Container)->PixelFormat
+private func imageFormat(container: *const Container)->PixelFormat
 {
     switch container.depth
     {
@@ -24,14 +24,14 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"JPEG XR - Windows Media Photo", ".jxr;.wdp;.hdp"}
 
-    mtd impl decode(buffer: const [..]u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let container = try readContainer(buffer)
         let stream    = try readStreamHeader(container.data)
-        try validatePlane(&stream, container.width, container.height, container.depth, container.channels, container.color, container.encodedChannels)
-        let width  = outputWidth(&container)
-        let height = outputHeight(&container)
-        let format = imageFormat(&container)
+        try validatePlane(ref stream, container.width, container.height, container.depth, container.channels, container.color, container.encodedChannels)
+        let width  = outputWidth(ref container)
+        let height = outputHeight(ref container)
+        let format = imageFormat(ref container)
         if width > cast(u32, Swag.S32.Max) / (format.bitsPerPixel() / 8) or height > Swag.S32.Max
         {
             fail UnsupportedFormatError{"JPEG XR dimensions exceed image limits"}
@@ -43,7 +43,7 @@ internal impl IImageDecoder for Decoder
         var image = options.decodePixels ? Image.create(cast(s32, width), cast(s32, height), format, alphaMode: alpha) : Image.describe(cast(s32, width), cast(s32, height), format, alpha)
         if options.decodePixels
         {
-            try renderBytes(&container, &stream, image.pixels.toSlice(), true)
+            try renderBytes(ref container, ref stream, image.pixels.toSlice(), true)
         }
 
         if options.decodeMetadata and container.icc.count

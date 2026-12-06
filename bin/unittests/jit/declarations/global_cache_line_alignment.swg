@@ -16,9 +16,9 @@ var GInitLines: CacheLineFields = CacheLineFields{head: 1, hot: 2, tail: 3}
 
 #test
 {
-    Swag.require(cast(u64, &GZeroLines) % 64 == 0)
-    Swag.require(cast(u64, &GInitLines) % 64 == 0)
-    Swag.require(cast(u64, &GInitLines.hot) % 64 == 0)
+    Swag.require(cast(u64, ref GZeroLines) % 64 == 0)
+    Swag.require(cast(u64, ref GInitLines) % 64 == 0)
+    Swag.require(cast(u64, ref GInitLines.hot) % 64 == 0)
 
     Swag.require(GZeroLines.head == 0 and GZeroLines.hot == 0 and GZeroLines.tail == 0)
     Swag.require(GInitLines.head == 1 and GInitLines.hot == 2 and GInitLines.tail == 3)

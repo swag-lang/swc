@@ -54,7 +54,7 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.sound.t
 private var g_Texts: Texts
 
 // Returns the visible strings of the sound viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Returns `count` followed by the noun in the form that count calls for.
 func channelCountText(count: u32)->String => Format.toString("% %", count, count == 1 ? texts().word_Channel : texts().word_Channels)
@@ -66,7 +66,7 @@ func channelCountText(count: u32)->String => Format.toString("% %", count, count
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.sound")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.sound")
 }
 
 #run

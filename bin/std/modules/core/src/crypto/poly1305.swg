@@ -25,13 +25,13 @@ internal const Poly1305TilesPerGroup   = 32_u64
 private const IfmaOctetBlockThreshold  = 4096
 
 #[Swag.Inline]
-private func load32Le(data: const [*] u8)->u64
+private func load32Le(data: [*] const u8)->u64
 {
-    return Math.littleEndianToNative(cast(const [*] u32, data)[0])
+    return Math.littleEndianToNative(cast([*] const u32, data)[0])
 }
 
 #[Swag.Inline]
-private func(T) poly1305LimbProduct(left, right: T)->T
+private func poly1305LimbProduct!{T}(left, right: T)->T
 {
     #static if T == u64
     {
@@ -46,38 +46,38 @@ private func(T) poly1305LimbProduct(left, right: T)->T
 }
 
 #[Swag.Inline]
-private func(T) poly1305Multiply(h, r, scaled: [5] T, result: *[5] T)
+private func poly1305Multiply!{T}(h, r, scaled: [5] T, result: *[5] T)
 {
-    result[][0] = poly1305LimbProduct(h[0], r[0]) + poly1305LimbProduct(h[1], scaled[4]) +
+    (deref result)[0] = poly1305LimbProduct(h[0], r[0]) + poly1305LimbProduct(h[1], scaled[4]) +
                   poly1305LimbProduct(h[2], scaled[3]) + poly1305LimbProduct(h[3], scaled[2]) + poly1305LimbProduct(h[4], scaled[1])
-    result[][1] = poly1305LimbProduct(h[0], r[1]) + poly1305LimbProduct(h[1], r[0]) +
+    (deref result)[1] = poly1305LimbProduct(h[0], r[1]) + poly1305LimbProduct(h[1], r[0]) +
                   poly1305LimbProduct(h[2], scaled[4]) + poly1305LimbProduct(h[3], scaled[3]) + poly1305LimbProduct(h[4], scaled[2])
-    result[][2] = poly1305LimbProduct(h[0], r[2]) + poly1305LimbProduct(h[1], r[1]) +
+    (deref result)[2] = poly1305LimbProduct(h[0], r[2]) + poly1305LimbProduct(h[1], r[1]) +
                   poly1305LimbProduct(h[2], r[0]) + poly1305LimbProduct(h[3], scaled[4]) + poly1305LimbProduct(h[4], scaled[3])
-    result[][3] = poly1305LimbProduct(h[0], r[3]) + poly1305LimbProduct(h[1], r[2]) +
+    (deref result)[3] = poly1305LimbProduct(h[0], r[3]) + poly1305LimbProduct(h[1], r[2]) +
                   poly1305LimbProduct(h[2], r[1]) + poly1305LimbProduct(h[3], r[0]) + poly1305LimbProduct(h[4], scaled[4])
-    result[][4] = poly1305LimbProduct(h[0], r[4]) + poly1305LimbProduct(h[1], r[3]) +
+    (deref result)[4] = poly1305LimbProduct(h[0], r[4]) + poly1305LimbProduct(h[1], r[3]) +
                   poly1305LimbProduct(h[2], r[2]) + poly1305LimbProduct(h[3], r[1]) + poly1305LimbProduct(h[4], r[0])
 }
 
 #[Swag.Inline]
-private func poly1305Carry(h: *[5] u64, products: const *[5] u64)
+private func poly1305Carry(h: *[5] u64, products: *const ([5] u64))
 {
-    let first  = products[][0]
-    let second = products[][1] + (first >> 26)
-    let third  = products[][2] + (second >> 26)
-    let fourth = products[][3] + (third >> 26)
-    let fifth  = products[][4] + (fourth >> 26)
+    let first  = (deref products)[0]
+    let second = (deref products)[1] + (first >> 26)
+    let third  = (deref products)[2] + (second >> 26)
+    let fourth = (deref products)[3] + (third >> 26)
+    let fifth  = (deref products)[4] + (fourth >> 26)
     let low    = (first & LimbMask) + (fifth >> 26) * 5
-    h[][0] = low & LimbMask
-    h[][1] = (second & LimbMask) + (low >> 26)
-    h[][2] = third & LimbMask
-    h[][3] = fourth & LimbMask
-    h[][4] = fifth & LimbMask
+    (deref h)[0] = low & LimbMask
+    (deref h)[1] = (second & LimbMask) + (low >> 26)
+    (deref h)[2] = third & LimbMask
+    (deref h)[3] = fourth & LimbMask
+    (deref h)[4] = fifth & LimbMask
 }
 
 #[Swag.Inline]
-private func poly1305LoadPair(words: const [*] u64)->[5] Simd.U64x2
+private func poly1305LoadPair(words: [*] const u64)->[5] Simd.U64x2
 {
     let first  = Simd.load(words)
     let second = Simd.load(words + 2)
@@ -103,10 +103,10 @@ private func poly1305MultiplyReduced(left, right: [5] u64)->[5] u64
         scratch.scaled[index] = right[index] * 5
     }
 
-    poly1305Multiply(left, right, scratch.scaled, &scratch.products)
+    poly1305Multiply(left, right, scratch.scaled, ref scratch.products)
     var result: #returntype
-    poly1305Carry(&result, &scratch.products)
-    secureClear(Swag.makeSlice(&scratch, 1))
+    poly1305Carry(ref result, ref scratch.products)
+    secureClear(Swag.makeSlice(ref scratch, 1))
     return result
 }
 
@@ -144,7 +144,7 @@ private func poly44ToLimbs(limbs: [3] u64)->[5] u64
 }
 
 #[Swag.Inline]
-private func poly44LoadPair(words: const [*] u64)->Poly44Lanes
+private func poly44LoadPair(words: [*] const u64)->Poly44Lanes
 {
     let first  = Simd.load(words)
     let second = Simd.load(words + 2)
@@ -187,19 +187,19 @@ private func poly44Multiply(left, right: Poly44Lanes, scaled: [2] Simd.U64x2, pr
 }
 
 #[Swag.Inline]
-private func(T) poly44Carry(low, high: [3] T, result: *[3] T)
+private func poly44Carry!{T}(low, high: [3] T, result: *[3] T)
 {
     let mid   = low[1] + (low[0] >> 44) + (high[0] << 8)
     let top   = low[2] + (mid >> 44) + (high[1] << 8)
     let carry = (top >> 42) + (high[2] << 10)
     let first = (low[0] & Limb44Mask) + carry + (carry << 2)
-    result[][0] = first & Limb44Mask
-    result[][1] = (mid & Limb44Mask) + (first >> 44)
-    result[][2] = top & Limb42Mask
+    (deref result)[0] = first & Limb44Mask
+    (deref result)[1] = (mid & Limb44Mask) + (first >> 44)
+    (deref result)[2] = top & Limb42Mask
 }
 
 #[Swag.Inline]
-private func(High: bool) poly44Dot(a0, b0, a1, b1, a2, b2: Simd.U64x2)->Simd.U64x2
+private func poly44Dot!{High: bool}(a0, b0, a1, b1, a2, b2: Simd.U64x2)->Simd.U64x2
 {
     let zero = Simd.splat(0_u64)
     #static if High
@@ -213,11 +213,11 @@ private func(High: bool) poly44Dot(a0, b0, a1, b1, a2, b2: Simd.U64x2)->Simd.U64
 }
 
 #[Swag.Inline]
-private func poly44Pairs(words: const [*] u64, count: u64, state: *Poly44Lanes, factor: Poly44Lanes, scaled: [2] Simd.U64x2)
+private func poly44Pairs(words: [*] const u64, count: u64, state: *Poly44Lanes, factor: Poly44Lanes, scaled: [2] Simd.U64x2)
 {
-    var first  = state[][0]
-    var middle = state[][1]
-    var top    = state[][2]
+    var first  = (deref state)[0]
+    var middle = (deref state)[1]
+    var top    = (deref state)[2]
     let r0     = factor[0]
     let r1     = factor[1]
     let r2     = factor[2]
@@ -248,9 +248,9 @@ private func poly44Pairs(words: const [*] u64, count: u64, state: *Poly44Lanes, 
         top    = (d2 & Limb42Mask) + (d1 >> 44)
     }
 
-    state[][0] = first
-    state[][1] = middle
-    state[][2] = top
+    (deref state)[0] = first
+    (deref state)[1] = middle
+    (deref state)[2] = top
 }
 
 private alias Poly44Wide      = #simd [4] u64
@@ -262,30 +262,30 @@ private const QuadLowWords   = cast(Poly44WideWords, [0_u32, 1, 8, 9, 4, 5, 12, 
 private const QuadHighWords  = cast(Poly44WideWords, [2_u32, 3, 10, 11, 6, 7, 14, 15])
 
 #[Swag.Inline]
-private func poly44LoadQuad(words: const [*] u64, result: *Poly44WideLimbs)
+private func poly44LoadQuad(words: [*] const u64, result: *Poly44WideLimbs)
 {
     // Interleave the low and high words in block order 0, 2, 1, 3.
-    let vectors = cast(const [*] Poly44WideWords, words)
+    let vectors = cast([*] const Poly44WideWords, words)
     let first   = vectors[0]
     let second  = vectors[1]
     let low     = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadLowWords))
     let high    = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadHighWords))
-    result[][0] = low & WideLimb44Mask
-    result[][1] = ((low >> 44) | (high << 20)) & WideLimb44Mask
-    result[][2] = (high >> 24) | WideBlockBit
+    (deref result)[0] = low & WideLimb44Mask
+    (deref result)[1] = ((low >> 44) | (high << 20)) & WideLimb44Mask
+    (deref result)[2] = (high >> 24) | WideBlockBit
 }
 
 #[Swag.Inline]
-private func poly44ScaleWide(factor: const *Poly44WideLimbs, result: *[2] Poly44Wide)
+private func poly44ScaleWide(factor: *const Poly44WideLimbs, result: *[2] Poly44Wide)
 {
-    let middle = factor[][1]
-    let top    = factor[][2]
-    result[][0] = (middle << 4) + (middle << 2)
-    result[][1] = (top << 4) + (top << 2)
+    let middle = (deref factor)[1]
+    let top    = (deref factor)[2]
+    (deref result)[0] = (middle << 4) + (middle << 2)
+    (deref result)[1] = (top << 4) + (top << 2)
 }
 
 #[Swag.Inline]
-private func(High: bool) poly44WideDot(a0, b0, a1, b1, a2, b2: Poly44Wide)->Poly44Wide
+private func poly44WideDot!{High: bool}(a0, b0, a1, b1, a2, b2: Poly44Wide)->Poly44Wide
 {
     let zero = cast(Poly44Wide, [0_u64, 0, 0, 0])
     #static if High
@@ -300,19 +300,19 @@ private func(High: bool) poly44WideDot(a0, b0, a1, b1, a2, b2: Poly44Wide)->Poly
 
 // Isolate the recurrence so all four accumulators and their key can stay in registers.
 #[Swag.NoInline]
-private func poly44Quads(words: const [*] u64, count: u64, state: *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
+private func poly44Quads(words: [*] const u64, count: u64, state: *Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
 {
-    var first  = state[][0]
-    var middle = state[][1]
-    var top    = state[][2]
-    let r0     = factor[][0]
-    let r1     = factor[][1]
-    let r2     = factor[][2]
-    let s1     = scaled[][0]
-    let s2     = scaled[][1]
+    var first  = (deref state)[0]
+    var middle = (deref state)[1]
+    var top    = (deref state)[2]
+    let r0     = (deref factor)[0]
+    let r1     = (deref factor)[1]
+    let r2     = (deref factor)[2]
+    let s1     = (deref scaled)[0]
+    let s2     = (deref scaled)[1]
     for group in count
     {
-        let input  = cast(const [*] Poly44WideWords, words + group * 8)
+        let input  = cast([*] const Poly44WideWords, words + group * 8)
         let block0 = input[0]
         let block1 = input[1]
         let low    = cast #bit(Poly44Wide, Swag.vecShuffle2(block0, block1, QuadLowWords))
@@ -335,52 +335,52 @@ private func poly44Quads(words: const [*] u64, count: u64, state: *Poly44WideLim
         top = ((d2 << 22) >> 22) + (d1 >> 44)
     }
 
-    state[][0] = first
-    state[][1] = middle
-    state[][2] = top
+    (deref state)[0] = first
+    (deref state)[1] = middle
+    (deref state)[2] = top
 }
 
 #[Swag.NoInline]
-private func poly44ReduceQuad(state, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide, low, high: *[3] u64)
+private func poly44ReduceQuad(state, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide), low, high: *[3] u64)
 {
-    low[][0]  = Swag.vecReduceAdd(poly44WideDot!{false}(state[][0], factor[][0], state[][1], scaled[][1], state[][2], scaled[][0]))
-    high[][0] = Swag.vecReduceAdd(poly44WideDot!{true}(state[][0], factor[][0], state[][1], scaled[][1], state[][2], scaled[][0]))
-    low[][1]  = Swag.vecReduceAdd(poly44WideDot!{false}(state[][0], factor[][1], state[][1], factor[][0], state[][2], scaled[][1]))
-    high[][1] = Swag.vecReduceAdd(poly44WideDot!{true}(state[][0], factor[][1], state[][1], factor[][0], state[][2], scaled[][1]))
-    low[][2]  = Swag.vecReduceAdd(poly44WideDot!{false}(state[][0], factor[][2], state[][1], factor[][1], state[][2], factor[][0]))
-    high[][2] = Swag.vecReduceAdd(poly44WideDot!{true}(state[][0], factor[][2], state[][1], factor[][1], state[][2], factor[][0]))
+    (deref low)[0]  = Swag.vecReduceAdd(poly44WideDot!{false}((deref state)[0], (deref factor)[0], (deref state)[1], (deref scaled)[1], (deref state)[2], (deref scaled)[0]))
+    (deref high)[0] = Swag.vecReduceAdd(poly44WideDot!{true}((deref state)[0], (deref factor)[0], (deref state)[1], (deref scaled)[1], (deref state)[2], (deref scaled)[0]))
+    (deref low)[1]  = Swag.vecReduceAdd(poly44WideDot!{false}((deref state)[0], (deref factor)[1], (deref state)[1], (deref factor)[0], (deref state)[2], (deref scaled)[1]))
+    (deref high)[1] = Swag.vecReduceAdd(poly44WideDot!{true}((deref state)[0], (deref factor)[1], (deref state)[1], (deref factor)[0], (deref state)[2], (deref scaled)[1]))
+    (deref low)[2]  = Swag.vecReduceAdd(poly44WideDot!{false}((deref state)[0], (deref factor)[2], (deref state)[1], (deref factor)[1], (deref state)[2], (deref factor)[0]))
+    (deref high)[2] = Swag.vecReduceAdd(poly44WideDot!{true}((deref state)[0], (deref factor)[2], (deref state)[1], (deref factor)[1], (deref state)[2], (deref factor)[0]))
 }
 
 #[Swag.Inline]
-private func poly44QuadStep(state: *Poly44WideLimbs, message: const *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
+private func poly44QuadStep(state: *Poly44WideLimbs, message: *const Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
 {
-    let a0   = state[][0] + message[][0]
-    let a1   = state[][1] + message[][1]
-    let a2   = state[][2] + message[][2]
-    let p0   = poly44WideDot!{false}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
-    let h0   = poly44WideDot!{true}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
-    let d1   = poly44WideDot!{false}(a0, factor[][1], a1, factor[][0], a2, scaled[][1]) + (h0 << 8)
-    let h1   = poly44WideDot!{true}(a0, factor[][1], a1, factor[][0], a2, scaled[][1])
-    let d2   = poly44WideDot!{false}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) + (h1 << 8)
-    let wrap = (d2 >> 42) + (poly44WideDot!{true}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) << 10)
+    let a0   = (deref state)[0] + (deref message)[0]
+    let a1   = (deref state)[1] + (deref message)[1]
+    let a2   = (deref state)[2] + (deref message)[2]
+    let p0   = poly44WideDot!{false}(a0, (deref factor)[0], a1, (deref scaled)[1], a2, (deref scaled)[0])
+    let h0   = poly44WideDot!{true}(a0, (deref factor)[0], a1, (deref scaled)[1], a2, (deref scaled)[0])
+    let d1   = poly44WideDot!{false}(a0, (deref factor)[1], a1, (deref factor)[0], a2, (deref scaled)[1]) + (h0 << 8)
+    let h1   = poly44WideDot!{true}(a0, (deref factor)[1], a1, (deref factor)[0], a2, (deref scaled)[1])
+    let d2   = poly44WideDot!{false}(a0, (deref factor)[2], a1, (deref factor)[1], a2, (deref factor)[0]) + (h1 << 8)
+    let wrap = (d2 >> 42) + (poly44WideDot!{true}(a0, (deref factor)[2], a1, (deref factor)[1], a2, (deref factor)[0]) << 10)
     let d0   = (p0 & WideLimb44Mask) + wrap + (wrap << 2)
 
-    state[][0] = d0 & WideLimb44Mask
-    state[][1] = (d1 & WideLimb44Mask) + (p0 >> 44) + (d0 >> 44)
-    state[][2] = ((d2 << 22) >> 22) + (d1 >> 44)
+    (deref state)[0] = d0 & WideLimb44Mask
+    (deref state)[1] = (d1 & WideLimb44Mask) + (p0 >> 44) + (d0 >> 44)
+    (deref state)[2] = ((d2 << 22) >> 22) + (d1 >> 44)
 }
 
 #[Swag.NoInline]
-private func poly44DualOctets(words: const [*] u64, count: u64, first, second: *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
+private func poly44DualOctets(words: [*] const u64, count: u64, first, second: *Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
 {
     for group in count
     {
         var firstMessage, secondMessage: Poly44WideLimbs
         let offset = group * 16
-        poly44LoadQuad(words + offset, &firstMessage)
-        poly44LoadQuad(words + offset + 8, &secondMessage)
-        poly44QuadStep(first, &firstMessage, factor, scaled)
-        poly44QuadStep(second, &secondMessage, factor, scaled)
+        poly44LoadQuad(words + offset, ref firstMessage)
+        poly44LoadQuad(words + offset + 8, ref secondMessage)
+        poly44QuadStep(first, ref firstMessage, factor, scaled)
+        poly44QuadStep(second, ref secondMessage, factor, scaled)
     }
 }
 
@@ -426,7 +426,7 @@ private struct Poly1305WordState
 }
 
 #[Swag.Inline]
-private func poly64Absorb(state: *Poly1305WordState, data: const [*] u64, highBit: u64)
+private func poly64Absorb(state: *Poly1305WordState, data: [*] const u64, highBit: u64)
 {
     let low  = Math.littleEndianToNative(data[0])
     let high = Math.littleEndianToNative(data[1])
@@ -438,11 +438,11 @@ private func poly64Absorb(state: *Poly1305WordState, data: const [*] u64, highBi
     let product00 = Math.mulU64(a0, state.key[0])
     let product01 = Math.mulU64(a0, state.key[1])
     var carry0, carry1: u64
-    let d0        = Swag.mulWide(a1, state.wrapped, product00.lo, 0, &carry0)
+    let d0        = Swag.mulWide(a1, state.wrapped, product00.lo, 0, ref carry0)
 
     // The top limb is at most six and the clamped key bounds this sum below one word.
     let advance = product00.hi + carry0 + a2 * state.wrapped
-    let d1      = Swag.mulWide(a1, state.key[0], product01.lo, advance, &carry1)
+    let d1      = Swag.mulWide(a1, state.key[0], product01.lo, advance, ref carry1)
     let d2      = a2 * state.key[0] + product01.hi + carry1
     let first   = d0 + ((d2 & ~3_u64) + (d2 >> 2))
     let second  = d1 + cast(u64, first < d0)
@@ -463,7 +463,7 @@ private func poly64Tag(reduced: [3] u64, padLow, padHigh: u64)->Poly1305Tag
     return result
 }
 
-private func computeSmallPoly1305(key: const [*] u8, data: const [..] u8)->Poly1305Tag
+private func computeSmallPoly1305(key: [*] const u8, data: [..] const u8)->Poly1305Tag
 {
     var scratch: struct
     {
@@ -472,19 +472,19 @@ private func computeSmallPoly1305(key: const [*] u8, data: const [..] u8)->Poly1
         reduced: [3] u64
         pad:     [2] u64
     }
-    defer secureClear(Swag.makeSlice(&scratch, 1))
+    defer secureClear(Swag.makeSlice(ref scratch, 1))
     with scratch
     {
-        let keyWords = cast(const [*] u64, key)
+        let keyWords = cast([*] const u64, key)
         .state.key[0]  = Math.littleEndianToNative(keyWords[0]) & 0x0FFF_FFFC_0FFF_FFFF
         .state.key[1]  = Math.littleEndianToNative(keyWords[1]) & 0x0FFF_FFFC_0FFF_FFFC
         .state.wrapped = .state.key[1] + (.state.key[1] >> 2)
 
         let blocks = data.count / Poly1305BlockSize
-        let words  = cast(const [*] u64, data.buffer)
+        let words  = cast([*] const u64, data.buffer)
         for block in blocks
         {
-            poly64Absorb(&.state, words + block * 2, 1)
+            poly64Absorb(ref .state, words + block * 2, 1)
         }
 
         let remaining = data.count % Poly1305BlockSize
@@ -492,7 +492,7 @@ private func computeSmallPoly1305(key: const [*] u8, data: const [..] u8)->Poly1
         {
             Swag.memcpy(.partial.buffer, data.buffer + blocks * Poly1305BlockSize, remaining)
             .partial[remaining] = 1
-            poly64Absorb(&.state, cast(const [*] u64, .partial.buffer), 0)
+            poly64Absorb(ref .state, cast([*] const u64, .partial.buffer), 0)
         }
 
         .reduced = poly64Reduce(.state.accumulator)
@@ -502,7 +502,7 @@ private func computeSmallPoly1305(key: const [*] u8, data: const [..] u8)->Poly1
     }
 }
 
-private func checkPoly1305Key(key: const [..] u8) fail
+private func checkPoly1305Key(key: [..] const u8) fail
 {
     if key.count != Poly1305KeySize
     {
@@ -529,14 +529,14 @@ public struct Poly1305
 
 internal struct ChaCha20SealTiles
 {
-    key, nonce, source: const [*] u8
+    key, nonce, source: [*] const u8
     destination:        [*] u8
 }
 
 public impl Poly1305
 {
     // Creates a sequence keyed by the 32-byte one-time key `key`.
-    func create(key: const [..] u8)->Poly1305 fail
+    func create(key: [..] const u8)->Poly1305 fail
     {
         var result: #returntype
         try result.reset(key)
@@ -546,7 +546,7 @@ public impl Poly1305
     // Replaces any previous state and starts a new sequence for the 32-byte one-time key `key`.
     //
     // Fails with [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes.
-    mtd reset(key: const [..] u8) fail
+    mtd reset(key: [..] const u8) fail
     {
         try checkPoly1305Key(key)
 
@@ -578,7 +578,7 @@ public impl Poly1305
     }
 
     // Includes `data` in the running authentication code.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.initialized, "Poly1305 needs an initialized sequence")
 
@@ -593,7 +593,7 @@ public impl Poly1305
         if .bufferCount
         {
             offset = Math.min(data.count, Poly1305BlockSize - .bufferCount)
-            Swag.memcpy(&.buffer[.bufferCount], data.buffer, offset)
+            Swag.memcpy(ref .buffer[.bufferCount], data.buffer, offset)
             .bufferCount += offset
             if .bufferCount < Poly1305BlockSize
             {
@@ -706,7 +706,7 @@ public impl Poly1305
     }
 
     // Computes the Poly1305 tag of `data` under `key` in one operation.
-    func compute(key, data: const [..] u8)->Poly1305Tag fail
+    func compute(key, data: [..] const u8)->Poly1305Tag fail
     {
         if data.count < IfmaBlockThreshold * Poly1305BlockSize
         {
@@ -719,26 +719,26 @@ public impl Poly1305
         return mac.finalize()
     }
 
-    private mtd absorbScalar64(blocks: const [*] u8, count: u64)
+    private mtd absorbScalar64(blocks: [*] const u8, count: u64)
     {
         var state: Poly1305WordState
         state.accumulator = poly64FromLimbs(.accumulator)
         state.key         = poly64FromLimbs(.r)
         state.wrapped     = state.key[1] + (state.key[1] >> 2)
 
-        let words = cast(const [*] u64, blocks)
+        let words = cast([*] const u64, blocks)
         for block in count
         {
-            poly64Absorb(&state, words + block * 2, 1)
+            poly64Absorb(ref state, words + block * 2, 1)
         }
 
         .accumulator = poly64ToLimbs(state.accumulator)
-        secureClear(Swag.makeSlice(&state, 1))
+        secureClear(Swag.makeSlice(ref state, 1))
     }
 
     // The implicit high bit belongs to each full block. Finalization supplies a
     // zero high bit because the padded final block already contains its terminator.
-    private mtd absorbBlocks(blocks: const [*] u8, count, highBit: u64)
+    private mtd absorbBlocks(blocks: [*] const u8, count, highBit: u64)
     {
         if count >= ScalarWideBlockThreshold
         {
@@ -761,7 +761,7 @@ public impl Poly1305
             .h = me.accumulator
             for block in count
             {
-                let data = cast(const [*] u64, blocks + block * Poly1305BlockSize)
+                let data = cast([*] const u64, blocks + block * Poly1305BlockSize)
                 let low  = Math.littleEndianToNative(data[0])
                 let high = Math.littleEndianToNative(data[1])
                 .h[0] += low & LimbMask
@@ -776,16 +776,16 @@ public impl Poly1305
                 .d[3] = .h[0] * me.r[3] + .h[1] * me.r[2] + .h[2] * me.r[1] + .h[3] * me.r[0] + .h[4] * .scaled[4]
                 .d[4] = .h[0] * me.r[4] + .h[1] * me.r[3] + .h[2] * me.r[2] + .h[3] * me.r[1] + .h[4] * me.r[0]
 
-                poly1305Carry(&.h, &.d)
+                poly1305Carry(ref .h, ref .d)
             }
 
             me.accumulator = .h
         }
 
-        secureClear(Swag.makeSlice(&scratch, 1))
+        secureClear(Swag.makeSlice(ref scratch, 1))
     }
 
-    private mtd absorbQuads(blocks: const [*] u8, count: u64)
+    private mtd absorbQuads(blocks: [*] const u8, count: u64)
     {
         // Expand four successive blocks into two products per lane. Every
         // fourth block shares the same carry across the four contributions.
@@ -813,7 +813,7 @@ public impl Poly1305
             .h = me.accumulator
             for group in count
             {
-                let words = cast(const [*] u64, blocks + group * 4 * Poly1305BlockSize)
+                let words = cast([*] const u64, blocks + group * 4 * Poly1305BlockSize)
                 .first  = poly1305LoadPair(words)
                 .second = poly1305LoadPair(words + 4)
                 for i in 5
@@ -821,23 +821,23 @@ public impl Poly1305
                     .first[i] += cast(Simd.U64x2, [.h[i], 0_u64])
                 }
 
-                poly1305Multiply(.first, .firstFactors, .firstWrapped, &.firstProducts)
-                poly1305Multiply(.second, .secondFactors, .secondWrapped, &.secondProducts)
+                poly1305Multiply(.first, .firstFactors, .firstWrapped, ref .firstProducts)
+                poly1305Multiply(.second, .secondFactors, .secondWrapped, ref .secondProducts)
                 for i in 5
                 {
                     .products[i] = Simd.sum(.firstProducts[i] + .secondProducts[i])
                 }
 
-                poly1305Carry(&.h, &.products)
+                poly1305Carry(ref .h, ref .products)
             }
 
             me.accumulator = .h
         }
 
-        secureClear(Swag.makeSlice(&scratch, 1))
+        secureClear(Swag.makeSlice(ref scratch, 1))
     }
 
-    private mtd absorbIfmaPairs(blocks: const [*] u8, count: u64)
+    private mtd absorbIfmaPairs(blocks: [*] const u8, count: u64)
     {
         // Accumulate alternate blocks independently with r^2. The final
         // multiplication advances the two lanes by r^2 and r respectively.
@@ -859,8 +859,8 @@ public impl Poly1305
                 .state[limb]   = cast(Simd.U64x2, [.initial[limb], 0_u64])
             }
 
-            poly44Multiply(.uniform, .uniform, poly44Scale(.uniform), &.product)
-            poly44Carry(.product.low, .product.high, &.uniform)
+            poly44Multiply(.uniform, .uniform, poly44Scale(.uniform), ref .product)
+            poly44Carry(.product.low, .product.high, ref .uniform)
             for limb in 3
             {
                 .final[limb] = cast(Simd.U64x2, [cast([2] u64, .uniform[limb])[0], .key[limb]])
@@ -869,29 +869,29 @@ public impl Poly1305
             .uniformScaled = poly44Scale(.uniform)
             .finalScaled   = poly44Scale(.final)
 
-            let words = cast(const [*] u64, blocks)
-            poly44Pairs(words, count - 1, &.state, .uniform, .uniformScaled)
+            let words = cast([*] const u64, blocks)
+            poly44Pairs(words, count - 1, ref .state, .uniform, .uniformScaled)
             .message = poly44LoadPair(words + (count - 1) * 4)
             for limb in 3
             {
                 .state[limb] += .message[limb]
             }
 
-            poly44Multiply(.state, .final, .finalScaled, &.product)
+            poly44Multiply(.state, .final, .finalScaled, ref .product)
             for limb in 3
             {
                 .low[limb]  = Simd.sum(.product.low[limb])
                 .high[limb] = Simd.sum(.product.high[limb])
             }
 
-            poly44Carry(.low, .high, &.result)
+            poly44Carry(.low, .high, ref .result)
             me.accumulator = poly44ToLimbs(.result)
         }
 
-        secureClear(Swag.makeSlice(&scratch, 1))
+        secureClear(Swag.makeSlice(ref scratch, 1))
     }
 
-    private mtd absorbIfmaQuads(blocks: const [*] u8, count: u64)
+    private mtd absorbIfmaQuads(blocks: [*] const u8, count: u64)
     {
         var scratch: struct
         {
@@ -903,7 +903,7 @@ public impl Poly1305
             keyWords, initial, low, high, reduced: [3] u64
         }
 
-        defer secureClear(Swag.makeSlice(&scratch, 1))
+        defer secureClear(Swag.makeSlice(ref scratch, 1))
         with scratch
         {
             .keyWords = poly44FromLimbs(me.r)
@@ -914,21 +914,21 @@ public impl Poly1305
             }
 
             .keyScaled = poly44Scale(.key)
-            poly44Multiply(.key, .key, .keyScaled, &.products1)
-            poly44Carry(.products1.low, .products1.high, &.square)
-            poly44Multiply(.square, .key, .keyScaled, &.products1)
-            poly44Carry(.products1.low, .products1.high, &.cube)
-            poly44Multiply(.square, .square, poly44Scale(.square), &.products1)
-            poly44Carry(.products1.low, .products1.high, &.fourth)
+            poly44Multiply(.key, .key, .keyScaled, ref .products1)
+            poly44Carry(.products1.low, .products1.high, ref .square)
+            poly44Multiply(.square, .key, .keyScaled, ref .products1)
+            poly44Carry(.products1.low, .products1.high, ref .cube)
+            poly44Multiply(.square, .square, poly44Scale(.square), ref .products1)
+            poly44Carry(.products1.low, .products1.high, ref .fourth)
 
             // Lanes hold blocks 0, 2, 1, 3 and finish with r^4, r^2, r^3, r.
             for limb in 3
             {
-                let r4      = cast(const [*] u64, &.fourth[limb])[0]
-                let r2      = cast(const [*] u64, &.square[limb])[0]
-                let r3      = cast(const [*] u64, &.cube[limb])[0]
-                let uniform = cast([*] u64, &.uniform[limb])
-                let final   = cast([*] u64, &.final[limb])
+                let r4      = cast([*] const u64, ref .fourth[limb])[0]
+                let r2      = cast([*] const u64, ref .square[limb])[0]
+                let r3      = cast([*] const u64, ref .cube[limb])[0]
+                let uniform = cast([*] u64, ref .uniform[limb])
+                let final   = cast([*] u64, ref .final[limb])
                 for lane in 4
                 {
                     uniform[lane] = r4
@@ -938,27 +938,27 @@ public impl Poly1305
                 final[1] = r2
                 final[2] = r3
                 final[3] = .keyWords[limb]
-                cast([*] u64, &.state[limb])[0] = .initial[limb]
+                cast([*] u64, ref .state[limb])[0] = .initial[limb]
             }
 
-            poly44ScaleWide(&.uniform, &.uniformScaled)
-            poly44ScaleWide(&.final, &.finalScaled)
-            let words = cast(const [*] u64, blocks)
-            poly44Quads(words, count - 1, &.state, &.uniform, &.uniformScaled)
-            poly44LoadQuad(words + (count - 1) * 8, &.message)
+            poly44ScaleWide(ref .uniform, ref .uniformScaled)
+            poly44ScaleWide(ref .final, ref .finalScaled)
+            let words = cast([*] const u64, blocks)
+            poly44Quads(words, count - 1, ref .state, ref .uniform, ref .uniformScaled)
+            poly44LoadQuad(words + (count - 1) * 8, ref .message)
             for limb in 3
             {
                 .state[limb] += .message[limb]
             }
 
-            poly44ReduceQuad(&.state, &.final, &.finalScaled, &.low, &.high)
+            poly44ReduceQuad(ref .state, ref .final, ref .finalScaled, ref .low, ref .high)
 
-            poly44Carry(.low, .high, &.reduced)
+            poly44Carry(.low, .high, ref .reduced)
             me.accumulator = poly44ToLimbs(.reduced)
         }
     }
 
-    private mtd absorbIfmaOctets(blocks: const [*] u8, count: u64)
+    private mtd absorbIfmaOctets(blocks: [*] const u8, count: u64)
     {
         // Keep both four-lane streams independent across eight-block groups.
         var scratch: struct
@@ -971,7 +971,7 @@ public impl Poly1305
             initial, firstLow, firstHigh, secondLow, secondHigh, low, high, reduced: [3] u64
         }
 
-        defer secureClear(Swag.makeSlice(&scratch, 1))
+        defer secureClear(Swag.makeSlice(ref scratch, 1))
         with scratch
         {
             .powers[1] = me.r
@@ -997,42 +997,42 @@ public impl Poly1305
                 .firstState[limb] = cast(Poly44Wide, [.initial[limb], 0_u64, 0, 0])
             }
 
-            poly44ScaleWide(&.uniform, &.uniformScaled)
-            poly44ScaleWide(&.firstFinal, &.firstScaled)
-            poly44ScaleWide(&.secondFinal, &.secondScaled)
-            let words = cast(const [*] u64, blocks)
-            poly44DualOctets(words, count - 1, &.firstState, &.secondState, &.uniform, &.uniformScaled)
-            poly44LoadQuad(words + (count - 1) * 16, &.firstMessage)
-            poly44LoadQuad(words + (count - 1) * 16 + 8, &.secondMessage)
+            poly44ScaleWide(ref .uniform, ref .uniformScaled)
+            poly44ScaleWide(ref .firstFinal, ref .firstScaled)
+            poly44ScaleWide(ref .secondFinal, ref .secondScaled)
+            let words = cast([*] const u64, blocks)
+            poly44DualOctets(words, count - 1, ref .firstState, ref .secondState, ref .uniform, ref .uniformScaled)
+            poly44LoadQuad(words + (count - 1) * 16, ref .firstMessage)
+            poly44LoadQuad(words + (count - 1) * 16 + 8, ref .secondMessage)
             for limb in 3
             {
                 .firstState[limb]  += .firstMessage[limb]
                 .secondState[limb] += .secondMessage[limb]
             }
 
-            poly44ReduceQuad(&.firstState, &.firstFinal, &.firstScaled, &.firstLow, &.firstHigh)
-            poly44ReduceQuad(&.secondState, &.secondFinal, &.secondScaled, &.secondLow, &.secondHigh)
+            poly44ReduceQuad(ref .firstState, ref .firstFinal, ref .firstScaled, ref .firstLow, ref .firstHigh)
+            poly44ReduceQuad(ref .secondState, ref .secondFinal, ref .secondScaled, ref .secondLow, ref .secondHigh)
             for limb in 3
             {
                 .low[limb]  = .firstLow[limb] + .secondLow[limb]
                 .high[limb] = .firstHigh[limb] + .secondHigh[limb]
             }
 
-            poly44Carry(.low, .high, &.reduced)
+            poly44Carry(.low, .high, ref .reduced)
             me.accumulator = poly44ToLimbs(.reduced)
         }
     }
 
-    internal mtd absorbSealedTiles(inputs: const *ChaCha20SealTiles, tileCount: u64)
+    internal mtd absorbSealedTiles(inputs: *const ChaCha20SealTiles, tileCount: u64)
     {
         me.absorbTiles!{true}(inputs.destination, tileCount, true, inputs)
     }
 
-    private mtd(Seal: bool) absorbTiles(bytes: const [*] u8, tileCount: u64, useIfma: bool, inputs: const *ChaCha20SealTiles? = null)
+    private mtd absorbTiles!{Seal: bool}(bytes: [*] const u8, tileCount: u64, useIfma: bool, inputs: maybe *const ChaCha20SealTiles = null)
     {
         // A tile can start with zero and run independently. Concatenation
         // advances the running accumulator by r^TileBlocks, then adds the tile.
-        let key     = &.r
+        let key     = ref .r
         var advance = .r
         for TileBlockBits
         {
@@ -1047,7 +1047,7 @@ public impl Poly1305
             let count  = Math.min(tileCount - processed, Poly1305TilesPerGroup)
             let begin  = processed * Poly1305TileSize
             let source = bytes + begin
-            parallel for |source, key, &results, useIfma, begin, inputs| tile in count
+            parallel for |source, key, ref results, useIfma, begin, inputs| tile in count
             {
                 #static if Seal
                 {
@@ -1063,7 +1063,7 @@ public impl Poly1305
                 }
 
                 var state: Poly1305
-                state.r = key[]
+                state.r = deref key
                 if Seal or useIfma
                 {
                     state.absorbIfmaQuads(source + tile * Poly1305TileSize, TileBlocks / 4)
@@ -1085,7 +1085,7 @@ public impl Poly1305
                     sum[limb] = .accumulator[limb] + results[tile][limb]
                 }
 
-                poly1305Carry(&.accumulator, &sum)
+                poly1305Carry(ref .accumulator, ref sum)
             }
 
             processed += count

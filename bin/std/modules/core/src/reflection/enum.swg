@@ -12,21 +12,21 @@ func enumUnderlyingType(type: typeinfo)->typeinfo
         return type
     }
 
-    let enumType = assume cast(const *TypeInfoEnum, type)
+    let enumType = assume cast(*const TypeInfoEnum, type)
     return unwrap enumType.rawType
 }
 
 // Returns reflected information for a named enum value, or null.
 #[ConstExpr]
-func enumValue(type: typeinfo?, name: string?)->const *TypeValue?
+func enumValue(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
 {
     if not isEnum(type)
     {
         return null
     }
 
-    let typeEnum = assume cast(const *TypeInfoEnum, type)
-    for &caseInfo in typeEnum.values where caseInfo.name == name
+    let typeEnum = assume cast(*const TypeInfoEnum, type)
+    for ref caseInfo in typeEnum.values where caseInfo.name == name
     {
         return caseInfo
     }
@@ -35,52 +35,52 @@ func enumValue(type: typeinfo?, name: string?)->const *TypeValue?
 }
 
 // Returns whether an underlying enum value stored at `valueAddress` names a declared member.
-func hasDeclaredValue(type: typeinfo?, valueAddress: const *void?)->bool
+func hasDeclaredValue(type: maybe typeinfo, valueAddress: maybe *const void)->bool
 {
     if not isEnum(type) or not valueAddress
     {
         return false
     }
 
-    let typeEnum = assume cast(const *TypeInfoEnum, type)
+    let typeEnum = assume cast(*const TypeInfoEnum, type)
     let rawType  = unwrap typeEnum.rawType
     switch rawType.sizeof
     {
     case 1:
-        let value = cast(const *u8, valueAddress)[]
-        for &caseInfo in typeEnum.values where caseInfo.value
+        let value = deref cast(*const u8, valueAddress)
+        for ref caseInfo in typeEnum.values where caseInfo.value
         {
-            if cast(const *u8, caseInfo.value)[] == value
+            if deref cast(*const u8, caseInfo.value) == value
             {
                 return true
             }
         }
 
     case 2:
-        let value = cast(const *u16, valueAddress)[]
-        for &caseInfo in typeEnum.values where caseInfo.value
+        let value = deref cast(*const u16, valueAddress)
+        for ref caseInfo in typeEnum.values where caseInfo.value
         {
-            if cast(const *u16, caseInfo.value)[] == value
+            if deref cast(*const u16, caseInfo.value) == value
             {
                 return true
             }
         }
 
     case 4:
-        let value = cast(const *u32, valueAddress)[]
-        for &caseInfo in typeEnum.values where caseInfo.value
+        let value = deref cast(*const u32, valueAddress)
+        for ref caseInfo in typeEnum.values where caseInfo.value
         {
-            if cast(const *u32, caseInfo.value)[] == value
+            if deref cast(*const u32, caseInfo.value) == value
             {
                 return true
             }
         }
 
     case 8:
-        let value = cast(const *u64, valueAddress)[]
-        for &caseInfo in typeEnum.values where caseInfo.value
+        let value = deref cast(*const u64, valueAddress)
+        for ref caseInfo in typeEnum.values where caseInfo.value
         {
-            if cast(const *u64, caseInfo.value)[] == value
+            if deref cast(*const u64, caseInfo.value) == value
             {
                 return true
             }
@@ -89,10 +89,10 @@ func hasDeclaredValue(type: typeinfo?, valueAddress: const *void?)->bool
     case 16:
         if rawType == string
         {
-            let value = cast(const *(string?), valueAddress)[]
-            for &caseInfo in typeEnum.values where caseInfo.value
+            let value = deref cast(*const maybe string, valueAddress)
+            for ref caseInfo in typeEnum.values where caseInfo.value
             {
-                if cast(const *(string?), caseInfo.value)[] == value
+                if deref cast(*const maybe string, caseInfo.value) == value
                 {
                     return true
                 }
@@ -101,10 +101,10 @@ func hasDeclaredValue(type: typeinfo?, valueAddress: const *void?)->bool
             return false
         }
 
-        for &caseInfo in typeEnum.values where caseInfo.value
+        for ref caseInfo in typeEnum.values where caseInfo.value
         {
-            if Swag.memcmp(cast(const [*] void, valueAddress),
-                           cast(const [*] void, caseInfo.value),
+            if Swag.memcmp(cast([*] const void, valueAddress),
+                           cast([*] const void, caseInfo.value),
                            cast(u64, rawType.sizeof)) == 0
             {
                 return true
@@ -112,10 +112,10 @@ func hasDeclaredValue(type: typeinfo?, valueAddress: const *void?)->bool
         }
 
     default:
-        for &caseInfo in typeEnum.values where caseInfo.value
+        for ref caseInfo in typeEnum.values where caseInfo.value
         {
-            if Swag.memcmp(cast(const [*] void, valueAddress),
-                           cast(const [*] void, caseInfo.value),
+            if Swag.memcmp(cast([*] const void, valueAddress),
+                           cast([*] const void, caseInfo.value),
                            cast(u64, rawType.sizeof)) == 0
             {
                 return true
@@ -134,7 +134,7 @@ func hasDeclaredValue(type: typeinfo?, valueAddress: const *void?)->bool
 // `Color.Red`. Returns an empty string when `type` is not an enum, `valueAddress` is null, or no
 // case matches.
 #[ConstExpr]
-func enumName(type: typeinfo?, valueAddress: const *void?, fullyQualified = true)->String
+func enumName(type: maybe typeinfo, valueAddress: maybe *const void, fullyQualified = true)->String
 {
     var result: #returntype
     if not isEnum(type) or not valueAddress
@@ -144,7 +144,7 @@ func enumName(type: typeinfo?, valueAddress: const *void?, fullyQualified = true
 
     let enumTypeInfo      = unwrap type
     let inputValueAddress = valueAddress
-    let typeEnum          = assume cast(const *TypeInfoEnum, enumTypeInfo)
+    let typeEnum          = assume cast(*const TypeInfoEnum, enumTypeInfo)
     let rawType           = unwrap typeEnum.rawType
     let simpleName        = enumTypeInfo.name
     let isFlags           = hasAttribute(type, EnumFlags)
@@ -160,8 +160,8 @@ func enumName(type: typeinfo?, valueAddress: const *void?, fullyQualified = true
                 continue
             }
 
-            if Swag.memcmp(cast(const [*] void, inputValueAddress),
-                           cast(const [*] void, caseInfo.value),
+            if Swag.memcmp(cast([*] const void, inputValueAddress),
+                           cast([*] const void, caseInfo.value),
                            cast(u64, rawType.sizeof)) == 0
             {
                 if fullyQualified
@@ -180,14 +180,14 @@ func enumName(type: typeinfo?, valueAddress: const *void?, fullyQualified = true
 
     // Read the input using the enum's underlying representation.
     var inputBits: u64
-    var inputText: string?
+    var inputText: maybe string
     switch rawType.sizeof
     {
-    case 1:  inputBits = cast(u64, cast(const *u8, inputValueAddress)[])
-    case 2:  inputBits = cast(u64, cast(const *u16, inputValueAddress)[])
-    case 4:  inputBits = cast(u64, cast(const *u32, inputValueAddress)[])
-    case 8:  inputBits = cast(u64, cast(const *u64, inputValueAddress)[])
-    case 16: inputText = cast(const *(string?), inputValueAddress)[]
+    case 1:  inputBits = cast(u64, deref cast(*const u8, inputValueAddress))
+    case 2:  inputBits = cast(u64, deref cast(*const u16, inputValueAddress))
+    case 4:  inputBits = cast(u64, deref cast(*const u32, inputValueAddress))
+    case 8:  inputBits = cast(u64, deref cast(*const u64, inputValueAddress))
+    case 16: inputText = deref cast(*const maybe string, inputValueAddress)
     default: return result
     }
 
@@ -204,14 +204,14 @@ func enumName(type: typeinfo?, valueAddress: const *void?, fullyQualified = true
 
         // Read this case using the same representation.
         var caseBits: u64
-        var caseText: string?
+        var caseText: maybe string
         switch rawType.sizeof
         {
-        case 1:  caseBits = cast(u64, cast(const *u8, caseValueAddress)[])
-        case 2:  caseBits = cast(u64, cast(const *u16, caseValueAddress)[])
-        case 4:  caseBits = cast(u64, cast(const *u32, caseValueAddress)[])
-        case 8:  caseBits = cast(u64, cast(const *u64, caseValueAddress)[])
-        case 16: caseText = cast(const *(string?), caseValueAddress)[]
+        case 1:  caseBits = cast(u64, deref cast(*const u8, caseValueAddress))
+        case 2:  caseBits = cast(u64, deref cast(*const u16, caseValueAddress))
+        case 4:  caseBits = cast(u64, deref cast(*const u32, caseValueAddress))
+        case 8:  caseBits = cast(u64, deref cast(*const u64, caseValueAddress))
+        case 16: caseText = deref cast(*const maybe string, caseValueAddress)
         }
 
         // For a normal enum, stop if this is a match

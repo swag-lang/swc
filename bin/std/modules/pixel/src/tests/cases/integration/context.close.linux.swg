@@ -34,7 +34,7 @@ func recordManagedResize(_: *Env.Window, width, height: s32)
     g_ManagedClose.height = height
 }
 
-func(T) managedCloseSymbol(library: *void, name: string)->T
+func managedCloseSymbol!{T}(library: *void, name: string)->T
 {
     let address = Linux.dlsym(library, name.buffer)
     Swag.require(address != null)
@@ -97,7 +97,7 @@ func sendManagedClose(window: *Env.Window)
         .data[0]       = close.atom
     }
 
-    let error = check(connection, send(connection, 0, drawable.window, 0, cast(const [*]u8, &message)))
+    let error = check(connection, send(connection, 0, drawable.window, 0, cast([*] const u8, ref message)))
     defer Linux.free(error)
     Swag.require(error == null)
 }
@@ -112,61 +112,61 @@ func sendManagedClose(window: *Env.Window)
                                                width: 32, height: 32, stopLoopOnClose: false})
     var survivor = expect Env.createWindow({identifier: "pixel-managed-survivor", title: "Surviving drawable",
                                             width: 32, height: 32, stopLoopOnClose: false})
-    firstWindow.callbacks.onCloseRequest = &recordManagedClose
-    survivor.callbacks.onCloseRequest    = &recordManagedClose
-    survivor.callbacks.onResize          = &recordManagedResize
-    survivor.callbacks.onFocus           = &recordManagedFocus
+    firstWindow.callbacks.onCloseRequest = ref recordManagedClose
+    survivor.callbacks.onCloseRequest    = ref recordManagedClose
+    survivor.callbacks.onResize          = ref recordManagedResize
+    survivor.callbacks.onFocus           = ref recordManagedFocus
     expect firstWindow.show()
     expect survivor.show()
-    waitForViewable(&firstWindow)
-    waitForViewable(&survivor)
+    waitForViewable(ref firstWindow)
+    waitForViewable(ref survivor)
     expect firstWindow.requestFocus()
     let initialPump = Env.processWindowMessages()
     Swag.require(initialPump)
 
     var backend:  RenderOgl
-    let renderer: IRenderer = &backend
+    let renderer: IRenderer = ref backend
     var first = expect renderer.createContext(firstWindow.nativeRenderHandle(), 32, 32)
-    defer renderer.deleteContext(&first)
+    defer renderer.deleteContext(ref first)
     renderer.setCurrentContext(first)
     renderer.init()
-    var second = expect renderer.createContext(survivor.nativeRenderHandle(), 32, 32, &first)
-    defer renderer.deleteContext(&second)
+    var second = expect renderer.createContext(survivor.nativeRenderHandle(), 32, 32, ref first)
+    defer renderer.deleteContext(ref second)
     scope
     {
         var target = renderer.createRenderTarget(16, 16)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
         var painter = Painter.create(renderer)
         renderer.begin(first)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.setBlendingMode(.Copy)
         painter.clear(Argb.Red)
         painter.unbindRenderTarget()
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         renderer.end()
 
         // A declined request leaves both the drawable and its renderer borrow alive.
-        sendManagedClose(&firstWindow)
+        sendManagedClose(ref firstWindow)
         let declinedPump = Env.processWindowMessages()
         Swag.require(declinedPump and g_ManagedClose.requests == 1 and not g_ManagedClose.pending)
         Swag.require(firstWindow.isOpen() and survivor.isOpen())
 
         // Acceptance schedules teardown after dispatch, so rendering detaches first.
         g_ManagedClose.accept = true
-        sendManagedClose(&firstWindow)
+        sendManagedClose(ref firstWindow)
         let acceptedPump = Env.processWindowMessages()
         Swag.require(acceptedPump and g_ManagedClose.requests == 2 and g_ManagedClose.pending)
         Swag.require(firstWindow.isOpen())
         renderer.setCurrentContext(second)
-        renderer.deleteContext(&first)
+        renderer.deleteContext(ref first)
         expect firstWindow.close()
         let survivorPump = Env.processWindowMessages()
         Swag.require(survivorPump and not firstWindow.isOpen() and survivor.isOpen())
         Swag.require(g_ManagedClose.requests == 2)
-        let retained = renderer.readRenderTarget(&target, 0, 0, 16, 16)
+        let retained = renderer.readRenderTarget(ref target, 0, 0, 16, 16)
         Swag.require(retained.pixelColor(7, 9).argb == Argb.Red)
 
         expect survivor.setClientSize(48, 40)
@@ -191,19 +191,19 @@ func sendManagedClose(window: *Env.Window)
         let size = renderer.targetSize()
         Swag.require(size.width == 48 and size.height == 40)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.setBlendingMode(.Copy)
         painter.clear(Argb.Blue)
         painter.unbindRenderTarget()
         painter.end()
-        expect renderer.draw(&painter)
-        let actual = renderer.readRenderTarget(&target, 0, 0, 16, 16)
+        expect renderer.draw(ref painter)
+        let actual = renderer.readRenderTarget(ref target, 0, 0, 16, 16)
         Swag.require(actual.pixelColor(7, 9).argb == Argb.Blue)
         renderer.end()
     }
 
-    renderer.deleteContext(&second)
+    renderer.deleteContext(ref second)
     expect survivor.close()
     let finalPump = Env.processWindowMessages()
     Swag.require(finalPump and not survivor.isOpen() and g_ManagedClose.requests == 2)

@@ -26,7 +26,7 @@ using Swag, Core
                      actual.height == image.height and
                      actual.pixelFormat == image.pixelFormat)
         Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
-        let output = cast(const [*]u16, actual.pixels.storage())
+        let output = cast([*] const u16, actual.pixels.storage())
         for pixel in image.byteCount / 8
         {
             Swag.require(output[pixel * 4 + 3] == source[pixel * 4 + 3])

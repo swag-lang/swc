@@ -11,7 +11,7 @@ func sonySensorField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeLittleEndian(value)
 }
 
-func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32, model = "ILCE-7M3\0")->Array!{u8}
+func sonySensorFixture(pixels: [..] const u8, compression = 32767_u32, model = "ILCE-7M3\0")->Array!{u8}
 {
     const RootOffset    = 8_u32
     const MakeOffset    = RootOffset + 2 + 22 * 12 + 4
@@ -26,37 +26,37 @@ func sonySensorFixture(pixels: const [..] u8, compression = 32767_u32, model = "
     let height = cast(u32, pixels.count / (compression == 1 ? 64 : 32))
 
     var result: #returntype
-    var writer = ByteStream.openWrite(&result)
-    writer.writeBytes(cast(const [..] u8, "II"))
+    var writer = ByteStream.openWrite(ref result)
+    writer.writeBytes(cast([..] const u8, "II"))
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(RootOffset)
     writer.writeLittleEndian(22_u16)
-    sonySensorField(&writer, 254, 4, 1, 0)
-    sonySensorField(&writer, 256, 4, 1, 32)
-    sonySensorField(&writer, 257, 4, 1, height)
-    sonySensorField(&writer, 258, 3, 1, 14)
-    sonySensorField(&writer, 259, 3, 1, compression)
-    sonySensorField(&writer, 262, 3, 1, 32803)
-    sonySensorField(&writer, 271, 2, Make.count, MakeOffset)
-    sonySensorField(&writer, 272, 2, cast(u32, model.count), ModelOffset)
-    sonySensorField(&writer, 273, 4, 1, PixelOffset)
-    sonySensorField(&writer, 274, 3, 1, 6)
-    sonySensorField(&writer, 277, 3, 1, 1)
-    sonySensorField(&writer, 278, 4, 1, height)
-    sonySensorField(&writer, 279, 4, 1, cast(u32, pixels.count))
-    sonySensorField(&writer, 284, 3, 1, 1)
-    sonySensorField(&writer, 33421, 3, 2, 0x0002_0002)
-    sonySensorField(&writer, 33422, 1, 4, 0x0201_0100)
-    sonySensorField(&writer, 0x7010, 3, 4, CurveOffset)
-    sonySensorField(&writer, 0x7310, 3, 4, BlackOffset)
-    sonySensorField(&writer, 0x7313, 8, 4, BalanceOffset)
-    sonySensorField(&writer, 50717, 3, 1, 16_383)
-    sonySensorField(&writer, 50719, 4, 2, OriginOffset)
-    sonySensorField(&writer, 50720, 4, 2, SizeOffset)
+    sonySensorField(ref writer, 254, 4, 1, 0)
+    sonySensorField(ref writer, 256, 4, 1, 32)
+    sonySensorField(ref writer, 257, 4, 1, height)
+    sonySensorField(ref writer, 258, 3, 1, 14)
+    sonySensorField(ref writer, 259, 3, 1, compression)
+    sonySensorField(ref writer, 262, 3, 1, 32803)
+    sonySensorField(ref writer, 271, 2, Make.count, MakeOffset)
+    sonySensorField(ref writer, 272, 2, cast(u32, model.count), ModelOffset)
+    sonySensorField(ref writer, 273, 4, 1, PixelOffset)
+    sonySensorField(ref writer, 274, 3, 1, 6)
+    sonySensorField(ref writer, 277, 3, 1, 1)
+    sonySensorField(ref writer, 278, 4, 1, height)
+    sonySensorField(ref writer, 279, 4, 1, cast(u32, pixels.count))
+    sonySensorField(ref writer, 284, 3, 1, 1)
+    sonySensorField(ref writer, 33421, 3, 2, 0x0002_0002)
+    sonySensorField(ref writer, 33422, 1, 4, 0x0201_0100)
+    sonySensorField(ref writer, 0x7010, 3, 4, CurveOffset)
+    sonySensorField(ref writer, 0x7310, 3, 4, BlackOffset)
+    sonySensorField(ref writer, 0x7313, 8, 4, BalanceOffset)
+    sonySensorField(ref writer, 50717, 3, 1, 16_383)
+    sonySensorField(ref writer, 50719, 4, 2, OriginOffset)
+    sonySensorField(ref writer, 50720, 4, 2, SizeOffset)
     writer.writeLittleEndian(0_u32)
-    writer.writeBytes(cast(const [..] u8, Make))
+    writer.writeBytes(cast([..] const u8, Make))
     writer.writeLittleEndian(0_u8)
-    writer.writeBytes(cast(const [..] u8, model))
+    writer.writeBytes(cast([..] const u8, model))
     for 10 - model.count
     {
         writer.writeLittleEndian(0_u8)
@@ -123,17 +123,17 @@ const SonyPackedFixture: [64] u8 = [
     Swag.require(Memory.compare(loaded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
     var error: Swag.Error
-    discard catch Raw.loadSonySensor(name, {maxInputBytes: fixture.count - 1}) as error
+    discard catch Raw.loadSonySensor(name, {maxInputBytes: fixture.count - 1}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 127}) as error
+    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 127}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}) as error
+    discard catch Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}) into error
     Swag.require(error.value() is InvalidFormatError)
 
     // Set the first packet's minimum index equal to its maximum index.
     fixture[fixture.count - 64 + 3] |= 0x3C
     fixture[fixture.count - 64 + 3] &= 0xFB
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {}) as error
+    discard catch Raw.decodeSonySensor(fixture.toSlice(), {}) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -174,10 +174,10 @@ const SonyPackedFixture: [64] u8 = [
     let small   = expect Raw.loadPreview(name, rasterSide: 6)
     let pixels  = small.image.pixels.toSlice()
     var received: u32
-    let count   = &received
+    let count   = ref received
     let preview = func|count, pixels|(image: *Image, orientation: u32)
     {
-        count[] += 1
+        deref count += 1
         Swag.require(image.width == 8 and image.height == 1 and orientation == 6)
         Swag.require(Memory.compare(image.pixels.storage(), pixels.buffer, pixels.count) == 0)
     }
@@ -194,12 +194,12 @@ const SonyPackedFixture: [64] u8 = [
 #test
 {
     var samples: [64] u16
-    for &sample, index in samples
+    for ref sample, index in samples
     {
-        sample[] = cast(u16, index * 257)
+        deref sample = cast(u16, index * 257)
     }
 
-    let words   = Swag.makeSlice(cast(const [*] u8, samples.buffer), #sizeof(samples))
+    let words   = Swag.makeSlice(cast([*] const u8, samples.buffer), #sizeof(samples))
     let fixture = sonySensorFixture(words, 1)
     let sensor  = expect Raw.decodeSonySensor(fixture.toSlice(), {})
     Swag.require(sensor.width == 32 and sensor.height == 2 and sensor.bits == 14)
@@ -217,12 +217,12 @@ const SonyPackedFixture: [64] u8 = [
 #test
 {
     var bigEndian: Array!{u8}
-    var writer = ByteStream.openWrite(&bigEndian)
+    var writer = ByteStream.openWrite(ref bigEndian)
     var samples:   [64] u16
-    for &sample, index in samples
+    for ref sample, index in samples
     {
-        sample[] = cast(u16, 17 + index * 257)
-        writer.writeBigEndian(sample[])
+        deref sample = cast(u16, 17 + index * 257)
+        writer.writeBigEndian(deref sample)
     }
 
     let fixture = sonySensorFixture(bigEndian.toSlice(), 1, "DSC-R1\0")

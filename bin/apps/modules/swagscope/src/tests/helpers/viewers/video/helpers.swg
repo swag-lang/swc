@@ -7,9 +7,9 @@ using Core, Gui, Viewers
 func openVideoLensChoice(host: *Testing.HeadlessHost, view: *Film.Panel, title: string)
 {
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Video", host.theme)
-    view.describeLens(&entries)
-    for &entry in results.sections[0]!.entries where entry.title == title
+    var entries = Viewer.LensEntries.create(ref results, "Video", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == title
     {
         entry.run!()
         return

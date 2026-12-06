@@ -9,12 +9,12 @@ using Core, Core.Math, Pixel.Clipper
     Swag.require(Transform.parseFirstLeft(null) == null)
     var point: OutPt
     var outer: OutRec
-    outer.pts = &point
+    outer.pts = ref point
     var empty: OutRec
-    empty.firstLeft = &outer
-    Swag.require(Transform.parseFirstLeft(&empty) == &outer)
+    empty.firstLeft = ref outer
+    Swag.require(Transform.parseFirstLeft(ref empty) == ref outer)
     empty.firstLeft = null
-    Swag.require(Transform.parseFirstLeft(&empty) == null)
+    Swag.require(Transform.parseFirstLeft(ref empty) == null)
 }
 
 // How one operation is set up: the two fill rules and whether self-touching contours are split.
@@ -32,17 +32,17 @@ func runOp(subject, clip: *ClipperPaths, op: ClipType, rules: Rules)->ClipperPat
 
     var trf: Transform
     trf.strictSimple = rules.strictSimple
-    for &path in subject
+    for ref path in subject
     {
         trf.addPath(path, .Subject)
     }
 
-    for &path in clip
+    for ref path in clip
     {
         trf.addPath(path, .Clip)
     }
 
-    trf.execute(op, &result, rules.subject, rules.clip)
+    trf.execute(op, ref result, rules.subject, rules.clip)
 
     return result
 }
@@ -52,7 +52,7 @@ func runOp(subject, clip: *ClipperPaths, op: ClipType, rules: Rules)->ClipperPat
 func selfArea(paths: *ClipperPaths, rule: PolyFillType, strictSimple: bool)->f64
 {
     var none: ClipperPaths
-    return solutionArea(runOp(paths, &none, .Union, Rules{rule, rule, strictSimple}))
+    return solutionArea(runOp(paths, ref none, .Union, Rules{rule, rule, strictSimple}))
 }
 
 // The shapes a generator can draw. Each stresses a different part of the solver.
@@ -188,7 +188,7 @@ func assertSolutionsAreSimple(subject, clip: *ClipperPaths, rules: Rules)
     {
         var solution = runOp(subject, clip, op, rules)
         let area     = solutionArea(solution)
-        Swag.require(Math.abs(selfArea(&solution, .NonZero, rules.strictSimple) - area) <= 1e-9 * area + 1.0)
+        Swag.require(Math.abs(selfArea(ref solution, .NonZero, rules.strictSimple) - area) <= 1e-9 * area + 1.0)
     }
 }
 
@@ -209,9 +209,9 @@ func assertSolutionsAreSimple(subject, clip: *ClipperPaths, rules: Rules)
         {
             for round in 24
             {
-                var subject = randomSet(&rng, shape)
-                var clip    = randomSet(&rng, shape)
-                assertBooleanAlgebra(&subject, &clip, Rules{subject: fill, clip: fill, strictSimple: (round & 1) == 1})
+                var subject = randomSet(ref rng, shape)
+                var clip    = randomSet(ref rng, shape)
+                assertBooleanAlgebra(ref subject, ref clip, Rules{subject: fill, clip: fill, strictSimple: (round & 1) == 1})
             }
         }
     }
@@ -232,9 +232,9 @@ func assertSolutionsAreSimple(subject, clip: *ClipperPaths, rules: Rules)
         {
             for round in 24
             {
-                var subject = randomSet(&rng, shape)
-                var clip    = randomSet(&rng, shape)
-                assertSolutionsAreSimple(&subject, &clip, Rules{subject: fill, clip: fill, strictSimple: (round & 1) == 1})
+                var subject = randomSet(ref rng, shape)
+                var clip    = randomSet(ref rng, shape)
+                assertSolutionsAreSimple(ref subject, ref clip, Rules{subject: fill, clip: fill, strictSimple: (round & 1) == 1})
             }
         }
     }
@@ -255,9 +255,9 @@ func assertSolutionsAreSimple(subject, clip: *ClipperPaths, rules: Rules)
     {
         var subject: ClipperPaths
         var clip:    ClipperPaths
-        subject.add(starContour(&rng, Origin, Origin, rng.nextU32(3, 12)))
-        clip.add(starContour(&rng, Origin, Origin, rng.nextU32(3, 12)))
-        assertBooleanAlgebra(&subject, &clip, {})
-        assertSolutionsAreSimple(&subject, &clip, {})
+        subject.add(starContour(ref rng, Origin, Origin, rng.nextU32(3, 12)))
+        clip.add(starContour(ref rng, Origin, Origin, rng.nextU32(3, 12)))
+        assertBooleanAlgebra(ref subject, ref clip, {})
+        assertSolutionsAreSimple(ref subject, ref clip, {})
     }
 }

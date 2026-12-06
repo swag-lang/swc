@@ -236,7 +236,7 @@ private const FrenchStrings     = #include(FrenchStringsName)
 private var g_Strings: Strings
 
 // Returns the visible strings of the GUI module in the active language.
-func strings()->const *Strings => &g_Strings
+func strings()->*const Strings => ref g_Strings
 
 // One language the interface can present.
 //
@@ -258,7 +258,7 @@ struct Language
 private struct StringTable
 {
     type: typeinfo = Strings     // Reflected type of the table.
-    data: *void?     // The live table the fields of which are retargeted.
+    data: maybe *void     // The live table the fields of which are retargeted.
     file: String     // Base name of the per-language resource.
 
     // Decoded translation values. The table fields are views into these heap strings,
@@ -275,7 +275,7 @@ private struct LocalizationState
     // Bundle the active language was applied from, borrowed for as long as it stays active.
     // A table registered after the switch is translated from it, which is what makes a
     // shared library loaded on demand arrive in the language already on screen.
-    resources: const *Resources.Bundle?
+    resources: maybe *const Resources.Bundle
 }
 
 private var g_Localization: LocalizationState
@@ -290,7 +290,7 @@ private var g_Localization: LocalizationState
 // The table is translated on the spot when a language is already active, so a table that
 // arrives with a library loaded on demand shows the language already on screen rather
 // than waiting for the next switch. Add its resource to the bundle first. GUI thread only.
-func(T) registerStrings(table: *T, file: string)
+func registerStrings!{T}(table: *T, file: string)
 {
     #static if not Reflection.isStruct(T)
     {
@@ -305,8 +305,8 @@ func registerStrings(type: typeinfo, table: *void, file: string)
 {
     Swag.assert(Reflection.isStruct(type), "a string table must be a struct of 'string' fields")
 
-    let state = &g_Localization
-    for &existing in state.tables where existing.data == table
+    let state = ref g_Localization
+    for ref existing in state.tables where existing.data == table
     {
         return
     }
@@ -339,7 +339,7 @@ const ReferenceLanguage = "en"
 // a surface.
 private func ensureReferenceLanguage()
 {
-    let registry = &g_Localization.languages
+    let registry = ref g_Localization.languages
     if registry.isEmpty()
     {
         registry.add(Language{String.from(ReferenceLanguage), String.from("English"), true})
@@ -358,7 +358,7 @@ func registerLanguage(tag, nativeName: string)
     Swag.assert(tag.count != 0, "empty language tag")
 
     ensureReferenceLanguage()
-    for &existing in g_Localization.languages where existing.tag == tag
+    for ref existing in g_Localization.languages where existing.tag == tag
     {
         existing.nativeName = nativeName
         return
@@ -370,17 +370,17 @@ func registerLanguage(tag, nativeName: string)
 // Returns the registered languages, [[Gui.ReferenceLanguage]] first.
 //
 // The elements are borrowed and stay valid until the next registration.
-func languages()->const [..] Language
+func languages()->[..] const Language
 {
     ensureReferenceLanguage()
     return g_Localization.languages.toSlice()
 }
 
 // Returns the registered language named by `tag`, or `null` when no language carries it.
-func findLanguage(tag: string)->const *Language?
+func findLanguage(tag: string)->maybe *const Language
 {
     ensureReferenceLanguage()
-    for &one in g_Localization.languages where one.tag == tag
+    for ref one in g_Localization.languages where one.tag == tag
     {
         return one
     }
@@ -416,11 +416,11 @@ func systemLanguage()->string
 // `resources` is remembered while the tag stays active, so a table registered later is
 // translated from the same bundle instead of waiting for the next switch. Prefer
 // [[Gui.Application.setLanguage]], which also notifies every surface. GUI thread only.
-func applyLanguage(resources: const *Resources.Bundle, tag: string) fail
+func applyLanguage(resources: *const Resources.Bundle, tag: string) fail
 {
     Swag.assert(tag.count != 0, "empty language tag")
 
-    let state = &g_Localization
+    let state = ref g_Localization
     if not findLanguage(tag)
     {
         fail BadParameterError{Errors.mkString(Format.toString("language [[%]] is not registered", tag))}
@@ -429,7 +429,7 @@ func applyLanguage(resources: const *Resources.Bundle, tag: string) fail
     if tag != ReferenceLanguage
     {
         var anyFound = false
-        for &table in state.tables where resources.has(langResourceName(tag, table.file).toString())
+        for ref table in state.tables where resources.has(langResourceName(tag, table.file).toString())
         {
             anyFound = true
         }
@@ -440,7 +440,7 @@ func applyLanguage(resources: const *Resources.Bundle, tag: string) fail
         }
     }
 
-    for &table in state.tables
+    for ref table in state.tables
     {
         try applyTableLanguage(table, resources, tag)
     }
@@ -451,7 +451,7 @@ func applyLanguage(resources: const *Resources.Bundle, tag: string) fail
 
 // Resets one table and decodes its resource for `tag`, leaving it on its reference
 // strings when it has no file for that language.
-private func applyTableLanguage(table: *StringTable, resources: const *Resources.Bundle, tag: string) fail
+private func applyTableLanguage(table: *StringTable, resources: *const Resources.Bundle, tag: string) fail
 {
     resetTable(table)
     if tag == ReferenceLanguage
@@ -466,7 +466,7 @@ private func applyTableLanguage(table: *StringTable, resources: const *Resources
     }
 
     let bytes = try resources.load(resName.toString())
-    try parseStringsContent(table.type, cast(string, bytes.toSlice()), cast([*] u8, unwrap table.data), &table.pool)
+    try parseStringsContent(table.type, cast(string, bytes.toSlice()), cast([*] u8, unwrap table.data), ref table.pool)
 }
 
 // Decodes `content` against the string table type `T` without touching any live table.
@@ -474,7 +474,7 @@ private func applyTableLanguage(table: *StringTable, resources: const *Resources
 // Intended for a `#run` block. Invalid entries raise [[Core.Errors.SyntaxError]] with the
 // faulty line. With `requireComplete`, an omitted `string` field also raises a syntax error
 // naming the missing key. By default, the language file may override only selected fields.
-func(T) validateStrings(content: string, requireComplete = false) fail
+func validateStrings!{T}(content: string, requireComplete = false) fail
 {
     try validateStrings(#typeof(T), content, requireComplete)
 }
@@ -485,10 +485,10 @@ func validateStrings(type: typeinfo, content: string, requireComplete = false) f
     Swag.assert(Reflection.isStruct(type), "a string table must be a struct of 'string' fields")
 
     var seen: Array!{string}
-    try parseStringsContent(type, content, seen: requireComplete ? &seen : null)
+    try parseStringsContent(type, content, seen: requireComplete ? ref seen : null)
     if requireComplete
     {
-        let structType = assume cast(const *Swag.TypeInfoStruct, type)
+        let structType = assume cast(*const Swag.TypeInfoStruct, type)
         for field in structType.fields where field.pointedType == string and not seen.contains(field.name)
         {
             fail SyntaxError{Errors.mkString(Format.toString("missing string key [[%]] in the translation for [[%]]", field.name, type.name))}
@@ -500,7 +500,7 @@ func validateStrings(type: typeinfo, content: string, requireComplete = false) f
 internal func registerDefaultStrings(bundle: *Resources.Bundle)
 {
     registerLanguage("fr", "Français")
-    registerStrings!{Strings}(&g_Strings, "gui")
+    registerStrings!{Strings}(ref g_Strings, "gui")
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)
 }
 
@@ -513,7 +513,7 @@ private func langResourceName(tag: string, file: String)->String => Format.toStr
 // released once no field can reference it anymore.
 private func resetTable(table: *StringTable)
 {
-    let structType = assume cast(const *Swag.TypeInfoStruct, table.type)
+    let structType = assume cast(*const Swag.TypeInfoStruct, table.type)
     let data       = unwrap table.data
     if structType.opDrop != null
     {
@@ -545,7 +545,7 @@ private func resetTable(table: *StringTable)
 // starting with `#` is a comment; there are no inline comments, since prose owns the
 // rest of the line. With a pool, decoded values are copied there and the table fields
 // are pointed at them; without one, the content is only validated.
-private func parseStringsContent(type: typeinfo, content: string, data: [*] u8? = null, pool: *Array!{*String}? = null, seen: *Array!{string}? = null) fail
+private func parseStringsContent(type: typeinfo, content: string, data: maybe [*] u8 = null, pool: maybe *Array!{*String} = null, seen: maybe *Array!{string} = null) fail
 {
     let lines = Tokenize.splitLines(content)
     for oneit, idx in lines
@@ -582,7 +582,7 @@ private func parseStringsContent(type: typeinfo, content: string, data: [*] u8? 
         var value: String
         if one.count and one[0] == '"'
         {
-            discard try StrConv.parseString(&value, one)
+            discard try StrConv.parseString(ref value, one)
         }
         else
         {
@@ -598,9 +598,9 @@ private func parseStringsContent(type: typeinfo, content: string, data: [*] u8? 
         // The table field becomes a view into a heap string the pool keeps alive; the
         // string never moves, so the view survives pool growth.
         let owned = Memory.new!{String}()
-        owned[] = value
+        deref owned = value
         pool.add(owned)
-        cast(*string, (unwrap data + safeField.offset))[] = owned.toString()
+        deref cast(*string, (unwrap data + safeField.offset)) = owned.toString()
     }
 }
 

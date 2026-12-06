@@ -46,13 +46,13 @@ const SwitchPointerValues = [11, 22, 33]
 
 #test
 {
-    func switchPointer(v: const *s32?)->s32
+    func switchPointer(v: maybe *const s32)->s32
     {
         switch v
         {
-        case &SwitchPointerValues[0]:
+        case ref SwitchPointerValues[0]:
             return 11
-        case &SwitchPointerValues[1], &SwitchPointerValues[2]:
+        case ref SwitchPointerValues[1], ref SwitchPointerValues[2]:
             return 23
         case null:
             return 0
@@ -61,9 +61,9 @@ const SwitchPointerValues = [11, 22, 33]
         }
     }
 
-    const V0 = #run switchPointer(&SwitchPointerValues[0])
-    const V1 = #run switchPointer(&SwitchPointerValues[1])
-    const V2 = #run switchPointer(&SwitchPointerValues[2])
+    const V0 = #run switchPointer(ref SwitchPointerValues[0])
+    const V1 = #run switchPointer(ref SwitchPointerValues[1])
+    const V2 = #run switchPointer(ref SwitchPointerValues[2])
     const V3 = #run switchPointer(null)
     #assert(V0 == 11)
     #assert(V1 == 23)
@@ -234,7 +234,7 @@ const SwitchPointerValues = [11, 22, 33]
 
 #test
 {
-    func switchNullableTypeInfoValue(v: typeinfo?)->s32
+    func switchNullableTypeInfoValue(v: maybe typeinfo)->s32
     {
         switch v
         {
@@ -244,8 +244,8 @@ const SwitchPointerValues = [11, 22, 33]
         }
     }
 
-    const T0: typeinfo? = s32
-    const T1: typeinfo? = null
+    const T0: maybe typeinfo = s32
+    const T1: maybe typeinfo = null
     #assert(#run switchNullableTypeInfoValue(T0) == 1)
     #assert(#run switchNullableTypeInfoValue(T1) == 2)
 }
@@ -255,7 +255,7 @@ const SwitchPointerValues = [11, 22, 33]
 // instead of type identity would silently fall through to 'default'.
 #test
 {
-    alias NullString = string?
+    alias NullString = maybe string
 
     func switchNullableTypeInfo(v: typeinfo)->s32
     {
@@ -486,7 +486,7 @@ const SwitchPointerValues = [11, 22, 33]
         switch x
         {
         case string as str:
-            return str[] == "value"
+            return deref str == "value"
         default:
             return false
         }

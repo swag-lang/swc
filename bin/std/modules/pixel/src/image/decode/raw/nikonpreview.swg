@@ -64,7 +64,7 @@ internal func hasNikonPreviewProfile(model: string)->bool
            nikonLegacyBayer(model).width != 0
 }
 
-private func nikonNeutralComponent(balance: const *DngSensorField, index: u32)->f32 fail
+private func nikonNeutralComponent(balance: *const DngSensorField, index: u32)->f32 fail
 {
     let offset      = balance.data + cast(u64, index) * 8
     let numerator   = balance.reader.read32(offset)
@@ -83,7 +83,7 @@ private func nikonNeutralComponent(balance: const *DngSensorField, index: u32)->
     return neutral
 }
 
-private func checkNikonSdr(note: const *DngSensorIfd) fail
+private func checkNikonSdr(note: *const DngSensorIfd) fail
 {
     let space = try note.integer(0x001E)
     if space != 1 and space != 2
@@ -111,7 +111,7 @@ private func checkNikonSdr(note: const *DngSensorIfd) fail
     }
 }
 
-private func nikonPreviewMatrix(note: const *DngSensorIfd, xyzToCamera: Math.Matrix3x3, gain: f32)->Math.Matrix3x3 fail
+private func nikonPreviewMatrix(note: *const DngSensorIfd, xyzToCamera: Math.Matrix3x3, gain: f32)->Math.Matrix3x3 fail
 {
     let balance = try note.field(0x000C)
     if balance.kind != 5 or
@@ -122,12 +122,12 @@ private func nikonPreviewMatrix(note: const *DngSensorIfd, xyzToCamera: Math.Mat
         fail UnsupportedFormatError{"Nikon sensor preview needs red and blue camera white balance"}
     }
 
-    let neutral     = Math.Vector3{try nikonNeutralComponent(&balance, 0), 1.0, try nikonNeutralComponent(&balance, 1)}
+    let neutral     = Math.Vector3{try nikonNeutralComponent(ref balance, 0), 1.0, try nikonNeutralComponent(ref balance, 1)}
     let cameraToXyz = try adaptDngColorMatrixToD50(xyzToCamera, neutral)
     return cameraXyzToSrgb(cameraToXyz, gain)
 }
 
-private func readNikonCropAndBlack(note: const *DngSensorIfd, layout: *DngSensorPreview, white, blackShift: u32) fail
+private func readNikonCropAndBlack(note: *const DngSensorIfd, layout: *DngSensorPreview, white, blackShift: u32) fail
 {
     let crop   = try note.field(0x0045)
     let blacks = try note.field(0x003D)
@@ -174,7 +174,7 @@ private func readNikonCropAndBlack(note: const *DngSensorIfd, layout: *DngSensor
     layout.inverseRange = 1.0 / cast(f32, white - highest)
 }
 
-private func readNikonP1000PreviewCalibration(note: const *DngSensorIfd, layout: *DngSensorPreview) fail
+private func readNikonP1000PreviewCalibration(note: *const DngSensorIfd, layout: *DngSensorPreview) fail
 {
     const Signature = "NRW 0104"
     let values  = try note.field(0x0014)
@@ -205,7 +205,7 @@ private func readNikonP1000PreviewCalibration(note: const *DngSensorIfd, layout:
     layout.toSrgb       = try nikonPreviewMatrix(note, NikonP1000D65, 1.0)
 }
 
-internal func nikonCaptureOrientation(capture: const [..] u8, inherited: u32)->u32 fail
+internal func nikonCaptureOrientation(capture: [..] const u8, inherited: u32)->u32 fail
 {
     // Nikon Capture edits can rotate the embedded JPEG and retain an unrotated Bayer strip.
     const CaptureId: [16] u8 = [0x40, 0xA9, 0x86, 0x7A, 0x1B, 0xE9, 0xD2, 0x11, 0xA9, 0x0A, 0, 0xAA, 0, 0xB1, 0xC1, 0xB7]
@@ -275,7 +275,7 @@ internal func nikonCaptureOrientation(capture: const [..] u8, inherited: u32)->u
     fail UnsupportedFormatError{"Nikon Capture rotation is not a quarter turn"}
 }
 
-private func readNikonLegacyCalibration(note: const *DngSensorIfd, layout: *DngSensorPreview, profile: NikonLegacyBayer) fail
+private func readNikonLegacyCalibration(note: *const DngSensorIfd, layout: *DngSensorPreview, profile: NikonLegacyBayer) fail
 {
     let crop = try note.field(0x001B)
     if crop.kind != 3 or
@@ -311,7 +311,7 @@ private func readNikonLegacyCalibration(note: const *DngSensorIfd, layout: *DngS
     layout.toSrgb       = try nikonPreviewMatrix(note, profile.xyzToCamera, 1.0)
 }
 
-private func inspectNikonPreview(reader: *Reader, root: const *Directory, model: string, encoded: *u64)->DngSensorPreview fail
+private func inspectNikonPreview(reader: *Reader, root: *const Directory, model: string, encoded: *u64)->DngSensorPreview fail
 {
     if not hasNikonPreviewProfile(model)
     {
@@ -324,14 +324,14 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
         fail UnsupportedFormatError{"Nikon sensor preview needs camera calibration metadata"}
     }
 
-    let noteFields = try DngSensorIfd.open(&note, note.read32(4))
+    let noteFields = try DngSensorIfd.open(ref note, note.read32(4))
     let he         = model == "NIKON Z6_3"
     let p1000      = model == "COOLPIX P1000"
     let d6         = model == "NIKON D6"
     let old        = nikonLegacyBayer(model)
     let directory  = try findNikonCfa(reader, root)
     let fields     = try DngSensorIfd.open(reader, directory)
-    let cfa        = try readTiffBayerPattern(&fields)
+    let cfa        = try readTiffBayerPattern(ref fields)
     let depth      = try fields.integer(258)
     let storage    = try fields.integer(259)
     if cfa[0] != 0 or cfa[1] != 1 or cfa[2] != 1 or cfa[3] != 2
@@ -348,7 +348,7 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
     }
     else
     {
-        let mode       = try nikonCompressionKind(&noteFields)
+        let mode       = try nikonCompressionKind(ref noteFields)
         let calibrated = old.width ? depth == old.bits and mode == old.compression :
                          he ? depth == 14 and (mode == 13 or mode == 14) :
                          d6 ? (depth == 12 and mode == 6) or (depth == 14 and mode == 10) :
@@ -390,11 +390,11 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
         fail UnsupportedFormatError{"Nikon sensor preview has no calibration for this geometry"}
     }
 
-    encoded[] = size
+    deref encoded = size
 
     var layout = DngSensorPreview{rawWidth: width, rawHeight: height, bits: 16, compression: 1,
                                   activeWidth: width, activeHeight: height, littleEndian: true,
-                                  orientation: try reader.orientationOf(root[])}
+                                  orientation: try reader.orientationOf(deref root)}
     if not layout.orientation
     {
         layout.orientation = 1
@@ -402,12 +402,12 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
 
     if p1000
     {
-        try readNikonP1000PreviewCalibration(&noteFields, &layout)
+        try readNikonP1000PreviewCalibration(ref noteFields, ref layout)
     }
     else if old.width
     {
-        try checkNikonSdr(&noteFields)
-        try readNikonLegacyCalibration(&noteFields, &layout, old)
+        try checkNikonSdr(ref noteFields)
+        try readNikonLegacyCalibration(ref noteFields, ref layout, old)
     }
     else
     {
@@ -416,29 +416,29 @@ private func inspectNikonPreview(reader: *Reader, root: const *Directory, model:
         let gain   = he ? Math.exp2(0.25_f32) : 1.0_f32
 
         // The D6 writes black levels in 14-bit units even when storing 12-bit samples.
-        try readNikonCropAndBlack(&noteFields, &layout, white, 14 - depth)
-        try checkNikonSdr(&noteFields)
-        layout.toSrgb = try nikonPreviewMatrix(&noteFields, matrix, gain)
+        try readNikonCropAndBlack(ref noteFields, ref layout, white, 14 - depth)
+        try checkNikonSdr(ref noteFields)
+        layout.toSrgb = try nikonPreviewMatrix(ref noteFields, matrix, gain)
     }
 
     return #move layout
 }
 
-internal func developNikonPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developNikonPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
-    let model  = try readTiffRawText(&reader, root.model)
+    let model  = try readTiffRawText(ref reader, root.model)
     if model == "NIKON D4S"
     {
-        return try developNikonSmallRaw(&reader, &root, options, rasterSide, progress)
+        return try developNikonSmallRaw(ref reader, ref root, options, rasterSide, progress)
     }
 
     var encoded: u64
-    var layout       = try inspectNikonPreview(&reader, &root, model, &encoded)
+    var layout       = try inspectNikonPreview(ref reader, ref root, model, ref encoded)
     var probeOptions = options
     probeOptions.decodePixels = false
-    var geometry = try decodeDngSensorPreview([], &layout, probeOptions, rasterSide)
+    var geometry = try decodeDngSensorPreview([], ref layout, probeOptions, rasterSide)
     if not options.decodePixels
     {
         return {image: #move geometry, orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
@@ -449,8 +449,8 @@ internal func developNikonPreview(bytes: const [..] u8, options: DecodeOptions, 
     sampleOptions.maxPixels = 0
     let sensor  = try decodeNikonSensor(bytes, sampleOptions)
     let words   = sensor.samples.toSlice()
-    let samples = Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2)
+    let samples = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
     layout.data.length = samples.count
-    return {image: try decodeDngSensorPreview(samples, &layout, options, rasterSide, progress),
+    return {image: try decodeDngSensorPreview(samples, ref layout, options, rasterSide, progress),
             orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
 }

@@ -53,7 +53,7 @@ using Swag, Core
         case 2: painter.setBlurShader(0, 3)
         case 3: painter.setResolveShader(2)
         case 4: painter.setBlendingMode(.Alpha)
-        case 5: painter.setShader(&custom)
+        case 5: painter.setShader(ref custom)
         }
 
         painter.drawTexture({0, 0, 64, 32}, texture)
@@ -135,10 +135,10 @@ using Swag, Core
     let source = Image.create(2, 2, .RGBA8, pixels)
     var cpu: RenderCpu
     cpu.begin(8, 8)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var painter: Painter
     painter.begin()
     painter.setColorMaskFull()
@@ -146,7 +146,7 @@ using Swag, Core
     painter.setBlendingMode(.Copy)
     painter.drawTexture({2, 2, 4, 4}, texture)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
     Swag.require(image.pixelColor(3, 3) == Color.fromArgb(0_u8, 255_u8, 0_u8, 0_u8))
     Swag.require(image.pixelColor(1, 3) == Color.fromArgb(Argb.Blue))

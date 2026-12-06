@@ -23,15 +23,15 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
     var objects: Array!{u8}
     const Font = "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding 11 0 R /DescendantFonts [6 0 R]"
     let declaration = Format.toString("% % >>", Font, hasUnicode ? "/ToUnicode 9 0 R" : "")
-    addObject(&objects, 5, declaration.toString())
-    addObject(&objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [250 500 375]] /CIDToGIDMap 10 0 R >>")
-    addObject(&objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /StemV 80 /FontFile2 8 0 R >>")
+    addObject(ref objects, 5, declaration.toString())
+    addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [250 500 375]] /CIDToGIDMap 10 0 R >>")
+    addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /StemV 80 /FontFile2 8 0 R >>")
     var zlib: Compress.ZLib
     let packed = expect zlib.compress(FontBytes, .BestSpeed)
-    addStreamObject(&objects, 8, "/Filter /FlateDecode", packed.toSlice())
-    addStreamObject(&objects, 9, "", cast(const [..] u8, Unicode))
-    addStreamObject(&objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12, 0, 3])
-    addStreamObject(&objects, 11, "/Type /CMap /CMapName /SwagTestMixed /WMode 0", cast(const [..] u8, Encoding))
+    addStreamObject(ref objects, 8, "/Filter /FlateDecode", packed.toSlice())
+    addStreamObject(ref objects, 9, "", cast([..] const u8, Unicode))
+    addStreamObject(ref objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12, 0, 3])
+    addStreamObject(ref objects, 11, "/Type /CMap /CMapName /SwagTestMixed /WMode 0", cast([..] const u8, Encoding))
     return objects
 }
 
@@ -43,7 +43,7 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
     for hasUnicode in [true, false]
     {
         let objects = cMapTestFontObjects(hasUnicode)
-        let source  = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+        let source  = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
         let path    = Testing.tempFilePath("pdf-cmap-encoding-", ".pdf")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, source.toSlice())
@@ -52,9 +52,9 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
         let text   = expect reader.loadPageText(0)
         var page   = expect reader.loadPage(0)
         let item   = onlyItem(page, .Text)
-        let font   = &page.fonts[item.fontIndex]
+        let font   = ref page.fonts[item.fontIndex]
         Swag.require(item.text.toString() == (hasUnicode ? "OΩ " : ""))
-        let indexed = TextIndex.build(&page)
+        let indexed = TextIndex.build(ref page)
         Swag.require(text == indexed.text)
         Swag.require(hasUnicode ? text.contains(cast(string, "OΩ")) : text.isEmpty())
         Swag.require(font.cidMap.isActive() and font.cidMap.cid(0x41) == 2 and font.cidMap.cid(0x8003) == 3)
@@ -81,7 +81,7 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
     for hasUnicode in [true, false]
     {
         let objects    = cMapTestFontObjects(hasUnicode)
-        let bytes      = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+        let bytes      = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
         var source     = expect Document.decode(bytes.toSlice())
         let sourceFont = unwrap source.pages[0].fonts[0].cidMap.source()
         let saved      = expect source.encode()
@@ -114,8 +114,8 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
         Swag.require(items.count == 2 and
                      items[0].text.toString() == "Edited" and
                      items[0].standardFont == .Courier)
-        let changedFont = &changed.pages[0].fonts[items[0].fontIndex]
-        let keptFont    = &changed.pages[0].fonts[items[1].fontIndex]
+        let changedFont = ref changed.pages[0].fonts[items[0].fontIndex]
+        let keptFont    = ref changed.pages[0].fonts[items[1].fontIndex]
         Swag.require(not changedFont.cidMap.isActive() and keptFont.cidMap.isActive())
         Swag.require(Slice.equals(items[1].textCodes.toSlice(), [0x20_u32, 0x41, 0x8003]))
 

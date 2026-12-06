@@ -28,7 +28,7 @@ using Core, Pdf
     // A clear code followed by code 259, which no entry defines yet.
     let unknownCode: [3] u8 = [0x80, 0x40, 0xC0]
     var undefinedErrorOutcome: Swag.Error
-    discard catch decodeLzw(unknownCode) as undefinedErrorOutcome
+    discard catch decodeLzw(unknownCode) into undefinedErrorOutcome
     let undefinedError = undefinedErrorOutcome.value()
     Swag.require(undefinedError != null)
 }
@@ -90,11 +90,11 @@ using Core, Pdf
     Swag.require(cast(string, partial.toSlice()) == "Hi")
 
     var terminatorErrorOutcome: Swag.Error
-    discard catch decodeAscii85("!~") as terminatorErrorOutcome
+    discard catch decodeAscii85("!~") into terminatorErrorOutcome
     let terminatorError = terminatorErrorOutcome.value()
     Swag.require(terminatorError != null)
     var incompleteErrorOutcome: Swag.Error
-    discard catch decodeAscii85("!~>") as incompleteErrorOutcome
+    discard catch decodeAscii85("!~>") into incompleteErrorOutcome
     let incompleteError = incompleteErrorOutcome.value()
     Swag.require(incompleteError != null)
 }
@@ -108,7 +108,7 @@ using Core, Pdf
 
     let truncated: [3] u8 = [4, 'A', 'B']
     var truncatedErrorOutcome: Swag.Error
-    discard catch decodeRunLength(truncated) as truncatedErrorOutcome
+    discard catch decodeRunLength(truncated) into truncatedErrorOutcome
     let truncatedError = truncatedErrorOutcome.value()
     Swag.require(truncatedError != null)
 }
@@ -123,7 +123,7 @@ using Core, Pdf
     Swag.require(odd.count == 1 and odd[0] == 0x40)
 
     var hexErrorOutcome: Swag.Error
-    discard catch decodeAsciiHex("4Z>") as hexErrorOutcome
+    discard catch decodeAsciiHex("4Z>") into hexErrorOutcome
     let hexError = hexErrorOutcome.value()
     Swag.require(hexError != null)
 }
@@ -133,10 +133,10 @@ using Core, Pdf
 {
     let encoded: [9] u8 = [0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, 0x85, 0x01]
     var extra:   Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 5 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /LZWDecode", encoded)
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 5 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /LZWDecode", encoded)
 
     let content  = "q 5 0 0 2 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.width == 5 and image.height == 2)
 
@@ -161,10 +161,10 @@ using Core, Pdf
     let packed = expect zlib.compress(filtered)
 
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /XObject /Subtype /Image /Width 4 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /Columns 4 >>", packed.toSlice())
+    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Image /Width 4 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /Columns 4 >>", packed.toSlice())
 
     let content  = "q 4 0 0 3 0 0 cm /Im0 Do Q"
-    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), extra.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice()).toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.width == 4 and image.height == 3)
 
@@ -216,7 +216,7 @@ using Core, Pdf
 
     params.columns = 0
     var widthErrorOutcome: Swag.Error
-    discard catch decodeCcittFax(encoded.toSlice(), params) as widthErrorOutcome
+    discard catch decodeCcittFax(encoded.toSlice(), params) into widthErrorOutcome
     let widthError = widthErrorOutcome.value()
     Swag.require(widthError != null)
 }
@@ -231,6 +231,6 @@ using Core, Pdf
     Swag.require(Slice.equals(dense.toSlice(), spaced.toSlice()))
 
     var outcome: Swag.Error
-    discard catch decodeAscii85("<~s8W-\"9jqo^BlbD-~>") as outcome
+    discard catch decodeAscii85("<~s8W-\"9jqo^BlbD-~>") into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }

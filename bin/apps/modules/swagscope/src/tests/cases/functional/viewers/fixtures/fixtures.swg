@@ -247,7 +247,7 @@ private struct Fixture
         Fixture{"viewer.field-notes.ipynb", "notebook"},
         Fixture{"viewer.field-display.ipynb", "notebook"}]
     let registry = createViewerPluginRegistry()
-    for &item in Cases
+    for ref item in Cases
     {
         let isAlias = item.aliasOf.count != 0
         let path    = isAlias ? isolatedScopeFixture(item.aliasOf, asName: item.name) : scopeTestDataPath(item.name)
@@ -284,7 +284,7 @@ private struct Fixture
     }
 }
 
-private func requireStereoSignal(sound: const *SoundFile, encoding: SoundFileEncoding, sampleRate: u32)
+private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEncoding, sampleRate: u32)
 {
     Swag.require(sound.sampleEncoding() == encoding and
                  sound.sampleRateHz() == sampleRate and
@@ -292,7 +292,7 @@ private func requireStereoSignal(sound: const *SoundFile, encoding: SoundFileEnc
     var channels: [2] bool
     var count:    u64
     let frames = Math.min(sound.sampleFrameCount(), cast(u64, sampleRate) / 4)
-    expect sound.decodePcm16(0, frames, func|&channels, &count|(samples)
+    expect sound.decodePcm16(0, frames, func|ref channels, ref count|(samples)
     {
         for sample, index in samples where sample
         {
@@ -310,8 +310,8 @@ private func requireStereoSignal(sound: const *SoundFile, encoding: SoundFileEnc
 {
     let dts  = expect SoundFile.load(scopeTestDataPath("viewer.huffman.dts"))
     let flac = expect SoundFile.load(scopeTestDataPath("viewer.flac.oga"))
-    requireStereoSignal(&dts, .Dts, 44_100)
-    requireStereoSignal(&flac, .Flac, 44_100)
+    requireStereoSignal(ref dts, .Dts, 44_100)
+    requireStereoSignal(ref flac, .Flac, 44_100)
 }
 
 // The picture and the Layer III track both reach the viewer through the AVI reader.
@@ -320,7 +320,7 @@ private func requireStereoSignal(sound: const *SoundFile, encoding: SoundFileEnc
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.mpeg4-mp3.avi"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.mpeg4-mp3.avi"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "video")
     let view = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)

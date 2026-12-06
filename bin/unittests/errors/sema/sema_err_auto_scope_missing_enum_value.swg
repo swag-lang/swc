@@ -65,7 +65,7 @@ struct CommutativeBox
 impl CommutativeBox
 {
     #[Swag.Commutative(.Add, .Muul)]     // swc-expected-error {{sema_err_auto_scope_missing_enum_value}}
-    mtd(op: Swag.Operator) const opBinary(scalar: s32)->CommutativeBox
+    mtd const opBinary!{op: Swag.Operator}(scalar: s32)->CommutativeBox
         where op == .Add
     {
         return CommutativeBox{.value + scalar}

@@ -53,7 +53,7 @@ func sumMixedLanes(a: f64, v: Pair, b: f64)->f64 => a + cast(f64, (v.x + v.y)) +
 // The parameter has a memory home: its address is a real address.
 func sumViaAddress(v: Pair)->u32
 {
-    let p = &v
+    let p = ref v
     return p.x + p.y
 }
 
@@ -96,12 +96,12 @@ struct DragVTable
     var vtbl: DragVTable
     vtbl.onDrag = func(state: u32, pt: Pair, effect: *u32)->u32
     {
-        effect[] = pt.x + pt.y
+        deref effect = pt.x + pt.y
         return state + pt.x * 1000 + pt.y
     }
 
     var effect: u32
-    Swag.require(vtbl.onDrag(5, Pair{30, 12}, &effect) == 30017)
+    Swag.require(vtbl.onDrag(5, Pair{30, 12}, ref effect) == 30017)
     Swag.require(effect == 42)
 }
 

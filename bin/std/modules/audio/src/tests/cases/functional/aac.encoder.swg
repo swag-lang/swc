@@ -24,7 +24,7 @@ using Swag, Core, Core.Errors
     for block in 10
     {
         var encoded: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(&input[block * 1_024], 1_024), &encoded)
+        expect encoder.encode(Swag.makeSlice(ref input[block * 1_024], 1_024), ref encoded)
         Swag.require(encoded.count > 10 and encoded.count < 2_048)
         packets.add({file.count, cast(u32, encoded.count), encoder.packetFrames()})
         file.add(encoded.toSlice())
@@ -33,7 +33,7 @@ using Swag, Core, Core.Errors
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 1, input.count, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -82,7 +82,7 @@ using Swag, Core, Core.Errors
     for block in 12
     {
         var encoded: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(&input[block * 1_024 * 2], 1_024 * 2), &encoded)
+        expect encoder.encode(Swag.makeSlice(ref input[block * 1_024 * 2], 1_024 * 2), ref encoded)
         Swag.require(encoded.count > 10 and encoded.count < 2_048)
         packets.add({file.count, cast(u32, encoded.count), encoder.packetFrames()})
         file.add(encoded.toSlice())
@@ -91,7 +91,7 @@ using Swag, Core, Core.Errors
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 44_100, 2, 12 * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -140,7 +140,7 @@ using Swag, Core, Core.Errors
         for block in 8
         {
             var packet: Array!{u8}
-            expect encoder.encode(Swag.makeSlice(&source[block * 1_024], 1_024), &packet)
+            expect encoder.encode(Swag.makeSlice(ref source[block * 1_024], 1_024), ref packet)
             packets.add({file.count, cast(u32, packet.count), 1_024})
             file.add(packet.toSlice())
         }
@@ -148,7 +148,7 @@ using Swag, Core, Core.Errors
         discard expect File.writeAllBytes(path.toString(), file.toSlice())
         let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 1, source.count, packets.toSlice(), encoder.decoderConfig())
         var decoded: Array!{s16}
-        expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+        expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
         {
             decoded.add(part)
             return true
@@ -195,7 +195,7 @@ using Swag, Core, Core.Errors
         for block in 8
         {
             var packet: Array!{u8}
-            expect encoder.encode(Swag.makeSlice(&source[block * 1_024], 1_024), &packet)
+            expect encoder.encode(Swag.makeSlice(ref source[block * 1_024], 1_024), ref packet)
             packets.add({file.count, cast(u32, packet.count), 1_024})
             file.add(packet.toSlice())
         }
@@ -203,7 +203,7 @@ using Swag, Core, Core.Errors
         discard expect File.writeAllBytes(path.toString(), file.toSlice())
         let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 1, source.count, packets.toSlice(), encoder.decoderConfig())
         var decoded: Array!{s16}
-        expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+        expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
         {
             decoded.add(part)
             return true
@@ -255,7 +255,7 @@ using Swag, Core, Core.Errors
     for block in 8
     {
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(&source[block * 1_024 * 2], 1_024 * 2), &packet)
+        expect encoder.encode(Swag.makeSlice(ref source[block * 1_024 * 2], 1_024 * 2), ref packet)
         Swag.require(packet.count < 8_191)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
@@ -264,7 +264,7 @@ using Swag, Core, Core.Errors
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 2, 8 * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -305,7 +305,7 @@ using Swag, Core, Core.Errors
     for block in 6
     {
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(&source[block * 1_024], 1_024), &packet)
+        expect encoder.encode(Swag.makeSlice(ref source[block * 1_024], 1_024), ref packet)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
     }
@@ -313,7 +313,7 @@ using Swag, Core, Core.Errors
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 1, source.count, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -359,7 +359,7 @@ using Swag, Core, Core.Errors
     for block in 8
     {
         var packet: Array!{u8}
-        expect encoder.encode(Swag.makeSlice(&source[block * 1_024 * 2], 1_024 * 2), &packet)
+        expect encoder.encode(Swag.makeSlice(ref source[block * 1_024 * 2], 1_024 * 2), ref packet)
         Swag.require(packet.count > 100 and packet.count < 8_191)
         packets.add({file.count, cast(u32, packet.count), 1_024})
         file.add(packet.toSlice())
@@ -368,7 +368,7 @@ using Swag, Core, Core.Errors
     discard expect File.writeAllBytes(path.toString(), file.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 2, 8 * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -397,18 +397,18 @@ using Swag, Core, Core.Errors
 #test
 {
     var rejected: Swag.Error
-    discard catch Aac.Encoder.create(48_000, 3) as rejected
+    discard catch Aac.Encoder.create(48_000, 3) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.Encoder.create(32_000, 1) as rejected
+    discard catch Aac.Encoder.create(32_000, 1) into rejected
     Swag.require(rejected.value() is BadParameterError)
 
     var encoder = expect Aac.Encoder.create(48_000, 1)
     var short:  [1_023] s16
     var packet: Array!{u8}
-    discard catch encoder.encode(Swag.makeSlice(&short[0], short.count), &packet) as rejected
+    discard catch encoder.encode(Swag.makeSlice(ref short[0], short.count), ref packet) into rejected
     Swag.require(rejected.value() is BadParameterError and packet.isEmpty())
     var complete: [1_024] s16
-    expect encoder.encode(Swag.makeSlice(&complete[0], complete.count), &packet)
+    expect encoder.encode(Swag.makeSlice(ref complete[0], complete.count), ref packet)
     Swag.require(not packet.isEmpty())
 }
 
@@ -423,17 +423,17 @@ using Swag, Core, Core.Errors
             let silent  = expect Aac.SilenceEncoder.create(48_000, channels)
             var input:  [2 * 1_024] s16
             var packet: Array!{u8}
-            expect encoder.encode(Swag.makeSlice(&input[0], 1_024 * channels), &packet)
+            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
             Swag.require(packet.count == silent.packet().count)
             Swag.require(Memory.compare(packet.toSlice().buffer, silent.packet().buffer, packet.count) == 0)
 
             input[512 * channels] = 10_000
-            expect encoder.encode(Swag.makeSlice(&input[0], 1_024 * channels), &packet)
+            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
             Swag.require(packet.count > silent.packet().count)
             input[512 * channels] = 0
-            expect encoder.encode(Swag.makeSlice(&input[0], 1_024 * channels), &packet)
+            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
             Swag.require(packet.count > silent.packet().count)
-            expect encoder.encode(Swag.makeSlice(&input[0], 1_024 * channels), &packet)
+            expect encoder.encode(Swag.makeSlice(ref input[0], 1_024 * channels), ref packet)
             Swag.require(packet.count == silent.packet().count)
             Swag.require(Memory.compare(packet.toSlice().buffer, silent.packet().buffer, packet.count) == 0)
         }

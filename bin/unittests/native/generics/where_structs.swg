@@ -2,20 +2,20 @@
 
 alias Real64 = f64
 
-struct(T) FloatPoint
+struct FloatPoint!{T}
     where T == f32 or T == f64
 {
     x, y: T
 }
 
-struct(T, N: s32) FixedNumbers
+struct FixedNumbers!{T, N: s32}
     where N > 0
     where T == s32 or T == s64
 {
     values: [N] T
 }
 
-struct(T, Rows: s32, Cols: s32) DenseMatrix
+struct DenseMatrix!{T, Rows: s32, Cols: s32}
     where
     {
         if Rows > 0 and Cols > 0 and (T == f32 or T == f64)
@@ -28,34 +28,34 @@ struct(T, Rows: s32, Cols: s32) DenseMatrix
     data: [Rows * Cols] T
 }
 
-struct(T = Real64) DefaultFloatBox
+struct DefaultFloatBox!{T = Real64}
     where T == f32 or T == f64
 {
     value: T
 }
 
-struct(T, U = T) TwinValue
+struct TwinValue!{T, U = T}
     where T == U
 {
     first:  T
     second: U
 }
 
-struct(T, N: s32 = 4) SmallVector
+struct SmallVector!{T, N: s32 = 4}
     where N > 0
     where N <= 4
 {
     values: [N] T
 }
 
-struct(T) FloatSegment
+struct FloatSegment!{T}
     where T == f32 or T == f64
 {
     start: FloatPoint!{T}
     stop:  FloatPoint!{T}
 }
 
-struct(T, Rows: s32, Cols: s32 = Rows) SquareMatrix
+struct SquareMatrix!{T, Rows: s32, Cols: s32 = Rows}
     where Rows > 0
     where Cols > 0
     where Rows == Cols
@@ -64,7 +64,7 @@ struct(T, Rows: s32, Cols: s32 = Rows) SquareMatrix
     data: [Rows * Cols] T
 }
 
-struct(T, Min: s32, Max: s32) BoundedRange
+struct BoundedRange!{T, Min: s32, Max: s32}
     where Min <= Max
     where T == s32 or T == s64 or T == f32 or T == f64
 {
@@ -72,7 +72,7 @@ struct(T, Min: s32, Max: s32) BoundedRange
     max: T
 }
 
-struct(T, Count: s32) FloatHistory
+struct FloatHistory!{T, Count: s32}
     where
     {
         if Count >= 2 and (T == f32 or T == f64)

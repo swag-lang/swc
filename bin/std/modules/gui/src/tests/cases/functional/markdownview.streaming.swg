@@ -15,11 +15,11 @@ using Swag, Core
         source += Format.toString("Paragraph %.\n\n", index)
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     view.setFocus()
@@ -44,11 +44,11 @@ using Swag, Core
     }
 
     source += "\nAfter the long paragraph."
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     view.jumpToEnd = true
@@ -75,11 +75,11 @@ using Swag, Core
     }
 
     source += "```\n\nAfter the fence."
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     view.jumpToEnd = true

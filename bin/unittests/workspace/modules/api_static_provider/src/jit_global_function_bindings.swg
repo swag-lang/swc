@@ -8,7 +8,7 @@ struct GlobalFunctionBindingError
 
 alias ErrorPathBindingVerifierFn = func()
 
-var g_ErrorPathBindingVerifier: ErrorPathBindingVerifierFn = &verifyGlobalFunctionBindingErrorPath
+var g_ErrorPathBindingVerifier: ErrorPathBindingVerifierFn = ref verifyGlobalFunctionBindingErrorPath
 
 func verifyGlobalFunctionBindingErrorPath()
 {

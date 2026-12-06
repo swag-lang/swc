@@ -13,7 +13,7 @@ struct MyError
     code:       s32 = 0
 }
 
-func count(name: string?)->u64 fail
+func count(name: maybe string)->u64 fail
 {
     if name == null
     {
@@ -35,22 +35,23 @@ fallback or a handler that exits the surrounding flow.
 'catch' takes a unary operand. The 'orelse' fallback takes the rest of the expression.
 Write '(catch count(name) orelse 1) == 0' to compare the recovered result.
 
-Inside the handler or the 'orelse' value, 'Swag.err' is the error: a borrowed 'any',
-non-null because the handler runs only on failure. In a nested 'catch', it names the
-innermost error. Outside a handler, 'Swag.err' does not exist.
+'as e' after the operand names the error. Inside the handler or the 'orelse' value, 'e'
+is the error: a borrowed 'any', non-null because the handler runs only on failure.
+The name exists there and nowhere else. Each 'catch' names its own error, so nested
+handlers never share a name. A handler that does not read the error needs no name.
 
 A block handler must leave the surrounding flow when the result is read, using
 'return', 'fail', 'break', or 'continue'.
 
 Copies of the error view and pointers derived from it borrow the handler's
-lifetime and cannot escape it. Use 'fail Swag.err' to propagate the caught error.
-To retain it after the handler ends, give it an explicit [[Swag.Error]] owner.
+lifetime and cannot escape it. Use 'fail e' to propagate the caught error.
+To retain it after the handler ends, give it an explicit [[Swag.Error]] owner with 'into'.
 */
 #test
 {
-    let value = catch count(null) orelse assume cast(MyError, Swag.err).code
+    let value = catch count(null) as e orelse assume cast(MyError, e).code
     Swag.require(value == 7)
-    let other = catch count(null) orelse assume cast(MyError, Swag.err).code + 1
+    let other = catch count(null) as e orelse assume cast(MyError, e).code + 1
     Swag.require(other == 8)
 }
 
@@ -61,7 +62,7 @@ storage. The owner may then outlive the handler, including a worker thread.
 Other borrowed fields still need their original owners, and the backing allocator
 must remain alive until every error owner and raised capture ends.
 
-To store the outcome directly, declare the owner and write 'as saved'. The owner
+To store the outcome directly, declare the owner and write 'into saved'. The owner
 is evaluated once before the operand. Failure retains the handled payload without
 copying it. Success resets the owner to empty. When the result is read, use
 'orelse V' or an exiting handler. To retain only the error, use 'discard catch'.
@@ -75,31 +76,31 @@ threads needs synchronization.
 #test
 {
     var saved: Swag.Error
-    discard catch count(null) as saved
+    discard catch count(null) into saved
     let err = saved.value()
     Swag.require(err is MyError)
     Swag.require(assume cast(MyError, err).code == 7)
 
-    catch saved.raise()
+    catch saved.raise() as e
     {
         saved.reset()
         Swag.require(saved.isEmpty())
-        Swag.require(assume cast(MyError, Swag.err).message == "name cannot be null")
+        Swag.require(assume cast(MyError, e).message == "name cannot be null")
     }
 }
 
 #test
 {
     var saved: Swag.Error
-    let value = catch count(null) as saved orelse 17
+    let value = catch count(null) into saved orelse 17
     Swag.require(value == 17 and not saved.isEmpty())
-    let other = catch count("ready") as saved orelse 0
+    let other = catch count("ready") into saved orelse 0
     Swag.require(other == 5 and saved.isEmpty())
 }
 
 /**
 # Handling on Failure
-'catch e { H }' runs the handler 'H' only when 'e' fails. 'Swag.err' reads the
+'catch e as name { H }' runs the handler 'H' only when 'e' fails. 'name' is the
 error inside 'H'.
 A handler may finish normally when its result is unused.
 When the result is read, the handler must leave the surrounding flow.
@@ -109,23 +110,23 @@ code to a macro under 'catch', write it as an explicit '#code' literal. In the
 header of 'if', 'while', 'for', 'switch' or 'with', the '{' that follows a 'catch'
 operand opens the statement body: give the handler parentheses there.
 */
-func recordTrace(name: string?, out: *s32) fail
+func recordTrace(name: maybe string, out: *s32) fail
 {
-    out[] = cast(s32, (try count(name)))
+    deref out = cast(s32, (try count(name)))
 }
 
 #test
 {
     var seen: s32 = -1
 
-    catch recordTrace("swag", &seen)
+    catch recordTrace("swag", ref seen)
     {
         seen = -2
     }
 
     Swag.require(seen == 4)     // success: the handler does not run
 
-    catch recordTrace(null, &seen)
+    catch recordTrace(null, ref seen)
     {
         seen = -2
     }
@@ -136,7 +137,7 @@ func recordTrace(name: string?, out: *s32) fail
 /**
 # Replacing a Failed Result
 Write 'catch e orelse V' to supply 'V' when 'e' fails. 'V' converts to the result
-type of 'e' and runs only on failure, so it can read 'Swag.err'. The fallback can
+type of 'e' and runs only on failure, so 'catch e as name orelse V' can read 'name'. The fallback can
 be a non-null pointer or an explicit default such as zero or an empty record.
 
 A successful nullable result stays nullable. Parenthesize the 'catch' expression
@@ -145,14 +146,14 @@ before writing a second 'orelse' to supply a value for a successful null.
 When the result is not needed, write 'discard catch': success drops its result and
 failure drops its error.
 */
-func safeCount(name: string?)->u64
+func safeCount(name: maybe string)->u64
 {
     return catch count(name) orelse 0
 }
 
-func countOrCode(name: string?)->u64
+func countOrCode(name: maybe string)->u64
 {
-    return catch count(name) orelse cast(u64, assume cast(MyError, Swag.err).code)
+    return catch count(name) as e orelse cast(u64, assume cast(MyError, e).code)
 }
 
 #test
@@ -161,8 +162,8 @@ func countOrCode(name: string?)->u64
     Swag.require(safeCount(null) == 0)
     Swag.require(countOrCode(null) == 7)
 
-    let required = catch loadRequiredValue() orelse &requiredValue
-    Swag.require(required[] == 42)
+    let required = catch loadRequiredValue() orelse ref requiredValue
+    Swag.require(deref required == 42)
 
     discard catch count(null)
 }
@@ -173,7 +174,7 @@ struct Settings
     title: string = "untitled"
 }
 
-func loadSettings(fileName: string?)->Settings fail
+func loadSettings(fileName: maybe string)->Settings fail
 {
     if fileName == null
     {
@@ -183,7 +184,7 @@ func loadSettings(fileName: string?)->Settings fail
     return Settings{width: 1024, title: fileName}
 }
 
-func findName(id: s32)->string? fail
+func findName(id: s32)->maybe string fail
 {
     if id == 0
     {
@@ -220,7 +221,7 @@ func findName(id: s32)->string? fail
 'try' propagates the current error to the caller, so it belongs inside a
 function that can itself return an error.
 */
-func propagateCount(name: string?)->u64 fail
+func propagateCount(name: maybe string)->u64 fail
 {
     return try count(name)
 }
@@ -228,7 +229,7 @@ func propagateCount(name: string?)->u64 fail
 #test
 {
     var errOutcome: Swag.Error
-    let value = catch propagateCount("abc") as errOutcome orelse 0
+    let value = catch propagateCount("abc") into errOutcome orelse 0
     let err   = errOutcome.value()
     Swag.require(value == 3)
     Swag.require(err == null)
@@ -237,7 +238,7 @@ func propagateCount(name: string?)->u64 fail
 #test
 {
     var errOutcome: Swag.Error
-    discard catch propagateCount(null) as errOutcome
+    discard catch propagateCount(null) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(assume cast(MyError, err).code == 7)
@@ -250,7 +251,7 @@ Declaring the caller with 'fail' permits propagation, but does not make it impli
 that takes '#[Swag.Propagate]', described below.
 The compiler rejects a call that omits its error-management keyword.
 */
-func explicitTryCount(name: string?)->u64 fail
+func explicitTryCount(name: maybe string)->u64 fail
 {
     return try count(name)
 }
@@ -258,7 +259,7 @@ func explicitTryCount(name: string?)->u64 fail
 #test
 {
     var errOutcome: Swag.Error
-    discard catch explicitTryCount(null) as errOutcome
+    discard catch explicitTryCount(null) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(assume cast(MyError, err).code == 7)
@@ -266,11 +267,11 @@ func explicitTryCount(name: string?)->u64 fail
 
 /**
 # Error-Handling Blocks
-'try', 'catch' (optionally with 'as owner' or a handler), 'expect', and 'assume' can also guard
+'try', 'catch' (optionally with 'as e', 'into owner', or a handler), 'expect', and 'assume' can also guard
 a whole block of code. Each fallible call inside the block still needs its own
 keyword: use 'try' to pass its error to the enclosing block's handler.
 */
-func blockTry(name0: string?, name1: string?)->u64 fail
+func blockTry(name0: maybe string, name1: maybe string)->u64 fail
 {
     var total: u64 = 0
     try
@@ -288,7 +289,7 @@ func blockCatchCode()->s32
     catch {
         discard try count("ok")
         discard try count(null)
-    } as errOutcome
+    } into errOutcome
 
     let err = errOutcome.value()
 
@@ -300,7 +301,7 @@ func blockCatchCode()->s32
     return assume cast(MyError, err).code
 }
 
-func blockCatchDismiss(name: string?)->u64
+func blockCatchDismiss(name: maybe string)->u64
 {
     catch
     {
@@ -313,7 +314,7 @@ func blockCatchDismiss(name: string?)->u64
 #test
 {
     var errOutcome: Swag.Error
-    discard catch blockTry("ab", null) as errOutcome
+    discard catch blockTry("ab", null) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(assume cast(MyError, err).code == 7)
@@ -348,7 +349,7 @@ setup code, scripts, test scenarios. Code that builds state by hand and must und
 failure reads better with each exit point spelled out.
 */
 #[Swag.Propagate]
-func implicitTotal(name0: string?, name1: string?)->u64 fail
+func implicitTotal(name0: maybe string, name1: maybe string)->u64 fail
 {
     let first  = count(name0)
     let second = catch count(name1) orelse 0
@@ -363,7 +364,7 @@ func implicitTotal(name0: string?, name1: string?)->u64 fail
     Swag.require(caught == 4)
 
     var errOutcome: Swag.Error
-    discard catch implicitTotal(null, "cde") as errOutcome
+    discard catch implicitTotal(null, "cde") into errOutcome
     let err = errOutcome.value()
     Swag.require(assume cast(MyError, err).code == 7)
 }
@@ -397,13 +398,13 @@ passes failures to the caller's handler.
 
 var requiredValue: s32 = 42
 
-func loadRequiredValue()->*s32 fail => &requiredValue
+func loadRequiredValue()->*s32 fail => ref requiredValue
 
 #test
 {
     let value = expect loadRequiredValue()
     #assert(#typeof(value) == *s32)
-    Swag.require(value[] == 42)
+    Swag.require(deref value == 42)
 }
 
 #test
@@ -438,7 +439,7 @@ For conversions, 'assume cast(T, value)' states the same invariant. Its checks u
     let value = assume count("swag")
     Swag.require(value == 4)
     let required = assume loadRequiredValue()
-    Swag.require(required[] == 42)
+    Swag.require(deref required == 42)
 }
 
 /**
@@ -448,7 +449,7 @@ A plain 'defer' still runs when a function exits through 'fail', because
 */
 var DeferTrace: s32 = 0
 
-func deferOnFail(name: string?)->u64 fail
+func deferOnFail(name: maybe string)->u64 fail
 {
     defer DeferTrace += 1
     return try count(name)
@@ -458,7 +459,7 @@ func deferOnFail(name: string?)->u64 fail
 {
     DeferTrace = 0
     var errOutcome: Swag.Error
-    discard catch deferOnFail(null) as errOutcome
+    discard catch deferOnFail(null) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(DeferTrace == 1)

@@ -14,42 +14,42 @@ func ddsAddU32(result: *ConcatBuffer, value: u32)
 func ddsBc1Fixture(height: u32 = 4)->ConcatBuffer
 {
     var result: #returntype
-    ddsAddU32(&result, 0x20534444)
-    ddsAddU32(&result, 124)
-    ddsAddU32(&result, 0x00081007)
-    ddsAddU32(&result, height)
-    ddsAddU32(&result, 4)
-    ddsAddU32(&result, ((height + 3) / 4) * 8)
-    ddsAddU32(&result, 0)
-    ddsAddU32(&result, 0)
+    ddsAddU32(ref result, 0x20534444)
+    ddsAddU32(ref result, 124)
+    ddsAddU32(ref result, 0x00081007)
+    ddsAddU32(ref result, height)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, ((height + 3) / 4) * 8)
+    ddsAddU32(ref result, 0)
+    ddsAddU32(ref result, 0)
     for 11
     {
-        ddsAddU32(&result, 0)
+        ddsAddU32(ref result, 0)
     }
 
-    ddsAddU32(&result, 32)
-    ddsAddU32(&result, 4)
-    ddsAddU32(&result, 0x31545844)
+    ddsAddU32(ref result, 32)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, 0x31545844)
     for 5
     {
-        ddsAddU32(&result, 0)
+        ddsAddU32(ref result, 0)
     }
 
-    ddsAddU32(&result, 0x1000)
+    ddsAddU32(ref result, 0x1000)
     for 4
     {
-        ddsAddU32(&result, 0)
+        ddsAddU32(ref result, 0)
     }
 
     result.addNative(0x00_u8)
     result.addNative(0xF8_u8)
     result.addNative(0xE0_u8)
     result.addNative(0x07_u8)
-    ddsAddU32(&result, 0xE4E4E4E4)
+    ddsAddU32(ref result, 0xE4E4E4E4)
     if height > 4
     {
-        ddsAddU32(&result, 0x0000001F)
-        ddsAddU32(&result, 0)
+        ddsAddU32(ref result, 0x0000001F)
+        ddsAddU32(ref result, 0)
     }
 
     return result
@@ -58,31 +58,31 @@ func ddsBc1Fixture(height: u32 = 4)->ConcatBuffer
 func ddsMaskedRgbaFixture(pixelFlags: u32, alpha: u8)->ConcatBuffer
 {
     var result: #returntype
-    ddsAddU32(&result, 0x20534444)
-    ddsAddU32(&result, 124)
-    ddsAddU32(&result, 0x0000100F)
-    ddsAddU32(&result, 1)     // Height.
-    ddsAddU32(&result, 1)     // Width.
-    ddsAddU32(&result, 4)     // Pitch.
-    ddsAddU32(&result, 0)     // Depth.
-    ddsAddU32(&result, 0)     // Mip count.
+    ddsAddU32(ref result, 0x20534444)
+    ddsAddU32(ref result, 124)
+    ddsAddU32(ref result, 0x0000100F)
+    ddsAddU32(ref result, 1)     // Height.
+    ddsAddU32(ref result, 1)     // Width.
+    ddsAddU32(ref result, 4)     // Pitch.
+    ddsAddU32(ref result, 0)     // Depth.
+    ddsAddU32(ref result, 0)     // Mip count.
     for 11
     {
-        ddsAddU32(&result, 0)
+        ddsAddU32(ref result, 0)
     }
 
-    ddsAddU32(&result, 32)     // Pixel format size.
-    ddsAddU32(&result, pixelFlags)
-    ddsAddU32(&result, 0)      // FourCC.
-    ddsAddU32(&result, 32)     // Bits per pixel.
-    ddsAddU32(&result, 0x000000FF)
-    ddsAddU32(&result, 0x0000FF00)
-    ddsAddU32(&result, 0x00FF0000)
-    ddsAddU32(&result, 0xFF000000)
-    ddsAddU32(&result, 0x1000)     // Texture caps.
+    ddsAddU32(ref result, 32)     // Pixel format size.
+    ddsAddU32(ref result, pixelFlags)
+    ddsAddU32(ref result, 0)      // FourCC.
+    ddsAddU32(ref result, 32)     // Bits per pixel.
+    ddsAddU32(ref result, 0x000000FF)
+    ddsAddU32(ref result, 0x0000FF00)
+    ddsAddU32(ref result, 0x00FF0000)
+    ddsAddU32(ref result, 0xFF000000)
+    ddsAddU32(ref result, 0x1000)     // Texture caps.
     for 4
     {
-        ddsAddU32(&result, 0)
+        ddsAddU32(ref result, 0)
     }
 
     result.addNative(10_u8)
@@ -138,7 +138,7 @@ func ddsRoundtrip(source: Image)->Image
     var image = Image.create(5, 2, .RGBA8)
     for topDown in [true, false]
     {
-        expect TextureBlocks.decode(&image, Blocks, .BC3, topDown)
+        expect TextureBlocks.decode(ref image, Blocks, .BC3, topDown)
         for alpha, index in ExpectedAlpha
         {
             let y     = cast(s32, (index / 4))
@@ -263,7 +263,7 @@ func ddsRoundtrip(source: Image)->Image
 {
     const Invalid: [12] u8 = ['D', 'D', 'S', ' ', 0, 0, 0, 0, 0, 0, 0, 0]
     var errorOutcome: Swag.Error
-    discard catch Image.decode("bad.dds", Invalid) as errorOutcome
+    discard catch Image.decode("bad.dds", Invalid) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null)
 }
@@ -283,7 +283,7 @@ func ddsRoundtrip(source: Image)->Image
     var encoded: ConcatBuffer
     for field in Header
     {
-        ddsAddU32(&encoded, field)
+        ddsAddU32(ref encoded, field)
     }
 
     for y in Height
@@ -325,13 +325,13 @@ func ddsRoundtrip(source: Image)->Image
     }
 
     let words: [2] u64 = [selectors | 255, selectors | 0xFF00]
-    let bytes = Swag.makeSlice(cast(const [*] u8, &words[0]), 16)
+    let bytes = Swag.makeSlice(cast([*] const u8, ref words[0]), 16)
     var image = Image.create(4, 4, .RGBA8)
     for topDown in [true, false]
     {
         for format in [TextureBlocks.Format.BC4, TextureBlocks.Format.BC5]
         {
-            expect TextureBlocks.decode(&image, bytes, format, topDown)
+            expect TextureBlocks.decode(ref image, bytes, format, topDown)
             for i in 16
             {
                 let y     = cast(s32, i / 4)
@@ -387,7 +387,7 @@ func ddsRoundtrip(source: Image)->Image
     var image = Image.create(4, 4, .RGBA8)
     for topDown in [true, false]
     {
-        expect TextureBlocks.decode(&image, Block, .BC2, topDown)
+        expect TextureBlocks.decode(ref image, Block, .BC2, topDown)
         for i in 16
         {
             let y     = cast(s32, i / 4)
@@ -416,11 +416,11 @@ func ddsRoundtrip(source: Image)->Image
         }
     }
 
-    let packed = Swag.makeSlice(cast(const [*] u8, blocks.storage()), blocks.count * 8)
+    let packed = Swag.makeSlice(cast([*] const u8, blocks.storage()), blocks.count * 8)
     var image  = Image.create(Width, Height, .RGBA8)
     for topDown in [true, false]
     {
-        expect TextureBlocks.decode(&image, packed, .BC1, topDown)
+        expect TextureBlocks.decode(ref image, packed, .BC1, topDown)
         for y in Height
         {
             let color = (y / 4) & 1 ? Color.fromRgb(0, 255, 0) : Color.fromRgb(255, 0, 0)
@@ -441,7 +441,7 @@ func ddsRoundtrip(source: Image)->Image
     let colors = [Color.fromRgb(255, 0, 0), Color.fromRgb(0, 255, 0), Color.fromRgb(170, 85, 0), Color.fromRgb(85, 170, 0)]
     for topDown in [true, false]
     {
-        expect TextureBlocks.decode(&image, packed, .BC1, topDown)
+        expect TextureBlocks.decode(ref image, packed, .BC1, topDown)
         for y in Height
         {
             let first = cast(s32, (topDown ? y : Height - 1 - y))
@@ -467,6 +467,6 @@ func ddsRoundtrip(source: Image)->Image
                  probe.height == 8 and
                  probe.pixels.isEmpty())
     var truncated: Swag.Error
-    discard catch Image.decode(Name, texture.toSlice()[until texture.count - 1]) as truncated
+    discard catch Image.decode(Name, texture.toSlice()[until texture.count - 1]) into truncated
     Swag.require(truncated.value() != null)
 }

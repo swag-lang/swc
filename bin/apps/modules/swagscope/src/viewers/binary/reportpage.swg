@@ -12,7 +12,7 @@ struct ReportPage
 {
     using wnd: Wnd
 
-    document: *Document?     // Borrowed from the panel that owns both.
+    document: maybe *Document     // Borrowed from the panel that owns both.
     title:    String         // The file's name.
 }
 
@@ -71,7 +71,7 @@ impl ReportPage
     //
     // The largest sections take the series hues, in file order; the small ones share the faint ink,
     // so the hues go to what holds the bytes.
-    private mtd sectionColor(sections: const *Array!{OverviewSection}, index: u64)->Color
+    private mtd sectionColor(sections: *const Array!{OverviewSection}, index: u64)->Color
     {
         let colors = .themeColors()
         let hues   = colors.series.count
@@ -107,7 +107,7 @@ impl ReportPage
     }
 
     // Draws the figures in a row from `left`, each its number over its label, and returns their bottom.
-    private mtd paintFigures(painter: *Painter, left, top: f32, overview: const *Overview)->f32
+    private mtd paintFigures(painter: *Painter, left, top: f32, overview: *const Overview)->f32
     {
         let colors = .themeColors()
         let number = .theme().createDefaultFont(FigureSize, .Light)
@@ -135,7 +135,7 @@ impl ReportPage
 
     // Draws the sections as one bar split in proportion to the bytes each stores, with its legend
     // under it, and returns the bottom of the legend.
-    private mtd paintSections(painter: *Painter, left, right, top: f32, sections: const *Array!{OverviewSection})->f32
+    private mtd paintSections(painter: *Painter, left, right, top: f32, sections: *const Array!{OverviewSection})->f32
     {
         let colors = .themeColors()
         let name   = .theme().createDefaultFont(LabelSize - 1)
@@ -184,7 +184,7 @@ impl ReportPage
 
     // Draws one line per imported library from `top`, its first names and its count beside it, as
     // many as the page holds.
-    private mtd paintImports(painter: *Painter, left, right, top: f32, libraries: const *Array!{OverviewLibrary})
+    private mtd paintImports(painter: *Painter, left, right, top: f32, libraries: *const Array!{OverviewLibrary})
     {
         let colors  = .themeColors()
         let library = .theme().createDefaultFontFs(MonoSize, .Bold)
@@ -210,7 +210,7 @@ impl ReportPage
                     line += ", "
                 }
 
-                line += symbol[]
+                line += deref symbol
             }
 
             if entry.count > entry.symbols.count
@@ -239,7 +239,7 @@ impl IWnd for ReportPage
         let painter  = evt.paintContext.painter
         let colors   = .themeColors()
         let client   = .clientRect()
-        let overview = &.document.report.overview
+        let overview = ref .document.report.overview
         let margin   = client.width >= WideWidth ? WideMargin : NarrowMargin
         let left     = client.x + margin
         let right    = client.right() - margin
@@ -255,7 +255,7 @@ impl IWnd for ReportPage
         var identity: String
         for word in overview.identity
         {
-            identity += word[]
+            identity += deref word
             identity += " · "
         }
 
@@ -269,14 +269,14 @@ impl IWnd for ReportPage
         {
             let label = .theme().createDefaultFont(.themeMetrics().sectionLabel_FontSize)
             SectionLabel.paint(me, painter, Math.Rectangle{left, y, right - left, label.height}, texts().shr_Sections)
-            y = .paintSections(painter, left, right, y + label.height + LabelGap, &overview.sections) + BandGap
+            y = .paintSections(painter, left, right, y + label.height + LabelGap, ref overview.sections) + BandGap
         }
 
         if not overview.libraries.isEmpty()
         {
             let label = .theme().createDefaultFont(.themeMetrics().sectionLabel_FontSize)
             SectionLabel.paint(me, painter, Math.Rectangle{left, y, right - left, label.height}, texts().shr_Imports)
-            .paintImports(painter, left, right, y + label.height + 9, &overview.libraries)
+            .paintImports(painter, left, right, y + label.height + 9, ref overview.libraries)
         }
     }
 }

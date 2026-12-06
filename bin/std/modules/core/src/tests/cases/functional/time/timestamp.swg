@@ -241,21 +241,21 @@ func expectDateTime(value: Time.DateTime, year, month, day, hour, minute, second
     let dateTime        = lastMillisecond.toDateTime()
     expectDateTime(dateTime, 9999, 12, 31, 23, 59, 59, 999)
 
-    let addOverflow = Swag.catchPanic(func|&lastMillisecond|()
+    let addOverflow = Swag.catchPanic(func|ref lastMillisecond|()
     {
         lastMillisecond.addMilliseconds(1)
     })
     Swag.require(addOverflow.raised and addOverflow.message() == "overflow")
 
     var epoch = Time.Timestamp.fromDateTime({1, 1, 1, 0, 0, 0, 0})
-    let removeOverflow = Swag.catchPanic(func|&epoch|()
+    let removeOverflow = Swag.catchPanic(func|ref epoch|()
     {
         epoch.addMilliseconds(-1)
     })
     Swag.require(removeOverflow.raised and removeOverflow.message() == "ticks overflow")
 
     let epochTicks    = epoch.ticks
-    let minimumOffset = Swag.catchPanic(func|&epoch|()
+    let minimumOffset = Swag.catchPanic(func|ref epoch|()
     {
         epoch.addMilliseconds(Swag.S32.Min)
     })
@@ -268,10 +268,10 @@ func expectDateTime(value: Time.DateTime, year, month, day, hour, minute, second
     var span = Time.Timestamp.fromDateTime({2020, 1, 1, 0, 0, 0, 0})
     let originalTicks = span.ticks
 
-    let yearUnderflow  = Swag.catchPanic(func|&span|() { span.addYears(Swag.S32.Min) })
-    let yearOverflow   = Swag.catchPanic(func|&span|() { span.addYears(Swag.S32.Max) })
-    let monthUnderflow = Swag.catchPanic(func|&span|() { span.addMonths(Swag.S32.Min) })
-    let monthOverflow  = Swag.catchPanic(func|&span|() { span.addMonths(Swag.S32.Max) })
+    let yearUnderflow  = Swag.catchPanic(func|ref span|() { span.addYears(Swag.S32.Min) })
+    let yearOverflow   = Swag.catchPanic(func|ref span|() { span.addYears(Swag.S32.Max) })
+    let monthUnderflow = Swag.catchPanic(func|ref span|() { span.addMonths(Swag.S32.Min) })
+    let monthOverflow  = Swag.catchPanic(func|ref span|() { span.addMonths(Swag.S32.Max) })
 
     Swag.require(yearUnderflow.raised and yearUnderflow.message() == "overflow")
     Swag.require(yearOverflow.raised and yearOverflow.message() == "overflow")

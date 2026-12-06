@@ -20,11 +20,11 @@ const HatchStyles: [36] HatchStyle = [
 func renderHatches(renderer: IRenderer)->Image
 {
     var target = renderer.createRenderTarget(HatchSceneWidth, HatchSceneHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 30_u8, 32_u8, 38_u8))
@@ -40,10 +40,10 @@ func renderHatches(renderer: IRenderer)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, HatchSceneWidth, HatchSceneHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, HatchSceneWidth, HatchSceneHeight)
 }
 
 // A hatch reads the same way up on both renderers.
 #[Swag.TestTag("integration.renderer.opengl")]
-#test { assertSceneParity(&renderHatches, "hatch.parity", HatchSceneWidth, HatchSceneHeight) }
+#test { assertSceneParity(ref renderHatches, "hatch.parity", HatchSceneWidth, HatchSceneHeight) }

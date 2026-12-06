@@ -74,7 +74,7 @@ private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.ad
 #[Swag.NoCopy]
 struct LoadedSubtitle
 {
-    track: *Subtitle.Track?
+    track: maybe *Subtitle.Track
 }
 
 impl LoadedSubtitle
@@ -94,7 +94,7 @@ impl LoadedSubtitle
 }
 
 // Replaces `result` with the cues showing at `seconds`, one per line, and returns the next time that text changes.
-func subtitlePresentationAt(track: const *Subtitle.Track, seconds: f64, result: *String)->f64
+func subtitlePresentationAt(track: *const Subtitle.Track, seconds: f64, result: *String)->f64
 {
     result.clear()
     var nextChange = Swag.F64.Inf
@@ -118,7 +118,7 @@ func subtitlePresentationAt(track: const *Subtitle.Track, seconds: f64, result: 
             result.append('\n'_rune)
         }
 
-        result[]   += track.cueContent(index)
+        deref result   += track.cueContent(index)
         nextChange = Math.min(nextChange, end)
     }
 

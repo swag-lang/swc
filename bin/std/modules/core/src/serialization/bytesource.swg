@@ -21,7 +21,7 @@ struct ByteSource
     internal
     {
         stream:       File.FileStream     // Open file, when the source reads from a file.
-        memory:       const [..] u8?      // Borrowed bytes, when the source reads from memory.
+        memory:       maybe [..] const u8      // Borrowed bytes, when the source reads from memory.
         fileName:     String              // File the source reads, empty for a memory source.
         window:       Array!{u8}          // Read-ahead storage. Only the first `windowCount` bytes are valid.
         windowStart:  u64                 // Stream offset of the first byte held in the window.
@@ -58,7 +58,7 @@ impl ByteSource
     }
 
     // Borrows `bytes` as one complete stream.
-    func openMemory(bytes: const [..] u8)->ByteSource
+    func openMemory(bytes: [..] const u8)->ByteSource
     {
         var result: #returntype
         result.memory   = bytes
@@ -190,7 +190,7 @@ impl ByteSource
     // order is the host's. Use [[Core.ByteSource.readLittleEndian]] or
     // [[Core.ByteSource.readBigEndian]] for a persisted or transmitted integer.
     // If the value cannot be read, the logical position stays at its start.
-    mtd(T) readNative()->T fail
+    mtd readNative!{T}()->T fail
     {
         #static if not Reflection.isPod(T)
         {
@@ -203,13 +203,13 @@ impl ByteSource
             let cached = try .readCached(#sizeof(T))
             if cached
             {
-                Memory.copy(&result, cached, #sizeof(T))
+                Memory.copy(ref result, cached, #sizeof(T))
             }
             else
             {
                 let start = .cursor
                 defer #fail .cursor = start
-                try .readExact(Swag.makeSlice(cast([*] u8, &result), #sizeof(T)))
+                try .readExact(Swag.makeSlice(cast([*] u8, ref result), #sizeof(T)))
             }
         }
 
@@ -218,7 +218,7 @@ impl ByteSource
 
     // Consumes a contiguous value already in memory, or leaves the cursor for the slow path.
     #[Swag.Inline]
-    private mtd readCached(count: u64)->const [*] u8? fail
+    private mtd readCached(count: u64)->maybe [*] const u8 fail
     {
         if count > .remaining()
         {
@@ -243,10 +243,10 @@ impl ByteSource
     }
 
     // Reads a little-endian integer of type `T`.
-    mtd(T) readLittleEndian()->T fail => Math.littleEndianToNative(try .readNative!{T}())
+    mtd readLittleEndian!{T}()->T fail => Math.littleEndianToNative(try .readNative!{T}())
 
     // Reads a big-endian integer of type `T`.
-    mtd(T) readBigEndian()->T fail => Math.bigEndianToNative(try .readNative!{T}())
+    mtd readBigEndian!{T}()->T fail => Math.bigEndianToNative(try .readNative!{T}())
 
     // Reads bytes up to the next line feed and returns the line without its terminator.
     //
@@ -298,7 +298,7 @@ impl ByteSource
     // The slice borrows the source's own storage and stays valid until the next read, seek,
     // skip, or peek on it. A file source grows its window to hold `count` bytes when they do not
     // fit, so a caller bounds `count` to bound its memory.
-    mtd peek(count: u64)->const [..] u8 fail
+    mtd peek(count: u64)->[..] const u8 fail
     {
         if count > .remaining()
         {
@@ -338,7 +338,7 @@ impl ByteSource
 
     private mtd readFileExact(buffer: [..] u8) fail
     {
-        if not (try .stream.readFileRangeTrackingPosition(.cursor, buffer, &.filePosition))
+        if not (try .stream.readFileRangeTrackingPosition(.cursor, buffer, ref .filePosition))
         {
             fail InvalidFormatError{"byte source ends before the requested bytes"}
         }

@@ -9,8 +9,8 @@ func columnsWindow(host: *Testing.HeadlessHost)->*ViewerWindow
 {
     host.setup(ViewerWindow.MinWidth, 560)
     shipFrame(host)
-    registerAppStrings(&host.app.resources)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     let explorer = Explorer.create(window.documentPanel, window)
@@ -30,7 +30,7 @@ func columnsWindow(host: *Testing.HeadlessHost)->*ViewerWindow
                           lines: 36, attempted: true})
 
     // Dates a year apart from today would drift with the clock; these are far in the past.
-    for &entry in explorer.entries
+    for ref entry in explorer.entries
     {
         entry.when        = {year: 2020, month: 3, day: 14, hour: 9, minute: 5}
         entry.createdWhen = {year: 2019, month: 6, day: 15, hour: 10, minute: 30}
@@ -58,7 +58,7 @@ func columnsWindow(host: *Testing.HeadlessHost)->*ViewerWindow
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = columnsWindow(&host)
+    let window   = columnsWindow(ref host)
     let explorer = unwrap window.explorer
     defer host.shutdown()
     let text = appStrings()
@@ -66,7 +66,7 @@ func columnsWindow(host: *Testing.HeadlessHost)->*ViewerWindow
     Swag.require(explorer.list.header.itemAt(5).name.text == text.explore_Dimensions)
     Swag.require(explorer.list.header.itemAt(6).name.text == text.explore_LinesColumn)
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "explorer.columns.encre")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.columns.encre")
 }
 
 // The view options offer the columns as checkable commands, in Papier.
@@ -74,35 +74,35 @@ func columnsWindow(host: *Testing.HeadlessHost)->*ViewerWindow
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = columnsWindow(&host)
+    let window   = columnsWindow(ref host)
     let explorer = unwrap window.explorer
     defer host.shutdown()
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
     var rendered: u32
-    host.app.sigFrame += func|host = &host, rendered = &rendered|(_)
+    host.app.sigFrame += func|host = ref host, rendered = ref rendered|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if not sheet or rendered[] == 2
+        if not sheet or deref rendered == 2
         {
             return
         }
 
         host.finishAnimations()
-        if rendered[] == 0
+        if deref rendered == 0
         {
             Swag.require(sheet.activateRow(appStrings().explore_Columns))
             host.finishAnimations()
         }
         else
         {
-            var image = host.render(&host.surfaceWnd)
-            Pixel.Testing.assertImageGolden(&image, "explorer.columns.options.paper")
+            var image = host.render(ref host.surfaceWnd)
+            Pixel.Testing.assertImageGolden(ref image, "explorer.columns.options.paper")
             sheet.close()
         }
 
-        rendered[] += 1
+        deref rendered += 1
     }
 
     explorer.showModeMenu()

@@ -4,10 +4,10 @@ namespace __LinuxRT
 {
     struct ImageInfo
     {
-        path:          const [*] u8?
-        base:          *void?
-        symbol:        const [*] u8?
-        symbolAddress: *void?
+        path:          maybe [*] const u8
+        base:          maybe *void
+        symbol:        maybe [*] const u8
+        symbolAddress: maybe *void
     }
 
     struct CpuFeature
@@ -18,20 +18,20 @@ namespace __LinuxRT
 
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
-        func dladdr(address: const *void, info: *ImageInfo)->s32
-        func malloc(size: u64)->*void?
-        func free(address: *void?)
-        func __x86_get_cpuid_feature_leaf(index: u32)->const *CpuFeature
+        func dladdr(address: *const void, info: *ImageInfo)->s32
+        func malloc(size: u64)->maybe *void
+        func free(address: maybe *void)
+        func __x86_get_cpuid_feature_leaf(index: u32)->*const CpuFeature
     }
 }
 
 // glibc's active mask includes the operating system's enabled XSAVE/YMM state.
 func __hostHasAvx2()->bool => (__LinuxRT.__x86_get_cpuid_feature_leaf(1).active[1] & (1_u32 << 5)) != 0
 
-func __hostImageBaseForAddress(address: *void)->*void?
+func __hostImageBaseForAddress(address: *void)->maybe *void
 {
     var image: __LinuxRT.ImageInfo
-    return __LinuxRT.dladdr(address, &image) != 0 ? image.base : null
+    return __LinuxRT.dladdr(address, ref image) != 0 ? image.base : null
 }
 
 private struct LinuxElfHeader
@@ -68,26 +68,26 @@ private struct LinuxElfSection
 
 private struct LinuxDebugImage
 {
-    next:    *LinuxDebugImage?
+    next:    maybe *LinuxDebugImage
     base:    *void
     section: [*] u8
     size:    u64
 }
 
-private var linuxDebugImages: *LinuxDebugImage?
+private var linuxDebugImages: maybe *LinuxDebugImage
 private var linuxDebugMutex:  MutexRW
 
-func __hostAllocateDebugImage()->*SwagDebugImage? => cast(*SwagDebugImage?, __LinuxRT.malloc(#sizeof(SwagDebugImage)))
+func __hostAllocateDebugImage()->maybe *SwagDebugImage => cast(maybe *SwagDebugImage, __LinuxRT.malloc(#sizeof(SwagDebugImage)))
 
 #[Swag.Safety(.ValueBorrow, false)]
-private func __linuxFindDebugSection(mapping: *void, length: u64, size: *u64)->[*] u8?
+private func __linuxFindDebugSection(mapping: *void, length: u64, size: *u64)->maybe [*] u8
 {
     if length < #sizeof(LinuxElfHeader)
     {
         return null
     }
 
-    let header = cast(const *LinuxElfHeader, mapping)
+    let header = cast(*const LinuxElfHeader, mapping)
     if header.identity[0] != 0x7F or
        header.identity[1] != 'E' or
        header.identity[2] != 'L' or
@@ -113,8 +113,8 @@ private func __linuxFindDebugSection(mapping: *void, length: u64, size: *u64)->[
     }
 
     let bytes    = cast([*] u8, mapping)
-    let sections = cast(const [*] LinuxElfSection, &bytes[header.sectionOffset])
-    let names    = &sections[header.sectionNames]
+    let sections = cast([*] const LinuxElfSection, ref bytes[header.sectionOffset])
+    let names    = ref sections[header.sectionNames]
     if names.size > length or names.offset > length - names.size or names.size < 9
     {
         return null
@@ -122,13 +122,13 @@ private func __linuxFindDebugSection(mapping: *void, length: u64, size: *u64)->[
 
     for index in header.sectionCount
     {
-        let section = &sections[index]
+        let section = ref sections[index]
         if section.name > names.size - 9
         {
             continue
         }
 
-        if Swag.memcmp(&bytes[names.offset + section.name], ".swagdbg".buffer, 9) != 0
+        if Swag.memcmp(ref bytes[names.offset + section.name], ".swagdbg".buffer, 9) != 0
         {
             continue
         }
@@ -141,8 +141,8 @@ private func __linuxFindDebugSection(mapping: *void, length: u64, size: *u64)->[
             return null
         }
 
-        size[] = section.size
-        return &bytes[section.offset]
+        deref size = section.size
+        return ref bytes[section.offset]
     }
 
     return null
@@ -151,9 +151,9 @@ private func __linuxFindDebugSection(mapping: *void, length: u64, size: *u64)->[
 // The ELF section table need not be loaded by the dynamic linker. Read it from the actual
 // owning image, and retain successful mappings so names returned by symbolization stay valid.
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostDebugSection(base: *void, size: *u64)->[*] u8?
+func __hostDebugSection(base: *void, size: *u64)->maybe [*] u8
 {
-    size[] = 0
+    deref size = 0
     linuxDebugMutex.lock()
     defer linuxDebugMutex.unlock()
     var known = linuxDebugImages
@@ -161,7 +161,7 @@ func __hostDebugSection(base: *void, size: *u64)->[*] u8?
     {
         if known.base == base
         {
-            size[] = known.size
+            deref size = known.size
             return known.section
         }
 
@@ -169,7 +169,7 @@ func __hostDebugSection(base: *void, size: *u64)->[*] u8?
     }
 
     var image: __LinuxRT.ImageInfo
-    if __LinuxRT.dladdr(base, &image) == 0 or not image.path
+    if __LinuxRT.dladdr(base, ref image) == 0 or not image.path
     {
         return null
     }
@@ -195,7 +195,7 @@ func __hostDebugSection(base: *void, size: *u64)->[*] u8?
     }
 
     var sectionSize: u64
-    let section = __linuxFindDebugSection(mapping, length, &sectionSize)
+    let section = __linuxFindDebugSection(mapping, length, ref sectionSize)
     if not section
     {
         discard __LinuxRT.munmap(mapping, length)
@@ -210,16 +210,16 @@ func __hostDebugSection(base: *void, size: *u64)->[*] u8?
     }
 
     let record = cast(*LinuxDebugImage, memory)
-    record[]         = LinuxDebugImage{next: linuxDebugImages, base: base, section: section, size: sectionSize}
+    deref record         = LinuxDebugImage{next: linuxDebugImages, base: base, section: section, size: sectionSize}
     linuxDebugImages = record
-    size[]           = sectionSize
+    deref size           = sectionSize
     return section
 }
 
 // Expand the packed table on first use. Version 1 remains a view of the image.
-func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSize: *u64)->[*] u8?
+func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSize: *u64)->maybe [*] u8
 {
-    decodedSize[] = 0
+    deref decodedSize = 0
     if sectionSize < 16 or sectionSize > 0xFFFF_FFFF or Swag.__dbgU32(section, 0) != 0x4244_5753
     {
         return null
@@ -228,7 +228,7 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSize: *u
     let version = Swag.__dbgU32(section, 4)
     if version == 1
     {
-        decodedSize[] = sectionSize
+        deref decodedSize = sectionSize
         return section
     }
 
@@ -238,7 +238,7 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSize: *u
         return null
     }
 
-    let decoded = cast([*] u8?, __LinuxRT.malloc(packed.decodedSize))
+    let decoded = cast(maybe [*] u8, __LinuxRT.malloc(packed.decodedSize))
     if not decoded
     {
         return null
@@ -250,11 +250,11 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSize: *u
         return null
     }
 
-    decodedSize[] = packed.decodedSize
+    deref decodedSize = packed.decodedSize
     return decoded
 }
 
-func __hostReleaseDecodedDebugSection(section: [*] u8?)
+func __hostReleaseDecodedDebugSection(section: maybe [*] u8)
 {
     __LinuxRT.free(section)
 }

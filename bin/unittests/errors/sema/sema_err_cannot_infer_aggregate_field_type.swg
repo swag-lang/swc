@@ -9,7 +9,7 @@ enum InferEnum
 // A minimal generic container with overloaded 'add' methods, reproducing the deferred-
 // argument situation of 'Array!{T}.add()' without importing Core. The overload set forces
 // the call argument's type to be deferred until an overload is selected.
-struct(T) InferBox
+struct InferBox!{T}
 {
     items: [1] T
 }

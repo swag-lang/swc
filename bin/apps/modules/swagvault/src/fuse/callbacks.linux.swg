@@ -10,7 +10,7 @@ namespace Fuse
     // Unsupported chmod/chown requests fail instead of claiming to have persisted metadata.
     const UnixEpoch = 116_444_736_000_000_000_u64
 
-    func statusFromError(err: any?)->s32
+    func statusFromError(err: maybe any)->s32
     {
         if err is Error as error
         {
@@ -33,7 +33,7 @@ namespace Fuse
         return -Linux.EIO
     }
 
-    func pathString(path: const [*] u8?)->string fail
+    func pathString(path: maybe [*] const u8)->string fail
     {
         if not path
         {
@@ -61,9 +61,9 @@ namespace Fuse
         return result
     }
 
-    func lookup(owner: *MountedVolume, path: const [*] u8?, info: *Linux.fuse_file_info?)->*Node fail
+    func lookup(owner: *MountedVolume, path: maybe [*] const u8, info: maybe *Linux.fuse_file_info)->*Node fail
     {
-        var node: *Node?
+        var node: maybe *Node
         if info and info.fh
         {
             node = owner.volume.nodeById(info.fh)
@@ -81,7 +81,7 @@ namespace Fuse
         return node
     }
 
-    func mode(node: const *Node)->u32
+    func mode(node: *const Node)->u32
     {
         let base = node.isDirectory() ? Linux.S_IFDIR | 0x1C0 : Linux.S_IFREG | 0x180
         return (node.attributes & FileAttributeReadOnly) != 0 ? base & ~Linux.S_IWUSR : base
@@ -123,7 +123,7 @@ namespace Fuse
             return -Linux.EOVERFLOW
         }
 
-        output[]        = {}
+        deref output        = {}
         output.st_ino   = node.id
         output.st_mode  = mode(node)
         output.st_nlink = node.isDirectory() ? 2 : 1
@@ -160,7 +160,7 @@ namespace Fuse
 
     func writableVolume(owner: *MountedVolume)->s32
     {
-        discard catch owner.volume.requireWritable() { return statusFromError(Swag.err) }
+        discard catch owner.volume.requireWritable() as e { return statusFromError(e) }
         return 0
     }
 
@@ -180,7 +180,7 @@ namespace Fuse
         return 0
     }
 
-    func writableParent(owner: *MountedVolume, parent: *Node?)->s32
+    func writableParent(owner: *MountedVolume, parent: maybe *Node)->s32
     {
         if not parent
         {
@@ -215,29 +215,29 @@ namespace Fuse
     {
         if not owner.volume.readOnly and owner.volume.dirty
         {
-            catch owner.volume.commit() { return statusFromError(Swag.err) }
+            catch owner.volume.commit() as e { return statusFromError(e) }
         }
 
         return 0
     }
 
-    func callbackGetattr(owner: *MountedVolume, path: const [*] u8, output: *Linux.stat, info: *Linux.fuse_file_info?)->s32
+    func callbackGetattr(owner: *MountedVolume, path: [*] const u8, output: *Linux.stat, info: maybe *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        let node = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, info) as e { return statusFromError(e) }
         return fillStat(owner, node, output)
     }
 
     #[Swag.CallingConvention(.C)]
-    private func getattr(path: const [*] u8, output: *Linux.stat, info: *Linux.fuse_file_info?)->s32
+    private func getattr(path: [*] const u8, output: *Linux.stat, info: maybe *Linux.fuse_file_info)->s32
         => callbackGetattr(current(), path, output, info)
 
-    func callbackMkdir(owner: *MountedVolume, path: const [*] u8, permissions: u32)->s32
+    func callbackMkdir(owner: *MountedVolume, path: [*] const u8, permissions: u32)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let value        = catch pathString(path) { return statusFromError(Swag.err) }
+        let value        = catch pathString(path) as e { return statusFromError(e) }
         let parentStatus = writableParentPath(owner, value)
         if parentStatus
         {
@@ -246,15 +246,15 @@ namespace Fuse
 
         // Creation projects the requested mode into the documented private owner namespace.
         let attributes = (permissions & Linux.S_IWUSR) == 0 ? FileAttributeReadOnly : 0_u32
-        discard catch owner.volume.createNode(value, true, attributes, "") { return statusFromError(Swag.err) }
+        discard catch owner.volume.createNode(value, true, attributes, "") as e { return statusFromError(e) }
         return 0
     }
 
     #[Swag.CallingConvention(.C)]
-    private func mkdir(path: const [*] u8, permissions: u32)->s32
+    private func mkdir(path: [*] const u8, permissions: u32)->s32
         => callbackMkdir(current(), path, permissions)
 
-    func callbackCreate(owner: *MountedVolume, path: const [*] u8, permissions: u32, info: *Linux.fuse_file_info)->s32
+    func callbackCreate(owner: *MountedVolume, path: [*] const u8, permissions: u32, info: *Linux.fuse_file_info)->s32
     {
         owner.activity.mutex.lock()
         defer owner.activity.mutex.unlock()
@@ -265,7 +265,7 @@ namespace Fuse
 
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let value        = catch pathString(path) { return statusFromError(Swag.err) }
+        let value        = catch pathString(path) as e { return statusFromError(e) }
         let parentStatus = writableParentPath(owner, value)
         if parentStatus
         {
@@ -273,16 +273,16 @@ namespace Fuse
         }
 
         let attributes = (permissions & Linux.S_IWUSR) == 0 ? FileAttributeReadOnly : 0_u32
-        info.fh = catch owner.volume.createNode(value, false, attributes, "") { return statusFromError(Swag.err) }
+        info.fh = catch owner.volume.createNode(value, false, attributes, "") as e { return statusFromError(e) }
         owner.activity.handles += 1
         return 0
     }
 
     #[Swag.CallingConvention(.C)]
-    private func create(path: const [*] u8, permissions: u32, info: *Linux.fuse_file_info)->s32
+    private func create(path: [*] const u8, permissions: u32, info: *Linux.fuse_file_info)->s32
         => callbackCreate(current(), path, permissions, info)
 
-    func callbackOpen(owner: *MountedVolume, path: const [*] u8, info: *Linux.fuse_file_info)->s32
+    func callbackOpen(owner: *MountedVolume, path: [*] const u8, info: *Linux.fuse_file_info)->s32
     {
         owner.activity.mutex.lock()
         defer owner.activity.mutex.unlock()
@@ -293,7 +293,7 @@ namespace Fuse
 
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        let node = catch lookup(owner, path, null) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, null) as e { return statusFromError(e) }
         if node.isDirectory()
         {
             return -Linux.EISDIR
@@ -314,10 +314,10 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func open(path: const [*] u8, info: *Linux.fuse_file_info)->s32
+    private func open(path: [*] const u8, info: *Linux.fuse_file_info)->s32
         => callbackOpen(current(), path, info)
 
-    func callbackOpendir(owner: *MountedVolume, path: const [*] u8, info: *Linux.fuse_file_info)->s32
+    func callbackOpendir(owner: *MountedVolume, path: [*] const u8, info: *Linux.fuse_file_info)->s32
     {
         owner.activity.mutex.lock()
         defer owner.activity.mutex.unlock()
@@ -328,7 +328,7 @@ namespace Fuse
 
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        let node = catch lookup(owner, path, null) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, null) as e { return statusFromError(e) }
         if not node.isDirectory()
         {
             return -Linux.ENOTDIR
@@ -356,18 +356,18 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func release(_: const [*] u8?, info: *Linux.fuse_file_info)->s32
+    private func release(_: maybe [*] const u8, info: *Linux.fuse_file_info)->s32
         => callbackRelease(current(), info)
 
     #[Swag.CallingConvention(.C)]
-    private func opendir(path: const [*] u8, info: *Linux.fuse_file_info)->s32
+    private func opendir(path: [*] const u8, info: *Linux.fuse_file_info)->s32
         => callbackOpendir(current(), path, info)
 
-    func callbackRead(owner: *MountedVolume, path: const [*] u8?, buffer: [*] u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
+    func callbackRead(owner: *MountedVolume, path: maybe [*] const u8, buffer: [*] u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, info) as e { return statusFromError(e) }
         if offset < 0 or size > cast(u64, Swag.S32.Max)
         {
             return -Linux.EINVAL
@@ -378,19 +378,19 @@ namespace Fuse
             return -Linux.EISDIR
         }
 
-        let count = catch owner.volume.readNode(node.id, cast(u64, offset), Swag.makeSlice(buffer, size)) { return statusFromError(Swag.err) }
+        let count = catch owner.volume.readNode(node.id, cast(u64, offset), Swag.makeSlice(buffer, size)) as e { return statusFromError(e) }
         return cast(s32, count)
     }
 
     #[Swag.CallingConvention(.C)]
-    private func read(path: const [*] u8?, buffer: [*] u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
+    private func read(path: maybe [*] const u8, buffer: [*] u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
         => callbackRead(current(), path, buffer, size, offset, info)
 
-    func callbackWrite(owner: *MountedVolume, path: const [*] u8?, buffer: const [*] u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
+    func callbackWrite(owner: *MountedVolume, path: maybe [*] const u8, buffer: [*] const u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, info) as e { return statusFromError(e) }
         if offset < 0 or size > cast(u64, Swag.S32.Max)
         {
             return -Linux.EINVAL
@@ -432,19 +432,19 @@ namespace Fuse
             }
         }
 
-        let count = catch owner.volume.writeNode(node.id, cast(u64, offset), Swag.makeSlice(buffer, size), writeToEnd, false) { return statusFromError(Swag.err) }
+        let count = catch owner.volume.writeNode(node.id, cast(u64, offset), Swag.makeSlice(buffer, size), writeToEnd, false) as e { return statusFromError(e) }
         return cast(s32, count)
     }
 
     #[Swag.CallingConvention(.C)]
-    private func write(path: const [*] u8?, buffer: const [*] u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
+    private func write(path: maybe [*] const u8, buffer: [*] const u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
         => callbackWrite(current(), path, buffer, size, offset, info)
 
-    func callbackTruncate(owner: *MountedVolume, path: const [*] u8?, size: s64, info: *Linux.fuse_file_info?)->s32
+    func callbackTruncate(owner: *MountedVolume, path: maybe [*] const u8, size: s64, info: maybe *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, info) as e { return statusFromError(e) }
         if size < 0
         {
             return -Linux.EINVAL
@@ -461,19 +461,19 @@ namespace Fuse
             return status
         }
 
-        catch owner.volume.resizeNode(node.id, cast(u64, size)) { return statusFromError(Swag.err) }
+        catch owner.volume.resizeNode(node.id, cast(u64, size)) as e { return statusFromError(e) }
         return commit(owner)
     }
 
     #[Swag.CallingConvention(.C)]
-    private func truncate(path: const [*] u8?, size: s64, info: *Linux.fuse_file_info?)->s32
+    private func truncate(path: maybe [*] const u8, size: s64, info: maybe *Linux.fuse_file_info)->s32
         => callbackTruncate(current(), path, size, info)
 
-    func callbackUnlink(owner: *MountedVolume, path: const [*] u8)->s32
+    func callbackUnlink(owner: *MountedVolume, path: [*] const u8)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node = catch lookup(owner, path, null) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, null) as e { return statusFromError(e) }
         if node.isDirectory()
         {
             return -Linux.EISDIR
@@ -485,19 +485,19 @@ namespace Fuse
             return parentStatus
         }
 
-        catch owner.volume.deleteNode(node.id) { return statusFromError(Swag.err) }
+        catch owner.volume.deleteNode(node.id) as e { return statusFromError(e) }
         return 0
     }
 
     #[Swag.CallingConvention(.C)]
-    private func unlink(path: const [*] u8)->s32
+    private func unlink(path: [*] const u8)->s32
         => callbackUnlink(current(), path)
 
-    func callbackRmdir(owner: *MountedVolume, path: const [*] u8)->s32
+    func callbackRmdir(owner: *MountedVolume, path: [*] const u8)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node = catch lookup(owner, path, null) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, null) as e { return statusFromError(e) }
         if not node.isDirectory()
         {
             return -Linux.ENOTDIR
@@ -509,15 +509,15 @@ namespace Fuse
             return parentStatus
         }
 
-        catch owner.volume.deleteNode(node.id) { return statusFromError(Swag.err) }
+        catch owner.volume.deleteNode(node.id) as e { return statusFromError(e) }
         return 0
     }
 
     #[Swag.CallingConvention(.C)]
-    private func rmdir(path: const [*] u8)->s32
+    private func rmdir(path: [*] const u8)->s32
         => callbackRmdir(current(), path)
 
-    func callbackRename(owner: *MountedVolume, path: const [*] u8, destination: const [*] u8, flags: u32)->s32
+    func callbackRename(owner: *MountedVolume, path: [*] const u8, destination: [*] const u8, flags: u32)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
@@ -526,8 +526,8 @@ namespace Fuse
             return -Linux.EINVAL
         }
 
-        let node  = catch lookup(owner, path, null) { return statusFromError(Swag.err) }
-        let value = catch pathString(destination) { return statusFromError(Swag.err) }
+        let node  = catch lookup(owner, path, null) as e { return statusFromError(e) }
+        let value = catch pathString(destination) as e { return statusFromError(e) }
         let sourceParentStatus = writableParent(owner, owner.volume.nodeById(node.parentId))
         if sourceParentStatus
         {
@@ -554,15 +554,15 @@ namespace Fuse
             }
         }
 
-        catch owner.volume.renameNode(node.id, value, (flags & 1) == 0) { return statusFromError(Swag.err) }
+        catch owner.volume.renameNode(node.id, value, (flags & 1) == 0) as e { return statusFromError(e) }
         return 0
     }
 
     #[Swag.CallingConvention(.C)]
-    private func rename(path: const [*] u8, destination: const [*] u8, flags: u32)->s32
+    private func rename(path: [*] const u8, destination: [*] const u8, flags: u32)->s32
         => callbackRename(current(), path, destination, flags)
 
-    func callbackFlush(owner: *MountedVolume, _: const [*] u8?, _: *Linux.fuse_file_info)->s32
+    func callbackFlush(owner: *MountedVolume, _: maybe [*] const u8, _: *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
@@ -570,10 +570,10 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func flush(path: const [*] u8?, info: *Linux.fuse_file_info)->s32
+    private func flush(path: maybe [*] const u8, info: *Linux.fuse_file_info)->s32
         => callbackFlush(current(), path, info)
 
-    func callbackFsync(owner: *MountedVolume, _: const [*] u8?, _: s32, _: *Linux.fuse_file_info)->s32
+    func callbackFsync(owner: *MountedVolume, _: maybe [*] const u8, _: s32, _: *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
@@ -581,14 +581,14 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func fsync(path: const [*] u8?, dataOnly: s32, info: *Linux.fuse_file_info)->s32
+    private func fsync(path: maybe [*] const u8, dataOnly: s32, info: *Linux.fuse_file_info)->s32
         => callbackFsync(current(), path, dataOnly, info)
 
-    func callbackStatfs(owner: *MountedVolume, _: const [*] u8, output: *Linux.statvfs)->s32
+    func callbackStatfs(owner: *MountedVolume, _: [*] const u8, output: *Linux.statvfs)->s32
     {
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        output[]         = {}
+        deref output         = {}
         output.f_bsize   = BlockSize
         output.f_frsize  = BlockSize
         output.f_blocks  = owner.volume.totalBytes() / BlockSize
@@ -600,14 +600,14 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func statfs(path: const [*] u8, output: *Linux.statvfs)->s32
+    private func statfs(path: [*] const u8, output: *Linux.statvfs)->s32
         => callbackStatfs(current(), path, output)
 
-    func callbackAccess(owner: *MountedVolume, path: const [*] u8, requested: s32)->s32
+    func callbackAccess(owner: *MountedVolume, path: [*] const u8, requested: s32)->s32
     {
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        let node = catch lookup(owner, path, null) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, null) as e { return statusFromError(e) }
         if (requested & 2) != 0
         {
             let status = writable(owner, node)
@@ -626,14 +626,14 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func access(path: const [*] u8, requested: s32)->s32
+    private func access(path: [*] const u8, requested: s32)->s32
         => callbackAccess(current(), path, requested)
 
-    func callbackChmod(owner: *MountedVolume, path: const [*] u8?, permissions: u32, info: *Linux.fuse_file_info?)->s32
+    func callbackChmod(owner: *MountedVolume, path: maybe [*] const u8, permissions: u32, info: maybe *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node         = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node         = catch lookup(owner, path, info) as e { return statusFromError(e) }
         let volumeStatus = writableVolume(owner)
         if volumeStatus
         {
@@ -661,14 +661,14 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func chmod(path: const [*] u8?, permissions: u32, info: *Linux.fuse_file_info?)->s32
+    private func chmod(path: maybe [*] const u8, permissions: u32, info: maybe *Linux.fuse_file_info)->s32
         => callbackChmod(current(), path, permissions, info)
 
-    func callbackChown(owner: *MountedVolume, path: const [*] u8?, uid: u32, gid: u32, info: *Linux.fuse_file_info?)->s32
+    func callbackChown(owner: *MountedVolume, path: maybe [*] const u8, uid: u32, gid: u32, info: maybe *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        discard catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        discard catch lookup(owner, path, info) as e { return statusFromError(e) }
         let volumeStatus = writableVolume(owner)
         if volumeStatus
         {
@@ -684,14 +684,14 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func chown(path: const [*] u8?, uid: u32, gid: u32, info: *Linux.fuse_file_info?)->s32
+    private func chown(path: maybe [*] const u8, uid: u32, gid: u32, info: maybe *Linux.fuse_file_info)->s32
         => callbackChown(current(), path, uid, gid, info)
 
-    func callbackUtimens(owner: *MountedVolume, path: const [*] u8?, times: const [*] Linux.timespec?, info: *Linux.fuse_file_info?)->s32
+    func callbackUtimens(owner: *MountedVolume, path: maybe [*] const u8, times: maybe [*] const Linux.timespec, info: maybe *Linux.fuse_file_info)->s32
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
-        let node         = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node         = catch lookup(owner, path, info) as e { return statusFromError(e) }
         let volumeStatus = writableVolume(owner)
         if volumeStatus
         {
@@ -699,8 +699,8 @@ namespace Fuse
         }
 
         let now        = volumeTimeNow()
-        let accessTime = times ? catch volumeTime(times[0], node.lastAccessTime) { return statusFromError(Swag.err) } : now
-        let writeTime  = times ? catch volumeTime(times[1], node.lastWriteTime) { return statusFromError(Swag.err) } : now
+        let accessTime = times ? catch volumeTime(times[0], node.lastAccessTime) as e { return statusFromError(e) } : now
+        let writeTime  = times ? catch volumeTime(times[1], node.lastWriteTime) as e { return statusFromError(e) } : now
         if times and times[0].tv_nsec == Linux.UTIME_OMIT and times[1].tv_nsec == Linux.UTIME_OMIT
         {
             return 0
@@ -714,14 +714,14 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func utimens(path: const [*] u8?, times: const [*] Linux.timespec?, info: *Linux.fuse_file_info?)->s32
+    private func utimens(path: maybe [*] const u8, times: maybe [*] const Linux.timespec, info: maybe *Linux.fuse_file_info)->s32
         => callbackUtimens(current(), path, times, info)
 
-    func callbackReaddir(owner: *MountedVolume, path: const [*] u8, buffer: *void, fill: Linux.fuse_fill_dir_fn, offset: s64, info: *Linux.fuse_file_info, _: s32)->s32
+    func callbackReaddir(owner: *MountedVolume, path: [*] const u8, buffer: *void, fill: Linux.fuse_fill_dir_fn, offset: s64, info: *Linux.fuse_file_info, _: s32)->s32
     {
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        let node = catch lookup(owner, path, info) { return statusFromError(Swag.err) }
+        let node = catch lookup(owner, path, info) as e { return statusFromError(e) }
         if not node.isDirectory()
         {
             return -Linux.ENOTDIR
@@ -733,8 +733,8 @@ namespace Fuse
         }
 
         var attributes: Linux.stat
-        discard fillStat(owner, node, &attributes)
-        if offset < 1 and fill(buffer, ".".buffer, &attributes, 1, 0) != 0
+        discard fillStat(owner, node, ref attributes)
+        if offset < 1 and fill(buffer, ".".buffer, ref attributes, 1, 0) != 0
         {
             return 0
         }
@@ -742,10 +742,10 @@ namespace Fuse
         let parent = owner.volume.nodeById(node.parentId)
         if parent
         {
-            discard fillStat(owner, parent, &attributes)
+            discard fillStat(owner, parent, ref attributes)
         }
 
-        if offset < 2 and fill(buffer, "..".buffer, &attributes, 2, 0) != 0
+        if offset < 2 and fill(buffer, "..".buffer, ref attributes, 2, 0) != 0
         {
             return 0
         }
@@ -754,7 +754,7 @@ namespace Fuse
         var cookie = cast(u64, Math.max(offset, 2_s64))
         for
         {
-            var next: *Node?
+            var next: maybe *Node
             var child = owner.volume.firstChild(node.id)
             while child
             {
@@ -778,8 +778,8 @@ namespace Fuse
             }
 
             cookie = next.id + 2
-            discard fillStat(owner, next, &attributes)
-            if fill(buffer, unwrap next.name.buffer, &attributes, cast(s64, cookie), 0) != 0
+            discard fillStat(owner, next, ref attributes)
+            if fill(buffer, unwrap next.name.buffer, ref attributes, cast(s64, cookie), 0) != 0
             {
                 break
             }
@@ -789,11 +789,11 @@ namespace Fuse
     }
 
     #[Swag.CallingConvention(.C)]
-    private func readdir(path: const [*] u8, buffer: *void, fill: Linux.fuse_fill_dir_fn, offset: s64, info: *Linux.fuse_file_info, flags: s32)->s32
+    private func readdir(path: [*] const u8, buffer: *void, fill: Linux.fuse_fill_dir_fn, offset: s64, info: *Linux.fuse_file_info, flags: s32)->s32
         => callbackReaddir(current(), path, buffer, fill, offset, info, flags)
 
     #[Swag.CallingConvention(.C)]
-    private func initialize(_: *void, _: *void)->*void?
+    private func initialize(_: *void, _: *void)->maybe *void
     {
         let context = (g_Runtime!.context)()
         if not context.private_data
@@ -802,36 +802,36 @@ namespace Fuse
         }
 
         let owner = cast(*MountedVolume, context.private_data)
-        Atomic.exchange(&owner.ready, 1)
+        Atomic.exchange(ref owner.ready, 1)
         return owner
     }
 
     func makeOperations()->Linux.fuse_operations
     {
         var result: #returntype
-        result.getattr    = &getattr
-        result.mkdir      = &mkdir
-        result.create     = &create
-        result.open       = &open
-        result.opendir    = &opendir
-        result.release    = &release
-        result.releasedir = &release
-        result.read       = &read
-        result.write      = &write
-        result.truncate   = &truncate
-        result.unlink     = &unlink
-        result.rmdir      = &rmdir
-        result.rename     = &rename
-        result.flush      = &flush
-        result.fsync      = &fsync
-        result.statfs     = &statfs
-        result.access     = &access
-        result.chmod      = &chmod
-        result.chown      = &chown
-        result.utimens    = &utimens
-        result.readdir    = &readdir
-        result.fsyncdir   = &fsync
-        result.init       = &initialize
+        result.getattr    = ref getattr
+        result.mkdir      = ref mkdir
+        result.create     = ref create
+        result.open       = ref open
+        result.opendir    = ref opendir
+        result.release    = ref release
+        result.releasedir = ref release
+        result.read       = ref read
+        result.write      = ref write
+        result.truncate   = ref truncate
+        result.unlink     = ref unlink
+        result.rmdir      = ref rmdir
+        result.rename     = ref rename
+        result.flush      = ref flush
+        result.fsync      = ref fsync
+        result.statfs     = ref statfs
+        result.access     = ref access
+        result.chmod      = ref chmod
+        result.chown      = ref chown
+        result.utimens    = ref utimens
+        result.readdir    = ref readdir
+        result.fsyncdir   = ref fsync
+        result.init       = ref initialize
         return result
     }
 }

@@ -22,12 +22,12 @@ private func readIntegerBits(coder: *Mq.Decoder, contexts: *[512] Mq.Context, co
     var value: u32
     for count
     {
-        let bit = coder.read(&contexts[][context[]])
-        let old = context[]
-        context[] = ((old << 1) | bit) & 511
+        let bit = coder.read(ref (deref contexts)[deref context])
+        let old = deref context
+        deref context = ((old << 1) | bit) & 511
         if old >= 256
         {
-            context[] |= 256
+            deref context |= 256
         }
 
         value = (value << 1) | bit
@@ -43,14 +43,14 @@ private func readInteger(coder: *Mq.Decoder, contexts: *[512] Mq.Context)->s64
     const Bits = [2_u32, 4, 6, 8, 12, 32]
     const Base = [0_s64, 4, 20, 84, 340, 4436]
     var context  = 1_u32
-    let negative = readIntegerBits(coder, contexts, &context, 1)
+    let negative = readIntegerBits(coder, contexts, ref context, 1)
     var range: u32
-    while range < 5 and readIntegerBits(coder, contexts, &context, 1)
+    while range < 5 and readIntegerBits(coder, contexts, ref context, 1)
     {
         range += 1
     }
 
-    let value = Base[range] + cast(s64, readIntegerBits(coder, contexts, &context, Bits[range]))
+    let value = Base[range] + cast(s64, readIntegerBits(coder, contexts, ref context, Bits[range]))
     return negative ? (value ? -value : OutOfBand) : value
 }
 
@@ -70,13 +70,13 @@ private func symbolId(coder: *Mq.Decoder, contexts: [..] Mq.Context, bits: u32)-
     var context = 1_u32
     for bits
     {
-        context = (context << 1) | coder.read(&contexts[context])
+        context = (context << 1) | coder.read(ref contexts[context])
     }
 
     return context - (1_u32 << bits)
 }
 
-private func startTextArithmetic(bytes: const [..] u8)->Mq.Decoder fail
+private func startTextArithmetic(bytes: [..] const u8)->Mq.Decoder fail
 {
     if bytes.count < 2 or bytes[bytes.count - 2] != 0xFF or bytes[bytes.count - 1] != 0xAC
     {
@@ -93,7 +93,7 @@ private func startTextArithmetic(bytes: const [..] u8)->Mq.Decoder fail
 // The segment body includes the flags, standard template 0 or 2 adaptive coordinates, counts and MQ data.
 // The result owns the exported symbols in stream order.
 // The caller supplies its remaining decoded pixel budget, which decreases only on success.
-public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->Array!{SymbolBitmap} fail
+public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64)->Array!{SymbolBitmap} fail
 {
     if segment.count < 2
     {
@@ -134,12 +134,12 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
     var bitmapContexts: Array!{Mq.Context}
     bitmapContexts.resize(template == 0 ? 65_536 : 1_024)
     var heights, widths, exportRuns: [512] Mq.Context
-    let available = Math.min(pixelBudget[], DecodeOptions{}.maxPixels)
+    let available = Math.min(deref pixelBudget, DecodeOptions{}.maxPixels)
     var remaining = available
     var height: s64
     while bitmaps.count < count
     {
-        height += try readRequiredInteger(&coder, &heights)
+        height += try readRequiredInteger(ref coder, ref heights)
         if height <= 0 or height > Swag.S32.Max
         {
             fail InvalidFormatError{"JBIG2 dictionary symbol height is invalid"}
@@ -149,7 +149,7 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
         var width: s64
         while true
         {
-            let delta = readInteger(&coder, &widths)
+            let delta = readInteger(ref coder, ref widths)
             if delta == OutOfBand
             {
                 break
@@ -173,11 +173,11 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
             bitmap.height = cast(u32, height)
             if template == 0
             {
-                bitmap.samples = #move decodeStandardBitmap!{0}(&coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
+                bitmap.samples = #move decodeStandardBitmap!{0}(ref coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
             }
             else
             {
-                bitmap.samples = #move decodeStandardBitmap!{2}(&coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
+                bitmap.samples = #move decodeStandardBitmap!{2}(ref coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
             }
         }
 
@@ -193,7 +193,7 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
     var exportSymbols: bool
     while index < bitmaps.count
     {
-        let length = try readRequiredInteger(&coder, &exportRuns)
+        let length = try readRequiredInteger(ref coder, ref exportRuns)
         if length < 0 or cast(u64, length) > bitmaps.count - index or runs >= 2 * bitmaps.count + 1
         {
             fail InvalidFormatError{"JBIG2 symbol dictionary export runs are invalid"}
@@ -222,12 +222,12 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
         fail InvalidFormatError{"JBIG2 symbol dictionary ended without its declared symbols"}
     }
 
-    pixelBudget[] -= available - remaining
+    deref pixelBudget -= available - remaining
     return #move result
 }
 
 // The signed placement can straddle an edge of the region. Operate only on overlapping samples.
-private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol: const *SymbolBitmap, x, y: s64, op: u8)
+private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol: *const SymbolBitmap, x, y: s64, op: u8)
 {
     let left   = Math.max(0_s64, x)
     let top    = Math.max(0_s64, y)
@@ -270,7 +270,7 @@ private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol
 // A symbol can use its top-left or bottom-left corner as its reference point.
 // The result owns packed one-bit rows in top-down order, most significant bit first.
 // The caller supplies a decoded pixel budget for symbol placements. Failures leave it intact.
-public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u32, symbols: const [..] SymbolBitmap, pixelBudget: *u64)->Array!{u8} fail
+public func decodeArithmeticTextRegion(segment: [..] const u8, width, height: u32, symbols: [..] const SymbolBitmap, pixelBudget: *u64)->Array!{u8} fail
 {
     if segment.count < 8 or width > Swag.S32.Max or height > Swag.S32.Max
     {
@@ -294,7 +294,7 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
         fail InvalidFormatError{"JBIG2 text region declares an unsupported number of symbols"}
     }
 
-    for &symbol in symbols
+    for ref symbol in symbols
     {
         let stride = (cast(u64, symbol.width) + 7) / 8
         if not symbol.width or not symbol.height or stride * symbol.height != symbol.samples.count
@@ -334,26 +334,26 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
         deltaS -= 32
     }
 
-    let available = Math.min(pixelBudget[], DecodeOptions{}.maxPixels)
+    let available = Math.min(deref pixelBudget, DecodeOptions{}.maxPixels)
     var remaining = available
-    var strip     = -(try readRequiredInteger(&coder, &strips))
+    var strip     = -(try readRequiredInteger(ref coder, ref strips))
     var firstX:    s64
     var instances: u32
     while instances < count
     {
-        strip  += try readRequiredInteger(&coder, &strips)
-        firstX += try readRequiredInteger(&coder, &firstColumns)
+        strip  += try readRequiredInteger(ref coder, ref strips)
+        firstX += try readRequiredInteger(ref coder, ref firstColumns)
         var x = firstX
         while true
         {
-            let row = stripSize == 1 ? 0 : (try readRequiredInteger(&coder, &rows))
-            let id  = symbolId(&coder, ids.toSlice(), idBits)
+            let row = stripSize == 1 ? 0 : (try readRequiredInteger(ref coder, ref rows))
+            let id  = symbolId(ref coder, ids.toSlice(), idBits)
             if row < 0 or row >= stripSize or id >= symbols.count
             {
                 fail InvalidFormatError{"JBIG2 symbol strip offset or identifier is invalid"}
             }
 
-            let symbol = &symbols[id]
+            let symbol = ref symbols[id]
             let area   = cast(u64, symbol.width) * symbol.height
             if area > remaining
             {
@@ -365,7 +365,7 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
             let top     = bottomLeft ? anchorY - cast(s64, symbol.height) + 1 : anchorY
             stampSymbol(result.storage(), stride, width, height, symbol, x, top, op)
             instances += 1
-            let delta = readInteger(&coder, &columns)
+            let delta = readInteger(ref coder, ref columns)
             if delta == OutOfBand
             {
                 break
@@ -385,6 +385,6 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
         fail InvalidFormatError{"JBIG2 text region contains an early marker"}
     }
 
-    pixelBudget[] -= available - remaining
+    deref pixelBudget -= available - remaining
     return #move result
 }

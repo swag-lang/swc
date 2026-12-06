@@ -17,7 +17,7 @@ func isHigh(c: u8)->bool => c >= 200 and c <= 255
 func isLow(c: u8)->bool => c <= 31
 
 #[Swag.Optimize(true), Swag.NoInline]
-func countUpper(text: const [..] u8)->u32
+func countUpper(text: [..] const u8)->u32
 {
     var count = 0_u32
     for c in text

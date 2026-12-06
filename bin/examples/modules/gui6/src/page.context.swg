@@ -89,7 +89,7 @@ func createContextMenuPage(parent: *Wnd)
 
     let left   = createPanel(parent, "Context surface", "The menu is reusable and can be opened from the canvas or command buttons.", layout.left)
     let canvas = Wnd.create!{Wnd}(left, Math.Rectangle{18, 86, layout.left.width - 36, layout.left.height - 104})
-    canvas.hookOnEvent = &onContextCanvasEvent
+    canvas.hookOnEvent = ref onContextCanvasEvent
 
     let right = createPanel(parent,
                             "Launch points",

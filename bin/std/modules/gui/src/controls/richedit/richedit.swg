@@ -48,7 +48,7 @@ struct RichEditCtrl
         tabSize:                  s32 = 4                      // Tab width in spaces; values below one act as one.
         marginLeft:               f32                          // Blank space between the view and the left text edge.
         marginRight:              f32                          // Blank space between the right text edge and the view.
-        lexer:                    IRichEditLexer?              // Optional lexer responsible for assigning style indices.
+        lexer:                    maybe IRichEditLexer              // Optional lexer responsible for assigning style indices.
         form  = RichEditForm.RichEditCtrl                      // Current theme treatment.
         sigIsReadOnly:            SigArray!{func||(*bool)}     // Lets owners impose read-only state in addition to `flags`.
         sigChanged:               SigArray!{func||(*Wnd)}      // Emitted after document content changes.
@@ -228,7 +228,7 @@ private impl RichEditCtrl
     #[Swag.Discardable]
     mtd newLine(index: u64)->*RichEditLine
     {
-        var p: *RichEditLine?
+        var p: maybe *RichEditLine
 
         if .freeLines.count
         {
@@ -340,7 +340,7 @@ impl RichEditCtrl
 {
     // Creates a rich-text editor as a child of the requested window.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*RichEditCtrl
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*RichEditCtrl
     {
         var pos = position
         if pos.height == 0
@@ -446,7 +446,7 @@ impl RichEditCtrl
     mtd isReadOnly()->bool
     {
         var ro = false
-        .sigIsReadOnly.call(&ro)
+        .sigIsReadOnly.call(ref ro)
         return ro or .flags.has(.ReadOnly)
     }
 
@@ -667,7 +667,7 @@ impl RichEditCtrl
             return
         }
 
-        var prev, cur, next: *RichEditLine?
+        var prev, cur, next: maybe *RichEditLine
         for i in .lines.count
         {
             cur  = unwrap .lines[i]

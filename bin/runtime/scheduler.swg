@@ -24,9 +24,9 @@ const MaxObservers = 64_u32
 #[Swag.DynCast]
 struct WorkNode
 {
-    entry:      (func(*WorkNode))?     // Runs the work. Set by the owner before submission.
-    next:       *WorkNode?             // Next node in the scheduler's ready stack.
-    previous:   *WorkNode?             // Previous ready node; permits a joined target to be removed in constant time.
+    entry:      maybe func(*WorkNode)     // Runs the work. Set by the owner before submission.
+    next:       maybe *WorkNode             // Next node in the scheduler's ready stack.
+    previous:   maybe *WorkNode             // Previous ready node; permits a joined target to be removed in constant time.
     state:      AtomicValue!{u32}      // One of the work states below.
     background: bool                   // Uses the background FIFO and its shared admission budget.
 }
@@ -54,8 +54,8 @@ internal func isWorkPending(state: u32)->bool => state == WorkStateQueued or sta
 #[Swag.NoDoc]
 struct Worker
 {
-    scheduler: *Scheduler?     // The pool this worker serves.
-    handle:    *void?          // Host thread handle, owned by the scheduler.
+    scheduler: maybe *Scheduler     // The pool this worker serves.
+    handle:    maybe *void          // Host thread handle, owned by the scheduler.
     context:   Context         // This thread's own runtime context.
 }
 
@@ -70,9 +70,9 @@ struct Scheduler
     mutex:             Mutex          // Guards the ready stack and the worker roster.
     ready:             Condition      // Wakes a worker when work is pushed.
     finished:          Condition      // Wakes completion observers and process drains.
-    head:              *WorkNode?     // Ready work, most recently submitted first.
-    backgroundHead:    *WorkNode?     // Background work, oldest first.
-    backgroundTail:    *WorkNode?
+    head:              maybe *WorkNode     // Ready work, most recently submitted first.
+    backgroundHead:    maybe *WorkNode     // Background work, oldest first.
+    backgroundTail:    maybe *WorkNode
     backgroundRunning: u32     // Claimed background nodes, guarded by the mutex.
     backgroundBudget:  BackgroundBudget
     pressureAt:        u64                   // Next host sample in monotonic ticks; guarded by the mutex.
@@ -88,7 +88,7 @@ struct Scheduler
     capacity:          u32                   // Worker slots the roster holds.
     requested:         u32                   // Worker count the program asked for, zero for automatic.
     threadLimit:       u32                   // Launch-time ceiling, zero for the normal hardware policy.
-    workers:           [*] Worker?           // The worker roster, allocated once.
+    workers:           maybe [*] Worker           // The worker roster, allocated once.
 }
 
 // The anchor key of the scheduler inside one process.
@@ -137,7 +137,7 @@ internal func schedulerInstance()->*Scheduler
         return cast(*Scheduler, known)
     }
 
-    let created = cast(*Scheduler?, __bootstrapAlloc(#sizeof(Scheduler)))
+    let created = cast(maybe *Scheduler, __bootstrapAlloc(#sizeof(Scheduler)))
     if not created
     {
         Swag.panic("cannot allocate the runtime scheduler", #curlocation)
@@ -154,7 +154,7 @@ internal func schedulerInstance()->*Scheduler
     {
         // Another artifact of this process installed the pool first. Nothing has touched this
         // candidate yet, so releasing it is enough.
-        __bootstrapFree(cast([*] void?, created))
+        __bootstrapFree(cast(maybe [*] void, created))
     }
 
     g_Scheduler.store(cast(u64, winner))
@@ -319,7 +319,7 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
         // hold its address for the life of the process.
         let capacity = schedulerWorkerTarget(MaxWorkers, hardware, sched.threadLimit)
 
-        let workers = cast([*] Worker?, __bootstrapAlloc(cast(u64, capacity) * #sizeof(Worker)))
+        let workers = cast(maybe [*] Worker, __bootstrapAlloc(cast(u64, capacity) * #sizeof(Worker)))
         if not workers
         {
             return
@@ -336,11 +336,11 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
 
     while count < target
     {
-        let worker = &sched.workers![count]
+        let worker = ref sched.workers![count]
         worker.scheduler = sched
-        prepareWorkerContext(&worker.context)
+        prepareWorkerContext(ref worker.context)
 
-        worker.handle = __hostThreadCreate(&schedulerWorkerEntry, worker)
+        worker.handle = __hostThreadCreate(ref schedulerWorkerEntry, worker)
         if not worker.handle
         {
             break
@@ -359,7 +359,7 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
 // one.
 internal func prepareWorkerContext(context: *Context)
 {
-    context[] = Swag.getContext()[]
+    deref context = deref Swag.getContext()
     context.resetThreadState()
     if let allocator = context.defaultAllocator
     {
@@ -580,7 +580,7 @@ internal func requestWork(node: *WorkNode)
 // already removed by a worker. Removing a specific target never scans unrelated queued work.
 // A targeted join bypasses admission: the caller must be able to run its own dependency even
 // while every background slot is held by an ancestor. Its body still counts until it returns.
-private func popWork(sched: *Scheduler, target: *WorkNode? = null)->*WorkNode?
+private func popWork(sched: *Scheduler, target: maybe *WorkNode = null)->maybe *WorkNode
 {
     sched.mutex.lock()
     defer sched.mutex.unlock()
@@ -655,12 +655,12 @@ internal func runPendingWork()->bool
 }
 
 #[Swag.CallingConvention(.C)]
-private func schedulerWorkerEntry(param: *void?)->u32
+private func schedulerWorkerEntry(param: maybe *void)->u32
 {
     let worker = cast(*Worker, unwrap param)
     let sched  = unwrap worker.scheduler
 
-    enterWorkerContext(&worker.context)
+    enterWorkerContext(ref worker.context)
 
     for
     {
@@ -686,19 +686,19 @@ private func schedulerWorkerEntry(param: *void?)->u32
             {
                 if sched.backgroundRunning >= sched.backgroundBudget.limit
                 {
-                    discard sched.ready.waitFor(&sched.mutex, 250)
+                    discard sched.ready.waitFor(ref sched.mutex, 250)
                 }
             }
             else
             {
-                sched.ready.wait(&sched.mutex)
+                sched.ready.wait(ref sched.mutex)
             }
         }
 
         sched.mutex.unlock()
     }
 
-    leaveWorkerContext(&worker.context)
+    leaveWorkerContext(ref worker.context)
     return 0
 }
 
@@ -846,7 +846,7 @@ internal func waitWorkChange(check: func||()->bool)
 
     while not check()
     {
-        sched.finished.wait(&sched.mutex)
+        sched.finished.wait(ref sched.mutex)
     }
 }
 
@@ -902,7 +902,7 @@ private func parkWorkObserver(node: *WorkNode, cancellable: bool)->bool
             return false
         }
 
-        sched.finished.wait(&sched.mutex)
+        sched.finished.wait(ref sched.mutex)
     }
 }
 
@@ -924,7 +924,7 @@ public func drainWork()
         sched.mutex.lock()
         if sched.accepted.load() != 0
         {
-            discard sched.finished.waitFor(&sched.mutex, 1)
+            discard sched.finished.waitFor(ref sched.mutex, 1)
         }
 
         sched.mutex.unlock()

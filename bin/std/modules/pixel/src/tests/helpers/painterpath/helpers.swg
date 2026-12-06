@@ -17,13 +17,13 @@ func strokeDarkness(size: f32, contentScale = 1.0_f32)->u64
     painter.setColorMaskFull()
     painter.setContentScale(contentScale)
     painter.clear(Color.fromArgb(Argb.White))
-    painter.drawPath(&path, Color.fromArgb(Argb.Black), size)
+    painter.drawPath(ref path, Color.fromArgb(Argb.Black), size)
     painter.end()
 
     var renderer: RenderCpu
     renderer.begin(cast(s32, (cast(f32, Side) * contentScale)), cast(s32, (cast(f32, Side) * contentScale)))
-    let render: IRenderer = &renderer
-    expect render.draw(&painter)
+    let render: IRenderer = ref renderer
+    expect render.draw(ref painter)
     render.end()
 
     let image  = renderer.surfaceImage()

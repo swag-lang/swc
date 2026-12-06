@@ -58,8 +58,8 @@ struct PtrWrap
 #test
 {
     var a: Vec2 = Vec2{x: 10, y: 20}
-    var p       = &a
-    p[] = {x: 30, y: 40}
+    var p       = ref a
+    deref p = {x: 30, y: 40}
     Swag.require(a.x == 30)
     Swag.require(a.y == 40)
 }
@@ -67,10 +67,10 @@ struct PtrWrap
 #test
 {
     var a: Vec2 = Vec2{x: 7, y: 8}
-    var px      = &a.x
-    var py      = &a.y
-    px[] = 70
-    py[] = 80
+    var px      = ref a.x
+    var py      = ref a.y
+    deref px = 70
+    deref py = 80
     Swag.require(a.x == 70)
     Swag.require(a.y == 80)
 }
@@ -128,8 +128,8 @@ struct PtrWrap
 #test
 {
     var h: Holder = Holder{count: 1, flags: Flags{a: false, b: true}}
-    var ph        = &h
-    ph[] = {count: 9, flags: {a: true, b: false}}
+    var ph        = ref h
+    deref ph = {count: 9, flags: {a: true, b: false}}
     Swag.require(h.count == 9)
     Swag.require(h.flags.a)
     Swag.require(not h.flags.b)
@@ -138,9 +138,9 @@ struct PtrWrap
 #test
 {
     var v = 123_s32
-    var wrap: PtrWrap = PtrWrap{value: &v}
-    Swag.require(wrap.value[] == 123)
-    wrap.value[] = 321
+    var wrap: PtrWrap = PtrWrap{value: ref v}
+    Swag.require(deref wrap.value == 123)
+    deref wrap.value = 321
     Swag.require(v == 321)
 }
 
@@ -148,9 +148,9 @@ struct PtrWrap
 {
     var left:  Vec2 = Vec2{x: 6, y: 9}
     var right: Vec2 = Vec2{x: 1, y: 2}
-    var pleft       = &left
-    var pright      = &right
-    pleft[] = pright[]
+    var pleft       = ref left
+    var pright      = ref right
+    deref pleft = deref pright
     Swag.require(left.x == 1)
     Swag.require(left.y == 2)
     Swag.require(right.x == 1)
@@ -170,7 +170,7 @@ struct PtrWrap
 {
     func test(x: *Vec2)->*Vec2 { return x; }
     var v: Vec2 = Vec2{x: 5, y: 10}
-    var p       = test(&v)
+    var p       = test(ref v)
     Swag.require(p.x == 5)
     Swag.require(p.y == 10)
 }

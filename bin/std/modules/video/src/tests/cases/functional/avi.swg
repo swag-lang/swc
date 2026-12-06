@@ -15,13 +15,13 @@ struct AviProbe
 }
 
 // Reads `fileName` and asserts that every probe holds.
-func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s32)
+func aviAssertProbes(fileName: string, probes: [..] const AviProbe, tolerance: s32)
 {
     var reader = expect Reader.open(videoFixturePath(fileName))
     var frame: Image
     for probe in probes
     {
-        expect reader.decodeFrameInto(&frame, probe.frame)
+        expect reader.decodeFrameInto(ref frame, probe.frame)
         videoAssertColor(frame.pixelColor(probe.x, probe.y), probe.r, probe.g, probe.b, tolerance)
     }
 }
@@ -92,11 +92,11 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     // from the first frame to the last.
     var reader = expect Reader.open(videoFixturePath("cogliati-turning-pages.avi"))
     var frame: Image
-    expect reader.decodeFrameInto(&frame, 0)
+    expect reader.decodeFrameInto(ref frame, 0)
     let storage = frame.pixels.buffer
     for index in 8_u64
     {
-        expect reader.decodeFrameInto(&frame, index * 29)
+        expect reader.decodeFrameInto(ref frame, index * 29)
     }
 
     Swag.require(frame.pixels.buffer == storage)
@@ -114,7 +114,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     const Sampled: [3] u64 = [0, 1, 9]
     for index in Sampled
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         videoAssertFixtureFrame(frame, index, tolerance: 4)
     }
 }
@@ -131,12 +131,12 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     let referenceSound = unwrap reference.audioTrack(0)
     Swag.require(sound.packetCount() == referenceSound.packetCount() and sound.sampleFrameCount() == referenceSound.sampleFrameCount())
     var decoded, expected: Array!{s16}
-    expect sound.decodePcm16(func|&decoded|(samples)
+    expect sound.decodePcm16(func|ref decoded|(samples)
     {
         decoded.add(samples)
         return true
     })
-    expect referenceSound.decodePcm16(func|&expected|(samples)
+    expect referenceSound.decodePcm16(func|ref expected|(samples)
     {
         expected.add(samples)
         return true
@@ -161,7 +161,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     expect File.writeAllBytes(path, bytes.toSlice())
 
     var rejected: Swag.Error
-    discard catch Reader.open(path) as rejected
+    discard catch Reader.open(path) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     var reader    = expect Reader.open(path, pictureOnly: true)
@@ -187,7 +187,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
         const Sampled: [3] u64 = [0, 1, 9]
         for index in Sampled
         {
-            expect reader.decodeFrameInto(&frame, index)
+            expect reader.decodeFrameInto(ref frame, index)
             videoAssertFixtureFrame(frame, index, tolerance: 4)
         }
     }
@@ -201,7 +201,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     const FrameBytes   = 37_u64 * 29 * 3
     const FrameCount   = 3_u64
 
-    func compareFrame(reader: *Reader, reference: const [..] u8, rank: u64)
+    func compareFrame(reader: *Reader, reference: [..] const u8, rank: u64)
     {
         var frame = expect reader.decodeFrame(rank)
         Swag.require(frame.width == 37 and frame.height == 29 and frame.pixelFormat == .RGB8)
@@ -227,7 +227,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
         for rank in FrameCount
         {
             Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
-            compareFrame(&reader, reference.toSlice(), rank)
+            compareFrame(ref reader, reference.toSlice(), rank)
         }
     }
 }
@@ -410,7 +410,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     aviWriteU32(bytes.toSlice(), masks + 4, 0x03E0)
     aviWriteU32(bytes.toSlice(), masks + 8, 0x7C00)
     var wrongMasks: Swag.Error
-    discard catch Reader.openMemory("rgb555-bitfields.avi", bytes.toSlice()) as wrongMasks
+    discard catch Reader.openMemory("rgb555-bitfields.avi", bytes.toSlice()) into wrongMasks
     Swag.require(wrongMasks.value() is UnsupportedFormatError)
 
     aviWriteU32(bytes.toSlice(), masks, 0xF800)
@@ -420,7 +420,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     Swag.require(formatSize == 52_u32)
     aviWriteU32(bytes.toSlice(), format + 4, formatSize - 4)
     var truncatedMasks: Swag.Error
-    discard catch Reader.openMemory("truncated-bitfields.avi", bytes.toSlice()) as truncatedMasks
+    discard catch Reader.openMemory("truncated-bitfields.avi", bytes.toSlice()) into truncatedMasks
     Swag.require(truncatedMasks.value() is UnsupportedFormatError)
 }
 
@@ -468,8 +468,8 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     let bytes  = expect File.readAllBytes(path)
     var source = ByteSource.openMemory(bytes.toSlice())
     var avi:     Avi.Decoder
-    let decoder: IDecoder = &avi
-    let info   = expect decoder.open(&source)
+    let decoder: IDecoder = ref avi
+    let info   = expect decoder.open(ref source)
     Swag.require(info.frameCount == 6)
 
     // The standard indexes mark every raw frame as a keyframe. A frame-list walk marks
@@ -523,7 +523,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     Swag.require(form >= 8 and form < bytes.count and aviHasId(bytes.toSlice(), form - 8, "RIFF"))
     aviWriteU32(bytes.toSlice(), form - 4, Swag.U32.Max)
     var invalid: Swag.Error
-    discard catch Reader.openMemory("truncated-avix.avi", bytes.toSlice()) as invalid
+    discard catch Reader.openMemory("truncated-avix.avi", bytes.toSlice()) into invalid
     Swag.require(invalid.value() is InvalidFormatError)
 }
 
@@ -562,7 +562,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     bytes[sizeOffset + 3] = cast(u8, (crossingSize >> 24) & 0xFF)
 
     var rejected: Swag.Error
-    discard catch Reader.openMemory("crossing-record.avi", bytes.toSlice()) as rejected
+    discard catch Reader.openMemory("crossing-record.avi", bytes.toSlice()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -586,7 +586,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     bytes[chunkSize + 3] = 0xFF
 
     var rejected: Swag.Error
-    discard catch Reader.openMemory("oversized-frame.avi", bytes.toSlice()) as rejected
+    discard catch Reader.openMemory("oversized-frame.avi", bytes.toSlice()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -665,7 +665,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     Swag.require(reader.syncFrameAt(31) == 58)
 
     var frame: Image
-    expect reader.decodeFrameInto(&frame, 58)
+    expect reader.decodeFrameInto(ref frame, 58)
     Swag.require(frame.width == 96 and frame.height == 64)
     let reference = expect reader.decodeFrame(28)
     let initial   = expect reader.decodeFrame(0)
@@ -681,7 +681,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
         chunk += 8 + size + (size & 1)
     }
 
-    func padHeader(bytes: *Array!{u8}, chunk: u64, userData: const [..] u8)
+    func padHeader(bytes: *Array!{u8}, chunk: u64, userData: [..] const u8)
     {
         let frameSize = aviReadU32(bytes.toSlice(), chunk + 4)
         let payload   = chunk + 8
@@ -699,8 +699,8 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     userData[1] = 0
     userData[2] = 1
     userData[3] = 0xB2
-    padHeader(&bytes, chunk, userData.toSlice())
-    padHeader(&bytes, movieList + 4, userData.toSlice())
+    padHeader(ref bytes, chunk, userData.toSlice())
+    padHeader(ref bytes, movieList + 4, userData.toSlice())
     aviWriteU32(bytes.toSlice(), movieList - 4, cast(u32, bytes.count - movieList))
     aviWriteU32(bytes.toSlice(), 4, cast(u32, bytes.count - 8))
 
@@ -709,9 +709,9 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     expect File.writeAllBytes(path, bytes.toSlice())
     var file = expect Reader.open(path)
     Swag.require(file.frameCount() == 60 and file.syncFrameAt(1) == 28 and file.syncFrameAt(31) == 58)
-    expect file.decodeFrameInto(&frame, 0)
+    expect file.decodeFrameInto(ref frame, 0)
     Swag.require(Slice.equals(frame.pixels.toSlice(), initial.pixels.toSlice()))
-    expect file.decodeFrameInto(&frame, 28)
+    expect file.decodeFrameInto(ref frame, 28)
     Swag.require(Slice.equals(frame.pixels.toSlice(), reference.pixels.toSlice()))
 }
 
@@ -729,14 +729,14 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     var image: Image
     for rank in checksums.count
     {
-        expect linear.decodeFrameInto(&image, rank)
+        expect linear.decodeFrameInto(ref image, rank)
         checksums[rank] = Hash.Crc32.compute(image.pixels.toSlice())
     }
 
     for index in checksums.count
     {
         let rank = checksums.count - index - 1
-        expect random.decodeFrameInto(&image, rank)
+        expect random.decodeFrameInto(ref image, rank)
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == checksums[rank])
     }
 
@@ -746,12 +746,12 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     {
         if rank & 1
         {
-            expect random.decodeFramePlanesInto(&planes, rank)
-            planes.view().convertToRgb(&image)
+            expect random.decodeFramePlanesInto(ref planes, rank)
+            planes.view().convertToRgb(ref image)
         }
         else
         {
-            expect random.decodeFrameInto(&image, rank)
+            expect random.decodeFrameInto(ref image, rank)
         }
 
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == checksums[rank])
@@ -759,14 +759,14 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 
     // Sync slots name I-pictures for thumbnails, even when those display ranks are B-pictures.
     Swag.require(checksums[28] != checksums[30] and checksums[58] != checksums[59])
-    for preview in [&linear, &random]
+    for preview in [ref linear, ref random]
     {
         for moment, index in [0.04_f64, 1.21]
         {
             let key  = expect preview.decodeKeyPicture(moment)
             let rank = index ? 59 : 30
             Swag.require(Hash.Crc32.compute(key.pixels.toSlice()) == checksums[rank])
-            expect preview.decodeFrameInto(&image, rank - 1)
+            expect preview.decodeFrameInto(ref image, rank - 1)
             Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == checksums[rank - 1])
         }
     }
@@ -784,7 +784,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     var frame: PlanarFrame
     for rank in checksums.count
     {
-        expect linear.decodeFramePlanesInto(&frame, rank)
+        expect linear.decodeFramePlanesInto(ref frame, rank)
         checksums[rank] = Hash.Crc32.compute(frame.luma.toSlice())
     }
 
@@ -795,14 +795,14 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     for offset in checksums.count
     {
         let rank = checksums.count - offset - 1
-        expect random.decodeFramePlanesInto(&frame, rank)
+        expect random.decodeFramePlanesInto(ref frame, rank)
         Swag.require(Hash.Crc32.compute(frame.luma.toSlice()) == checksums[rank])
     }
 
     // FFmpeg emits 22 coded pictures. The two holds in AVI offset its later ranks by two.
-    expect random.decodeFramePlanesInto(&frame, 11)
+    expect random.decodeFramePlanesInto(ref frame, 11)
     Swag.require(Math.abs(cast(s32, frame.luma[10 * frame.strideLuma + 10]) - 137) <= 2)
-    expect random.decodeFramePlanesInto(&frame, 23)
+    expect random.decodeFramePlanesInto(ref frame, 23)
     Swag.require(Math.abs(cast(s32, frame.luma[50 * frame.strideLuma + 45]) - 145) <= 2)
     random.close()
 
@@ -831,7 +831,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     Swag.require(unindexed.syncFrameAt(1) == linear.syncFrameAt(1))
     for rank in [PaddingSlot + 3, PaddingSlot, 23_u64, 0_u64]
     {
-        expect unindexed.decodeFramePlanesInto(&frame, rank)
+        expect unindexed.decodeFramePlanesInto(ref frame, rank)
         Swag.require(Hash.Crc32.compute(frame.luma.toSlice()) == checksums[rank])
     }
 }
@@ -845,7 +845,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     var frame: PlanarFrame
     for rank in [8_u64, 1, 7, 2]
     {
-        expect reader.decodeFramePlanesInto(&frame, rank)
+        expect reader.decodeFramePlanesInto(ref frame, rank)
         Swag.require(frame.width == 352 and frame.height == 256)
         if rank < 4
         {
@@ -883,14 +883,14 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     var frame: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&frame, index)
+        expect reader.decodeFramePlanesInto(ref frame, index)
         Swag.require(frame.luma[0] == cast(u8, (24 + index * 20)))
     }
 
     const Seeks: [4] u64 = [5, 3, 4, 9]
     for index in Seeks
     {
-        expect reader.decodeFramePlanesInto(&frame, index)
+        expect reader.decodeFramePlanesInto(ref frame, index)
         Swag.require(frame.luma[0] == cast(u8, (24 + index * 20)))
     }
 }
@@ -908,7 +908,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleEncoding() == .Mp3 and sound.sampleRateHz() == 48_000)
     var audible: bool
-    expect sound.decodePcm16(0, 11_520, func|&audible|(samples)
+    expect sound.decodePcm16(0, 11_520, func|ref audible|(samples)
     {
         for sample in samples where sample != 0
         {
@@ -922,7 +922,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     var frame: PlanarFrame
     for index in Luma.count
     {
-        expect reader.decodeFramePlanesInto(&frame, index)
+        expect reader.decodeFramePlanesInto(ref frame, index)
         Swag.require(frame.luma[0] == Luma[index])
     }
 
@@ -1022,8 +1022,8 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 
     var source = ByteSource.openMemory(raw)
     var avi:     Avi.Decoder
-    let decoder: IDecoder = &avi
-    let info   = expect decoder.open(&source)
+    let decoder: IDecoder = ref avi
+    let info   = expect decoder.open(ref source)
 
     // A frame-list walk flags only the first picture. This checks that the reader used idx1.
     Swag.require(info.frameCount == 3 and avi.frames[2].isSync)
@@ -1053,15 +1053,15 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     defer discard catch File.delete(path)
     let rate = expect FrameRate.create(30_000, 1_001)
     var file = expect Writer.create(path, 17, 13, rate)
-    writeFrames(&file)
+    writeFrames(ref file)
     let bytes = expect File.readAllBytes(path)
     let raw   = bytes.toSlice()
 
     var buffer: ConcatBuffer
     const Prefix = "already written"
-    buffer.addBytes(cast(const [..] u8, Prefix))
-    var memory = expect Writer.createMemory("continued.avi", &buffer, 17, 13, rate)
-    writeFrames(&memory)
+    buffer.addBytes(cast([..] const u8, Prefix))
+    var memory = expect Writer.createMemory("continued.avi", ref buffer, 17, 13, rate)
+    writeFrames(ref memory)
     let output = buffer.toArray()
     Swag.require(Slice.equals(output.toSlice()[until Prefix.count], Prefix))
     Swag.require(Slice.equals(output.toSlice()[Prefix.count until output.count], raw))
@@ -1112,8 +1112,8 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     Swag.require(riff == raw.count and count == Frames)
     var source = ByteSource.openMemory(raw)
     var avi:     Avi.Decoder
-    let decoder: IDecoder = &avi
-    let info   = expect decoder.open(&source)
+    let decoder: IDecoder = ref avi
+    let info   = expect decoder.open(ref source)
     Swag.require(info.frameCount == Frames and avi.frames[Frames - 1].isSync)
 
     var reader = expect Reader.open(path)
@@ -1134,7 +1134,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     for limit in 3
     {
         var buffer: ConcatBuffer
-        var writer  = expect Writer.createMemory("limited.avi", &buffer, 8, 8, rate)
+        var writer  = expect Writer.createMemory("limited.avi", ref buffer, 8, 8, rate)
         let picture = videoGrayImage(8, 8, 80)
         expect writer.addFrame(picture)
 
@@ -1154,11 +1154,11 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 
         let before = buffer.toArray()
         var rejected: Swag.Error
-        discard catch writer.addFrame(picture) as rejected
+        discard catch writer.addFrame(picture) into rejected
         Swag.require(rejected.value() is UnsupportedFormatError and writer.frameCount() == 1)
         let after = buffer.toArray()
         Swag.require(Slice.equals(after.toSlice(), before.toSlice()))
-        discard catch writer.end() as rejected
+        discard catch writer.end() into rejected
         Swag.require(rejected.value() is UnsupportedFormatError)
     }
 }
@@ -1168,7 +1168,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 {
     var slowBuffer: ConcatBuffer
     let slowRate   = expect FrameRate.create(1, 4_295)
-    var slowWriter = expect Writer.createMemory("slow.avi", &slowBuffer, 2, 2, slowRate)
+    var slowWriter = expect Writer.createMemory("slow.avi", ref slowBuffer, 2, 2, slowRate)
     expect slowWriter.addFrame(videoGrayImage(2, 2, 80))
     expect slowWriter.end()
     let slowBytes = slowBuffer.toArray()
@@ -1178,7 +1178,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 
     var fastBuffer: ConcatBuffer
     let fastRate   = expect FrameRate.create(Swag.U32.Max, 1)
-    var fastWriter = expect Writer.createMemory("fast.avi", &fastBuffer, 2, 2, fastRate)
+    var fastWriter = expect Writer.createMemory("fast.avi", ref fastBuffer, 2, 2, fastRate)
     expect fastWriter.addFrame(videoGrayImage(2, 2, 80))
     expect fastWriter.end()
     let fastBytes = fastBuffer.toArray()
@@ -1192,11 +1192,11 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 {
     var buffer: ConcatBuffer
     let rate   = expect FrameRate.create(24, 1)
-    var writer = expect Writer.createMemory("empty.avi", &buffer, 2, 2, rate)
+    var writer = expect Writer.createMemory("empty.avi", ref buffer, 2, 2, rate)
     let opened = buffer.toArray()
 
     var rejected: Swag.Error
-    discard catch writer.end() as rejected
+    discard catch writer.end() into rejected
     Swag.require(rejected.value() is BadParameterError)
     let finalized = buffer.toArray()
     Swag.require(Slice.equals(finalized.toSlice(), opened.toSlice()))
@@ -1207,18 +1207,18 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 {
     var buffer: ConcatBuffer
     let rate   = expect FrameRate.create(24, 1)
-    var writer = expect Writer.createMemory("failed-frame.avi", &buffer, 2, 2, rate)
+    var writer = expect Writer.createMemory("failed-frame.avi", ref buffer, 2, 2, rate)
     expect writer.sink.close()
 
     let frame = videoGrayImage(2, 2, 96)
     var rejected: Swag.Error
-    discard catch writer.addFrame(frame) as rejected
+    discard catch writer.addFrame(frame) into rejected
     Swag.require(rejected.value() is BadParameterError and writer.frameCount() == 0)
 
     var repeated: Swag.Error
-    discard catch writer.end() as repeated
+    discard catch writer.end() into repeated
     Swag.require(repeated.value() is BadParameterError)
-    discard catch writer.addFrame(frame) as repeated
+    discard catch writer.addFrame(frame) into repeated
     Swag.require(repeated.value() is BadParameterError)
 }
 
@@ -1241,12 +1241,12 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     Swag.require(reader.frameCount() == 3 and reader.width() == 8 and reader.height() == 8)
 
     var frame: Image
-    expect reader.decodeFrameInto(&frame, 2)
+    expect reader.decodeFrameInto(ref frame, 2)
     videoAssertGray(frame.pixelColor(4, 4), 224, tolerance: 10)
 
     // Decoding into the same image reuses its storage instead of allocating another frame.
     let storage = frame.pixels.buffer
-    expect reader.decodeFrameInto(&frame, 0)
+    expect reader.decodeFrameInto(ref frame, 0)
     videoAssertGray(frame.pixelColor(4, 4), 32, tolerance: 10)
     Swag.require(frame.pixels.buffer == storage)
 
@@ -1257,10 +1257,10 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 #test
 {
     var notRiffOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.avi", "not a riff file at all") as notRiffOutcome
+    discard catch Reader.openMemory("bad.avi", "not a riff file at all") into notRiffOutcome
     let notRiff = notRiffOutcome.value()
     var notAviOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.avi", "RIFFsizeWAVEfmt ") as notAviOutcome
+    discard catch Reader.openMemory("bad.avi", "RIFFsizeWAVEfmt ") into notAviOutcome
     let notAvi = notAviOutcome.value()
     Swag.require((notRiff is InvalidFormatError))
     Swag.require((notAvi is InvalidFormatError))
@@ -1268,13 +1268,13 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     // A container this module reads, truncated to its headers, has no frame to decode.
     var whole = expect File.readAllBytes(videoFixturePath("ffmpeg-rawvideo-bgr24.avi"))
     var truncatedOutcome: Swag.Error
-    discard catch Reader.openMemory("short.avi", whole.toSlice()[0 until 2048]) as truncatedOutcome
+    discard catch Reader.openMemory("short.avi", whole.toSlice()[0 until 2048]) into truncatedOutcome
     let truncated = truncatedOutcome.value()
     Swag.require(truncated != null)
 }
 
 // Returns the little-endian 32-bit value the container stores at `offset`.
-func aviReadU32(bytes: const [..] u8, offset: u64)->u32
+func aviReadU32(bytes: [..] const u8, offset: u64)->u32
 {
     var result = 0_u32
     for shift in 4
@@ -1294,7 +1294,7 @@ func aviWriteU32(bytes: [..] u8, offset: u64, value: u32)
 }
 
 // Reports whether the four characters of `id` sit at `offset`.
-func aviHasId(bytes: const [..] u8, offset: u64, id: string)->bool
+func aviHasId(bytes: [..] const u8, offset: u64, id: string)->bool
 {
     for index in 4 where bytes[offset + cast(u64, index)] != id[index]
     {

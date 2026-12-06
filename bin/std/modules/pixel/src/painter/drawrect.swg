@@ -61,7 +61,7 @@ impl Painter
 
         let o = .strokeInset(pen)
         .sharedLinePath.setRectRaw(l + o, t + o, w - 2 * o, h - 2 * o)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     mtd drawRect(rect: Math.Rectangle, pen: Pen)
@@ -144,7 +144,7 @@ impl Painter
         }
 
         .sharedLinePath.setRectRaw(l, t, w, h)
-        .fillPath(&.sharedLinePath, brush)
+        .fillPath(ref .sharedLinePath, brush)
     }
 
     mtd fillRect(rect: Math.Rectangle, brush: Brush)
@@ -206,7 +206,7 @@ impl Painter
         let rx = Math.max(0, radiusX - o)
         let ry = Math.max(0, radiusY - o)
         .sharedLinePath.setRoundRectRaw(l + o, t + o, w - 2 * o, h - 2 * o, rx, ry)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     mtd drawRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, pen: Pen)
@@ -238,7 +238,7 @@ impl Painter
         let w = .snapToDeviceX(left + width) - l
         let h = .snapToDeviceY(top + height) - t
         .sharedLinePath.setRoundRectRaw(l, t, w, h, radiusX, radiusY)
-        .fillPath(&.sharedLinePath, brush)
+        .fillPath(ref .sharedLinePath, brush)
     }
 
     mtd fillRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, brush: Brush)
@@ -278,7 +278,7 @@ impl Painter
         let w = .snapToDeviceX(rect.right()) - l
         let h = .snapToDeviceY(rect.bottom()) - t
         .sharedLinePath.setRoundRectRaw(l, t, w, h, topLeft, topRight, bottomRight, bottomLeft)
-        .fillPath(&.sharedLinePath, brush)
+        .fillPath(ref .sharedLinePath, brush)
     }
 
     // Fills a rounded rectangle whose corners carry their own radius.
@@ -311,7 +311,7 @@ impl Painter
         // Move every radius with the inset, for the reason the uniform form records.
         let o = .strokeInset(pen)
         .sharedLinePath.setRoundRectRaw(l + o, t + o, w - 2 * o, h - 2 * o, Math.max(0, topLeft - o), Math.max(0, topRight - o), Math.max(0, bottomRight - o), Math.max(0, bottomLeft - o))
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     // Strokes the outline of a rounded rectangle whose corners carry their own radius.
@@ -377,7 +377,7 @@ impl Painter
         {
             var brush = Brush.createLinearGradient(start, end, color, color)
             brush.gradientStops.clear()
-            ramp(&brush, color)
+            ramp(ref brush, color)
             painter.fillRect(tile, brush)
         }
 
@@ -392,7 +392,7 @@ impl Painter
             var brush = Brush.createRadialGradient(center, r + spread, color, color)
             brush.gradientRadius0 = r
             brush.gradientStops.clear()
-            ramp(&brush, color)
+            ramp(ref brush, color)
             painter.fillRect(tile, brush)
         }
 

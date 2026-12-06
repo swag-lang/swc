@@ -21,17 +21,17 @@ struct pthread_condattr_t { private storage: [4] u8 }
 // Keep that native contract visible to callers that clear a temporary borrow before returning.
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C), Swag.BorrowSummary(0, observesExternal: false)]
 {
-    func pthread_mutex_init(mutex: *pthread_mutex_t, attributes: const *void?)->s32
+    func pthread_mutex_init(mutex: *pthread_mutex_t, attributes: maybe *const void)->s32
     func pthread_mutex_destroy(mutex: *pthread_mutex_t)->s32
     func pthread_mutex_lock(mutex: *pthread_mutex_t)->s32
     func pthread_mutex_unlock(mutex: *pthread_mutex_t)->s32
     func pthread_condattr_init(attributes: *pthread_condattr_t)->s32
     func pthread_condattr_destroy(attributes: *pthread_condattr_t)->s32
     func pthread_condattr_setclock(attributes: *pthread_condattr_t, clockId: s32)->s32
-    func pthread_cond_init(condition: *pthread_cond_t, attributes: const *void?)->s32
+    func pthread_cond_init(condition: *pthread_cond_t, attributes: maybe *const void)->s32
     func pthread_cond_destroy(condition: *pthread_cond_t)->s32
     func pthread_cond_wait(condition: *pthread_cond_t, mutex: *pthread_mutex_t)->s32
-    func pthread_cond_timedwait(condition: *pthread_cond_t, mutex: *pthread_mutex_t, deadline: const *timespec)->s32
+    func pthread_cond_timedwait(condition: *pthread_cond_t, mutex: *pthread_mutex_t, deadline: *const timespec)->s32
     func pthread_cond_signal(condition: *pthread_cond_t)->s32
     func pthread_cond_broadcast(condition: *pthread_cond_t)->s32
 }

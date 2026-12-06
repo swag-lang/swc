@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Optimize(true), Swag.NoInline]
-func commonPrefix(left, right: const [*] u8, first, last: s64)->s64
+func commonPrefix(left, right: [*] const u8, first, last: s64)->s64
 {
     var index = first
     while index < last
@@ -16,7 +16,7 @@ func commonPrefix(left, right: const [*] u8, first, last: s64)->s64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func equalPrefix(left, right: const [*] u8, first, last: u64)->u64
+func equalPrefix(left, right: [*] const u8, first, last: u64)->u64
 {
     var index = first
     while index < last
@@ -53,7 +53,7 @@ func equalPrefix(left, right: const [*] u8, first, last: u64)->u64
                 {
                     right[match] = 127
                 }
-                Swag.require(commonPrefix(cast(const [*] u8, &left), cast(const [*] u8, &right), first, length) == expected)
+                Swag.require(commonPrefix(cast([*] const u8, ref left), cast([*] const u8, ref right), first, length) == expected)
 
                 for i in right.count
                 {
@@ -63,7 +63,7 @@ func equalPrefix(left, right: const [*] u8, first, last: u64)->u64
                 {
                     right[match] = 128
                 }
-                Swag.require(equalPrefix(cast(const [*] u8, &left), cast(const [*] u8, &right), cast(u64, first), cast(u64, length)) == cast(u64, expected))
+                Swag.require(equalPrefix(cast([*] const u8, ref left), cast([*] const u8, ref right), cast(u64, first), cast(u64, length)) == cast(u64, expected))
             }
         }
     }

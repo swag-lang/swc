@@ -32,62 +32,62 @@ const SmokeFramesPerPage = 40
 
 var app: Application
 
-var g_Surface:     *Surface?
-var g_View:        *Wnd?
-var g_Title:       *Label?
-var g_SubTitle:    *Label?
-var g_Footer:      *Label?
-var g_ThemeButton: *PushButton?
-var g_Reduced:     *CheckButton?
-var g_Tabs:        *Tab?
+var g_Surface:     maybe *Surface
+var g_View:        maybe *Wnd
+var g_Title:       maybe *Label
+var g_SubTitle:    maybe *Label
+var g_Footer:      maybe *Label
+var g_ThemeButton: maybe *PushButton
+var g_Reduced:     maybe *CheckButton
+var g_Tabs:        maybe *Tab
 
 var g_DarkTheme = true
 var g_SmokeFrame: u32
 
 // Curves page.
-var g_CurvePage: *Wnd?
-var g_CurveNote: *Label?
-var g_Wall:      *CurveWall?
+var g_CurvePage: maybe *Wnd
+var g_CurveNote: maybe *Label
+var g_Wall:      maybe *CurveWall
 
 // Choreography page.
-var g_StagePage:     *Wnd?
-var g_StageNote:     *Label?
-var g_StageControls: *PanelWnd?
-var g_StageEasing:   *ComboBox?
-var g_StageDuration: *Slider?
-var g_StageStagger:  *Slider?
-var g_StageReadout:  *Label?
-var g_StageReplay:   *PushButton?
-var g_StageHint:     *Label?
+var g_StagePage:     maybe *Wnd
+var g_StageNote:     maybe *Label
+var g_StageControls: maybe *PanelWnd
+var g_StageEasing:   maybe *ComboBox
+var g_StageDuration: maybe *Slider
+var g_StageStagger:  maybe *Slider
+var g_StageReadout:  maybe *Label
+var g_StageReplay:   maybe *PushButton
+var g_StageHint:     maybe *Label
 var g_StageCaptions: Array!{*Label}
 var g_Cards:         Array!{*MotionCard}
 
 // Interruption page.
-var g_FieldPage:     *Wnd?
-var g_FieldNote:     *Label?
-var g_FieldControls: *PanelWnd?
-var g_FieldEasing:   *ComboBox?
-var g_FieldDuration: *Slider?
-var g_FieldReadout:  *Label?
-var g_FieldPreserve: *CheckButton?
-var g_FieldClear:    *PushButton?
-var g_FieldCaption:  *Label?
-var g_Field:         *MotionField?
+var g_FieldPage:     maybe *Wnd
+var g_FieldNote:     maybe *Label
+var g_FieldControls: maybe *PanelWnd
+var g_FieldEasing:   maybe *ComboBox
+var g_FieldDuration: maybe *Slider
+var g_FieldReadout:  maybe *Label
+var g_FieldPreserve: maybe *CheckButton
+var g_FieldClear:    maybe *PushButton
+var g_FieldCaption:  maybe *Label
+var g_Field:         maybe *MotionField
 
 // Preference page.
-var g_PrefPage:       *Wnd?
-var g_PrefNote:       *Label?
-var g_Decorative:     *PanelWnd?
-var g_DecorativeBtn:  *PushButton?
-var g_DecorativeNote: *Label?
-var g_Essential:      *PanelWnd?
-var g_EssentialLbl:   *Label?
-var g_EssentialNote:  *Label?
-var g_Expander:       *PanelWnd?
-var g_ExpandBtn:      *PushButton?
-var g_ExpandHost:     *Wnd?
-var g_Detail:         *Wnd?
-var g_DetailText:     *Label?
+var g_PrefPage:       maybe *Wnd
+var g_PrefNote:       maybe *Label
+var g_Decorative:     maybe *PanelWnd
+var g_DecorativeBtn:  maybe *PushButton
+var g_DecorativeNote: maybe *Label
+var g_Essential:      maybe *PanelWnd
+var g_EssentialLbl:   maybe *Label
+var g_EssentialNote:  maybe *Label
+var g_Expander:       maybe *PanelWnd
+var g_ExpandBtn:      maybe *PushButton
+var g_ExpandHost:     maybe *Wnd
+var g_Detail:         maybe *Wnd
+var g_DetailText:     maybe *Label
 var g_Expanded:       bool
 
 const StageCardCount = 6
@@ -169,7 +169,7 @@ func buildCurvePage(parent: *Wnd)->*Wnd
     g_CurveNote = Label.create(page, "Nine curves, one clock. The dot on the graph and the puck under it are the same number: the shape is the movement. The clock repeats forever and reverses on every play, which is one track, not a frame callback.", {}, null, .WordWrap | .SecondaryText)
     g_Wall      = CurveWall.create(page)
 
-    page.hookOnEvent = &onCurvePageEvent
+    page.hookOnEvent = ref onCurvePageEvent
     return page
 }
 
@@ -250,13 +250,13 @@ func buildStagePage(parent: *Wnd)->*Wnd
     g_StageDuration = duration
     duration.setBounds(120, 1400)
     duration.setValue(560)
-    duration.sigChanged += &onStageSlider
+    duration.sigChanged += ref onStageSlider
 
     let stagger = Slider.create(controls)
     g_StageStagger = stagger
     stagger.setBounds(0, 220)
     stagger.setValue(70)
-    stagger.sigChanged += &onStageSlider
+    stagger.sigChanged += ref onStageSlider
 
     g_StageReadout = Label.create(controls, "", {}, null, .SecondaryText)
 
@@ -275,7 +275,7 @@ func buildStagePage(parent: *Wnd)->*Wnd
     g_StageHint = Label.create(page, "Press Replay while the strip is still arriving: each tile keeps the value it is showing and continues from there.", {}, null, .SecondaryText)
 
     updateStageReadout()
-    page.hookOnEvent = &onStagePageEvent
+    page.hookOnEvent = ref onStagePageEvent
     return page
 }
 
@@ -325,12 +325,12 @@ func playEntrance()
         fade.duration = duration
         fade.easing   = .EaseOut
 
-        group.addF32(wnd, AnimationChannel.from("Gui11.Stage.Opacity"), 0, 1, &setCardOpacity, fade)
-        group.addPoint(wnd, AnimationChannel.from("Gui11.Stage.Offset"), {0, 42}, {}, &setCardOffset, motion)
-        group.addF32(wnd, AnimationChannel.from("Gui11.Stage.Scale"), 0.86, 1, &setCardScale, motion)
+        group.addF32(wnd, AnimationChannel.from("Gui11.Stage.Opacity"), 0, 1, ref setCardOpacity, fade)
+        group.addPoint(wnd, AnimationChannel.from("Gui11.Stage.Offset"), {0, 42}, {}, ref setCardOffset, motion)
+        group.addF32(wnd, AnimationChannel.from("Gui11.Stage.Scale"), 0.86, 1, ref setCardScale, motion)
     }
 
-    group.setCompletion(&onEntranceEnded)
+    group.setCompletion(ref onEntranceEnded)
     discard app.animator.start(#move group)
 }
 
@@ -464,7 +464,7 @@ func buildFieldPage(parent: *Wnd)->*Wnd
     g_Field = MotionField.create(page)
     updateFieldReadout()
 
-    page.hookOnEvent = &onFieldPageEvent
+    page.hookOnEvent = ref onFieldPageEvent
     return page
 }
 
@@ -542,7 +542,7 @@ func startDecorativePulse()
                                     AnimationChannel.from("Gui11.Pref.Pulse"),
                                     1,
                                     1.06,
-                                    &setCardScale,
+                                    ref setCardScale,
                                     options)
 }
 
@@ -597,7 +597,7 @@ func buildPrefPage(parent: *Wnd)->*Wnd
 
     let btn = PushButton.create(expander, "Show the panel")
     g_ExpandBtn    = btn
-    btn.sigPressed += &toggleExpander
+    btn.sigPressed += ref toggleExpander
 
     // The animated panel is the only docked child of its host, so growing it re-arranges exactly
     // one parent per frame: a `.Layout` track pays for a real measure and arrange, and this page
@@ -615,7 +615,7 @@ func buildPrefPage(parent: *Wnd)->*Wnd
 
     g_DetailText = Label.create(detail, "This panel changes the layout, not only the picture: the track carries an .Layout impact, so the parent is arranged again on every frame. That is why layout animation is a separate call from the presentation ones.", {12, 12, 400, 96}, null, .WordWrap | .SecondaryText)
 
-    page.hookOnEvent = &onPrefPageEvent
+    page.hookOnEvent = ref onPrefPageEvent
     return page
 }
 
@@ -798,11 +798,11 @@ func createRootView()
     let themeButton = PushButton.create(view, "", {}, null, .Flat)
     g_ThemeButton = themeButton
     themeButton.setIcon(app.theme.icon(ThemeIcons.Picker, 18))
-    themeButton.sigPressed += &toggleTheme
+    themeButton.sigPressed += ref toggleTheme
 
     let reduced = CheckButton.create(view, "Reduced motion")
     g_Reduced = reduced
-    reduced.sigChanged += &onReducedChanged
+    reduced.sigChanged += ref onReducedChanged
 
     let tabs = Tab.create(view)
     g_Tabs = tabs
@@ -816,7 +816,7 @@ func createRootView()
     g_Footer = Label.create(view, "", {}, null, .SecondaryText)
 
     layoutRootView()
-    view.hookOnEvent = &onRootEvent
+    view.hookOnEvent = ref onRootEvent
 }
 
 #main
@@ -847,7 +847,7 @@ func createRootView()
     applyTheme()
     updateFooter()
 
-    app.sigFrame += &onFrame
+    app.sigFrame += ref onFrame
     if Env.isSmokeRun()
     {
         app.maxRunFrame = 4 * SmokeFramesPerPage + 20

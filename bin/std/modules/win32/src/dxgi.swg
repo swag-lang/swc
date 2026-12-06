@@ -72,7 +72,7 @@ struct IDXGIDeviceVtbl
     public
     {
         inherited:  [7] *void
-        GetAdapter: func(*IDXGIDevice, **IDXGIAdapter?)->HRESULT
+        GetAdapter: func(*IDXGIDevice, maybe **IDXGIAdapter)->HRESULT
     }
 }
 
@@ -82,7 +82,7 @@ struct IDXGIAdapterVtbl
     public
     {
         inherited:   [7] *void
-        EnumOutputs: func(*IDXGIAdapter, u32, **IDXGIOutput?)->HRESULT
+        EnumOutputs: func(*IDXGIAdapter, u32, maybe **IDXGIOutput)->HRESULT
     }
 }
 
@@ -102,7 +102,7 @@ struct IDXGIOutput1Vtbl
     public
     {
         inherited:       [22] *void
-        DuplicateOutput: func(*IDXGIOutput1, *IUnknown, **IDXGIOutputDuplication?)->HRESULT
+        DuplicateOutput: func(*IDXGIOutput1, *IUnknown, maybe **IDXGIOutputDuplication)->HRESULT
     }
 }
 
@@ -113,7 +113,7 @@ struct IDXGIOutputDuplicationVtbl
     {
         inherited:        [8] *void
         AcquireNextFrame: func(*IDXGIOutputDuplication, u32, *DXGI_OUTDUPL_FRAME_INFO,
-                               **IDXGIResource?)->HRESULT
+                               maybe **IDXGIResource)->HRESULT
         GetFrameDirtyRects: func(*IDXGIOutputDuplication, u32, *RECT, *u32)->HRESULT
         GetFrameMoveRects:  func(*IDXGIOutputDuplication, u32, *DXGI_OUTDUPL_MOVE_RECT,
                                  *u32)->HRESULT

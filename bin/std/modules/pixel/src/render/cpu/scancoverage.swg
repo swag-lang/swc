@@ -51,7 +51,7 @@ internal impl ScanScratch
         }
 
         let crossings = .rows.toSlice()[0 until count]
-        for &line in crossings
+        for ref line in crossings
         {
             line.crossings.clear()
         }
@@ -178,10 +178,10 @@ internal impl ScanScratch
             }
 
             var total = 0_u64
-            for &offset in offsets
+            for ref offset in offsets
             {
-                let count = offset[]
-                offset[] = total
+                let count = deref offset
+                deref offset = total
                 total    += count
             }
 
@@ -193,7 +193,7 @@ internal impl ScanScratch
                 offsets[bucket]         += 1
             }
 
-            swap(&source, &target)
+            swap(ref source, ref target)
         }
 
         let ordered = .reordered.storage()
@@ -209,7 +209,7 @@ internal impl ScanScratch
 
     // Opposite crossings make one interval. When all pairs have the same
     // winding inside, the nonzero rule is the union of those intervals.
-    mtd prepareIntervals(line: const *Array!{Crossing}, target: *Array!{ScanInterval})->{valid: bool, left, right: f32}
+    mtd prepareIntervals(line: *const Array!{Crossing}, target: *Array!{ScanInterval})->{valid: bool, left, right: f32}
     {
         target.clear()
         let points   = line.storage()
@@ -306,14 +306,14 @@ internal impl ScanScratch
         var low  = cast(f32, width)
         var high = 0.0_f32
         var unionRows: [VerticalSamples] bool
-        for &sample, index in samples where sample.crossings.count > 1
+        for ref sample, index in samples where sample.crossings.count > 1
         {
-            let line = &sample.crossings
+            let line = ref sample.crossings
             if not sortedRows
             {
                 if line.count >= 16 and not (line.count & 1) and not evenOdd and not fullRow
                 {
-                    let {valid, left, right} = .prepareIntervals(line, &.intervals[index])
+                    let {valid, left, right} = .prepareIntervals(line, ref .intervals[index])
                     if valid
                     {
                         unionRows[index] = true
@@ -343,7 +343,7 @@ internal impl ScanScratch
         if evenOdd
         {
             // Every crossing is one directed edge, so either direction flips parity.
-            for &line in samples
+            for ref line in samples
             {
                 let count = line.crossings.count
                 var edges = line.crossings.storage()
@@ -375,7 +375,7 @@ internal impl ScanScratch
             return {coverage, first, end}
         }
 
-        for &line, index in samples
+        for ref line, index in samples
         {
             if unionRows[index]
             {
@@ -416,10 +416,10 @@ internal func roundScanAlpha4(scaled: Math.Simd.F32x4)->Math.Simd.U32x4
     return biased - 0x4B00_0000_u32 + roundUp
 }
 
-internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32)
+internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32)
 {
     #[Swag.Inline]
-    func project(point: Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool)->Vector2
+    func project(point: Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform: bool)->Vector2
     {
         if uniform
         {
@@ -486,7 +486,7 @@ internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vect
         let dy   = cast(f64, bottom.y) - topY
         for row in start until end
         {
-            let sample  = &rows[row]
+            let sample  = ref rows[row]
             let portion = (sample.y - topY) / dy
             let x       = cast(f32, topX + dx * portion)
 

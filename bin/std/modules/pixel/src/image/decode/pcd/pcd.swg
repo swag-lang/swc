@@ -30,7 +30,7 @@ private const BaseLevel = 2
 
 internal struct Decoder
 {
-    bytes:   const [..] u8?
+    bytes:   maybe [..] const u8
     catalog: Catalog
 }
 
@@ -100,7 +100,7 @@ private func targetRow(output: [*] u8, y, width, height: u64, rotation: u32)->Ta
     }
 }
 
-private func decodeBase(source: const [*] u8, width, height: u64, output: [*] u8, rotation: u32)
+private func decodeBase(source: [*] const u8, width, height: u64, output: [*] u8, rotation: u32)
 {
     let chromaWidth  = width / 2
     let chromaHeight = height / 2
@@ -147,7 +147,7 @@ private func decodeBase(source: const [*] u8, width, height: u64, output: [*] u8
     }
 }
 
-private func readCatalog(buffer: const [..] u8)->Catalog fail
+private func readCatalog(buffer: [..] const u8)->Catalog fail
 {
     if buffer.count < HeaderBytes
     {
@@ -182,7 +182,7 @@ private func readCatalog(buffer: const [..] u8)->Catalog fail
 
 private impl Catalog
 {
-    mtd const readFrame(buffer: const [..] u8, index: u32, options: DecodeOptions)->Image fail
+    mtd const readFrame(buffer: [..] const u8, index: u32, options: DecodeOptions)->Image fail
     {
         let level    = Levels[.overview ? 0_u32 : index]
         let rotation = .rotation
@@ -233,7 +233,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"Kodak Photo CD", ".pcd"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let catalog = try readCatalog(buffer)
         return try catalog.readFrame(buffer, catalog.representative(), options)
@@ -242,7 +242,7 @@ internal impl IImageDecoder for Decoder
 
 internal impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         let catalog = try readCatalog(buffer)
         try options.checkFrameCount(catalog.count)

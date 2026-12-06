@@ -60,7 +60,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     host.setup(240, 120)
     host.closeOnCommand(GuiHeadlessSmoke_CloseWindow)
 
-    let button = PushButton.create(&host.root, "Close", {20, 20, 90, 30}, GuiHeadlessSmoke_CloseWindow)
+    let button = PushButton.create(ref host.root, "Close", {20, 20, 90, 30}, GuiHeadlessSmoke_CloseWindow)
 
     Swag.require(not host.closed)
     Swag.require(host.wndAt({40, 30}) == button)
@@ -80,7 +80,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
 {
     var host: Testing.HeadlessHost
     host.setup(240, 120)
-    let child = Wnd.create!{Wnd}(&host.root, {20, 20, 100, 40})
+    let child = Wnd.create!{Wnd}(ref host.root, {20, 20, 100, 40})
 
     child.captureMouse()
     Swag.require(host.app.mouseCaptureWnd == child)
@@ -96,7 +96,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     child.captureMouse()
     Swag.require(host.root.detachChild(child))
     Swag.require(host.app.mouseCaptureWnd == null and child.surface == null)
-    child.setParent(&host.root)
+    child.setParent(ref host.root)
 }
 
 // A standard window rounds its corners, unless it has no shadow or is maximized.
@@ -155,11 +155,11 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     var timerCount: u32
     var host:       Testing.HeadlessHost
     host.setup(240, 120)
-    host.root.hookOnEvent = func|count = &timerCount|(_, evt)
+    host.root.hookOnEvent = func|count = ref timerCount|(_, evt)
     {
         if evt is TimerEvent
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
@@ -185,12 +185,12 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     host.setup(240, 120)
 
     var timerCount: u32
-    let view = Wnd.create!{Wnd}(&host.root)
-    view.hookOnEvent = func|count = &timerCount|(_, evt)
+    let view = Wnd.create!{Wnd}(ref host.root)
+    view.hookOnEvent = func|count = ref timerCount|(_, evt)
     {
         if evt is TimerEvent
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
@@ -215,14 +215,14 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     host.setup(240, 120)
 
     var stagedWasRetired: bool
-    let view = Wnd.create!{Wnd}(&host.root)
-    view.hookOnEvent = func|retired = &stagedWasRetired|(wnd, evt)
+    let view = Wnd.create!{Wnd}(ref host.root)
+    view.hookOnEvent = func|retired = ref stagedWasRetired|(wnd, evt)
     {
         if evt is TimerEvent
         {
             let staged = wnd.addTimer(1_ms)
             wnd.destroy()
-            retired[] = staged.isPendingRemoval
+            deref retired = staged.isPendingRemoval
         }
 
         return false
@@ -248,7 +248,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     disabledBackground.show()
     disabledBackground.disable()
 
-    Swag.require(surface.app == &host.app)
+    Swag.require(surface.app == ref host.app)
     Swag.require(surface.position.x == 20)
     Swag.require(surface.position.y == 30)
     Swag.require(surface.isTopMost())
@@ -280,13 +280,13 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
 
     var frameCount: u32
     var didClick:   bool
-    let result = host.app.doModalLoop(surface, func|host = &host, button, frames = &frameCount, didClick = &didClick|(_)
+    let result = host.app.doModalLoop(surface, func|host = ref host, button, frames = ref frameCount, didClick = ref didClick|(_)
     {
-        frames[] += 1
-        if not didClick[]
+        deref frames += 1
+        if not deref didClick
         {
             host.clickWnd(button)
-            didClick[] = true
+            deref didClick = true
         }
     })
 
@@ -310,7 +310,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     var host: Testing.HeadlessHost
     host.setup(160, 90)
     var frameCallbacks: u32
-    host.app.sigFrame    += func|count = &frameCallbacks|(_) { count[] += 1 }
+    host.app.sigFrame    += func|count = ref frameCallbacks|(_) { deref count += 1 }
     host.app.maxRunFrame = 2
 
     host.app.runFrame()
@@ -335,7 +335,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     host.surface.position                      = {10, 20, 240, 120}
 
     // A control in the strip keeps its clicks; a plain window there is ground the strip drags.
-    let captionChild = Wnd.create!{Wnd}(&host.surfaceWnd, {20, 4, 60, 24})
+    let captionChild = Wnd.create!{Wnd}(ref host.surfaceWnd, {20, 4, 60, 24})
     Swag.require(host.surfaceWnd.hitTestCaption({30, 15}))
     captionChild.focusPolicy = .Click
     Swag.require(not host.surfaceWnd.hitTestCaption({30, 15}))
@@ -343,7 +343,7 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     captionChild.destroy()
     host.pump()
 
-    let captionMenu = MenuCtrl.createBar(&host.surfaceWnd, Math.Rectangle{0, 0, 200, host.surfaceWnd.stripHeight()})
+    let captionMenu = MenuCtrl.createBar(ref host.surfaceWnd, Math.Rectangle{0, 0, 200, host.surfaceWnd.stripHeight()})
     captionMenu.addItem("File", "GuiHeadlessSmoke.File")
     captionMenu.computeLayoutBar()
 
@@ -358,17 +358,17 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     Swag.require(host.surfaceWnd.hitTestBorders({30, 15}) == .None)
     Swag.require(host.surfaceWnd.hitTestBorders({30, 1}) & SizingBorder.Top)
 
-    host.surfaceWnd.itf     = &host.surfaceWnd
-    host.surfaceWnd.surface = &host.surface
-    host.app.mouseEnterWnd  = &host.surfaceWnd
+    host.surfaceWnd.itf     = ref host.surfaceWnd
+    host.surfaceWnd.surface = ref host.surface
+    host.app.mouseEnterWnd  = ref host.surfaceWnd
 
     var evt = MouseEvent{kind: .Pressed, button: .Left, surfacePos: Math.Point{30, 15}}
-    host.surfaceWnd.sendEvent(&evt)
+    host.surfaceWnd.sendEvent(ref evt)
 
     evt.kind       = .Move
     evt.surfacePos = {50, 20}
     evt.delta      = {20, 5}
-    host.surfaceWnd.sendEvent(&evt)
+    host.surfaceWnd.sendEvent(ref evt)
 
     Swag.require(host.surface.position.x == 30)
     Swag.require(host.surface.position.y == 25)
@@ -377,22 +377,22 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
 
     evt.kind       = .Released
     evt.surfacePos = {50, 20}
-    host.surfaceWnd.sendEvent(&evt)
+    host.surfaceWnd.sendEvent(ref evt)
 
     host.surface.position         = {10, 20, 240, 120}
     host.surfaceWnd.movingSurface = false
     host.surfaceWnd.sizingBorder  = .None
-    host.app.mouseEnterWnd        = &host.surfaceWnd
+    host.app.mouseEnterWnd        = ref host.surfaceWnd
 
     evt.kind       = .Pressed
     evt.surfacePos = {30, 1}
     evt.delta      = {}
-    host.surfaceWnd.sendEvent(&evt)
+    host.surfaceWnd.sendEvent(ref evt)
 
     evt.kind       = .Move
     evt.surfacePos = {30, 11}
     evt.delta      = {0, 10}
-    host.surfaceWnd.sendEvent(&evt)
+    host.surfaceWnd.sendEvent(ref evt)
 
     Swag.require(host.surface.position.x == 10)
     Swag.require(host.surface.position.y == 30)
@@ -400,5 +400,5 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     Swag.require(host.surface.position.height == 110)
 
     evt.kind = .Released
-    host.surfaceWnd.sendEvent(&evt)
+    host.surfaceWnd.sendEvent(ref evt)
 }

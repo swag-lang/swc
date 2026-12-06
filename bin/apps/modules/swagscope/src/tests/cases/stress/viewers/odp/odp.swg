@@ -25,7 +25,7 @@ using Core, Viewers
         let path = odpTestPackage(body.toString())
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Odp.load(path) as error
+        discard catch Odp.load(path) into error
         Swag.require(error.value() is Errors.UnsupportedFormatError)
     }
 }

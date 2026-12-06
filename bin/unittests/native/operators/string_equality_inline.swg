@@ -8,10 +8,10 @@ func fill(buffer: *[96] u8, count: u64)->string
 {
     for i in count
     {
-        buffer[][i] = cast(u8, 97 + i % 26)
+        (deref buffer)[i] = cast(u8, 97 + i % 26)
     }
 
-    return Swag.makeString(&buffer[][0], count)
+    return Swag.makeString(ref (deref buffer)[0], count)
 }
 
 // Keeps the operands out of constant folding so both sides are runtime strings.
@@ -27,8 +27,8 @@ func different(left, right: string)->bool => left != right
 {
     for count in 70
     {
-        let left  = fill(&g_BufferA, count)
-        let right = fill(&g_BufferB, count)
+        let left  = fill(ref g_BufferA, count)
+        let right = fill(ref g_BufferB, count)
 
         // Separate buffers with the same bytes.
         Swag.require(equal(left, right))
@@ -43,7 +43,7 @@ func different(left, right: string)->bool => left != right
         // A shorter view of the same buffer has a different length.
         if count > 0
         {
-            let shorter = Swag.makeString(&g_BufferB[0], count - 1)
+            let shorter = Swag.makeString(ref g_BufferB[0], count - 1)
             Swag.require(not equal(left, shorter))
             Swag.require(different(shorter, left))
             Swag.require(shorter != left)
@@ -68,10 +68,10 @@ func different(left, right: string)->bool => left != right
 // Empty strings compare equal whatever their pointers, and never equal a non-empty string.
 #test
 {
-    let empty    = Swag.makeString(&g_BufferA[0], 0)
-    let other    = Swag.makeString(&g_BufferB[16], 0)
+    let empty    = Swag.makeString(ref g_BufferA[0], 0)
+    let other    = Swag.makeString(ref g_BufferB[16], 0)
     let nothing: string = ""
-    let word     = fill(&g_BufferA, 5)
+    let word     = fill(ref g_BufferA, 5)
 
     Swag.require(equal(empty, other))
     Swag.require(equal(empty, nothing))
@@ -84,8 +84,8 @@ func different(left, right: string)->bool => left != right
 // A result used as a condition must still branch correctly through the inline fast paths.
 #test
 {
-    let a = fill(&g_BufferA, 12)
-    let b = fill(&g_BufferB, 12)
+    let a = fill(ref g_BufferA, 12)
+    let b = fill(ref g_BufferB, 12)
     var hits = 0
     for i in 4
     {

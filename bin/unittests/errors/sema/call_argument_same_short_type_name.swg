@@ -12,5 +12,5 @@ func sameNameTake(value: *SameNameRight.Foo) { discard value }
 func sameNameCall()
 {
     var left: SameNameLeft.Foo
-    sameNameTake(&left)     // swc-expected-error {{argument 1 for call to 'sameNameTake' has type '*SameNameLeft.Foo', but parameter 'value' needs '*SameNameRight.Foo'}}
+    sameNameTake(ref left)     // swc-expected-error {{argument 1 for call to 'sameNameTake' has type '*SameNameLeft.Foo', but parameter 'value' needs '*SameNameRight.Foo'}}
 }

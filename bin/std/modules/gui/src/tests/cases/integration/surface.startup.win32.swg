@@ -85,10 +85,10 @@ impl IWnd for StartupProbeWnd
         Swag.require(surface.isMaximized == maximize)
         var placement: WINDOWPLACEMENT
         placement.length = #sizeof(placement)
-        Swag.require(GetWindowPlacement(surface.win32Handle(), &placement))
+        Swag.require(GetWindowPlacement(surface.win32Handle(), ref placement))
         Swag.require(placement.showCmd == (maximize ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL))
         var client: RECT
-        Swag.require(GetClientRect(surface.win32Handle(), &client))
+        Swag.require(GetClientRect(surface.win32Handle(), ref client))
         Swag.require(surface.rc.width == client.right and surface.rc.height == client.bottom)
 
         // Activation may invalidate focus decoration after the first complete frame.
@@ -96,7 +96,7 @@ impl IWnd for StartupProbeWnd
         surface.hide()
         surface.show()
         Swag.require(view.initializations == 1 and view.shows == 2)
-        Swag.require(GetWindowPlacement(surface.win32Handle(), &placement))
+        Swag.require(GetWindowPlacement(surface.win32Handle(), ref placement))
         Swag.require(placement.showCmd == (maximize ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL))
         surface.showNormal()
         Swag.require(surface.position == Math.Rectangle{70, 60, 480, 300})

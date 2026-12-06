@@ -37,13 +37,13 @@ impl ChainMatchFinder
         return link
     }
 
-    mtd find(source: const [*] u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    mtd find(source: [*] const u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
         // Index bytes consumed by the previous match so they remain available to later matches.
         var indexed = .indexedTo
         while indexed < start
         {
-            discard .insert(indexed, cast(const [*] u32, source + indexed)[0])
+            discard .insert(indexed, cast([*] const u32, source + indexed)[0])
             indexed += 1
         }
 
@@ -72,13 +72,13 @@ impl ChainMatchFinder
     }
 
     #[Swag.Inline]
-    mtd probe(source: const [*] u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    mtd probe(source: [*] const u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
         const Probes     = 3
         const NiceLength = 64
         let links    = .links.storage()
         let current  = source + at
-        let word     = cast(const [*] u32, current)[0]
+        let word     = cast([*] const u32, current)[0]
         let limit    = matchEnd - at
         var distance = .insert(at, word)
         var best     = 3_u64
@@ -97,8 +97,8 @@ impl ChainMatchFinder
             let candidate = source + previous
 
             // A longer match must agree through the byte after the current best.
-            if cast(const [*] u32, candidate + best - 3)[0] == tail and
-               (best == 3 or cast(const [*] u32, candidate)[0] == word)
+            if cast([*] const u32, candidate + best - 3)[0] == tail and
+               (best == 3 or cast([*] const u32, candidate)[0] == word)
             {
                 let length = matchLengthUnrolled(current, candidate, limit)
                 if length > best
@@ -110,7 +110,7 @@ impl ChainMatchFinder
                         break
                     }
 
-                    tail = cast(const [*] u32, current + best - 3)[0]
+                    tail = cast([*] const u32, current + best - 3)[0]
                 }
             }
 

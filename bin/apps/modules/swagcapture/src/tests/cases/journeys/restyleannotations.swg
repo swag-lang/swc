@@ -26,7 +26,7 @@ using Core, Gui, Pixel
 
     main.propWnd.pushTypedValue(cast(u32, Argb.Blue), BaseForm, #nameof(BaseForm.backColor), true, true)
     Swag.require(shape.backColor.argb == cast(u32, Argb.Blue))
-    let styles       = &main.quickWnd.qsShape
+    let styles       = ref main.quickWnd.qsShape
     let defaultCount = styles.forms.count
     let extra        = Memory.new!{FormShape}()
     extra.IForm.setup(capture)
@@ -37,7 +37,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("reopen styled mark", func|main, &path|()->bool
+    journey.waitFor("reopen styled mark", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()
         if main.libraryMode or not opened or opened.file != path or opened.forms.count != 1

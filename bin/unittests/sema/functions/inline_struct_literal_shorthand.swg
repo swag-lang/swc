@@ -4,7 +4,7 @@
 // land in that field and leave the following values positional.
 struct InlineShorthandImage
 {
-    pixels: const [..] u8
+    pixels: [..] const u8
     width:  u8
     rows:   u8
 }
@@ -12,7 +12,7 @@ struct InlineShorthandImage
 struct InlineShorthandPoint { x, y: s32 }
 
 #[Swag.Inline]
-func inlineShorthandImage(metrics, pixels: const [..] u8)->InlineShorthandImage => {pixels, metrics[1], metrics[0]}
+func inlineShorthandImage(metrics, pixels: [..] const u8)->InlineShorthandImage => {pixels, metrics[1], metrics[0]}
 
 #[Swag.Inline]
 func inlineShorthandSwap(y, x: s32)->InlineShorthandPoint => {y, x}

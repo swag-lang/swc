@@ -139,7 +139,7 @@ impl RichEditCtrl
                 .selBeg    = undo.selBeg
                 .cursorPos = undo.cursorPos
                 var cp = .selectionStart()
-                .insertTextPrivate(&cp, undo.runes, undo.styles, undo.hasSelRect)
+                .insertTextPrivate(ref cp, undo.runes, undo.styles, undo.hasSelRect)
             }
             else if undo.type == .Insert
             {
@@ -210,7 +210,7 @@ impl RichEditCtrl
                 .selBeg    = undo.selBeg
                 .cursorPos = undo.cursorPos
                 var cp = .selectionStart()
-                .insertTextPrivate(&cp, undo.runes, undo.styles, undo.hasSelRect)
+                .insertTextPrivate(ref cp, undo.runes, undo.styles, undo.hasSelRect)
             }
 
             .selBeg    = undo.begSelectionAfter

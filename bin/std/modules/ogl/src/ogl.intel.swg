@@ -48,13 +48,13 @@ const GL_PERFQUERY_GPA_EXTENDED_COUNTERS_INTEL   = 0x9500
 #[Extension, Swag.PlaceHolder]
 {
     func glBeginPerfQueryINTEL(queryHandle: GLuint)
-    func glCreatePerfQueryINTEL(queryId: GLuint, queryHandle: *GLuint?)
+    func glCreatePerfQueryINTEL(queryId: GLuint, queryHandle: maybe *GLuint)
     func glDeletePerfQueryINTEL(queryHandle: GLuint)
     func glEndPerfQueryINTEL(queryHandle: GLuint)
-    func glGetFirstPerfQueryIdINTEL(queryId: *GLuint?)
-    func glGetNextPerfQueryIdINTEL(queryId: GLuint, nextQueryId: *GLuint?)
-    func glGetPerfCounterInfoINTEL(queryId: GLuint, counterId: GLuint, counterNameLength: GLuint, counterName: *GLchar?, counterDescLength: GLuint, counterDesc: *GLchar?, counterOffset: *GLuint?, counterDataSize: *GLuint?, counterTypeEnum: *GLuint?, counterDataTypeEnum: *GLuint?, rawCounterMaxValue: *GLuint64?)
-    func glGetPerfQueryDataINTEL(queryHandle: GLuint, flags: GLuint, dataSize: GLsizei, data: *void?, bytesWritten: *GLuint?)
-    func glGetPerfQueryIdByNameINTEL(queryName: *GLchar?, queryId: *GLuint?)
-    func glGetPerfQueryInfoINTEL(queryId: GLuint, queryNameLength: GLuint, queryName: *GLchar?, dataSize: *GLuint?, noCounters: *GLuint?, noInstances: *GLuint?, capsMask: *GLuint?)
+    func glGetFirstPerfQueryIdINTEL(queryId: maybe *GLuint)
+    func glGetNextPerfQueryIdINTEL(queryId: GLuint, nextQueryId: maybe *GLuint)
+    func glGetPerfCounterInfoINTEL(queryId: GLuint, counterId: GLuint, counterNameLength: GLuint, counterName: maybe *GLchar, counterDescLength: GLuint, counterDesc: maybe *GLchar, counterOffset: maybe *GLuint, counterDataSize: maybe *GLuint, counterTypeEnum: maybe *GLuint, counterDataTypeEnum: maybe *GLuint, rawCounterMaxValue: maybe *GLuint64)
+    func glGetPerfQueryDataINTEL(queryHandle: GLuint, flags: GLuint, dataSize: GLsizei, data: maybe *void, bytesWritten: maybe *GLuint)
+    func glGetPerfQueryIdByNameINTEL(queryName: maybe *GLchar, queryId: maybe *GLuint)
+    func glGetPerfQueryInfoINTEL(queryId: GLuint, queryNameLength: GLuint, queryName: maybe *GLchar, dataSize: maybe *GLuint, noCounters: maybe *GLuint, noInstances: maybe *GLuint, capsMask: maybe *GLuint)
 }

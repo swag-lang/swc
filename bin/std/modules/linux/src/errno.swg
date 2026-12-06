@@ -43,11 +43,11 @@ func errnoLocation()->*s32
 
 // Reads the calling thread's native errno value; Swag exposes the C macro as a function.
 #[Swag.Inline]
-func errno()->s32 => errnoLocation()[]
+func errno()->s32 => deref errnoLocation()
 
 // Replaces the calling thread's native errno value before an operation whose null result is ambiguous.
 #[Swag.Inline]
 func errno(value: s32)
 {
-    errnoLocation()[] = value
+    deref errnoLocation() = value
 }

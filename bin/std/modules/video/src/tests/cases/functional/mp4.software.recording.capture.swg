@@ -19,16 +19,16 @@ using Swag, Core, Audio, Pixel
                                                              1_000.0 * sample / 48_000.0)))
     }
 
-    discard expect queue.push(Swag.makeSlice(&signal[0], signal.count), 0)
+    discard expect queue.push(Swag.makeSlice(ref signal[0], signal.count), 0)
     expect queue.markLost(1_024)
     expect queue.markRestored(2_048)
-    discard expect queue.push(Swag.makeSlice(&signal[0], signal.count), 2_048)
+    discard expect queue.push(Swag.makeSlice(ref signal[0], signal.count), 2_048)
 
     var recorder = expect Mp4.SoftwareRecording.create(path, 32, 16, 90_000, 48_000, 1)
     let pacer    = expect FramePacer.create(expect FrameRate.create(60, 1), 48_000, 90_000)
     for frame in 5_u64
     {
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
     }
 
     var captured: Array!{s16}
@@ -36,12 +36,12 @@ using Swag, Core, Audio, Pixel
     var sawGap = false
     var sawInterruption = false
     var silence:  [1_024] s16
-    while queue.pop(&captured, &info)
+    while queue.pop(ref captured, ref info)
     {
         if info.gapFrames
         {
             Swag.require(info.gapFrames == 1_024)
-            expect recorder.addAudioFrames(Swag.makeSlice(&silence[0], silence.count))
+            expect recorder.addAudioFrames(Swag.makeSlice(ref silence[0], silence.count))
             sawGap = true
         }
 
@@ -63,7 +63,7 @@ using Swag, Core, Audio, Pixel
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleFrameCount() == 3 * 1_024)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

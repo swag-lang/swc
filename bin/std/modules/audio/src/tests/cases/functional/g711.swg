@@ -26,14 +26,14 @@ using Swag, Core
                              sound.numChannels() == 2 and
                              sound.sampleRateHz() == 8000)
                 var decoded: Array!{s16}
-                expect sound.decodePcm16(func|&decoded|(part)
+                expect sound.decodePcm16(func|ref decoded|(part)
                 {
                     decoded.add(part)
                     return true
                 })
                 audioAssertBufferBytes(decoded.storage(), decoded.count * #sizeof(s16), wanted.toSlice())
 
-                let voice = expect Voice.create(&sound)
+                let voice = expect Voice.create(ref sound)
                 defer voice.destroy()
                 discard expect voice.seekSampleFrame(73)
                 let block = expect voice.readBuffer()
@@ -64,7 +64,7 @@ using Swag, Core
         bytes.add(original.toSlice()[metadata.dataOffset to])
     }
 
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
     writer.writeLittleEndian(cast(u32, bytes.count - 8))
     writer.setPosition(metadata.dataOffset - 12)
@@ -77,10 +77,10 @@ using Swag, Core
     let expected = reference.toSlice()
     var next     = First * 4
     var calls: u64
-    expect sound.decodePcm16(First, Frames, func|&next, &calls, expected|(part)
+    expect sound.decodePcm16(First, Frames, func|ref next, ref calls, expected|(part)
     {
         Swag.require(part.count and part.count % 2 == 0)
-        let pcm = Swag.makeSlice(cast(const [*] u8, part.buffer), part.count * #sizeof(s16))
+        let pcm = Swag.makeSlice(cast([*] const u8, part.buffer), part.count * #sizeof(s16))
         for sample in pcm
         {
             Swag.require(sample == expected[next % expected.count])
@@ -101,11 +101,11 @@ using Swag, Core
     defer discard catch File.delete(path)
 
     var invalid = bytes
-    var writer  = ByteStream.openWrite(&invalid)
+    var writer  = ByteStream.openWrite(ref invalid)
     writer.setPosition(32)
     writer.writeLittleEndian(1_u16)
     discard expect File.writeAllBytes(path, invalid.toSlice())
     var error: Swag.Error
-    discard catch SoundFile.load(path) as error
+    discard catch SoundFile.load(path) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }

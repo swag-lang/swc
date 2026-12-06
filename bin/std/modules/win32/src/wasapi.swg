@@ -92,11 +92,11 @@ struct IMMDeviceCollectionVtbl
 {
     public
     {
-        QueryInterface: func(*IMMDeviceCollection, const *GUID, *LPVOID)->HRESULT
+        QueryInterface: func(*IMMDeviceCollection, *const GUID, *LPVOID)->HRESULT
         AddRef:         func(*IMMDeviceCollection)->ULONG
         Release:        func(*IMMDeviceCollection)->ULONG
         GetCount:       func(*IMMDeviceCollection, *UINT)->HRESULT
-        Item:           func(*IMMDeviceCollection, UINT, **IMMDevice?)->HRESULT
+        Item:           func(*IMMDeviceCollection, UINT, maybe **IMMDevice)->HRESULT
     }
 }
 
@@ -105,12 +105,12 @@ struct IMMDeviceEnumeratorVtbl
 {
     public
     {
-        QueryInterface:                         func(*IMMDeviceEnumerator, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:                         func(*IMMDeviceEnumerator, *const GUID, *LPVOID)->HRESULT
         AddRef:                                 func(*IMMDeviceEnumerator)->ULONG
         Release:                                func(*IMMDeviceEnumerator)->ULONG
-        EnumAudioEndpoints:                     func(*IMMDeviceEnumerator, s32, DWORD, **IMMDeviceCollection?)->HRESULT
-        GetDefaultAudioEndpoint:                func(*IMMDeviceEnumerator, s32, s32, **IMMDevice?)->HRESULT
-        GetDevice:                              func(*IMMDeviceEnumerator, LPCWSTR, **IMMDevice?)->HRESULT
+        EnumAudioEndpoints:                     func(*IMMDeviceEnumerator, s32, DWORD, maybe **IMMDeviceCollection)->HRESULT
+        GetDefaultAudioEndpoint:                func(*IMMDeviceEnumerator, s32, s32, maybe **IMMDevice)->HRESULT
+        GetDevice:                              func(*IMMDeviceEnumerator, LPCWSTR, maybe **IMMDevice)->HRESULT
         RegisterEndpointNotificationCallback:   func(*IMMDeviceEnumerator, *void)->HRESULT
         UnregisterEndpointNotificationCallback: func(*IMMDeviceEnumerator, *void)->HRESULT
     }
@@ -121,10 +121,10 @@ struct IMMDeviceVtbl
 {
     public
     {
-        QueryInterface:    func(*IMMDevice, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:    func(*IMMDevice, *const GUID, *LPVOID)->HRESULT
         AddRef:            func(*IMMDevice)->ULONG
         Release:           func(*IMMDevice)->ULONG
-        Activate:          func(*IMMDevice, const *GUID, DWORD, *void?, *LPVOID)->HRESULT
+        Activate:          func(*IMMDevice, *const GUID, DWORD, maybe *void, *LPVOID)->HRESULT
         OpenPropertyStore: func(*IMMDevice, DWORD, *LPVOID)->HRESULT
         GetId:             func(*IMMDevice, *LPWSTR)->HRESULT
         GetState:          func(*IMMDevice, *DWORD)->HRESULT
@@ -136,21 +136,21 @@ struct IAudioClientVtbl
 {
     public
     {
-        QueryInterface:    func(*IAudioClient, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:    func(*IAudioClient, *const GUID, *LPVOID)->HRESULT
         AddRef:            func(*IAudioClient)->ULONG
         Release:           func(*IAudioClient)->ULONG
-        Initialize:        func(*IAudioClient, s32, DWORD, s64, s64, const *WAVEFORMATEX, const *GUID?)->HRESULT
+        Initialize:        func(*IAudioClient, s32, DWORD, s64, s64, *const WAVEFORMATEX, maybe *const GUID)->HRESULT
         GetBufferSize:     func(*IAudioClient, *UINT)->HRESULT
         GetStreamLatency:  func(*IAudioClient, *s64)->HRESULT
         GetCurrentPadding: func(*IAudioClient, *UINT)->HRESULT
-        IsFormatSupported: func(*IAudioClient, s32, const *WAVEFORMATEX, *LPVOID)->HRESULT
+        IsFormatSupported: func(*IAudioClient, s32, *const WAVEFORMATEX, *LPVOID)->HRESULT
         GetMixFormat:      func(*IAudioClient, *LPVOID)->HRESULT
         GetDevicePeriod:   func(*IAudioClient, *s64, *s64)->HRESULT
         Start:             func(*IAudioClient)->HRESULT
         Stop:              func(*IAudioClient)->HRESULT
         Reset:             func(*IAudioClient)->HRESULT
         SetEventHandle:    func(*IAudioClient, HANDLE)->HRESULT
-        GetService:        func(*IAudioClient, const *GUID, *LPVOID)->HRESULT
+        GetService:        func(*IAudioClient, *const GUID, *LPVOID)->HRESULT
     }
 }
 
@@ -159,7 +159,7 @@ struct IAudioCaptureClientVtbl
 {
     public
     {
-        QueryInterface:    func(*IAudioCaptureClient, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:    func(*IAudioCaptureClient, *const GUID, *LPVOID)->HRESULT
         AddRef:            func(*IAudioCaptureClient)->ULONG
         Release:           func(*IAudioCaptureClient)->ULONG
         GetBuffer:         func(*IAudioCaptureClient, *LPVOID, *UINT, *DWORD, *u64, *u64)->HRESULT

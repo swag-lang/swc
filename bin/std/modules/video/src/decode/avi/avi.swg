@@ -629,8 +629,8 @@ impl IDecoder for Decoder
             fail InvalidFormatError{"AVI file has no frame list"}
         }
 
-        try .describeFrames(&layout)
-        try .buildFrameTable(source, &layout)
+        try .describeFrames(ref layout)
+        try .buildFrameTable(source, ref layout)
         if .frames.isEmpty()
         {
             fail InvalidFormatError{"AVI video stream has no frame"}
@@ -646,7 +646,7 @@ impl IDecoder for Decoder
 
         if not .pictureOnly
         {
-            try .buildSoundTracks(source, &layout)
+            try .buildSoundTracks(source, ref layout)
         }
 
         return .info
@@ -701,7 +701,7 @@ impl IDecoder for Decoder
         {
             // The input buffer already contains the complete encoded sample.
             let borrowed = not source.path().count
-            var payload: const [..] u8
+            var payload: [..] const u8
             if borrowed
             {
                 payload = (try source.peek(size))[until size]
@@ -841,21 +841,21 @@ impl IAudioDecoder for Decoder
 {
     mtd impl audioTrackCount()->u32 => cast(u32, .soundTracks.count)
 
-    mtd impl audioTrack(index: u32)->const *SoundFile?
+    mtd impl audioTrack(index: u32)->maybe *const SoundFile
     {
         if index >= .soundTracks.count
         {
             return null
         }
 
-        return &.soundTracks[index]
+        return ref .soundTracks[index]
     }
 }
 
 private impl Decoder
 {
     // Exposes each supported stream as a sparse, file-backed audio source.
-    mtd buildSoundTracks(source: *ByteSource, layout: const *Layout) fail
+    mtd buildSoundTracks(source: *ByteSource, layout: *const Layout) fail
     {
         let path = source.path()
         if not path.count or layout.audioTracks.isEmpty()
@@ -877,9 +877,9 @@ private impl Decoder
             return
         }
 
-        try .walkSoundPackets(source, layout, trackForStream, &tracks)
+        try .walkSoundPackets(source, layout, trackForStream, ref tracks)
         .soundTracks.reserve(tracks.count)
-        for &track in tracks where not track.packets.isEmpty()
+        for ref track in tracks where not track.packets.isEmpty()
         {
             let packets = track.packets.toSlice()
             if track.format.formatTag == Mp3FormatTag
@@ -904,10 +904,10 @@ private impl Decoder
     }
 
     // Walks each movie list once and routes each packet to its declared audio stream.
-    mtd walkSoundPackets(source: *ByteSource, layout: const *Layout, trackForStream: const [..] u8, tracks: *Array!{AudioPackets}) fail
+    mtd walkSoundPackets(source: *ByteSource, layout: *const Layout, trackForStream: [..] const u8, tracks: *Array!{AudioPackets}) fail
     {
         #[Swag.Inline]
-        func trackIndex(id: u32, trackForStream: const [..] u8)->u8
+        func trackIndex(id: u32, trackForStream: [..] const u8)->u8
         {
             if id >> 16 != ('w'_u32 | ('b'_u32 << 8))
             {
@@ -924,7 +924,7 @@ private impl Decoder
             return trackForStream[(tens - '0'_u32) * 10 + (ones - '0'_u32)]
         }
 
-        func addChunk(source: *ByteSource, chunk: const *Chunk, format: const *AudioFormat, packets: *Array!{SoundPacket}) fail
+        func addChunk(source: *ByteSource, chunk: *const Chunk, format: *const AudioFormat, packets: *Array!{SoundPacket}) fail
         {
             if not chunk.size
             {
@@ -978,8 +978,8 @@ private impl Decoder
                 let index = trackIndex(chunk.id, trackForStream)
                 if index
                 {
-                    let track = &tracks[index - 1]
-                    try addChunk(source, &chunk, &track.format, &track.packets)
+                    let track = ref tracks[index - 1]
+                    try addChunk(source, ref chunk, ref track.format, ref track.packets)
                 }
                 else if chunk.id == ListId and
                         chunk.size >= FourCcSize and
@@ -994,8 +994,8 @@ private impl Decoder
                         let nestedIndex = trackIndex(nested.id, trackForStream)
                         if nestedIndex
                         {
-                            let track = &tracks[nestedIndex - 1]
-                            try addChunk(source, &nested, &track.format, &track.packets)
+                            let track = ref tracks[nestedIndex - 1]
+                            try addChunk(source, ref nested, ref track.format, ref track.packets)
                         }
 
                         nestedPosition = nested.next
@@ -1013,7 +1013,7 @@ private impl Decoder
     }
 
     // Turns the bitmap header of the video stream into everything decoding a frame needs.
-    mtd describeFrames(layout: const *Layout) fail
+    mtd describeFrames(layout: *const Layout) fail
     {
         let width  = layout.format.biWidth
         let height = Math.abs(layout.format.biHeight)
@@ -1073,7 +1073,7 @@ private impl Decoder
     }
 
     // Records where every frame of the video stream lies.
-    mtd buildFrameTable(source: *ByteSource, layout: const *Layout) fail
+    mtd buildFrameTable(source: *ByteSource, layout: *const Layout) fail
     {
         if layout.streamIndex > MaxStreamIndex
         {
@@ -1107,7 +1107,7 @@ private impl Decoder
     }
 
     // Tries the OpenDML frame index before scanning movie lists.
-    mtd readOpenDmlIndex(source: *ByteSource, layout: const *Layout, dataId, compressedId: u32)->bool
+    mtd readOpenDmlIndex(source: *ByteSource, layout: *const Layout, dataId, compressedId: u32)->bool
     {
         let declared = layout.openDmlFrameCount ? layout.openDmlFrameCount : layout.stream.length
         if not layout.openDmlIndex.size or not declared
@@ -1116,7 +1116,7 @@ private impl Decoder
         }
 
         var indexError: Swag.Error
-        catch .readOpenDmlIndexEntries(source, layout, dataId, compressedId) as indexError
+        catch .readOpenDmlIndexEntries(source, layout, dataId, compressedId) into indexError
         if indexError.value() == null and .frames.count == declared
         {
             return true
@@ -1126,14 +1126,14 @@ private impl Decoder
         return false
     }
 
-    mtd readOpenDmlIndexEntries(source: *ByteSource, layout: const *Layout, dataId, compressedId: u32) fail
+    mtd readOpenDmlIndexEntries(source: *ByteSource, layout: *const Layout, dataId, compressedId: u32) fail
     {
         let root   = layout.openDmlIndex
         let header = try readOpenDmlIndexHeader(source, root, dataId, compressedId)
         var cursor: OpenDmlIndexCursor
         if header.kind == IndexOfChunks
         {
-            try .readOpenDmlFrameEntries(source, layout, header, &cursor)
+            try .readOpenDmlFrameEntries(source, layout, header, ref cursor)
         }
         else
         {
@@ -1163,7 +1163,7 @@ private impl Decoder
                     fail InvalidFormatError{"AVI OpenDML index does not point at a frame table"}
                 }
 
-                try .readOpenDmlFrameEntries(source, layout, table, &cursor)
+                try .readOpenDmlFrameEntries(source, layout, table, ref cursor)
                 try source.seek(resume)
             }
         }
@@ -1174,7 +1174,7 @@ private impl Decoder
         }
     }
 
-    mtd readOpenDmlFrameEntries(source: *ByteSource, layout: const *Layout, table: OpenDmlIndexHeader, cursor: *OpenDmlIndexCursor) fail
+    mtd readOpenDmlFrameEntries(source: *ByteSource, layout: *const Layout, table: OpenDmlIndexHeader, cursor: *OpenDmlIndexCursor) fail
     {
         var probed: bool
         for entry in table.count
@@ -1243,7 +1243,7 @@ private impl Decoder
     //
     // An index that does not describe the frames it claims to is not a reason to refuse the file:
     // the frame list itself always holds the answer, so a rejected index falls back to a walk.
-    mtd readIndex(source: *ByteSource, layout: const *Layout, dataId, compressedId: u32)->bool
+    mtd readIndex(source: *ByteSource, layout: *const Layout, dataId, compressedId: u32)->bool
     {
         if not layout.indexSize
         {
@@ -1251,7 +1251,7 @@ private impl Decoder
         }
 
         var indexErrorOutcome: Swag.Error
-        catch .readIndexEntries(source, layout, dataId, compressedId) as indexErrorOutcome
+        catch .readIndexEntries(source, layout, dataId, compressedId) into indexErrorOutcome
         let indexError = indexErrorOutcome.value()
         if indexError == null and not .frames.isEmpty()
         {
@@ -1263,7 +1263,7 @@ private impl Decoder
     }
 
     // Reads the entries of the `idx1` chunk that belong to the video stream.
-    mtd readIndexEntries(source: *ByteSource, layout: const *Layout, dataId, compressedId: u32) fail
+    mtd readIndexEntries(source: *ByteSource, layout: *const Layout, dataId, compressedId: u32) fail
     {
         if layout.indexSize % IndexEntrySize
         {
@@ -1278,7 +1278,7 @@ private impl Decoder
         {
             try source.seek(position)
             let bytes   = try source.peek(IndexEntrySize)
-            let records = cast(const [*] IndexRecord, bytes.buffer)
+            let records = cast([*] const IndexRecord, bytes.buffer)
             let count   = Math.min(indexEnd - position, bytes.count) / IndexEntrySize
             for index in count
             {
@@ -1325,7 +1325,7 @@ private impl Decoder
     //
     // Chunk headers are read once, and MPEG-4 samples are scanned only through their first plane
     // header to recover clean points when the AVI index is absent or unusable.
-    mtd walkFrames(source: *ByteSource, layout: const *Layout, dataId, compressedId: u32) fail
+    mtd walkFrames(source: *ByteSource, layout: *const Layout, dataId, compressedId: u32) fail
     {
         func isCodedIntra(source: *ByteSource, end, plane, layerBody: u64, layer: *Mpeg4.Layer)->bool fail
         {
@@ -1336,15 +1336,15 @@ private impl Decoder
                 let count = Math.min(LayerHeaderBytes, plane - FourCcSize - layerBody)
                 try source.seek(layerBody)
                 var bits    = Mpeg4.BitReader.create((try source.peek(count))[until count])
-                var updated = layer[]
+                var updated = deref layer
                 var layerError: Swag.Error
-                catch updated.readVideoObjectLayer(&bits) as layerError
+                catch updated.readVideoObjectLayer(ref bits) into layerError
                 if layerError.value() != null
                 {
                     return false
                 }
 
-                layer[] = updated
+                deref layer = updated
             }
 
             if not layer.configured or plane >= end
@@ -1366,7 +1366,7 @@ private impl Decoder
             var bits = Mpeg4.BitReader.create(bytes)
             var header:      Mpeg4.PlaneHeader
             var headerError: Swag.Error
-            catch Mpeg4.readPlaneHeader(layer, &bits, &header) as headerError
+            catch Mpeg4.readPlaneHeader(layer, ref bits, ref header) into headerError
             return headerError.value() == null and header.coded
         }
 
@@ -1429,7 +1429,7 @@ private impl Decoder
                     var isSync = .frames.isEmpty()
                     if .isCoded
                     {
-                        isSync = try isMpeg4SyncFrame(source, chunk.data, chunk.size, &layer)
+                        isSync = try isMpeg4SyncFrame(source, chunk.data, chunk.size, ref layer)
                     }
 
                     .appendFrame(chunk.data, chunk.size, isSync)
@@ -1456,7 +1456,7 @@ private impl Decoder
                             var isSync = .frames.isEmpty()
                             if .isCoded
                             {
-                                isSync = try isMpeg4SyncFrame(source, nested.data, nested.size, &layer)
+                                isSync = try isMpeg4SyncFrame(source, nested.data, nested.size, ref layer)
                             }
 
                             .appendFrame(nested.data, nested.size, isSync)
@@ -1532,7 +1532,7 @@ private impl Decoder
     }
 
     // Decodes one Motion JPEG frame, which is a complete JPEG image.
-    mtd decodeJpegFrame(payload: const [..] u8, target: *Image) fail
+    mtd decodeJpegFrame(payload: [..] const u8, target: *Image) fail
     {
         try Jpg.decodeRgbInto(target, payload, .info.width, .info.height)
     }
@@ -1596,7 +1596,7 @@ private impl Decoder
         try source.skip(payloadSize - size)
     }
 
-    mtd const copyRows(pixels: const [*] u8, target: *Image, firstRow, count: u64)
+    mtd const copyRows(pixels: [*] const u8, target: *Image, firstRow, count: u64)
     {
         switch .bytesPerPixel
         {
@@ -1613,7 +1613,7 @@ private impl Decoder
     {
         if target.width != .info.width or target.height != .info.height or target.pixelFormat != .RGB8
         {
-            target[] = Image.create(.info.width, .info.height, .RGB8)
+            deref target = Image.create(.info.width, .info.height, .RGB8)
         }
     }
 }
@@ -1656,13 +1656,13 @@ private func storeRgb5658(target: [*] u8, pixels: Math.Simd.U16x8)
     storeLow8(target + 16, shuffle(rg, HighRg) | shuffle(b, HighB))
 }
 
-private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8,
-                                              target: *Image,
-                                              sourceStride: u64,
-                                              topDown,
-                                              isRgb565: bool,
-                                              firstRow,
-                                              rows: u64)
+private func copyBitmapRows!{PIXEL_BYTES: u64}(pixels: [*] const u8,
+                                               target: *Image,
+                                               sourceStride: u64,
+                                               topDown,
+                                               isRgb565: bool,
+                                               firstRow,
+                                               rows: u64)
 {
     let targetStride = cast(u64, target.rowStride)
     let output       = target.pixels.storage() + firstRow * targetStride
@@ -1680,7 +1680,7 @@ private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8,
             {
                 while count >= 8
                 {
-                    let packed = Math.Simd.load(cast(const [*] u16, source))
+                    let packed = Math.Simd.load(cast([*] const u16, source))
                     storeRgb5658(destination, packed)
                     source      += 16
                     destination += 24
@@ -1691,7 +1691,7 @@ private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8,
             {
                 while count >= 8
                 {
-                    let packed = Math.Simd.load(cast(const [*] u16, source))
+                    let packed = Math.Simd.load(cast([*] const u16, source))
                     storeRgb5558(destination, packed)
                     source      += 16
                     destination += 24
@@ -1798,7 +1798,7 @@ private func readOpenDmlIndexHeader(source: *ByteSource, chunk: Chunk, dataId, c
 // Most writers count them from the frame-list identifier and some store absolute stream offsets,
 // and nothing in the file says which. The first entry decides: whichever base puts the chunk the
 // entry names where the entry claims it is, is the base the file used.
-private func probeIndexBase(source: *ByteSource, layout: const *Layout, id: u32, offset: u64)->u64 fail
+private func probeIndexBase(source: *ByteSource, layout: *const Layout, id: u32, offset: u64)->u64 fail
 {
     let movieType = layout.movieLists[0].start - FourCcSize
     if matchesChunkId(source, movieType + offset, id)
@@ -1822,7 +1822,7 @@ private func matchesChunkId(source: *ByteSource, offset: u64, id: u32)->bool
 {
     var probeErrorOutcome: Swag.Error
     var found: #decltype(expect readChunkIdAt(source, offset))
-    catch { found = try readChunkIdAt(source, offset) } as probeErrorOutcome
+    catch { found = try readChunkIdAt(source, offset) } into probeErrorOutcome
     let probeError = probeErrorOutcome.value()
     return probeError == null and found == id
 }

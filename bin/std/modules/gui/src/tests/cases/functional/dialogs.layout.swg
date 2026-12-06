@@ -9,7 +9,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let dlg     = EditDlg.createSingleLine(&host.surface, {title: "Rename", message: "Enter the new name."})
+    let dlg     = EditDlg.createSingleLine(ref host.surface, {title: "Rename", message: "Enter the new name."})
     let metrics = dlg.themeMetrics()
 
     Swag.require(dlg.surface!.flags.has(.Sheet))
@@ -29,10 +29,10 @@ using Swag, Core, Pixel
     var options: EditDlgOptions
     options.title   = "Rename"
     options.message = "Enter the new name."
-    let short = EditDlg.createSingleLine(&host.surface, options)
+    let short = EditDlg.createSingleLine(ref host.surface, options)
 
     options.message = "Enter the new name. It has to be unique inside this folder, and it keeps the extension the file already carries, so a name typed without one is completed."
-    let long = EditDlg.createSingleLine(&host.surface, options)
+    let long = EditDlg.createSingleLine(ref host.surface, options)
 
     Swag.require(long.surface!.position.height > short.surface!.position.height)
     Swag.require(long.label.itf.measureContent(Math.Point{long.label.position.width, 0}).y <= long.label.position.height + 0.5)
@@ -49,7 +49,7 @@ using Swag, Core, Pixel
     host.setup(900, 600)
 
     let options = EditDlgOptions{title: "Description", editorHeight: 150}
-    let dlg     = EditDlg.createMultiLine(&host.surface, options)
+    let dlg     = EditDlg.createMultiLine(ref host.surface, options)
 
     Swag.require(dlg.label.name.text == strings().dlg_MultiLineHint)
     Swag.require(dlg.label.position.y >= dlg.richEdit!.position.bottom())
@@ -73,7 +73,7 @@ using Swag, Core, Pixel
         surfaceIcon: Icon{},
         contentIcon: Icon{},
         identity: "1.2.3 · 23 August 2026"}
-    let dlg = AboutDlg.create(&host.surface, params)
+    let dlg = AboutDlg.create(ref host.surface, params)
 
     let metrics       = dlg.themeMetrics()
     var contentHeight = dlg.identityView.position.height
@@ -98,7 +98,7 @@ using Swag, Core, Pixel
 
     let icon = Image.create(32, 32, .RGBA8)
     host.app.setAppIcon(icon)
-    let dlg = AboutDlg.createApplication(&host.surface, {
+    let dlg = AboutDlg.createApplication(ref host.surface, {
         productName: "sTestBench",
         version: "1.2.3",
         buildDate: {year: 2026, month: 8, day: 23},
@@ -122,7 +122,7 @@ using Swag, Core, Pixel
 
     // Short actions: the box opens at the floor instead of closing in on three small buttons
     // until the bar is the whole box.
-    let small = MessageDlg.create(&host.surface, "Save changes?")
+    let small = MessageDlg.create(ref host.surface, "Save changes?")
     small.addButton("Yes", Dialog.BtnYes)
     small.addButton("No", Dialog.BtnNo)
     small.addButton("Cancel", Dialog.BtnCancel, true)
@@ -130,7 +130,7 @@ using Swag, Core, Pixel
     Swag.require(Math.abs(small.surface!.size().x - (MessageDlg.MinMessageWidth + 2 * small.surface.shadowMargin())) < 1)
 
     // Long actions: the bar decides, and no invisible button is reserved beside them.
-    let wide = MessageDlg.create(&host.surface, "Save changes?")
+    let wide = MessageDlg.create(ref host.surface, "Save changes?")
     wide.addButton("Save the document", Dialog.BtnYes)
     wide.addButton("Discard the changes", Dialog.BtnNo)
     wide.addButton("Keep editing", Dialog.BtnCancel, true)
@@ -174,7 +174,7 @@ using Swag, Core, Pixel
         message += tail
         message += "."
 
-        let dlg = MessageDlg.create(&host.surface, message.toString())
+        let dlg = MessageDlg.create(ref host.surface, message.toString())
         dlg.addButton("Ok", Dialog.BtnOk, true)
 
         // A headless surface has no monitor to take a scale from, so the dialog would measure at
@@ -203,7 +203,7 @@ using Swag, Core, Pixel
         message += Format.toString("Line % remains readable.\n", index)
     }
 
-    let dlg = MessageDlg.create(&host.surface, message.toString())
+    let dlg = MessageDlg.create(ref host.surface, message.toString())
     dlg.addButton("Close", Dialog.BtnCancel, true)
     dlg.adaptSizeToMessage(400)
     Swag.require(dlg.surface!.size().y <= 400)
@@ -234,7 +234,7 @@ using Swag, Core, Pixel
 
     let icon = Image.create(32, 32, .RGBA8)
     host.app.setAppIcon(icon)
-    let dlg = AboutDlg.createApplication(&host.surface, {
+    let dlg = AboutDlg.createApplication(ref host.surface, {
         productName: "sTestBench",
         version: "1.2.3",
         buildDate: {year: 2026, month: 8, day: 23},

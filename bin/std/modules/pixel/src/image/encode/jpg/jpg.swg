@@ -144,7 +144,7 @@ internal struct Encoder
     {
         imageX:         u16
         imageY:         u16
-        pixels:         const [*] u8?
+        pixels:         maybe [*] const u8
         pixelSize:      u32
         stride:         u64
         colorLanes:     Math.Simd.U8x16
@@ -156,7 +156,7 @@ internal struct Encoder
         redOffset:  u32
         blueOffset: u32
 
-        stream: *ConcatBuffer?     // Output buffer segments are appended to.
+        stream: maybe *ConcatBuffer     // Output buffer segments are appended to.
 
         bitBuffer: u64     // Pending entropy bits, right-aligned in the accumulator.
         bitCount:  u32     // Number of valid bits held in 'bitBuffer'.
@@ -181,7 +181,7 @@ internal struct Encoder
 
 impl Encoder
 {
-    mtd setSource(image: const *Image, grayscale: bool)
+    mtd setSource(image: *const Image, grayscale: bool)
     {
         .imageX = cast(u16, image.width)
         .imageY = cast(u16, image.height)
@@ -234,21 +234,21 @@ impl Encoder
                     let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
                     let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
                     let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
-                    .writeFlatComponent(y, .fdtblY[0], &dcy, LumaDcCodes, LumaAcCodes)
-                    .writeFlatComponent(cb, .fdtblCb[0], &dccb, ChromaDcCodes, ChromaAcCodes)
-                    .writeFlatComponent(cr, .fdtblCb[0], &dccr, ChromaDcCodes, ChromaAcCodes)
+                    .writeFlatComponent(y, .fdtblY[0], ref dcy, LumaDcCodes, LumaAcCodes)
+                    .writeFlatComponent(cb, .fdtblCb[0], ref dccb, ChromaDcCodes, ChromaAcCodes)
+                    .writeFlatComponent(cr, .fdtblCb[0], ref dccr, ChromaDcCodes, ChromaAcCodes)
                     continue
                 }
 
                 .loadFromRGB!{false}(source, columns, rows)
-                .processDU!{true}(.duY, .fdtblY, &dcy)
-                .processDU!{false}(.duCb, .fdtblCb, &dccb)
-                .processDU!{false}(.duCr, .fdtblCb, &dccr)
+                .processDU!{true}(.duY, .fdtblY, ref dcy)
+                .processDU!{false}(.duCb, .fdtblCb, ref dccb)
+                .processDU!{false}(.duCr, .fdtblCb, ref dccr)
             }
         }
     }
 
-    mtd(HalfHeight: bool) writeFlatMcu(source: const [*] u8, dcy, dccb, dccr: *s16)->bool
+    mtd writeFlatMcu!{HalfHeight: bool}(source: [*] const u8, dcy, dccb, dccr: *s16)->bool
     {
         let right = source + 8 * .pixelSize
         let color = rgbWord(source)
@@ -298,7 +298,7 @@ impl Encoder
         return true
     }
 
-    mtd(HalfHeight: bool) preferFlatMcus()->bool
+    mtd preferFlatMcus!{HalfHeight: bool}()->bool
     {
         const McuHeight = HalfHeight ? 16_u32 : 8_u32
         let width   = cast(u32, .imageX)
@@ -340,7 +340,7 @@ impl Encoder
 
     // Reduce an 8×8 tile of centered samples into its part of an 8×8 chroma block.
     #[Swag.Inline]
-    func(HalfHeight: bool) reduceChroma(source: const [*] s16, destination: [*] s16)
+    func reduceChroma!{HalfHeight: bool}(source: [*] const s16, destination: [*] s16)
     {
         using Math.Simd
 
@@ -367,7 +367,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false, Raw: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
+    mtd writeMcu!{HalfHeight: bool, Complete: bool, Flat: bool = false, Raw: bool = false}(source: [*] const u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
     {
         const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
         const ChromaRows     = 8 / LumaBlocksHigh
@@ -402,7 +402,7 @@ impl Encoder
         .processDU!{false, Raw}(cr, .fdtblCb, dccr)
     }
 
-    mtd(HalfHeight: bool, Flat: bool = false) encodeSubsampled()
+    mtd encodeSubsampled!{HalfHeight: bool, Flat: bool = false}()
     {
         #static if not Flat
         {
@@ -420,10 +420,10 @@ impl Encoder
         }
 
         var dcy, dccb, dccr: s16
-        .encodeSubsampledRows!{HalfHeight, Flat}(0, .imageY, &dcy, &dccb, &dccr)
+        .encodeSubsampledRows!{HalfHeight, Flat}(0, .imageY, ref dcy, ref dccb, ref dccr)
     }
 
-    mtd(HalfHeight: bool, Flat: bool = false, Raw: bool = false) encodeSubsampledRows(first, end: u32, dcy, dccb, dccr: *s16)
+    mtd encodeSubsampledRows!{HalfHeight: bool, Flat: bool = false, Raw: bool = false}(first, end: u32, dcy, dccb, dccr: *s16)
     {
         const McuHeight = HalfHeight ? 16_u32 : 8_u32
         var cb, cr: [64] s16
@@ -465,7 +465,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"JPEG - Joint Photographic Experts Group", ".jpg;.jpeg;.jpe;.jfif;.jif;.jfi;.pjp;.pjpeg"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         let grayscale = image.pixelFormat == .Gray8
         if not grayscale and
@@ -490,7 +490,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"JPEG encoder options must be Jpg.EncodeOptions"}
             }
 
-            opt = cast(const *EncodeOptions, unwrap options.buffer)[]
+            opt = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         var lumaSampling: u8
@@ -505,7 +505,7 @@ internal impl IImageEncoder for Encoder
         .stream      = result
         .scaleFactor = cast(u8, (100 - Math.clamp(opt.quality, 1_u8, 100_u8)))
 
-        .setSource(&image, grayscale)
+        .setSource(ref image, grayscale)
 
         .setDQTinfo()
         .setDHTinfo()
@@ -513,9 +513,9 @@ internal impl IImageEncoder for Encoder
 
         .writeWord(0xFFD8)     // SOI
 
-        try .writeMetadata(&image)
+        try .writeMetadata(ref image)
         .writeDQTinfo()
-        .writeFrameHeader(&image, opt.progressive, grayscale, lumaSampling)
+        .writeFrameHeader(ref image, opt.progressive, grayscale, lumaSampling)
         if not opt.progressive
         {
             .writeDHTinfo()

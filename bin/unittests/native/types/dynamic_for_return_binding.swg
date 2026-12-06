@@ -14,7 +14,7 @@ struct ForBindingDerived
     value:        s32 = 42
 }
 
-func findForBinding(items: [..] *ForBindingBase)->*ForBindingDerived?
+func findForBinding(items: [..] *ForBindingBase)->maybe *ForBindingDerived
 {
     for child in items
     {
@@ -31,9 +31,9 @@ func findForBinding(items: [..] *ForBindingBase)->*ForBindingDerived?
 {
     var derived: ForBindingDerived
     var middle:  ForBindingMiddle
-    var items:   [2] *ForBindingBase = [&middle, &derived]
-    Swag.require(findForBinding(items) == &derived)
+    var items:   [2] *ForBindingBase = [ref middle, ref derived]
+    Swag.require(findForBinding(items) == ref derived)
 
-    let unmatched: [1] *ForBindingBase = [&middle]
+    let unmatched: [1] *ForBindingBase = [ref middle]
     Swag.require(findForBinding(unmatched) == null)
 }

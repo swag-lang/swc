@@ -21,8 +21,8 @@ namespace SessionWatch
     #[Swag.NoCopy]
     struct Monitor
     {
-        systemd:           *void?
-        bus:               *void?
+        systemd:           maybe *void
+        bus:               maybe *void
         sessionPath:       String
         inhibitor:         s32 = -1
         lockPending:       bool
@@ -39,15 +39,15 @@ namespace SessionWatch
         late call:         Linux.sd_bus_call_method_fn
         late read:         Linux.sd_bus_message_read_fn
         late messageUnref: Linux.sd_bus_message_unref_fn
-        xlib:              *void?
-        xss:               *void?
-        display:           *void?
+        xlib:              maybe *void
+        xss:               maybe *void
+        display:           maybe *void
         late closeDisplay: Linux.XCloseDisplay_fn
         late rootWindow:   Linux.XDefaultRootWindow_fn
         late queryIdle:    Linux.XScreenSaverQueryInfo_fn
     }
 
-    func(T) symbol(library: *void, name: string)->T fail
+    func symbol!{T}(library: *void, name: string)->T fail
     {
         let address = Linux.dlsym(library, name.buffer)
         if not address
@@ -59,7 +59,7 @@ namespace SessionWatch
     }
 
     #[Swag.CallingConvention(.C)]
-    private func lockSignal(_: *void, data: *void?, _: *void?)->s32
+    private func lockSignal(_: *void, data: maybe *void, _: maybe *void)->s32
     {
         let monitor = cast(*Monitor, unwrap data)
         monitor.lockPending = true
@@ -67,11 +67,11 @@ namespace SessionWatch
     }
 
     #[Swag.CallingConvention(.C)]
-    private func sleepSignal(message: *void, data: *void?, _: *void?)->s32
+    private func sleepSignal(message: *void, data: maybe *void, _: maybe *void)->s32
     {
         let monitor = cast(*Monitor, unwrap data)
         var preparing: s32
-        if monitor.read(message, "b".buffer, &preparing) >= 0 and preparing != 0
+        if monitor.read(message, "b".buffer, ref preparing) >= 0 and preparing != 0
         {
             monitor.suspendPending = true
         }
@@ -80,11 +80,11 @@ namespace SessionWatch
     }
 
     #[Swag.CallingConvention(.C)]
-    private func propertySignal(message: *void, data: *void?, _: *void?)->s32
+    private func propertySignal(message: *void, data: maybe *void, _: maybe *void)->s32
     {
         let monitor = cast(*Monitor, unwrap data)
-        var interfaceName: [*]u8?
-        if monitor.read(message, "s".buffer, &interfaceName) < 0 or
+        var interfaceName: maybe [*]u8
+        if monitor.read(message, "s".buffer, ref interfaceName) < 0 or
            not interfaceName or
            cast(string, cast(cstring, interfaceName)) != SessionInterface
         {
@@ -98,8 +98,8 @@ namespace SessionWatch
 
         while monitor.enter(message, 'e', "sv".buffer) > 0
         {
-            var key: [*]u8?
-            if monitor.read(message, "s".buffer, &key) < 0 or not key
+            var key: maybe [*]u8
+            if monitor.read(message, "s".buffer, ref key) < 0 or not key
             {
                 return 0
             }
@@ -112,7 +112,7 @@ namespace SessionWatch
                 }
 
                 var locked: s32
-                if monitor.read(message, "b".buffer, &locked) >= 0 and locked != 0
+                if monitor.read(message, "b".buffer, ref locked) >= 0 and locked != 0
                 {
                     monitor.lockPending = true
                 }
@@ -160,7 +160,7 @@ namespace SessionWatch
             let timeout = try symbol!{Linux.sd_bus_set_method_call_timeout_fn}(.systemd, "sd_bus_set_method_call_timeout")
             let session = try symbol!{Linux.sd_pid_get_session_fn}(.systemd, "sd_pid_get_session")
             let encode  = try symbol!{Linux.sd_bus_path_encode_fn}(.systemd, "sd_bus_path_encode")
-            if open(&.bus) < 0 or not .bus
+            if open(ref .bus) < 0 or not .bus
             {
                 fail volumeError(.DriverUnavailable)
             }
@@ -170,33 +170,33 @@ namespace SessionWatch
                 fail volumeError(.DriverUnavailable)
             }
 
-            var sessionId: [*]u8?
+            var sessionId: maybe [*]u8
             defer if sessionId
             {
                 Linux.free(sessionId)
             }
 
             var id = Env.variable("XDG_SESSION_ID")
-            if session(0, &sessionId) >= 0 and sessionId
+            if session(0, ref sessionId) >= 0 and sessionId
             {
                 id = cast(string, cast(cstring, sessionId))
             }
 
             if not id.isEmpty()
             {
-                var path: [*]u8?
+                var path: maybe [*]u8
                 defer if path
                 {
                     Linux.free(path)
                 }
 
-                if encode("/org/freedesktop/login1/session".buffer, unwrap id.buffer, &path) >= 0 and path
+                if encode("/org/freedesktop/login1/session".buffer, unwrap id.buffer, ref path) >= 0 and path
                 {
                     .sessionPath = cast(string, cast(cstring, path))
                 }
             }
 
-            if .match(.bus, null, "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'".buffer, &sleepSignal, me) < 0
+            if .match(.bus, null, "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'".buffer, ref sleepSignal, me) < 0
             {
                 fail volumeError(.DriverUnavailable)
             }
@@ -205,8 +205,8 @@ namespace SessionWatch
             {
                 let lockRule     = Format.toString("type='signal',sender='org.freedesktop.login1',path='%',interface='org.freedesktop.login1.Session',member='Lock'", .sessionPath)
                 let propertyRule = Format.toString("type='signal',sender='org.freedesktop.login1',path='%',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'", .sessionPath)
-                if .match(.bus, null, unwrap lockRule.buffer, &lockSignal, me) < 0 or
-                   .match(.bus, null, unwrap propertyRule.buffer, &propertySignal, me) < 0
+                if .match(.bus, null, unwrap lockRule.buffer, ref lockSignal, me) < 0 or
+                   .match(.bus, null, unwrap propertyRule.buffer, ref propertySignal, me) < 0
                 {
                     fail volumeError(.DriverUnavailable)
                 }
@@ -269,7 +269,7 @@ namespace SessionWatch
                 return
             }
 
-            var reply: *void?
+            var reply: maybe *void
             defer if reply
             {
                 discard .messageUnref(reply)
@@ -281,7 +281,7 @@ namespace SessionWatch
                      ManagerInterface.buffer,
                      "Inhibit".buffer,
                      null,
-                     &reply,
+                     ref reply,
                      "ssss".buffer,
                      "sleep".buffer,
                      "Swag Vault".buffer,
@@ -293,7 +293,7 @@ namespace SessionWatch
             }
 
             var descriptor: s32 = -1
-            if .read(reply, "h".buffer, &descriptor) >= 0 and descriptor >= 0
+            if .read(reply, "h".buffer, ref descriptor) >= 0 and descriptor >= 0
             {
                 .inhibitor = Linux.fcntl(descriptor, Linux.F_DUPFD_CLOEXEC, 3_s32)
             }
@@ -333,7 +333,7 @@ namespace SessionWatch
                 }
 
                 var preparing: s32
-                if .readProperty(ManagerPath, ManagerInterface, "PreparingForSleep", 'b', &preparing)
+                if .readProperty(ManagerPath, ManagerInterface, "PreparingForSleep", 'b', ref preparing)
                 {
                     result.suspending = preparing != 0 and not .wasSuspending
                     .wasSuspending    = preparing != 0
@@ -346,16 +346,16 @@ namespace SessionWatch
                 if not .sessionPath.isEmpty()
                 {
                     var locked, idle: s32
-                    if .readProperty(.sessionPath, SessionInterface, "LockedHint", 'b', &locked)
+                    if .readProperty(.sessionPath, SessionInterface, "LockedHint", 'b', ref locked)
                     {
                         result.locked = locked != 0 and not .wasLocked
                         .wasLocked    = locked != 0
                     }
 
                     var since: u64
-                    if .readProperty(.sessionPath, SessionInterface, "IdleHint", 'b', &idle) and
+                    if .readProperty(.sessionPath, SessionInterface, "IdleHint", 'b', ref idle) and
                        idle != 0 and
-                       .readProperty(.sessionPath, SessionInterface, "IdleSinceHintMonotonic", 't', &since)
+                       .readProperty(.sessionPath, SessionInterface, "IdleSinceHintMonotonic", 't', ref since)
                     {
                         let now = Time.monotonicMilliseconds()
                         if since / 1000 <= now
@@ -369,7 +369,7 @@ namespace SessionWatch
             if .display
             {
                 var info: Linux.XScreenSaverInfo
-                if .queryIdle(.display, .rootWindow(.display), &info) != 0
+                if .queryIdle(.display, .rootWindow(.display), ref info) != 0
                 {
                     result.idleMilliseconds = info.idle
                 }

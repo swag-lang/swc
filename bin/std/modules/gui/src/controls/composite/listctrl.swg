@@ -70,10 +70,10 @@ struct ListLine
     {
         colorBk:         Color      // Row background override, or transparent for the list color.
         colorFg:         Color      // Row foreground override, or transparent for the list color.
-        userData0:       *void?     // First application-defined pointer payload.
-        userData1:       *void?     // Second application-defined pointer payload.
-        userData2:       *void?     // Third application-defined pointer payload.
-        userData3:       *void?     // Fourth application-defined pointer payload.
+        userData0:       maybe *void     // First application-defined pointer payload.
+        userData1:       maybe *void     // Second application-defined pointer payload.
+        userData2:       maybe *void     // Third application-defined pointer payload.
+        userData3:       maybe *void     // Fourth application-defined pointer payload.
         leftTextMargin:  f32        // Additional leading margin for this row.
         forceExpandMark: bool       // Whether to show an expansion mark without child rows.
         canCheck:        bool       // Whether the row exposes a check box.
@@ -82,7 +82,7 @@ struct ListLine
 
         lines:    ArrayPtr!{ListLine}     // Direct child rows.
         items:    ArrayPtr!{ListItem}     // Cells indexed by their `column` field.
-        parent:   *ListLine?              // Parent row, or null for a root row.
+        parent:   maybe *ListLine              // Parent row, or null for a root row.
         index:    u32                     // Stable row identity assigned by the owning list.
         level:    u32                     // Zero-based hierarchy depth.
         expanded: bool                    // Whether direct child rows are visible.
@@ -124,17 +124,17 @@ struct ListCtrl
         sigExpanded:          SigArray!{func||(*Wnd, *ListLine)}      // Emitted after a row expands.
         sigCollapsed:         SigArray!{func||(*Wnd, *ListLine)}      // Emitted after a row collapses.
         sigKeyPressed:        SigArray!{func||(*Wnd, *KeyEvent)}      // Emitted for a key press before the list reads it; accept the event to claim the key.
-        onFillVirtualLine:    (func(*ListCtrl, *ListLine?, u32))?     // Fills a transient row before a virtual row is painted.
-        compareLines:         (func(*ListLine?, *ListLine?, u32, bool)->s32)?     // Compares two rows for custom sorting.
+        onFillVirtualLine:    maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
+        compareLines:         maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
     }
 
     toFreeLines:      ArrayPtr!{ListLine}      // Owns every allocated root row.
-    lines:            Array!{*ListLine?}       // Visible rows in display order.
+    lines:            Array!{maybe *ListLine}       // Visible rows in display order.
     idxLineToIdxList: HashTable!{u32, u32}     // Maps stable row identities to visible indexes.
     selModel:         SelModel                 // Selected stable row identities.
     checkModel:       SelModel                 // Checked stable row identities.
     nextLineIndex:    u32                      // Identity assigned to the next created row.
-    turningLine:      *ListLine?               // Row whose disclosure mark is turning, if any.
+    turningLine:      maybe *ListLine               // Row whose disclosure mark is turning, if any.
     turn:             f32                      // Quarter turn of that mark, from right (0) to down (1).
     emptyText:        String                   // Sentence shown, faint, in a list with no row.
 
@@ -268,7 +268,7 @@ impl IWnd for ListView
             return
         }
 
-        var focusLine: *ListLine?
+        var focusLine: maybe *ListLine
         if .list.focusIndex < .list.lines.count
         {
             focusLine = .list.lines[.list.focusIndex]
@@ -704,8 +704,8 @@ impl IWnd for ListView
             for i in firstIdx to lastIdx
             {
                 var line: ListLine
-                fillVirtualLine(.list, &line, i)
-                .paintLine(bc, i, &line, rect, line.canCheck)
+                fillVirtualLine(.list, ref line, i)
+                .paintLine(bc, i, ref line, rect, line.canCheck)
                 rect.y = rect.bottom()
 
                 if .list.listFlags.has(.HorizontalLines)
@@ -938,7 +938,7 @@ private impl ListView
         if isSelected and (not hideSel or .hasFocus()) and not bc.isDisabled
         {
             let colorSel = .hasFocus() ? colors.listItem_FocusSelectedBk : colors.listItem_SelectedBk
-            theme.drawSubRect(painter, rect, &rects.selectionBox_Bk, colorSel)
+            theme.drawSubRect(painter, rect, ref rects.selectionBox_Bk, colorSel)
         }
         // User background
         else if line.colorBk.a
@@ -958,11 +958,11 @@ private impl ListView
         {
             if idx == .list.hotIndex
             {
-                theme.drawSubRect(painter, rect, &rects.selectionBox_Bk, fadeColor(colors.listItem_HotBk, .list.hotPresence))
+                theme.drawSubRect(painter, rect, ref rects.selectionBox_Bk, fadeColor(colors.listItem_HotBk, .list.hotPresence))
             }
             else if idx == .list.leftIndex and .list.leftPresence > 0
             {
-                theme.drawSubRect(painter, rect, &rects.selectionBox_Bk, fadeColor(colors.listItem_HotBk, .list.leftPresence))
+                theme.drawSubRect(painter, rect, ref rects.selectionBox_Bk, fadeColor(colors.listItem_HotBk, .list.leftPresence))
             }
         }
 
@@ -1005,7 +1005,7 @@ private impl ListView
                 colorFg = colorText
             }
 
-            theme.setTextColors(&format, colorFg)
+            theme.setTextColors(ref format, colorFg)
             format.horzAlignment = item.horzAlign
             format.vertAlignment = .Center
             format.flags         = .Clip
@@ -1077,12 +1077,12 @@ private impl ListView
                 if checked
                 {
                     let colorBox = bc.isDisabled ? colors.btnCheck_CheckedDisabledBk : colors.btnCheck_CheckedBk
-                    theme.drawSubRect(painter, posBox, &rects.btnCheck_Checked, colorBox)
-                    theme.drawSubRect(painter, posBox, &rects.btnCheck_CheckedMark, colors.btnCheck_CheckedMark)
+                    theme.drawSubRect(painter, posBox, ref rects.btnCheck_Checked, colorBox)
+                    theme.drawSubRect(painter, posBox, ref rects.btnCheck_CheckedMark, colors.btnCheck_CheckedMark)
                 }
                 else
                 {
-                    theme.drawSubRect(painter, posBox, &rects.btnCheck_NormalBorder, bc.isDisabled ? colors.btnCheck_DisabledBorder : colors.btnCheck_Border)
+                    theme.drawSubRect(painter, posBox, ref rects.btnCheck_NormalBorder, bc.isDisabled ? colors.btnCheck_DisabledBorder : colors.btnCheck_Border)
                 }
             }
 
@@ -1106,7 +1106,7 @@ private impl ListView
                 }
             }
 
-            Theme.drawIconText(painter, layout.content, layout.icon, &item.name, format, metrics.iconText_Margin)
+            Theme.drawIconText(painter, layout.content, layout.icon, ref item.name, format, metrics.iconText_Margin)
         }
     }
 
@@ -1361,7 +1361,7 @@ impl ListCtrl
 
     // Creates a list without a column header.
     #[Swag.Discardable]
-    func createSimple(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*ListCtrl
+    func createSimple(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ListCtrl
     {
         Swag.assert(parent != null)
         with let list = Wnd.create!{ListCtrl}(parent, "", position, id)
@@ -1387,7 +1387,7 @@ impl ListCtrl
 
     // Creates a list control configured for multiple columns.
     #[Swag.Discardable]
-    func createMultiColumns(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*ListCtrl
+    func createMultiColumns(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ListCtrl
     {
         Swag.assert(parent != null)
         let list = Wnd.create!{ListCtrl}(parent, "", position, id)
@@ -1713,7 +1713,7 @@ impl ListCtrl
         // A virtual list keeps no row object, so the row is produced the way painting produces
         // it: the caller's own filler, into storage that lives for this measurement alone.
         var scratch: ListLine
-        var line:    *ListLine? = null
+        var line:    maybe *ListLine = null
         if .isVirtual
         {
             if not .onFillVirtualLine
@@ -1721,8 +1721,8 @@ impl ListCtrl
                 return result
             }
 
-            .onFillVirtualLine(me, &scratch, index)
-            line = &scratch
+            .onFillVirtualLine(me, ref scratch, index)
+            line = ref scratch
         }
         else
         {
@@ -1749,7 +1749,7 @@ impl ListCtrl
     }
 
     // Returns the visible row at `idx`.
-    mtd const lineAt(idx: u32)->*ListLine?
+    mtd const lineAt(idx: u32)->maybe *ListLine
     {
         Swag.assert(not .isVirtual, "virtual lists do not retain row objects")
         Swag.assert(idx < .lines.count, "list row index is out of range")
@@ -1787,7 +1787,7 @@ impl ListCtrl
     }
 
     // Creates an empty root or child row and returns its retained object.
-    mtd createLine(parentLine: *ListLine?)->*ListLine
+    mtd createLine(parentLine: maybe *ListLine)->*ListLine
     {
         Swag.assert(not .isVirtual, "createLine cannot be called on a virtual list")
 
@@ -1813,7 +1813,7 @@ impl ListCtrl
 
     // Creates a row and initializes its first cell.
     #[Swag.Discardable]
-    mtd createLine(name: string, icon: Icon = {}, parentLine: *ListLine? = null)->*ListLine
+    mtd createLine(name: string, icon: Icon = {}, parentLine: maybe *ListLine = null)->*ListLine
     {
         let line = .createLine(parentLine)
         line.setItem(0, name, icon)
@@ -1954,7 +1954,7 @@ impl ListCtrl
     }
 
     // Returns the retained row with keyboard focus, or `null` in virtual mode or without focus.
-    mtd const focusedLine()->*ListLine?
+    mtd const focusedLine()->maybe *ListLine
     {
         if .focusIndex >= .lines.count
         {
@@ -2002,7 +2002,7 @@ impl ListCtrl
     }
 
     // Returns the retained rows currently selected, or an empty array in virtual mode.
-    mtd const selectedLines()->Array!{*ListLine?}
+    mtd const selectedLines()->Array!{maybe *ListLine}
     {
         var result: #returntype
         if .isVirtual or .selModel.isEmpty()
@@ -2025,7 +2025,7 @@ impl ListCtrl
     }
 
     // Returns the retained rows currently checked, or an empty array in virtual mode.
-    mtd const checkedLines()->Array!{*ListLine?}
+    mtd const checkedLines()->Array!{maybe *ListLine}
     {
         var result: #returntype
         if .isVirtual or .checkModel.isEmpty()
@@ -2071,7 +2071,7 @@ impl ListCtrl
     // Returns the first selected retained row, or null in virtual mode or without a selection.
     //
     // This is the selected row of a single-selection list.
-    mtd const selectedLine()->*ListLine?
+    mtd const selectedLine()->maybe *ListLine
     {
         if .isVirtual or .selModel.isEmpty()
         {
@@ -2097,7 +2097,7 @@ impl ListCtrl
         }
     }
 
-    private mtd collectVisibleLines(result: *Array!{*ListLine?}, lines: [..] (*ListLine?))
+    private mtd collectVisibleLines(result: *Array!{maybe *ListLine}, lines: [..] maybe *ListLine)
     {
         for lIt in lines
         {
@@ -2110,9 +2110,9 @@ impl ListCtrl
         }
     }
 
-    private mtd sort(column: u32, descending: bool, toSort: *Array!{*ListLine?})
+    private mtd sort(column: u32, descending: bool, toSort: *Array!{maybe *ListLine})
     {
-        func sortFunc(column: u32, descending: bool, a, b: *ListLine?)->s32
+        func sortFunc(column: u32, descending: bool, a, b: maybe *ListLine)->s32
         {
             if not a or not b
             {
@@ -2121,9 +2121,9 @@ impl ListCtrl
 
             let it0   = a.itemAt(column)
             let it1   = b.itemAt(column)
-            let sort0 = it0.sortKey.isEmpty() ? &it0.name.text : &it0.sortKey
-            let sort1 = it1.sortKey.isEmpty() ? &it1.name.text : &it1.sortKey
-            var res   = Text.compareNames(sort0[], sort1[])
+            let sort0 = it0.sortKey.isEmpty() ? ref it0.name.text : ref it0.sortKey
+            let sort1 = it1.sortKey.isEmpty() ? ref it1.name.text : ref it1.sortKey
+            var res   = Text.compareNames(deref sort0, deref sort1)
             if descending
             {
                 res *= -1
@@ -2132,7 +2132,7 @@ impl ListCtrl
             return res
         }
 
-        let cb = func|list = me, column, descending|(a, b: *ListLine?)->s32
+        let cb = func|list = me, column, descending|(a, b: maybe *ListLine)->s32
         {
             if not a or not b
             {
@@ -2199,7 +2199,7 @@ impl ListCtrl
 
         // The focus is a position: remember its row and find it again once the rows moved.
         let focused = .focusIndex < .lines.count ? .lines[.focusIndex] : null
-        .sort(column, descending, &.lines)
+        .sort(column, descending, ref .lines)
         .mapIndexes()
         if focused
         {
@@ -2241,7 +2241,7 @@ impl ListCtrl
 
         if .header != null and .header.sortDirection != .None
         {
-            .sort(.header.sortColumn, .header.sortDirection == .Descending, &line.lines)
+            .sort(.header.sortColumn, .header.sortDirection == .Descending, ref line.lines)
         }
 
         let res = .idxLineToIdxList.tryFind(line.index)
@@ -2252,8 +2252,8 @@ impl ListCtrl
 
         let lineRow = res.value
 
-        var toInsert: Array!{*ListLine?}
-        .collectVisibleLines(&toInsert, line.lines.toSlice())
+        var toInsert: Array!{maybe *ListLine}
+        .collectVisibleLines(ref toInsert, line.lines.toSlice())
         if toInsert.count
         {
             .lines.insertAt(cast(u64, (lineRow + 1)), toInsert.toSlice())
@@ -2281,7 +2281,7 @@ impl ListCtrl
         .sigCollapsed.call(me, line)
         .turnMark(line)
 
-        var tmp: Array!{*ListLine?}
+        var tmp: Array!{maybe *ListLine}
         tmp.add(line)
 
         var removeCount = 0_u32
@@ -2330,7 +2330,7 @@ impl ListCtrl
     // Collapses every row of the hierarchy.
     mtd collapseAll()
     {
-        func collapseRec(sl: [..] (*ListLine?))
+        func collapseRec(sl: [..] maybe *ListLine)
         {
             for lIt in sl
             {
@@ -2396,7 +2396,7 @@ private impl ListCtrl
         var options: AnimationOptions
         options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
         options.easing   = .EaseOut
-        let animator = &.app().animator
+        let animator = ref .app().animator
         discard animator.animateF32(.listView, AnimationChannel.from("Gui.List.Hot"), 0, 1, func(view, value) { view.list.hotPresence = value }, options)
         options.easing = .Linear
         discard animator.animateF32(.listView, AnimationChannel.from("Gui.List.Left"), .leftPresence, 0, func(view, value) { view.list.leftPresence = value }, options)

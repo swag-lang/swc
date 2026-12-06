@@ -35,7 +35,7 @@ using Core, Pixel
     // WM_NORMAL_HINTS says the position was asked for, so a window manager places the surface
     // there rather than by its own policy.
     let hints  = expect LinuxDesktop.readProperty(context, drawable.window, 40)
-    let fields = assume cast(const [*]u32, hints.buffer)
+    let fields = assume cast([*] const u32, hints.buffer)
     Swag.require(hints.count == 18 * 4)
     Swag.require((fields[0] & 5) == 5)
 
@@ -44,7 +44,7 @@ using Core, Pixel
     Swag.require(fields[5] == cast(u32, 300 * surface.dpiScale) and fields[6] == cast(u32, 200 * surface.dpiScale))
 
     app.renderer.setCurrentContext(surface.rc)
-    let expected = app.renderer.readRenderTarget(&surface.rt, 160, 140, 1, 1).pixelColor(0, 0)
+    let expected = app.renderer.readRenderTarget(ref surface.rt, 160, 140, 1, 1).pixelColor(0, 0)
     let image    = context.xcb_get_image_reply(connection, context.xcb_get_image(connection, 2, drawable.window, 160, 140, 1, 1, 0xFFFFFFFF), null)
     Swag.require(image != null)
     Swag.require(image.depth == 32 and context.xcb_get_image_data_length(image) >= 4)
@@ -73,7 +73,7 @@ using Core, Pixel
     Swag.require(cast(u64, context.xcb_get_image_data_length(snapshot)) == saved.byteCount)
     Memory.copy(unwrap saved.pixels.buffer, context.xcb_get_image_data(snapshot), saved.byteCount)
     saved.flip()
-    let reference = app.renderer.readRenderTarget(&surface.rt, 0, 0, surface.rc.width, surface.rc.height)
+    let reference = app.renderer.readRenderTarget(ref surface.rt, 0, 0, surface.rc.width, surface.rc.height)
     for index in saved.byteCount
     {
         Swag.require(Math.abs(cast(s32, saved.pixels[index]) - reference.pixels[index]) <= 1,
@@ -89,7 +89,7 @@ using Core, Pixel
     }
 
     var message: u64
-    surface.wnd.view.hookOnEvent = func|&message|(_, event)->bool
+    surface.wnd.view.hookOnEvent = func|ref message|(_, event)->bool
     {
         if event is SysUserEvent as notice where notice.kind == .CustomMessage
         {
@@ -132,8 +132,8 @@ using Core, Pixel
     Swag.require(surface.rc.width == cast(s32, width) and surface.rc.height == cast(s32, height))
     Swag.require(expect Testing.verifyNativePresentation(surface))
     var point = Math.Point{20, 30}
-    surface.surfaceToScreen(&point)
-    surface.screenToSurface(&point)
+    surface.surfaceToScreen(ref point)
+    surface.screenToSurface(ref point)
     Swag.require(point == {20, 30})
     Cursor.activate(Cursor.from(.IBeam))
     Cursor.activate(Cursor.from(.Arrow))
@@ -181,7 +181,7 @@ struct NativeInputProbe
     surface.wnd.view.focusPolicy = .Click
     surface.wnd.view.setFocus()
     var probe: NativeInputProbe
-    surface.wnd.view.hookOnEvent = func|&probe|(_, event)->bool
+    surface.wnd.view.hookOnEvent = func|ref probe|(_, event)->bool
     {
         if event is CommandEvent as command where command.id == "native.screenshot"
         {

@@ -74,7 +74,7 @@ impl SceneComparison
         return result
     }
 
-    mtd compare(kind: ComparisonKind, paths: [2] String, restore: const *SceneComparisonState? = null)
+    mtd compare(kind: ComparisonKind, paths: [2] String, restore: maybe *const SceneComparisonState = null)
     {
         if not restore and .kind == kind and .paths[0] == paths[0] and .paths[1] == paths[1]
         {
@@ -87,7 +87,7 @@ impl SceneComparison
         .paths = paths
         if restore
         {
-            .state = restore[]
+            .state = deref restore
         }
         else
         {
@@ -114,7 +114,7 @@ impl SceneComparison
             let scene = unwrap .workspace.scene()
             let left  = assume cast(*Viewers.Binary.Panel, scene.views[0].document!.currentView)
             let right = assume cast(*Viewers.Binary.Panel, scene.views[1].document!.currentView)
-            .operation.start(me, .paths, .options, .kind, [&left.doc.report, &right.doc.report])
+            .operation.start(me, .paths, .options, .kind, [ref left.doc.report, ref right.doc.report])
         }
         else if .kind == .Text or .kind == .Binary
         {
@@ -124,7 +124,7 @@ impl SceneComparison
 
     mtd isPicture()->bool => .kind == .Picture or .kind == .Media
 
-    mtd pictureView(index: u64)->*ImageView?
+    mtd pictureView(index: u64)->maybe *ImageView
     {
         let scene = .workspace.scene()
         if not scene or index >= scene.views.count
@@ -148,7 +148,7 @@ impl SceneComparison
         .show(visible)
         if not visible
         {
-            .app().renderer.removeTexture(&.diffTexture)
+            .app().renderer.removeTexture(ref .diffTexture)
             return
         }
 
@@ -239,7 +239,7 @@ impl SceneComparison
             let line = side == 0 ? row.left : row.right
             if line < lines.count
             {
-                Viewer.collectTextMatches(lines[line].text, &matcher, index, side, 0, matches)
+                Viewer.collectTextMatches(lines[line].text, ref matcher, index, side, 0, matches)
             }
         }
     }
@@ -552,7 +552,7 @@ impl IWnd for SceneComparison
         .operation.task.cancel()
         .operation.wait()
         .clearComparedDrawings()
-        .app().renderer.removeTexture(&.diffTexture)
+        .app().renderer.removeTexture(ref .diffTexture)
     }
 
     mtd impl onTaskEvent(evt: *TaskEvent)
@@ -705,13 +705,13 @@ impl ViewerWorkspace
 
         if .comparisonScene == scene and .comparison
         {
-            swap(&.comparison.zoom, &.comparison.rightZoom)
-            swap(&.comparison.pan, &.comparison.rightPan)
+            swap(ref .comparison.zoom, ref .comparison.rightZoom)
+            swap(ref .comparison.pan, ref .comparison.rightPan)
         }
         else
         {
-            swap(&scene.comparisonState.zoom, &scene.comparisonState.rightZoom)
-            swap(&scene.comparisonState.pan, &scene.comparisonState.rightPan)
+            swap(ref scene.comparisonState.zoom, ref scene.comparisonState.rightZoom)
+            swap(ref scene.comparisonState.pan, ref scene.comparisonState.rightPan)
         }
     }
 
@@ -775,7 +775,7 @@ impl ViewerWorkspace
         var picture    = true
         var media      = true
         var structured = true
-        for &view, index in scene.views
+        for ref view, index in scene.views
         {
             paths[index] = view.path
             let document = view.document
@@ -846,7 +846,7 @@ impl ViewerWorkspace
 
         let restore = .comparisonScene != scene
         .comparisonScene = scene
-        .comparison.compare(kind, paths, restore ? &scene.comparisonState : null)
+        .comparison.compare(kind, paths, restore ? ref scene.comparisonState : null)
         .comparison.bringToFront()
     }
 }

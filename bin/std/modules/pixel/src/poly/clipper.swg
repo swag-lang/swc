@@ -101,8 +101,8 @@ struct IntersectNode
 struct LocalMinimum
 {
     y:          CInt
-    leftBound:  *Edge?
-    rightBound: *Edge?
+    leftBound:  maybe *Edge
+    rightBound: maybe *Edge
 }
 
 impl LocalMinimum
@@ -122,13 +122,13 @@ struct Edge
     windCnt:   s32
     windCnt2:  s32
     outIdx:    s32
-    next:      *Edge?
-    prev:      *Edge?
-    nextInLML: *Edge?
-    nextInAEL: *Edge?
-    prevInAEL: *Edge?
-    nextInSEL: *Edge?
-    prevInSEL: *Edge?
+    next:      maybe *Edge
+    prev:      maybe *Edge
+    nextInLML: maybe *Edge
+    nextInAEL: maybe *Edge
+    prevInAEL: maybe *Edge
+    nextInSEL: maybe *Edge
+    prevInSEL: maybe *Edge
 }
 
 struct OutRec
@@ -136,18 +136,18 @@ struct OutRec
     idx:       s32
     isHole:    bool
     isOpen:    bool
-    firstLeft: *OutRec?
-    polyNd:    *PolyNode?
-    pts:       *OutPt?
-    bottomPt:  *OutPt?
+    firstLeft: maybe *OutRec
+    polyNd:    maybe *PolyNode
+    pts:       maybe *OutPt
+    bottomPt:  maybe *OutPt
 }
 
 struct OutPt
 {
     idx:  s32
     pt:   IntPoint
-    next: *OutPt?
-    prev: *OutPt?
+    next: maybe *OutPt
+    prev: maybe *OutPt
 }
 
 struct PolyNode
@@ -157,7 +157,7 @@ struct PolyNode
     jointype: JoinType
     contour:  ClipperPath
     childs:   Array!{*PolyNode}
-    parent:   *PolyNode?
+    parent:   maybe *PolyNode
 }
 
 impl PolyNode
@@ -174,7 +174,7 @@ impl PolyNode
 struct Join
 {
     late outPt1: *OutPt
-    outPt2:      *OutPt?
+    outPt2:      maybe *OutPt
     offPt:       IntPoint
 }
 
@@ -218,18 +218,18 @@ public struct Transform
         usingPolyTree:     bool                        // Whether the result is built as a hierarchy.
         edgeList:          Array!{{ edge: [*] Edge, rank: u64 }}     // Edge pool of the input paths.
         minimaList:        Array!{LocalMinimum}        // Local minima, in scanbeam order.
-        polyOuts:          Array!{*OutRec?}            // Output records being stitched.
-        joinList:          Array!{*Join?}              // Pending joins between output points.
-        ghostJoinList:     Array!{*Join?}              // Joins deferred to a later scanbeam.
-        intersectList:     Array!{*IntersectNode?}     // Intersections of the current scanbeam.
+        polyOuts:          Array!{maybe *OutRec}            // Output records being stitched.
+        joinList:          Array!{maybe *Join}              // Pending joins between output points.
+        ghostJoinList:     Array!{maybe *Join}              // Joins deferred to a later scanbeam.
+        intersectList:     Array!{maybe *IntersectNode}     // Intersections of the current scanbeam.
         scanBeamList:      Array!{CInt}                // Scanbeam boundaries still to process.
         maximaList:        Array!{CInt}                // Local maxima of the current scanbeam.
         clipFillType:      PolyFillType                // Fill rule of the clip paths.
         subjFillType:      PolyFillType                // Fill rule of the subject paths.
         clipType:          ClipType                    // Boolean operation being performed.
         currentLM:         u64                         // Index of the next local minimum to enter.
-        activeEdges:       *Edge?                      // Active edge list of the current scanbeam.
-        sortedEdges:       *Edge?                      // Sorted edge list used while resolving intersections.
+        activeEdges:       maybe *Edge                      // Active edge list of the current scanbeam.
+        sortedEdges:       maybe *Edge                      // Sorted edge list used while resolving intersections.
 
         // Output records and points live exactly as long as one clipping operation: the sweep
         // creates them, tidying the result unlinks some of them, and the rest are released
@@ -248,13 +248,13 @@ public struct Transform
 impl Transform
 {
     #[Swag.Inline]
-    func nnEdge(e: *Edge?)->*Edge => unwrap e
+    func nnEdge(e: maybe *Edge)->*Edge => unwrap e
     #[Swag.Inline]
-    func nnOutPt(p: *OutPt?)->*OutPt => unwrap p
+    func nnOutPt(p: maybe *OutPt)->*OutPt => unwrap p
     #[Swag.Inline]
-    func nnOutRec(r: *OutRec?)->*OutRec => unwrap r
+    func nnOutRec(r: maybe *OutRec)->*OutRec => unwrap r
     #[Swag.Inline]
-    func nnIntersect(n: *IntersectNode?)->*IntersectNode => unwrap n
+    func nnIntersect(n: maybe *IntersectNode)->*IntersectNode => unwrap n
 
     // Records carved per block. Large enough that a whole ordinary operation fits in one.
     private const RecordBlockSize = 512_u64
@@ -388,15 +388,15 @@ impl Transform
         edges[1].curr = pgBuf[1]
         .rangeTest(pgBuf[0])
         .rangeTest(pgBuf[highI])
-        initEdge(&edges[0], &edges[1], &edges[highI], pgBuf[0])
-        initEdge(&edges[highI], &edges[0], &edges[highI - 1], pgBuf[highI])
+        initEdge(ref edges[0], ref edges[1], ref edges[highI], pgBuf[0])
+        initEdge(ref edges[highI], ref edges[0], ref edges[highI - 1], pgBuf[highI])
         for i in range(1_s64, highI).reversed()
         {
             .rangeTest(pgBuf[i])
-            initEdge(&edges[i], &edges[i + 1], &edges[i - 1], pgBuf[i])
+            initEdge(ref edges[i], ref edges[i + 1], ref edges[i - 1], pgBuf[i])
         }
 
-        var eStart = &edges[0]
+        var eStart = ref edges[0]
 
         // 2. Remove duplicate vertices, and (when closed) collinear edges ...
         var e:         *Edge = eStart
@@ -484,7 +484,7 @@ impl Transform
         }
 
         var leftBoundIsForward: bool
-        var eMin: *Edge?
+        var eMin: maybe *Edge
         for
         {
             e = findNextLocMin(e)
@@ -681,7 +681,7 @@ impl Transform
     #[Swag.Inline]
     func reverseHorizontal(e: *Edge)
     {
-        swap(&e.top.x, &e.bot.x)
+        swap(ref e.top.x, ref e.bot.x)
     }
 
     func findNextLocMin(edge: *Edge)->*Edge
@@ -905,7 +905,7 @@ impl Transform
         }
 
         let y = .scanBeamList.popBack()
-        res[] = y
+        deref res = y
         while .scanBeamList.count and y == .scanBeamList.back()
         {
             .scanBeamList.count -= 1
@@ -1009,22 +1009,22 @@ impl Transform
         e.nextInSEL, e.prevInSEL = null
     }
 
-    mtd popEdgeFromSEL(edge: *(*Edge?))->bool
+    mtd popEdgeFromSEL(edge: *maybe *Edge)->bool
     {
         if not .sortedEdges
         {
             return false
         }
 
-        edge[] = .sortedEdges
+        deref edge = .sortedEdges
         .deleteFromSEL(nnEdge(.sortedEdges))
         return true
     }
 
     mtd processHorizontals()
     {
-        var horzEdge: *Edge?
-        while .popEdgeFromSEL(&horzEdge)
+        var horzEdge: maybe *Edge
+        while .popEdgeFromSEL(ref horzEdge)
         {
             .processHorizontal(nnEdge(horzEdge))
         }
@@ -1034,19 +1034,19 @@ impl Transform
     {
         if horzEdge.bot.x < horzEdge.top.x
         {
-            left[]  = horzEdge.bot.x
-            right[] = horzEdge.top.x
-            dir[]   = .LeftToRight
+            deref left  = horzEdge.bot.x
+            deref right = horzEdge.top.x
+            deref dir   = .LeftToRight
         }
         else
         {
-            left[]  = horzEdge.top.x
-            right[] = horzEdge.bot.x
-            dir[]   = .RightToLeft
+            deref left  = horzEdge.top.x
+            deref right = horzEdge.bot.x
+            deref dir   = .RightToLeft
         }
     }
 
-    func getMaximaPair(e: *Edge)->*Edge?
+    func getMaximaPair(e: *Edge)->maybe *Edge
     {
         let next = nnEdge(e.next)
         let prev = nnEdge(e.prev)
@@ -1062,7 +1062,7 @@ impl Transform
         return null
     }
 
-    func getNextInAEL(e: *Edge, dir: Direction)->*Edge? => dir == .LeftToRight ? e.nextInAEL : e.prevInAEL
+    func getNextInAEL(e: *Edge, dir: Direction)->maybe *Edge => dir == .LeftToRight ? e.nextInAEL : e.prevInAEL
 
     mtd getLastOutPt(e: *Edge)->*OutPt
     {
@@ -1094,7 +1094,7 @@ impl Transform
         var horzLeft, horzRight: CInt
 
         let isOpen = (horzEdge.windDelta == 0)
-        getHorzDirection(horzEdge, &dir, &horzLeft, &horzRight)
+        getHorzDirection(horzEdge, ref dir, ref horzLeft, ref horzRight)
 
         var eLastHorz: *Edge = hE
         while eLastHorz.nextInLML and isHorizontal(nnEdge(eLastHorz.nextInLML))
@@ -1102,7 +1102,7 @@ impl Transform
             eLastHorz = nnEdge(eLastHorz.nextInLML)
         }
 
-        var eMaxPair: *Edge?
+        var eMaxPair: maybe *Edge
         if not eLastHorz.nextInLML
         {
             eMaxPair = getMaximaPair(eLastHorz)
@@ -1140,7 +1140,7 @@ impl Transform
             }
         }
 
-        var op1: *OutPt?
+        var op1: maybe *OutPt
         for
         {
             let isLastHorz = (horzEdge == eLastHorz)
@@ -1244,7 +1244,7 @@ impl Transform
                 .addOutPt(horzEdge, horzEdge.bot)
             }
 
-            getHorzDirection(horzEdge, &dir, &horzLeft, &horzRight)
+            getHorzDirection(horzEdge, ref dir, ref horzLeft, ref horzRight)
         }
 
         if horzEdge.outIdx >= 0 and not op1
@@ -1494,13 +1494,13 @@ impl Transform
 
         var succeeded = true
         var botY, topY: CInt
-        if not .popScanbeam(&botY)
+        if not .popScanbeam(ref botY)
         {
             return succeeded
         }
 
         .insertLocalMinimaIntoAEL(botY)
-        while .popScanbeam(&topY) or .localMinimaPending()
+        while .popScanbeam(ref topY) or .localMinimaPending()
         {
             .processHorizontals()
             .clearGhostJoins()
@@ -1677,7 +1677,7 @@ impl Transform
         var pp = nnOutPt(outrec.pts)
         let preserveCol = .preserveCollinear or .strictSimple
 
-        var lastOK: *OutPt?
+        var lastOK: maybe *OutPt
         for
         {
             if pp.prev == pp or pp.prev == pp.next
@@ -1820,7 +1820,7 @@ impl Transform
             }
 
             var left, right: CInt
-            if not getOverlap(op1.pt.x, op1b.pt.x, op2.pt.x, op2b.pt.x, &left, &right)
+            if not getOverlap(op1.pt.x, op1b.pt.x, op2.pt.x, op2b.pt.x, ref left, ref right)
             {
                 return false
             }
@@ -2062,30 +2062,30 @@ impl Transform
         {
             if b1 < b2
             {
-                left[]  = Math.max(a1, b1)
-                right[] = Math.min(a2, b2)
+                deref left  = Math.max(a1, b1)
+                deref right = Math.min(a2, b2)
             }
             else
             {
-                left[]  = Math.max(a1, b2)
-                right[] = Math.min(a2, b1)
+                deref left  = Math.max(a1, b2)
+                deref right = Math.min(a2, b1)
             }
         }
         else
         {
             if b1 < b2
             {
-                left[]  = Math.max(a2, b1)
-                right[] = Math.min(a1, b2)
+                deref left  = Math.max(a2, b1)
+                deref right = Math.min(a1, b2)
             }
             else
             {
-                left[]  = Math.max(a2, b2)
-                right[] = Math.min(a1, b1)
+                deref left  = Math.max(a2, b2)
+                deref right = Math.min(a1, b1)
             }
         }
 
-        return left[] < right[]
+        return deref left < deref right
     }
 
     mtd dupOutPt(outPt: *OutPt, insertAfter: bool)->*OutPt
@@ -2193,7 +2193,7 @@ impl Transform
         return result
     }
 
-    func poly2ContainsPoly1(outPt1, outPt2: *OutPt?)->bool
+    func poly2ContainsPoly1(outPt1, outPt2: maybe *OutPt)->bool
     {
         var op = nnOutPt(outPt1)
         for
@@ -2214,9 +2214,9 @@ impl Transform
         return true
     }
 
-    func parseFirstLeft(fl: *OutRec?)->*OutRec?
+    func parseFirstLeft(fl: maybe *OutRec)->maybe *OutRec
     {
-        var firstLeft: *OutRec? = fl
+        var firstLeft: maybe *OutRec = fl
         while firstLeft and not firstLeft.pts
         {
             firstLeft = firstLeft.firstLeft
@@ -2399,7 +2399,7 @@ impl Transform
     #[Swag.Inline]
     func isMaxima(e: *Edge, y: CInt)->bool => e.top.y == y and not e.nextInLML
 
-    func getMaximaPairEx(e: *Edge)->*Edge?
+    func getMaximaPairEx(e: *Edge)->maybe *Edge
     {
         let result = getMaximaPair(e)
         if result and
@@ -2545,7 +2545,7 @@ impl Transform
         {
             if isIntermediate(nnEdge(e), topY)
             {
-                var op: *OutPt?
+                var op: maybe *OutPt
                 if e.outIdx >= 0
                 {
                     op = .addOutPt(nnEdge(e), nnEdge(e).top)
@@ -2657,7 +2657,7 @@ impl Transform
                 if ec.curr.x > eNext.curr.x
                 {
                     var pt: IntPoint
-                    intersectPoint(ec, eNext, &pt)
+                    intersectPoint(ec, eNext, ref pt)
                     if pt.y < topY
                     {
                         pt = IntPoint{topX(ec, topY), topY}
@@ -2923,14 +2923,14 @@ impl Transform
         }
     }
 
-    mtd popLocalMinima(y: CInt, locMin: *const *LocalMinimum)->bool
+    mtd popLocalMinima(y: CInt, locMin: **const LocalMinimum)->bool
     {
         if .currentLM == .minimaList.count or .minimaList[.currentLM].y != y
         {
             return false
         }
 
-        locMin[]   = &.minimaList[.currentLM]
+        deref locMin   = ref .minimaList[.currentLM]
         .currentLM += 1
         return true
     }
@@ -2959,7 +2959,7 @@ impl Transform
         }
     }
 
-    mtd insertEdgeIntoAEL(edge: *Edge, startE: *Edge?)
+    mtd insertEdgeIntoAEL(edge: *Edge, startE: maybe *Edge)
     {
         var startEdge = startE
         if not .activeEdges
@@ -3248,7 +3248,7 @@ impl Transform
     mtd setHoleState(e: *Edge, outrec: *OutRec)
     {
         var e2 = e.prevInAEL
-        var eTmp: *Edge?
+        var eTmp: maybe *Edge
         while e2
         {
             if e2.outIdx >= 0 and e2.windDelta != 0
@@ -3337,7 +3337,7 @@ impl Transform
     {
         var result: *OutPt
         var e:      *Edge
-        var prevE:  *Edge?
+        var prevE:  maybe *Edge
 
         if isHorizontal(e2) or (e1.dx > e2.dx)
         {
@@ -3414,12 +3414,12 @@ impl Transform
         var seg2b = s2b
         if seg1a > seg1b
         {
-            swap(&seg1a, &seg1b)
+            swap(ref seg1a, ref seg1b)
         }
 
         if seg2a > seg2b
         {
-            swap(&seg2a, &seg2b)
+            swap(ref seg2a, ref seg2b)
         }
 
         return (seg1a < seg2b) and (seg2a < seg1b)
@@ -3427,7 +3427,7 @@ impl Transform
 
     func outRec1RightOfOutRec2(o1, outRec2: *OutRec)->bool
     {
-        var outRec1: *OutRec? = o1
+        var outRec1: maybe *OutRec = o1
         while outRec1
         {
             outRec1 = outRec1.firstLeft
@@ -3506,7 +3506,7 @@ impl Transform
 
     func getBottomPt(pp1: *OutPt)->*OutPt
     {
-        var dups: *OutPt?
+        var dups: maybe *OutPt
         var pp = pp1
         var p  = nnOutPt(pp.next)
         while p != pp
@@ -3936,14 +3936,14 @@ impl Transform
 
     mtd insertLocalMinimaIntoAEL(botY: CInt)
     {
-        var lm: const *LocalMinimum?
-        while .popLocalMinima(botY, &lm)
+        var lm: maybe *const LocalMinimum
+        while .popLocalMinima(botY, ref lm)
         {
             let lmn = unwrap lm
             let lb  = lmn.leftBound
             let rb  = lmn.rightBound
 
-            var op1: *OutPt?
+            var op1: maybe *OutPt
             if not lb
             {
                 .insertEdgeIntoAEL(nnEdge(rb), null)
@@ -4051,7 +4051,7 @@ impl Transform
         }
     }
 
-    func pointCount(pts: *OutPt?)->s32
+    func pointCount(pts: maybe *OutPt)->s32
     {
         if not pts
         {

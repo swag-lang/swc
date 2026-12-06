@@ -9,7 +9,7 @@ func assertHomeCombination(files, folders: u32, light: bool, name: string)
 {
     var host: HeadlessHost
     host.setup(960, 720)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
     if light
     {
@@ -24,7 +24,7 @@ func assertHomeCombination(files, folders: u32, light: bool, name: string)
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 720)
     window.recent.clear()
     window.recentOpened.clear()
@@ -50,7 +50,7 @@ func assertHomeCombination(files, folders: u32, light: bool, name: string)
     window.home.now = HomeNow
     window.showEmpty(appStrings().ui_DropTitle)
     window.applyLayout()
-    completeHomePreviews(&host, window.home)
+    completeHomePreviews(ref host, window.home)
 
     let home  = window.home
     let place = home.layout()
@@ -70,7 +70,7 @@ func assertHomeCombination(files, folders: u32, light: bool, name: string)
     }
 
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, name)
+    assertScopeImageGolden(ref image, name)
 }
 
 #[Swag.TestTag("golden")]

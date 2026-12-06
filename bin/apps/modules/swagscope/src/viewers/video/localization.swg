@@ -88,10 +88,10 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.video.t
 private var g_Texts: Texts
 
 // Returns the visible strings of the video viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Names one sound track, with its language when the file declares one.
-func audioTrackName(index: u32, sound: const *Audio.SoundFile)->String
+func audioTrackName(index: u32, sound: *const Audio.SoundFile)->String
 {
     var result = audioTrackTitle(index, sound)
     result += audioTrackLanguage(sound)
@@ -99,7 +99,7 @@ func audioTrackName(index: u32, sound: const *Audio.SoundFile)->String
 }
 
 // Returns the name of a sound track without its language: the one it carries, or its number.
-func audioTrackTitle(index: u32, sound: const *Audio.SoundFile)->String
+func audioTrackTitle(index: u32, sound: *const Audio.SoundFile)->String
 {
     if sound.displayName().count
     {
@@ -110,7 +110,7 @@ func audioTrackTitle(index: u32, sound: const *Audio.SoundFile)->String
 }
 
 // Returns the language of a sound track as it is written after its name, or empty for none.
-func audioTrackLanguage(sound: const *Audio.SoundFile)->String
+func audioTrackLanguage(sound: *const Audio.SoundFile)->String
 {
     var result: #returntype
     if sound.language().count and sound.language() != "und"
@@ -137,10 +137,10 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
 }
 
 // Describes a sound track on its row among the choices: its encoding, channels and rate.
-func audioDetailsText(sound: const *Audio.SoundFile)->String => Format.toString(texts().ui_AudioDetails, Sound.encodingText(sound.sampleEncoding()), sound.numChannels(), cast(f64, sound.sampleRateHz()) / 1_000.0)
+func audioDetailsText(sound: *const Audio.SoundFile)->String => Format.toString(texts().ui_AudioDetails, Sound.encodingText(sound.sampleEncoding()), sound.numChannels(), cast(f64, sound.sampleRateHz()) / 1_000.0)
 
 // Names one embedded or sidecar subtitle track, with its language when it declares one.
-func subtitleTrackName(index: u32, track: const *Video.Subtitle.Track)->String
+func subtitleTrackName(index: u32, track: *const Video.Subtitle.Track)->String
 {
     var result = subtitleTrackTitle(index, track)
     result += subtitleTrackLanguage(track)
@@ -148,7 +148,7 @@ func subtitleTrackName(index: u32, track: const *Video.Subtitle.Track)->String
 }
 
 // Returns the name of a subtitle track without its language: the one it carries, or its number.
-func subtitleTrackTitle(index: u32, track: const *Video.Subtitle.Track)->String
+func subtitleTrackTitle(index: u32, track: *const Video.Subtitle.Track)->String
 {
     if track.displayName().count
     {
@@ -159,7 +159,7 @@ func subtitleTrackTitle(index: u32, track: const *Video.Subtitle.Track)->String
 }
 
 // Returns the language of a subtitle track as it is written after its name, or empty for none.
-func subtitleTrackLanguage(track: const *Video.Subtitle.Track)->String
+func subtitleTrackLanguage(track: *const Video.Subtitle.Track)->String
 {
     var result: #returntype
     let language = track.languageTag()
@@ -227,7 +227,7 @@ func subtitleColorText(color: SubtitleColor)->string
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.video")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.video")
 }
 
 #run

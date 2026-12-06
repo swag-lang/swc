@@ -9,7 +9,7 @@ const NoiseMax = 5.0
 
 func onEvent(wnd: *Wnd, evt: IEvent)->bool
 {
-    let paintEvt = catch cast(*PaintEvent?, evt) orelse null
+    let paintEvt = catch cast(maybe *PaintEvent, evt) orelse null
     if not paintEvt
     {
         return false
@@ -44,8 +44,8 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
     painter.setParams(.Antialiased)
     painter.clear(Argb.Black)
     painter.translateTransform(wnd.position.width * 0.5, wnd.position.height * 0.5)
-    painter.fillPath(&lp, Argb.DarkBlue)
-    painter.drawPath(&lp, Argb.White, 2)
+    painter.fillPath(ref lp, Argb.DarkBlue)
+    painter.drawPath(ref lp, Argb.White, 2)
 
     wnd.invalidate()
     return true
@@ -53,5 +53,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(466, 481, title: "Blob", hook: &onEvent)
+    try runExample(466, 481, title: "Blob", hook: ref onEvent)
 }

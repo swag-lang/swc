@@ -26,7 +26,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(160, 160)
-    let img = ImageRect.create(&host.root, {20, 20, 120, 120})
+    let img = ImageRect.create(ref host.root, {20, 20, 120, 120})
     Swag.require(img != null)
     Swag.require(host.wndAt({40, 40}) == img)
     Swag.require(not img.movie.isValid())
@@ -39,7 +39,7 @@ using Swag, Core
     host.setup(160, 160)
     let image   = Pixel.Image.create(4, 2, .RGBA8)
     var texture = host.app.renderer.addImage(image)
-    defer host.app.renderer.removeTexture(&texture)
+    defer host.app.renderer.removeTexture(ref texture)
     let atlas = ImageList.create(texture, frameWidth: 2, frameHeight: 2)
 
     Swag.require(atlas.isValid())
@@ -78,7 +78,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(160, 160)
-    let view = ImageRect.create(&host.root, {20, 20, 120, 120})
+    let view = ImageRect.create(ref host.root, {20, 20, 120, 120})
     view.setImage(Pixel.Image.create(2, 2, .RGBA8))
     Swag.require(view.movie.isValid())
     Swag.require(view.movie.isPaused)
@@ -101,9 +101,9 @@ using Swag, Core
     host.setup(160, 160)
     let image   = Pixel.Image.create(4, 2, .RGBA8)
     var texture = host.app.renderer.addImage(image)
-    defer host.app.renderer.removeTexture(&texture)
+    defer host.app.renderer.removeTexture(ref texture)
     let atlas = ImageList.create(texture, frameWidth: 2, frameHeight: 2)
-    let view  = ImageRect.create(&host.root, {20, 20, 120, 120})
+    let view  = ImageRect.create(ref host.root, {20, 20, 120, 120})
 
     view.setImageList(atlas)
     Swag.require(view.movie.frameCount == 2)

@@ -79,7 +79,7 @@ internal impl Properties
     mtd isArrayItem(item: *PropertiesItem)->bool => item.type and (Reflection.isStaticArray(item.type) or Reflection.isDynamicArray(item.type))
 
     // Buffer base, element type and element count of an array item (static or dynamic).
-    mtd arrayElementInfo(arrayItem: *PropertiesItem)->{ base: [*] u8?, valueType: typeinfo?, count: u64 }
+    mtd arrayElementInfo(arrayItem: *PropertiesItem)->{ base: maybe [*] u8, valueType: maybe typeinfo, count: u64 }
     {
         if Reflection.isDynamicArray(arrayItem.type)
         {
@@ -88,8 +88,8 @@ internal impl Properties
             return {base: arr.buffer, valueType: vt, count: arr.count}
         }
 
-        let typeArr = assume cast(const *Swag.TypeInfoArray, arrayItem.type)
-        return {base: cast([*] u8?, arrayItem.data), valueType: typeArr.pointedType, count: typeArr.count}
+        let typeArr = assume cast(*const Swag.TypeInfoArray, arrayItem.type)
+        return {base: cast(maybe [*] u8, arrayItem.data), valueType: typeArr.pointedType, count: typeArr.count}
     }
 
     // Ordinal of an array element among the array's direct children. Robust for struct arrays,
@@ -115,9 +115,9 @@ internal impl Properties
 
     // Resolve the array element row (a direct child of an array) from the clicked item or one
     // of its ancestors, so right-clicking a struct element's field still targets the element.
-    mtd resolveArrayElement(item: *PropertiesItem)->*PropertiesItem?
+    mtd resolveArrayElement(item: *PropertiesItem)->maybe *PropertiesItem
     {
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan and scan.parent
         {
             if .isArrayItem(scan.parent)
@@ -170,7 +170,7 @@ internal impl Properties
         .commitItemChange(item)
     }
 
-    mtd constructArray(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructArray(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         let item = .addItem(value, data, parentItem)
         let numItemsBefore = .items.count
@@ -191,7 +191,7 @@ internal impl Properties
             newData += valueType.sizeof
         }
 
-        let parentForBtn = .isGridLike() ? item.line : cast(*Wnd?, item.label)
+        let parentForBtn = .isGridLike() ? item.line : cast(maybe *Wnd, item.label)
         let addBtn       = IconButton.create(unwrap parentForBtn, .theme().icon(ThemeIcons.Plus, 20), {0, 0, 24, 24})
         addBtn.dockStyle = .isGridLike() ? .Right : .None
         addBtn.setForm(IconButtonForm.Circle)

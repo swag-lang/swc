@@ -7,31 +7,31 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.showChapter(2)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.view!.authoredCanvasBackground().argb == Argb.White)
 
     let dark  = ThemeColors.encrePalette().ground
     let light = ThemeColors.papierPalette().ground
-    var frame = host.renderSettled(&host.surfaceWnd)
+    var frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == dark)
 
     window.applyTheme(cast(u32, AppearanceTheme.Document))
-    frame = host.renderSettled(&host.surfaceWnd)
+    frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == light)
 
     host.activateOptionRowWhenShown(Gui.strings().appearance_Theme)
     host.thenActivateOptionRow(Gui.strings().appearance_Dark)
     host.clickWnd(window.appearanceButton)
     Swag.require(host.autoHandled and host.app.appearance == .Dark)
-    frame = host.renderSettled(&host.surfaceWnd)
+    frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == dark)
     let page = panel.view.surfaceRect()
     Swag.require(frame.pixelColor(cast(s32, page.x) + 3, cast(s32, page.y) + 3).argb == Argb.White)
     window.sendCommandEvent(ViewerCommands.Outline)
-    frame = host.renderSettled(&host.surfaceWnd)
+    frame = host.renderSettled(ref host.surfaceWnd)
     let seam = window.documentHost.surfaceRect()
     for offset in [-4, -1, 1, 3]
     {
@@ -48,30 +48,30 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 1040, 720)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null)
     Swag.require(panel.view.findText("Paragraph 15."))
     var before: Math.Rectangle
-    Swag.require(panel.view.searchMatchRect(&before))
+    Swag.require(panel.view.searchMatchRect(ref before))
     panel.setReadingColumn(.Compact)
     panel.setZoom(150)
     Swag.require(panel.view.documentStyle.maxContentWidth == 520 and panel.view.documentStyle.bodyFontSize == 27)
     var after: Math.Rectangle
-    Swag.require(panel.view.searchMatchRect(&after))
+    Swag.require(panel.view.searchMatchRect(ref after))
     let frame = panel.view.surfaceRect()
     Swag.require(after.y >= frame.y - 1 and after.bottom() <= frame.bottom() + 1, Format.toString("before %, after %, frame %", before, after, frame))
     Swag.require(panel.chapter == 0 and panel.view.readingPosition().isValid())
     panel.setReadingColumn(.Wide)
     Swag.require(panel.view.documentStyle.maxContentWidth == 900)
-    Swag.require(panel.view.searchMatchRect(&after) and after.y >= frame.y - 1 and after.y < frame.bottom())
+    Swag.require(panel.view.searchMatchRect(ref after) and after.y >= frame.y - 1 and after.y < frame.bottom())
 }
 
 // The selected book measure and type scale follow chapter turns and French command resources.
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.setReadingColumn(.Wide)
     panel.setZoom(125)
@@ -88,7 +88,7 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 1040, 720)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     Swag.require(panel.view != null)
     panel.setZoom(100)

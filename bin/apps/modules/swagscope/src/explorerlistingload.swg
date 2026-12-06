@@ -49,9 +49,9 @@ impl ExplorerListingLoad
                 }
 
                 operation.sortEntries()
-            }
+            } as e
             {
-                operation.error = Viewer.failureText(Swag.err)
+                operation.error = Viewer.failureText(e)
             }
         },
                 owner)
@@ -74,13 +74,13 @@ impl ExplorerListingLoad
     {
         let column     = .sortColumn
         let descending = .descending
-        .result.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(&b, column, descending))
+        .result.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
     }
 
     mtd finish(result: *ExplorerListing)->String
     {
         .wait()
-        result[] = #move .result
+        deref result = #move .result
         return #move .error
     }
 

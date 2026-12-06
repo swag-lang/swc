@@ -32,14 +32,14 @@ const GL_PERFMON_RESULT_AMD           = 0x8BC6
 #[Extension, Swag.PlaceHolder]
 {
     func glBeginPerfMonitorAMD(monitor: GLuint)
-    func glDeletePerfMonitorsAMD(n: GLsizei, monitors: *GLuint?)
+    func glDeletePerfMonitorsAMD(n: GLsizei, monitors: maybe *GLuint)
     func glEndPerfMonitorAMD(monitor: GLuint)
-    func glGenPerfMonitorsAMD(n: GLsizei, monitors: *GLuint?)
-    func glGetPerfMonitorCounterDataAMD(monitor: GLuint, pname: GLenum, dataSize: GLsizei, data: *GLuint?, bytesWritten: *GLint?)
-    func glGetPerfMonitorCounterInfoAMD(group: GLuint, counter: GLuint, pname: GLenum, data: *void?)
-    func glGetPerfMonitorCounterStringAMD(group: GLuint, counter: GLuint, bufSize: GLsizei, length: *GLsizei?, counterString: *GLchar?)
-    func glGetPerfMonitorCountersAMD(group: GLuint, numCounters: *GLint?, maxActiveCounters: *GLint?, counterSize: GLsizei, counters: *GLuint?)
-    func glGetPerfMonitorGroupStringAMD(group: GLuint, bufSize: GLsizei, length: *GLsizei?, groupString: *GLchar?)
-    func glGetPerfMonitorGroupsAMD(numGroups: *GLint?, groupsSize: GLsizei, groups: *GLuint?)
-    func glSelectPerfMonitorCountersAMD(monitor: GLuint, enable: GLboolean, group: GLuint, numCounters: GLint, counterList: *GLuint?)
+    func glGenPerfMonitorsAMD(n: GLsizei, monitors: maybe *GLuint)
+    func glGetPerfMonitorCounterDataAMD(monitor: GLuint, pname: GLenum, dataSize: GLsizei, data: maybe *GLuint, bytesWritten: maybe *GLint)
+    func glGetPerfMonitorCounterInfoAMD(group: GLuint, counter: GLuint, pname: GLenum, data: maybe *void)
+    func glGetPerfMonitorCounterStringAMD(group: GLuint, counter: GLuint, bufSize: GLsizei, length: maybe *GLsizei, counterString: maybe *GLchar)
+    func glGetPerfMonitorCountersAMD(group: GLuint, numCounters: maybe *GLint, maxActiveCounters: maybe *GLint, counterSize: GLsizei, counters: maybe *GLuint)
+    func glGetPerfMonitorGroupStringAMD(group: GLuint, bufSize: GLsizei, length: maybe *GLsizei, groupString: maybe *GLchar)
+    func glGetPerfMonitorGroupsAMD(numGroups: maybe *GLint, groupsSize: GLsizei, groups: maybe *GLuint)
+    func glSelectPerfMonitorCountersAMD(monitor: GLuint, enable: GLboolean, group: GLuint, numCounters: GLint, counterList: maybe *GLuint)
 }

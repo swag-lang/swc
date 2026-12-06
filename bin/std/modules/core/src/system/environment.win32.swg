@@ -39,14 +39,14 @@ public func realSpecialDirectory(what: SpecialDirectory)->String
     if what == SpecialDirectory.Temp
     {
         var a: [MAX_PATH] u8
-        let len = catch GetTempPathA(MAX_PATH, &a[0]) { return "" }
+        let len = catch GetTempPathA(MAX_PATH, ref a[0]) { return "" }
         if len >= MAX_PATH
         {
             return ""
         }
 
         var result: #returntype = cast(string, a[until len])
-        Path.normalize(&result)
+        Path.normalize(ref result)
         return result
     }
 
@@ -72,12 +72,12 @@ public func realSpecialDirectory(what: SpecialDirectory)->String
 
     var result:     #returntype
     var errOutcome: Swag.Error
-    catch Win32.SHGetSpecialFolderPathA(null, &a[0], v, FALSE) as errOutcome
+    catch Win32.SHGetSpecialFolderPathA(null, ref a[0], v, FALSE) into errOutcome
     let err = errOutcome.value()
     if err == null
     {
-        result = cast(string, Swag.makeSlice(&a[0], cast(cstring, &a[0]).count))
-        Path.normalize(&result)
+        result = cast(string, Swag.makeSlice(ref a[0], cast(cstring, ref a[0]).count))
+        Path.normalize(ref result)
     }
 
     return result
@@ -97,12 +97,12 @@ private func downloadsDirectory()->String
         defer Win32.CoUninitialize()
     }
 
-    var nativePath: LPWSTR?
+    var nativePath: maybe LPWSTR
     var folderId = Win32.FOLDERID_Downloads
-    let result   = Win32.SHGetKnownFolderPath(&folderId, 0, null, &nativePath)
+    let result   = Win32.SHGetKnownFolderPath(ref folderId, 0, null, ref nativePath)
     if nativePath
     {
-        defer Win32.CoTaskMemFree(cast(*void?, nativePath))
+        defer Win32.CoTaskMemFree(cast(maybe *void, nativePath))
     }
 
     if result != Win32.S_OK or not nativePath
@@ -118,7 +118,7 @@ private func downloadsDirectory()->String
     }
 
     var path = Utf8.fromUtf16(Swag.makeSlice(pathBuffer, pathLength))
-    Path.normalize(&path)
+    Path.normalize(ref path)
     return path
 }
 
@@ -139,7 +139,7 @@ public func getMonitors()->Array!{Monitor}
         {
             let last = Win32.SetThreadDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_UNAWARE)
             defer discard Win32.SetThreadDpiAwarenessContext(last)
-            catch GetMonitorInfoA(hMonitor, &mi)
+            catch GetMonitorInfoA(hMonitor, ref mi)
             {
                 return TRUE
             }
@@ -160,7 +160,7 @@ public func getMonitors()->Array!{Monitor}
 
         let last = Win32.SetThreadDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE)
         defer discard Win32.SetThreadDpiAwarenessContext(last)
-        catch GetMonitorInfoA(hMonitor, &mi)
+        catch GetMonitorInfoA(hMonitor, ref mi)
 
         m.scaleFactor = cast(f32, mi.rcMonitor.right - mi.rcMonitor.left) / cast(f32, m.bounds.width)
 
@@ -178,7 +178,7 @@ public func getMonitors()->Array!{Monitor}
         return TRUE
     }
 
-    EnumDisplayMonitors(null, null, cast(MONITORENUMPROC, &proc), cast #bit (LPARAM, cast(u64, &result)))
+    EnumDisplayMonitors(null, null, cast(MONITORENUMPROC, ref proc), cast #bit (LPARAM, cast(u64, ref result)))
     result.sort(func||(a, b) => a.bounds.x <=> b.bounds.x)
 
     return result
@@ -190,7 +190,7 @@ public func getMonitors()->Array!{Monitor}
 #[Swag.Discardable]
 public func showInFileExplorer(path: string)->bool
 {
-    if Utf8.contains(cast(const [..] u8, path), 0_u8)
+    if Utf8.contains(cast([..] const u8, path), 0_u8)
     {
         return false
     }
@@ -202,7 +202,7 @@ public func showInFileExplorer(path: string)->bool
     let explorer = Utf16.toZeroTerminated("explorer.exe")
     let params   = Utf16.toZeroTerminated(x)
     var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, explorer.buffer, params.buffer, null, SW_SHOW) as errOutcome
+    discard catch ShellExecuteW(null, null, explorer.buffer, params.buffer, null, SW_SHOW) into errOutcome
     let err = errOutcome.value()
     return err == null
 }
@@ -217,7 +217,7 @@ public func showInFileExplorer(path: string)->bool
 #[Swag.Discardable]
 public func openFileWith(path: string)->bool
 {
-    if Utf8.contains(cast(const [..] u8, path), 0_u8)
+    if Utf8.contains(cast([..] const u8, path), 0_u8)
     {
         return false
     }
@@ -233,7 +233,7 @@ public func openFileWith(path: string)->bool
     let host   = Utf16.toZeroTerminated("rundll32.exe")
     let params = Utf16.toZeroTerminated(x)
     var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, host.buffer, params.buffer, null, SW_SHOW) as errOutcome
+    discard catch ShellExecuteW(null, null, host.buffer, params.buffer, null, SW_SHOW) into errOutcome
     let err = errOutcome.value()
     return err == null
 }
@@ -247,7 +247,7 @@ public func openFileWith(path: string)->bool
 #[Swag.Discardable]
 public func openFile(path: string)->bool
 {
-    if Utf8.contains(cast(const [..] u8, path), 0_u8)
+    if Utf8.contains(cast([..] const u8, path), 0_u8)
     {
         return false
     }
@@ -257,7 +257,7 @@ public func openFile(path: string)->bool
 
     let file = Utf16.toZeroTerminated(normalized.toString())
     var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, file.buffer, null, null, SW_SHOW) as errOutcome
+    discard catch ShellExecuteW(null, null, file.buffer, null, null, SW_SHOW) into errOutcome
     let err = errOutcome.value()
     return err == null
 }
@@ -278,7 +278,7 @@ public func openUrl(url: string)->bool
     // A 'string' view has no terminator of its own, and the wide call keeps non-ASCII URLs intact.
     let wideUrl = Utf16.toZeroTerminated(url)
     var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, wideUrl.buffer, null, null, SW_SHOW) as errOutcome
+    discard catch ShellExecuteW(null, null, wideUrl.buffer, null, null, SW_SHOW) into errOutcome
     let err = errOutcome.value()
     return err == null
 }
@@ -301,20 +301,20 @@ public func getSystemMetric(what: SystemMetric)->s32
 public func userLocaleName()->String
 {
     var name16: [LOCALE_NAME_MAX_LENGTH] u16
-    let len = catch GetUserDefaultLocaleName(&name16[0], LOCALE_NAME_MAX_LENGTH) { return "" }
+    let len = catch GetUserDefaultLocaleName(ref name16[0], LOCALE_NAME_MAX_LENGTH) { return "" }
     if len <= 1
     {
         return ""
     }
 
     // The returned length includes the terminating zero.
-    return Utf8.fromUtf16(Swag.makeSlice(&name16[0], cast(u64, (len - 1))))
+    return Utf8.fromUtf16(Swag.makeSlice(ref name16[0], cast(u64, (len - 1))))
 }
 
 var g_SysInfo: SYSTEM_INFO
 #init
 {
-    GetSystemInfo(&g_SysInfo)
+    GetSystemInfo(ref g_SysInfo)
 }
 
 // Registers `appName` with the shell for the current user, under the display name `appFriendly`.
@@ -340,7 +340,7 @@ public func registerApplication(appName, appFriendly: string)
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) == ERROR_SUCCESS
     {
         RegSetValueExA(hKey, null, 0, REG_SZ, friendly.buffer, cast(u32, (friendly.length + 1)))
@@ -356,7 +356,7 @@ public func registerApplication(appName, appFriendly: string)
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) == ERROR_SUCCESS
     {
         let capabilitiesPath = Format.toString("Software\\Classes\\Applications\\%\\Capabilities", appName)
@@ -373,7 +373,7 @@ public func registerApplication(appName, appFriendly: string)
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) == ERROR_SUCCESS
     {
         RegSetValueExA(hKey, ("ApplicationName").buffer, 0, REG_SZ, friendly.buffer, cast(u32, (friendly.length + 1)))
@@ -405,7 +405,7 @@ public func associateFileExtension(extension, appName, appPath: string)->bool
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) != ERROR_SUCCESS
     {
         return false
@@ -428,7 +428,7 @@ public func associateFileExtension(extension, appName, appPath: string)->bool
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) != ERROR_SUCCESS
     {
         return false
@@ -451,7 +451,7 @@ public func associateFileExtension(extension, appName, appPath: string)->bool
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) != ERROR_SUCCESS
     {
         return false
@@ -545,7 +545,7 @@ private func writeUserClassString(keyPath: string, valueName: string, value: str
                        0,
                        KEY_SET_VALUE,
                        null,
-                       &hKey,
+                       ref hKey,
                        null) != ERROR_SUCCESS
     {
         return false
@@ -558,11 +558,11 @@ private func writeUserClassString(keyPath: string, valueName: string, value: str
 
     if valueName.count == 0
     {
-        return RegSetValueExW(hKey, null, 0, REG_SZ, cast(const *u8?, nativeValue.buffer), bytes) == ERROR_SUCCESS
+        return RegSetValueExW(hKey, null, 0, REG_SZ, cast(maybe *const u8, nativeValue.buffer), bytes) == ERROR_SUCCESS
     }
 
     let nativeName = Utf16.toZeroTerminated(valueName)
-    return RegSetValueExW(hKey, nativeName.buffer, 0, REG_SZ, cast(const *u8?, nativeValue.buffer), bytes) == ERROR_SUCCESS
+    return RegSetValueExW(hKey, nativeName.buffer, 0, REG_SZ, cast(maybe *const u8, nativeValue.buffer), bytes) == ERROR_SUCCESS
 }
 
 #premain
@@ -631,7 +631,7 @@ public func enableDpiAwareness()
 private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRESULT
 {
     #[Swag.Inline]
-    func getWindowFromHandle(hWnd: HWND)->*Window? => cast(*Window?, cast #bit (u64, GetWindowLongPtrA(hWnd, GWLP_USERDATA)))
+    func getWindowFromHandle(hWnd: HWND)->maybe *Window => cast(maybe *Window, cast #bit (u64, GetWindowLongPtrA(hWnd, GWLP_USERDATA)))
 
     func dispatchPointer(window: *Window, hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)
     {
@@ -678,7 +678,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
 
             // Wheel messages carry screen coordinates, unlike the other mouse messages.
             var position: POINT = {event.x, event.y}
-            if not ScreenToClient(hWnd, &position)
+            if not ScreenToClient(hWnd, ref position)
             {
                 return
             }
@@ -737,14 +737,14 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
 
         case WM_PAINT:
             var ps: PAINTSTRUCT
-            BeginPaint(hWnd, &ps)
+            BeginPaint(hWnd, ref ps)
             let onPaint = window.callbacks.onPaint
             if onPaint
             {
                 onPaint(safeWindow)
             }
 
-            EndPaint(hWnd, &ps)
+            EndPaint(hWnd, ref ps)
             return 0
 
         case WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
@@ -778,7 +778,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
 
             // Adopt the physical rectangle the system suggests for the new monitor
             // scale; the ensuing WM_SIZE reports the new physical client size.
-            let suggested = cast(const *RECT, cast #bit (u64, lParam))
+            let suggested = cast(*const RECT, cast #bit (u64, lParam))
             discard catch SetWindowPos(hWnd,
                                        null,
                                        suggested.left,
@@ -807,19 +807,19 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
 
 impl Window
 {
-    mtd setNativeHandle(nativeHandle: HWND) { .nativeHandle = cast(const *void?, nativeHandle) }
+    mtd setNativeHandle(nativeHandle: HWND) { .nativeHandle = cast(maybe *const void, nativeHandle) }
 
     private mtd const win32Handle()->HWND => cast(HWND, .nativeHandle)
 
-    internal mtd renderHandleNative()->const *void? => .nativeHandle
+    internal mtd renderHandleNative()->maybe *const void => .nativeHandle
 
     mtd rebindNative() { SetWindowLongPtrA(.win32Handle(), GWLP_USERDATA, cast #bit (LONG_PTR, cast(u64, me))) }
 }
 
 internal func createWindowNative(result: *Window, options: WindowOptions) fail
 {
-    if Utf8.contains(cast(const [..] u8, options.identifier), 0_u8) or
-       Utf8.contains(cast(const [..] u8, options.title), 0_u8)
+    if Utf8.contains(cast([..] const u8, options.identifier), 0_u8) or
+       Utf8.contains(cast([..] const u8, options.title), 0_u8)
     {
         fail Errors.BadParameterError{"window identifier and title cannot contain a zero byte"}
     }
@@ -829,7 +829,7 @@ internal func createWindowNative(result: *Window, options: WindowOptions) fail
 
     var wc: WNDCLASSA
     wc.style       = CS_OWNDC
-    wc.lpfnWndProc = cast(const *void?, &envWindowProc)
+    wc.lpfnWndProc = cast(maybe *const void, ref envWindowProc)
     wc.hInstance   = GetModuleHandleA(null)
 
     // Both names are read up to their terminator, which a 'string' view does not guarantee.
@@ -882,15 +882,15 @@ internal func createWindowNative(result: *Window, options: WindowOptions) fail
 public func processWindowMessages()->bool
 {
     var msg: MSG
-    while PeekMessageA(&msg, null, 0, 0, PM_REMOVE) != 0
+    while PeekMessageA(ref msg, null, 0, 0, PM_REMOVE) != 0
     {
         if msg.message == WM_QUIT
         {
             return false
         }
 
-        TranslateMessage(&msg)
-        DispatchMessageA(&msg)
+        TranslateMessage(ref msg)
+        DispatchMessageA(ref msg)
     }
 
     return true
@@ -935,12 +935,12 @@ public impl Window
     {
         var windowRect: RECT
         var clientRect: RECT
-        if not GetWindowRect(.win32Handle(), &windowRect)
+        if not GetWindowRect(.win32Handle(), ref windowRect)
         {
             try failWinError(GetLastError())
         }
 
-        if not GetClientRect(.win32Handle(), &clientRect)
+        if not GetClientRect(.win32Handle(), ref clientRect)
         {
             try failWinError(GetLastError())
         }
@@ -958,7 +958,7 @@ public impl Window
     internal mtd clientSizeNative()->{width, height: s32} fail
     {
         var clientRect: RECT
-        if not GetClientRect(.win32Handle(), &clientRect)
+        if not GetClientRect(.win32Handle(), ref clientRect)
         {
             try failWinError(GetLastError())
         }

@@ -10,7 +10,7 @@ func typeInfoArrayLiteralRejectsPoint(value: TypeInfoArrayLiteralPoint)->bool =>
 {
     let items = [#typeof(typeInfoArrayLiteralAcceptsPoint), #typeof(typeInfoArrayLiteralRejectsPoint)]
 
-    #assert(#typeof(items) == [2] const *TypeInfoFunc)
+    #assert(#typeof(items) == [2] *const TypeInfoFunc)
     Swag.require(items[0] == #type func(TypeInfoArrayLiteralPoint)->bool)
     Swag.require(items[1] == #type func(TypeInfoArrayLiteralPoint)->bool)
     Swag.require((items[0].parameters).count == 1)

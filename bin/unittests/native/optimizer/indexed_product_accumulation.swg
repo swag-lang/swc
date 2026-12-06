@@ -7,7 +7,7 @@ using Swag
 // are small integers, so the fused and the separate forms round alike.
 
 #[Swag.NoInline]
-func pullPairs(pos, mass: const [..] f64, vel: [..] f64, k: f64)
+func pullPairs(pos, mass: [..] const f64, vel: [..] f64, k: f64)
 {
     for i in pos.count
     {
@@ -21,7 +21,7 @@ func pullPairs(pos, mass: const [..] f64, vel: [..] f64, k: f64)
 }
 
 #[Swag.NoInline]
-func pullPairs32(pos, mass: const [..] f32, vel: [..] f32, k: f32)
+func pullPairs32(pos, mass: [..] const f32, vel: [..] f32, k: f32)
 {
     for i in pos.count
     {

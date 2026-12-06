@@ -469,6 +469,13 @@ ms with a maximum per-sample difference of one level.
   picture. The synthetic and sparse camera results are within their controls.
   All 330 packed pictures match FFmpeg, including Main12 4:2:2 and 4:4:4, and
   the current compiler passes 87 focused native Release tests.
+- Landed: HEVC band and edge sample-adaptive offsets select signed word
+  offsets with a packed byte shuffle. The four isolated 8-, 10- and 12-bit
+  kernels use 16.34% to 20.90% less CPU on the current Release compiler in
+  20 or 21 of 21 brackets, with 3.94% to 6.10% A/A drift. The synthetic and
+  WPP fixtures change by −5.29% and −3.25% whole-picture CPU, within A/A.
+  The zero-SAO camera guard also stays within drift. All 335 packed reference
+  pictures agree with FFmpeg 9.1, and 63 focused C5 native tests pass.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

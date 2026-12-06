@@ -32,6 +32,15 @@ private func signOf(value: s32)->s32
 #[Swag.Inline]
 private func signOfDifference(centre, other: Simd.S16x8)->Simd.S16x8 => cast #bit(Simd.S16x8, (other > centre)) - cast #bit(Simd.S16x8, (centre > other))
 
+// Each offset is a signed word. The two bytes of a shuffle index select
+// the word's low and high byte without narrowing the offset.
+#[Swag.Inline]
+private func lookupSaoOffsets(table: Simd.U8x16, entries: Simd.S16x8)->Simd.S16x8
+{
+    let indices = entries * Simd.splat(0x0202_s16) + Simd.splat(0x0100_s16)
+    return cast #bit(Simd.S16x8, Simd.shuffle(table, cast #bit(Simd.U8x16, indices)))
+}
+
 // Table 8-13: the two neighbours each edge offset class compares a sample against.
 const SaoEdgeHPos: [4, 2] s8 = [[-1, 1], [0, 0], [-1, 1], [1, -1]]
 const SaoEdgeVPos: [4, 2] s8 = [[0, 0], [-1, 1], [-1, 1], [-1, 1]]
@@ -298,22 +307,18 @@ impl Decoder
 
         if kind == 1
         {
-            // Band offset: four consecutive bands of the sample range are shifted. The four are
-            // consecutive, so where a sample falls is its distance from the first band rather
-            // than an entry of a table of thirty-two, and the same four selections that serve an
-            // edge category serve it here.
+            // Only four consecutive bands carry offsets. Every other distance from the first
+            // band selects one of the zero entries at the end of the table.
             let shift     = bitDepth - 5
             let zeros     = Simd.splat(0_s16)
-            let ones      = Simd.splat(1_s16)
-            let twos      = Simd.splat(2_s16)
-            let threes    = Simd.splat(3_s16)
+            let lastEntry = Simd.splat(7_s16)
             let masks     = Simd.splat(31_s16)
             let maxima    = Simd.splat(cast(s16, maximum))
             let positions = Simd.splat(cast(s16, parameters.bandPosition[component]))
-            let offset1   = Simd.splat(parameters.offsets[component, 1])
-            let offset2   = Simd.splat(parameters.offsets[component, 2])
-            let offset3   = Simd.splat(parameters.offsets[component, 3])
-            let offset4   = Simd.splat(parameters.offsets[component, 4])
+            let offsets   = [parameters.offsets[component, 1], parameters.offsets[component, 2],
+                             parameters.offsets[component, 3], parameters.offsets[component, 4],
+                             0_s16, 0, 0, 0]
+            let table = cast #bit(Simd.U8x16, offsets)
 
             for row in height
             {
@@ -324,10 +329,7 @@ impl Decoder
                 {
                     let samples = Simd.load(&source[line + cast(u64, column)])
                     let bands   = (cast #bit(Simd.S16x8, (samples >> shift)) - positions) & masks
-                    var offset  = Simd.select(bands == zeros, offset1, zeros)
-                    offset = Simd.select(bands == ones, offset2, offset)
-                    offset = Simd.select(bands == twos, offset3, offset)
-                    offset = Simd.select(bands == threes, offset4, offset)
+                    let offset  = lookupSaoOffsets(table, Math.min(bands, lastEntry))
 
                     let values = cast #bit(Simd.S16x8, samples) + offset
                     Simd.store(&destination[line + cast(u64, column)], cast #bit(Simd.U16x8, Math.max(Math.min(values, maxima), zeros)))
@@ -402,19 +404,13 @@ impl Decoder
             Memory.copy(&destination[line], &source[line], cast(u64, width) * #sizeof(u16))
         }
 
-        // The categories the standard derives from two comparisons index the offsets directly,
-        // and category two, the flat one, carries no offset. Selecting the offset by category
-        // rather than the category itself leaves nothing to look up.
+        // Two neighbor comparisons produce entries zero through four. Entry two is flat.
         let zeros   = Simd.splat(0_s16)
-        let ones    = Simd.splat(1_s16)
         let twos    = Simd.splat(2_s16)
-        let threes  = Simd.splat(3_s16)
-        let fours   = Simd.splat(4_s16)
         let maxima  = Simd.splat(cast(s16, maximum))
-        let offset1 = Simd.splat(parameters.offsets[component, 1])
-        let offset2 = Simd.splat(parameters.offsets[component, 2])
-        let offset3 = Simd.splat(parameters.offsets[component, 3])
-        let offset4 = Simd.splat(parameters.offsets[component, 4])
+        let offsets = [parameters.offsets[component, 1], parameters.offsets[component, 2], 0_s16,
+                       parameters.offsets[component, 3], parameters.offsets[component, 4], 0, 0, 0]
+        let table = cast #bit(Simd.U8x16, offsets)
 
         for y in yBegin until yEnd
         {
@@ -430,10 +426,7 @@ impl Decoder
                 let second = cast #bit(Simd.S16x8, Simd.load(&source[secondLine + cast(u64, (x + h1))]))
 
                 let category = twos + signOfDifference(centre, first) + signOfDifference(centre, second)
-                var shift    = Simd.select(category == zeros, offset1, zeros)
-                shift = Simd.select(category == ones, offset2, shift)
-                shift = Simd.select(category == threes, offset3, shift)
-                shift = Simd.select(category == fours, offset4, shift)
+                let shift    = lookupSaoOffsets(table, category)
 
                 Simd.store(&destination[centreLine + cast(u64, x)], cast #bit(Simd.U16x8, Math.max(Math.min(centre + shift, maxima), zeros)))
                 x += 8

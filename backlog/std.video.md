@@ -1003,6 +1003,17 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 9.1 and libvpx 1.15.0. All 5,112 expected probabilities agree,
   including the context after a truncated refresh, and 67 focused native
   Release tests pass on the current compiler.
+- Landed: Profile 0 keys decode independent tile columns concurrently and
+  keep the tile rows within each column in order. With two active workers,
+  five affected fixtures use 35.34% less elapsed time and 4.63% more process
+  CPU. Each fixture improves in all seven elapsed-time brackets. Median A/A
+  drift across those fixtures is 3.70% elapsed and 3.83% CPU. The dense
+  unfiltered and filtered 513 by 193 pictures take 3.783/3.566 and 4.204/3.524
+  ms elapsed for Swag/FFmpeg 9.1 with two active workers. The one-worker and
+  single-column controls stay within drift. Six plane comparisons agree with
+  FFmpeg and libvpx, and 70 native Release tests pass with one and two workers.
+  Late entropy failures in either column preserve the previous reference and
+  permit an exact retry.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

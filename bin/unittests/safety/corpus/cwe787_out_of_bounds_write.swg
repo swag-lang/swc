@@ -307,6 +307,50 @@ func copyPastEndThroughLocalPointerChain()
     #run copyPastEndThroughLocalPointerChain()
 }
 
+func copyPastEndThroughDynamicLocalPointer(index: u64)
+{
+    var source:      [5] u8
+    var destination: [4] u8
+    let stableIndex  = index
+    let firstPointer = &destination[stableIndex]
+    let pointer      = firstPointer
+    Swag.memcpy(pointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run copyPastEndThroughDynamicLocalPointer(opaqueU64(0))
+}
+
+func movePastEndThroughDynamicLocalPointer(index: u64)
+{
+    var source:      [5] u8
+    var destination: [4] u8
+    let stableIndex  = index
+    let firstPointer = &destination[stableIndex]
+    let pointer      = firstPointer
+    Swag.memmove(pointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run movePastEndThroughDynamicLocalPointer(opaqueU64(0))
+}
+
+func fillPastEndThroughDynamicLocalPointer(index: u64)
+{
+    var destination: [4] u8
+    let stableIndex  = index
+    let firstPointer = &destination[stableIndex]
+    let pointer      = firstPointer
+    Swag.memset(pointer, 0, 5)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run fillPastEndThroughDynamicLocalPointer(opaqueU64(0))
+}
+
 func copySourcePastEndThroughLocalPointerChain()
 {
     var source:      [4] u8
@@ -380,6 +424,17 @@ func copyMoveAndFillExactlyThroughLocalPointerChain()->u8
     Swag.memcpy(destinationStart, sourceStart, source.count)
     Swag.memmove(destinationStart, sourceStart, source.count)
     Swag.memset(destinationStart, 0, destination.count)
+    return destination[3]
+}
+
+func copyExactlyThroughDynamicLocalPointer(index: u64)->u8
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    let stableIndex  = index
+    let firstPointer = &destination[stableIndex]
+    let pointer      = firstPointer
+    Swag.memcpy(pointer, &source[0], source.count - stableIndex)
     return destination[3]
 }
 
@@ -467,6 +522,7 @@ func sumWideRangeIndices()->s64
     Swag.require(copyArrayExactlyThroughLocalPointer() == 0)
     Swag.require(copyArrayExactlyThroughLocalPointerChain() == 0)
     Swag.require(copyMoveAndFillExactlyThroughLocalPointerChain() == 0)
+    Swag.require(copyExactlyThroughDynamicLocalPointer(opaqueU64(2)) == 0)
     Swag.require(fillExactly() == 3)
     Swag.require(fillRangeExactly() == 3)
     Swag.require(fillRangeInclusive() == 3)

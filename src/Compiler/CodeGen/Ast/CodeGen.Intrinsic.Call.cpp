@@ -275,6 +275,26 @@ namespace
         return elementRef;
     }
 
+    bool isStableDynamicFixedArrayIndex(CodeGen& codeGen, AstNodeRef indexRef)
+    {
+        while (indexRef.isValid() && codeGen.node(indexRef).is(AstNodeId::ParenExpr))
+            indexRef = codeGen.node(indexRef).cast<AstParenExpr>().nodeExprRef;
+
+        if (!indexRef.isValid() || codeGen.node(indexRef).isNot(AstNodeId::Identifier))
+            return false;
+
+        const Symbol* symbol = codeGen.viewSymbol(indexRef).sym();
+        if (!symbol || !symbol->is(SymbolKind::Variable))
+            return false;
+
+        const SymbolVariable& variable = symbol->cast<SymbolVariable>();
+        return variable.hasExtraFlag(SymbolVariableFlagsE::Let) &&
+               variable.hasExtraFlag(SymbolVariableFlagsE::FunctionLocal) &&
+               !variable.hasExtraFlag(SymbolVariableFlagsE::Parameter) &&
+               !variable.hasExtraFlag(SymbolVariableFlagsE::ClosureCapture) &&
+               !variable.hasExtraFlag(SymbolVariableFlagsE::GlobalStorage);
+    }
+
     AstNodeRef fixedArrayIndexThroughImmutableAlias(CodeGen& codeGen, AstNodeRef pointerRef, bool& isAlias, uint32_t aliasDepth = 0)
     {
         isAlias = false;
@@ -309,11 +329,6 @@ namespace
 
         const AstNodeRef elementRef = fixedArrayIndexThroughImmutableAlias(codeGen, declaration->nodeInitRef, isAlias, aliasDepth + 1);
         if (elementRef.isInvalid())
-            return AstNodeRef::invalid();
-
-        const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
-        const SemaNodeView  indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
-        if (!indexView.cst() || !indexView.cst()->isInt())
             return AstNodeRef::invalid();
 
         isAlias = true;
@@ -381,7 +396,7 @@ namespace
         const SemaNodeView  indexView   = codeGen.viewTypeConstant(indexNode.nodeArgRef);
         if (!indexView.cst() || !indexView.cst()->isInt())
         {
-            if (isAlias)
+            if (isAlias && !isStableDynamicFixedArrayIndex(codeGen, indexNode.nodeArgRef))
                 return std::nullopt;
             return FixedArrayByteCheck{.dynamicIndexRef = indexNode.nodeArgRef, .arrayCount = arrayCount, .arrayBytes = arraySize, .elementSize = elementSize};
         }
@@ -1202,9 +1217,11 @@ namespace
         {
             const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
             arrayCount                    = codeGen.viewType(indexNode.nodeExprRef).type()->payloadArrayDims()[0];
-            const auto index              = unsignedConstant(codeGen.viewTypeConstant(indexNode.nodeArgRef));
+            const SemaNodeView indexView  = codeGen.viewTypeConstant(indexNode.nodeArgRef);
+            const auto          index     = unsignedConstant(indexView);
             const auto count              = unsignedConstant(codeGen.viewTypeConstant(sizeRef));
-            if (!index || *index >= arrayCount || !count || *count > arrayCount - *index)
+            if ((!indexView.hasConstant() && (!isAlias || isStableDynamicFixedArrayIndex(codeGen, indexNode.nodeArgRef))) ||
+                (indexView.hasConstant() && (!index || *index >= arrayCount || !count || *count > arrayCount - *index)))
                 indexRef = indexNode.nodeArgRef;
         }
 

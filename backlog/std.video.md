@@ -956,6 +956,14 @@ ms with a maximum per-sample difference of one level.
   less elapsed time, with Swag/FFmpeg 9.1 taking 552.24/339.45 microseconds per
   picture. The wide 32 by 32 and filter-disabled controls stay within drift.
   All samples agree and the current compiler passes 61 focused native tests.
+- Landed: the narrow vertical loop filter transposes four rows into signed
+  SIMD lanes and shares the horizontal threshold and adjustment calculations.
+  The four affected fixtures use 10.74% less CPU and 12.01% less elapsed time
+  in seven brackets, with 1.20% and 0.77% A/A drift. The varying-segment four-tile
+  clip uses 5.31% less CPU, with Swag/FFmpeg 9.1 taking 936.05/442.05 microseconds
+  elapsed per picture. The filter-off and wide-transform controls stay within
+  their own drift. All 364,039 visible samples agree with FFmpeg and libvpx, and
+  the current compiler passes 69 focused native Release tests.
 - Landed: stationary inter pictures decode switchable interpolation with
   per-context forward updates. All three filters preserve the unscaled LAST
   surface at zero motion. A libvpx key and eight directed P pictures match

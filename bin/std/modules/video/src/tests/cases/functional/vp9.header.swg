@@ -823,6 +823,45 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
     }
 }
 
+// A clipped chroma edge filters four rows without changing inactive lanes or padding.
+#test
+{
+    const Samples: [4, 8] u8 = [[100, 100, 100, 100, 112, 112, 112, 112],
+                            [108, 106, 108, 100, 112, 112, 116, 112],
+                            [30, 30, 30, 30, 230, 230, 230, 230],
+                            [0, 0, 24, 0, 0, 0, 0, 0]]
+    const Expected: [4, 8] u8 = [[100, 100, 103, 104, 107, 109, 112, 112],
+                            [108, 106, 108, 104, 108, 112, 116, 112],
+                            [30, 30, 30, 30, 230, 230, 230, 230],
+                            [0, 0, 24, 3, 0, 0, 0, 0]]
+    const Padding = 104_u8
+    var frame: PlanarFrame
+    frame.resize(32, 16)
+    Memory.set(frame.chromaB.storage(), Padding, frame.chromaB.count)
+    Memory.set(frame.chromaR.storage(), 73, frame.chromaR.count)
+    for row in 4_u64
+    {
+        for column in 8_u64
+        {
+            frame.chromaB[row * frame.strideChroma + column + 4] = Samples[row, column]
+        }
+    }
+
+    var masks: Vp9.KeyLoopMasks
+    masks.luma.resize(6, 2)
+    masks.chroma.resize(3, 1)
+    masks.chroma.vertical[2] = cast(u8, Vp9.LoopWidth.Four)
+    let filter = Vp9.LoopFilter{level: 24}
+    Vp9.filterKeyPicture(ref frame, 3, 1, ref filter, ref masks)
+    for sample in frame.chromaB.count
+    {
+        let row    = sample / frame.strideChroma
+        let column = sample % frame.strideChroma
+        let value  = row < 4 and column >= 4 and column < 12 ? Expected[row, column - 4] : Padding
+        Swag.require(frame.chromaB[sample] == value and frame.chromaR[sample] == 73)
+    }
+}
+
 // Sharpness limits protect local contrast near a transform edge.
 #test
 {
@@ -1839,4 +1878,61 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
 
     Swag.require(visible.count == 7776)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "F9160D5FFD0E43D84B19D5135FA5D866")
+}
+
+// Both late tile errors occur after span validation and leave reference slots untouched.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-key-multitile-lossy.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2)
+    var cursor = layout.tileCursor()
+    discard expect cursor.next(packet)
+    discard expect cursor.next(packet)
+    let third = expect cursor.next(packet)
+    let last  = expect cursor.next(packet)
+    Swag.require(third.size > 1 and last.size > 1)
+
+    // Keep the marker byte and all other tiles. The truncated entropy fails after
+    // both the top row of this column and its final tile's marker have been read.
+    var shortThird: Array!{u8}
+    shortThird.add(packet[until third.offset - 4])
+    shortThird.add([0_u8, 0, 0, 1])
+    shortThird.add(packet[third.offset until third.offset + 1])
+    shortThird.add(packet[last.offset until packet.count])
+    assertVp9TileRetry(packet, shortThird.toSlice(), 2)
+
+    let shortLast = packet[until last.offset + 1]
+    assertVp9TileRetry(packet, shortLast, 3)
+}
+
+func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
+{
+    let layout = expect Vp9.parseKeyFrameLayout(truncated)
+    var cursor = layout.tileCursor()
+    for index in 4_u32
+    {
+        let span = expect cursor.next(truncated)
+        if index == truncatedIndex
+        {
+            Swag.require(span.size == 1)
+            discard expect Vp9.startRangeReader(truncated[span.offset until span.offset + span.size])
+        }
+    }
+
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    var decoder: Vp9.Decoder
+    let original = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma     = original.frame().luma.storage()
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(truncated) into outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    let shown = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(shown.info.decodeIndex == 0 and shown.frame().luma.storage() == luma)
+    let retry  = unwrap (expect decoder.decodeFrame(packet))
+    let packed = packedVp9Frame(retry.frame())
+    Swag.require(retry.info.decodeIndex == 1 and retry.frame().width == 513 and retry.frame().height == 193)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "41F6A5D5324FC9153E18800341361627")
 }

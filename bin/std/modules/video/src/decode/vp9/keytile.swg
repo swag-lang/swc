@@ -14,15 +14,24 @@ private struct KeyTileNeighbor
     mode: [2] IntraMode
 }
 
-private struct KeyTile
+private struct KeyTilePicture
 {
-    reader:           RangeReader
     frame:            PlanarFrame
-    layout:           KeyFrameLayout
+    layout:           *const KeyFrameLayout
     updates:          KeyProbabilityUpdates
     coefficientProbs: KeyCoefficientProbs
     quantizers:       [8, 2] KeyQuantizer
     loopMasks:        KeyLoopMasks
+    filterLevels:     [8] u8
+    columns:          u32
+    rows:             u32
+    segmentFilter:    bool
+}
+
+private struct KeyTile
+{
+    picture:          *KeyTilePicture
+    reader:           RangeReader
     above:            Array!{KeyTileNeighbor}
     left:             Array!{KeyTileNeighbor}
     aboveHasResidual: [3] Array!{bool}
@@ -30,20 +39,34 @@ private struct KeyTile
     firstColumn:      u32
     columns:          u32
     rows:             u32
-    filterLevels:     [8] u8
 }
 
 impl KeyTile
 {
+    mtd prepare()
+    {
+        .columns = .picture.columns
+        .rows    = .picture.rows
+        .above.resize(.columns)
+        .left.resize(.rows)
+        for plane in 3_u32
+        {
+            let scale = plane ? 1_u32 : 2_u32
+            .aboveHasResidual[plane].resize(.columns * scale)
+            .leftHasResidual[plane].resize(.rows * scale)
+        }
+    }
+
     private mtd readPlane!{Lossless: bool, Units: u32}(data: [*] u8, stride, plane, x, y, columns, rows, width: u32, block: *const KeyBlockModes) fail
     {
         const Scan = [0_u32, 1, 2, 0]
         const Size = 4 * Units
         let chroma    = plane != 0
         let first     = .firstColumn << cast(u32, not chroma)
-        let quantizer = .quantizers[block.segment, cast(u32, chroma)]
+        let quantizer = .picture.quantizers[block.segment, cast(u32, chroma)]
         var above     = .aboveHasResidual[plane].storage() + x
         var left      = .leftHasResidual[plane].storage() + y
+        let probs     = ref .picture.coefficientProbs
         let start     = data + cast(u64, y * 4) * stride + x * 4
         for yBlock in (rows + Units - 1) / Units
         {
@@ -79,7 +102,7 @@ impl KeyTile
                     let context   = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
                     let transform = (Lossless or Units == 8) ? IntraTransform.DctDct : keyTransformType(mode, chroma)
                     let scan = Scan[cast(u32, transform)]
-                    endOfBlock = try readKeyCoefficients!{Size}(ref .reader, ref .coefficientProbs, chroma, scan, context, coefficients.buffer)
+                    endOfBlock = try readKeyCoefficients!{Size}(ref .reader, probs, chroma, scan, context, coefficients.buffer)
                     if endOfBlock
                     {
                         if Lossless
@@ -163,29 +186,30 @@ impl KeyTile
 
     private mtd readBlock!{Lossless: bool, SegmentFilter: bool}(column, row, log2Width, log2Height: u32) fail
     {
+        let picture   = .picture
         let above     = .above[column]
         let left      = .left[row]
         let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != .firstColumn,
                                           aboveSkip: above.skip, leftSkip: left.skip,
                                           aboveTransform: above.transformSize, leftTransform: left.transformSize,
                                           aboveY: above.mode, leftY: left.mode}
-        let block   = try readKeyBlockModes(ref .reader, log2Width, log2Height, ref .layout, ref .updates, ref neighbors)
+        let block   = try readKeyBlockModes(ref .reader, log2Width, log2Height, picture.layout, ref picture.updates, ref neighbors)
         let width   = 1_u32 << max(0, cast(s32, log2Width) - 3)
         let columns = min(.columns - column, width)
         let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
 
         let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
         let chromaTransform    = min(block.transformSize, chromaMaxTransform)
-        if not Lossless and .loopMasks.luma.columns and (not SegmentFilter or .filterLevels[block.segment])
+        if not Lossless and picture.loopMasks.luma.columns and (not SegmentFilter or picture.filterLevels[block.segment])
         {
             let segment = SegmentFilter ? cast(u32, block.segment) << LoopSegmentShift : 0_u32
-            .loopMasks.luma.recordBlock!{SegmentFilter}(column * 2, row * 2, columns * 2, rows * 2, block.transformSize | segment, false)
-            .loopMasks.chroma.recordBlock!{SegmentFilter}(column, row, columns, rows, chromaTransform | segment, true)
+            picture.loopMasks.luma.recordBlock!{SegmentFilter}(column * 2, row * 2, columns * 2, rows * 2, block.transformSize | segment, false)
+            picture.loopMasks.chroma.recordBlock!{SegmentFilter}(column, row, columns, rows, chromaTransform | segment, true)
         }
 
-        try .readTransformPlane!{Lossless}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, block.transformSize, ref block)
-        try .readTransformPlane!{Lossless}(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, chromaTransform, ref block)
-        try .readTransformPlane!{Lossless}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, chromaTransform, ref block)
+        try .readTransformPlane!{Lossless}(picture.frame.luma.storage(), picture.frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, block.transformSize, ref block)
+        try .readTransformPlane!{Lossless}(picture.frame.chromaB.storage(), picture.frame.strideChroma, 1, column, row, columns, rows, width, chromaTransform, ref block)
+        try .readTransformPlane!{Lossless}(picture.frame.chromaR.storage(), picture.frame.strideChroma, 2, column, row, columns, rows, width, chromaTransform, ref block)
 
         let transformSize = cast(u8, block.transformSize)
         for x in column until column + columns
@@ -201,7 +225,45 @@ impl KeyTile
         }
     }
 
-    mtd readTile!{Lossless: bool, SegmentFilter: bool}(firstColumn, endColumn, firstRow, endRow: u32) fail
+    #[Swag.Inline]
+    mtd decodeTile(firstColumn, endColumn, firstRow, endRow: u32) fail
+    {
+        if .picture.layout.quantization.lossless
+        {
+            try .readTile!{true, false}(firstColumn, endColumn, firstRow, endRow)
+        }
+        else if .picture.segmentFilter
+        {
+            try .readTile!{false, true}(firstColumn, endColumn, firstRow, endRow)
+        }
+        else
+        {
+            try .readTile!{false, false}(firstColumn, endColumn, firstRow, endRow)
+        }
+    }
+
+    mtd readColumns(bytes: [..] const u8, spans: [..] const TileSpan, firstColumn, workers: u32) fail
+    {
+        let layout            = .picture.layout
+        let superblockRows    = (.rows + 7) / 8
+        let superblockColumns = (.columns + 7) / 8
+        var column            = firstColumn
+        while column < layout.tileColumns
+        {
+            let columnRange = tileSuperblockRange(column, layout.tileColumns, superblockColumns)
+            // Above samples and entropy contexts carry through the rows of this column.
+            for row in layout.tileRows
+            {
+                let rowRange = tileSuperblockRange(cast(u32, row), layout.tileRows, superblockRows)
+                let span     = spans[row * layout.tileColumns + column]
+                .reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
+                try .decodeTile(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
+            }
+            column += workers
+        }
+    }
+
+    private mtd readTile!{Lossless: bool, SegmentFilter: bool}(firstColumn, endColumn, firstRow, endRow: u32) fail
     {
         .firstColumn = firstColumn * 8
 
@@ -262,6 +324,44 @@ impl KeyTile
     }
 }
 
+private func readParallelKeyTiles(bytes: [..] const u8, cursor: *TileCursor, first: TileSpan, picture: *KeyTilePicture, workers: u32) fail
+{
+    // Tile lengths are stored in row-major order. Resolve every span before sharing the packet.
+    var spans: Array!{TileSpan}
+    spans.resize(picture.layout.tileColumns * picture.layout.tileRows)
+    spans[0] = first
+    for index in 1 until spans.count
+    {
+        spans[index] = try cursor.next(bytes)
+    }
+
+    let tileBytes = cast(u64, workers) * #sizeof(KeyTile)
+    let tiles = cast([*] KeyTile, Memory.alloc(tileBytes, alignment: #alignof(KeyTile)))
+    for worker in workers
+    {
+        tiles[worker] = #nodrop KeyTile{picture: picture, reader: RangeReader{bytes: bytes}}
+        tiles[worker].prepare()
+    }
+    defer Memory.delete!{KeyTile}(tiles, workers)
+
+    // Each job owns a disjoint, superblock-aligned band of plane/output-mask columns
+    // and its own reader and contexts. Frame/mask allocations stay fixed until the join.
+    let tileSpans: [..] const TileSpan = spans.toSlice()
+    var jobs: Swag.TaskGroup
+    defer jobs.wait()
+    for worker in 1_u32 until workers
+    {
+        let tile = ref tiles[worker]
+        jobs.spawn(func|tile, bytes, tileSpans, worker, workers|() fail
+        {
+            try tile.readColumns(bytes, tileSpans, worker, workers)
+        })
+    }
+
+    try tiles[0].readColumns(bytes, tileSpans, 0, workers)
+    try jobs.join()
+}
+
 func decodeKeyPicture(bytes: [..] const u8)->PlanarFrame fail
 {
     let layout = try parseKeyFrameLayout(bytes)
@@ -310,8 +410,15 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
     let updates       = try readKeyProbabilityUpdates(bytes[layout.compressedOffset until compressedEnd], layout.quantization.lossless)
     var cursor        = layout.tileCursor()
     var span          = try cursor.next(bytes)
-    var tile          = KeyTile{reader: (try startRangeReader(bytes[span.offset until span.offset + span.size])),
-                                layout: deref layout, updates: updates, coefficientProbs: keyCoefficientProbs(ref updates)}
+    let reader        = try startRangeReader(bytes[span.offset until span.offset + span.size])
+    var picture       = KeyTilePicture{
+        layout: layout,
+        updates: updates,
+        coefficientProbs: keyCoefficientProbs(ref updates),
+        columns: (header.width + 7) / 8,
+        rows: (header.height + 7) / 8,
+        segmentFilter: segmentFilter and layout.loopFilter.level != 0,
+    }
     if not layout.quantization.lossless
     {
         for segment in segmentation.enabled ? 8_u32 : 1_u32
@@ -324,78 +431,64 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
                 quantization.baseIndex = cast(u8, clamp(base + feature.value, 0, 255))
             }
 
-            tile.quantizers[segment, 0] = keyQuantizer(ref quantization, false)
-            tile.quantizers[segment, 1] = keyQuantizer(ref quantization, true)
+            picture.quantizers[segment, 0] = keyQuantizer(ref quantization, false)
+            picture.quantizers[segment, 1] = keyQuantizer(ref quantization, true)
         }
     }
 
-    tile.columns = (header.width + 7) / 8
-    tile.rows    = (header.height + 7) / 8
-    segmentFilter = segmentFilter and layout.loopFilter.level != 0
-    if segmentFilter
+    if picture.segmentFilter
     {
-        tile.filterLevels = keySegmentFilterLevels(ref layout.loopFilter, segmentation)
+        picture.filterLevels = keySegmentFilterLevels(ref layout.loopFilter, segmentation)
     }
 
-    if layout.loopFilter.level and (updates.transformMode or segmentFilter)
+    if layout.loopFilter.level and (updates.transformMode or picture.segmentFilter)
     {
-        tile.loopMasks.luma.resize(tile.columns * 2, tile.rows * 2)
-        tile.loopMasks.chroma.resize(tile.columns, tile.rows)
-    }
-
-    tile.above.resize(tile.columns)
-    tile.left.resize(tile.rows)
-    for plane in 3_u32
-    {
-        let scale = plane ? 1_u32 : 2_u32
-        tile.aboveHasResidual[plane].resize(tile.columns * scale)
-        tile.leftHasResidual[plane].resize(tile.rows * scale)
+        picture.loopMasks.luma.resize(picture.columns * 2, picture.rows * 2)
+        picture.loopMasks.chroma.resize(picture.columns, picture.rows)
     }
 
     // A clipped edge transform still writes its whole square into the storage planes.
     let alignment = 1_u32 << min(3_u32, updates.transformMode)
-    let columns   = (tile.columns + alignment - 1) & ~(alignment - 1)
-    let rows      = (tile.rows + alignment - 1) & ~(alignment - 1)
-    tile.frame.resize(cast(s32, columns * 8), cast(s32, rows * 8))
-    tile.frame.studioRange = not header.fullRange
-    tile.frame.matrix      = header.colorSpace == 2 ? .Bt709 : (header.colorSpace == 5 ? .Bt2020 : .Bt601)
+    let columns   = (picture.columns + alignment - 1) & ~(alignment - 1)
+    let rows      = (picture.rows + alignment - 1) & ~(alignment - 1)
+    picture.frame.resize(cast(s32, columns * 8), cast(s32, rows * 8))
+    picture.frame.studioRange = not header.fullRange
+    picture.frame.matrix      = header.colorSpace == 2 ? .Bt709 : (header.colorSpace == 5 ? .Bt2020 : .Bt601)
 
-    let superblockRows    = (tile.rows + 7) / 8
-    let superblockColumns = (tile.columns + 7) / 8
-    for tileRow in layout.tileRows
+    let workers = header.kind == .Key and layout.tileColumns > 1 ? min(layout.tileColumns, Swag.workerCount()) : 1_u32
+    if workers > 1
     {
-        let rowRange = tileSuperblockRange(cast(u32, tileRow), layout.tileRows, superblockRows)
-        for tileColumn in layout.tileColumns
+        try readParallelKeyTiles(bytes, ref cursor, span, ref picture, workers)
+    }
+    else
+    {
+        var tile = KeyTile{reader: reader, picture: ref picture}
+        tile.prepare()
+        let superblockRows    = (tile.rows + 7) / 8
+        let superblockColumns = (tile.columns + 7) / 8
+        for tileRow in layout.tileRows
         {
-            let columnRange = tileSuperblockRange(cast(u32, tileColumn), layout.tileColumns, superblockColumns)
-            if tileRow or tileColumn
+            let rowRange = tileSuperblockRange(cast(u32, tileRow), layout.tileRows, superblockRows)
+            for tileColumn in layout.tileColumns
             {
-                span        = try cursor.next(bytes)
-                tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
-            }
-
-            if layout.quantization.lossless
-            {
-                try tile.readTile!{true, false}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
-            }
-            else if segmentFilter
-            {
-                try tile.readTile!{false, true}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
-            }
-            else
-            {
-                try tile.readTile!{false, false}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
+                let columnRange = tileSuperblockRange(cast(u32, tileColumn), layout.tileColumns, superblockColumns)
+                if tileRow or tileColumn
+                {
+                    span        = try cursor.next(bytes)
+                    tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
+                }
+                try tile.decodeTile(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
         }
     }
 
-    if segmentFilter
+    if picture.segmentFilter
     {
-        filterSegmentedKeyPicture(ref tile.frame, tile.columns, tile.rows, layout.loopFilter.sharpness, ref tile.filterLevels, ref tile.loopMasks)
+        filterSegmentedKeyPicture(ref picture.frame, picture.columns, picture.rows, layout.loopFilter.sharpness, ref picture.filterLevels, ref picture.loopMasks)
     }
     else if layout.loopFilter.level
     {
-        filterKeyPicture(ref tile.frame, tile.columns, tile.rows, ref layout.loopFilter, updates.transformMode ? ref tile.loopMasks : null)
+        filterKeyPicture(ref picture.frame, picture.columns, picture.rows, ref layout.loopFilter, updates.transformMode ? ref picture.loopMasks : null)
     }
 
     if skipUpdates
@@ -403,7 +496,7 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
         deref skipUpdates = updates.skip
     }
 
-    tile.frame.width  = cast(s32, header.width)
-    tile.frame.height = cast(s32, header.height)
-    return #move tile.frame
+    picture.frame.width  = cast(s32, header.width)
+    picture.frame.height = cast(s32, header.height)
+    return #move picture.frame
 }

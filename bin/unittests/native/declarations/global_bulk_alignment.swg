@@ -17,16 +17,25 @@ var GSmallInit: [3]u8 = [1, 2, 3]
 
     var sum = 0_u32
     for i in 16
+    {
         sum += GBulkInit[i]
+    }
+
     Swag.require(sum == 136)
     Swag.require(GBulkWords[0] == 7 and GBulkWords[1] == 0 and GBulkWords[7] == 9)
     Swag.require(GSmallInit[0] == 1 and GSmallInit[2] == 3)
 
     for i in 32
+    {
         GBulkInts[i] = cast(s32, i)
+    }
+
     var total = 0
     for i in 32
+    {
         total += GBulkInts[i]
+    }
+
     Swag.require(total == 496)
     Swag.require(GBulkZero[63] == 0)
 }

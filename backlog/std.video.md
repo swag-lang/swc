@@ -512,6 +512,15 @@ ms with a maximum per-sample difference of one level.
   a directed 720p test, edge offsets at the split read the original sample
   from the other half, and a plane without offsets keeps its storage. The
   integration passes 143 Video native Release tests.
+- HEVC derives merge candidates only up to the decoded index. It keeps five
+  entries and skips unused spatial, temporal, combined, and zero candidates.
+  The full-list model agrees on 23,040 selections. All 180 WPP, camera 4K,
+  synthetic Main10 and scaled Main12 pictures agree with FFmpeg 9.1, and 149
+  native Release tests pass. Two one-worker WPP brackets change paired CPU
+  by −3.22% and −3.71% in seven trials each, with 3.47% and 2.57% A/A
+  variation. The confirmation gives 4.41 ms CPU per picture for Swag against
+  2.30 ms for FFmpeg. Camera 4K changes by −1.19% with 1.64% A/A. The
+  four-worker WPP control also stays within its repeat-run variation.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

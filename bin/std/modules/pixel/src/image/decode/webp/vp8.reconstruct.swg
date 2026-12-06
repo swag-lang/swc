@@ -147,139 +147,6 @@ private func vp8ReadCoefficientCategory(partition: *Vp8Partition, probabilities:
     return value + 3 + (8 << category)
 }
 
-// Returns the position past the last coded coefficient, with one as the coded-block minimum.
-private func vp8ParseResidualValues(partition: *Vp8Partition, probabilities, firstProbability: [*] const u8, coefficients: [*] s16, dcQuant, acQuant: u16, first: s32)->u8
-{
-    // Keep the arithmetic state in local scalars until the loop needs to
-    // refill or decode the less frequent large-magnitude branch.
-    var rangeM1  = partition.rangeM1
-    var bits     = partition.bits
-    var bitCount = partition.bitCount
-
-    #[Swag.Mixin]
-    func saveLocal()
-    {
-        partition.rangeM1  = rangeM1
-        partition.bits     = bits
-        partition.bitCount = bitCount
-    }
-
-    #[Swag.Mixin]
-    func loadLocal()
-    {
-        rangeM1  = partition.rangeM1
-        bits     = partition.bits
-        bitCount = partition.bitCount
-    }
-
-    #[Swag.Mixin]
-    func refillLocal()->bool
-    {
-        partition.bits     = bits
-        partition.bitCount = bitCount
-        let #uniq0 = partition.refill()
-        bits     = partition.bits
-        bitCount = partition.bitCount
-        return #uniq0
-    }
-
-    #[Swag.Mixin]
-    func readLocalBit(chance: u8)->bool
-    {
-        if bitCount < 0 and not refillLocal()
-        {
-            return false
-        }
-
-        return vp8AdvanceBit(chance)
-    }
-
-    #[Swag.Mixin]
-    func readLocalSign(magnitude: s32)->s32
-    {
-        if bitCount < 0 and not refillLocal()
-        {
-            return magnitude
-        }
-
-        return vp8AdvanceSign(magnitude)
-    }
-
-    defer
-    {
-        saveLocal()
-    }
-
-    var coefficient = first
-    var probability = firstProbability
-    while true
-    {
-        let preceding = coefficient
-
-        // A zero uses context zero and is followed by a value token, without an end token.
-        while not readLocalBit(probability[1])
-        {
-            coefficient += 1
-            if coefficient == 16
-            {
-                return cast(u8, Math.max(preceding, 1))
-            }
-
-            probability = probabilities + VP8_BAND_OFFSETS[coefficient]
-        }
-
-        let nextBand = probabilities + VP8_BAND_OFFSETS[coefficient + 1]
-        var value    = 1
-        if readLocalBit(probability[2])
-        {
-            if readLocalBit(probability[3])
-            {
-                if readLocalBit(probability[6])
-                {
-                    saveLocal()
-                    value = vp8ReadCoefficientCategory(partition, probability)
-                    loadLocal()
-                }
-                else if readLocalBit(probability[7])
-                {
-                    let high = cast(s32, readLocalBit(165))
-                    let low  = cast(s32, readLocalBit(145))
-                    value = 7 + 2 * high + low
-                }
-                else
-                {
-                    value = 5 + cast(s32, readLocalBit(159))
-                }
-            }
-            else if readLocalBit(probability[4])
-            {
-                value = 3 + cast(s32, readLocalBit(probability[5]))
-            }
-            else
-            {
-                value = 2
-            }
-
-            probability = nextBand + 2 * VP8_TOKEN_PROBS
-        }
-        else
-        {
-            probability = nextBand + VP8_TOKEN_PROBS
-        }
-
-        let zigzag  = VP8_ZIGZAG[coefficient]
-        let decoded = value * (coefficient ? acQuant : dcQuant)
-        coefficients[zigzag] = cast(s16, readLocalSign(decoded))
-        coefficient += 1
-        if coefficient == 16 or not readLocalBit(probability[0])
-        {
-            break
-        }
-    }
-
-    return cast(u8, coefficient)
-}
-
 func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 {
     let partition = ref decoder.otherParts[mbY & (decoder.otherPartCount - 1)]
@@ -293,6 +160,130 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
         partition.rangeM1  = rangeM1
         partition.bits     = bits
         partition.bitCount = bitCount
+    }
+
+    // Keep the arithmetic state in the macroblock locals across coefficient blocks.
+    // Returns the position past the last coded coefficient, with one as the coded-block minimum.
+    #[Swag.Mixin]
+    func vp8ParseResidualValues(probabilities, firstProbability: [*] const u8, coefficients: [*] s16, dcQuant, acQuant: u16, first: s32)->u8
+    {
+        #[Swag.Mixin]
+        func saveLocal()
+        {
+            partition.rangeM1  = rangeM1
+            partition.bits     = bits
+            partition.bitCount = bitCount
+        }
+
+        #[Swag.Mixin]
+        func loadLocal()
+        {
+            rangeM1  = partition.rangeM1
+            bits     = partition.bits
+            bitCount = partition.bitCount
+        }
+
+        #[Swag.Mixin]
+        func refillLocal()->bool
+        {
+            partition.bits     = bits
+            partition.bitCount = bitCount
+            let #uniq0 = partition.refill()
+            bits     = partition.bits
+            bitCount = partition.bitCount
+            return #uniq0
+        }
+
+        #[Swag.Mixin]
+        func readLocalBit(chance: u8)->bool
+        {
+            if bitCount < 0 and not refillLocal()
+            {
+                return false
+            }
+
+            return vp8AdvanceBit(chance)
+        }
+
+        #[Swag.Mixin]
+        func readLocalSign(magnitude: s32)->s32
+        {
+            if bitCount < 0 and not refillLocal()
+            {
+                return magnitude
+            }
+
+            return vp8AdvanceSign(magnitude)
+        }
+
+        var coefficient = first
+        var probability = firstProbability
+        while true
+        {
+            let preceding = coefficient
+
+            // A zero uses context zero and is followed by a value token, without an end token.
+            while not readLocalBit(probability[1])
+            {
+                coefficient += 1
+                if coefficient == 16
+                {
+                    return cast(u8, Math.max(preceding, 1))
+                }
+
+                probability = probabilities + VP8_BAND_OFFSETS[coefficient]
+            }
+
+            let nextBand = probabilities + VP8_BAND_OFFSETS[coefficient + 1]
+            var value    = 1
+            if readLocalBit(probability[2])
+            {
+                if readLocalBit(probability[3])
+                {
+                    if readLocalBit(probability[6])
+                    {
+                        saveLocal()
+                        value = vp8ReadCoefficientCategory(partition, probability)
+                        loadLocal()
+                    }
+                    else if readLocalBit(probability[7])
+                    {
+                        let high = cast(s32, readLocalBit(165))
+                        let low  = cast(s32, readLocalBit(145))
+                        value = 7 + 2 * high + low
+                    }
+                    else
+                    {
+                        value = 5 + cast(s32, readLocalBit(159))
+                    }
+                }
+                else if readLocalBit(probability[4])
+                {
+                    value = 3 + cast(s32, readLocalBit(probability[5]))
+                }
+                else
+                {
+                    value = 2
+                }
+
+                probability = nextBand + 2 * VP8_TOKEN_PROBS
+            }
+            else
+            {
+                probability = nextBand + VP8_TOKEN_PROBS
+            }
+
+            let zigzag  = VP8_ZIGZAG[coefficient]
+            let decoded = value * (coefficient ? acQuant : dcQuant)
+            coefficients[zigzag] = cast(s16, readLocalSign(decoded))
+            coefficient += 1
+            if coefficient == 16 or not readLocalBit(probability[0])
+            {
+                break
+            }
+        }
+
+        return cast(u8, coefficient)
     }
 
     #[Swag.Mixin]
@@ -320,13 +311,8 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
             return 0
         }
 
-        savePartition()
         let coefficients = cast([*] s16, ref decoder.coeff[coeffBase])
-        let decoded      = vp8ParseResidualValues(partition, tokenProbabilities, firstProbability, coefficients, dcQuant, acQuant, firstCoefficient)
-        rangeM1  = partition.rangeM1
-        bits     = partition.bits
-        bitCount = partition.bitCount
-        return decoded
+        return vp8ParseResidualValues(tokenProbabilities, firstProbability, coefficients, dcQuant, acQuant, firstCoefficient)
     }
 
     defer

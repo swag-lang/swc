@@ -793,9 +793,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   tails. Byte sums can rebase a signed index after a wrap check and hoist pure invariant
   address calculations, as in WebP row prediction. More reduction forms need a general
   analysis. Loops that write memory also need alias proofs or runtime checks.
-  Any unit-stride float elementwise loop over one store (global or pointer bases, several
-  inputs, invariant scalars, invariant loads guarded by a runtime range check) vectorizes the
-  same way. Loops with several stores or integer lanes stay scalar.
+  Any unit-stride elementwise loop (global or pointer bases, several inputs and stores, invariant
+  scalars, invariant loads guarded by a runtime range check) over f32/f64 or 32/64-bit integer
+  lanes vectorizes the same way: float add, subtract, multiply and divide; integer add, subtract,
+  and/or/xor, 32-bit multiply and constant shifts. Every pair of accesses involving a store is
+  proved apart statically or guarded by a runtime window check. Narrow (8 and 16-bit) lanes,
+  conversions and compare-select bodies stay scalar.
+  Integer accumulators that take `acc op= element` (add, and, or, xor over 32 or 64-bit lanes,
+  directly or through a copy-in/writeback temporary) keep one vector accumulator per register
+  of the group, folded into the register before the scalar remainder. A running value that is
+  stored or read inside the loop stays scalar. Min/max reductions (setcc plus conditional
+  moves) and float sums (which would reorder rounding) are still open.
   The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
   multiply) vectorizes in groups of four 256-bit registers, then single registers
   (contracted to FMA), behind a runtime overlap check, keeping the original loop for rows

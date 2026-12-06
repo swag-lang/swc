@@ -983,7 +983,19 @@ impl Slice
 
     // Decodes every macroblock of the slice. An ordered slice with a known successor
     // is bounded by the first macroblock of that successor.
+    #[Swag.Inline]
     mtd decodeData(endMb: u32 = 0) fail
+    {
+        try .decodeSliceData!{false}(endMb)
+    }
+
+    #[Swag.Inline]
+    mtd decodeDataWithRowProgress(endMb: u32) fail
+    {
+        try .decodeSliceData!{true}(endMb)
+    }
+
+    private func(const PublishRows: bool) decodeSliceData(me, endMb: u32) fail
     {
         let dec            = unwrap .dec
         let sps            = unwrap dec.sps
@@ -1011,6 +1023,9 @@ impl Slice
         }
 
         let inter = .header.type != SliceTypeI
+        let colocated: *Frame? = PublishRows and .header.type == SliceTypeB ? .refs[1, 0].frame : null
+        var colocatedReadyRows = colocated ? 0 : Swag.S32.Max
+        .publishMetadataRows = PublishRows
         while true
         {
             if .mbAddr >= mbLimit
@@ -1029,6 +1044,14 @@ impl Slice
                     }
 
                     try .validateUncoveredMb()
+                    #static if PublishRows
+                    {
+                        if .mbY >= colocatedReadyRows
+                        {
+                            colocatedReadyRows = try .awaitColocatedMetadata(unwrap colocated)
+                        }
+                    }
+
                     .resolveNeighbors()
                     try .decodeSkipMb(dec.inlineRecon ? &.scratchMb : &dec.parsedMbs[.mbAddr])
                     skipRun -= 1
@@ -1046,6 +1069,14 @@ impl Slice
             }
 
             try .validateUncoveredMb()
+            #static if PublishRows
+            {
+                if .mbY >= colocatedReadyRows
+                {
+                    colocatedReadyRows = try .awaitColocatedMetadata(unwrap colocated)
+                }
+            }
+
             .resolveNeighbors()
             let mb = dec.inlineRecon ? &.scratchMb : &dec.parsedMbs[.mbAddr]
             if inter and .isCabac and .decodeSkipFlagCabac()
@@ -1107,10 +1138,24 @@ impl Slice
             fail InvalidFormatError{"H.264 slice data is truncated"}
         }
 
-        if dec.inlineRecon and .mbAddr >= pictureMbCount
+        if not PublishRows and dec.inlineRecon and .mbAddr >= pictureMbCount
         {
             dec.completeInlinePicture()
         }
+    }
+
+    // Direct prediction reads only the first list-1 reference's current macroblock row.
+    private mtd awaitColocatedMetadata(colocated: *Frame)->s32 fail
+    {
+        let sps   = unwrap .dec!.sps
+        let rows  = sps.mbWidth == colocated.mbWidth and sps.mbHeight == colocated.mbHeight ? .mbY + 1 : colocated.progressComplete()
+        let ready = colocated.awaitParsedRows(rows)
+        if ready == FrameProgressFailed
+        {
+            fail InvalidFormatError{"H.264 inter block has no reference picture"}
+        }
+
+        return ready
     }
 
     // Reject overlapping slices before they overwrite a macroblock already parsed for this picture.
@@ -1318,6 +1363,12 @@ impl Slice
             .mbY += 1
             if .dec.inlineRecon
             {
+                if .publishMetadataRows
+                {
+                    Swag.assert(.dec.decodedMbs == cast(u64, .mbAddr))
+                    .dec.current!.publishParsedRows(.mbY)
+                }
+
                 .dec.completeReconstructedRow(.mbY - 1)
             }
             else

@@ -638,11 +638,17 @@ ms with a maximum per-sample difference of one level.
   Five one-worker brackets show −11.29% paired CPU on camera 4K and −7.48% on 1440p,
   with 2.70% and 4.44% A/A drift. Swag and FFmpeg 9.1 take 42.51 and 23.03 ms CPU per
   camera picture, and 20.47 and 10.93 ms at 1440p. A final camera spot check gives −17.76%
-  CPU in three brackets. The 540p control stays within A/A. Buffered reconstruction
-  remains the parallel path because early parse publication sustains frame overlap.
-  The final two-worker fractal fallback changes elapsed time by +0.85% against 3.33%
-  A/A drift. Four final fixtures preserve 192 FFmpeg-exact pictures at each worker count.
-  The 57 focused native Release tests pass, including reordered slices and missing rows.
+  CPU in three brackets. The 540p control stays within A/A. Four fixtures preserve
+  192 FFmpeg-exact pictures at each worker count.
+- Landed: parallel ordered-slice reconstruction publishes immutable motion metadata by row,
+  so a following B picture can begin before its co-located picture completes. Final
+  publication checks the terminal state of all referenced pictures. With the Linux Release
+  compiler using the new calling convention, five two-worker brackets reduce elapsed time
+  by 25.03% on fractal 4K, 32.37% on camera 4K, and 24.15% on camera 1440p. Median absolute
+  A/A drift is 3.68–7.74%. Swag/FFmpeg 9.1 medians are 12.95/9.99, 21.76/13.70, and
+  9.61/5.72 ms per picture. All 58 focused native tests pass at one and two workers.
+  The two-worker replay matches all 216 pictures, including reordered slices, and checks
+  failure on incomplete slice coverage and a reference that fails after publishing motion.
 - Evidence: a one-worker replay of the compact residuals with compiler
   `00c6722625` and library `fc9696fb86` matches FFmpeg on the 84 pictures
   from the six-slice camera and fractal clips. Medians across seven pairs

@@ -61,14 +61,14 @@ struct Frame
     picNum:              s32
     heldByCaller:        u32     // The container still displays this frame; shared across pipeline lanes.
     reconstructionHolds: u32     // Parsed pictures still borrow this frame for reconstruction.
-    parseProgress:       u32     // Zero while metadata is incomplete, one when ready, two on failure.
+    parseProgress:       s32     // Final metadata rows, or the complete/failed picture state.
 
     // Reconstruction progress, in final macroblock rows. Prediction in a later picture waits on
     // it rather than on the whole picture, which is what lets consecutive pictures overlap.
     progressRows:    s32
     progressWaiters: u32
     progressLock:    Swag.Mutex
-    progressEvent:   Sync.Event
+    progressChanged: Swag.Condition
 
     // Motion exported for co-located prediction in later B slices, one entry per 4x4 block:
     // the L0 motion when the block had one, its L1 motion otherwise.
@@ -137,15 +137,11 @@ impl Frame
 
         .isShortTerm = false
         .isLongTerm  = false
-        if not .progressEvent.isValid()
-        {
-            .progressEvent.init(manual: true)
-        }
-
         Atomic.exchange(&.heldByCaller, 0)
         Atomic.exchange(&.parseProgress, 0)
         Atomic.exchange(&.progressRows, 0)
         Swag.assert(Atomic.get(&.reconstructionHolds) == 0)
+        Swag.assert(.progressWaiters == 0)
     }
 
     // Applies the colour range and matrix signalled by the sequence set.
@@ -165,17 +161,23 @@ impl Frame
     mtd const progressComplete()->s32 => .mbHeight + 1
 
     // Publishes reconstruction progress and releases everything waiting for less than it.
-    mtd publishProgress(rows: s32)
+    mtd publishProgress(rows: s32) => .publishRows(&.progressRows, rows)
+
+    // Publishes a prefix of immutable co-located motion rows.
+    mtd publishParsedRows(rows: s32) => .publishRows(&.parseProgress, rows)
+
+    #[Swag.Inline]
+    private mtd publishRows(progress: *s32, rows: s32)
     {
         .progressLock.lock()
-        Atomic.exchange(&.progressRows, rows)
+        Atomic.exchange(progress, rows)
 
         // Every macroblock row publishes, and with a picture per decoder lane that is thousands
         // of signals a second on a stream nobody is waiting on. Only pay for the wake-up when a
         // waiter registered itself.
         if .progressWaiters
         {
-            .progressEvent.signal()
+            .progressChanged.wakeAll()
         }
 
         .progressLock.unlock()
@@ -184,13 +186,17 @@ impl Frame
     // Waits until the first `rows` macroblock rows are final, and returns the progress it
     // observed, which is [[FrameProgressFailed]] when the picture will never produce them.
     //
-    // The event stays manual so one publication releases every waiter. A waiter that still
-    // needs more clears it under the lock before waiting again, which cannot lose a
-    // publication because a publication takes the same lock; a waiter that leaves sets it
-    // again so the others re-read the counter rather than sleeping through it.
-    mtd awaitProgress(rows: s32)->s32
+    // Metadata and pixels share one condition. Each waiter checks its own counter
+    // under the lock, and the condition releases that lock when it begins waiting.
+    mtd awaitProgress(rows: s32)->s32 => .awaitRows(&.progressRows, rows)
+
+    // Waits for co-located metadata. [[progressComplete]] also waits for final picture validation.
+    mtd awaitParsedRows(rows: s32)->s32 => .awaitRows(&.parseProgress, rows)
+
+    #[Swag.Inline]
+    private mtd awaitRows(progress: *s32, rows: s32)->s32
     {
-        var value = Atomic.get(&.progressRows)
+        var value = Atomic.get(progress)
         if value >= rows
         {
             return value
@@ -200,79 +206,16 @@ impl Frame
         .progressWaiters += 1
         while true
         {
-            value = Atomic.get(&.progressRows)
+            value = Atomic.get(progress)
             if value >= rows or value == FrameProgressFailed
             {
                 break
             }
 
-            .progressEvent.reset()
-            .progressLock.unlock()
-            .progressEvent.wait()
-            .progressLock.lock()
+            .progressChanged.wait(&.progressLock)
         }
 
         .progressWaiters -= 1
-        if .progressWaiters
-        {
-            .progressEvent.signal()
-        }
-
-        .progressLock.unlock()
-        return value
-    }
-
-    // Publishes the outcome of this picture's entropy parse: one when its metadata is complete,
-    // two when it will never be. See [[Video.H264.Frame.awaitParse]] for why it takes the lock.
-    mtd publishParse(state: u32)
-    {
-        .progressLock.lock()
-        Atomic.exchange(&.parseProgress, state)
-        if .progressWaiters
-        {
-            .progressEvent.signal()
-        }
-
-        .progressLock.unlock()
-    }
-
-    // Waits until this picture's entropy parse has an outcome, and returns it.
-    //
-    // A B slice in direct mode predicts from the motion of its co-located picture, so it cannot
-    // be parsed before that picture has been. That wait is on the critical path of every lane
-    // decoding a B picture, and there are as many of those as there are lanes: spinning through
-    // it burns the very cores the picture being waited for needs to finish, so it sleeps on the
-    // same event reconstruction progress uses.
-    mtd awaitParse()->u32
-    {
-        var value = Atomic.get(&.parseProgress)
-        if value
-        {
-            return value
-        }
-
-        .progressLock.lock()
-        .progressWaiters += 1
-        while true
-        {
-            value = Atomic.get(&.parseProgress)
-            if value
-            {
-                break
-            }
-
-            .progressEvent.reset()
-            .progressLock.unlock()
-            .progressEvent.wait()
-            .progressLock.lock()
-        }
-
-        .progressWaiters -= 1
-        if .progressWaiters
-        {
-            .progressEvent.signal()
-        }
-
         .progressLock.unlock()
         return value
     }

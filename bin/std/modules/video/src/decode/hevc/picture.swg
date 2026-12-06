@@ -307,7 +307,7 @@ impl Decoder
 
         .ctbSliceIndex.resize(cast(u64, sps.sizeInCtbs))
         Memory.set(.ctbSliceAddr.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
-        Memory.set(.ctbSliceIndex.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u16))
+        Memory.set(.ctbSliceIndex.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
     }
 
     // Finishes the open picture: loop filters, edge extension, and publication.
@@ -553,7 +553,7 @@ impl Decoder
     {
         .ctbAddrRs = .ctbTsToRs[.ctbAddrTs]
         .ctbSliceAddr[.ctbAddrRs]  = .sliceAddrRs
-        .ctbSliceIndex[.ctbAddrRs] = cast(u16, .sliceIndex)
+        .ctbSliceIndex[.ctbAddrRs] = .sliceIndex
     }
 
     // Reports whether the block above and to the right of a coding tree block was decoded, which

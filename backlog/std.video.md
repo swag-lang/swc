@@ -634,14 +634,20 @@ ms with a maximum per-sample difference of one level.
   and chroma offsets before filtering. The Main 12 I/P/B fixture uses distinct
   scales and matches FFmpeg 9.1 on 110,592 native samples. MP4 and Annex B
   also agree after planar rounding and nonmonotone seeks.
+- Landed: 12-bit 4:4:4 accepts transform skip at 8×8. Two pictures encoded by
+  HM 16.8 exercise 126 skipped blocks on each plane. All 24,576 native samples
+  match HM and FFmpeg 9.1. MP4 and Annex B agree after rounding and seeks.
+  The 8- and 10-bit controls exercise the same block size and match both decoders.
+  The integration passes 198 native Video Release tests on compiler source
+  `4914609ec9`.
 - Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
   12 bits. Widening its interpolation before shifting matches all 149,299,200 native
   samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per
   picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
   report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
   planes also match after rounding, including six nonmonotone seeks per reader.
-- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr use the same range extension
-  limits. Two nine-picture I/P/B fixtures match all 351,477 native samples against
+- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr. Two nine-picture I/P/B
+  fixtures match all 351,477 native samples against
   FFmpeg. MP4, Matroska and Annex B preserve the decoded geometry, rounded planes
   and seeks across IDR groups.
 - Measurement: two 24-picture camera runs in 1080p 12-bit 4:2:2 and 4:4:4 match FFmpeg

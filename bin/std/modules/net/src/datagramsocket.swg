@@ -35,9 +35,15 @@ impl DatagramSocket
     mtd const isOpen()->bool => .open
 
     // Enables or disables sending IPv4 broadcast datagrams on this socket.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] when the socket is closed, or [[Net.NetworkError]]
+    // when the system rejects the setting.
     mtd setBroadcast(enabled: bool) fail
 
     // Sets the maximum blocking receive time in milliseconds; zero disables the timeout.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] when the socket is closed, or [[Net.NetworkError]]
+    // when the system rejects the setting.
     mtd setReadTimeout(timeoutMs: u32) fail
 
     // Joins an IPv4 or IPv6 multicast group on the selected local interface.
@@ -49,6 +55,24 @@ impl DatagramSocket
     // Fails with [[Core.Errors.BadParameterError]] when the socket is closed or the group or
     // interface is invalid, or [[Net.NetworkError]] when the system rejects the membership change.
     mtd leaveMulticast(group: IpAddress, options: MulticastOptions = {}) fail
+
+    // Returns the bound IPv4 or IPv6 address and port.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] when the socket is closed, or [[Net.NetworkError]]
+    // when the system cannot read the local address.
+    mtd localAddress()->SocketEndpoint fail
+
+    // Sends one complete datagram. A zero-byte payload is valid.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] when the socket is closed or the endpoint is
+    // invalid, or [[Net.NetworkError]] when the system cannot send the datagram.
+    mtd sendTo(endpoint: SocketEndpoint, bytes: const [..] u8)->u64 fail
+
+    // Receives one datagram; oversized messages are truncated to `buffer.count` bytes.
+    //
+    // Fails with [[Core.Errors.BadParameterError]] when the socket is closed, or [[Net.NetworkError]]
+    // when the system cannot receive a datagram.
+    mtd receiveFrom(buffer: [..] u8)->Datagram fail
 
     // Closes the socket; repeated calls do nothing.
     mtd close()

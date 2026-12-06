@@ -22,7 +22,11 @@ impl DatagramSocket
     // Enables or disables sending IPv4 broadcast datagrams on this socket.
     mtd setBroadcast(enabled: bool) fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         let value = enabled ? 1_s32 : 0_s32
         if setsockopt(.handle, SOL_SOCKET, SO_BROADCAST, cast(const *u8, &value), #sizeof(s32)) == SOCKET_ERROR
         {
@@ -33,7 +37,11 @@ impl DatagramSocket
     // Sets the maximum blocking receive time in milliseconds; zero disables the timeout.
     mtd setReadTimeout(timeoutMs: u32) fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         var timeout = timeoutMs
         if setsockopt(.handle, SOL_SOCKET, SO_RCVTIMEO, cast(const *u8, &timeout), #sizeof(u32)) == SOCKET_ERROR
         {
@@ -46,7 +54,7 @@ impl DatagramSocket
     {
         if not .open
         {
-            fail Errors.BadParameterError{}
+            fail Errors.BadParameterError{"UDP socket is closed"}
         }
 
         try setMulticastMembership(.handle, group, options, true)
@@ -57,7 +65,7 @@ impl DatagramSocket
     {
         if not .open
         {
-            fail Errors.BadParameterError{}
+            fail Errors.BadParameterError{"UDP socket is closed"}
         }
 
         try setMulticastMembership(.handle, group, options, false)
@@ -96,7 +104,11 @@ impl DatagramSocket
     // Returns the bound IPv4 or IPv6 address and port.
     mtd localAddress()->SocketEndpoint fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         var address: NativeSocketAddress
         var size = cast(s32, #sizeof(NativeSocketAddress))
         if getsockname(.handle, cast(*SOCKADDR, cast(*void, &address)), &size) == SOCKET_ERROR
@@ -110,7 +122,11 @@ impl DatagramSocket
     // Sends one complete datagram. A zero-byte payload is a valid datagram.
     mtd sendTo(endpoint: SocketEndpoint, bytes: const [..] u8)->u64 fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         if bytes.count > cast(u64, Swag.S32.Max)
         {
             fail Errors.BadParameterError{}
@@ -140,7 +156,11 @@ impl DatagramSocket
     // Receives one datagram; oversized messages are truncated to `buffer.count` bytes.
     mtd receiveFrom(buffer: [..] u8)->Datagram fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         var address: NativeSocketAddress
         var size     = cast(s32, #sizeof(NativeSocketAddress))
         let capacity = Math.min(buffer.count, cast(u64, Swag.S32.Max))

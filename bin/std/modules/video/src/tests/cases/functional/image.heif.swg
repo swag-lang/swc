@@ -145,6 +145,12 @@ func referenceImage(name: string)->Image
 // A cancelled picture task releases the decoder and does not publish an RGB raster.
 #test
 {
+    // JIT Task.submit runs inline, so this barrier can only be released by a native worker.
+    if Swag.jit()
+    {
+        return
+    }
+
     Heif.registerImageDecoder()
     var path  = videoFixturePath(GridPicture)
     let bytes = expect File.readAllBytes(path)
@@ -159,6 +165,7 @@ func referenceImage(name: string)->Image
             Threading.Thread.sleep(1_ms)
         }
 
+        Swag.require(Swag.isCancelled())
         return try Image.decode(path, input)
     })
 

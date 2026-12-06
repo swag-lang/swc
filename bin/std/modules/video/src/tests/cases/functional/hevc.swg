@@ -90,6 +90,43 @@ private func assertInvalidDefaultReferences(payload: [..] const u8)
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
+// Long-term picture counts must be bounded before their sum is used to size or index arrays.
+#[Swag.TestTag("hevc.slice.long-term-count")]
+#test
+{
+    var reader: BitReader
+    reader.init([0xB0_u8, 0, 0, 0, 0x1F, 0xFF, 0xFF, 0xFF, 0xE0])
+
+    var sps: Hevc.Sps
+    sps.longTermRefPics       = true
+    sps.numLongTermRefPicsSps = 2
+    var header:   Hevc.SliceHeader
+    var rejected: Swag.Error
+    discard catch header.readReferencePictureFields(ref reader, ref sps) into rejected
+    Swag.require(rejected.value() is Errors.InvalidFormatError)
+}
+
+// Every CTB can begin a slice segment, so its slice index must retain all picture-scale values.
+#[Swag.TestTag("stress")]
+#test
+{
+    var pps:     Hevc.Pps
+    var decoder: Hevc.Decoder
+    decoder.activePps = ref pps
+    decoder.tileId.resize(1)
+    decoder.ctbRsToTs.resize(2)
+    decoder.ctbSliceIndex.resize(2)
+    decoder.ctbSliceAddr.resize(2)
+    decoder.sliceParams.resize(65_537)
+
+    // A wrapped 16-bit index would select entry zero and wrongly allow this edge across slices.
+    decoder.sliceParams[0].loopFilterAcrossSlices = true
+    decoder.ctbSliceIndex[0] = 65_536
+    decoder.ctbSliceAddr[0]  = 1
+    decoder.ctbSliceAddr[1]  = 2
+    Swag.require(not decoder.canFilterAcrossBlocks(0, 1))
+}
+
 private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInCtbs: u32)
 {
     var reader: BitReader

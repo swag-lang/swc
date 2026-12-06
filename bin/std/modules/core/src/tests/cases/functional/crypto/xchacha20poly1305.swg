@@ -106,3 +106,67 @@ func xchachaRangeBytes(count: u64, first: u8)->Array!{u8}
     Swag.require(opened)
     Swag.require(Crypto.constantTimeEqual(buffer.toSlice(), plaintext.toSlice()))
 }
+
+// Unsupported buffer overlaps fail before sealing or opening writes its destination.
+#test
+{
+    var key:     [Crypto.XChaCha20Poly1305KeySize] u8
+    var nonce:   [Crypto.XChaCha20Poly1305NonceSize] u8
+    let plaintext = xchachaRangeBytes(70, 0x31)
+    var backing: [80] u8
+    var tag:     [Crypto.XChaCha20Poly1305TagSize] u8
+
+    Swag.memset(ref backing[0], 0xA5, backing.count)
+    var keyOverlap: Swag.Error
+    discard catch Crypto.xchacha20Poly1305Seal(backing[0 until Crypto.XChaCha20Poly1305KeySize], nonce, plaintext.toSlice(), "", backing[5 until 75], tag) into keyOverlap
+    Swag.require(keyOverlap.value() is Errors.BadParameterError)
+    for byte in backing
+    {
+        Swag.require(byte == 0xA5)
+    }
+
+    Swag.memset(ref backing[0], 0xA5, backing.count)
+    var nonceOverlap: Swag.Error
+    discard catch Crypto.xchacha20Poly1305Seal(key, backing[0 until Crypto.XChaCha20Poly1305NonceSize], plaintext.toSlice(), "", backing[5 until 75], tag) into nonceOverlap
+    Swag.require(nonceOverlap.value() is Errors.BadParameterError)
+    for byte in backing
+    {
+        Swag.require(byte == 0xA5)
+    }
+
+    Swag.memset(ref backing[0], 0xA5, backing.count)
+    var aadOverlap: Swag.Error
+    discard catch Crypto.xchacha20Poly1305Seal(key, nonce, plaintext.toSlice(), backing[0 until 12], backing[5 until 75], tag) into aadOverlap
+    Swag.require(aadOverlap.value() is Errors.BadParameterError)
+    for byte in backing
+    {
+        Swag.require(byte == 0xA5)
+    }
+
+    Swag.memset(ref backing[0], 0xA5, backing.count)
+    var tagOverlap: Swag.Error
+    discard catch Crypto.xchacha20Poly1305Seal(key, nonce, plaintext.toSlice(), "", backing[5 until 75], backing[0 until Crypto.XChaCha20Poly1305TagSize]) into tagOverlap
+    Swag.require(tagOverlap.value() is Errors.BadParameterError)
+    for byte in backing
+    {
+        Swag.require(byte == 0xA5)
+    }
+
+    Swag.memset(ref backing[0], 0xA5, backing.count)
+    var partialSeal: Swag.Error
+    discard catch Crypto.xchacha20Poly1305Seal(key, nonce, backing[0 until 70], "", backing[1 until 71], tag) into partialSeal
+    Swag.require(partialSeal.value() is Errors.BadParameterError)
+    for byte in backing
+    {
+        Swag.require(byte == 0xA5)
+    }
+
+    Swag.memset(ref backing[0], 0xA5, backing.count)
+    var partialOpen: Swag.Error
+    discard catch Crypto.xchacha20Poly1305Open(key, nonce, backing[0 until 70], tag, "", backing[1 until 71]) into partialOpen
+    Swag.require(partialOpen.value() is Errors.BadParameterError)
+    for byte in backing
+    {
+        Swag.require(byte == 0xA5)
+    }
+}

@@ -128,6 +128,7 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
     buildRuleContours(ref paths)
     var painter: Painter
 
+    paths.flatten(.Normal)
     let nonZero = paths.normalizedFill(.NonZero, byDirection: false)
     painter.begin()
     painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .NonZero)

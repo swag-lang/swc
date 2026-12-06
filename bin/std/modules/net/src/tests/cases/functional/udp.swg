@@ -108,3 +108,23 @@ using Core
     discard catch socket.leaveMulticast(group) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
+
+#test
+{
+    var socket = expect DatagramSocket.bind({address: [127, 0, 0, 1], port: 0})
+    socket.close()
+
+    var error: Swag.Error
+    discard catch socket.setBroadcast(true) into error
+    Swag.require(error.value() is Errors.BadParameterError)
+    discard catch socket.setReadTimeout(1) into error
+    Swag.require(error.value() is Errors.BadParameterError)
+    discard catch socket.localAddress() into error
+    Swag.require(error.value() is Errors.BadParameterError)
+    let destination = SocketEndpoint{address: IpAddress.ipv4([127, 0, 0, 1]), port: 9}
+    discard catch socket.sendTo(destination, cast([..] const u8, "x")) into error
+    Swag.require(error.value() is Errors.BadParameterError)
+    var buffer: [1] u8
+    discard catch socket.receiveFrom(buffer) into error
+    Swag.require(error.value() is Errors.BadParameterError)
+}

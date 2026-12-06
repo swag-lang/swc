@@ -71,18 +71,6 @@ func chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext: [..] c
     return try authenticatePolyKey(stream[until Poly1305KeySize], associatedData, ciphertext)
 }
 
-private func chacha20SealOverlaps(input: [..] const u8, output: [..] u8)->bool
-{
-    if not input.count or not output.count
-    {
-        return false
-    }
-
-    let source      = cast(u64, input.buffer)
-    let destination = cast(u64, output.buffer)
-    return source <= destination ? destination - source < input.count : source - destination < output.count
-}
-
 #[Swag.Inline]
 private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ciphertext: [..] u8)->u64
 {
@@ -96,9 +84,9 @@ private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ci
            count >= Math.min(workers * 2, Poly1305TilesPerGroup) and
            Swag.hasCpuFeature(.PackedRotate) and
            Swag.hasCpuFeature(.MultiplyAdd52) and
-           not chacha20SealOverlaps(associatedData, ciphertext) and
-           not chacha20SealOverlaps(key, ciphertext) and
-           not chacha20SealOverlaps(nonce, ciphertext)
+           not chacha20BuffersOverlap(associatedData, ciphertext) and
+           not chacha20BuffersOverlap(key, ciphertext) and
+           not chacha20BuffersOverlap(nonce, ciphertext)
         {
             return count
         }
@@ -144,7 +132,8 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const
 // `key` holds 32 bytes, `nonce` 12, `tag` 16, and `ciphertext` exactly as many
 // bytes as `plaintext`. `associatedData` is authenticated but not encrypted; pass
 // an empty slice when there is none. `ciphertext` and `plaintext` can be the same
-// slice; any other overlap is not supported.
+// slice; partial overlap is not supported. Ciphertext must be disjoint from the
+// key, nonce, associated data, and tag.
 //
 // A nonce must never repeat under one key. Repeating it reveals the relationship
 // between the two plaintexts and lets an observer forge tags for that key.
@@ -176,6 +165,15 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
         // at block one.
     }
 
+    if chacha20HasPartialOverlap(plaintext, ciphertext) or
+       chacha20BuffersOverlap(key, ciphertext) or
+       chacha20BuffersOverlap(nonce, ciphertext) or
+       chacha20BuffersOverlap(associatedData, ciphertext) or
+       chacha20BuffersOverlap(tag, ciphertext)
+    {
+        fail Errors.BadParameterError{"ChaCha20-Poly1305 ciphertext overlaps another buffer"}
+    }
+
     var computed: Poly1305Tag
     if plaintext.count and plaintext.count <= 3 * ChaCha20BlockSize
     {
@@ -205,13 +203,23 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
 // a caller never observes unauthenticated bytes. A false result means the key,
 // the nonce, the associated data, the ciphertext, or the tag does not match what
 // was sealed; it does not say which. A wrong tag size or a `plaintext` of another
-// length than `ciphertext` also returns false. Fails with
-// [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes or `nonce` 12.
+// length than `ciphertext` also returns false. Plaintext can be the same slice
+// as ciphertext or disjoint from it; partial overlap is unsupported. Plaintext
+// must be disjoint from the key and nonce. Fails with
+// [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes or `nonce` 12,
+// or when plaintext partially overlaps ciphertext or overlaps the key or nonce.
 public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [..] const u8, plaintext: [..] u8)->bool fail
 {
     if tag.count != ChaCha20Poly1305TagSize or ciphertext.count != plaintext.count
     {
         return false
+    }
+
+    if chacha20HasPartialOverlap(ciphertext, plaintext) or
+       chacha20BuffersOverlap(key, plaintext) or
+       chacha20BuffersOverlap(nonce, plaintext)
+    {
+        fail Errors.BadParameterError{"ChaCha20-Poly1305 plaintext overlaps another buffer"}
     }
 
     var computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)

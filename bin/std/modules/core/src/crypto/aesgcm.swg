@@ -947,7 +947,8 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: [..] const u8, ciphert
 // Authenticates and decrypts AES-GCM ciphertext without exposing plaintext before tag validation.
 //
 // Buffers must use a 16, 24, or 32-byte key, a 12-byte nonce, a 16-byte tag, and equal-length
-// ciphertext and plaintext. Fails with [[Core.Errors.BadParameterError]] for invalid sizes,
+// ciphertext and plaintext. Ciphertext and plaintext may be the same slice or disjoint; partial
+// overlap is unsupported. Fails with [[Core.Errors.BadParameterError]] for invalid sizes,
 // oversized payloads, or an invalid authentication tag; destination bytes are untouched on tag failure.
 func aesGcmDecrypt(key, nonce, associatedData, ciphertext: [..] const u8, tag: [..] const u8, plaintext: [..] u8) fail
 {

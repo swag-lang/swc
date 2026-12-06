@@ -3,6 +3,28 @@
 
 using Swag
 
+// Appending rejects input that begins before but overlaps the destination capacity.
+#[Swag.TestTag("compress.zlib.partial-overlap")]
+#test
+{
+    var writer:  Compress.ZLib
+    let packed = expect writer.compress("partially overlapping input")
+    var storage: [64] u8
+    for index in packed.count
+    {
+        storage[index] = packed[index]
+    }
+
+    let input  = storage[until packed.count]
+    var output = Array!{u8}{buffer: cast([*] u8, ref storage[0]) + 4, capacity: storage.count - 4}
+    defer output.buffer = null
+
+    var reader: Compress.ZLib
+    var error:  Swag.Error
+    discard catch reader.decompress(ref output, input) into error
+    Swag.require(error.value() is Errors.BadParameterError)
+}
+
 // A truncated Adler-32 trailer is rejected at every byte boundary.
 #test
 {

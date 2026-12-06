@@ -795,11 +795,8 @@ private func correctDeblockAverage!{Shift: u32}(approximate, biasedSum: Simd.U8x
 // present; the strong mask then leaves them untouched while sharing the same packed rows.
 func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
-    let bs0 = cast(u8, strengths.bs[0])
-    let bs1 = cast(u8, strengths.bs[1])
-    let bs2 = cast(u8, strengths.bs[2])
-    let bs3 = cast(u8, strengths.bs[3])
-    if (0 < bs0 and bs0 < 4) or (0 < bs1 and bs1 < 4) or (0 < bs2 and bs2 < 4) or (0 < bs3 and bs3 < 4)
+    let lanes = weakStrengthLanes(strengths, 4)
+    if Simd.anyTrue(Simd.shuffle(WeakStrengths, lanes))
     {
         filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
     }
@@ -812,8 +809,6 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Edge
     let q2 = Simd.load(pix + 2 * stride)
     let p3 = Simd.load(pix - 4 * stride)
     let q3 = Simd.load(pix + 3 * stride)
-    let lanes = cast(Simd.U8x16, [bs0, bs0, bs0, bs0, bs1, bs1, bs1, bs1,
-                                bs2, bs2, bs2, bs2, bs3, bs3, bs3, bs3])
     let alphas = Simd.splat(cast(u8, alpha))
     let betas  = Simd.splat(cast(u8, beta))
     let shorts = Simd.splat(cast(u8, (alpha >> 2) + 2))

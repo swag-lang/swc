@@ -1668,6 +1668,15 @@ ms with a maximum per-sample difference of one level.
   flank variation. Camera CPU is 36.49 to 36.11 ms per picture, with FFmpeg at
   22.00 ms. High CPU changes by −2.64% against 3.53% A/A, with 6.42 ms per
   picture against 4.73 ms for FFmpeg.
+- Sharing the packed boundary strengths accelerates weak-lane dispatch and
+  strong-lane filtering. Relative to the byte kernel, nine same-binary
+  brackets reduce CPU by 30.60% for all strong lanes, 13.49% across mixed
+  strengths, and 29.32% with inactive lanes. A/A variation is 3.32–3.76%.
+  The matched Release builds on `03414605fe` agree with FFmpeg 9.1 on all 168
+  High and camera 4K pictures, and 143 integration tests pass. Across seven
+  camera brackets, CPU changes by −2.31% against 1.52% A/A flank variation,
+  with five wins. Swag and FFmpeg use 36.81 and 21.54 ms per camera picture.
+  The High CPU change of +1.46% stays within 4.96% A/A flank variation.
 - Next: profile the current decode lane, optimize the largest remaining pixel kernel, and compare emitted instructions and lane samples on the same fixture. Revisit the luma six-tap byte path only if it reduces `interpolateLuma` cost without adding spills.
 - Done when: prediction, residual, reconstruction, and deblocking stay byte-exact and fit the measured pixel budget on the maintained fixture; delete the entry if profiling shows no viable improvement.
 

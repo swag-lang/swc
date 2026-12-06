@@ -1231,6 +1231,17 @@ namespace
         return sema.typeMgr().get(enumTypeRef).isEnum();
     }
 
+    // '.Case{...}' can only build a case of a tagged union, so an overload whose parameter is
+    // another type does not compete for the argument.
+    bool isTaggedCaseArgument(Sema& sema, AstNodeRef childRef)
+    {
+        const AstNode* node = &sema.node(childRef);
+        if (const auto* named = node->safeCast<AstNamedArgument>())
+            node = &sema.node(named->nodeArgRef);
+        const auto* init = node->safeCast<AstStructInitializerList>();
+        return init && sema.node(init->nodeWhatRef).is(AstNodeId::AutoMemberAccessExpr);
+    }
+
     template<typename T>
     Result resolveCallArgumentContextBindingType(Sema& sema, const T& call, AstNodeRef childRef, TypeRef& outBindingTypeRef)
     {
@@ -1245,7 +1256,8 @@ namespace
         SmallVector<AstNodeRef> args;
         call.collectArguments(args, sema.ast());
 
-        const AstNodeRef ufcsArg = resolveUfcsReceiverArg(sema, call.nodeExprRef);
+        const AstNodeRef ufcsArg             = resolveUfcsReceiverArg(sema, call.nodeExprRef);
+        const bool       taggedCaseArgument = isTaggedCaseArgument(sema, childRef);
         for (Symbol* sym : symbols)
         {
             const SymbolFunction* fn = resolveCalledFunction(sema, sym);
@@ -1265,6 +1277,8 @@ namespace
             }
 
             if (!paramTypeRef.isValid())
+                continue;
+            if (taggedCaseArgument && !SemaTagged::unionOf(sema.ctx(), paramTypeRef))
                 continue;
             // An erased root has a single signature once 'T' is deduced, so its parameters
             // type a literal as a plain function's would.

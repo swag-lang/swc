@@ -312,24 +312,9 @@ with exactly one language and keeps deliberately.
   encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
 - Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
   is rejected on decode, and `Scc.MetadataValue` is a tagged union.
-- Related: language.design.056, std.gui.pdf.043, std.core.036. compiler.safety.010 owns forged tags coming
+- Related: std.gui.pdf.043, std.core.036. compiler.safety.010 owns forged tags coming
   from `Swag.memcpy`, `#relocate`, a binary read or a `#[Foreign]` call: the `!` check and the
   Switch guard catch them only when safety is enabled.
-
-### language.design.056 — Pass a tagged-union case as a call argument
-
-- Evidence: `f(.Circle{radius: 2})` does not resolve. A call argument has no binding type before
-  overload resolution, and the deferred resolution of leading-dot arguments (`probeAutoEnumArg` in
-  [Match.Func.cpp](../src/Compiler/Sema/Match/Match.Func.cpp)) only knows payload-less enum values.
-  This is why `Painter.newCommand` returns a slot the caller then assigns:
-  `.newCommand(.Clear).op = .Clear{color}`
-  ([painter.swg](../bin/std/modules/pixel/src/painter/painter.swg)).
-- Proposed contract: once the overload is selected, a leading-dot argument whose parameter is a
-  tagged union names a case of it, with or without braces, exactly as in a typed initializer.
-- Next: resolve `.Case` and `.Case{...}` arguments against a tagged-union parameter in the
-  deferred argument pass, then let `Painter.newCommand` take its case.
-- Done when: a case reaches a tagged-union parameter in a direct, a method and a UFCS call, and
-  `Painter.newCommand` takes the case it records.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
 

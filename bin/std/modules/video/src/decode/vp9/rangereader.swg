@@ -22,6 +22,19 @@ impl RangeReader
             fail InvalidFormatError{"VP9 boolean partition is truncated"}
         }
 
+        if remaining >= 8
+        {
+            var word: u64
+            Memory.copy(&word, .bytes.buffer + .offset, 8)
+
+            // Fewer than eight buffered bits can remain at refill. Fit seven whole bytes below them.
+            let next = Math.bigEndianToNative(word) & 0xFFFFFFFFFFFFFF00_u64
+            .code      |= next >> (8 + .extraBits)
+            .offset    += 7
+            .extraBits += 56
+            return
+        }
+
         if remaining >= 4
         {
             var word: u32

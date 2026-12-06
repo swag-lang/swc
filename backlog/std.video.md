@@ -774,6 +774,14 @@ ms with a maximum per-sample difference of one level.
   match every visible sample against FFmpeg 9.1 and libvpx 1.15.0. Nine independent
   libvpx encodes also match FFmpeg byte for byte. All 33 focused native tests pass
   with the Linux Release compiler using the new calling convention.
+- Landed: the VP9 range reader refills seven bytes at a time from an in-bounds
+  eight-byte load. An independent replay matches 702,825 decisions over 1,792
+  streams, including every refill alignment and short tail. Seven one-worker
+  brackets with six fixtures use 3.74% less process CPU and 3.76% less elapsed
+  time, with 1.63% and 1.61% median absolute A/A drift. The same-mix elapsed
+  medians are 409.21 microseconds per picture before the change, 396.64 after,
+  and 322.27 for FFmpeg 9.1. The canonical 96 by 64 fixture takes 129.61 versus
+  137.38 microseconds after the change. Every compared picture remains exact.
 - Next: add 32 by 32 transforms, filtering across mixed transform sizes and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

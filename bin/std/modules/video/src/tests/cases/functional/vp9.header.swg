@@ -831,3 +831,26 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     discard catch Vp9.decodeKeyPicture(largePacket) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
+
+// Check the first unavailable decision as each possible short byte tail is reached.
+#test
+{
+    const Payload = [0x31_u8, 0xC3, 0x25, 0x50, 0x8D, 0x30, 0x99, 0xEA, 0x12, 0x72, 0xBB, 0x7D, 0x46, 0x0D, 0x1C, 0x9F, 0x5B]
+    const Counts  = [1_u32, 13, 20, 36, 41, 52, 62, 76, 90, 104, 116, 131, 136, 153, 163, 178, 191]
+    const Digests = [0x00000013_u32, 0x856A5C0C, 0x6B63263F, 0x39632F27, 0x4C2E5925, 0x54051EAC, 0x28518119, 0xEB697F91, 0xF4DC52D4, 0x4CB89FA3, 0x0B57DF7D, 0xAA83867C, 0xF07CF756, 0xD45DC386, 0x3F535B0B, 0xF6846D1E, 0x138C614B]
+    for size in Payload.count
+    {
+        var reader = expect Vp9.startRangeReader(Payload[until size + 1])
+        var digest: u32
+        for index in Counts[size]
+        {
+            let bit = expect reader.read(cast(u8, (73 * index + 19) & 255))
+            digest = ((digest << 5) | (digest >> 27)) ^ cast(u32, index + 19 * cast(u32, bit))
+        }
+
+        Swag.require(digest == Digests[size])
+        var outcome: Swag.Error
+        discard catch reader.read(cast(u8, (73 * Counts[size] + 19) & 255)) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+}

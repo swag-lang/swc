@@ -1042,10 +1042,17 @@ then adds a one-byte Profile 0 `show_existing_frame` header (`0x88`, slot 0) as 
 frame twice, each with MD5 `d59b3d3dd408a399353dcc4886ddbdaa`. The IVF is 1,920 bytes, SHA-256
 `ff724a4bf352138d095d312ca3058e74e303a61081c9a4b7699419c07ac47dec`.
 
-These fixtures exercise uncompressed header identification only. They are not Swag VP9 pixel
-decoding coverage. The show-existing fixture is a valid FFmpeg-accepted stream assembled from
-one libvpx packet and a synthetic VP9 header; both files and their source use the repository
-licence.
+`vp9-profile0-four-tiles.ivf` is a synthetic 512×192 Profile 0 key picture from FFmpeg
+7.1.5-0+deb13u1 with libvpx-vp9 and `testsrc2=size=512x192:rate=1`. The encode uses
+`-pix_fmt yuv420p -threads 1 -deadline good -cpu-used 2 -g 1 -crf 34 -b:v 0 -aq-mode 1
+-tile-columns 1 -tile-rows 1`. FFmpeg `trace_headers` reports base quantizer 43, segmentation,
+a 161-byte compressed header and two rows of two tiles. A strict FFmpeg decode yields raw YUV
+MD5 `5e2c805fe22660b3c3d54df792c4f2a2`. The IVF is 5,982 bytes, SHA-256
+`31dbc13e248f8daa7cff643c83311da13d44a6cd68cecb77f412db3d7eecf49d`.
+
+These fixtures exercise VP9 headers, probability updates and partition bounds. The
+show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
+and a synthetic VP9 header. The generated fixtures and their source use the repository licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
 `ffmpeg-h264-eac3-5.1.mkv` combine the repository's synthetic H.264 fixture with the corresponding

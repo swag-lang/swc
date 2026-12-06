@@ -100,6 +100,11 @@ impl BitReader
 func parseFrameHeader(bytes: const [..] u8)->ParsedFrameHeader fail
 {
     var bits = BitReader{bytes: bytes}
+    return try readFrameHeader(&bits)
+}
+
+func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
+{
     if try bits.read(2) != 2
     {
         fail InvalidFormatError{"invalid VP9 frame marker"}

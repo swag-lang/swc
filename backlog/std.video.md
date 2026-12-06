@@ -649,10 +649,15 @@ ms with a maximum per-sample difference of one level.
   in nine one-worker triplets of 6.5 million header parses. The same 26 coded fixture frames
   preserve their checksum, with 8/9 wins and 3.28% median absolute A/A drift. The
   Release 1186 tests cover fields of zero to 32 bits and the unchanged cursor on truncation.
-- Next: parse the remaining uncompressed syntax and the compressed header, then use the
-  reference slots for pixel reconstruction through the existing picture/plane and seek contract.
-  Keep unsupported intra-only paths rejected until their parsing and reference behavior are
-  covered. Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
+- Evidence: the internal key-picture parser reads the full uncompressed layout, transform and
+  entropy probability updates, and bounded tile spans. A lossy 512 by 192 libvpx fixture
+  exercises segmentation and a 2 by 2 tile grid. FFmpeg header traces and an independent
+  bit-at-a-time range-reader replay agree on the partition layout and probability tokens.
+  The 14 focused native Release tests pass, including the existing profile 0 through 3 fixtures.
+- Next: walk tile partitions and reconstruct key pictures, then complete inter-picture syntax
+  and use the reference slots through the existing picture/plane and seek contract. Keep
+  unsupported intra-only paths rejected until their parsing and reference behavior are covered.
+  Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the
   supported format automatically while keeping its separate binary structure viewer.

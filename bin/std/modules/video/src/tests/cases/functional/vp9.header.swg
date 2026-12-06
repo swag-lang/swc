@@ -83,6 +83,10 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
         Swag.require(header.subsamplingX == subsamplingX and header.subsamplingY == subsamplingY)
         Swag.require(header.fullRange == rgb and (header.colorSpace == 7) == rgb)
         Swag.require(header.showFrame)
+
+        let layout     = expect Vp9.parseKeyFrameLayout(packet)
+        let compressed = packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize]
+        discard expect Vp9.readKeyProbabilityUpdates(compressed, layout.quantization.lossless)
     }
 
     const Fixtures = [
@@ -347,4 +351,110 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     var outcome: Swag.Error
     discard catch reader.read(2) as outcome
     Swag.require(outcome.value() is InvalidFormatError and reader.position == BitCount - 1)
+}
+
+// FFmpeg traces the lossless key layout through its 112-byte compressed header.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.header.width == 96 and layout.header.height == 64)
+    Swag.require(layout.refreshFrameContext and layout.frameParallel and layout.frameContextIndex == 0)
+    Swag.require(layout.loopFilter.level == 0 and
+                 layout.loopFilter.sharpness == 0 and
+                 layout.loopFilter.deltaEnabled)
+    Swag.require(layout.loopFilter.refDeltas == [1_s8, 0, -1, -1])
+    Swag.require(layout.quantization.lossless and not layout.segmentation.enabled)
+    Swag.require(layout.tileColumns == 1 and layout.tileRows == 1)
+    Swag.require(layout.compressedOffset == 18 and layout.compressedSize == 112)
+
+    let updates      = expect Vp9.readKeyProbabilityUpdates(packet[18 until 130], lossless: true)
+    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    Swag.require(updates.transformMode == 0 and updates.skip == [0_u8, 0, 0])
+    Swag.require(Hash.Crc32.compute(coefficients) == 0x46E31013)
+
+    var cursor = layout.tileCursor()
+    let tile   = expect cursor.next(packet)
+    Swag.require(tile.offset == 130 and tile.size == 2375 and cursor.remaining == 0)
+    Swag.require(Hash.Crc32.compute(packet[tile.offset until tile.offset + tile.size]) == 0xEEC13875)
+}
+
+// A lossy key picture exercises probability changes, segmentation and a 2x2 tile grid.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.header.width == 512 and layout.header.height == 192)
+    Swag.require(layout.loopFilter.level == 2 and
+                 layout.quantization.baseIndex == 43 and
+                 not layout.quantization.lossless)
+    Swag.require(layout.segmentation.enabled and layout.segmentation.updateData and layout.segmentation.updateMap)
+    Swag.require(not layout.segmentation.absolute and not layout.segmentation.temporalUpdate)
+    Swag.require(layout.segmentation.treeProbs == [92_u8, 163, 255, 218, 108, 255, 128])
+    for value, segment in [-30_s16, -25, -16, 0, 17, 0, 0, 0]
+    {
+        let feature = layout.segmentation.features[segment, 0]
+        Swag.require(feature.enabled == (value != 0) and feature.value == value)
+    }
+
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2)
+    Swag.require(layout.compressedOffset == 33 and layout.compressedSize == 161)
+    let updates      = expect Vp9.readKeyProbabilityUpdates(packet[33 until 194], lossless: false)
+    let transform    = Swag.makeSlice(cast(const [*] u8, updates.transform.buffer), #sizeof(updates.transform))
+    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    Swag.require(updates.transformMode == 4 and updates.skip == [0_u8, 0, 5])
+    Swag.require(Hash.Crc32.compute(transform) == 0x25CDB22C)
+    Swag.require(Hash.Crc32.compute(coefficients) == 0xF8B17CD8)
+    Swag.require(Vp9.applyProbabilityUpdate(64, updates.skip[2]) == 34)
+    Swag.require(Vp9.applyProbabilityUpdate(192, 5) == 222)
+    Swag.require(Vp9.applyProbabilityUpdate(1, 255) == 254)
+    Swag.require(Vp9.applyProbabilityUpdate(255, 255) == 2)
+    Swag.require(Vp9.applyProbabilityUpdate(128, 0) == 128)
+
+    const Offsets = [198_u64, 2208, 2752, 2843]
+    const Sizes   = [2006_u64, 540, 91, 3095]
+    const Crcs    = [0x54E4B4AE_u32, 0x60775089, 0x33680C75, 0x444E3370]
+    var cursor = layout.tileCursor()
+    for index in Offsets.count
+    {
+        let tile = expect cursor.next(packet)
+        Swag.require(tile.offset == Offsets[index] and tile.size == Sizes[index])
+        let payload = packet[tile.offset until tile.offset + tile.size]
+        Swag.require(Hash.Crc32.compute(payload) == Crcs[index])
+        discard expect Vp9.startRangeReader(payload)
+    }
+
+    Swag.require(cursor.remaining == 0 and cursor.offset == packet.count)
+}
+
+// Bad partition bounds and markers fail before reaching a neighboring partition.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    var outcome: Swag.Error
+    for count in [0_u64, 17, 18, 129, 130]
+    {
+        discard catch Vp9.parseKeyFrameLayout(packet[until count]) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+
+    var changed: Array!{u8}
+    changed.add(packet)
+    changed[17] |= 1
+    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    discard catch Vp9.readKeyProbabilityUpdates(packet[18 until 19], lossless: true) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    discard catch Vp9.startRangeReader([0x80_u8]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    var cursor = Vp9.TileCursor{remaining: 2}
+    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
+    discard catch cursor.next([0_u8, 0, 1]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
 }

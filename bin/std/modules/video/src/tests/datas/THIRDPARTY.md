@@ -1177,6 +1177,18 @@ chroma transforms span a clipped 1×3 grid of four-sample cells. Strict FFmpeg
 `f3857106089bf142600fca58ab114eee`. The IVF is 68 bytes, SHA-256
 `cbf5d48121bc69aa3755a55de2280a0bf2ddb712c7aec8bd106caa98eab0aa44`.
 
+`vp9-profile0-lossy-tx8-bench-512.ivf` and `vp9-profile0-lossy-tx8-bench-odd.ivf`
+are procedural textures encoded as single-tile Profile 0 keys by libvpx 1.15.0.
+Both use one thread, quantizer 17, zero encoder lag and loop filter level zero.
+The 512×288 picture uses random low-frequency cosine bases in adjacent 8×8 cells
+with seed 7 and encoder speed 0. The 319×193 picture uses diagonal cosine bands
+and offsets with seed 109 and encoder speed 3. They exercise 3,456 and 1,375 AC
+8×8 DCTs, including coefficients outside the packed path's range. FFmpeg 9.1
+produces 221,184 and 92,607 visible samples with MD5 `3d35652873084c13871ef260f4c0554c`
+and `861ea39cd50d9ca8304e201a7ad9ec50`. SHA-256 values are
+`8975aafb7cfd39ffbde319100ad70958ce62e24ac8095625d15ac0783788fa45` and
+`7c8bd26d043f795662c53c7c896e81cc510d359fc89f71e2cfbd2fd072b30363`.
+
 `vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` are
 synthetic profile-zero key pictures. They use VP9 boolean coding with one unfiltered
 tile, quantizer index 255, zero quantizer deltas and no segmentation. Their residuals

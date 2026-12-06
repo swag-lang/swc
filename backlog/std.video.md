@@ -830,6 +830,15 @@ ms with a maximum per-sample difference of one level.
   11.55%, 10.62%, and 9.08% on the 96 by 64, 32 by 24, and 97 by 65 lossy
   fixtures, with 9.01%, 4.37%, and 4.21% A/A drift. Swag/FFmpeg 9.1 medians are
   427.95/346.41, 43.67/45.79, and 611.80/461.25 microseconds per picture.
+- Landed: 8 by 8 inverse DCTs process four lanes at a time and retain the wide
+  scalar transform beyond the signed 32-bit bound. All 49,152 direct cases match,
+  including padding. The 128-bit kernel takes 53.56 versus 294.66 ns at the bound
+  and 81.67 ns for the 256-bit prototype. The 512 by 288 and odd 319 by 193 keys
+  use 38.78% and 15.74% less elapsed time in seven brackets with 12.48% and 5.30%
+  A/A drift. The mixed-size 383 by 217 control changes by −3.00% against 3.28% A/A.
+  Swag/FFmpeg 9.1 medians are 1,201.94/899.05, 1,922.57/2,126.75, and
+  2,898.40/2,586.73 microseconds per picture. Mixed CPU falls 14.13% against 6.29%
+  A/A. All compared samples agree and the integrated Release build passes 48 tests.
 - Landed: interior DC prediction sums the complete top edge in SIMD lanes and
   reads the left edge directly. Elapsed time falls 11.02% and 18.83% on the two
   320 by 192 grid fixtures, with 5.38% and 9.15% A/A drift. The eight-fixture mix

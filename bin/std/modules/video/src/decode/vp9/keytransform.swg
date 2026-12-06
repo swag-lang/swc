@@ -318,7 +318,105 @@ private func inverseAdstLine8(source: const [*] s64)->[8] s32
     return [outer0, -outer2, inner2, -inner0, inner1, -inner3, outer3, -outer1]
 }
 
-func addLossyResidual8(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
+#[Swag.Inline]
+private func inverseDctParallel8(first, second: *[4] Simd.U32x4)
+{
+    const Cos4  = 16069_s32
+    const Cos12 = 13623_s32
+    const Cos16 = 11585_s32
+    const Cos20 = 9102_s32
+    const Cos28 = 3196_s32
+    let x0 = cast #bit(Simd.S32x4, first[][0])
+    let x1 = cast #bit(Simd.S32x4, first[][1])
+    let x2 = cast #bit(Simd.S32x4, first[][2])
+    let x3 = cast #bit(Simd.S32x4, first[][3])
+    let x4 = cast #bit(Simd.S32x4, second[][0])
+    let x5 = cast #bit(Simd.S32x4, second[][1])
+    let x6 = cast #bit(Simd.S32x4, second[][2])
+    let x7 = cast #bit(Simd.S32x4, second[][3])
+    let even   = inverseDctParallel4(x0, x2, x4, x6)
+    let e0     = cast #bit(Simd.S32x4, even[0])
+    let e1     = cast #bit(Simd.S32x4, even[1])
+    let e2     = cast #bit(Simd.S32x4, even[2])
+    let e3     = cast #bit(Simd.S32x4, even[3])
+    let p0     = roundTransform4(x1 * Cos28 - x7 * Cos4)
+    let p1     = roundTransform4(x5 * Cos12 - x3 * Cos20)
+    let p2     = roundTransform4(x5 * Cos20 + x3 * Cos12)
+    let p3     = roundTransform4(x1 * Cos4 + x7 * Cos28)
+    let diff0  = p0 - p1
+    let diff1  = p3 - p2
+    let outer0 = p0 + p1
+    let inner0 = roundTransform4((diff1 - diff0) * Cos16)
+    let inner1 = roundTransform4((diff0 + diff1) * Cos16)
+    let outer1 = p3 + p2
+    first[]  = [cast #bit(Simd.U32x4, e0 + outer1), cast #bit(Simd.U32x4, e1 + inner1),
+                cast #bit(Simd.U32x4, e2 + inner0), cast #bit(Simd.U32x4, e3 + outer0)]
+    second[] = [cast #bit(Simd.U32x4, e3 - outer0), cast #bit(Simd.U32x4, e2 - inner0),
+                cast #bit(Simd.U32x4, e1 - inner1), cast #bit(Simd.U32x4, e0 - outer1)]
+}
+
+#[Swag.Inline]
+private func addDctPrediction8(residual0, residual1: Simd.U32x4, pixels: [*] u8)
+{
+    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, pixels)[0]))
+    let wide  = Simd.widenLow(bytes)
+    let low   = ((cast #bit(Simd.S32x4, residual0) + 16) >> 5) + cast #bit(Simd.S32x4, Simd.widenLow(wide))
+    let high  = ((cast #bit(Simd.S32x4, residual1) + 16) >> 5) + cast #bit(Simd.S32x4, Simd.widenHigh(wide))
+    let words = Simd.packSigned(low, high)
+    Simd.storeLow8(pixels, Simd.packUnsigned(words, words))
+}
+
+private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer)->bool
+{
+    const DcLane: Simd.S32x4 = [1, 0, 0, 0]
+    let ac = Simd.splat(quantizer.ac)
+    var blocks: [4, 4] Simd.U32x4
+    var magnitude: Simd.S32x4
+    for row in 4_u32
+    {
+        let source      = coefficients + row * 8
+        let dc          = ac + DcLane * (row == 0 ? quantizer.dc - quantizer.ac : 0_s32)
+        let topLeft     = Simd.load(source) * dc
+        let topRight    = Simd.load(source + 4) * ac
+        let bottomLeft  = Simd.load(source + 32) * ac
+        let bottomRight = Simd.load(source + 36) * ac
+        magnitude |= abs(topLeft) | abs(topRight) | abs(bottomLeft) | abs(bottomRight)
+        blocks[0, row] = cast #bit(Simd.U32x4, topLeft)
+        blocks[1, row] = cast #bit(Simd.U32x4, topRight)
+        blocks[2, row] = cast #bit(Simd.U32x4, bottomLeft)
+        blocks[3, row] = cast #bit(Simd.U32x4, bottomRight)
+    }
+
+    // Magnitudes below 4096 keep both passes and their rounding in signed 32 bits.
+    if Simd.anyTrue(magnitude > Simd.splat(4095_s32))
+    {
+        return false
+    }
+
+    // The four quadrants preserve horizontal rounding before the vertical pass.
+    Simd.transpose4x4(&blocks[0])
+    Simd.transpose4x4(&blocks[1])
+    Simd.transpose4x4(&blocks[2])
+    Simd.transpose4x4(&blocks[3])
+    inverseDctParallel8(&blocks[0], &blocks[1])
+    inverseDctParallel8(&blocks[2], &blocks[3])
+    Simd.transpose4x4(&blocks[0])
+    Simd.transpose4x4(&blocks[1])
+    Simd.transpose4x4(&blocks[2])
+    Simd.transpose4x4(&blocks[3])
+    inverseDctParallel8(&blocks[0], &blocks[2])
+    inverseDctParallel8(&blocks[1], &blocks[3])
+    for row in 4_u32
+    {
+        let pixels = dst + row * stride
+        addDctPrediction8(blocks[0, row], blocks[1, row], pixels)
+        addDctPrediction8(blocks[2, row], blocks[3, row], pixels + 4 * stride)
+    }
+
+    return true
+}
+
+private func addLossyResidualWide8(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
 {
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
@@ -507,4 +605,14 @@ func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: const [*] s32, q
             dst[offset] = cast(u8, clamp(cast(s32, dst[offset]) + ((line[row] + 32) >> 6), 0, 255))
         }
     }
+}
+
+func addLossyResidual8(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
+{
+    if transform == .DctDct and tryAddDctResidual8(dst, stride, coefficients, quantizer)
+    {
+        return
+    }
+
+    addLossyResidualWide8(dst, stride, coefficients, quantizer, transform)
 }

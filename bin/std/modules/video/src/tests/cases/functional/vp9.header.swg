@@ -1222,3 +1222,20 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
+
+// Real streams exercise both the packed and wide 8x8 DCT with an odd crop.
+#test
+{
+    const Names = ["vp9-profile0-lossy-tx8-bench-512.ivf", "vp9-profile0-lossy-tx8-bench-odd.ivf"]
+    const Width = [512_s32, 319]
+    const Height = [288_s32, 193]
+    const Md5 = ["3D35652873084C13871EF260F4C0554C", "861EA39CD50D9CA8304E201A7AD9EC50"]
+    for ordinal in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
+        let frame  = expect Vp9.decodeKeyPicture(expect ivfPacket(source.toSlice(), 0))
+        Swag.require(frame.isValid() and frame.width == Width[ordinal] and frame.height == Height[ordinal])
+        let packed = packedVp9Frame(&frame)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
+    }
+}

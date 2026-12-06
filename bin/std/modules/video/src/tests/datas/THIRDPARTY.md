@@ -1301,6 +1301,18 @@ unchanged segment map selects segment zero throughout. FFmpeg 9.1 and libvpx
 using picture level 24 without segmentation. The 92,424-byte IVF SHA-256 is
 `1ce2df00ed58f854f69f8d0d9c546aed378f25ce7ace4e3d9ba2ce0c0f606e79`.
 
+`vp9-profile0-segmented-filter-multitile-map.ivf` reuses the adaptive
+quantization map and tile payload of `vp9-profile0-four-tiles.ivf`, crops the
+visible size to 511×191 without changing the 64×24 coded MI grid, and adds
+seven bytes of segment filter data. The picture loop level is 24. Across the
+existing coded map, the new segment levels are 0, 12, 24, 32, 40, 48, 0 and 60
+before the intra reference delta. FFmpeg 9.1 and libvpx 1.15.0 agree byte for
+byte on all 146,753 visible samples, raw YUV MD5
+`069c6b93d5ce2e0b8aa64bcc5c18018e`. Substituting any of the seven individual
+strengths for the entire map while preserving quantization changes at least
+2,252 visible samples. The 5,989-byte IVF SHA-256 is
+`fa6574d8836b4a5f6aadc39082153328503a8a9162d4590bf0b66a5262cc069a`.
+
 `vp9-profile0-lossy-dc-grid16.ivf` is a procedural 448×320 Profile 0 key. Python
 `random.Random(74163)` chooses constant values from 48 through 207 for 16×16
 cells in each plane. libvpx 1.15.0 encodes it with one thread, one tile, quantizer

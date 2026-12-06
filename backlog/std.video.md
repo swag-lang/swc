@@ -950,9 +950,10 @@ ms with a maximum per-sample difference of one level.
   sub-block syntax orders and compact lossless headers.
 - Landed: segmented Profile 0 keys choose the loop filter level from the
   positive-side block. The masked path preserves picture-level zero, segment
-  clamp order and the subsampled chroma edge rules. Four fixtures match all
-  155,923 visible samples against FFmpeg 9.1 and libvpx 1.15.0, including an odd
-  four-tile picture. The current compiler passes all 64 focused native tests.
+  clamp order and the subsampled chroma edge rules. Five fixtures match all
+  302,676 visible samples against FFmpeg 9.1 and libvpx 1.15.0. On the odd
+  four-tile AQ map, each constant-level control differs from the seven-level
+  decode by at least 2,252 samples. The current compiler passes 65 native tests.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

@@ -1749,3 +1749,16 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(visible.count == 7776)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "F9160D5FFD0E43D84B19D5135FA5D866")
 }
+
+// The four-tile AQ map selects different strengths across odd visible edges.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-filter-multitile-map.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and layout.segmentation.updateMap)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(frame.width == 511 and frame.height == 191 and packed.count == 146753)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "069C6B93D5CE2E0B8AA64BCC5C18018E")
+}

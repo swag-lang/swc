@@ -119,3 +119,31 @@ func pack(a, b: f32, tail: u32)->Mixed
         Swag.require(cells[i].x == k + 1 and cells[i].y == k + 3 and cells[i].z == k + 5 and cells[i].w == k + 7)
     }
 }
+
+func dot(a, b: Vec3)->f32
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+// The last lane of a three-float struct is stored, copied and read as a scalar through the same
+// value, across trips that carry it.
+#test
+{
+    var acc = Vec3{0, 0, 0}
+    var sum = 0.0_f32
+    var last: Vec3
+    for i in 8
+    {
+        let k = cast(f32, i + 1)
+        let c = scale(Vec3{k, k * 2, k * 4}, 0.5)
+        acc = add(acc, c)
+        sum += dot(acc, c)
+        last = acc
+    }
+
+    Swag.require(acc.x == 18)
+    Swag.require(acc.y == 36)
+    Swag.require(acc.z == 72)
+    Swag.require(last.z == acc.z)
+    Swag.require(sum == 3937.5)
+}

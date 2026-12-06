@@ -11077,8 +11077,110 @@ SWC_TEST_BEGIN(PostRAPeephole_ContractionRunSettlesWithinFewSweeps)
         fused += inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem ? 1 : 0;
     if (fused != K_SITES)
         return Result::Error;
-    const auto* sweeps = profile.budgets.empty() ? nullptr : &profile.budgets.front();
-    if (!sweeps || sweeps->name != "post-ra-sweeps" || sweeps->stopped || sweeps->peakWork > 8)
+    const auto it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
+    const auto* sweeps = it == profile.budgets.end() ? nullptr : &*it;
+    if (!sweeps || sweeps->stopped || sweeps->peakWork > 8)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A product that reads a memory operand is fused through a claim over the product, the load
+// between and the sum, and the walk that makes it goes on over those instructions. Each site
+// starts with a narrow copy that keeps the upper lane of the product register, so the site above
+// fuses only once that copy is widened and no longer passes the demand for the upper lane up. The
+// demand the walk has already computed must survive both its own claim and its own widening;
+// otherwise every site waits for the one under it and a run of them settles one per sweep.
+SWC_TEST_BEGIN(PostRAPeephole_MemoryProductRunSettlesWithinFewSweeps)
+{
+    constexpr uint32_t K_SITES     = 40;
+    const MicroReg     base        = MicroReg::intReg(8);
+    const MicroReg     factor      = MicroReg::floatReg(0);
+    const MicroReg     product     = MicroReg::floatReg(2);
+    const MicroReg     accumulator = MicroReg::floatReg(3);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.math.fma   = true;
+    config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+    builder.setBackendBuildCfg(config);
+    for (uint32_t site = 0; site < K_SITES; ++site)
+    {
+        builder.emitLoadRegReg(product, factor, MicroOpBits::B64);
+        builder.emitOpBinaryRegMem(product, base, site * 8, MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitLoadRegMem(accumulator, base, 1024 + site * 8, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(accumulator, product, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 1024 + site * 8, accumulator, MicroOpBits::B64);
+    }
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+
+    MicroPostRaPeepholePass pass;
+    MicroPassManager        passManager;
+    passManager.addPostRaOptimPass(pass);
+    MicroOptimizerFunctionStats profile;
+    MicroPassContext            passContext;
+    passContext.callConvKind   = CallConvKind::Swag;
+    passContext.optimizerStats = &profile;
+    SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+    uint32_t fused = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+        fused += inst.op == MicroInstrOpcode::OpTernaryRegRegMem ? 1 : 0;
+    if (fused != K_SITES)
+        return Result::Error;
+    const auto  it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
+    const auto* sweeps = it == profile.budgets.end() ? nullptr : &*it;
+    if (!sweeps || sweeps->stopped || sweeps->peakWork > 8)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A reload that repeats the guard's own load goes with every other such reload in one run. The
+// graph rewrites share one invocation: the sweep that finds the first reload also finds the last.
+SWC_TEST_BEGIN(PostRAPeephole_GuardedReloadsGoInOneRun)
+{
+    constexpr uint32_t K_SITES = 40;
+    const MicroReg     value   = MicroReg::intReg(2);
+    const MicroReg     base    = MicroReg::intReg(1);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+    builder.setBackendBuildCfg(config);
+    for (uint32_t site = 0; site < K_SITES; ++site)
+    {
+        const MicroLabelRef join = builder.createLabel();
+        builder.emitLoadRegMem(value, base, 0xC98, MicroOpBits::B64);
+        builder.emitCmpRegImm(value, ApInt(2, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, join);
+        builder.emitLoadRegMem(value, base, 0xC98, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 0x100 + site * 8, value, MicroOpBits::B64);
+        builder.placeLabel(join);
+    }
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+
+    MicroPostRaPeepholePass pass;
+    MicroPassManager        passManager;
+    passManager.addPostRaOptimPass(pass);
+    MicroOptimizerFunctionStats profile;
+    MicroPassContext            passContext;
+    passContext.callConvKind   = CallConvKind::Swag;
+    passContext.optimizerStats = &profile;
+    SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+    uint32_t loads = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+        loads += inst.op == MicroInstrOpcode::LoadRegMem ? 1 : 0;
+    if (loads != K_SITES)
+        return Result::Error;
+    const auto it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
+    const auto* sweeps = it == profile.budgets.end() ? nullptr : &*it;
+    if (!sweeps || sweeps->stopped || sweeps->peakWork > 4)
         return Result::Error;
     return Result::Continue;
 }

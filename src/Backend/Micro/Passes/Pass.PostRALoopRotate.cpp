@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
+#include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroStorage.h"
@@ -1494,8 +1495,13 @@ namespace
     }
 }
 
-Result MicroPostRaLoopRotatePass::run(MicroPassContext& context)
+namespace
 {
+    // One rotation round: the first transformation that applies to the function, or every loop test
+    // that can rotate together. Each transformation edits one site and returns, so a function with
+    // several sites needs one round per site.
+    Result rotateOnce(MicroPassContext& context)
+    {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
 
@@ -1756,6 +1762,33 @@ Result MicroPostRaLoopRotatePass::run(MicroPassContext& context)
 
     context.builder->invalidateControlFlowGraph();
     context.passChanged = true;
+    return Result::Continue;
+    }
+}
+
+Result MicroPostRaLoopRotatePass::run(MicroPassContext& context)
+{
+    // The sites of one function are independent: a rotation round only edits the layout around
+    // its own loop. Repeating the round here settles all of them in one invocation, where one
+    // round per sweep made a function with more sites than the sweep cap keep an unrotated tail
+    // and spend a whole post-RA sweep on each site.
+    const uint32_t limit = maxRounds ? maxRounds : MicroOptimizationLimits::PostRALoopRotate::K_MAX_LOCAL_ROUNDS;
+    uint32_t       rounds  = 0;
+    bool           changed = false;
+    bool           stopped = false;
+    while (rounds < limit)
+    {
+        ++rounds;
+        context.passChanged = false;
+        SWC_RESULT(rotateOnce(context));
+        stopped = context.passChanged;
+        if (!context.passChanged)
+            break;
+        changed = true;
+    }
+    context.passChanged = changed;
+    if (context.optimizerStats)
+        context.optimizerStats->observeBudget("post-ra-rotate-rounds", rounds, limit, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
     return Result::Continue;
 }
 

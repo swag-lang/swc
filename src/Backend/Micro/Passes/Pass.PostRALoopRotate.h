@@ -18,6 +18,10 @@ class MicroPostRaLoopRotatePass final : public MicroPass
 public:
     std::string_view name() const override { return "post-ra-loop-rotate"; }
     Result           run(MicroPassContext& context) override;
+
+    // Each round edits one site; one invocation repeats rounds until nothing applies.
+    // A test that pins a single transformation sets this to one.
+    uint32_t maxRounds = 0;
 };
 
 SWC_END_NAMESPACE();

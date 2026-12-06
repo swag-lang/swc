@@ -362,28 +362,33 @@ private func inverseHorizontalDct8(rows: *[8] Simd.U16x8)
     const Cos4  = 16069_s16
     const Cos8  = 15137_s16
     const Cos12 = 13623_s16
-    const Cos16 = 11585_s16
+    const Cos16Q15: Simd.S16x8 = [23170, 23170, 23170, 23170, 23170, 23170, 23170, 23170]
     const Cos20 = 9102_s16
     const Cos24 = 6270_s16
     const Cos28 = 3196_s16
-    let even   = rotateDctPair8!{Cos16, Cos16, Cos16, -Cos16}(cast #bit(Simd.S16x8, rows[][0]), cast #bit(Simd.S16x8, rows[][4]))
+    // The input guard bounds both sums before each Q15 product to signed words.
+    let x0 = cast #bit(Simd.S16x8, rows[][0])
+    let x4 = cast #bit(Simd.S16x8, rows[][4])
+    let evenSum  = Swag.vecMulRoundQ15(x0 + x4, Cos16Q15)
+    let evenDiff = Swag.vecMulRoundQ15(x0 - x4, Cos16Q15)
     let odd    = rotateDctPair8!{Cos24, -Cos8, Cos8, Cos24}(cast #bit(Simd.S16x8, rows[][2]), cast #bit(Simd.S16x8, rows[][6]))
     let first  = rotateDctPair8!{Cos28, -Cos4, Cos4, Cos28}(cast #bit(Simd.S16x8, rows[][1]), cast #bit(Simd.S16x8, rows[][7]))
     let second = rotateDctPair8!{Cos12, -Cos20, Cos20, Cos12}(cast #bit(Simd.S16x8, rows[][5]), cast #bit(Simd.S16x8, rows[][3]))
-    let e0 = even[0] + odd[1]
-    let e1 = even[1] + odd[0]
-    let e2 = even[1] - odd[0]
-    let e3 = even[0] - odd[1]
+    let e0 = evenSum + odd[1]
+    let e1 = evenDiff + odd[0]
+    let e2 = evenDiff - odd[0]
+    let e3 = evenSum - odd[1]
     let diff0  = first[0] - second[0]
     let diff1  = first[1] - second[1]
     let outer0 = first[0] + second[0]
     let outer1 = first[1] + second[1]
-    let inner  = rotateDctPair8!{Cos16, -Cos16, Cos16, Cos16}(diff1, diff0)
+    let inner0 = Swag.vecMulRoundQ15(diff1 - diff0, Cos16Q15)
+    let inner1 = Swag.vecMulRoundQ15(diff1 + diff0, Cos16Q15)
 
-    rows[] = [cast #bit(Simd.U16x8, e0 + outer1), cast #bit(Simd.U16x8, e1 + inner[1]),
-              cast #bit(Simd.U16x8, e2 + inner[0]), cast #bit(Simd.U16x8, e3 + outer0),
-              cast #bit(Simd.U16x8, e3 - outer0), cast #bit(Simd.U16x8, e2 - inner[0]),
-              cast #bit(Simd.U16x8, e1 - inner[1]), cast #bit(Simd.U16x8, e0 - outer1)]
+    rows[] = [cast #bit(Simd.U16x8, e0 + outer1), cast #bit(Simd.U16x8, e1 + inner1),
+              cast #bit(Simd.U16x8, e2 + inner0), cast #bit(Simd.U16x8, e3 + outer0),
+              cast #bit(Simd.U16x8, e3 - outer0), cast #bit(Simd.U16x8, e2 - inner0),
+              cast #bit(Simd.U16x8, e1 - inner1), cast #bit(Simd.U16x8, e0 - outer1)]
 }
 
 #[Swag.Inline]

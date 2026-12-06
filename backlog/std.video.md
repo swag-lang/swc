@@ -258,8 +258,8 @@ ms with a maximum per-sample difference of one level.
   With the same Release 1186 compiler and 110 timed frames per sample, the High
   branch is 1.84% faster across seven brackets and textured Baseline is 0.02%
   slower across five. Median absolute control variation is 2.70% and 3.21%.
-  All 240 pictures match FFmpeg 9.1. The earlier apparent High gain does not
-  reproduce beyond the controls, so keep the intrinsic and consumer as prototypes.
+  All 240 pictures match FFmpeg 9.1. The apparent High gain stays within repeat-run
+  variation. The half-pel consumer remains experimental.
 - Experiment: replacing the two CABAC refill byte reads with an endian-correct
   16-bit load preserves all 120 High pictures against the baseline and FFmpeg
   7.1.5. Seven one-worker A/B/A triplets put the candidate 0.07% slower at the
@@ -868,6 +868,14 @@ ms with a maximum per-sample difference of one level.
   time against 6.36% A/A drift, with Swag/FFmpeg 9.1 taking 1,830/1,985 microseconds.
   The three-fixture CPU mix changes by −2.42% against 4.66% A/A. All compared planes
   agree, with 62 focused native tests and raw plane checks on the current compiler.
+- Landed: `Swag.vecMulRoundQ15` rounds signed 16-bit SIMD products. The bounded
+  8 by 8 inverse DCT uses it for four horizontal cosine operations. The isolated
+  kernel takes 47.96 ns instead of 50.09, a paired 4.07% CPU reduction in 18 of
+  21 brackets against 2.88% A/A drift. The three-fixture decode changes by −1.98%
+  against 4.14% A/A drift, with Swag/FFmpeg 9.1 medians of 1.335/1.271 s CPU.
+  All 13,056 boundary and fallback transform cases and the three raw plane oracles
+  agree. Native and JIT intrinsic checks, the reference examples, and 134 focused
+  native Release video tests pass.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
@@ -907,8 +915,7 @@ ms with a maximum per-sample difference of one level.
   context and publish probability updates after a complete decode. A four-picture
   libvpx clip and an eight-picture selective-refresh fixture match all 75,264
   visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 51 focused native
-  Release tests pass, including rollback on a truncated update and rejection of
-  inter pictures that require backward adaptation.
+  Release tests pass, including rollback on a truncated update.
 - Landed: two zero bytes cover the absent update flags of a stationary lossless
   inter header. The decoder reuses the selected probabilities, including a
   nondefault context. The 52 focused Release tests cover compact input and

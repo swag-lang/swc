@@ -605,6 +605,13 @@ func atomicStore(addr: *u64, value: u64)
     func vecMulHigh(value1, value2: #simd [2] u64)->#simd [2] u64
     func vecMulHigh(value1, value2: #simd [2] s64)->#simd [2] s64
 
+    // Multiplies signed Q15 lanes and rounds the product back to Q15.
+    //
+    // The result is the low 16 bits of `(a * b + 16384) >> 15`, with an arithmetic shift.
+    // A tie rounds toward positive infinity. Multiplying two minimum lanes wraps to the minimum.
+    func vecMulRoundQ15(value1, value2: #simd [8] s16)->#simd [8] s16
+    func vecMulRoundQ15(value1, value2: #simd [16] s16)->#simd [16] s16
+
     // Sums absolute byte differences in each 64-bit lane.
     //
     // Eight adjacent bytes reduce into the matching unsigned 64-bit lane.

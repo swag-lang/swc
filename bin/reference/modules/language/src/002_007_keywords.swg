@@ -141,7 +141,8 @@ Swag.vecCarrylessMul2XorPair  Swag.vecCarrylessMul2XorQuad  Swag.vecCarrylessPro
 Swag.vecGather
 Swag.vecMultiplyAdd52High  Swag.vecMultiplyAdd52Low
 Swag.vecInterleaveHi  Swag.vecInterleaveLo  Swag.vecMask  Swag.vecMulAddPairs
-Swag.vecMulAddPairsSat  Swag.vecMulHigh  Swag.vecNarrowSatS  Swag.vecNarrowSatU  Swag.vecPermute
+Swag.vecMulAddPairsSat  Swag.vecMulHigh  Swag.vecMulRoundQ15
+Swag.vecNarrowSatS  Swag.vecNarrowSatU  Swag.vecPermute
 Swag.vecReduceAdd  Swag.vecReduceAnd  Swag.vecReduceMax  Swag.vecReduceMin  Swag.vecReduceOr
 Swag.vecReduceXor  Swag.vecSatAdd  Swag.vecSatSub  Swag.vecSelect  Swag.vecShuffle  Swag.vecShuffle2
 Swag.vecSha1NextE  Swag.vecSha1Rounds4  Swag.vecSha1Schedule1  Swag.vecSha1Schedule2

@@ -860,6 +860,12 @@ ms with a maximum per-sample difference of one level.
   fixtures match all 74,496 visible samples against FFmpeg 9.1 and libvpx 1.15.0.
   The 43 native tests include unsupported motion, truncated tiles, and reference
   rollback on failure.
+- Landed: ordinary stationary inter pictures use the selected forward entropy
+  context and publish probability updates after a complete decode. A four-picture
+  libvpx clip and an eight-picture selective-refresh fixture match all 75,264
+  visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 51 focused native
+  Release tests pass, including rollback on a truncated update and rejection of
+  inter pictures that require backward adaptation.
 - Landed: loop filtering handles 16 by 16 transforms, including sixteen-tap
   flat edges and clipped chroma groups. Both active levels on the 49 by 49 and
   33 by 33 controls match all 10,636 visible samples against FFmpeg 9.1 and

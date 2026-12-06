@@ -1263,3 +1263,68 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(hash == Md5[i])
     }
 }
+
+// An ordinary libvpx frame-parallel clip keeps publishing one decoded surface.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-parallel.ivf"))
+    var decoder: Vp9.Decoder
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    let cb     = key.frame().chromaB.storage()
+    let cr     = key.frame().chromaR.storage()
+
+    const NonParallel = [0x86_u8, 0x00, 0x40, 0x92, 0x98, 0x00, 0x40, 0x00, 0x00,
+                         0x02, 0x00, 0x00, 0x7A, 0x37, 0x73, 0x82, 0xC0, 0x00]
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(NonParallel) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+
+    var packed: Array!{u8}
+    packed.add(packedVp9Frame(key.frame()).toSlice())
+    for packetIndex in 1_u64 until 4
+    {
+        let picture = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), packetIndex)))
+        Swag.require(picture.info.decodeIndex == packetIndex)
+        Swag.require(picture.frame().width == 128 and picture.frame().height == 96)
+        Swag.require(picture.frame().luma.storage() == luma and
+                     picture.frame().chromaB.storage() == cb and
+                     picture.frame().chromaR.storage() == cr)
+        packed.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    Swag.require(packed.count == 73728)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "3E450E7E08953612EEE6F85C52660B61")
+}
+
+// Forward entropy can be refreshed, left unchanged, rejected, or reset independently of surfaces.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-contexts.ivf"))
+    var decoder: Vp9.Decoder
+    var packed:  Array!{u8}
+    for packetIndex in 8_u64
+    {
+        if packetIndex == 3
+        {
+            // This picture requests context 2 and all eight references, then runs out of tile bits.
+            const TruncatedRefresh = [0x86_u8, 0x3F, 0xC0, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00,
+                                      0x10, 0x3F, 0xE1, 0xAA, 0xB4, 0x90, 0x00, 0x00, 0x00, 0x5F]
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(TruncatedRefresh) as outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+            let current = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(current.info.decodeIndex == 2)
+            let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+            Swag.require(old.info.decodeIndex == 0)
+        }
+
+        let picture = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), packetIndex)))
+        Swag.require(picture.info.decodeIndex == packetIndex)
+        Swag.require(picture.frame().width == 16 and picture.frame().height == 8)
+        packed.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    Swag.require(packed.count == 1536)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "B8A24B9E33B5B90ED627A72133CB9D74")
+}

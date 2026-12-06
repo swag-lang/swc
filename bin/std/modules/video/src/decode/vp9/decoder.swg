@@ -22,6 +22,7 @@ struct Decoder
     private
     {
         references:   ReferenceSlots
+        contexts:     [4] StationaryProbabilities
         frames:       [9] PlanarFrame     // Eight references plus one slot for publication.
         presentation: DecodedPicture
         nextIndex:    u64
@@ -36,6 +37,7 @@ impl Decoder
     mtd reset()
     {
         .references = ReferenceSlots{}
+        .resetFrameContexts()
         for &frame in .frames
         {
             frame[] = PlanarFrame{}
@@ -48,7 +50,7 @@ impl Decoder
     //
     // Use [[Vp9.indexPacket]] to split the packet and submit its coded frames in order. Each submission
     // publishes its refresh after decoding succeeds, including within a superframe. A failed
-    // submission leaves all previously published references available.
+    // submission leaves the previous references and entropy contexts available.
     //
     // The picture borrows decoder storage until the next submission or reset. Keep the
     // decoder in place while using the presentation.
@@ -61,13 +63,9 @@ impl Decoder
             fail UnsupportedFormatError{"VP9 picture decoder only supports profile 0"}
         }
 
-        if header.kind == .Inter and
-           (not header.errorResilient or
-            header.lastSignBias or
-            header.goldenSignBias or
-            header.altSignBias)
+        if header.kind == .Inter and (header.lastSignBias or header.goldenSignBias or header.altSignBias)
         {
-            fail UnsupportedFormatError{"VP9 stationary inter decoding needs error resilience and zero reference sign biases"}
+            fail UnsupportedFormatError{"VP9 stationary inter decoding needs zero reference sign biases"}
         }
 
         var info = try .references.resolve(&header, .nextIndex)
@@ -90,13 +88,52 @@ impl Decoder
                 fail UnsupportedFormatError{"VP9 stationary inter decoding needs unchanged color settings"}
             }
 
-            try readStationaryPicture(&bits, &header, &info)
+            let layout   = try readInterFrameLayout(&bits, &header, info.width)
+            let defaults = StationaryProbabilities{}
+            let previous = header.errorResilient ? &defaults : &.contexts[layout.tiles.frameContextIndex]
+            let probs    = try readStationaryPicture(bytes, &info, &layout.tiles, layout.highPrecisionMotion, previous)
+            if header.errorResilient
+            {
+                .resetFrameContexts()
+            }
+            else if layout.tiles.refreshFrameContext
+            {
+                .contexts[layout.tiles.frameContextIndex] = probs
+            }
+
             info.surface = reference.surface
         }
         else
         {
             let layout = try readIntraFrameLayout(&bits, &header)
-            let frame  = #move try decodeIntraPicture(bytes, &layout)
+            if header.kind == .IntraOnly and
+               not header.errorResilient and
+               header.resetFrameContext != 3 and
+               (header.resetFrameContext != 2 or layout.frameContextIndex)
+            {
+                fail UnsupportedFormatError{"VP9 intra-only decoding needs reset entropy context zero"}
+            }
+
+            var skipUpdates: [3] u8
+            let frame = #move try decodeIntraPicture(bytes, &layout, &skipUpdates)
+            if header.kind == .Key or header.errorResilient or header.resetFrameContext == 3
+            {
+                .resetFrameContexts()
+            }
+            else
+            {
+                .contexts[0] = StationaryProbabilities{}
+            }
+
+            // Intra pictures adapt only coefficient probabilities after decoding.
+            if layout.refreshFrameContext
+            {
+                for update, context in skipUpdates
+                {
+                    .contexts[0].skip[context] = applyProbabilityUpdate(.contexts[0].skip[context], update)
+                }
+            }
+
             .matrix      = frame.matrix
             .studioRange = frame.studioRange
             info.surface = .freeSurface()
@@ -106,6 +143,14 @@ impl Decoder
         .references.refresh(header.refreshFrameFlags, &info)
         .nextIndex += 1
         return header.showFrame ? .present(&info) : null
+    }
+
+    private mtd resetFrameContexts()
+    {
+        for &context in .contexts
+        {
+            context[] = StationaryProbabilities{}
+        }
     }
 
     private mtd present(info: const *ReferencePicture)->const *DecodedPicture

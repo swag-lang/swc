@@ -1083,6 +1083,27 @@ with all four pictures giving raw YUV MD5 `13522cc92f793cdd3c273ca78b4c88bd`.
 The 130-byte IVF has SHA-256
 `b01af1dd36cbab06550562a4dd74a7586c279f798f20df69d06417e91ecb387f`.
 
+`vp9-profile0-stationary-parallel.ivf` repeats the same 128×96 source as
+`vp9-profile0-stationary.ivf`, with `-error-resilient 0 -frame-parallel 1`.
+Three ordinary inter packets refresh entropy context zero and have 21 skipped
+NEARESTMV blocks using LAST. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all
+73,728 visible YUV samples, raw MD5 `3e450e7e08953612eee6f85c52660b61`.
+The 3,643-byte IVF has SHA-256
+`37ff3c77ba3c9e67e57c9c8ed7cdc2bb9b210cf8a4c3e379bf4de625213a068f`.
+The test also submits the first inter packet from the same encode with
+`-frame-parallel 0`, which requests backward entropy adaptation.
+
+`vp9-profile0-stationary-contexts.ivf` is an independently range-coded 16×8
+conformance clip. The ordinary key refreshes context zero with a skip probability
+of 230 instead of 192. Inter pictures publish skip and inter probability changes
+to context two, use an update without publishing it, select an unchanged
+context three, and reset all contexts on an error-resilient frame. A separately
+truncated inter packet tries to replace context two and all eight references.
+The eight valid pictures match all 1,536 visible YUV samples in FFmpeg 9.1
+strict and libvpx 1.15.0, raw MD5 `b8a24b9e33b5b90ed627a72133cb9d74`.
+The 289-byte IVF has SHA-256
+`07214f486304bc7692cdf1820e43c02470fa2589024d1a9ef8e3f65deb04f9bc`.
+
 `vp9-profile0-four-tiles.ivf` is a synthetic 512×192 Profile 0 key picture from FFmpeg
 7.1.5-0+deb13u1 with libvpx-vp9 and `testsrc2=size=512x192:rate=1`. The encode uses
 `-pix_fmt yuv420p -threads 1 -deadline good -cpu-used 2 -g 1 -crf 34 -b:v 0 -aq-mode 1

@@ -6,31 +6,27 @@
 
 using Core.Errors, Core.Math
 
-private struct StationaryProbabilities
+struct StationaryProbabilities
 {
-    skip:      [3] u8
-    intra:     u8
-    last:      [2] u8
-    motion:    [3, 3] u8
-    partition: [4, 4, 3] u8
-}
-
-private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPrecisionMotion: bool)->StationaryProbabilities fail
-{
-    const Skip = [192_u8, 128, 64]
-    const Motion: [3, 3] u8 = [[2, 173, 34], [7, 145, 85], [7, 166, 63]]
-    const PartitionDefaults: [4, 4, 3] u8 = [
+    skip:      [3] u8       = [192, 128, 64]
+    intra:     u8           = 9
+    last:      [2] u8       = [142, 238]
+    motion:    [3, 3] u8    = [[2, 173, 34], [7, 145, 85], [7, 166, 63]]
+    partition: [4, 4, 3] u8 = [
         [[199, 122, 141], [147, 63, 159], [148, 133, 118], [121, 104, 114]],
         [[174, 73, 87], [92, 41, 83], [82, 99, 50], [53, 39, 39]],
         [[177, 58, 59], [68, 26, 63], [52, 79, 25], [17, 14, 12]],
         [[222, 34, 30], [72, 16, 44], [58, 32, 12], [10, 7, 6]]]
+}
 
+private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
+{
     var reader  = try startRangeReader(bytes)
     let updates = try readInitialProbabilityUpdates(&reader, lossless)
-    var result: StationaryProbabilities
+    var result  = previous[]
     for context in 3_u32
     {
-        result.skip[context] = applyProbabilityUpdate(Skip[context], updates.skip[context])
+        result.skip[context] = applyProbabilityUpdate(result.skip[context], updates.skip[context])
     }
 
     for context in 7_u32
@@ -40,13 +36,13 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
             let update = try readProbabilityUpdate(&reader)
             if context < 3
             {
-                result.motion[context, node] = applyProbabilityUpdate(Motion[context, node], update)
+                result.motion[context, node] = applyProbabilityUpdate(result.motion[context, node], update)
             }
         }
     }
 
     // Every accepted neighbor is inter-coded, so the intra/inter context is zero.
-    result.intra = applyProbabilityUpdate(9, try readProbabilityUpdate(&reader))
+    result.intra = applyProbabilityUpdate(result.intra, try readProbabilityUpdate(&reader))
     for 3_u32
     {
         discard try readProbabilityUpdate(&reader)
@@ -58,11 +54,11 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
         let update = try readProbabilityUpdate(&reader)
         if context == 2
         {
-            result.last[0] = applyProbabilityUpdate(142, update)
+            result.last[0] = applyProbabilityUpdate(result.last[0], update)
         }
         else if context == 4
         {
-            result.last[1] = applyProbabilityUpdate(238, update)
+            result.last[1] = applyProbabilityUpdate(result.last[1], update)
         }
 
         discard try readProbabilityUpdate(&reader)
@@ -81,12 +77,12 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
             for node in 3_u32
             {
                 let update = try readProbabilityUpdate(&reader)
-                result.partition[level, context, node] = applyProbabilityUpdate(PartitionDefaults[level, context, node], update)
+                result.partition[level, context, node] = applyProbabilityUpdate(result.partition[level, context, node], update)
             }
         }
     }
 
-    // Motion components use literal updates. Temporal motion and NEWMV are outside this path.
+    // Motion components use literal updates and are only needed for NEWMV.
     const MotionComponents = 3 + 2 * (22 + 9)     // Joint, sign, class, integer and fractional components.
     for MotionComponents + (highPrecisionMotion ? 4 : 0)
     {
@@ -137,8 +133,8 @@ impl StationaryTile
         var zero: u8
         for subblocks
         {
-            // NEARESTMV and NEARMV predict zero from already verified stationary neighbors.
-            // Error resilience disables co-located prediction from an earlier coded picture.
+            // NEARESTMV and NEARMV can only draw candidates from validated spatial or temporal
+            // neighbors. Every inter motion vector in those pictures is zero.
             zero = try .reader.read(.probs.motion[context, 0]) ? 0_u8 : ZeroMotion
             if not zero and
                try .reader.read(.probs.motion[context, 1]) and
@@ -200,7 +196,7 @@ impl StationaryTile
     }
 }
 
-func readStationaryPicture(bits: *BitReader, header: const *ParsedFrameHeader, info: const *ReferencePicture) fail
+func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, layout: const *KeyFrameLayout, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
 {
     let columns = (info.width + 7) / 8
     let rows    = (info.height + 7) / 8
@@ -209,18 +205,22 @@ func readStationaryPicture(bits: *BitReader, header: const *ParsedFrameHeader, i
         fail UnsupportedFormatError{"VP9 stationary inter picture exceeds 4096 samples per dimension"}
     }
 
-    let layout = try readInterFrameLayout(bits, header, info.width)
-    if layout.tiles.loopFilter.level or
-       layout.tiles.segmentation.enabled or
-       layout.tiles.tileColumns != 1 or
-       layout.tiles.tileRows != 1
+    if layout.loopFilter.level or
+       layout.segmentation.enabled or
+       layout.tileColumns != 1 or
+       layout.tileRows != 1
     {
         fail UnsupportedFormatError{"VP9 stationary inter decoding needs one tile without loop filtering or segmentation"}
     }
 
-    let end   = layout.tiles.compressedOffset + layout.tiles.compressedSize
-    let probs = try readStationaryProbabilities(bits.bytes[layout.tiles.compressedOffset until end], layout.tiles.quantization.lossless, layout.highPrecisionMotion)
-    var tile  = StationaryTile{reader: (try startRangeReader(bits.bytes[end until bits.bytes.count])), probs: probs, columns: columns, rows: rows}
+    if layout.refreshFrameContext and not layout.frameParallel
+    {
+        fail UnsupportedFormatError{"VP9 stationary inter decoding does not support backward entropy updates"}
+    }
+
+    let end   = layout.compressedOffset + layout.compressedSize
+    let probs = try readStationaryProbabilities(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
+    var tile  = StationaryTile{reader: (try startRangeReader(bytes[end until bytes.count])), probs: probs, columns: columns, rows: rows}
     for row in (rows + 7) / 8
     {
         for column in (columns + 7) / 8
@@ -228,4 +228,6 @@ func readStationaryPicture(bits: *BitReader, header: const *ParsedFrameHeader, i
             try tile.readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
         }
     }
+
+    return probs
 }

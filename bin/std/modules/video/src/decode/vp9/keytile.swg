@@ -241,7 +241,7 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
     return try decodeIntraPicture(bytes, &layout)
 }
 
-func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout)->PlanarFrame fail
+func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, skipUpdates: *[3] u8? = null)->PlanarFrame fail
 {
     let header = layout.header
     if header.profile != 0 or
@@ -315,6 +315,11 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout)->Pl
     if layout.loopFilter.level
     {
         filterKeyPicture(&tile.frame, tile.columns, tile.rows, &layout.loopFilter, updates.transformMode ? &tile.loopMasks : null)
+    }
+
+    if skipUpdates
+    {
+        skipUpdates[] = updates.skip
     }
 
     tile.frame.width  = cast(s32, header.width)

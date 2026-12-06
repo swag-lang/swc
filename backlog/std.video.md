@@ -279,6 +279,21 @@ ms with a maximum per-sample difference of one level.
   Linux Release test pins one core and uses bilinear chroma interpolation in both decoders.
   Swag preserves the RGB8 checksum on all five tested stills at one and four participants.
   [iPhone 13 fixture](https://github.com/mmgreiner/heif-image)
+- Evidence: a Release 1186 replay with equal packed 8-bit output puts Swag and
+  FFmpeg 9.1 at 40.29 and 31.43 ms CPU per camera Main10 4K picture, and 48.49
+  and 28.45 ms on synthetic Main10 3840 × 2076. Both use one worker.
+- Landed: HEVC planar 8-bit output lets the unsigned narrowing pack clamp the
+  rounded high-bit-depth samples. This removes two `vpminuw` instructions per
+  16 outputs and preserves all 264 compared pictures. In 21 in-process CPU
+  triplets the cached 1918 × 96 plane improves 8.30% with 21 wins, against 7.34%
+  median absolute A/A drift. The 3838 × 2160 plane changes by −1.45% against
+  4.65% A/A drift. The camera and synthetic 4K file decodes also stay within
+  their end-to-end controls.
+- Experiment: fixed reduction shifts, unsigned indexing and a four-output, two-load
+  luma interpolation preserve all 264 tested pictures against FFmpeg 9.1, including
+  Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes
+  an end-to-end speedup beyond A/A drift, which is 7.11% and 15.61% on the two
+  4K clips. Keep the variants out of production.
 - Experiment: hoisting a shared significance-context base preserves decoded
   samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four

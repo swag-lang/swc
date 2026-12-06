@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel', 'fib',
-           'spectral', 'saxpy', 'cmul', 'imix', 'qsort', 'fnv', 'particles', 'trialdiv']
+           'spectral', 'saxpy', 'cmul', 'imix', 'qsort', 'fnv', 'particles', 'trialdiv', 'reduce', 'bytes']
 # tag -> (source language, command prefix)
 TOOLS = {
     'gcc-O2': ('c', ['gcc', '-O2']),

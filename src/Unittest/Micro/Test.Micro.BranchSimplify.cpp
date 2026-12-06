@@ -3577,6 +3577,44 @@ SWC_TEST_BEGIN(BranchSimplify_TableDispatch_ImpliesOnlyThroughLabelsTheTableCann
 }
 SWC_TEST_END()
 
+// A select between two cells at adjacent offsets of one base becomes one indexed load. Cells of
+// the stack frame are separate locals that stack promotion takes one by one, so a frame base
+// keeps its diamond; a base of any other memory forms the indexed load.
+SWC_TEST_BEGIN(BranchSimplify_AdjacentCellSelectKeepsFrameLocalsApart)
+{
+    const MicroReg value = MicroReg::virtualIntReg(10);
+    const MicroReg flag  = MicroReg::virtualIntReg(11);
+    const MicroReg heap  = MicroReg::virtualIntReg(12);
+    const MicroReg frame = MicroReg::virtualIntReg(13);
+    for (uint32_t variant = 0; variant < 2; ++variant)
+    {
+        MicroBuilder builder(ctx);
+        const MicroReg base = variant == 0 ? heap : frame;
+        if (variant == 1)
+            builder.emitLoadAddressRegMem(frame, CallConv::get(CallConvKind::Swag).stackPointer, 0x38, MicroOpBits::B64);
+
+        const MicroLabelRef arm  = builder.createLabel();
+        const MicroLabelRef join = builder.createLabel();
+        builder.emitCmpRegImm(flag, ApInt(0, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, arm);
+        builder.emitLoadRegMem(value, base, 0x3C, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, join);
+        builder.placeLabel(arm);
+        builder.emitLoadRegMem(value, base, 0x38, MicroOpBits::B32);
+        builder.placeLabel(join);
+        builder.emitLoadMemReg(base, 0x80, value, MicroOpBits::B32);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool indexed = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) == 1;
+        if (indexed != (variant == 0))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

@@ -56,3 +56,65 @@ using Core, Gui, Pixel, Viewers
         expect library.waitFor(window, "return to history", closed)
     }
 }
+
+// The home resumes a saved position in playback even if the reader paused before closing.
+#[Swag.TestTag("integration.application.journey")]
+#test
+{
+    var journey: ScopeJourney
+    journey.setup(withWorkspace: true)
+    let file   = journey.copyData("viewer.ten-second.mp4", "Paused film.mp4")
+    let window = journey.window
+    window.openFile(file)
+    journey.waitForFile(file)
+    let video = assume cast(*Film.Panel, window.currentView)
+    if video.playing
+    {
+        video.requestPlaybackToggle()
+    }
+
+    video.seekSeconds(3)
+    journey.waitFor("park the video before closing", func|video|()->bool
+    {
+        return video.hasFrame and not video.awaitingFrame and not video.playing and video.frameSeconds(video.frameIndex) >= 2.9
+    })
+
+    let savedFrame = video.frameIndex
+    window.closeFile()
+    journey.waitFor("return to the home with a saved position", func|window|()->bool
+    {
+        return window.home.isLocallyVisible() and window.currentView == null and window.home.rows.count == 1
+    })
+
+    let point  = unwrap window.resumePoint(file)
+    let resume = window.home.resumeButton
+    Swag.require(not point.reading.playing and point.seconds >= 2.9)
+    Swag.require(resume.isVisible() and resume.text() == point.positionText())
+    resume.sigPressed.call(cast(*Button, resume))
+
+    journey.waitForFile(file)
+    let resumed = assume cast(*Film.Panel, window.currentView)
+    journey.waitFor("restore the saved frame", func|window, resumed|()->bool
+    {
+        return not window.readingState.restoring and resumed.hasFrame and not resumed.awaitingFrame
+    })
+
+    Swag.require(resumed.playing, "Resume at left the video paused")
+    Swag.require(resumed.frameIndex >= savedFrame, "Resume at returned to the start")
+    journey.waitFor("play past the saved frame", func|resumed, savedFrame|()->bool
+    {
+        Swag.require(not resumed.hasFailure)
+        return resumed.playing and resumed.frameIndex >= savedFrame + 4
+    })
+
+    resumed.playButton.sigPressed.call(resumed.playButton)
+    Swag.require(not resumed.playing)
+    let pausedFrame = resumed.frameIndex
+    resumed.playButton.sigPressed.call(resumed.playButton)
+    Swag.require(resumed.playing and resumed.frameIndex >= pausedFrame, "Play returned to the start")
+    journey.waitFor("Play continues from the paused frame", func|resumed, pausedFrame|()->bool
+    {
+        Swag.require(not resumed.hasFailure)
+        return resumed.playing and resumed.frameIndex > pausedFrame
+    })
+}

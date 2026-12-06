@@ -540,7 +540,7 @@ impl Panel
         else
         {
             let count = .video.frameCount()
-            if count and .frameIndex + 1 >= count
+            if not .awaitingFrame and count and .frameIndex + 1 >= count
             {
                 .elapsed = 0
                 discard .showFrame(0)
@@ -551,9 +551,24 @@ impl Panel
             }
 
             .audioClockLast = -1
-            .clock.restart()
             .playing = true
-            .resumeAudio()
+            // The old frame and sound cursor can still be parked at the end or at zero.
+            // Keep the requested position until the seek's picture and audio are ready.
+            .resumeAudioAfterSeek = .voice != null and not .sceneSilent and (.awaitingFrame or .audioRangePending)
+            if .awaitingFrame or .resumeAudioAfterSeek
+            {
+                .clock.reset()
+            }
+            else
+            {
+                .clock.restart()
+            }
+
+            if not .awaitingFrame
+            {
+                .resumeAudio()
+            }
+
             if not .playing
             {
                 return
@@ -715,7 +730,7 @@ impl Panel
 
         // A jump left the sound waiting on the queue rather than on the first picture; see
         // `RebufferPictures`. Until it fills, the clock stands where the jump put it.
-        if .resumeAudioAfterSeek and .voice and .hasFrame and not .sceneSilent
+        if .resumeAudioAfterSeek and .voice and .hasFrame and not .awaitingFrame and not .sceneSilent
         {
             let count = .video.frameCount()
             var depth = 0_u64
@@ -746,7 +761,7 @@ impl Panel
             return
         }
 
-        if .audioRangePending and .audio and soundCovers(.audio, .currentSeconds())
+        if not .awaitingFrame and .audioRangePending and .audio and soundCovers(.audio, .currentSeconds())
         {
             .resumeAudio()
         }

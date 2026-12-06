@@ -676,6 +676,18 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     view.stopPlayback()
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 0 and view.elapsed == 0)
+
+    // Play pressed while a seek is pending must honor the new target, even though
+    // the last frame is still displayed and normally makes Play start from zero.
+    view.seekFrame(3)
+    waitForVideoFrame(view)
+    holdVideoProducer(view)
+    view.seekFrame(1)
+    view.requestPlaybackToggle()
+    Swag.require(view.playing and view.awaitingFrame and view.currentSeconds() == view.frameSeconds(1))
+    releaseVideoProducer(view)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 1)
 }
 
 // The windowed transport uses the same picture bounds at rest and while a control is in use.
@@ -1457,19 +1469,6 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
 
-    view.audio   = sound
-    view.voice   = expect Voice.create(sound)
-    view.playing = true
-    view.clock.restart()
-    view.seekFrame(8)
-    waitForVideoFrame(view)
-    Swag.require(view.audioRangePending and view.resumeAudioAfterSeek and not view.voice.isPlaying())
-    Swag.require(view.currentSeconds() >= 1.9 and view.voice.playbackSampleFrame() == 0)
-    view.followAudioClock()
-    Swag.require(view.currentSeconds() >= 1.9)
-
-    // Once the progressive index reaches the target, the deferred seek is still remembered and
-    // positions the replacement voice before sound resumes.
     let longerPath = Gui.Testing.tempFilePath("scope-video-audio-range-long-", ".pcm")
     defer discard catch File.delete(longerPath)
     pcm.resize(800)
@@ -1478,15 +1477,36 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     let longerSound = sounds.allocate()
     deref longerSound = expect SoundFile.openPcmPacketStream(longerPath, .Pcm16, 100, 1, LongerPackets)
     sounds.add(longerSound)
-    view.voice.destroy()
-    view.audio = longerSound
-    view.voice = expect Voice.create(longerSound)
-    view.resumeAudio()
-    Swag.require(not view.audioRangePending and not view.resumeAudioAfterSeek and view.voice.isPlaying())
-    Swag.require(view.voice.playbackSampleFrame() >= 200)
-    view.voice.destroy()
-    view.voice = null
-    view.audio = null
+
+    for paused in [false, true]
+    {
+        view.audio   = sound
+        view.voice   = expect Voice.create(sound)
+        view.playing = not paused
+        view.seekFrame(8)
+        waitForVideoFrame(view)
+        if paused
+        {
+            Swag.require(not view.playing)
+            view.requestPlaybackToggle()
+        }
+
+        Swag.require(view.playing and view.audioRangePending and view.resumeAudioAfterSeek and not view.voice.isPlaying())
+        Swag.require(view.currentSeconds() >= 1.9 and view.voice.playbackSampleFrame() == 0)
+        view.followAudioClock()
+        Swag.require(view.currentSeconds() >= 1.9)
+
+        // The replacement voice must start at the requested time in both cases.
+        view.voice.destroy()
+        view.audio = longerSound
+        view.voice = expect Voice.create(longerSound)
+        view.resumeAudio()
+        Swag.require(not view.audioRangePending and not view.resumeAudioAfterSeek and view.voice.isPlaying())
+        Swag.require(view.voice.playbackSampleFrame() >= 200)
+        view.voice.destroy()
+        view.voice = null
+        view.audio = null
+    }
 }
 
 // A Matroska seek window carries a media-timeline origin. The viewer maps that absolute movie

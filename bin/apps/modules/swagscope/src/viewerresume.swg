@@ -223,6 +223,12 @@ impl ViewerWindow
         }
 
         .readingState = point.reading
+        if fromHistory and .readingState.viewer == "video"
+        {
+            // The home offers to continue watching even if the reader closed a paused film.
+            .readingState.playing = true
+        }
+
         .queueFile(fileName, preserveReading: true, offerForgetMissing: fromHistory)
     }
 

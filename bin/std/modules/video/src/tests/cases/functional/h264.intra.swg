@@ -761,3 +761,72 @@ func initializeIntraBuffers(expected, actual: [*] u8)
         }
     }
 }
+
+// Chroma plane extrapolation reaches both byte limits for steep edges.
+#test
+{
+    var expected: [1024] u8
+    var actual:   [1024] u8
+    for height in [8_s32, 16_s32]
+    {
+        let centreY = height / 2 - 1
+        for direction in 4_u32
+        {
+            initializeIntraBuffers(expected.buffer, actual.buffer)
+            let dst = actual.buffer + 33
+            let src = expected.buffer + 33
+            let top = dst - IntraTestStride
+            let left = dst - 1
+            for position in 8_s32
+            {
+                top[position] = ((position < 3) == (direction & 1 == 0)) ? 0_u8 : 255_u8
+            }
+
+            for position in height
+            {
+                left[cast(u64, position) * IntraTestStride] = ((position < centreY) == (direction & 2 == 0)) ? 0_u8 : 255_u8
+            }
+
+            let corner = direction & 1 == 0 ? 0_u8 : 255_u8
+            (top - 1)[0] = corner
+            Memory.copy(expected.buffer, actual.buffer, actual.count)
+            var h, v: s32
+            for distance in 1 to 4
+            {
+                let a = cast(s32, top[3 + distance])
+                let b = distance == 4 ? cast(s32, corner) : cast(s32, top[3 - distance])
+                h += distance * (a - b)
+            }
+
+            for distance in 1 to centreY + 1
+            {
+                let a = cast(s32, left[cast(u64, (centreY + distance)) * IntraTestStride])
+                let b = distance == centreY + 1 ? cast(s32, corner) : cast(s32, left[cast(u64, (centreY - distance)) * IntraTestStride])
+                v += distance * (a - b)
+            }
+
+            h = (17 * h + 16) >> 5
+            v = height == 8 ? (17 * v + 16) >> 5 : (5 * v + 32) >> 6
+            let intercept = 16 * (cast(s32, top[7]) + cast(s32, left[cast(u64, (height - 1)) * IntraTestStride]) + 1)
+            for row in height
+            {
+                for column in 8_s32
+                {
+                    let value = intercept + (column - 3) * h + (row - centreY) * v
+                    src[cast(u64, row) * IntraTestStride + cast(u64, column)] = H264.clampPixel(value >> 5)
+                }
+            }
+
+            if height == 8
+            {
+                H264.intraPredictChroma(H264.IntraChromaPlane, dst, IntraTestStride, true, true)
+            }
+            else
+            {
+                H264.intraPredictChroma422(H264.IntraChromaPlane, dst, IntraTestStride, true, true)
+            }
+
+            Swag.require(Slice.equals(expected, actual))
+        }
+    }
+}

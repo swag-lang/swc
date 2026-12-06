@@ -288,6 +288,13 @@ ms with a maximum per-sample difference of one level.
   low-QP threshold preserves 394 pictures against FFmpeg 9.1. The camera 4K control
   changes by +4.16% and +3.06% paired CPU with 6.90% A/A drift. The 1080p controls
   also stay within their drift. Keep the variants outside production.
+- Landed: 4:2:0 and 4:2:2 chroma plane prediction generates eight samples at a
+  time with signed word gradients and a saturating byte store. In five one-worker
+  Release brackets, the two chroma-plane gradient controls use 11.03% and 17.98%
+  less CPU against 1.12% and 3.84% A/A drift. Swag/FFmpeg 9.1 take 0.789/0.548 and
+  0.912/0.807 ms per picture. Natural High 1080p, Baseline and the 4K camera stay
+  within the repeat-run controls. All 490 packed pictures match FFmpeg, and the
+  integrated native Release build passes 78 H.264 and VP9 tests.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual

@@ -381,6 +381,27 @@ func moveSourcePastEndThroughDynamicLocalPointer(index: u64)
     #run moveSourcePastEndThroughDynamicLocalPointer(opaqueU64(0))
 }
 
+func copyPastEndThroughEightDynamicPointerAliases(index: u64)
+{
+    var source:      [5] u8
+    var destination: [4] u8
+    let stableIndex = index
+    let pointer1 = &destination[stableIndex]
+    let pointer2 = pointer1
+    let pointer3 = pointer2
+    let pointer4 = pointer3
+    let pointer5 = pointer4
+    let pointer6 = pointer5
+    let pointer7 = pointer6
+    let pointer8 = pointer7
+    Swag.memcpy(pointer8, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run copyPastEndThroughEightDynamicPointerAliases(opaqueU64(0))
+}
+
 func copySourcePastEndThroughLocalPointerChain()
 {
     var source:      [4] u8
@@ -480,6 +501,23 @@ func moveAndFillExactlyThroughDynamicLocalPointer(index: u64)->u8
     return destination[3]
 }
 
+func copyExactlyThroughEightDynamicPointerAliases(index: u64)->u8
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    let stableIndex = index
+    let pointer1 = &destination[stableIndex]
+    let pointer2 = pointer1
+    let pointer3 = pointer2
+    let pointer4 = pointer3
+    let pointer5 = pointer4
+    let pointer6 = pointer5
+    let pointer7 = pointer6
+    let pointer8 = pointer7
+    Swag.memcpy(pointer8, &source[0], source.count - stableIndex)
+    return destination[3]
+}
+
 func fillExactly()->s32
 {
     var storage: [4] s32
@@ -566,6 +604,7 @@ func sumWideRangeIndices()->s64
     Swag.require(copyMoveAndFillExactlyThroughLocalPointerChain() == 0)
     Swag.require(copyExactlyThroughDynamicLocalPointer(opaqueU64(2)) == 0)
     Swag.require(moveAndFillExactlyThroughDynamicLocalPointer(opaqueU64(1)) == 0)
+    Swag.require(copyExactlyThroughEightDynamicPointerAliases(opaqueU64(2)) == 0)
     Swag.require(fillExactly() == 3)
     Swag.require(fillRangeExactly() == 3)
     Swag.require(fillRangeInclusive() == 3)

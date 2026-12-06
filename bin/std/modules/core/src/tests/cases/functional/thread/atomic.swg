@@ -243,6 +243,47 @@ func incrementAtomicCounter(thread: const *Threading.Thread)
 
 #test
 {
+    var value: AtomicValue!{s32}
+    Swag.require(value.load() == 0)
+    Swag.require(value.loadAcquire() == 0)
+    Swag.require(value.loadRelaxed() == 0)
+
+    value.store(5)
+    Swag.require(value.load() == 5)
+
+    let exchanged = value.exchange(7)
+    Swag.require(exchanged == 5 and value.load() == 7)
+
+    let matched = value.compareExchange(7, 9)
+    Swag.require(matched == 7 and value.load() == 9)
+
+    let unmatched = value.compareExchange(7, 1)
+    Swag.require(unmatched == 9 and value.load() == 9)
+
+    let added = value.add(3)
+    Swag.require(added == 9 and value.load() == 12)
+
+    let subtracted = value.sub(4)
+    Swag.require(subtracted == 12 and value.load() == 8)
+
+    let andValue = value.bitAnd(10)
+    Swag.require(andValue == 8 and value.load() == 8)
+
+    let orValue = value.bitOr(3)
+    Swag.require(orValue == 8 and value.load() == 11)
+
+    let xorValue = value.bitXor(6)
+    Swag.require(xorValue == 11 and value.load() == 13)
+
+    value.storeRelease(17)
+    Swag.require(value.loadAcquire() == 17)
+
+    value.storeRelaxed(19)
+    Swag.require(value.loadRelaxed() == 19)
+}
+
+#test
+{
     var flag: Swag.AtomicFlag
     Swag.require(not flag.isRaised())
     Swag.require(flag.raise())

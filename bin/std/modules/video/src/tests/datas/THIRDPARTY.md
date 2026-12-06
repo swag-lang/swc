@@ -1235,6 +1235,19 @@ chroma mask. FFmpeg 9.1 and libvpx 1.15.0 agree byte for byte, with raw YUV MD5
 Filtering changes 6 and 177 visible samples from the original packets,
 respectively.
 
+The 16×16 filter tests set levels 24 and 32 in the existing
+`vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` packets.
+The 33×33 picture leaves only four coded chroma samples on the far side of the
+last horizontal and vertical filter edges. FFmpeg 9.1 and libvpx 1.15.0 agree
+byte for byte at both levels.
+
+- The 49×49 picture has raw YUV MD5 `9a231355ee3f10e1a6eea73049380c7c`
+  and `1b0689140cd7b202dfc61696aa7c3b74`. Filtering changes 688 and 706
+  visible samples from level zero, respectively.
+- The 33×33 picture has raw YUV MD5 `6502743cb63dfd75ca6108e676fdb4fa`
+  and `e677f65f1fb28aa164bfa18d42f3717f`. Filtering changes 114 and 143
+  visible samples from level zero, respectively.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

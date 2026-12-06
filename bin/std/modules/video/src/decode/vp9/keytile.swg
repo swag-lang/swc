@@ -167,11 +167,6 @@ impl KeyTile
             fail UnsupportedFormatError{"VP9 key picture reconstruction supports transforms through 16x16"}
         }
 
-        if not Lossless and block.transformSize > 1 and .layout.loopFilter.level
-        {
-            fail UnsupportedFormatError{"VP9 loop filtering supports transforms through 8x8"}
-        }
-
         let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
         let chromaTransform    = min(block.transformSize, chromaMaxTransform)
         if not Lossless and .loopMasks.luma.columns

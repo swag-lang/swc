@@ -744,6 +744,33 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
+// A flat 16x16 transform edge filters seven samples on each side.
+#test
+{
+    var frame: PlanarFrame
+    frame.resize(32, 8)
+    for row in 8_u64
+    {
+        let pixels = frame.luma.storage() + row * frame.strideLuma
+        Memory.set(pixels, 100, 16)
+        Memory.set(pixels + 16, 116, 16)
+    }
+
+    var masks: Vp9.KeyLoopMasks
+    masks.luma.resize(8, 2)
+    masks.chroma.resize(4, 1)
+    masks.luma.recordBlock(0, 0, 8, 2, 2, false)
+    let filter = Vp9.LoopFilter{level: 24}
+    Vp9.filterKeyPicture(&frame, 4, 1, &filter, &masks)
+    const Expected = [100_u8, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116]
+    for row in 8_u64
+    {
+        let at      = row * frame.strideLuma + 8
+        let decoded = cast(const [..] u8, frame.luma.toSlice()[at until at + Expected.count])
+        Swag.require(decoded == Expected)
+    }
+}
+
 // Sharpness limits protect local contrast near a transform edge.
 #test
 {
@@ -768,10 +795,10 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
-// A nonzero filter level rejects decoded transforms larger than 8x8.
+// Filtered reconstruction rejects transforms larger than 16x16.
 #test
 {
-    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx16-modes.ivf"))
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx32.ivf"))
     var packet: Array!{u8}
     packet.add(expect ivfPacket(source.toSlice(), 0))
     packet[9] = (packet[9] & 0x81) | (24 << 1)
@@ -1053,6 +1080,30 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         let packed = packedVp9Frame(&frame)
         Swag.require(packed.count == Counts[i])
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i])
+    }
+}
+
+// Filter 16x16 luma and chroma transforms, including a clipped chroma edge.
+#test
+{
+    const Names  = ["vp9-profile0-lossy-tx16-modes.ivf", "vp9-profile0-lossy-tx16-odd.ivf"]
+    const Levels = [24_u8, 32]
+    const Hashes = ["9A231355EE3F10E1A6EEA73049380C7C", "1B0689140CD7B202DFC61696AA7C3B74",
+                    "6502743CB63DFD75CA6108E676FDB4FA", "E677F65F1FB28AA164BFA18D42F3717F"]
+    const Counts = [3651_u64, 1667]
+    for i in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[i]))
+        var packet: Array!{u8}
+        packet.add(expect ivfPacket(source.toSlice(), 0))
+        for levelIndex in Levels.count
+        {
+            packet[9]  = (packet[9] & 0x81) | (Levels[levelIndex] << 1)
+            let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
+            let packed = packedVp9Frame(&frame)
+            Swag.require(packed.count == Counts[i])
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i * Levels.count + levelIndex])
+        }
     }
 }
 

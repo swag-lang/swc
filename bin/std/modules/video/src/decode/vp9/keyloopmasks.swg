@@ -10,6 +10,18 @@ enum LoopWidth: u8
     None
     Four
     Eight
+    Sixteen
+}
+
+private func loopEdgeWidth(transformSize, coordinate, end: u32, chroma: bool)->LoopWidth
+{
+    // A clipped chroma transform can leave only four samples on the far side.
+    if transformSize >= 2 and (not chroma or end - coordinate >= 2)
+    {
+        return .Sixteen
+    }
+
+    return transformSize or (coordinate % 8 == 0) ? .Eight : .Four
 }
 
 struct LoopEdgeGrid
@@ -32,7 +44,7 @@ impl LoopEdgeGrid
 
     mtd recordBlock(x, y, columns, rows, transformSize: u32, chroma: bool)
     {
-        Swag.assert(transformSize <= 1)
+        Swag.assert(transformSize <= 2)
         var width  = columns
         var height = rows
         if chroma and not transformSize
@@ -52,7 +64,7 @@ impl LoopEdgeGrid
         for column in (width + step - 1) / step
         {
             let edgeX = x + cast(u32, column) * step
-            let size  = transformSize or (edgeX % 8 == 0) ? LoopWidth.Eight : .Four
+            let size  = loopEdgeWidth(transformSize, edgeX, .columns, chroma)
             for row in y until y + height
             {
                 .vertical[row * .columns + edgeX] = size
@@ -62,7 +74,7 @@ impl LoopEdgeGrid
         for row in (height + step - 1) / step
         {
             let edgeY = y + cast(u32, row) * step
-            let size  = transformSize or (edgeY % 8 == 0) ? LoopWidth.Eight : .Four
+            let size  = loopEdgeWidth(transformSize, edgeY, .rows, chroma)
             for column in x until x + width
             {
                 .horizontal[edgeY * .columns + column] = size

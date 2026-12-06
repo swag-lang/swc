@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 intra pictures using 4x4 and 8x8 transforms in one tile.
+//! Format: 8-bit VP9 intra pictures using transforms through 16x16 in one tile.
 //! Role: Applies the in-loop edge filter after all intra prediction has completed.
 //
 #global namespace Vp9
@@ -13,7 +13,38 @@ private struct LoopThresholds
     high:   s32
 }
 
-private func filterKeyEdge(pixel: [*] u8, across: s32, wide: bool, limits: const *LoopThresholds)
+private func filterWideLoopEdge(pixel: [*] u8, across, p0, q0: s32)->bool
+{
+    var values: [16] s32
+    for index in 16_s32
+    {
+        values[index] = pixel[(index - 8) * across]
+    }
+
+    for index in 4_s32
+    {
+        if abs(values[index] - p0) > 1 or abs(values[12 + index] - q0) > 1
+        {
+            return false
+        }
+    }
+
+    // Slide a 15-sample window using repeated endpoints and double its center tap.
+    var sum = 7 * values[0]
+    for index in 1_s32 until 9
+    {
+        sum += values[index]
+    }
+    for index in 1_s32 until 15
+    {
+        pixel[(index - 8) * across] = cast(u8, (sum + values[index] + 8) >> 4)
+        sum += values[min(index + 8, 15)] - values[max(index - 7, 0)]
+    }
+
+    return true
+}
+
+private func filterKeyEdge(pixel: [*] u8, across: s32, width: LoopWidth, limits: const *LoopThresholds)
 {
     let p3         = cast(s32, pixel[-4 * across])
     let p2         = cast(s32, pixel[-3 * across])
@@ -33,11 +64,16 @@ private func filterKeyEdge(pixel: [*] u8, across: s32, wide: bool, limits: const
         return
     }
 
-    if wide and
+    if width != .Four and
        max(pVariation, qVariation) <= 1 and
        max(abs(p3 - p0), abs(p2 - p0)) <= 1 and
        max(abs(q3 - q0), abs(q2 - q0)) <= 1
     {
+        if width == .Sixteen and filterWideLoopEdge(pixel, across, p0, q0)
+        {
+            return
+        }
+
         pixel[-3 * across] = cast(u8, (3 * p3 + 2 * p2 + p1 + p0 + q0 + 4) >> 3)
         pixel[-2 * across] = cast(u8, (2 * p3 + p2 + 2 * p1 + p0 + q0 + q1 + 4) >> 3)
         pixel[-across]     = cast(u8, (p3 + p2 + p1 + 2 * p0 + q0 + q1 + q2 + 4) >> 3)
@@ -92,7 +128,7 @@ private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, s
                             let section = pixels + cast(u64, segment * 4) * stride
                             for row in 4_u64
                             {
-                                filterKeyEdge(section + row * stride, 1, size == .Eight, limits)
+                                filterKeyEdge(section + row * stride, 1, size, limits)
                             }
                         }
                     }
@@ -101,7 +137,7 @@ private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, s
                 {
                     for row in rows
                     {
-                        filterKeyEdge(pixels + cast(u64, row) * stride, 1, wide, limits)
+                        filterKeyEdge(pixels + cast(u64, row) * stride, 1, wide ? .Eight : .Four, limits)
                     }
                 }
             }
@@ -128,7 +164,7 @@ private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, s
                             let section = pixels + segment * 4
                             for column in 4_u64
                             {
-                                filterKeyEdge(section + column, cast(s32, stride), size == .Eight, limits)
+                                filterKeyEdge(section + column, cast(s32, stride), size, limits)
                             }
                         }
                     }
@@ -137,7 +173,7 @@ private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, s
                 {
                     for column in filteredColumns
                     {
-                        filterKeyEdge(pixels + column, cast(s32, stride), wide, limits)
+                        filterKeyEdge(pixels + column, cast(s32, stride), wide ? .Eight : .Four, limits)
                     }
                 }
             }

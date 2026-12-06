@@ -824,7 +824,11 @@ ms with a maximum per-sample difference of one level.
   fixtures match all 74,496 visible samples against FFmpeg 9.1 and libvpx 1.15.0.
   The 43 native tests include unsupported motion, truncated tiles, and reference
   rollback on failure.
-- Next: add 32 by 32 transforms, filtering at larger transform sizes and segmentation, then
+- Landed: loop filtering handles 16 by 16 transforms, including sixteen-tap
+  flat edges and clipped chroma groups. Both active levels on the 49 by 49 and
+  33 by 33 controls match all 10,636 visible samples against FFmpeg 9.1 and
+  libvpx 1.15.0. The directed flat-edge test checks seven samples on each side.
+- Next: add 32 by 32 transforms and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

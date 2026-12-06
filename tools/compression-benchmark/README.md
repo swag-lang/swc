@@ -50,3 +50,4 @@ The [Zstandard FSE sequence lookahead](reports/2026-12-06-zstd-fse-lookahead.md)
 The shared [hybrid SIMD match-length scan](reports/2026-12-06-lzmatch-hybrid.md) is measured across LZ4, Snappy, and Zstandard.
 The [LZ4 Frame owned-output reserve](reports/2026-12-06-lz4frame-owned-reserve.md) report measures the bounded preallocation path.
 The [Snappy literal direct write](reports/2026-12-06-snappy-literal-direct-write.md) report measures reduced per-literal append overhead.
+The [compression optimization campaign](reports/2026-12-06-compression-optimization-campaign.md) report records the retained Zstandard gain and rejected probes.

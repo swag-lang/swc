@@ -542,3 +542,57 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
         Swag.require(pixels[row * 6 + 4] == 0 and pixels[row * 6 + 5] == 0)
     }
 }
+
+// Read every block across multiple superblocks and crop the stored 4:2:0 planes to odd dimensions.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeDcKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
+    Swag.require(frame.strideLuma == 144 and frame.strideChroma == 72)
+
+    var packed: Array!{u8}
+    for row in 73_u64
+    {
+        let at = row * frame.strideLuma
+        packed.add(frame.luma.toSlice()[at until at + 137])
+    }
+
+    for plane in [frame.chromaB.toSlice(), frame.chromaR.toSlice()]
+    {
+        for row in 37_u64
+        {
+            let at = row * frame.strideChroma
+            packed.add(plane[at until at + 69])
+        }
+    }
+
+    Swag.require(packed.count == 15107)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "B2A90A0A8965D89388F8BFB527926082")
+}
+
+// The current reconstruction boundary rejects coded residuals, non-DC modes and missing tile data.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    var outcome: Swag.Error
+    discard catch Vp9.decodeDcKeyPicture(packet) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    discard catch Vp9.decodeDcKeyPicture(packet[until 130]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    let neutral       = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-8x8.ivf"))
+    let neutralPacket = expect ivfPacket(neutral.toSlice(), 0)
+    var nonDc: Array!{u8}
+    nonDc.add(neutralPacket[until 20])
+    nonDc.add([0x45_u8, 0xC0, 0])     // A skipped block using luma TrueMotion and chroma DC.
+    discard catch Vp9.decodeDcKeyPicture(nonDc.toSlice()) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+
+    let cropped    = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
+    let cropPacket = expect ivfPacket(cropped.toSlice(), 0)
+    discard catch Vp9.decodeDcKeyPicture(cropPacket[until 21]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}

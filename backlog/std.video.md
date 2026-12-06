@@ -672,9 +672,13 @@ ms with a maximum per-sample difference of one level.
   intra modes with neighbor contexts. A skipped 8 by 8 key block reconstructs all 96 packed
   YUV samples exactly against FFmpeg. Lossless true-motion and lossy sub-8 by 8 mode traces
   exercise two more layouts. The 17 focused native Release tests pass.
-- Next: traverse complete tiles and apply residuals to reconstruct key pictures, then complete
-  inter-picture syntax and use the reference slots through the existing picture/plane and seek contract. Keep
-  unsupported intra-only paths rejected until their parsing and reference behavior are covered.
+- Evidence: the internal tile walk reconstructs the skipped DC blocks of a lossless profile
+  0 key picture across six superblocks. All 15,107 visible YUV samples, including odd chroma
+  dimensions, match FFmpeg. The 19 focused native Release tests pass with unsupported modes
+  and residuals rejected, as well as truncation before and inside the tile.
+- Next: apply residuals and extend intra prediction, then complete inter-picture syntax and
+  use the reference slots through the existing picture/plane and seek contract. Keep unsupported
+  intra-only paths rejected until their parsing and reference behavior are covered.
   Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the

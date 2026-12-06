@@ -1056,6 +1056,12 @@ set to 128. FFmpeg 7.1.5-0+deb13u1 with libvpx-vp9 encodes it using `-lossless 1
 all 96 samples with FFmpeg YUV MD5 `817dbf600caced6f1556c6690595f08f`. The IVF is
 66 bytes, SHA-256 `1e77e0e4758f47f271d13c15c0a28be2e780bf095a3e2d6174842ac98660d55c`.
 
+`vp9-profile0-neutral-crop.ivf` uses the same encoder command and sample value with
+odd 137×73 dimensions. The picture spans three by two superblocks. The decoder compares
+all 15,107 visible luma and chroma samples to FFmpeg YUV MD5
+`b2a90a0a8965d89388f8bfb527926082`. The IVF is 72 bytes, SHA-256
+`8bb71f7b56c3347016e89dad06b913cfb56e70eb2cde93f9281f322afe27977d`.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

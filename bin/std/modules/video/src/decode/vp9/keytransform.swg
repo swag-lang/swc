@@ -81,6 +81,32 @@ func keyQuantizer(quantization: const *Quantization, chroma: bool)->KeyQuantizer
 #[Swag.Inline]
 private func roundTransform(value: s64)->s32 => cast(s32, (value + 8192) >> 14)
 
+// A DCT with only the DC coefficient contributes the same residual to every pixel.
+func(Size: u32) addLossyDcResidual(dst: [*] u8, stride: u32, coefficient: s32, quantizer: KeyQuantizer)
+{
+    const Cos16 = 11585_s64
+    const Shift = Size == 4 ? 4_u32 : 5_u32
+    let first   = roundTransform(cast(s64, coefficient) * quantizer.dc * Cos16)
+    let second  = roundTransform(first * Cos16)
+    let delta   = (second + (1_s32 << (Shift - 1))) >> Shift
+    let add     = Simd.splat(cast(u8, clamp(delta, 0, 255)))
+    let sub     = Simd.splat(cast(u8, clamp(-delta, 0, 255)))
+    for row in Size
+    {
+        let line = dst + row * stride
+        if Size == 4
+        {
+            let pixels = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, line)[0]))
+            Simd.storeLow4(line, Simd.subSaturating(Simd.addSaturating(pixels, add), sub))
+        }
+        else
+        {
+            let pixels = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, line)[0]))
+            Simd.storeLow8(line, Simd.subSaturating(Simd.addSaturating(pixels, add), sub))
+        }
+    }
+}
+
 private func inverseDctLine4(x0, x1, x2, x3: s64)->[4] s32
 {
     const Cos8  = 15137_s64

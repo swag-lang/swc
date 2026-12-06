@@ -1170,6 +1170,22 @@ samples while preserving the clipped group's internal horizontal edge. The IVF i
 72 bytes, SHA-256
 `87a36ba6072fdda0feed9e4b20db78b4d7d5b306862e95f9ac84170ecb4651ed`.
 
+`vp9-profile0-lossy-dc-grid4.ivf` and `vp9-profile0-lossy-dc-grid8.ivf` are
+procedural 320×192 Profile 0 keys. The luma samples are constant within 4×4 or
+8×8 cells and each chroma plane uses 4×4 cells. For each picture, Python
+`random.Random(147 + cell_size)` chooses one value from 40 through 215 per cell,
+starting with luma and continuing through Cb and Cr in raster order. libvpx
+1.15.0 encodes each picture with one thread, `VPX_Q` at 9, `cpu-used=0`, and no
+lag, loop filter or segmentation. Strict FFmpeg 9.1 software decode yields
+92,160 visible samples in each case.
+
+- The 4×4 grid IVF is 6,828 bytes, SHA-256
+  `b2f9ebc1d32939eb244c1a96501a71a26ffa87ae2928d2fbf02a1ff5a74a9e0f`.
+  Its packed YUV MD5 is `7e8a2201f8895a981c0122c5c4400d64`.
+- The 8×8 grid IVF is 3,643 bytes, SHA-256
+  `1ca0d33f829e75b0914e9bb8bfbe011d4d5c5a8a4d682ec21b1f3e1b5cac93dc`.
+  Its packed YUV MD5 is `e8137847159f7a79fcd5400a4a9405b3`.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

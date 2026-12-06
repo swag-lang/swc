@@ -795,6 +795,13 @@ ms with a maximum per-sample difference of one level.
   medians are 409.21 microseconds per picture before the change, 396.64 after,
   and 322.27 for FFmpeg 9.1. The canonical 96 by 64 fixture takes 129.61 versus
   137.38 microseconds after the change. Every compared picture remains exact.
+- Landed: 4 by 4 and 8 by 8 DCT blocks with a single DC coefficient apply a
+  constant residual with packed saturating addition. Both transform roundings
+  remain, and 658,020 direct comparisons match the full kernels. In seven
+  one-worker brackets, the two 320 by 192 grid fixtures use 36.35% and 53.55%
+  less elapsed time with 3.06% and 2.51% A/A drift. Swag/FFmpeg 9.1 medians are
+  810.29/615.01 and 442.80/347.00 microseconds per picture. The eight-fixture mix
+  uses 13.84% less process CPU with 2.58% A/A drift, and all samples agree.
 - Next: add 32 by 32 transforms, filtering across mixed transform sizes and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

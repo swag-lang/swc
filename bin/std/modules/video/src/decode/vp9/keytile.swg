@@ -81,6 +81,10 @@ impl KeyTile
                         {
                             addLosslessResidual4(dst, stride, coefficients.buffer, endOfBlock)
                         }
+                        else if Units <= 2 and endOfBlock == 1 and transform == .DctDct
+                        {
+                            addLossyDcResidual!{Size}(dst, stride, coefficients[0], quantizer)
+                        }
                         else if Units == 1
                         {
                             addLossyResidual4(dst, stride, coefficients.buffer, quantizer, transform)

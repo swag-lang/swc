@@ -873,3 +873,20 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let control    = packedVp9Frame(&unfiltered)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(control.toSlice())) == "BC8A12C9E591FE7A43B58B2BE43FD161")
 }
+
+// Piecewise-constant frames exercise positive and negative DC-only DCT residuals.
+#test
+{
+    const Names = ["vp9-profile0-lossy-dc-grid4.ivf", "vp9-profile0-lossy-dc-grid8.ivf"]
+    const Md5   = ["7E8A2201F8895A981C0122C5C4400D64", "E8137847159F7A79FCD5400A4A9405B3"]
+    for index in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[index]))
+        let packet = expect ivfPacket(source.toSlice(), 0)
+        let frame  = expect Vp9.decodeKeyPicture(packet)
+        Swag.require(frame.isValid() and frame.width == 320 and frame.height == 192)
+        let packed = packedVp9Frame(&frame)
+        Swag.require(packed.count == 92160)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[index])
+    }
+}

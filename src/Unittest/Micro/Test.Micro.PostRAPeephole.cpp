@@ -8690,6 +8690,65 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedFloatMemoryMovesOneRelocation)
 }
 SWC_TEST_END()
 
+// A reloaded multiply factor may feed an addition, but min/max cannot be rewritten as FMA subtraction.
+SWC_TEST_BEGIN(PostRAPeephole_DoesNotContractReloadedFactorIntoMinMax)
+{
+    constexpr MicroReg factor = MicroReg::floatReg(1);
+    constexpr MicroReg other  = MicroReg::floatReg(2);
+    constexpr MicroReg temp   = MicroReg::floatReg(3);
+    constexpr MicroReg result = MicroReg::floatReg(0);
+    constexpr MicroReg base   = MicroReg::intReg(8);
+
+    for (const auto accumulationOp : {MicroOp::FloatMax, MicroOp::FloatMin})
+    {
+        for (const bool multiplyInPlace : {false, true})
+        {
+            const MicroReg product   = multiplyInPlace ? result : temp;
+            const MicroReg accumulationResult = multiplyInPlace ? result : factor;
+            MicroBuilder   builder(ctx);
+            auto           config = builder.backendBuildCfg();
+            config.math.fma     = true;
+            builder.setBackendBuildCfg(config);
+            builder.emitOpBinaryRegRegReg(product, multiplyInPlace ? product : factor, multiplyInPlace ? factor : other,
+                                          MicroOp::FloatMultiply, MicroOpBits::B32);
+            builder.emitLoadRegMem(factor, base, 0, MicroOpBits::B32);
+            builder.emitOpBinaryRegRegReg(accumulationResult, factor, product, accumulationOp, MicroOpBits::B32);
+            if (!multiplyInPlace)
+                builder.emitLoadRegReg(result, accumulationResult, MicroOpBits::B32);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            bool hasMinMax = false;
+            for (const MicroInstr& instruction : builder.instructions().view())
+            {
+                const auto* operands = instruction.ops(builder.operands());
+                if (!operands)
+                    continue;
+
+                if (instruction.op == MicroInstrOpcode::OpBinaryRegReg && operands[3].microOp == accumulationOp)
+                    hasMinMax = true;
+                else if (instruction.op == MicroInstrOpcode::OpBinaryRegRegReg && operands[4].microOp == accumulationOp)
+                    hasMinMax = true;
+                else if (instruction.op == MicroInstrOpcode::OpBinaryRegMem && operands[3].microOp == accumulationOp)
+                    hasMinMax = true;
+                else if (instruction.op == MicroInstrOpcode::OpBinaryRegRegMem && operands[4].microOp == accumulationOp)
+                    hasMinMax = true;
+
+                if (instruction.op == MicroInstrOpcode::OpTernaryRegRegReg && isFusedFloatMicroOp(operands[4].microOp))
+                    return Result::Error;
+                if (instruction.op == MicroInstrOpcode::OpTernaryRegRegMem && isFusedFloatMicroOp(operands[4].microOp))
+                    return Result::Error;
+            }
+            if (!hasMinMax)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_MemoryProductContractionRespectsMotionAndPolicy)
 {
     enum class Case

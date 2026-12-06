@@ -837,6 +837,7 @@ namespace PostRaPeephole
             FloatBinary multiply;
             if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
                 !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
+                (accumulate.op != MicroOp::FloatAdd && accumulate.op != MicroOp::FloatSubtract) ||
                 accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
                 return false;
 
@@ -931,6 +932,7 @@ namespace PostRaPeephole
             FloatBinary multiply;
             if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
                 !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
+                (accumulate.op != MicroOp::FloatAdd && accumulate.op != MicroOp::FloatSubtract) ||
                 accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
                 return false;
             const MicroReg product = multiply.dst;

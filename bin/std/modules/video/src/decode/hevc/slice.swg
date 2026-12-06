@@ -229,7 +229,12 @@ impl SliceHeader
             }
 
             .numLongTermPics = reader.ue()
-            if .numLongTermSps > sps.numLongTermRefPicsSps or .numLongTermSps + .numLongTermPics > 32
+            if .numLongTermSps > sps.numLongTermRefPicsSps or .numLongTermSps > 32
+            {
+                fail InvalidFormatError{"HEVC slice declares too many long-term reference pictures"}
+            }
+
+            if .numLongTermPics > 32 - .numLongTermSps
             {
                 fail InvalidFormatError{"HEVC slice declares too many long-term reference pictures"}
             }

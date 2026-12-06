@@ -90,6 +90,22 @@ private func assertInvalidDefaultReferences(payload: const [..] u8)
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
+// Long-term picture counts must be bounded before their sum is used to size or index arrays.
+#[Swag.TestTag("hevc.slice.long-term-count")]
+#test
+{
+    var reader: BitReader
+    reader.init([0xB0_u8, 0, 0, 0, 0x1F, 0xFF, 0xFF, 0xFF, 0xE0])
+
+    var sps: Hevc.Sps
+    sps.longTermRefPics        = true
+    sps.numLongTermRefPicsSps  = 2
+    var header:   Hevc.SliceHeader
+    var rejected: Swag.Error
+    discard catch header.readReferencePictureFields(&reader, &sps) as rejected
+    Swag.require(rejected.value() is Errors.InvalidFormatError)
+}
+
 // Every CTB can begin a slice segment, so its slice index must retain all picture-scale values.
 #[Swag.TestTag("stress")]
 #test

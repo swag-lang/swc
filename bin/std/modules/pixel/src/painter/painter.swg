@@ -289,10 +289,12 @@ struct BrushBinding
 union CommandOp(CommandId)
 {
     case .Clear:                                       clear:           struct{ color: Color }
-    case .DrawTriangles:                               drawTriangles:   TriangleBatch
+    // The vertex range recorded by this draw, for readers of the painter's command stream.
+    public case .DrawTriangles:                        drawTriangles:   TriangleBatch
     case .DrawScanFill:                                scanFill:        ScanFillBatch
     case .DrawScanClip:                                scanClip:        struct{ first, end: u64 }
-    case .Transform:                                   transform:       struct{ tr: Transform2 }
+    // The transform recorded for subsequent drawing commands.
+    public case .Transform:                            transform:       struct{ tr: Transform2 }
     case .SetClippingRect:                             clippingRect:    struct{ rect: Math.Rectangle }
     case .StartClippingRegion, .SetClippingRegionMode: clippingRegion:  struct{ mode: ClippingMode }
     case .UpdateFont:                                  font:            struct{ fontRef: *Font }

@@ -1022,6 +1022,14 @@ ms with a maximum per-sample difference of one level.
   FFmpeg and libvpx, and 70 native Release tests pass with one and two workers.
   Late entropy failures in either column preserve the previous reference and
   permit an exact retry.
+- Landed: error-resilient lossless Profile 0 inter pictures can add 4 by 4
+  residuals to zero-motion predictions from one unscaled LAST reference. Two
+  libvpx clips and a directed coefficient-update clip match all 188,640
+  visible samples against FFmpeg 9.1 and libvpx 1.15.0. All-skip pictures and
+  coded blocks without coefficients reuse their plane storage. The existing
+  compact resilient path changes by +2.84% CPU against 5.21% A/A drift, with
+  identical planes and reference storage. Late truncation preserves the old
+  reference and permits an exact retry.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

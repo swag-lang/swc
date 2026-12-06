@@ -320,3 +320,31 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     reject(PastPayload)
     reject(LargeFrame)
 }
+
+// Extraction preserves the value and cursor for every field width at every byte alignment.
+#test
+{
+    const Bytes    = [0xA7_u8, 0xC5, 0xF0, 0x19, 0x87]
+    const BitCount = cast(u64, Bytes.count) * 8
+    for start in BitCount + 1
+    {
+        var expected: u32
+        for width in Math.min(32_u64, BitCount - start) + 1
+        {
+            if width
+            {
+                let bit = start + width - 1
+                expected = (expected << 1) | ((cast(u32, Bytes[bit / 8]) >> (7 - (bit & 7))) & 1)
+            }
+
+            var reader = Vp9.BitReader{bytes: Bytes, position: start}
+            let value  = expect reader.read(cast(u32, width))
+            Swag.require(value == expected and reader.position == start + width)
+        }
+    }
+
+    var reader = Vp9.BitReader{bytes: Bytes, position: BitCount - 1}
+    var outcome: Swag.Error
+    discard catch reader.read(2) as outcome
+    Swag.require(outcome.value() is InvalidFormatError and reader.position == BitCount - 1)
+}

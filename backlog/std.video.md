@@ -597,6 +597,10 @@ ms with a maximum per-sample difference of one level.
   reference slots resolve geometry and show-existing identity before a caller refreshes them.
   The libvpx alt-reference fixture matches all 26 coded packet sizes from FFmpeg's superframe
   splitter and all 24 displayed dimensions from FFprobe. A separate fixture covers show-existing.
+- Evidence: extracting bounded fields a byte at a time gives 15.45% lower paired CPU time
+  in nine one-worker triplets of 6.5 million header parses. The same 26 coded fixture frames
+  preserve their checksum, with 8/9 wins and 3.28% median absolute A/A drift. The
+  Release 1186 tests cover fields of zero to 32 bits and the unchanged cursor on truncation.
 - Next: parse the remaining uncompressed syntax and the compressed header, then use the
   reference slots for pixel reconstruction through the existing picture/plane and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are

@@ -1,6 +1,7 @@
 #pragma once
 #include "Backend/Micro/MicroPass.h"
 #include "Support/Core/Result.h"
+#include <set>
 
 SWC_BEGIN_NAMESPACE();
 
@@ -27,6 +28,8 @@ public:
 
 private:
     bool vectorizeOnly_ = false;
+    // Headers of the loops this pass vectorized in the function at hand.
+    std::set<uint64_t> vectorizedHeaders_;
 };
 
 SWC_END_NAMESPACE();

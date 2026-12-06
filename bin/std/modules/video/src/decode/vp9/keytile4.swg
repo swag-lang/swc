@@ -1,4 +1,4 @@
-//! Format: VP9 lossless 8-bit 4:2:0 key pictures in one tile.
+//! Format: VP9 8-bit 4:2:0 key pictures with only 4x4 transforms in one tile.
 //! Role: Walks the tile partition tree and reconstructs intra predictions and residuals.
 //
 #global namespace Vp9
@@ -13,13 +13,14 @@ private struct KeyTileNeighbor
     mode: [2] IntraMode
 }
 
-private struct LosslessKeyTile
+private struct KeyTile4
 {
     reader:           RangeReader
     frame:            PlanarFrame
     layout:           KeyFrameLayout
     updates:          KeyProbabilityUpdates
     coefficientProbs: KeyCoefficientProbs4
+    quantizers:       [2] Quantizer4
     above:            Array!{KeyTileNeighbor}
     left:             Array!{KeyTileNeighbor}
     aboveHasResidual: [3] Array!{bool}
@@ -28,13 +29,16 @@ private struct LosslessKeyTile
     rows:             u32
 }
 
-impl LosslessKeyTile
+impl KeyTile4
 {
-    private mtd readPlane(data: [*] u8, stride, plane, x, y, columns, rows, width: u32, block: const *KeyBlockModes) fail
+    private mtd(Lossless: bool) readPlane(data: [*] u8, stride, plane, x, y, columns, rows, width: u32, block: const *KeyBlockModes) fail
     {
-        var above = .aboveHasResidual[plane].storage() + x
-        var left  = .leftHasResidual[plane].storage() + y
-        let start = data + cast(u64, y * 4) * stride + x * 4
+        const Scan = [0_u32, 1, 2, 0]
+        let chroma    = plane != 0
+        let quantizer = .quantizers[cast(u32, chroma)]
+        var above     = .aboveHasResidual[plane].storage() + x
+        var left      = .leftHasResidual[plane].storage() + y
+        let start     = data + cast(u64, y * 4) * stride + x * 4
         for row in rows
         {
             for column in columns
@@ -46,11 +50,19 @@ impl LosslessKeyTile
                 if not block.skip
                 {
                     var coefficients: [16] s32
-                    let context = cast(u32, above[column]) + cast(u32, left[row])
-                    endOfBlock = try readKeyCoefficients4(&.reader, &.coefficientProbs, plane != 0, context, coefficients.buffer)
+                    let context   = cast(u32, above[column]) + cast(u32, left[row])
+                    let transform = Lossless ? InverseTransform4.DctDct : keyTransform4(mode, chroma)
+                    endOfBlock = try readKeyCoefficients4(&.reader, &.coefficientProbs, chroma, Scan[cast(u32, transform)], context, coefficients.buffer)
                     if endOfBlock
                     {
-                        addLosslessResidual4(dst, stride, coefficients.buffer, endOfBlock)
+                        if Lossless
+                        {
+                            addLosslessResidual4(dst, stride, coefficients.buffer, endOfBlock)
+                        }
+                        else
+                        {
+                            addLossyResidual4(dst, stride, coefficients.buffer, quantizer, transform)
+                        }
                     }
                 }
 
@@ -60,7 +72,7 @@ impl LosslessKeyTile
         }
     }
 
-    private mtd readBlock(column, row, log2Width, log2Height: u32) fail
+    private mtd(Lossless: bool) readBlock(column, row, log2Width, log2Height: u32) fail
     {
         let above     = .above[column]
         let left      = .left[row]
@@ -71,10 +83,15 @@ impl LosslessKeyTile
         let columns = min(.columns - column, width)
         let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
 
-        // For lossless pictures the transform grid is always 4x4, including sub-8x8 modes.
-        try .readPlane(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, &block)
-        try .readPlane(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, &block)
-        try .readPlane(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
+        if not Lossless and block.transformSize
+        {
+            fail UnsupportedFormatError{"VP9 key picture reconstruction supports only 4x4 transforms"}
+        }
+
+        // The 4x4 transform grid also covers all four sub-8x8 luma modes.
+        try .readPlane!{Lossless}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, &block)
+        try .readPlane!{Lossless}(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, &block)
+        try .readPlane!{Lossless}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
 
         for x in column until column + columns
         {
@@ -87,7 +104,7 @@ impl LosslessKeyTile
         }
     }
 
-    mtd readPartition(column, row, log2Size: u32) fail
+    mtd(Lossless: bool) readPartition(column, row, log2Size: u32) fail
     {
         if column >= .columns or row >= .rows
         {
@@ -105,55 +122,60 @@ impl LosslessKeyTile
                                              hasBottom: hasBottom)
         if partition == .Split and half
         {
-            try .readPartition(column, row, log2Size - 1)
-            try .readPartition(column + half, row, log2Size - 1)
-            try .readPartition(column, row + half, log2Size - 1)
-            try .readPartition(column + half, row + half, log2Size - 1)
+            try .readPartition!{Lossless}(column, row, log2Size - 1)
+            try .readPartition!{Lossless}(column + half, row, log2Size - 1)
+            try .readPartition!{Lossless}(column, row + half, log2Size - 1)
+            try .readPartition!{Lossless}(column + half, row + half, log2Size - 1)
             return
         }
 
         let width  = log2Size - cast(u32, partition == .Vertical or partition == .Split)
         let height = log2Size - cast(u32, partition == .Horizontal or partition == .Split)
-        try .readBlock(column, row, width, height)
+        try .readBlock!{Lossless}(column, row, width, height)
         if half and partition == .Horizontal and hasBottom
         {
-            try .readBlock(column, row + half, width, height)
+            try .readBlock!{Lossless}(column, row + half, width, height)
         }
         else if half and partition == .Vertical and hasRight
         {
-            try .readBlock(column + half, row, width, height)
+            try .readBlock!{Lossless}(column + half, row, width, height)
         }
     }
 }
 
-func decodeLosslessKeyPicture(bytes: const [..] u8)->PlanarFrame fail
+func decodeKeyPicture4(bytes: const [..] u8)->PlanarFrame fail
 {
     let layout = try parseKeyFrameLayout(bytes)
     let header = layout.header
     if header.profile != 0 or
-       not layout.quantization.lossless or
        layout.loopFilter.level or
        layout.segmentation.enabled or
        layout.tileColumns != 1 or
        layout.tileRows != 1
     {
-        fail UnsupportedFormatError{"VP9 lossless key picture reconstruction needs one lossless 8-bit 4:2:0 tile without filtering or segmentation"}
+        fail UnsupportedFormatError{"VP9 key picture reconstruction needs one 8-bit 4:2:0 tile without filtering or segmentation"}
     }
 
     if header.width > 4096 or header.height > 4096
     {
-        fail UnsupportedFormatError{"VP9 lossless key picture exceeds 4096 samples per dimension"}
+        fail UnsupportedFormatError{"VP9 key picture exceeds 4096 samples per dimension"}
     }
 
     if header.colorSpace == 4 or header.colorSpace == 6
     {
-        fail UnsupportedFormatError{"VP9 lossless key picture reconstruction does not support this color space"}
+        fail UnsupportedFormatError{"VP9 key picture reconstruction does not support this color space"}
     }
 
     let compressedEnd = layout.compressedOffset + layout.compressedSize
-    let updates       = try readKeyProbabilityUpdates(bytes[layout.compressedOffset until compressedEnd], lossless: true)
-    var tile          = LosslessKeyTile{reader: (try startRangeReader(bytes[compressedEnd until bytes.count])),
-                                        layout: layout, updates: updates, coefficientProbs: keyCoefficientProbs4(&updates)}
+    let updates       = try readKeyProbabilityUpdates(bytes[layout.compressedOffset until compressedEnd], layout.quantization.lossless)
+    var tile          = KeyTile4{reader: (try startRangeReader(bytes[compressedEnd until bytes.count])),
+                                 layout: layout, updates: updates, coefficientProbs: keyCoefficientProbs4(&updates)}
+    if not layout.quantization.lossless
+    {
+        tile.quantizers[0] = keyQuantizer4(&layout.quantization, false)
+        tile.quantizers[1] = keyQuantizer4(&layout.quantization, true)
+    }
+
     tile.columns = (header.width + 7) / 8
     tile.rows    = (header.height + 7) / 8
     tile.above.resize(tile.columns)
@@ -173,7 +195,14 @@ func decodeLosslessKeyPicture(bytes: const [..] u8)->PlanarFrame fail
     {
         for column in (tile.columns + 7) / 8
         {
-            try tile.readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            if layout.quantization.lossless
+            {
+                try tile.readPartition!{true}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            }
+            else
+            {
+                try tile.readPartition!{false}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            }
         }
     }
 

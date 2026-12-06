@@ -83,20 +83,32 @@ private func readCoefficientMagnitude(reader: *RangeReader, pivot: u8, energy: [
     return Minimum[category] + value
 }
 
-func readKeyCoefficients4(reader: *RangeReader, probabilities: const *KeyCoefficientProbs4, chroma: bool, initialContext: u32, coefficients: [*] s32)->u32 fail
+func readKeyCoefficients4(reader: *RangeReader, probabilities: const *KeyCoefficientProbs4, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
 {
-    const Scan = [0_u32, 4, 1, 5, 8, 2, 12, 9, 3, 6, 13, 10, 7, 14, 11, 15]
     const Band = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5]
-    const Neighbors: [16, 2] u8 = [[0, 0], [0, 0], [0, 0], [1, 4], [4, 4], [1, 1], [8, 8], [5, 8],
-                                   [2, 2], [2, 5], [9, 12], [6, 9], [3, 6], [10, 13], [7, 10], [11, 14]]
+
+    // Each entry contains the raster position followed by the two energy neighbors.
+    const Scan: [3, 16, 3] u8 = [
+        [[0, 0, 0], [4, 0, 0], [1, 0, 0], [5, 1, 4],
+         [8, 4, 4], [2, 1, 1], [12, 8, 8], [9, 5, 8],
+         [3, 2, 2], [6, 2, 5], [13, 9, 12], [10, 6, 9],
+         [7, 3, 6], [14, 10, 13], [11, 7, 10], [15, 11, 14]],
+        [[0, 0, 0], [1, 0, 0], [4, 0, 0], [2, 1, 1],
+         [5, 4, 4], [3, 2, 2], [6, 5, 5], [8, 4, 4],
+         [9, 8, 8], [7, 6, 6], [12, 8, 8], [10, 9, 9],
+         [13, 12, 12], [11, 10, 10], [14, 13, 13], [15, 14, 14]],
+        [[0, 0, 0], [4, 0, 0], [8, 4, 4], [1, 0, 0],
+         [12, 8, 8], [5, 1, 1], [9, 5, 5], [2, 1, 1],
+         [13, 9, 9], [6, 2, 2], [10, 6, 6], [3, 2, 2],
+         [7, 3, 3], [14, 10, 10], [11, 7, 7], [15, 11, 11]]]
     Swag.assert(initialContext <= 2)
     let plane        = cast(u32, chroma)
     var energy: [16] u8
     var afterNonzero = true
     for index in 16_u32
     {
-        let position = Scan[index]
-        let context  = index ? (1 + cast(u32, energy[Neighbors[index, 0]]) + energy[Neighbors[index, 1]]) / 2 : initialContext
+        let position = Scan[scan, index, 0]
+        let context  = index ? (1 + cast(u32, energy[Scan[scan, index, 1]]) + energy[Scan[scan, index, 2]]) / 2 : initialContext
         let band     = Band[index]
         if afterNonzero and not (try reader.read(probabilities.values[plane, band, context, 0]))
         {

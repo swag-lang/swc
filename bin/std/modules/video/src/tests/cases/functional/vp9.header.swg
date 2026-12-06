@@ -571,7 +571,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    let frame  = expect Vp9.decodeLosslessKeyPicture(packet)
+    let frame  = expect Vp9.decodeKeyPicture4(packet)
     Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
     Swag.require(frame.strideLuma == 144 and frame.strideChroma == 72)
 
@@ -585,7 +585,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    let frame  = expect Vp9.decodeLosslessKeyPicture(packet)
+    let frame  = expect Vp9.decodeKeyPicture4(packet)
     Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
     let packed = packedVp9Frame(&frame)
     Swag.require(packed.count == 9216)
@@ -597,7 +597,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-odd.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    let frame  = expect Vp9.decodeLosslessKeyPicture(packet)
+    let frame  = expect Vp9.decodeKeyPicture4(packet)
     Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
     let packed = packedVp9Frame(&frame)
     Swag.require(packed.count == 15107)
@@ -612,7 +612,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     var trueMotion: Array!{u8}
     trueMotion.add(neutralPacket[until 20])
     trueMotion.add([0x45_u8, 0xC0, 0])
-    let frame  = expect Vp9.decodeLosslessKeyPicture(trueMotion.toSlice())
+    let frame  = expect Vp9.decodeKeyPicture4(trueMotion.toSlice())
     let packed = packedVp9Frame(&frame)
     Swag.require(packed.count == 96)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5B3795C320E8CCC8503161BB5ED3C33D")
@@ -624,18 +624,51 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let fourTiles      = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
     let fourTilePacket = expect ivfPacket(fourTiles.toSlice(), 0)
     var outcome: Swag.Error
-    discard catch Vp9.decodeLosslessKeyPicture(fourTilePacket) as outcome
+    discard catch Vp9.decodeKeyPicture4(fourTilePacket) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    discard catch Vp9.decodeLosslessKeyPicture(packet[until 130]) as outcome
+    discard catch Vp9.decodeKeyPicture4(packet[until 130]) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
-    discard catch Vp9.decodeLosslessKeyPicture(packet[until packet.count / 2]) as outcome
+    discard catch Vp9.decodeKeyPicture4(packet[until packet.count / 2]) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     let cropped    = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let cropPacket = expect ivfPacket(cropped.toSlice(), 0)
-    discard catch Vp9.decodeLosslessKeyPicture(cropPacket[until 21]) as outcome
+    discard catch Vp9.decodeKeyPicture4(cropPacket[until 21]) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
+}
+
+// Chroma uses DCT and the four luma transforms use all four combinations of DCT and ADST.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture4(packet)
+    Swag.require(frame.isValid() and frame.width == 8 and frame.height == 8)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 96)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "20D8BEF1967A3B622CACC08908975996")
+}
+
+// A picture spanning multiple superblocks exercises compressed probability updates and mode contexts.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4-texture.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture4(packet)
+    Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 9216)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "CB9C5450A7FB61DF3E8B8D75A9744551")
+}
+
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx8.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    var outcome: Swag.Error
+    discard catch Vp9.decodeKeyPicture4(packet) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
 }

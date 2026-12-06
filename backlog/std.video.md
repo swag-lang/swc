@@ -700,9 +700,14 @@ ms with a maximum per-sample difference of one level.
   high-entropy fixture takes 1,319.52 versus 1,038.28 microseconds, with a paired
   difference of +24.66% against 2.78% drift. The mixed batch uses 298.79 versus
   268.13 microseconds of process CPU per frame with matching decoded checksums.
-- Next: apply quantization and lossy transforms, then complete inter-picture syntax and use
-  the reference slots through the existing picture/plane and seek contract. Keep unsupported
-  intra-only paths rejected until their parsing and reference behavior are covered.
+- Evidence: the same path now reads quantized coefficients and reconstructs unfiltered
+  8-bit 4:2:0 key pictures using 4 by 4 DCT and ADST combinations. An 8 by 8 libvpx fixture
+  exercises all four transform combinations, and a 96 by 64 fixture exercises updated
+  probabilities on textured input. Their 96 and 9,216 visible samples match FFmpeg.
+  The 25 focused native Release tests pass, including rejection of an 8 by 8 transform.
+- Next: add larger transforms, loop filtering and segmentation, then complete inter-picture
+  syntax and use the reference slots through the existing picture/plane and seek contract.
+  Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.
   Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the

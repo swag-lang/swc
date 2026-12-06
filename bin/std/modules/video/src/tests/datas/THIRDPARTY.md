@@ -1071,6 +1071,35 @@ all 15,107 source samples with MD5 `dc1cb4b959f404a2fef1446ce2410345`.
 The IVF is 15,979 bytes, SHA-256
 `d0abc618c703bb25c663a5f58dea16c0289cf63cb6f90e104ee8ca1e1ccb0d71`.
 
+`vp9-profile0-lossy-tx4.ivf` and `vp9-profile0-lossy-tx4-texture.ivf` are single
+Profile 0 key pictures from the libvpx 1.15.0 software encoder. Both use `VPX_Q`
+with minimum, maximum and CQ quantizers set to 7, one worker, no lag, `cpu-used=0`,
+`VPX_DL_GOOD_QUALITY`, and a forced key picture. Adaptive quantization is disabled
+and `VP9E_SET_DISABLE_LOOPFILTER` is set to 2. FFmpeg identifies base quantizer
+index 28, one tile and filter level zero for both files.
+
+The 8×8 source uses four 4×4 luma cells with DC levels `[141,88,188,155]` and
+multipliers `[6,3,2,4]`, in raster order. Each luma sample is
+`(cellDc + ((3*x) xor (5*y))*cellMultiplier) mod 256`. The 96×64 source uses the
+same formula, with all DC levels sampled from `[20,230]` and then all multipliers
+from `[1,7]` using Python `random.Random(12)`. For both sources, the same random
+stream supplies the Cb then Cr samples from `[32,223]` after those luma cell
+parameters. Both use planar `yuv420p`.
+
+- `vp9-profile0-lossy-tx4.ivf` is 163 bytes, SHA-256
+  `6c9ab43904098a087533c459cbfb0046a112fd2374a8054906a9896847120bfe`.
+  The four 4×4 luma blocks use all four combinations of DCT and ADST. Strict
+  FFmpeg raw YUV MD5 is `20d8bef1967a3b622cacc08908975996` for all 96 samples.
+- `vp9-profile0-lossy-tx4-texture.ivf` is 6,669 bytes, SHA-256
+  `99a7bd052ccaaf9f24cfb133242aa4cb7732b6e18e5d71c557225babee08eb89`.
+  The picture selects only 4×4 transforms and uses a 161-byte compressed header.
+  Strict FFmpeg raw YUV MD5 is `cb9c5450a7fb61df3e8b8d75a9744551` for all 9,216 samples.
+
+`vp9-profile0-lossy-tx8.ivf` uses the same encoder controls with quantizers set to
+8. The 8×8 input uses the Y, Cb and Cr formulas of the lossless odd fixture. Its
+luma block selects an 8×8 transform. The IVF is 108 bytes, SHA-256
+`411001898b973d6125b291be51856d97bba28bb206f2464e3fc9d9ac3484a769`.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

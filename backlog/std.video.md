@@ -1045,6 +1045,14 @@ ms with a maximum per-sample difference of one level.
   61.85% at four. Swag/FFmpeg 9.1 elapsed medians are 11.746/10.416,
   6.559/5.578 and 4.402/3.199 ms per picture. Four-worker process CPU
   rises 7.99% relative to one worker, against 4.38% A/A drift.
+- Landed: for large multicolumn Profile 0 keys, one job filters the two chroma
+  planes while the decoder filters luma. Each plane retains its own edge order.
+  After seven two-worker Release brackets, elapsed time falls 13.68% on the
+  varying segment-filter fixture and 6.49% on the dense two-column fixture.
+  The Swag and FFmpeg 9.1 elapsed medians are 0.734/0.387 and 3.793/3.466 ms
+  per picture. Process CPU changes by +5.85% and −4.58% respectively. The
+  dense four-column, filter-disabled and one-worker controls stay within
+  their repeat-run drift. Padded planes and all reference fixtures stay exact.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

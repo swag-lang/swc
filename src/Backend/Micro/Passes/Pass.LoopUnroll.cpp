@@ -1621,7 +1621,7 @@ namespace
             emit(MicroInstrOpcode::JumpCond, args);
         };
         const auto emitAddress = [&](MicroReg dst, const MicroInstrOperand* access, uint8_t baseIndex, uint8_t indexIndex) {
-            MicroInstrOperand args[7] = {};
+            MicroInstrOperand args[8] = {};
             args[0].reg               = dst;
             args[1].reg               = access[baseIndex].reg;
             args[2].reg               = access[indexIndex].reg;
@@ -2980,7 +2980,7 @@ namespace
             emit(MicroInstrOpcode::LoadRegImm, args);
         };
         const auto emitLea = [&](MicroReg dst, MicroReg base, MicroReg index, uint64_t scale, int64_t disp) {
-            MicroInstrOperand args[7] = {};
+            MicroInstrOperand args[8] = {};
             args[0].reg               = dst;
             args[1].reg               = base;
             args[2].reg               = index;

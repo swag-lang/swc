@@ -1,8 +1,8 @@
 #global private
 using Swag
 
-// Moving cache entries leaves copied pointers valid, while pointers to their slots
-// still become stale. Opaque accessors must preserve that distinction.
+// Field-only writes preserve borrowed slots, while relocating entries invalidates them.
+// Opaque accessors must preserve that distinction.
 
 struct BorrowFieldEntry { value: maybe *s32; marker: s32 }
 struct BorrowFieldCache
@@ -64,6 +64,20 @@ impl BorrowFieldCache
     Swag.require(first == ref value and deref unwrap first == 33)
 }
 
+#test
+{
+    var value = 34
+    var cache: BorrowFieldCache
+    cache.reserve(1)
+    cache.set(ref value)
+
+    let entry = unwrap cache.entry()
+    let slot  = ref entry.marker
+    cache.set(ref value)
+    Swag.require(deref slot == 7)
+    Swag.require(borrowFieldAllowForwardedSlotAcrossSet(ref cache, ref value) == 7)
+}
+
 #[Swag.NoInline]
 func borrowFieldIdentity(value: maybe *s32)->maybe *s32 => value
 
@@ -96,6 +110,14 @@ func borrowFieldRejectForwardedSlot(cache: *BorrowFieldCache)->s32
     let entry = unwrap cache.entry()
     let slot  = borrowFieldIdentity(ref entry.marker)
     cache.reserve(2)     // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return deref unwrap slot
+}
+
+func borrowFieldAllowForwardedSlotAcrossSet(cache: *BorrowFieldCache, value: *s32)->s32
+{
+    let entry = unwrap cache.entry()
+    let slot  = borrowFieldIdentity(ref entry.marker)
+    cache.set(value)
     return deref unwrap slot
 }
 

@@ -159,6 +159,59 @@ SWC_TEST_BEGIN(FrameCompact_StraddlingAccessKeepsFrame)
 }
 SWC_TEST_END()
 
+// An indexed frame access can reach neighboring locals, so compaction cannot move their slots.
+SWC_TEST_BEGIN(FrameCompact_DynamicFrameIndexKeepsFrame)
+{
+    SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 16}, FrameLocal{.offset = 0x10, .size = 8}};
+    declareLocals(ctx, function, locals, 0x20);
+
+    constexpr MicroReg index = MicroReg::virtualIntReg(2);
+    constexpr MicroReg value = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+    const MicroInstrRef entryRef = emitFrameEntry(builder, 0x20);
+    builder.emitLoadRegImm(index, ApInt(2, 64), MicroOpBits::B64);
+    builder.emitLoadAmcRegMem(value, MicroOpBits::B64, K_FRAME, index, 8, 0, MicroOpBits::B64);
+    const MicroInstrRef loadRef    = builder.instructions().lastInstructionRef();
+    const MicroInstrRef releaseRef = emitFrameExit(builder, 0x20);
+
+    SWC_RESULT(runFrameCompactPass(builder, function));
+    if (displacementOf(builder, entryRef) != 0x20 || displacementOf(builder, releaseRef) != 0x20)
+        return Result::Error;
+    if (builder.instructions().ptr(loadRef)->op != MicroInstrOpcode::LoadAmcRegMem)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// An indexed local address can cross into another frame region, even when the first two
+// elements share the same region.
+SWC_TEST_BEGIN(FrameCompact_DynamicTrackedIndexKeepsFrame)
+{
+    SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 16}, FrameLocal{.offset = 0x10, .size = 8}};
+    declareLocals(ctx, function, locals, 0x20);
+
+    constexpr MicroReg address = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(4);
+    MicroBuilder       builder(ctx);
+    const MicroInstrRef entryRef = emitFrameEntry(builder, 0x20);
+    builder.emitLoadAddressRegMem(address, K_FRAME, 0x0, MicroOpBits::B64);
+    builder.emitLoadRegImm(index, ApInt(2, 64), MicroOpBits::B64);
+    builder.emitLoadAmcRegMem(value, MicroOpBits::B64, address, index, 8, 0, MicroOpBits::B64);
+    const MicroInstrRef loadRef    = builder.instructions().lastInstructionRef();
+    const MicroInstrRef releaseRef = emitFrameExit(builder, 0x20);
+
+    SWC_RESULT(runFrameCompactPass(builder, function));
+    if (displacementOf(builder, entryRef) != 0x20 || displacementOf(builder, releaseRef) != 0x20)
+        return Result::Error;
+    if (builder.instructions().ptr(loadRef)->op != MicroInstrOpcode::LoadAmcRegMem)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // Outgoing argument slots below the frame keep their stack-pointer displacement; a local
 // read through the moved stack pointer follows its object.
 SWC_TEST_BEGIN(FrameCompact_CallAreaBelowFrameStays)

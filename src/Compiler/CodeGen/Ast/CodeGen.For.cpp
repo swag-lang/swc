@@ -8,6 +8,7 @@
 #include "Compiler/CodeGen/Core/CodeGenMemoryHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenReferenceHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenSafety.h"
+#include "Compiler/CodeGen/Core/CodeGenFunctionHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenTypeHelpers.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Ast/Sema.Loop.h"
@@ -285,6 +286,17 @@ namespace
         builder.emitCmpRegReg(loopState.indexReg, upperReg, opBits);
         const auto cpuCond = loopState.inclusive ? CodeGenCompareHelpers::greaterCond(loopState.unsignedCmp) : CodeGenCompareHelpers::greaterEqualCond(loopState.unsignedCmp);
         builder.emitJumpToLabel(cpuCond, MicroOpBits::B32, loopState.doneLabel);
+
+        if (semaPayload->lateGuardSymbol && semaPayload->lateGuardReadRef.isValid())
+        {
+            const CodeGenNodePayload storagePayload = CodeGenFunctionHelpers::resolveStoredVariablePayload(codeGen, *semaPayload->lateGuardSymbol);
+            SWC_RESULT(CodeGenSafety::emitLateReadCheck(codeGen,
+                                                        codeGen.node(semaPayload->lateGuardReadRef),
+                                                        storagePayload.reg,
+                                                        semaPayload->lateGuardSymbol->typeRef(),
+                                                        semaPayload->lateGuardReadRef,
+                                                        /*force*/ true));
+        }
 
         if (loopState.indexSym != nullptr)
             emitLoopVariablePayload(codeGen, *loopState.indexSym, loopState.indexReg);

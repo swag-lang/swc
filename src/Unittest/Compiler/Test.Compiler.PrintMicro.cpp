@@ -127,9 +127,9 @@ namespace Inner { func addTwo(value: s32)->s32 => value + 2 }
         return lines;
     }
 
-    // The first loop of one function's listing: the lines between a label and the conditional
-    // jump back to it. Counts the reads through a plain base-plus-offset memory operand in that
-    // body; an element access uses the indexed addressing form and is not counted.
+    // The loops of one function's listing: the lines between a label and the conditional jump
+    // back to it. Counts reads through a plain base-plus-offset memory operand in each body; an
+    // element access uses the indexed addressing form and is not counted.
     struct ListingLoop
     {
         bool   found       = false;
@@ -163,7 +163,6 @@ namespace Inner { func addTwo(value: s32)->s32 => value + 2 }
                 if (lines[i].body.starts_with("load_reg_mem") || lines[i].body.starts_with("op_binary_reg_mem"))
                     loop.memoryReads++;
             }
-            return loop;
         }
 
         return loop;
@@ -384,6 +383,56 @@ func fillRangeDynamic(lower: s32)->u32
 }
 
 #[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
+func fillRangeUnsigned(lower: u32)->u32
+{
+    var values: [4] u32
+    for index in lower until 4 {
+        values[index] = 1
+    }
+    return values[3]
+}
+
+#[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
+func fillRangeByteUpper(lower: u8, upper: u8)->u32
+{
+    var values: [255] u32
+    for index in lower until upper {
+        values[index] = 1
+    }
+    return values[254]
+}
+
+#[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
+func fillRangeByteUpperShort(upper: u8)->u32
+{
+    var values: [254] u32
+    for index in 0_u8 until upper {
+        values[index] = 1
+    }
+    return values[0]
+}
+
+#[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
+func fillRangeByteUpperInclusive(upper: u8)->u32
+{
+    var values: [255] u32
+    for index in 0_u8 to upper {
+        values[index] = 1
+    }
+    return values[0]
+}
+
+#[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
+func fillRangeByteUpperInclusiveWide(upper: u8)->u32
+{
+    var values: [256] u32
+    for index in 0_u8 to upper {
+        values[index] = 1
+    }
+    return values[254]
+}
+
+#[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
 func fillRangeOverlong()->u32
 {
     var values: [4] u32
@@ -427,6 +476,16 @@ func fillRangeMutable()->u32
     Swag.assert(fillRangeExactly() == 1)
     Swag.assert(fillRangeInclusive() == 1)
     Swag.assert(fillRangeDynamic(0) == 1)
+    Swag.assert(fillRangeUnsigned(0) == 1)
+    Swag.assert(fillRangeUnsigned(3) == 1)
+    Swag.assert(fillRangeUnsigned(4) == 0)
+    Swag.assert(fillRangeByteUpper(0, 0) == 0)
+    Swag.assert(fillRangeByteUpper(0, 1) == 0)
+    Swag.assert(fillRangeByteUpper(0, 254) == 0)
+    Swag.assert(fillRangeByteUpper(0, 255) == 1)
+    Swag.assert(fillRangeByteUpperShort(254) == 1)
+    Swag.assert(fillRangeByteUpperInclusive(254) == 1)
+    Swag.assert(fillRangeByteUpperInclusiveWide(254) == 1)
 }
 )";
 
@@ -435,7 +494,7 @@ func fillRangeMutable()->u32
     fs::remove_all(directory, ec);
 
     PrintMicroRun          run;
-    const std::string_view requests[] = {"fillExactly:post-emit", "fillDynamic:post-emit", "fillRangeExactly:post-emit", "fillRangeInclusive:post-emit", "fillRangeDynamic:post-emit", "fillRangeOverlong:post-emit", "fillRangeNegative:post-emit", "fillRangeMutable:post-emit"};
+    const std::string_view requests[] = {"fillExactly:post-emit", "fillDynamic:post-emit", "fillRangeExactly:post-emit", "fillRangeInclusive:post-emit", "fillRangeDynamic:post-emit", "fillRangeUnsigned:post-emit", "fillRangeByteUpper:post-emit", "fillRangeByteUpperShort:post-emit", "fillRangeByteUpperInclusive:post-emit", "fillRangeByteUpperInclusiveWide:post-emit", "fillRangeOverlong:post-emit", "fillRangeNegative:post-emit", "fillRangeMutable:post-emit"};
     SWC_RESULT(runPrintMicro(ctx, run, directory, SOURCE, "devmode", requests));
     fs::remove_all(directory, ec);
 
@@ -444,21 +503,33 @@ func fillRangeMutable()->u32
     const size_t rangeExactCalls     = occurrencesInListing(run.output, "fillRangeExactly", "call ");
     const size_t rangeInclusiveCalls = occurrencesInListing(run.output, "fillRangeInclusive", "call ");
     const size_t rangeDynamicCalls   = occurrencesInListing(run.output, "fillRangeDynamic", "call ");
+    const size_t rangeUnsignedCalls  = occurrencesInListing(run.output, "fillRangeUnsigned", "call ");
+    const size_t rangeByteUpperCalls = occurrencesInListing(run.output, "fillRangeByteUpper", "call ");
+    const size_t rangeByteShortCalls = occurrencesInListing(run.output, "fillRangeByteUpperShort", "call ");
+    const size_t rangeByteInclCalls  = occurrencesInListing(run.output, "fillRangeByteUpperInclusive", "call ");
+    const size_t rangeByteInclWideCalls = occurrencesInListing(run.output, "fillRangeByteUpperInclusiveWide", "call ");
     const size_t rangeOverlongCalls  = occurrencesInListing(run.output, "fillRangeOverlong", "call ");
     const size_t rangeNegativeCalls  = occurrencesInListing(run.output, "fillRangeNegative", "call ");
     const size_t rangeMutableCalls   = occurrencesInListing(run.output, "fillRangeMutable", "call ");
     if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || exactCalls != 0 || dynamicCalls == 0 || dynamicCalls == SIZE_MAX ||
-        rangeExactCalls != 0 || rangeInclusiveCalls != 0 || rangeDynamicCalls == 0 || rangeDynamicCalls == SIZE_MAX ||
+        rangeExactCalls != 0 || rangeInclusiveCalls != 0 || rangeDynamicCalls == 0 || rangeDynamicCalls == SIZE_MAX || rangeUnsignedCalls != 0 ||
+        rangeByteUpperCalls != 0 || rangeByteUpperCalls == SIZE_MAX || rangeByteShortCalls == 0 || rangeByteShortCalls == SIZE_MAX || rangeByteInclCalls == 0 || rangeByteInclCalls == SIZE_MAX ||
+        rangeByteInclWideCalls != 0 || rangeByteInclWideCalls == SIZE_MAX ||
         rangeOverlongCalls == 0 || rangeOverlongCalls == SIZE_MAX || rangeNegativeCalls == 0 || rangeNegativeCalls == SIZE_MAX ||
         rangeMutableCalls == 0 || rangeMutableCalls == SIZE_MAX)
     {
         std::println(stderr,
-                     "[print micro loop bounds] exact {}, dynamic {}, exact range {}, inclusive range {}, dynamic range {}, overlong range {}, negative range {}, mutable range {} calls\n{}",
+                     "[print micro loop bounds] exact {}, dynamic {}, exact range {}, inclusive range {}, dynamic range {}, unsigned dynamic range {}, byte upper {}, short byte upper {}, inclusive byte upper {}, wide inclusive byte upper {}, overlong range {}, negative range {}, mutable range {} calls\n{}",
                      exactCalls,
                      dynamicCalls,
                      rangeExactCalls,
                      rangeInclusiveCalls,
                      rangeDynamicCalls,
+                     rangeUnsignedCalls,
+                     rangeByteUpperCalls,
+                     rangeByteShortCalls,
+                     rangeByteInclCalls,
+                     rangeByteInclWideCalls,
                      rangeOverlongCalls,
                      rangeNegativeCalls,
                      rangeMutableCalls,

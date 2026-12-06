@@ -3,8 +3,10 @@
 #include "Compiler/Parser/Ast/Ast.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Ast/Sema.Switch.h"
+#include "Compiler/Sema/Ast/Sema.Loop.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Core/NodePayload.h"
+#include "Compiler/Sema/Core/CodeGenLoweringPayload.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
@@ -253,6 +255,9 @@ namespace
         uint32_t conditionalDepth_ = 0; // operands that run on some paths only: and/or, ?:, orelse, Swag.assert
         uint32_t compileTimeDepth_ = 0; // compiler directives: not this function's runtime flow
         uint32_t memberNameDepth_  = 0; // the member named on the right of a member access
+
+        AstNodeRef loopLateReadCandidateRef_ = AstNodeRef::invalid();
+        AstNodeRef loopLateReadOwnerRef_     = AstNodeRef::invalid();
 
         uint32_t nodeCount_  = 0;
         uint32_t errorCount_ = 0;
@@ -848,6 +853,62 @@ namespace
             return static_cast<int32_t>(lateGlobals_.size() - 1);
         }
 
+        bool firstStatementCopiesLateGlobal(AstNodeRef bodyRef, AstNodeRef& readRef)
+        {
+            if (bodyRef.isInvalid())
+                return false;
+
+            const AstNode& body = sema_->node(resolve(bodyRef));
+            if (body.isNot(AstNodeId::EmbeddedBlock))
+                return false;
+
+            SmallVector<AstNodeRef> statements;
+            collectChildren(body, statements);
+            if (statements.empty())
+                return false;
+
+            const AstNodeRef firstRef = resolve(statements.front());
+            AstNodeRef       initRef;
+            const AstNode&   firstNode = sema_->node(firstRef);
+            if (firstNode.is(AstNodeId::SingleVarDecl))
+                initRef = resolve(firstNode.cast<AstSingleVarDecl>().nodeInitRef);
+            else if (firstNode.is(AstNodeId::AssignStmt))
+            {
+                const auto& assign = firstNode.cast<AstAssignStmt>();
+                if (tokenIdOf(firstNode, TokenId::Invalid) != TokenId::SymEqual)
+                    return false;
+
+                const AstNodeRef targetRef = resolve(assign.nodeLeftRef);
+                if (targetRef.isInvalid() || sema_->node(targetRef).isNot(AstNodeId::Identifier))
+                    return false;
+
+                const SymbolVariable* targetVariable = identifierVariable(targetRef);
+                if (!targetVariable || targetVariable->hasGlobalStorage())
+                    return false;
+
+                initRef = resolve(assign.nodeRightRef);
+            }
+            else
+                return false;
+
+            if (initRef.isInvalid() || SemaHelpers::isLateInitAccess(*sema_, initRef))
+                return false;
+
+            AstNodeRef globalReadRef = initRef;
+            if (sema_->node(initRef).is(AstNodeId::MemberAccessExpr))
+                globalReadRef = resolve(sema_->node(initRef).cast<AstMemberAccessExpr>().nodeLeftRef);
+
+            if (globalReadRef.isInvalid() || sema_->node(globalReadRef).isNot(AstNodeId::Identifier))
+                return false;
+
+            const SymbolVariable* symVar = identifierVariable(globalReadRef);
+            if (!symVar || !symVar->hasGlobalStorage() || !symVar->hasExtraFlag(SymbolVariableFlagsE::LateInit))
+                return false;
+
+            readRef = globalReadRef;
+            return true;
+        }
+
         // Only code certain to run, at runtime and in this function's own flow, proves a global set.
         bool provesLateGlobals() const
         {
@@ -928,6 +989,14 @@ namespace
             else if (provesLateGlobals())
             {
                 pendingLateGlobals_ |= bit;
+
+                if (ref == loopLateReadCandidateRef_ && loopLateReadOwnerRef_.isValid())
+                {
+                    auto& loopPayload = sema_->ensureSemaPayload<LoopSemaPayload>(loopLateReadOwnerRef_);
+                    loopPayload.lateGuardSymbol  = identifierVariable(ref);
+                    loopPayload.lateGuardReadRef = ref;
+                    SemaHelpers::ensureCodeGenLoweringPayload(*sema_, ref).lateReadGuardHoisted = true;
+                }
             }
 
             return true;
@@ -1380,12 +1449,15 @@ namespace
                 {
                     // Same layout, distinct ids (sema retags ForStmt in place).
                     AstNodeRef exprRef, whereRef, loopBodyRef;
+                    AstNodeRef firstLateReadRef = AstNodeRef::invalid();
                     if (node.is(AstNodeId::ForStmt))
                     {
                         const auto& forStmt = node.cast<AstForStmt>();
                         exprRef             = forStmt.nodeExprRef;
                         whereRef            = forStmt.nodeWhereRef;
                         loopBodyRef         = forStmt.nodeBodyRef;
+                        if (whereRef.isInvalid())
+                            firstStatementCopiesLateGlobal(loopBodyRef, firstLateReadRef);
                     }
                     else
                     {
@@ -1402,7 +1474,7 @@ namespace
                     walk(whereRef, state);
                     conditionalDepth_--;
 
-                    walkLoopBody(loopBodyRef, state, /*maySkip*/ true);
+                    walkLoopBody(loopBodyRef, state, /*maySkip*/ true, AstNodeRef::invalid(), node.is(AstNodeId::ForStmt) ? ref : AstNodeRef::invalid(), firstLateReadRef);
 
                     return FlowExit::Normal;
                 }
@@ -1857,7 +1929,7 @@ namespace
             return FlowExit::Jumped;
         }
 
-        FlowExit walkLoopBody(AstNodeRef bodyRef, FlowState& state, bool maySkip, AstNodeRef postRef = AstNodeRef::invalid())
+        FlowExit walkLoopBody(AstNodeRef bodyRef, FlowState& state, bool maySkip, AstNodeRef postRef = AstNodeRef::invalid(), AstNodeRef loopRef = AstNodeRef::invalid(), AstNodeRef firstLateReadRef = AstNodeRef::invalid())
         {
             // The loop condition has run before the first iteration and after the loop.
             commitLateGlobals(state);
@@ -1869,7 +1941,13 @@ namespace
             loopDepth_++;
 
             FlowState bodyState = state;
+            const AstNodeRef previousCandidateRef = loopLateReadCandidateRef_;
+            const AstNodeRef previousOwnerRef     = loopLateReadOwnerRef_;
+            loopLateReadCandidateRef_ = firstLateReadRef;
+            loopLateReadOwnerRef_     = loopRef;
             walk(bodyRef, bodyState);
+            loopLateReadCandidateRef_ = previousCandidateRef;
+            loopLateReadOwnerRef_     = previousOwnerRef;
             if (postRef.isValid())
                 walk(postRef, bodyState);
             commitLateGlobals(bodyState);

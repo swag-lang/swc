@@ -691,6 +691,9 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound barrier scans so long materialization runs stay affordable to reschedule.
         inline constexpr uint32_t K_MAX_SINK_DISTANCE = 96;
+
+        // [analysis-budget] Bound the operand chain followed to the consumer a tree ends in; exhaustion makes the chain's last member its root.
+        inline constexpr uint32_t K_MAX_TREE_DEPTH = 32;
     }
 
     namespace SlpVectorize

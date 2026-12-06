@@ -231,6 +231,55 @@ on MP4 or FFmpeg 7.1.5 on raw Annex B.
 | `ffmpeg-h264-bypass-cabac.mp4` | 6,977 | `92b56f4d378208eabcccdd794cb59adfee1db51a0d0194ba505c07be5ae6f261` |
 | `ffmpeg-h264-bypass-cavlc.h264` | 7,104 | `322a8e876f0fb273e6fd8bbb4d3c62e380b8aaaa077895cc682c5e04fcd30d5f` |
 
+### H.264 transform bypass with other chroma layouts
+
+FFmpeg 7.1.5 with libx264 encodes eight progressive pictures per layout. Monochrome
+and 4:4:4 are 53 × 37. The 4:2:2 sequence is 54 × 37. The generator writes one
+byte per sample, plane by plane within each picture, in Y, Cb and Cr order.
+
+For successive pictures use `phase = [0, 0, 1, 3, 5, 5, 7, 9]`. On each plane's
+grid set `column = x + phase` and use `(column // 16 + y // 16 + plane) % 4`
+to select `value` from the following expressions.
+
+- `2 * column`
+- `3 * y`
+- `13 * (column // 4) + 17 * (y // 5) + phase`
+- `8 * (column // 8) - 5 * (y // 4)`
+
+Store `16 + (value + 108 + plane * 29) % 220`. Number Y, Cb and Cr from zero.
+Apply the formula only to Y for monochrome. The 4:2:2 chroma planes are 27 × 37.
+
+For each layout use `gray` for 400, `yuv422p` for 422 and `yuv444p` for 444.
+Encode the Annex B fixture with `cabac=1` and the MP4 fixture with `cabac=0`.
+The commands use the corresponding `size`, `format`, `cabac` and output `stem`.
+
+```sh
+ffmpeg -v error -f rawvideo -pix_fmt "$format" -s "$size" -r 25 -i source.yuv \
+  -c:v libx264 -profile:v high444 -preset medium -qp 0 -pix_fmt "$format" -threads:v 1 \
+  -x264-params "cabac=$cabac:keyint=4:min-keyint=4:scenecut=0:bframes=0:8x8dct=1" \
+  -fflags +bitexact -f h264 "$stem.h264"
+ffmpeg -v error -f h264 -framerate 25 -i "$stem.h264" -c:v copy -movflags +faststart "$stem.mp4"
+```
+
+The synthetic source and encoded fixtures use the repository license. Native
+FFmpeg 9.1 reproduces the source bytes in both containers. The source-plane
+SHA-256 digests are listed here in layout order.
+
+| Layout | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Monochrome | 15,688 | `9b3f1e5b8847a503019167616c7e6d84fdf3c644d65a60fbfd33b042dcac17bf` |
+| 4:2:2 | 31,968 | `f1f8041cab1f0ee220d4622915a928e3fdd60842580c514dc240335a49751f43` |
+| 4:4:4 | 47,064 | `4ef01c0a3b4bbd8b7f0b49afffc92127f3f5fb76c4be35c8ff45580d6b04e309` |
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-bypass-400-cabac.h264` | 2,768 | `df33f99637083c7685d7e25b0bf0abd144d8f585f396111f51f10e9401399520` |
+| `ffmpeg-h264-bypass-400-cavlc.mp4` | 4,334 | `7f0a7df7332e79dd75aad911cea5f40a438edc5dc73e3797dc09f63bbb15e276` |
+| `ffmpeg-h264-bypass-422-cabac.h264` | 8,926 | `f41561f28cb3a052ac7468fca6f768e7984397f2dd5d83946ed2840372ff3cd3` |
+| `ffmpeg-h264-bypass-422-cavlc.mp4` | 12,231 | `f01e95e67e736a7dceb72e27d7332317fe171af96bcd364e9b1b0cfb9486e1cb` |
+| `ffmpeg-h264-bypass-444-cabac.h264` | 8,595 | `93da9389559e9c4592d6933b4ecb2236923591b6cb809295beba09d7b054f262` |
+| `ffmpeg-h264-bypass-444-cavlc.mp4` | 11,721 | `57fbdf7ef9758615ddf7b169e62ca947277123ae4924aa682a438f93ffa2f102` |
+
 
 The fixture and reference use the same license as this repository.
 

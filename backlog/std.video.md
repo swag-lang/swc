@@ -461,6 +461,14 @@ ms with a maximum per-sample difference of one level.
   paths grows `combinePrediction` from 1,506 to 2,302 bytes. Main10 4K CPU time
   changes by +3.08% in seven brackets with 12.70% median absolute control drift.
   Keep this HEVC use out of production.
+- Landed: dense 16×16 and 32×32 inverse DCTs share even and odd basis sums
+  between reflected samples in both passes. Original rounding and clipping remain.
+  The dense kernel CPU times fall 45.72% and 52.91% in 21 paired runs, with
+  2.05% and 4.42% A/A drift. On Main12 Bus, seven one-worker brackets show 6.50%
+  less CPU against 2.86% A/A, with Swag/FFmpeg 9.1 taking 17.73/23.17 ms per
+  picture. The synthetic and sparse camera results are within their controls.
+  All 330 packed pictures match FFmpeg, including Main12 4:2:2 and 4:4:4, and
+  the current compiler passes 87 focused native Release tests.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

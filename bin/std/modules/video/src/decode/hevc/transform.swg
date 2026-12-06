@@ -43,6 +43,94 @@ private func coefficientPair(first, second: s16)->Simd.S16x8
     return cast #bit(Simd.S16x8, Simd.splat(packed))
 }
 
+private struct TransformSums
+{
+    low, high: Simd.S32x4
+}
+
+// Accumulates one parity for eight consecutive samples, two basis rows at a time.
+#[Swag.Inline]
+private func accumulateHalfRow(matrix: const [*] s16, samples: const [*] s16, size, basisStride, sample, activeBasis: u32)->TransformSums
+{
+    var low = Simd.splat(0_s32)
+    var high = Simd.splat(0_s32)
+    var remaining = activeBasis
+    while remaining
+    {
+        let first = Math.trailingZeros(remaining)
+        remaining &= remaining - 1
+        var second = first
+        var secondValue = 0_s16
+        if remaining
+        {
+            second = Math.trailingZeros(remaining)
+            secondValue = samples[second * size]
+            remaining &= remaining - 1
+        }
+
+        let rowA = cast #bit(Simd.U16x8, Simd.load(matrix + first * basisStride + sample))
+        let rowB = cast #bit(Simd.U16x8, Simd.load(matrix + second * basisStride + sample))
+        let values = coefficientPair(samples[first * size], secondValue)
+        low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(rowA, rowB)), values)
+        high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(rowA, rowB)), values)
+    }
+
+    return {low, high}
+}
+
+// Reflected samples share the even basis and negate the odd basis. Compute each
+// basis sum once for both sides, then restore raster order before storing.
+#[Swag.NoInline]
+private func inverseTransformSymmetricRows(residual: [*] s32, matrix: const [*] s16, intermediate: const [*] s16, size, step, bdShift, activeColumns: u32)
+{
+    const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
+    let rounding = 1_s32 << (bdShift - 1)
+    let even = activeColumns & 0x55555555
+    let odd  = activeColumns & 0xAAAAAAAA
+    let basisStride = step * 32
+    for y in size
+    {
+        let out = residual + y * size
+        var sample = 0_u32
+        while sample < size / 2
+        {
+            let mirror = size - sample - 8
+            let a = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, even)
+            let b = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, odd)
+            Simd.store(out + sample, (a.low + b.low + rounding) >> bdShift)
+            Simd.store(out + sample + 4, (a.high + b.high + rounding) >> bdShift)
+            Simd.store(out + mirror, Simd.permute((a.high - b.high + rounding) >> bdShift, Reverse))
+            Simd.store(out + mirror + 4, Simd.permute((a.low - b.low + rounding) >> bdShift, Reverse))
+            sample += 8
+        }
+    }
+}
+
+// Stores a dense first-pass column from its even and odd sums. Clipping is
+// after rounding at each output, including the reflected half.
+#[Swag.NoInline]
+private func inverseTransformSymmetricColumn(intermediate: [*] s16, matrix: const [*] s16, coefficients: const [*] s16, size, step, activeRows: u32)
+{
+    const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
+    let even = activeRows & 0x55555555
+    let odd  = activeRows & 0xAAAAAAAA
+    let basisStride = step * 32
+    var sample = 0_u32
+    while sample < size / 2
+    {
+        let mirror = size - sample - 8
+        let a = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, even)
+        let b = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, odd)
+        let low  = (a.low + b.low + 64) >> 7
+        let high = (a.high + b.high + 64) >> 7
+        let reverseHigh = Simd.permute((a.high - b.high + 64) >> 7, Reverse)
+        let reverseLow  = Simd.permute((a.low - b.low + 64) >> 7, Reverse)
+        Simd.store(intermediate + sample, Simd.packSigned(low, high))
+        Simd.store(intermediate + mirror, Simd.packSigned(reverseHigh, reverseLow))
+        sample += 8
+    }
+}
+
 // Predictions and final samples are at most 4095. A residual outside signed
 // 16 bits already clips to an endpoint after adding any valid prediction.
 #[Swag.Inline]
@@ -420,12 +508,19 @@ impl Decoder
             activeColumns &= activeColumns - 1
 
             let column = x * size
+            let rowMask = .coefficientRows[x]
+            if Swag.countOnes(rowMask) >= 6
+            {
+                inverseTransformSymmetricColumn(&intermediate[column], matrix, &.coefficients[x], size, step, rowMask)
+                continue
+            }
+
             var sample = 0_u32
             while sample < size
             {
                 var low:  Simd.S32x4 = Simd.splat(0_s32)
                 var high: Simd.S32x4 = Simd.splat(0_s32)
-                var activeRows       = .coefficientRows[x]
+                var activeRows       = rowMask
                 while activeRows
                 {
                     let first = Math.trailingZeros(activeRows)
@@ -453,6 +548,12 @@ impl Decoder
 
                 sample += 8
             }
+        }
+
+        if Swag.countOnes(.coefficientColumns) >= 6
+        {
+            inverseTransformSymmetricRows(&.residual[0], matrix, &intermediate[0], size, step, cast(u32, bdShift), .coefficientColumns)
+            return
         }
 
         let rounding = 1_s32 << (bdShift - 1)

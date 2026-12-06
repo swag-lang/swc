@@ -312,6 +312,26 @@ outcomes owned by `core` together.
   encodings. The TagBin2 prototype is 13% smaller than v1 and 2% smaller than FlatBuffers on that
   corpus, while its generic Value codec remains about 5.5x slower to encode and 3.9x slower to
   decode than v1. Cross-language competitor timings are not treated as format rankings.
+- Done: every field kind is on the flat typed fast path (`serialization/tagbin2fast*.swg`, used by
+  `encodeTyped`, `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll`): scalars, `rune`, enums
+  and enum arrays, `String`, borrowed `string` and `string?`, bytes, packed numeric, boolean and
+  string arrays, static arrays, nested records, the unknown-field sidecar, and tuples. A tuple
+  field goes through the generic `Value` conversion on its own, so its content keeps the `Value`
+  rules and its bytes do not change, while the other fields of its record follow the direct
+  readers' rules (a `null` node for a `Core.String` outside the tuple now decodes there instead of
+  being rejected). `Encoder.writeAll` and `Decoder.readAll` still reject tuples, as before. On the
+  same shared host the typed decode (118-208 µs) sits between Protobuf parse (158-283 µs) and
+  FlatBuffers' verified `UnPack` (73-103 µs); its packed `s32` loop and per-field frame are bound by
+  the generated code quality.
+- Done: the generic `Value` tree no longer deep-copies subtrees while decoding. Record fields and
+  map entries are moved into place, `preserveNode` updates a node through a pointer, packed scalar
+  items are built in place, and the writer reads a node's payload directly once its kind is known.
+  On the static corpus decode went from 5.3 ms to 1.2-1.5 ms and encode from 0.74-0.90 ms to
+  0.43-0.45 ms (varints and length reservations now grow the output once, not per byte); on the
+  rich corpus decode went from 13.8-14.7 ms to 4.0-4.6 ms.
+- Next: the generic `Value` tree is still about 10 times slower than the typed path: each node is a
+  large struct with its own arrays and strings, and the writer appends output byte by byte. A
+  compact node layout (one tagged payload, children in a shared arena) is the next step.
 - Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
   Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
   corpora; compare native same-language codecs when their official toolchains are available. Define

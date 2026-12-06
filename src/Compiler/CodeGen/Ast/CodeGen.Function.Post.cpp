@@ -509,6 +509,16 @@ namespace
         if (explicitMove)
             placeRef = unary->nodeExprRef;
 
+        // An inline expansion substitutes a '#move' parameter with its '#move' argument: the
+        // place is the caller's object under that argument.
+        while (explicitMove)
+        {
+            const auto* inner = codeGen.node(placeRef).safeCast<AstUnaryExpr>();
+            if (!inner || codeGen.token(inner->codeRef()).id != TokenId::ModifierMove)
+                break;
+            placeRef = inner->nodeExprRef;
+        }
+
         const SymbolVariable* symVar = CodeGenMoveElision::directStructVariable(codeGen, placeRef);
         if (symVar && (symVar->hasExtraFlag(SymbolVariableFlagsE::FunctionLocal) || symVar->hasExtraFlag(SymbolVariableFlagsE::Parameter) || symVar->hasExtraFlag(SymbolVariableFlagsE::RetVal)))
         {
@@ -532,8 +542,23 @@ namespace
         if (!codeGen.hasLifecycle(typeRef, CodeGen::LifecycleKind::Drop))
             return Result::Continue;
 
+        // A reference place, such as a '#move' parameter, names the object it points to: the
+        // returned value was read through it, so that object is what moved.
         const CodeGenNodePayload& placePayload = codeGen.payload(placeRef);
-        const MicroReg            placeReg     = placePayload.isAddress() ? placePayload.reg : codeGen.payload(exprRef).reg;
+        const SemaNodeView        placeView    = codeGen.viewType(placeRef);
+        if (placeView.type() && placeView.type()->isReference())
+        {
+            MicroReg targetReg = placePayload.reg;
+            if (placePayload.isAddress())
+            {
+                targetReg = codeGen.nextVirtualIntRegister();
+                codeGen.builder().emitLoadRegMem(targetReg, placePayload.reg, 0, MicroOpBits::B64);
+            }
+
+            return CodeGenFunctionHelpers::emitMovedFromDefaultValue(codeGen, typeRef, targetReg);
+        }
+
+        const MicroReg placeReg = placePayload.isAddress() ? placePayload.reg : codeGen.payload(exprRef).reg;
         return CodeGenFunctionHelpers::emitMovedFromDefaultValue(codeGen, typeRef, placeReg);
     }
 
@@ -1733,6 +1758,14 @@ Result CodeGenFunctionHelpers::emitFallibleWrapperPostNode(CodeGen& codeGen, Ast
                  resultStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack))
         {
             builder.emitLoadAddressRegMem(resultPayload.reg, codeGen.localStackBaseReg(), resultStorage->offset(), MicroOpBits::B64);
+        }
+        else if (resultPayload.isAddress() && resultStorage && CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *resultStorage))
+        {
+            // A declaration initialized by the call can live in the caller's return
+            // buffer. The callee hands that address back only when it succeeds.
+            const CodeGenNodePayload storagePayload = CodeGenFunctionHelpers::resolveCallerReturnStoragePayload(codeGen, *resultStorage);
+            SWC_ASSERT(storagePayload.isAddress());
+            builder.emitLoadRegReg(resultPayload.reg, storagePayload.reg, MicroOpBits::B64);
         }
     }
 

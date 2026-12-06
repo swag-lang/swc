@@ -263,3 +263,24 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a Swag function on Linux that calls a C function saves no register it does not use
   itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
+
+### compiler.codegen.027 — Move a struct literal passed to a `#fwd` parameter instead of copying it
+
+- Evidence: `array.add({s: #move text})` stores a copy of the literal: the element's `String` runs
+  `opPostCopy` and the literal is then dropped. Moving the same value from a named variable,
+  `var item = Holder{s: #move text}; array.add(#move item)`, keeps the original buffer. The same
+  copy made the generic TagBin v2 `Value` decode deep-copy every record field and map entry;
+  building the entry in a variable cut that decode from 5.3 ms to 1.3 ms on the static benchmark
+  corpus. A call result passed to a `#fwd` parameter is copied the same way.
+- Evidence: overload resolution can only pick the copy variant for these temporaries. An anonymous
+  literal `{...}` cannot bind a `#move T` parameter at all (`castToReference` requires the source
+  type to be `T` itself), and a call result binds it only as copy-to-move, which ranks below the
+  copy variant and whose call-site materializer (`materializePreparedCopyToMoveArg`) runs
+  `opPostCopy` on the temporary anyway.
+- Next: let a fresh temporary (an aggregate literal converted to `T`, or an owned call result)
+  bind a `#move T` parameter as a move: rank it above the `#fwd` copy variant, and have the
+  call-site materializer hand the temporary over without `opPostCopy`, cancelling its own drop.
+  Update the `#fwd` section of the language reference, which says calls without `#move` pick the
+  copy variant.
+- Done when: forwarding a struct literal or a call result runs no `opPostCopy`, a suite test
+  counting copies passes on every backend, and the reference states the rule.

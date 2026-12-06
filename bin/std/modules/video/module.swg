@@ -174,6 +174,8 @@ Main 4:4:4 10 that use the prediction and transform tools of Main 10.
 The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
 and transform tools and sample-adaptive offset scaling for luma and chroma.
 Transform skip reaches 8×8 in 4:4:4 and 4×4 in 4:2:0 and 4:2:2.
+Inter transform blocks in jointly coded 4:4:4 pictures support explicit residual DPCM
+in both directions with transform skip or transquant bypass.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 The readers also accept progressive 8-bit, 10-bit, and 12-bit monochrome H.265.

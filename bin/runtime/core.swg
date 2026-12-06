@@ -847,7 +847,7 @@ func tableOf(structType, itfType: maybe typeinfo)->maybe *const void
 
         for i in itfs.count
         {
-            if Swag.stringCmp(itfs[i].name, itfType.fullname)
+            if Swag.typeCmp(itfs[i].pointedType, itfType, .Strict)
             {
                 return itfs[i].value
             }

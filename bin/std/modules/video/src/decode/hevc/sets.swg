@@ -482,13 +482,13 @@ impl Sps
                 fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
             }
 
-            let extra12BitTools = .bitDepthLuma == 12 and
-                                  (.transformSkipRotation or .transformSkipContext or .implicitRdpcm or .intraSmoothingDisabled or .highPrecisionOffsets)
+            let otherRangeTools = .transformSkipRotation or .transformSkipContext or .implicitRdpcm or
+                                  .intraSmoothingDisabled or .highPrecisionOffsets
             if .extendedPrecision or
-               .explicitRdpcm or
                .persistentRiceAdaptation or
+               (.explicitRdpcm and .chromaArrayType != 3) or
                .cabacBypassAlignment or
-               extra12BitTools
+               ((.bitDepthLuma == 12 or .explicitRdpcm) and otherRangeTools)
             {
                 fail UnsupportedFormatError{"HEVC range extension tools are not supported"}
             }

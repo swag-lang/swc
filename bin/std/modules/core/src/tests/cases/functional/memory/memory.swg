@@ -275,3 +275,34 @@ impl MemoryArrayDropProbe
     Swag.require(Memory.compare(lower.buffer, upper.buffer, 3) < 0)
     Swag.require(Memory.compare(upper.buffer, lower.buffer, 3) > 0)
 }
+
+// Every runtime compare length and first differing byte uses unsigned lexicographic order.
+#test
+{
+    var left:  [84] u8
+    var right: [84] u8
+    for index in left.count
+    {
+        left[index]  = 0x7F
+        right[index] = 0x7F
+    }
+
+    for size in 81
+    {
+        let leftBytes  = left.buffer + 1
+        let rightBytes = right.buffer + 1
+        Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) == 0)
+
+        for index in size
+        {
+            rightBytes[index] = 0x80
+            Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) < 0)
+
+            rightBytes[index] = 0x7F
+            leftBytes[index]  = 0x80
+            Swag.require(Memory.compare(leftBytes, rightBytes, cast(u64, size)) > 0)
+
+            leftBytes[index] = 0x7F
+        }
+    }
+}

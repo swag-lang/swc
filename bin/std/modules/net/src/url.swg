@@ -309,10 +309,11 @@ private func countIpv6Groups(part: string, allowIpv4Tail: bool)->u64
 
 private func isValidIpv4Tail(address: string)->bool
 {
-    var octets = 0_u64
-    var digits = 0_u64
-    var value  = 0_u64
-    var index  = 0_u64
+    var octets      = 0_u64
+    var digits      = 0_u64
+    var value       = 0_u64
+    var leadingZero = false
+    var index       = 0_u64
     while index <= address.count
     {
         let c = index == address.count ? '.' : address[index]
@@ -323,13 +324,23 @@ private func isValidIpv4Tail(address: string)->bool
                 return false
             }
 
-            octets += 1
-            digits = 0
-            value  = 0
+            octets      += 1
+            digits      = 0
+            value       = 0
+            leadingZero = false
         }
         else
         {
             if not Latin1.isDigit(cast(u8, c))
+            {
+                return false
+            }
+
+            if digits == 0
+            {
+                leadingZero = c == '0'
+            }
+            else if leadingZero
             {
                 return false
             }

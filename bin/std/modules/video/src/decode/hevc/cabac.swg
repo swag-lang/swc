@@ -17,7 +17,6 @@ using Core, Core.Errors
 struct CabacState
 {
     contexts: [ContextCount] u8
-    riceInit: [4] u8
     valid:    bool
 }
 
@@ -37,10 +36,6 @@ struct CabacReader
     low:      u64     // ivlOffset << 33, then look-ahead bits and the marker.
     range:    u32     // ivlCurrRange.
     contexts: [ContextCount] u8     // Packed state: `(pStateIdx << 1) | valMps`.
-
-    // Clause 9.3.2.3: the Rice parameter each of the four coefficient statistics starts from.
-    // Persistent Rice adaptation belongs to the range extensions; Main 10 leaves these at zero.
-    riceInit: [4] u8
 }
 
 private const CabacDecisionTables = #run buildCabacDecisionTables()
@@ -54,10 +49,11 @@ impl CabacReader
     //
     // A group whose syntax element cannot occur under this initialization type is left alone: an
     // I slice never reads a merge flag, so there is no value to give it.
-    mtd initContexts(initType: u32, sliceQp: s32)
+    mtd initContexts(initType: u32, sliceQp: s32, explicitRdpcm = false)
     {
         let qp = Math.clamp(sliceQp, 0, 51)
-        for group in ContextGroups
+        let groupCount = explicitRdpcm ? ContextGroups.count : ContextGroups.count - 2
+        for group in ContextGroups[0 until groupCount]
         {
             let initBase = group.init[initType]
             if initBase == NoInit
@@ -81,15 +77,12 @@ impl CabacReader
                 }
             }
         }
-
-        Memory.set(ref .riceInit, 0, #sizeof(.riceInit))
     }
 
     // Copies the adapted contexts out, clause 9.3.2.4.
     mtd const save(state: *CabacState)
     {
         Memory.copy(ref state.contexts, ref .contexts, #sizeof(.contexts))
-        Memory.copy(ref state.riceInit, ref .riceInit, #sizeof(.riceInit))
         state.valid = true
     }
 
@@ -97,7 +90,6 @@ impl CabacReader
     mtd restore(state: *const CabacState)
     {
         Memory.copy(ref .contexts, ref state.contexts, #sizeof(.contexts))
-        Memory.copy(ref .riceInit, ref state.riceInit, #sizeof(.riceInit))
     }
 
     // Starts the arithmetic engine on byte-aligned substream data, clause 9.3.2.5.

@@ -77,7 +77,7 @@
     func set(addr: *u32, value: u32) => Swag.atomicStore(addr, value)
     func set(addr: *u64, value: u64) => Swag.atomicStore(addr, value)
 
-    // Reads the integer at `addr` as one atomic access, without locking the cache line.
+    // Reads the integer at `addr` as one atomic access.
     func get(addr: *s8)->s8   => Swag.atomicLoad(addr)
     func get(addr: *s16)->s16 => Swag.atomicLoad(addr)
     func get(addr: *s32)->s32 => Swag.atomicLoad(addr)

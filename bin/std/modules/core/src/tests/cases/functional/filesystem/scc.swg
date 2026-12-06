@@ -54,36 +54,46 @@ func alignSccFileSize(value: u64)->u64 fail
 
 func sccTestPrepareEmptyValue(value: *Serialization.Value)
 {
-    if value.kind == .Text and value.textValue.count == 0
+    if value.valueKind() == .Text
     {
-        value.textValue.reserve(1)
-    }
-    else if value.kind == .Bytes and value.bytesValue.count == 0
-    {
-        value.bytesValue.reserve(1)
-    }
-    else if value.kind == .Array
-    {
-        if value.items.count == 0
+        let text = value.textBuffer()
+        if text.count == 0
         {
-            value.items.reserve(1)
+            text.reserve(1)
+        }
+    }
+    else if value.valueKind() == .Bytes
+    {
+        let bytes = value.bytesBuffer()
+        if bytes.count == 0
+        {
+            bytes.reserve(1)
+        }
+    }
+    else if value.valueKind() == .Array
+    {
+        let items = value.arrayBuffer()
+        if items.count == 0
+        {
+            items.reserve(1)
         }
 
-        for index in value.items.count
+        for index in items.count
         {
-            sccTestPrepareEmptyValue(value.items.opIndexPtr(index))
+            sccTestPrepareEmptyValue(items.opIndexPtr(index))
         }
     }
-    else if value.kind == .Record
+    else if value.valueKind() == .Record
     {
-        if value.fields.count == 0
+        let fields = value.recordFieldsBuffer()
+        if fields.count == 0
         {
-            value.fields.reserve(1)
+            fields.reserve(1)
         }
 
-        for index in value.fields.count
+        for index in fields.count
         {
-            let field = value.fields.opIndexPtr(index)
+            let field = fields.opIndexPtr(index)
             sccTestPrepareEmptyValue(ref (deref field).value)
         }
     }
@@ -97,7 +107,7 @@ func sccTestRecordAtVersion(source: *const Serialization.Value, typeId: Guid128,
     {
         var value = field.value
         sccTestPrepareEmptyValue(ref value)
-        result.fields.reserve(result.fields.count + 1)
+        try result.reserveRecordFields(result.count() + 1)
         try result.addFieldMove(field.id, #move value)
     }
 
@@ -179,13 +189,13 @@ namespace Scc
     expect child.addFieldMove(2, #move childArray)
     expect record.addFieldMove(4, #move child)
     var emptyText = expect Serialization.Value.fromText("")
-    emptyText.textValue.reserve(1)
+    emptyText.textBuffer().reserve(1)
     expect record.addFieldMove(5, #move emptyText)
     var emptyBytes = Serialization.Value.fromBytes([])
-    emptyBytes.bytesValue.reserve(1)
+    emptyBytes.bytesBuffer().reserve(1)
     expect record.addFieldMove(6, #move emptyBytes)
     var emptyArray = Serialization.Value.array()
-    emptyArray.items.reserve(1)
+    emptyArray.arrayBuffer().reserve(1)
     expect record.addFieldMove(7, #move emptyArray)
 
     var container = Serialization.Value.array()
@@ -387,8 +397,8 @@ namespace Scc
     var copy: Scc.Writer
     copy.initialize(kind)
     copy.setIdentity(source.id(), source.generation() + 1)
-    deref copy.manifest()    = deref source.manifest()
-    copy.manifest().name = "Updated metadata"
+    deref copy.manifest() = deref source.manifest()
+    copy.manifest().name  = "Updated metadata"
 
     var damaged = stored
     damaged[0] = damaged[0] ^ 1
@@ -978,7 +988,7 @@ namespace Scc
     const ContainerId      = "84b377c1-ad23-45f2-8d55-94c9bef0e79a"
 
     let major = Scc.FormatMajor
-    let path = CoreTests.makeFilesystemTestPath(Format.toString("core_scc_major_%.tmp", major))
+    let path  = CoreTests.makeFilesystemTestPath(Format.toString("core_scc_major_%.tmp", major))
     defer discard catch File.delete(path)
 
     let kind      = sccTestId(Kind)
@@ -1278,7 +1288,7 @@ namespace Scc
     var currentRoot     = expect sccTestRecordAtVersion(ref baselineHeader, rootId, 1)
     Swag.require(expect currentRoot.removeField(5))
     sccTestPrepareEmptyValue(ref futureManifest)
-    currentRoot.fields.reserve(currentRoot.fields.count + 1)
+    expect currentRoot.reserveRecordFields(currentRoot.count() + 1)
     expect currentRoot.addFieldMove(5, #move futureManifest)
     expect sccTestWriteV2Header(path, ref currentRoot)
     var manifestReader: Scc.Reader

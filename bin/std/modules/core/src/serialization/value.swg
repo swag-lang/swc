@@ -33,72 +33,137 @@ internal struct ValueField
     value: Value
 }
 
+internal struct ValueRecordPayload
+{
+    typeId:        Guid128
+    schemaVersion: u32
+    fields:        Array!{ValueField}
+}
+
+internal struct ValueExtensionPayload
+{
+    typeId:        Guid128
+    schemaVersion: u32
+    bytes:         Array!{u8}
+}
+
+internal struct ValueOpaquePayload
+{
+    kind:  u8
+    bytes: Array!{u8}
+}
+
+internal union ValuePayload(ValueKind)
+{
+    case .Boolean:
+    booleanValue: bool
+    case .Signed:
+    signedValue: s64
+    case .Unsigned:
+    unsignedValue: u64
+    case .Float32:
+    float32Bits: u32
+    case .Float64:
+    float64Bits: u64
+    case .Text:
+    textValue: String
+    case .Bytes:
+    bytesValue: Array!{u8}
+    case .Array:
+    items: Array!{Value}
+    case .Map:
+    entries: Array!{ValueMapEntry}
+    case .Record:
+    record: ValueRecordPayload
+    case .Extension:
+    extension: ValueExtensionPayload
+    case .Opaque:
+    opaque: ValueOpaquePayload
+}
+
 // Owns one typed value that can be nested in arrays, maps, records, or extensions.
 //
 // Factories establish the value kind and its payload. Collection methods copy their values,
 // and accessors return owned copies; callers can update a nested value with `setItem`,
 // `setEntry`, or `setField` without retaining a pointer into this value. This keeps edits
-// explicit so a future wire reader can invalidate any preserved bytes for the changed value.
+// explicit so a wire reader can discard encoding metadata for a changed value.
 #[Swag.Opaque]
 struct Value
 {
     internal
     {
-        kind:          ValueKind
-        booleanValue:  bool
-        signedValue:   s64
-        unsignedValue: u64
-        float32Value:  f32
-        float64Value:  f64
-        textValue:     String
-        bytesValue:    Array!{u8}
-        items:         Array!{Value}
-        entries:       Array!{ValueMapEntry}
-        fields:        Array!{ValueField}
-        typeId:        Guid128
-        schemaVersion: u32
-        opaqueKind:    u8
-        rawPayload:    Array!{u8}
-        preservedWire: Array!{u8}
+        payload:             ValuePayload = .Null
+        legacyArrayEncoding: bool
+        arrayItemKind:       ValueKind
+        arrayKindState:      u8
     }
 }
 
 public impl Value
 {
+    private mtd recordArrayItemKind(kind: ValueKind)
+    {
+        const HomogeneousKind = 1_u8
+        const MismatchedKinds = 0xFF_u8
+        if not .arrayKindState
+        {
+            .arrayItemKind  = kind
+            .arrayKindState = HomogeneousKind
+        }
+        else if .arrayKindState != HomogeneousKind or .arrayItemKind != kind
+        {
+            .arrayKindState = MismatchedKinds
+        }
+    }
+
+    private mtd recomputeArrayKindState()
+    {
+        .arrayKindState = 0
+        if not (.payload is .Array)
+        {
+            return
+        }
+
+        for ref item in .payload.items
+        {
+            .recordArrayItemKind(item.valueKind())
+        }
+    }
+
     // Creates the null value.
     func nullValue()->Value
     {
-        return {kind: .Null}
+        return {payload: .Null}
     }
 
     // Creates a boolean value.
     func fromBool(value: bool)->Value
     {
-        return {kind: .Boolean, booleanValue: value}
+        return {payload: .Boolean{value}}
     }
 
     // Creates a signed 64-bit integer value.
     func fromS64(value: s64)->Value
     {
-        return {kind: .Signed, signedValue: value}
+        return {payload: .Signed{value}}
     }
 
     // Creates an unsigned 64-bit integer value.
     func fromU64(value: u64)->Value
     {
-        return {kind: .Unsigned, unsignedValue: value}
+        return {payload: .Unsigned{value}}
     }
 
     // Creates an IEEE-754 binary32 value.
     func fromF32(value: f32)->Value
     {
-        return {kind: .Float32, float32Value: value}
+        return {payload: .Float32{cast #bit (u32, value)}}
     }
 
     // Creates an IEEE-754 binary64 value.
     func fromF64(value: f64)->Value
     {
-        return {kind: .Float64, float64Value: value}
+        return {payload: .Float64{cast #bit (u64, value)}}
     }
 
     // Creates a UTF-8 text value by copying the borrowed string.
@@ -111,28 +176,36 @@ public impl Value
             fail SerializationError{"serialization text is not valid UTF-8"}
         }
 
-        return {kind: .Text, textValue: String.from(value)}
+        return fromValidatedText(value)
+    }
+
+    // Copies UTF-8 text that a caller has already validated.
+    internal func fromValidatedText(value: string)->Value
+    {
+        return {payload: .Text{String.from(value)}}
     }
 
     // Creates a byte string by copying the borrowed bytes.
     func fromBytes(value: [..] const u8)->Value
     {
         var result: #returntype
-        result.kind = .Bytes
-        result.bytesValue.add(value)
+        var bytes:  Array!{u8}
+        bytes.add(value)
+        result.payload = .Bytes
+        result.payload.bytesValue = #move bytes
         return result
     }
 
     // Creates an empty array value.
     func array()->Value
     {
-        return {kind: .Array}
+        return {payload: .Array{}}
     }
 
-    // Creates an empty map value.
+    // Creates an empty map. Keys and values may be any serializable [[Core.Serialization.Value]] kind.
     func map()->Value
     {
-        return {kind: .Map}
+        return {payload: .Map{}}
     }
 
     // Creates a typed record with a stable type ID and schema version.
@@ -145,7 +218,7 @@ public impl Value
             fail SerializationError{"serialization record type ID cannot be null"}
         }
 
-        return {kind: .Record, typeId: typeId, schemaVersion: schemaVersion}
+        return {payload: .Record{typeId: typeId, schemaVersion: schemaVersion}}
     }
 
     // Creates an opaque extension value with owned payload bytes.
@@ -159,10 +232,8 @@ public impl Value
         }
 
         var result: #returntype
-        result.kind          = .Extension
-        result.typeId        = typeId
-        result.schemaVersion = schemaVersion
-        result.rawPayload.add(payload)
+        result.payload = .Extension{typeId: typeId, schemaVersion: schemaVersion}
+        result.payload.extension.bytes.add(payload)
         return result
     }
 
@@ -178,252 +249,341 @@ public impl Value
         }
 
         var result: #returntype
-        result.kind       = .Opaque
-        result.opaqueKind = kind
-        result.rawPayload.add(payload)
+        result.payload = .Opaque{kind: kind}
+        result.payload.opaque.bytes.add(payload)
         return result
     }
 
     // Returns the kind of this value.
-    mtd const valueKind()->ValueKind => .kind
+    mtd const valueKind()->ValueKind => Swag.kindOf(.payload)
 
     // Returns this value as a boolean or fails when it has another kind.
     mtd const asBool()->bool fail
     {
-        if .kind != .Boolean
+        if not (.payload is .Boolean)
         {
             fail SerializationError{"serialization value is not a boolean"}
         }
 
-        return .booleanValue
+        return .payload.booleanValue
     }
 
     // Returns this value as a signed 64-bit integer or fails when it has another kind.
     mtd const asS64()->s64 fail
     {
-        if .kind != .Signed
+        if not (.payload is .Signed)
         {
             fail SerializationError{"serialization value is not a signed integer"}
         }
 
-        return .signedValue
+        return .payload.signedValue
     }
 
     // Returns this value as an unsigned 64-bit integer or fails when it has another kind.
     mtd const asU64()->u64 fail
     {
-        if .kind != .Unsigned
+        if not (.payload is .Unsigned)
         {
             fail SerializationError{"serialization value is not an unsigned integer"}
         }
 
-        return .unsignedValue
+        return .payload.unsignedValue
     }
 
     // Returns this value as an IEEE-754 binary32 value or fails when it has another kind.
     mtd const asF32()->f32 fail
     {
-        if .kind != .Float32
+        if not (.payload is .Float32)
         {
             fail SerializationError{"serialization value is not a binary32 number"}
         }
 
-        return .float32Value
+        return cast #bit (f32, .payload.float32Bits)
     }
 
     // Returns this value as an IEEE-754 binary64 value or fails when it has another kind.
     mtd const asF64()->f64 fail
     {
-        if .kind != .Float64
+        if not (.payload is .Float64)
         {
             fail SerializationError{"serialization value is not a binary64 number"}
         }
 
-        return .float64Value
+        return cast #bit (f64, .payload.float64Bits)
+    }
+
+    internal mtd const scalarBooleanValue()->bool
+    {
+        Swag.assert(.payload is .Boolean)
+        return .payload.booleanValue
+    }
+
+    internal mtd const scalarSignedValue()->s64
+    {
+        Swag.assert(.payload is .Signed)
+        return .payload.signedValue
+    }
+
+    internal mtd const scalarUnsignedValue()->u64
+    {
+        Swag.assert(.payload is .Unsigned)
+        return .payload.unsignedValue
+    }
+
+    internal mtd const scalarFloat32Bits()->u32
+    {
+        Swag.assert(.payload is .Float32)
+        return .payload.float32Bits
+    }
+
+    internal mtd const scalarFloat64Bits()->u64
+    {
+        Swag.assert(.payload is .Float64)
+        return .payload.float64Bits
     }
 
     // Returns an owned copy of this value's UTF-8 text or fails when it has another kind.
     mtd const asText()->String fail
     {
-        if .kind != .Text
+        if not (.payload is .Text)
         {
             fail SerializationError{"serialization value is not text"}
         }
 
-        return .textValue
+        return .payload.textValue
     }
 
     internal mtd const textBytes()->[..] const u8 fail
     {
-        if .kind != .Text
+        if not (.payload is .Text)
         {
             fail SerializationError{"serialization value is not text"}
         }
 
-        return cast([..] const u8, .textValue)
+        return cast([..] const u8, .payload.textValue)
     }
 
     // Returns an owned copy of this value's bytes or fails when it has another kind.
     mtd const asBytes()->Array!{u8} fail
     {
-        if .kind != .Bytes
+        if not (.payload is .Bytes)
         {
             fail SerializationError{"serialization value is not a byte string"}
         }
 
-        return .bytesValue
+        return .payload.bytesValue
     }
 
     internal mtd const bytesView()->[..] const u8 fail
     {
-        if .kind != .Bytes
+        if not (.payload is .Bytes)
         {
             fail SerializationError{"serialization value is not a byte string"}
         }
 
-        return .bytesValue.toSlice()
+        return .payload.bytesValue.toSlice()
+    }
+
+    internal mtd textBuffer()->*String
+    {
+        Swag.assert(.payload is .Text)
+        return ref .payload.textValue
+    }
+
+    internal mtd bytesBuffer()->*Array!{u8}
+    {
+        Swag.assert(.payload is .Bytes)
+        return ref .payload.bytesValue
+    }
+
+    internal mtd arrayBuffer()->*Array!{Value}
+    {
+        Swag.assert(.payload is .Array)
+        return ref .payload.items
+    }
+
+    internal mtd recordFieldsBuffer()->*Array!{ValueField}
+    {
+        Swag.assert(.payload is .Record)
+        return ref .payload.record.fields
     }
 
     // Returns the number of children in an array, map, or record.
     mtd const count()->u64
     {
-        switch .kind
+        switch .payload
         {
-        case .Array:  return .items.count
-        case .Map:    return .entries.count
-        case .Record: return .fields.count
+        case .Array:  return .payload.items.count
+        case .Map:    return .payload.entries.count
+        case .Record: return .payload.record.fields.count
         default:      return 0
         }
     }
 
     internal mtd const arrayItems()->[..] const Value fail
     {
-        if .kind != .Array
+        if not (.payload is .Array)
         {
             fail SerializationError{"serialization value is not an array"}
         }
 
-        return .items.toSlice()
+        return .payload.items.toSlice()
     }
 
     internal mtd const mapEntries()->[..] const ValueMapEntry fail
     {
-        if .kind != .Map
+        if not (.payload is .Map)
         {
             fail SerializationError{"serialization value is not a map"}
         }
 
-        return .entries.toSlice()
+        return .payload.entries.toSlice()
     }
 
     internal mtd const recordFields()->[..] const ValueField fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
 
-        return .fields.toSlice()
+        return .payload.record.fields.toSlice()
     }
 
     // Reserves storage for decoder-owned collection children without changing the value.
     internal mtd reserveArrayItems(capacity: u64) fail
     {
-        if .kind != .Array
+        if not (.payload is .Array)
         {
             fail SerializationError{"serialization value is not an array"}
         }
 
-        .items.reserve(capacity)
+        .payload.items.reserve(capacity)
     }
 
     internal mtd reserveMapEntries(capacity: u64) fail
     {
-        if .kind != .Map
+        if not (.payload is .Map)
         {
             fail SerializationError{"serialization value is not a map"}
         }
 
-        .entries.reserve(capacity)
+        .payload.entries.reserve(capacity)
     }
 
     internal mtd reserveRecordFields(capacity: u64) fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
 
-        .fields.reserve(capacity)
+        .payload.record.fields.reserve(capacity)
     }
 
     // Returns an owned copy of an array item at `index`.
     mtd const item(index: u64)->Value fail
     {
-        if .kind != .Array or index >= .items.count
+        if not (.payload is .Array) or index >= .payload.items.count
         {
             fail SerializationError{"serialization array index is out of range"}
         }
 
-        return .items[index]
+        return .payload.items[index]
     }
 
     // Appends an owned copy of `value` to this array.
     mtd append(value: Value) fail
     {
-        if .kind != .Array
+        if not (.payload is .Array)
         {
             fail SerializationError{"serialization value is not an array"}
         }
 
-        .items.add(value)
-        .preservedWire.clear()
+        .recordArrayItemKind(value.valueKind())
+        .payload.items.add(value)
+        .legacyArrayEncoding = false
     }
 
     // Appends scalar items in place, without a temporary value to move and drop. Decoders call
     // them on an array they created and reserved themselves.
     internal mtd appendBoolItem(value: bool)
     {
-        let slot = .items.emplaceInitAddress()
-        slot.kind         = .Boolean
-        slot.booleanValue = value
+        Swag.assert(.payload is .Array)
+        let slot = .payload.items.emplaceInitAddress()
+        slot.payload = .Boolean{value}
+        .recordArrayItemKind(.Boolean)
+        .legacyArrayEncoding = false
     }
 
     internal mtd appendSignedItem(value: s64)
     {
-        let slot = .items.emplaceInitAddress()
-        slot.kind        = .Signed
-        slot.signedValue = value
+        Swag.assert(.payload is .Array)
+        let slot = .payload.items.emplaceInitAddress()
+        slot.payload = .Signed{value}
+        .recordArrayItemKind(.Signed)
+        .legacyArrayEncoding = false
     }
 
     internal mtd appendUnsignedItem(value: u64)
     {
-        let slot = .items.emplaceInitAddress()
-        slot.kind          = .Unsigned
-        slot.unsignedValue = value
+        Swag.assert(.payload is .Array)
+        let slot = .payload.items.emplaceInitAddress()
+        slot.payload = .Unsigned{value}
+        .recordArrayItemKind(.Unsigned)
+        .legacyArrayEncoding = false
+    }
+
+    internal mtd appendFloat32BitsItem(bits: u32)
+    {
+        Swag.assert(.payload is .Array)
+        let slot = .payload.items.emplaceInitAddress()
+        slot.payload = .Float32{bits}
+        .recordArrayItemKind(.Float32)
+        .legacyArrayEncoding = false
+    }
+
+    internal mtd appendFloat64BitsItem(bits: u64)
+    {
+        Swag.assert(.payload is .Array)
+        let slot = .payload.items.emplaceInitAddress()
+        slot.payload = .Float64{bits}
+        .recordArrayItemKind(.Float64)
+        .legacyArrayEncoding = false
+    }
+
+    internal mtd appendValidatedTextItem(value: string)
+    {
+        Swag.assert(.payload is .Array)
+        let slot = .payload.items.emplaceInitAddress()
+        slot.payload = .Text{String.from(value)}
+        .recordArrayItemKind(.Text)
+        .legacyArrayEncoding = false
     }
 
     internal mtd appendMove(value: #move Value) fail
     {
-        if .kind != .Array
+        if not (.payload is .Array)
         {
             fail SerializationError{"serialization value is not an array"}
         }
 
-        .items.add(#move value)
-        .preservedWire.clear()
+        .recordArrayItemKind(value.valueKind())
+        .payload.items.add(#move value)
+        .legacyArrayEncoding = false
     }
 
     // Replaces an array item with an owned copy of `value`.
     mtd setItem(index: u64, value: Value) fail
     {
-        if .kind != .Array or index >= .items.count
+        if not (.payload is .Array) or index >= .payload.items.count
         {
             fail SerializationError{"serialization array index is out of range"}
         }
 
-        .items[index] = value
-        .preservedWire.clear()
+        .payload.items[index] = value
+        .legacyArrayEncoding  = false
+        .recomputeArrayKindState()
     }
 
     // Removes an array item and returns an owned copy of it.
@@ -431,62 +591,64 @@ public impl Value
     // The remaining items keep their order. Fails when `index` is out of range.
     mtd removeItem(index: u64)->Value fail
     {
-        if .kind != .Array or index >= .items.count
+        if not (.payload is .Array) or index >= .payload.items.count
         {
             fail SerializationError{"serialization array index is out of range"}
         }
 
-        let value = .items[index]
-        .items.removeAtOrdered(index)
-        .preservedWire.clear()
+        let value = .payload.items[index]
+        .payload.items.removeAtOrdered(index)
+        .legacyArrayEncoding = false
+        .recomputeArrayKindState()
         return value
     }
 
     // Returns an owned copy of a map key and value at `index`.
     mtd const entry(index: u64)->{key: Value, value: Value} fail
     {
-        if .kind != .Map or index >= .entries.count
+        if not (.payload is .Map) or index >= .payload.entries.count
         {
             fail SerializationError{"serialization map index is out of range"}
         }
 
-        let item = .entries[index]
+        let item = .payload.entries[index]
         return {key: item.key, value: item.value}
     }
 
-    // Appends an owned key and value pair to this map.
+    // Appends owned key and value copies. [[Core.Serialization.TagBin]] orders keys by their canonical
+    // wire bytes; duplicate encoded keys fail when the map is serialized.
     mtd addEntry(key, value: Value) fail
     {
-        if .kind != .Map
+        if not (.payload is .Map)
         {
             fail SerializationError{"serialization value is not a map"}
         }
 
-        .entries.add({key: key, value: value})
-        .preservedWire.clear()
+        .payload.entries.add({key: key, value: value})
+        .legacyArrayEncoding = false
     }
 
     internal mtd addEntryMove(key, value: #move Value) fail
     {
-        if .kind != .Map
+        if not (.payload is .Map)
         {
             fail SerializationError{"serialization value is not a map"}
         }
 
-        .entries.add(ValueMapEntry{key: #move key, value: #move value})
-        .preservedWire.clear()
+        .payload.entries.add(ValueMapEntry{key: #move key, value: #move value})
+        .legacyArrayEncoding = false
     }
 
     // Replaces a map entry with owned copies of `key` and `value`.
     mtd setEntry(index: u64, key, value: Value) fail
     {
-        if .kind != .Map or index >= .entries.count
+        if not (.payload is .Map) or index >= .payload.entries.count
         {
             fail SerializationError{"serialization map index is out of range"}
         }
 
-        .entries[index] = {key: key, value: value}
-        .preservedWire.clear()
+        .payload.entries[index] = {key: key, value: value}
+        .legacyArrayEncoding    = false
     }
 
     // Removes a map entry and returns owned copies of its key and value.
@@ -494,55 +656,55 @@ public impl Value
     // The remaining entries keep their order. Fails when `index` is out of range.
     mtd removeEntry(index: u64)->{key: Value, value: Value} fail
     {
-        if .kind != .Map or index >= .entries.count
+        if not (.payload is .Map) or index >= .payload.entries.count
         {
             fail SerializationError{"serialization map index is out of range"}
         }
 
-        let item = .entries[index]
-        .entries.removeAtOrdered(index)
-        .preservedWire.clear()
+        let item = .payload.entries[index]
+        .payload.entries.removeAtOrdered(index)
+        .legacyArrayEncoding = false
         return {key: item.key, value: item.value}
     }
 
     // Returns the stable type ID of a typed record or extension.
     mtd const getTypeId()->Guid128 fail
     {
-        if .kind != .Record and .kind != .Extension
+        switch .payload
         {
-            fail SerializationError{"serialization value has no type ID"}
+        case .Record:    return .payload.record.typeId
+        case .Extension: return .payload.extension.typeId
+        default:         fail SerializationError{"serialization value has no type ID"}
         }
-
-        return .typeId
     }
 
     // Returns the schema version of a typed record or extension.
     mtd const getSchemaVersion()->u32 fail
     {
-        if .kind != .Record and .kind != .Extension
+        switch .payload
         {
-            fail SerializationError{"serialization value has no schema version"}
+        case .Record:    return .payload.record.schemaVersion
+        case .Extension: return .payload.extension.schemaVersion
+        default:         fail SerializationError{"serialization value has no schema version"}
         }
-
-        return .schemaVersion
     }
 
     // Returns a record field ID and an owned value copy at `index`.
     mtd const field(index: u64)->{id: u32, value: Value} fail
     {
-        if .kind != .Record or index >= .fields.count
+        if not (.payload is .Record) or index >= .payload.record.fields.count
         {
             fail SerializationError{"serialization record field index is out of range"}
         }
 
-        let item = .fields[index]
+        let item = .payload.record.fields[index]
         return {id: item.id, value: item.value}
     }
 
     // Adds a field with a stable, nonzero 32-bit ID to this record.
     mtd addField(id: u32, value: Value) fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
@@ -557,13 +719,13 @@ public impl Value
             fail SerializationError{"serialization record already contains this field ID"}
         }
 
-        .fields.add({id: id, value: value})
-        .preservedWire.clear()
+        .payload.record.fields.add({id: id, value: value})
+        .legacyArrayEncoding = false
     }
 
     internal mtd addFieldMove(id: u32, value: #move Value) fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
@@ -578,32 +740,32 @@ public impl Value
             fail SerializationError{"serialization record already contains this field ID"}
         }
 
-        .fields.add(ValueField{id: id, value: #move value})
-        .preservedWire.clear()
+        .payload.record.fields.add(ValueField{id: id, value: #move value})
+        .legacyArrayEncoding = false
     }
 
     // Appends a canonically ordered field without rescanning the record. Decoders use this
     // after they have validated strictly increasing IDs on the wire.
     internal mtd appendSortedFieldMove(id: u32, value: #move Value) fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
 
-        if not id or (.fields.count and .fields[.fields.count - 1].id >= id)
+        if not id or (.payload.record.fields.count and .payload.record.fields[.payload.record.fields.count - 1].id >= id)
         {
             fail SerializationError{"serialization record field IDs must be nonzero and increasing"}
         }
 
-        .fields.add(ValueField{id: id, value: #move value})
-        .preservedWire.clear()
+        .payload.record.fields.add(ValueField{id: id, value: #move value})
+        .legacyArrayEncoding = false
     }
 
     // Replaces a record field with an owned copy of `value`, or adds it when absent.
     mtd setField(id: u32, value: Value) fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
@@ -613,34 +775,34 @@ public impl Value
             fail SerializationError{"serialization record field ID cannot be zero"}
         }
 
-        for ref field in .fields
+        for ref field in .payload.record.fields
         {
             if field.id == id
             {
                 field.value = value
-                .preservedWire.clear()
+                .legacyArrayEncoding = false
                 return
             }
         }
 
-        .fields.add({id: id, value: value})
-        .preservedWire.clear()
+        .payload.record.fields.add({id: id, value: value})
+        .legacyArrayEncoding = false
     }
 
     // Removes field `id` and reports whether a field was present.
     mtd removeField(id: u32)->bool fail
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             fail SerializationError{"serialization value is not a record"}
         }
 
-        for index in .fields.count
+        for index in .payload.record.fields.count
         {
-            if .fields[index].id == id
+            if .payload.record.fields[index].id == id
             {
-                .fields.removeAtOrdered(index)
-                .preservedWire.clear()
+                .payload.record.fields.removeAtOrdered(index)
+                .legacyArrayEncoding = false
                 return true
             }
         }
@@ -651,12 +813,12 @@ public impl Value
     // Returns whether this record contains field `id`.
     mtd const hasField(id: u32)->bool
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             return false
         }
 
-        for ref field in .fields
+        for ref field in .payload.record.fields
         {
             if field.id == id
             {
@@ -672,12 +834,12 @@ public impl Value
     // The pointer is invalidated when this record is changed.
     mtd const findField(id: u32)->maybe *const Value
     {
-        if .kind != .Record
+        if not (.payload is .Record)
         {
             return null
         }
 
-        for ref field in .fields
+        for ref field in .payload.record.fields
         {
             if field.id == id
             {
@@ -688,54 +850,54 @@ public impl Value
         return null
     }
 
-    // Returns the complete original wire node when exact float bits need preservation.
-    internal mtd const preservedWireBytes()->[..] const u8
+    // Records an unchanged array's legacy kind-9 encoding.
+    internal mtd const hasLegacyArrayEncoding()->bool
     {
-        return .preservedWire.toSlice()
+        return Swag.kindOf(.payload) == .Array and .legacyArrayEncoding
     }
 
-    internal mtd const hasPreservedWire()->bool
+    // Returns the common item kind, or null's kind for empty or mixed arrays.
+    internal mtd const packedArrayItemKind()->ValueKind
     {
-        return not .preservedWire.isEmpty()
+        return .arrayKindState == 1 ? .arrayItemKind : .Null
     }
 
-    // Stores a validated complete TagBin wire node on a freshly decoded value.
-    internal mtd setPreservedWire(bytes: [..] const u8)
+    // Marks a freshly decoded array that used the legacy kind-9 encoding.
+    internal mtd markLegacyArrayEncoding()
     {
-        .preservedWire.clear()
-        .preservedWire.add(bytes)
+        .legacyArrayEncoding = true
     }
 
     // Returns this opaque extension's owned payload bytes.
     mtd const extensionPayload()->Array!{u8} fail
     {
-        if .kind != .Extension
+        if not (.payload is .Extension)
         {
             fail SerializationError{"serialization value is not an extension"}
         }
 
-        return .rawPayload
+        return .payload.extension.bytes
     }
 
     // Returns the wire kind of this opaque value.
     mtd const getOpaqueKind()->u8 fail
     {
-        if .kind != .Opaque
+        if not (.payload is .Opaque)
         {
             fail SerializationError{"serialization value is not opaque"}
         }
 
-        return .opaqueKind
+        return .payload.opaque.kind
     }
 
     // Returns this opaque value's owned payload bytes.
     mtd const opaquePayload()->Array!{u8} fail
     {
-        if .kind != .Opaque
+        if not (.payload is .Opaque)
         {
             fail SerializationError{"serialization value is not opaque"}
         }
 
-        return .rawPayload
+        return .payload.opaque.bytes
     }
 }

@@ -48,3 +48,4 @@ reports. External libraries appear only as comparison references in the [LZ4 dec
 Recent Swag-only algorithm optimizations are measured in the [Zstandard sequence fast paths](reports/2026-12-06-zstd-sequence-fast-paths.md) report.
 The shared [hybrid SIMD match-length scan](reports/2026-12-06-lzmatch-hybrid.md) is measured across LZ4, Snappy, and Zstandard.
 The [LZ4 Frame owned-output reserve](reports/2026-12-06-lz4frame-owned-reserve.md) report measures the bounded preallocation path.
+The [Snappy literal direct write](reports/2026-12-06-snappy-literal-direct-write.md) report measures reduced per-literal append overhead.

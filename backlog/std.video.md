@@ -309,6 +309,16 @@ ms with a maximum per-sample difference of one level.
   picture. The two Baseline clips together use 2.99% less CPU against 1.90%
   A/A drift. The textured Baseline and High CABAC results stay within their
   individual controls.
+- Landed: an explicit table that gives every reference its identity weight uses
+  direct single-reference prediction. Two five-bracket High 1080p Release
+  runs use 5.52% and 5.95% less CPU, with nine paired wins out of ten. A/A
+  drift is 3.08% and 8.44%. The first run measures 6.486/4.530 ms CPU per
+  picture for Swag/FFmpeg 9.1. The camera 4K and genuine mixed-chroma 4:2:2
+  fade show no repeatable slowdown. All 830 packed pictures agree, with
+  explicit and implicit bidirectional weighting and reused tables covered.
+  The current integration uses 1.44% less CPU in seven High brackets,
+  with six wins and 3.86% A/A drift. Swag and FFmpeg 9.1 take
+  6.637 and 4.674 ms CPU per picture on this run.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -1045,6 +1055,14 @@ ms with a maximum per-sample difference of one level.
   61.85% at four. Swag/FFmpeg 9.1 elapsed medians are 11.746/10.416,
   6.559/5.578 and 4.402/3.199 ms per picture. Four-worker process CPU
   rises 7.99% relative to one worker, against 4.38% A/A drift.
+- Landed: for large multicolumn Profile 0 keys, one job filters the two chroma
+  planes while the decoder filters luma. Each plane retains its own edge order.
+  After seven two-worker Release brackets, elapsed time falls 13.68% on the
+  varying segment-filter fixture and 6.49% on the dense two-column fixture.
+  The Swag and FFmpeg 9.1 elapsed medians are 0.734/0.387 and 3.793/3.466 ms
+  per picture. Process CPU changes by +5.85% and −4.58% respectively. The
+  dense four-column, filter-disabled and one-worker controls stay within
+  their repeat-run drift. Padded planes and all reference fixtures stay exact.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
@@ -1616,6 +1634,18 @@ ms with a maximum per-sample difference of one level.
 ### std.video.020 — Keep H.264 pixel kernels in the narrowest profitable lane shape
 
 - Evidence: H.264 kernels widen byte samples to 16-bit lanes even where the operation has a byte-lane form in the SIMD API and backend. This halves the samples processed per vector; the luma six-tap filter already fuses loads with widening, so rewriting it may trade instructions for register pressure.
+- Validated: the strong luma deblock kernel uses 16 unsigned byte lanes for the
+  threshold tests and six filtered rows. Correcting the parity of rounded
+  averages preserves every weighted result. The body shrinks from 1,685 to
+  1,267 bytes. Seven same-binary kernel brackets take 34.75 to 31.29 ns CPU per
+  edge, a paired reduction of 9.84% against 1.95% A/A variation, with six wins.
+  The matched one-worker Release builds on `ca90b97011` match FFmpeg 9.1 on all
+  120 High and 48 six-slice 4K camera pictures. The integration passes 171
+  Video native Release tests. Seven camera brackets reduce
+  CPU by 1.44% and elapsed time by 1.73%, with six wins and 0.64% CPU A/A
+  flank variation. Camera CPU is 36.49 to 36.11 ms per picture, with FFmpeg at
+  22.00 ms. High CPU changes by −2.64% against 3.53% A/A, with 6.42 ms per
+  picture against 4.73 ms for FFmpeg.
 - Next: profile the current decode lane, optimize the largest remaining pixel kernel, and compare emitted instructions and lane samples on the same fixture. Revisit the luma six-tap byte path only if it reduces `interpolateLuma` cost without adding spills.
 - Done when: prediction, residual, reconstruction, and deblocking stay byte-exact and fit the measured pixel budget on the maintained fixture; delete the entry if profiling shows no viable improvement.
 

@@ -608,6 +608,10 @@ ms with a maximum per-sample difference of one level.
   4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
   explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
   prediction and per-unit chroma offsets remain outside the video decoder's coverage.
+- Landed: 12-bit video applies the PPS sample-adaptive offset scales to the luma
+  and chroma offsets before filtering. The Main 12 I/P/B fixture uses distinct
+  scales and matches FFmpeg 9.1 on 110,592 native samples. MP4 and Annex B
+  also agree after planar rounding and nonmonotone seeks.
 - Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
   12 bits. Widening its interpolation before shifting matches all 149,299,200 native
   samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per

@@ -1182,3 +1182,43 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let shown = unwrap (expect decoder.decodeFrame([0x88_u8]))
     Swag.require(shown.info.decodeIndex == 1 and shown.frame().luma.storage() == luma)
 }
+
+// Equiprobable decisions preserve the complete arithmetic state after normalization.
+#test
+{
+    for interval in 128_u32 until 256
+    {
+        for highByte in interval
+        {
+            let code = (cast(u64, highByte) << 56) | 0x005D392C6157BEEF
+            var half = Vp9.RangeReader{bytes: [], code: code, range: interval, extraBits: 56, offset: 0}
+            var base = half
+            let bit  = expect half.readHalf()
+            Swag.require(bit == (expect base.read(128)))
+            Swag.require(half.code == base.code and half.range == base.range and half.extraBits == base.extraBits)
+        }
+    }
+}
+
+// Equiprobable decisions exhaust one-byte and packed input refills at the same bit.
+#test
+{
+    const Payload = [0x31_u8, 0xC3, 0x25, 0x50, 0x8D, 0x30, 0x37, 0xEA, 0x12, 0x72, 0xBB, 0x7D, 0x46, 0x0D, 0x1C, 0x9F, 0x5B]
+    for size in Payload.count
+    {
+        var half = expect Vp9.startRangeReader(Payload[until size + 1])
+        var base = half
+        for size * 8 + 1
+        {
+            let bit = expect half.readHalf()
+            Swag.require(bit == (expect base.read(128)))
+            Swag.require(half.code == base.code and half.range == base.range and half.offset == base.offset and half.extraBits == base.extraBits)
+        }
+
+        var outcome: Swag.Error
+        discard catch half.readHalf() as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+        discard catch base.read(128) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+}

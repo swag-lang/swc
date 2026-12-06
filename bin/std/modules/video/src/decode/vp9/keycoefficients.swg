@@ -274,7 +274,7 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
             magnitude = try readCoefficientMagnitude(reader, pivot, &energy[position])
         }
 
-        coefficients[position] = (try reader.read(128)) ? -magnitude : magnitude
+        coefficients[position] = (try reader.readHalf()) ? -magnitude : magnitude
     }
 
     return Count

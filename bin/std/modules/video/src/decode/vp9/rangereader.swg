@@ -77,6 +77,28 @@ impl RangeReader
         return bit
     }
 
+    #[Swag.Inline]
+    mtd readHalf()->bool fail
+    {
+        if .extraBits < 0
+        {
+            try .refill()
+        }
+
+        let half  = (.range + 1) >> 1
+        let pivot = cast(u64, half) << 56
+        let bit   = .code >= pivot
+        let range = half - (.range & cast(u32, bit))
+
+        // The two halves of a normalized range fit in [64, 128].
+        let shift = 1 - (range >> 7)
+        let mask  = 0_u64 - cast(u64, bit)
+        .range     = range << shift
+        .code      = (.code - (pivot & mask)) << shift
+        .extraBits -= cast(s32, shift)
+        return bit
+    }
+
     mtd literal(width: u32)->u32 fail
     {
         var result: u32

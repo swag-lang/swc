@@ -809,6 +809,14 @@ ms with a maximum per-sample difference of one level.
   medians are 409.21 microseconds per picture before the change, 396.64 after,
   and 322.27 for FFmpeg 9.1. The canonical 96 by 64 fixture takes 129.61 versus
   137.38 microseconds after the change. Every compared picture remains exact.
+- Landed: coefficient signs use the range reader's equiprobable decision.
+  The bounded normalization matches all 24,512 range and code combinations and
+  reaches the same end of input across short and packed refills. On the fixed Linux
+  Release compiler, the six-fixture mix uses 5.86% less process CPU and 4.58% less
+  elapsed time in seven winning brackets, with 1.48% and 1.52% A/A drift. Swag/FFmpeg
+  9.1 elapsed medians are 127.19/137.96 microseconds on the canonical lossless key,
+  420.05/343.64 on the lossy 4 by 4 key, and 621.76/455.22 on the odd 8 by 8 key.
+  The integrated current Release build passes all 47 focused native tests.
 - Landed: 4 by 4 and 8 by 8 DCT blocks with a single DC coefficient apply a
   constant residual with packed saturating addition. Both transform roundings
   remain, and 658,020 direct comparisons match the full kernels. In seven

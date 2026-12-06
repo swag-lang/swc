@@ -204,16 +204,16 @@ public:
     void                                   removeResetGlobalCandidate(const SymbolVariable& global);
     std::span<const SymbolVariable* const> resetGlobalCandidates() const noexcept { return resetGlobalCandidates_; }
     std::span<const SymbolVariable* const> resetGlobals() const noexcept { return resetGlobals_; }
-    void addResetGlobal(const SymbolVariable& global);
-    std::span<const std::string> resetGlobalKeys() const noexcept { return resetGlobalKeys_; }
-    void addResetGlobalKey(std::string_view key);
-    void removeResetGlobalKey(std::string_view key);
-    std::span<const std::string> returnGlobalKeys() const noexcept { return returnGlobalKeys_; }
-    void addReturnGlobalKey(std::string_view key);
-    std::span<const std::string> importedReturnGlobalKeys() const noexcept;
-    std::span<const std::string> importedFreeGlobalKeys() const noexcept;
-    std::span<const std::string> importedWriteGlobalKeys() const noexcept;
-    std::span<const std::string> importedResetGlobalKeys() const noexcept;
+    void                                   addResetGlobal(const SymbolVariable& global);
+    std::span<const std::string>           resetGlobalKeys() const noexcept { return resetGlobalKeys_; }
+    void                                   addResetGlobalKey(std::string_view key);
+    void                                   removeResetGlobalKey(std::string_view key);
+    std::span<const std::string>           returnGlobalKeys() const noexcept { return returnGlobalKeys_; }
+    void                                   addReturnGlobalKey(std::string_view key);
+    std::span<const std::string>           importedReturnGlobalKeys() const noexcept;
+    std::span<const std::string>           importedFreeGlobalKeys() const noexcept;
+    std::span<const std::string>           importedWriteGlobalKeys() const noexcept;
+    std::span<const std::string>           importedResetGlobalKeys() const noexcept;
 
     // Version release-summary growth to avoid recomputing the same call-graph
     // fixpoint for every compile-time call.

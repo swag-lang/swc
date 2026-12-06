@@ -253,8 +253,7 @@ namespace
         return outReg;
     }
 
-    bool fixedArrayByteCountAvailable(CodeGen& codeGen, AstNodeRef pointerRef, uint64_t& outAvailableBytes, bool& outRejectAll,
-                                     AstNodeRef& outDynamicIndexRef, uint64_t& outArrayBytes, uint64_t& outArrayCount, uint64_t& outElementSize)
+    AstNodeRef fixedArrayIndex(CodeGen& codeGen, AstNodeRef pointerRef)
     {
         AstNodeRef pointerSourceRef = pointerRef;
         while (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::ParenExpr))
@@ -262,119 +261,112 @@ namespace
 
         if (!pointerSourceRef.isValid() || !codeGen.node(pointerSourceRef).is(AstNodeId::UnaryExpr) ||
             codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id != TokenId::SymAmpersand)
-            return false;
+            return AstNodeRef::invalid();
 
         const AstNodeRef elementRef = codeGen.node(pointerSourceRef).cast<AstUnaryExpr>().nodeExprRef;
         if (!elementRef.isValid() || !codeGen.node(elementRef).is(AstNodeId::IndexExpr))
-            return false;
+            return AstNodeRef::invalid();
 
         const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
-        const SemaNodeView arrayView = codeGen.viewType(indexNode.nodeExprRef);
-        if (!arrayView.type() || !arrayView.type()->isArray())
-            return false;
+        const SemaNodeView  arrayView = codeGen.viewType(indexNode.nodeExprRef);
+        if (!arrayView.type() || !arrayView.type()->isArray() || arrayView.type()->payloadArrayDims().empty())
+            return AstNodeRef::invalid();
 
-        const auto& dimensions = arrayView.type()->payloadArrayDims();
-        if (dimensions.empty())
-            return false;
-
-        const uint64_t elementSize = codeGen.viewType(elementRef).type()->sizeOf(codeGen.ctx());
-        const uint64_t arraySize   = arrayView.type()->sizeOf(codeGen.ctx());
-        const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
-        if (!indexView.cst() || !indexView.cst()->isInt())
-        {
-            outDynamicIndexRef = indexNode.nodeArgRef;
-            outArrayBytes      = arraySize;
-            outArrayCount      = dimensions[0];
-            outElementSize     = elementSize;
-            return true;
-        }
-
-        const ApsInt& index = indexView.cst()->getInt();
-        if (!index.fits64() || index.isNegative() || static_cast<uint64_t>(index.as64()) >= dimensions[0])
-        {
-            outRejectAll = true;
-            return true;
-        }
-
-        if (!elementSize)
-        {
-            outAvailableBytes = 0;
-            outRejectAll      = false;
-            return true;
-        }
-
-        if (static_cast<uint64_t>(index.as64()) > std::numeric_limits<uint64_t>::max() / elementSize)
-        {
-            outRejectAll = true;
-            return true;
-        }
-
-        const uint64_t byteOffset = static_cast<uint64_t>(index.as64()) * elementSize;
-        if (byteOffset > arraySize)
-        {
-            outRejectAll = true;
-            return true;
-        }
-
-        outAvailableBytes = arraySize - byteOffset;
-        outRejectAll      = false;
-        return true;
+        return elementRef;
     }
 
-    Result emitFixedArrayByteCountCheck(CodeGen& codeGen, AstNodeRef pointerRef, AstNodeRef sizeRef, MicroReg byteCountReg)
+    MicroReg materializeFixedArrayIndex(CodeGen& codeGen, AstNodeRef indexRef)
     {
-        uint64_t availableBytes = 0;
-        bool     rejectAll      = false;
-        AstNodeRef dynamicIndexRef;
-        uint64_t   arrayBytes  = 0;
-        uint64_t   arrayCount  = 0;
-        uint64_t   elementSize = 0;
-        if (!fixedArrayByteCountAvailable(codeGen, pointerRef, availableBytes, rejectAll, dynamicIndexRef, arrayBytes, arrayCount, elementSize))
-            return Result::Continue;
+        const CodeGenNodePayload& payload = codeGen.payload(indexRef);
+        const TypeRef             typeRef = CodeGenExprView::payloadTypeRef(codeGen, payload, indexRef);
+        const TypeInfo&           type    = codeGen.typeMgr().get(typeRef);
+        const MicroOpBits         bits    = CodeGenTypeHelpers::copyBits(type);
+        if (bits == MicroOpBits::B64)
+            return materializeIntrinsicIntArgReg(codeGen, payload, bits);
 
-        if (dynamicIndexRef.isValid())
+        MicroBuilder&  builder = codeGen.builder();
+        const MicroReg result  = codeGen.nextVirtualIntRegister();
+        if (payload.isAddress())
         {
-            const CodeGenNodePayload& indexPayload = codeGen.payload(dynamicIndexRef);
-            const TypeRef             indexTypeRef = CodeGenExprView::payloadTypeRef(codeGen, indexPayload, dynamicIndexRef);
-            const TypeInfo&           indexType    = codeGen.typeMgr().get(indexTypeRef);
-            const MicroOpBits         indexBits    = CodeGenTypeHelpers::copyBits(indexType);
-            const MicroReg            indexReg     = codeGen.nextVirtualIntRegister();
-            if (indexPayload.isAddress())
-            {
-                if (indexBits == MicroOpBits::B64)
-                    codeGen.builder().emitLoadRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64);
-                else if (indexType.isIntSigned())
-                    codeGen.builder().emitLoadSignedExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
-                else
-                    codeGen.builder().emitLoadZeroExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
-            }
-            else if (indexBits == MicroOpBits::B64)
-            {
-                codeGen.builder().emitLoadRegReg(indexReg, indexPayload.reg, MicroOpBits::B64);
-            }
-            else if (indexType.isIntSigned())
-            {
-                codeGen.builder().emitLoadSignedExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
-            }
+            if (type.isIntSigned())
+                builder.emitLoadSignedExtendRegMem(result, payload.reg, 0, MicroOpBits::B64, bits);
             else
-            {
-                codeGen.builder().emitLoadZeroExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
-            }
-
-            SWC_RESULT(CodeGenSafety::emitDynamicFixedArrayByteCountCheck(codeGen, codeGen.curNodeRef(), indexReg, byteCountReg,
-                                                                          arrayCount, arrayBytes, elementSize));
-            return Result::Continue;
+                builder.emitLoadZeroExtendRegMem(result, payload.reg, 0, MicroOpBits::B64, bits);
         }
+        else if (type.isIntSigned())
+            builder.emitLoadSignedExtendRegReg(result, payload.reg, MicroOpBits::B64, bits);
+        else
+            builder.emitLoadZeroExtendRegReg(result, payload.reg, MicroOpBits::B64, bits);
+        return result;
+    }
 
-        const SemaNodeView sizeView = codeGen.viewTypeConstant(sizeRef);
-        if (!rejectAll && sizeView.cst() && sizeView.cst()->isInt())
+    std::optional<uint64_t> unsignedConstant(const SemaNodeView& view)
+    {
+        if (!view.cst() || !view.cst()->isInt())
+            return std::nullopt;
+
+        const ApsInt& value = view.cst()->getInt();
+        if (!value.fits64() || value.isNegative())
+            return std::nullopt;
+        return static_cast<uint64_t>(value.as64());
+    }
+
+    struct FixedArrayByteCheck
+    {
+        AstNodeRef dynamicIndexRef;
+        uint64_t   arrayCount     = 0;
+        uint64_t   arrayBytes     = 0;
+        uint64_t   elementSize    = 0;
+        uint64_t   availableBytes = 0;
+        bool       rejectAll      = false;
+    };
+
+    std::optional<FixedArrayByteCheck> fixedArrayByteCheck(CodeGen& codeGen, AstNodeRef pointerRef, AstNodeRef sizeRef)
+    {
+        const AstNodeRef elementRef = fixedArrayIndex(codeGen, pointerRef);
+        if (elementRef.isInvalid())
+            return std::nullopt;
+
+        const AstIndexExpr& indexNode   = codeGen.node(elementRef).cast<AstIndexExpr>();
+        const SemaNodeView  arrayView   = codeGen.viewType(indexNode.nodeExprRef);
+        const uint64_t      arrayCount  = arrayView.type()->payloadArrayDims()[0];
+        const uint64_t      elementSize = codeGen.viewType(elementRef).type()->sizeOf(codeGen.ctx());
+        const uint64_t      arraySize   = arrayView.type()->sizeOf(codeGen.ctx());
+        const SemaNodeView  indexView   = codeGen.viewTypeConstant(indexNode.nodeArgRef);
+        if (!indexView.cst() || !indexView.cst()->isInt())
+            return FixedArrayByteCheck{.dynamicIndexRef = indexNode.nodeArgRef, .arrayCount = arrayCount, .arrayBytes = arraySize, .elementSize = elementSize};
+
+        const ApsInt& index = indexView.cst()->getInt();
+        if (!index.fits64() || index.isNegative() || static_cast<uint64_t>(index.as64()) >= arrayCount)
+            return FixedArrayByteCheck{.rejectAll = true};
+
+        const uint64_t elementIndex = static_cast<uint64_t>(index.as64());
+        if (elementSize && elementIndex > arraySize / elementSize)
+            return FixedArrayByteCheck{.rejectAll = true};
+
+        const uint64_t availableBytes = elementSize ? arraySize - elementIndex * elementSize : 0;
+        const auto     size           = unsignedConstant(codeGen.viewTypeConstant(sizeRef));
+        if (size && *size <= availableBytes)
+            return std::nullopt;
+        return FixedArrayByteCheck{.availableBytes = availableBytes};
+    }
+
+    Result emitFixedArrayByteCheck(CodeGen& codeGen, SymbolFunction& panicFunction, const FixedArrayByteCheck& check, MicroReg byteCountReg)
+    {
+        if (check.dynamicIndexRef.isValid())
         {
-            const ApsInt& size = sizeView.cst()->getInt();
-            if (size.fits64() && !size.isNegative() && static_cast<uint64_t>(size.as64()) <= availableBytes)
-                return Result::Continue;
+            const MicroReg indexReg = materializeFixedArrayIndex(codeGen, check.dynamicIndexRef);
+            return CodeGenSafety::emitDynamicFixedArrayByteCountCheck(codeGen, panicFunction, indexReg, byteCountReg, check.arrayCount, check.arrayBytes, check.elementSize);
         }
 
-        return CodeGenSafety::emitFixedArrayByteCountCheck(codeGen, codeGen.curNodeRef(), byteCountReg, availableBytes, rejectAll);
+        return CodeGenSafety::emitFixedArrayByteCountCheck(codeGen, panicFunction, byteCountReg, check.availableBytes, check.rejectAll);
+    }
+
+    Result waitFixedArrayPanic(CodeGen& codeGen, SymbolFunction*& panicFunction)
+    {
+        // Lowering can need this signature before the parallel runtime analysis publishes it.
+        // Wait at the start of the intrinsic so its lowering can be retried without emitting twice.
+        return codeGen.sema().waitRuntimeFunction(IdentifierManager::RuntimeFunctionKind::SafetyPanic, panicFunction, codeGen.curNode().codeRef());
     }
 
     TypeRef intrinsicOperandTypeRef(CodeGen& codeGen, AstNodeRef nodeRef, const CodeGenNodePayload& payload)
@@ -1032,11 +1024,19 @@ namespace
         const CodeGenNodePayload& dstPayload = codeGen.payload(dstRef);
         const CodeGenNodePayload& srcPayload = codeGen.payload(srcRef);
 
+        const auto      dstCheck      = fixedArrayByteCheck(codeGen, dstRef, sizeRef);
+        const auto      srcCheck      = fixedArrayByteCheck(codeGen, srcRef, sizeRef);
+        SymbolFunction* panicFunction = nullptr;
+        if (dstCheck || srcCheck)
+            SWC_RESULT(waitFixedArrayPanic(codeGen, panicFunction));
+
         const MicroReg checkedDestination = materializeIntrinsicIntArgReg(codeGen, dstPayload, MicroOpBits::B64);
         const MicroReg checkedSize        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(sizeRef), MicroOpBits::B64);
         SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize));
-        SWC_RESULT(emitFixedArrayByteCountCheck(codeGen, dstRef, sizeRef, checkedSize));
-        SWC_RESULT(emitFixedArrayByteCountCheck(codeGen, srcRef, sizeRef, checkedSize));
+        if (dstCheck)
+            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, checkedSize));
+        if (srcCheck)
+            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *srcCheck, checkedSize));
 
         uint32_t sizeInBytes = 0;
         if (!tryGetIntrinsicMemSizeConst(codeGen, sizeRef, sizeInBytes))
@@ -1062,10 +1062,16 @@ namespace
         const CodeGenNodePayload& dstPayload   = codeGen.payload(dstRef);
         const CodeGenNodePayload& valuePayload = codeGen.payload(valueRef);
 
+        const auto      dstCheck      = fixedArrayByteCheck(codeGen, dstRef, sizeRef);
+        SymbolFunction* panicFunction = nullptr;
+        if (dstCheck)
+            SWC_RESULT(waitFixedArrayPanic(codeGen, panicFunction));
+
         const MicroReg checkedDestination = materializeIntrinsicIntArgReg(codeGen, dstPayload, MicroOpBits::B64);
         const MicroReg checkedSize        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(sizeRef), MicroOpBits::B64);
         SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize));
-        SWC_RESULT(emitFixedArrayByteCountCheck(codeGen, dstRef, sizeRef, checkedSize));
+        if (dstCheck)
+            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, checkedSize));
 
         uint32_t sizeInBytes = 0;
         if (!tryGetIntrinsicMemSizeConst(codeGen, sizeRef, sizeInBytes))
@@ -1138,85 +1144,30 @@ namespace
         const CodeGenNodePayload& sizePayload   = codeGen.payload(sizeRef);
         const TypeRef             resultTypeRef = codeGen.curViewType().typeRef();
 
-        MicroBuilder& builder = codeGen.builder();
-
-        const MicroReg ptrReg = codeGen.nextVirtualIntRegister();
-        if (ptrPayload.isAddress())
-            builder.emitLoadRegMem(ptrReg, ptrPayload.reg, 0, MicroOpBits::B64);
-        else
-            builder.emitLoadRegReg(ptrReg, ptrPayload.reg, MicroOpBits::B64);
-
-        const MicroReg sizeReg = codeGen.nextVirtualIntRegister();
-        if (sizePayload.isAddress())
-            builder.emitLoadRegMem(sizeReg, sizePayload.reg, 0, MicroOpBits::B64);
-        else
-            builder.emitLoadRegReg(sizeReg, sizePayload.reg, MicroOpBits::B64);
-
-        AstNodeRef pointerSourceRef = ptrRef;
-        while (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::ParenExpr))
-            pointerSourceRef = codeGen.node(pointerSourceRef).cast<AstParenExpr>().nodeExprRef;
-
-        if (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::UnaryExpr) &&
-            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id == TokenId::SymAmpersand)
+        AstNodeRef       indexRef;
+        uint64_t         arrayCount = 0;
+        const AstNodeRef elementRef = fixedArrayIndex(codeGen, ptrRef);
+        if (elementRef.isValid())
         {
-            const AstNodeRef elementRef = codeGen.node(pointerSourceRef).cast<AstUnaryExpr>().nodeExprRef;
-            if (elementRef.isValid() && codeGen.node(elementRef).is(AstNodeId::IndexExpr))
-            {
-                const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
-                const SemaNodeView arrayView = codeGen.viewType(indexNode.nodeExprRef);
-                if (arrayView.type() && arrayView.type()->isArray())
-                {
-                    const auto& dimensions = arrayView.type()->payloadArrayDims();
-                    if (!dimensions.empty())
-                    {
-                        const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
-                        const SemaNodeView countView = codeGen.viewTypeConstant(sizeRef);
-                        bool                 knownInBounds = false;
-                        if (indexView.cst() && indexView.cst()->isInt() && countView.cst() && countView.cst()->isInt())
-                        {
-                            const ApsInt& index = indexView.cst()->getInt();
-                            const ApsInt& count = countView.cst()->getInt();
-                            knownInBounds = index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) < dimensions[0] &&
-                                            count.fits64() && !count.isNegative() &&
-                                            static_cast<uint64_t>(count.as64()) <= dimensions[0] - static_cast<uint64_t>(index.as64());
-                        }
+            const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
+            arrayCount                    = codeGen.viewType(indexNode.nodeExprRef).type()->payloadArrayDims()[0];
+            const auto index              = unsignedConstant(codeGen.viewTypeConstant(indexNode.nodeArgRef));
+            const auto count              = unsignedConstant(codeGen.viewTypeConstant(sizeRef));
+            if (!index || *index >= arrayCount || !count || *count > arrayCount - *index)
+                indexRef = indexNode.nodeArgRef;
+        }
 
-                        if (!knownInBounds)
-                        {
-                            const AstNodeRef          indexRef     = indexNode.nodeArgRef;
-                            const CodeGenNodePayload& indexPayload = codeGen.payload(indexRef);
-                            const TypeRef             indexTypeRef = CodeGenExprView::payloadTypeRef(codeGen, indexPayload, indexRef);
-                            const TypeInfo&           indexType    = codeGen.typeMgr().get(indexTypeRef);
-                            const MicroOpBits         indexBits    = CodeGenTypeHelpers::copyBits(indexType);
-                            const bool                indexSigned  = indexType.isIntSigned();
-                            const MicroReg            indexReg     = codeGen.nextVirtualIntRegister();
-                            if (indexPayload.isAddress())
-                            {
-                                if (indexBits == MicroOpBits::B64)
-                                    builder.emitLoadRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64);
-                                else if (indexSigned)
-                                    builder.emitLoadSignedExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
-                                else
-                                    builder.emitLoadZeroExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
-                            }
-                            else if (indexBits == MicroOpBits::B64)
-                            {
-                                builder.emitLoadRegReg(indexReg, indexPayload.reg, MicroOpBits::B64);
-                            }
-                            else if (indexSigned)
-                            {
-                                builder.emitLoadSignedExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
-                            }
-                            else
-                            {
-                                builder.emitLoadZeroExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
-                            }
+        SymbolFunction* panicFunction = nullptr;
+        if (indexRef.isValid())
+            SWC_RESULT(waitFixedArrayPanic(codeGen, panicFunction));
 
-                            SWC_RESULT(CodeGenSafety::emitFixedArraySliceStorageCheck(codeGen, codeGen.curNodeRef(), indexReg, sizeReg, dimensions[0]));
-                        }
-                    }
-                }
-            }
+        MicroBuilder&  builder = codeGen.builder();
+        const MicroReg ptrReg  = materializeIntrinsicIntArgReg(codeGen, ptrPayload, MicroOpBits::B64);
+        const MicroReg sizeReg = materializeIntrinsicIntArgReg(codeGen, sizePayload, MicroOpBits::B64);
+        if (indexRef.isValid())
+        {
+            const MicroReg indexReg = materializeFixedArrayIndex(codeGen, indexRef);
+            SWC_RESULT(CodeGenSafety::emitFixedArraySliceStorageCheck(codeGen, *panicFunction, indexReg, sizeReg, arrayCount));
         }
 
         const MicroReg runtimeStorageReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());

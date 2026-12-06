@@ -3098,7 +3098,11 @@ impl Wnd
     // Removes a timer previously created for this window.
     mtd removeTimer(timer: *Timer)
     {
-        .app().removeTimer(timer)
+        let app = .app()
+        if app.ownsTimer(timer) and timer.target == me
+        {
+            app.removeTimer(timer)
+        }
     }
 
     // Removes the timer `timer` holds, if any, and clears it.
@@ -3110,7 +3114,7 @@ impl Wnd
     {
         if let running = timer[]
         {
-            .app().removeTimer(running)
+            .removeTimer(running)
             timer[] = null
         }
     }

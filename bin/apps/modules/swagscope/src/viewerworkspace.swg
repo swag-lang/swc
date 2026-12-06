@@ -11,7 +11,7 @@ enum SceneLayout
     Grid3
     Grid4
     Auto
-    Columns3    // Appended last: the stored value of every earlier layout stays valid.
+    Columns3     // Appended last: the stored value of every earlier layout stays valid.
 }
 
 struct SceneView
@@ -227,9 +227,11 @@ impl ViewerScene
         switch #complete layout
         {
         case .SideBySide, .Stacked,
-             .Columns3:              return .views.count <= 3
-        case .Grid2:                 return .views.count <= 4
-        case .Grid3:                 return .views.count <= 9
+             .Columns3:
+            return .views.count <= 3
+
+        case .Grid2: return .views.count <= 4
+        case .Grid3: return .views.count <= 9
         case .Single, .Grid4, .Auto: return true
         }
     }
@@ -340,7 +342,7 @@ impl ViewerWorkspace
         {
             .setForm(.RoundedRectangle)
             .focusPolicy = .None
-            .sigPressed += func|workspace = result|(_) { workspace.newTab() }
+            .sigPressed  += func|workspace = result|(_) { workspace.newTab() }
         }
 
         result.bindSceneCaptionInput()

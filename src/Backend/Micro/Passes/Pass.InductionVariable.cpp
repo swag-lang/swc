@@ -911,7 +911,10 @@ namespace
                 for (const Candidate& candidate : sums)
                     ++familySums[familyOf(candidate)];
                 auto counterDies = [&](const uint32_t inductionIx) {
-                    const RegOccurrences* useIt = uses.find(inductions[inductionIx].reg.packed);
+                    const Induction& induction = inductions[inductionIx];
+                    if (induction.copyStep || induction.flagsReadAfterStep)
+                        return false;
+                    const RegOccurrences* useIt = uses.find(induction.reg.packed);
                     return useIt && useIt->count == *sumsPerInduction.find(inductionIx) + 1;
                 };
                 size_t extraRegisters = 0;
@@ -1140,10 +1143,12 @@ namespace
             // late instance also carries sums of a counter that stays read.
             for (const uint32_t inductionIx : carriedInductionOrder)
             {
-                const RegOccurrences* useIt = uses.find(inductions[inductionIx].reg.packed);
-                if (late && (!useIt || useIt->count != *carriedReads.find(inductionIx) + 1 || inductions[inductionIx].flagsReadAfterStep))
+                const Induction&      induction = inductions[inductionIx];
+                const RegOccurrences* useIt     = uses.find(induction.reg.packed);
+                // A copy step reads a separate affine value that can also feed the loop test.
+                if (late && (induction.copyStep || induction.flagsReadAfterStep || !useIt || useIt->count != *carriedReads.find(inductionIx) + 1))
                     continue;
-                erased.push_back(inductions[inductionIx].stepRef);
+                erased.push_back(induction.stepRef);
             }
 
             for (const MicroInstrRef ref : erased)

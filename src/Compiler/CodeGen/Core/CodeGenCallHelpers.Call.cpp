@@ -485,6 +485,8 @@ namespace
     // copy the value into the call-site storage, run 'opPostCopy', and pass the storage
     // address as the move reference. The temporary is dropped right after the call: a no-op
     // when the callee consumed it (the move-assign reset it), a real drop when it did not.
+    // A value nobody else owns, an aggregate literal or a call result, is handed over as it
+    // is: no copy hook runs, and the call-site storage takes over its pending drop.
     Result materializePreparedCopyToMoveArg(CodeGen& codeGen, CodeGenNodePayload& argPayload, const TypeInfo& normalizedType, const ResolvedCallArgument& resolvedArg, AstNodeRef argRef, SmallVector<PostCallTemporaryDrop>& outPostCallDrops)
     {
         if (argRef.isInvalid() || !resolvedArg.bindsReferenceToValue)
@@ -510,11 +512,32 @@ namespace
         const uint64_t rawSize = storageType.sizeOf(ctx);
         SWC_ASSERT(rawSize > 0 && rawSize <= std::numeric_limits<uint32_t>::max());
 
+        // The cast that types a literal stands for it without changing the value's origin.
+        const AstNodeRef sourceRef      = SemaHelpers::resolveTransparentExprSourceRef(codeGen.sema(), argRef);
+        const AstNodeRef originRef      = sourceRef.isValid() ? sourceRef : argRef;
+        const bool       ownedTemporary = CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, originRef) || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, originRef);
+        if (ownedTemporary)
+        {
+            const CodeGenNodePayload* originPayload = codeGen.safePayload(originRef);
+            const SymbolVariable*     storages[]    = {
+                codeGen.runtimeStorageSymbol(argRef),
+                argPayload.runtimeStorageSym,
+                codeGen.runtimeStorageSymbol(originRef),
+                originPayload ? originPayload->runtimeStorageSym : nullptr,
+            };
+            for (const SymbolVariable* storage : storages)
+            {
+                if (storage && codeGen.hasTemporaryDrop(*storage))
+                    codeGen.cancelTemporaryDrop(*storage);
+            }
+        }
+
         const MicroReg storageReg = codeGen.runtimeStorageAddressReg(argRef);
         CodeGenMemoryHelpers::storePayloadToAddress(codeGen, storageReg, argPayload, static_cast<uint32_t>(rawSize));
         SWC_RESULT(CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, storageTypeRef, storageReg));
-        if (codeGen.hasLifecycle(storageTypeRef, CodeGenLifecycleKind::PostCopy))
-            SWC_RESULT(codeGen.emitLifecycle(storageTypeRef, CodeGenLifecycleKind::PostCopy, storageReg));
+        const CodeGenLifecycleKind entryKind = ownedTemporary ? CodeGenLifecycleKind::PostMove : CodeGenLifecycleKind::PostCopy;
+        if (codeGen.hasLifecycle(storageTypeRef, entryKind))
+            SWC_RESULT(codeGen.emitLifecycle(storageTypeRef, entryKind, storageReg));
         if (codeGen.hasLifecycle(storageTypeRef, CodeGenLifecycleKind::Drop))
             outPostCallDrops.push_back({storageTypeRef, storageReg});
 

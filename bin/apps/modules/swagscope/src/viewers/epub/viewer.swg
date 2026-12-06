@@ -472,8 +472,8 @@ private impl Panel
                     .history.visit(previous)
                 }
 
-                .fragment        = fragment
-                .pendingPosition = {}
+                .fragment = fragment
+                .finishPendingPosition()
                 .followReading()
             }
 
@@ -632,8 +632,15 @@ private impl Panel
 
         if .view.restoreReadingPosition(.pendingPosition) or not .view.isLoading()
         {
-            .pendingPosition = {}
+            .finishPendingPosition()
         }
+    }
+
+    mtd finishPendingPosition()
+    {
+        .pendingPosition = {}
+        .view?.enable()
+        .view?.setPresentationOpacity(1)
     }
 
     mtd restoreVisit(visit: ReadingVisit)
@@ -641,6 +648,11 @@ private impl Panel
         .showChapter(visit.chapter, visit.fragment, false)
         .pendingPosition = visit.position
         .restorePendingPosition()
+        if .pendingPosition.isValid() and .view
+        {
+            .view.setPresentationOpacity(0)
+            .view.disable()
+        }
     }
 
     internal mtd saveBookmark()

@@ -16,22 +16,22 @@ namespace TabCommands
 
 namespace SceneCommands
 {
-    const CompareSelection = "scope.scene.compareSelection"
-    const Beside           = "scope.scene.beside"
-    const CompareWith      = "scope.scene.compareWith"
-    const OpenGrid         = "scope.scene.openGrid"
-    const ExplorerFile     = "scope.scene.explorerFile"
+    const CompareSelection     = "scope.scene.compareSelection"
+    const Beside               = "scope.scene.beside"
+    const CompareWith          = "scope.scene.compareWith"
+    const OpenGrid             = "scope.scene.openGrid"
+    const ExplorerFile         = "scope.scene.explorerFile"
     const ExplorerExplorerFile = "scope.scene.explorerExplorerFile"
-    const ExplorerSetups   = [ExplorerFile, ExplorerExplorerFile]
-    const Compare          = "scope.scene.compare"
-    const Maximize         = "scope.scene.maximize"
-    const Equalize         = "scope.scene.equalize"
-    const SwapDirections   = ["scope.scene.swapLeft", "scope.scene.swapRight", "scope.scene.swapUp", "scope.scene.swapDown"]
-    const ArrowKeys        = [Input.Key.Left, .Right, .Up, .Down]
-    const LayoutValues     = [SceneLayout.Single, .SideBySide, .Columns3, .Stacked, .Grid2, .Grid3, .Grid4, .Auto]
-    const Layouts          = ["scope.scene.single", "scope.scene.sideBySide", "scope.scene.columns3", "scope.scene.stacked",
-                              "scope.scene.grid2", "scope.scene.grid3", "scope.scene.grid4", "scope.scene.auto"]
-    const AutoLayout       = Layouts[7]
+    const ExplorerSetups       = [ExplorerFile, ExplorerExplorerFile]
+    const Compare              = "scope.scene.compare"
+    const Maximize             = "scope.scene.maximize"
+    const Equalize             = "scope.scene.equalize"
+    const SwapDirections       = ["scope.scene.swapLeft", "scope.scene.swapRight", "scope.scene.swapUp", "scope.scene.swapDown"]
+    const ArrowKeys            = [Input.Key.Left, .Right, .Up, .Down]
+    const LayoutValues         = [SceneLayout.Single, .SideBySide, .Columns3, .Stacked, .Grid2, .Grid3, .Grid4, .Auto]
+    const Layouts              = ["scope.scene.single", "scope.scene.sideBySide", "scope.scene.columns3", "scope.scene.stacked",
+                                  "scope.scene.grid2", "scope.scene.grid3", "scope.scene.grid4", "scope.scene.auto"]
+    const AutoLayout = Layouts[7]
 }
 
 func sceneLayoutTitle(layout: SceneLayout)->string
@@ -120,7 +120,8 @@ impl ViewerWindow
             }
 
             let setupsLabel = appStrings().scene_ExplorerSetups
-            if atRest or Lens.match(results.folded, setupsLabel).matched or
+            if atRest or
+               Lens.match(results.folded, setupsLabel).matched or
                Lens.match(results.folded, appStrings().scene_ExplorerFile).matched or
                Lens.match(results.folded, appStrings().scene_ExplorerExplorerFile).matched
             {

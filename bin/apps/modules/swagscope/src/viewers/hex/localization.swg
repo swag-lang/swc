@@ -124,7 +124,7 @@ struct Texts
     ui_CopyDumpMax:  string = "Copy the First % as a Dump"
     err_Read:        string = "file stream could not be read"     // Diagnostics of a file the viewer cannot read.
     err_Truncated:   string = "file ends before its reported size"
-    ui_Name:   string = "Hexadecimal"
+    ui_Name:         string = "Hexadecimal"
 }
 
 private const HexFrenchStringsName = "lang/fr/scope.hex.tweak"

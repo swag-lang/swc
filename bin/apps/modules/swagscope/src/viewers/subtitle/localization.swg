@@ -34,7 +34,7 @@ struct Texts
     ui_FilterDurationHint:    string = "Enter a minimum in seconds; enter 0 to show all cues. Search still covers every cue."
     ui_FilterMarker:          string = "Cues ≥ %{f2} s"     // Marker shown in the reading header while filtering.
     ui_OverlapMarkerHint:     string = "Colored ruler bands group overlapping cues. Click the ruler to navigate."
-    ui_Name:   string = "Subtitles"
+    ui_Name:                  string = "Subtitles"
 }
 
 private const FrenchStringsName = "lang/fr/scope.subtitle.tweak"

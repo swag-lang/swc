@@ -177,59 +177,59 @@ struct Explorer
         grid:          *ExplorerGrid
     }
 
-    detailNameWidth: f32
-    layingHeader:    bool
-    filterOpen:      bool       // Whether the filename field stands open in the header.
-    footCount:       String     // What the listing counts, before its weight or its selection.
-    mode:            ExplorerMode          = .Medium
-    history:         NavigationHistory
-    listing:         ExplorerListing
-    entries:         Array!{ExplorerEntry}
-    sortOrder:       Array!{u64}
-    shown:           Array!{u64}
-    folder:          String
-    requested:       String
-    requestedFolder: String
-    load:            ExplorerListingLoad
-    watchTimer:      *Timer?
-    refreshPending:  bool
-    dragSource:      *Wnd?
-    dragOrigin:      Math.Point
-    dragPath:        String
+    detailNameWidth:     f32
+    layingHeader:        bool
+    filterOpen:          bool       // Whether the filename field stands open in the header.
+    footCount:           String     // What the listing counts, before its weight or its selection.
+    mode:                ExplorerMode          = .Medium
+    history:             NavigationHistory
+    listing:             ExplorerListing
+    entries:             Array!{ExplorerEntry}
+    sortOrder:           Array!{u64}
+    shown:               Array!{u64}
+    folder:              String
+    requested:           String
+    requestedFolder:     String
+    load:                ExplorerListingLoad
+    watchTimer:          *Timer?
+    refreshPending:      bool
+    dragSource:          *Wnd?
+    dragOrigin:          Math.Point
+    dragPath:            String
     pendingFolderSource: *Wnd?
     pendingFolderPath:   String
-    draggingFile:    bool
-    previews:        Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
-    generation:      u64
-    selectedFiles:   Array!{u64}
-    selected:        u64                   = Swag.U64.Max
-    pendingOpen:     u64                   = Swag.U64.Max
-    temporaryFiles:  Array!{ExplorerTemporary}
-    cached:          Array!{u64}
-    sortColumn:      u32
-    descending:      bool
-    columns:         ExplorerColumns
-    shownColumns:    Array!{u32}     // The `ExplorerColumn` of each header column, in order.
-    columnWidths:    [10] f32        // What each column was last given, kept while it is hidden.
-    kindFilter:      ExplorerKindFilter
-    artworkSource:   ExplorerArtworkSource = .Online
-    thumbnailCrop:   Image.SmartCropMode   = .Attention
-    showTileCaption: bool                  = true
-    menuPaths:       Array!{String}
-    previewSettings: String
-    previewEpoch:    u64
-    previewAspect:   f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
-    extraction:      ArchiveExtraction
-    cacheClear:      ExplorerCacheClear
-    clearingCaches:  bool
-    cacheRoot:       String
-    toast:           *Toast?
-    forcedBoard:     ExplorerBoard     // The board the view menu forces, when `forced`.
-    forced:          bool
-    holdsMedia:      bool     // Whether the page shows films or albums, whose pictures may come from online.
-    restoredView:    ExplorerFolderState
-    restoringView:   bool
-    privateView:     bool     // A private visit stays transient until the location is entered again.
+    draggingFile:        bool
+    previews:            Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
+    generation:          u64
+    selectedFiles:       Array!{u64}
+    selected:            u64                   = Swag.U64.Max
+    pendingOpen:         u64                   = Swag.U64.Max
+    temporaryFiles:      Array!{ExplorerTemporary}
+    cached:              Array!{u64}
+    sortColumn:          u32
+    descending:          bool
+    columns:             ExplorerColumns
+    shownColumns:        Array!{u32}     // The `ExplorerColumn` of each header column, in order.
+    columnWidths:        [10] f32        // What each column was last given, kept while it is hidden.
+    kindFilter:          ExplorerKindFilter
+    artworkSource:       ExplorerArtworkSource = .Online
+    thumbnailCrop:       Image.SmartCropMode   = .Attention
+    showTileCaption:     bool                  = true
+    menuPaths:           Array!{String}
+    previewSettings:     String
+    previewEpoch:        u64
+    previewAspect:       f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
+    extraction:          ArchiveExtraction
+    cacheClear:          ExplorerCacheClear
+    clearingCaches:      bool
+    cacheRoot:           String
+    toast:               *Toast?
+    forcedBoard:         ExplorerBoard     // The board the view menu forces, when `forced`.
+    forced:              bool
+    holdsMedia:          bool     // Whether the page shows films or albums, whose pictures may come from online.
+    restoredView:        ExplorerFolderState
+    restoringView:       bool
+    privateView:         bool     // A private visit stays transient until the location is entered again.
 }
 
 // Returns the glyph of the kinds of file `filter` keeps.
@@ -2452,7 +2452,7 @@ impl Explorer
             }
 
             let inside = source.surfaceRect().contains(evt.surfacePos)
-            let path = .pendingFolderPath
+            let path   = .pendingFolderPath
             .pendingFolderSource = null
             .pendingFolderPath.clear()
             if inside and evt.modifiers == .None

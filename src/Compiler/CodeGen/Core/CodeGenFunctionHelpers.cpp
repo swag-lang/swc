@@ -62,7 +62,7 @@ Result CodeGenFunctionHelpers::emitMoveValue(CodeGen& codeGen, TypeRef typeRef, 
             sourceRef = codeGen.node(sourceRef).cast<AstParenExpr>().nodeExprRef;
 
         if (sourceRef.isValid() && codeGen.node(sourceRef).is(AstNodeId::UnaryExpr) &&
-            codeGen.token(codeGen.node(sourceRef).codeRef()).id == TokenId::ModifierMove)
+            isMoveTransferToken(codeGen.token(codeGen.node(sourceRef).codeRef()).id))
             sourceRef = codeGen.node(sourceRef).cast<AstUnaryExpr>().nodeExprRef;
 
         SWC_RESULT(CodeGenSafety::emitLifecycleInvalidate(codeGen, sourceReg, typeRef, sourceRef));

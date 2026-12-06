@@ -241,10 +241,10 @@ private:
     std::optional<std::unordered_map<uint64_t, DiagnosticSeverity>> reportedLocations_;
     MicroInstrRef                                                   currentInstructionRef_ = MicroInstrRef::invalid();
 
-    RefPointerMap<MicroInstrRef, const Symbol>      callTargets_;
-    std::unordered_map<const MicroInstr*, uint64_t> globalAddressRelocations_;
+    RefPointerMap<MicroInstrRef, const Symbol>               callTargets_;
+    std::unordered_map<const MicroInstr*, uint64_t>          globalAddressRelocations_;
     std::unordered_map<const MicroInstr*, SanitizerLocation> globalAddressLocations_;
-    std::unordered_map<uint64_t, SanitizerLocation> globalAddressLocationIdentities_;
+    std::unordered_map<uint64_t, SanitizerLocation>          globalAddressLocationIdentities_;
 };
 
 SWC_END_NAMESPACE();

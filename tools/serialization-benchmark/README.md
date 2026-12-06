@@ -75,6 +75,70 @@ FlatBuffers documents also omit the TagBin2 root type ID, schema version, and ch
 the table compares the concrete encoding paths above, not equal envelope features. FlatBuffers'
 verifier checks buffer structure but does not add a document checksum.
 
+### Flat typed fast path
+
+`encodeTyped`, `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll` for TagBin2 resolve a
+plain record once into a flat plan (field order, offsets, kinds, pre-encoded field IDs) and then
+run a loop over it, without serializer frames, per-field reflection, or per-byte array adds. The
+bytes are identical to the general path, and the reader applies the same framing, canonical-varint,
+ordering, UTF-8, and limit rules, including validation of unknown fields. The plan covers
+scalars, `rune`, enums and enum arrays, `String`, borrowed `string` and `string?` (with their
+owners in the unknown-field sidecar), byte arrays, packed numeric, boolean and string arrays,
+static arrays, nested records, and the unknown-field sidecar, which is relayed byte-identically. A
+tuple field is converted on its own through the generic `Value` code, so the rest of its record
+stays on the plan; a record with a custom `ISerialize` keeps the general path.
+`TagBin2.setFastPathEnabled(false)` selects the general path, and the differential tests in
+`tagbin2fast.swg` compare both on every single-byte corruption and every truncation.
+
+Measured on a different, shared Linux host from the tables above (one process, CPU 2, seven rounds
+of 80 operations; the host was noisy, so treat the values as indicative), the static corpus gave:
+
+| TagBin2 path | Encode | Decode |
+| --- | ---: | ---: |
+| Typed API before the fast path | 190–390 µs | 410–820 µs |
+| Typed API with the fast path | 54–69 µs | 116–126 µs |
+| `Encoder`/`Decoder` with the fast path | 60–74 µs | 130–148 µs |
+
+The native harness was then built on the same host from the Ubuntu 24.04 packages (Protobuf 3.21.12
+and FlatBuffers 2.0.8, GCC 14, `-O3 -march=native`) because the pinned release archives were not
+reachable from that sandbox, and run on the same pinned CPU, interleaved with the Swag runs. Ranges
+are the minimum and maximum of three to seven process medians; the host stayed noisy. The versions
+differ from the pinned ones above, so these rows must not be mixed with them.
+
+| Format and decode path (same host) | Encode | Decode |
+| --- | ---: | ---: |
+| TagBin2 typed API (CRC-32C and type checks included) | 55–85 µs | 118–192 µs |
+| Protobuf 3.21 generated message, parse only | 35–70 µs | 152–290 µs |
+| FlatBuffers 2.0.8 envelope, verified `UnPack` only | 44–72 µs | 57–122 µs |
+
+On this host TagBin2 encodes in the same band as Protobuf and FlatBuffers and decodes in the band of
+Protobuf, but is still about 1.5 to 2 times slower than FlatBuffers' verified `UnPack`.
+
+A later decode pass (a bound-check-free window for one- and two-byte packed `s32` values, one-byte
+lengths and field headers read without a varint call, an inlined value header, and an ASCII
+shortcut before UTF-8 validation) cut the decode of the static corpus from 2.42 to 2.00 million
+instructions per document under Callgrind; encode stays at 0.93 million. Five interleaved runs on
+the same shared host then gave, in µs per operation:
+
+| Format and path (same host, five runs) | Encode | Decode |
+| --- | ---: | ---: |
+| TagBin2 typed API | 60–102 | 118–208 |
+| Protobuf 3.21 envelope, parse only | 43–72 | 158–283 |
+| FlatBuffers 2.0.8 envelope, verified `UnPack` only | 51–65 | 73–103 |
+
+The generic `Value` tree pass then stopped the decoder from deep-copying each subtree into its
+parent: record fields and map entries are moved into place, preserved wire bytes are attached
+through a pointer, and packed scalar items are built in place. The writer also reads a node's
+payload directly once its kind is known instead of going through an error-checked accessor per
+item. Three runs on the same shared host, pinned to one CPU, gave in µs per operation:
+
+| Generic `Value` tree (same host, three runs) | Encode | Decode |
+| --- | ---: | ---: |
+| Static corpus, before | 744–898 | 5,273–5,331 |
+| Static corpus, after | 519–597 | 1,243–1,452 |
+| Rich corpus, before | 1,825–2,206 | 13,780–14,663 |
+| Rich corpus, after | 1,602–2,014 | 3,991–4,567 |
+
 ### Static corpus with a TagBin2-like envelope
 
 The additional profiles wrap the existing Protobuf and FlatBuffers payloads in a 48-byte

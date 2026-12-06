@@ -12,8 +12,8 @@ SWC_BEGIN_NAMESPACE();
 
 namespace PostRaPeephole
 {
-    using MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_CARRY_PATTERN_WINDOW;
     using MicroOptimizationLimits::PostRAPeepholeFlags::K_BOOLEAN_REBUILD_WINDOW;
+    using MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_CARRY_PATTERN_WINDOW;
     using MicroOptimizationLimits::PostRAPeepholeFlags::K_PRIOR_SUM_WINDOW;
 
     // Integer comparisons produce whole zero or all-one lanes. Their byte

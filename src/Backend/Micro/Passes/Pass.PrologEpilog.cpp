@@ -880,7 +880,7 @@ void MicroPrologEpilogPass::buildSavedRegsPlan(MicroPassContext& context, const 
     const uint64_t bodyAllocation           = bodyStackIsOneAllocation ? findBodyEntryAllocation(context, conv) : 0;
     const bool     canMerge                 = bodyStackIsOneAllocation && bodyAllocation != 0;
     // A body that never moves the stack pointer leaves the saved area as the one allocation.
-    const bool     bodyKeepsStackPointer    = bodyStackIsOneAllocation && !adjustsStackPointer(context, conv);
+    const bool bodyKeepsStackPointer = bodyStackIsOneAllocation && !adjustsStackPointer(context, conv);
 
     if (useFramePointer_ && !framePointerNamed && bodyStackIsOneAllocation && (savedRegSlots_.empty() || canMerge || bodyKeepsStackPointer))
     {

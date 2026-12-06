@@ -233,8 +233,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     let bytes = expect Serialization.TagBin2.encodeTyped(&source,
                                                          #typeof(TagBin2ScalarVarintBounds))
     var decoded: TagBin2ScalarVarintBounds
-    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded,
-                                              #typeof(TagBin2ScalarVarintBounds))
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2ScalarVarintBounds))
     Swag.require(decoded.signedOneByteLow == source.signedOneByteLow and
                  decoded.signedOneByteHigh == source.signedOneByteHigh and
                  decoded.signedTwoByteLow == source.signedTwoByteLow and
@@ -267,13 +266,14 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     Swag.require(bytes[firstField] == 127 and bytes[firstField + 1] == 127,
                  "127-byte field ID and value length must use one-byte varints")
     let secondField = firstField + 1 + 1 + 127
-    Swag.require(bytes[secondField] == 0x80 and bytes[secondField + 1] == 1 and
-                 bytes[secondField + 2] == 0x80 and bytes[secondField + 3] == 1,
+    Swag.require(bytes[secondField] == 0x80 and
+                 bytes[secondField + 1] == 1 and
+                 bytes[secondField + 2] == 0x80 and
+                 bytes[secondField + 3] == 1,
                  "128-byte field ID and value length must use canonical two-byte varints")
 
     var decoded: TagBin2VarintFramingBounds
-    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded,
-                                               #typeof(TagBin2VarintFramingBounds))
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2VarintFramingBounds))
     Swag.require(Slice.equals(decoded.valueLengthOneByte.toSlice(), oneBytePayload.toSlice()) and
                  Slice.equals(decoded.valueLengthTwoBytes.toSlice(), twoBytePayload.toSlice()),
                  "one- and two-byte varint framing must round trip")
@@ -318,6 +318,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     {
         overflow.insertAt(secondField + 1, 0x80)
     }
+
     overflow[secondField + 9] = 0x02
     updateTagBin2DocumentLengthAndChecksum(&overflow)
     var overflowDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
@@ -601,7 +602,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
 {
     var scores: Array!{s32}
     scores.add([-64, 63, 64, -8192, 8192, -8193, 8193])
-    let source = TagBin2BulkScores{scores: scores}
+    let source  = TagBin2BulkScores{scores: scores}
     let encoded = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
     const ExpectedPayload = [
         1_u8, 1, 19, 14, 17, 1, 7,
@@ -615,7 +616,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
                               ExpectedPayload),
                  "packed s32 writer must encode one-, two-, and three-byte ZigZag boundaries canonically")
 
-    var directBuffer: ConcatBuffer
+    var directBuffer:  ConcatBuffer
     var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
     expect directEncoder.writeAll(&directBuffer, source)
     directBuffer.makeLinear()
@@ -653,7 +654,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     // Two-byte packed s32 values use the fast path, which must still reject an
     // overlong representation after the document checksum has been recomputed.
     var scores: Array!{s32}
-    scores.add(64) // ZigZag value 128 is canonically encoded as 0x80, 0x01.
+    scores.add(64)     // ZigZag value 128 is canonically encoded as 0x80, 0x01.
     let source    = TagBin2BulkScores{scores: scores}
     var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
     Swag.require(malformed[malformed.count - 2] == 0x80 and malformed[malformed.count - 1] == 0x01)

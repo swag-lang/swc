@@ -86,8 +86,8 @@ using Core, Core.Errors, Pixel
     header.pocLsb = 2
     Swag.require(decoder.computePoc(&header) == 2)
 
-    decoder.prevPocLsb = 6
-    header.pocLsb      = 10
+    decoder.prevPocLsb    = 6
+    header.pocLsb         = 10
     header.deltaPocBottom = -2
     Swag.require(decoder.computePoc(&header) == 8)
     decoder.resetOrderAfterMarking(header.deltaPocBottom)

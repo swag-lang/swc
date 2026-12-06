@@ -20,9 +20,7 @@ func createShaderSimpleAlphaTexture(renderer: IRenderer)->Texture
     return renderer.addImage(image)
 }
 
-func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget,
-                                    texture: Texture, disableTextureFastPath: bool,
-                                    includeAntialiasedTriangle: bool)->Image
+func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, disableTextureFastPath: bool, includeAntialiasedTriangle: bool)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -62,17 +60,17 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget,
     painter.unbindRenderTarget()
     painter.end()
 
-    var textureBinds = 0
-    var textureDraws = 0
+    var textureBinds         = 0
+    var textureDraws         = 0
     var textureFastPathFlags = 0
-    var texturePending = false
-    var commands = painter.commandBuffer.storage()
+    var texturePending       = false
+    var commands             = painter.commandBuffer.storage()
     for commandIndex in painter.commandBuffer.count
     {
         var command = commands + commandIndex
         if command.op is .BindTexture0 and command.texture0.type == .Texture
         {
-            textureBinds += 1
+            textureBinds   += 1
             texturePending = true
         }
         else if command.op is .DrawTriangles and texturePending
@@ -82,10 +80,12 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget,
             {
                 textureFastPathFlags += 1
             }
+
             if disableTextureFastPath
             {
                 command.drawTriangles.fullCoverageTexture = false
             }
+
             texturePending = false
         }
     }
@@ -102,7 +102,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget,
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu: RenderCpu
+    var cpu:       RenderCpu
     let reference: IRenderer = &cpu
     reference.init()
     var cpuTexture = createShaderSimpleAlphaTexture(reference)
@@ -114,7 +114,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget,
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = &ogl
-    var context = expect gpu.createContext(null, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
+    var context        = expect gpu.createContext(null, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
     defer gpu.deleteContext(&context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -123,7 +123,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget,
     var gpuTarget = gpu.createRenderTarget(ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
     defer gpu.deleteRenderTarget(&gpuTarget)
 
-    let baseline = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, true, true)
+    let baseline  = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, true, true)
     let optimized = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, false, true)
     let optimizedRectangles = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, false, false)
     gpu.end()

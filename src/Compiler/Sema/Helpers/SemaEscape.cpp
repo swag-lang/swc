@@ -5490,7 +5490,7 @@ namespace SemaEscape
                     function->addWrittenGlobal(*dstVar);
                     if (hasUnconditionalGlobalResetBody(sema, rightRef))
                     {
-                        uint32_t       budget = K_EXPR_BUDGET;
+                        uint32_t             budget = K_EXPR_BUDGET;
                         const SemaEscapeInfo source = expressionEscapeInfoWithTarget(sema, rightRef, dstVar->typeRef(), budget);
                         if (!source.hasBorrow())
                             function->addResetGlobalCandidate(*dstVar);
@@ -6141,23 +6141,23 @@ namespace SemaEscape
                 }
             }
 
-            const TypeInfo& payloadType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), paramType.payloadTypeRef());
-            bool forwardsProjectedPointer = false;
+            const TypeInfo& payloadType              = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), paramType.payloadTypeRef());
+            bool            forwardsProjectedPointer = false;
             if (projectedField)
             {
                 const TypeInfo& projectedType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), projectedField->typeRef());
                 if (projectedType.isPointerOrReference() && paramType.isPointerOrReference())
                 {
                     const TypeInfo& projectedPayload = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), projectedType.payloadTypeRef());
-                    forwardsProjectedPointer = projectedPayload.typeRef() == payloadType.typeRef() || payloadType.isVoid();
+                    forwardsProjectedPointer         = projectedPayload.typeRef() == payloadType.typeRef() || payloadType.isVoid();
                 }
             }
             if (!payloadType.isStruct() && forwardsProjectedPointer)
             {
                 for (uint64_t remaining = origins; remaining; remaining &= remaining - 1)
                 {
-                    const size_t origin = std::countr_zero(remaining);
-                    const bool fieldWrittenBeforeCall = caller->hasPossiblyWrittenParamField(origin, projectedField->name(sema.ctx()));
+                    const size_t origin                 = std::countr_zero(remaining);
+                    const bool   fieldWrittenBeforeCall = caller->hasPossiblyWrittenParamField(origin, projectedField->name(sema.ctx()));
                     sema.ctx().compiler().addEscapeFieldSummaryForwarding({caller, callee, static_cast<uint32_t>(origin), static_cast<uint32_t>(thisParam), projectedField, true, fieldWrittenBeforeCall});
                 }
                 continue;
@@ -6409,7 +6409,6 @@ namespace SemaEscape
                                 function->addResetGlobalKey(global->getFullScopedName(ctx).view());
                             }
         }
-
     }
 
     void propagateCompletedFreesSummaries(TaskContext& ctx, std::span<SymbolFunction* const> completedFunctions, const uint64_t orderFingerprint)

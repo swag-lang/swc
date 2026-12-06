@@ -903,9 +903,9 @@ namespace
 
         struct Entry
         {
-            TupleKey  key;
-            V         value{};
-            uint64_t  previous = 0;
+            TupleKey key;
+            V        value{};
+            uint64_t previous = 0;
         };
 
         const V* find(const TupleKey& key) const
@@ -1147,7 +1147,7 @@ namespace
             }
 
             // A permutation of an already-built tuple is one shuffle.
-            const TupleKey sorted = sortedKeyOf(tuple);
+            const TupleKey sorted     = sortedKeyOf(tuple);
             const uint64_t sortedHash = sorted.hash();
             if (const TupleKey* firstTuple = plan_->firstTupleBySortedKey.find(sorted, sortedHash))
             {
@@ -1535,7 +1535,7 @@ namespace
                 straight.ids[memoryLane] = tuple.ids[lane];
             }
 
-            uint32_t   straightReg = K_INVALID_ID;
+            uint32_t       straightReg  = K_INVALID_ID;
             const uint64_t straightHash = straight.hash();
             if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight, straightHash))
             {
@@ -2316,10 +2316,10 @@ namespace
         // Grow the trees; a group that fails simply keeps its scalar stores.
         // Groups are emitted by root in increasing offset order, so the final lane start of the
         // last retained group gives the exact overlap boundary without a per-lane set.
-        size_t   retainedGroups           = 0;
-        uint32_t claimedRootKey           = K_INVALID_ID;
-        uint64_t lastClaimedLaneOffset    = 0;
-        bool     hasClaimedGroupForRoot   = false;
+        size_t   retainedGroups         = 0;
+        uint32_t claimedRootKey         = K_INVALID_ID;
+        uint64_t lastClaimedLaneOffset  = 0;
+        bool     hasClaimedGroupForRoot = false;
         for (size_t groupIndex = 0; groupIndex < vectorized.size(); ++groupIndex)
         {
             SeedGroup& group = vectorized[groupIndex];

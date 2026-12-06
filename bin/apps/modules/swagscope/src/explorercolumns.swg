@@ -113,7 +113,7 @@ func explorerColumnAlignsRight(column: ExplorerColumn)->bool
     switch column
     {
     case .Size, .Duration, .Dimensions, .Lines: return true
-    default:                                    return false
+    default: return false
     }
 }
 

@@ -142,6 +142,13 @@ impl DesktopInput
     mtd shortcut(key: Input.Key, modifiers: Input.KeyModifiers)
     {
         .requireNativeFocus()
+
+        // A slow frame can outlast the keyboard's repeat delay before we send the key release.
+        let keyboard = .app.keyboardRef()
+        let repeat   = keyboard.repeatEnabled
+        keyboard.repeatEnabled = false
+        defer keyboard.repeatEnabled = repeat
+
         if modifiers & .Control
         {
             .sendNativeModifier(.Control, true)

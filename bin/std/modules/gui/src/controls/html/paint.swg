@@ -534,7 +534,7 @@ impl HtmlPainter
             var at         = 0.0
             while at < length
             {
-                let run = Math.min(mark, length - at)
+                let run   = Math.min(mark, length - at)
                 var piece = side
                 if horizontal
                 {
@@ -775,17 +775,17 @@ impl HtmlPainter
         }
 
         // The direction defaults to "to bottom"; a leading argument that is not a color names it.
-        var dirX   = 0.0
-        var dirY   = 1.0
-        var first  = 0_u64
-        let lead   = Latin1.trim(parsed.arguments[0].toString())
+        var dirX  = 0.0
+        var dirY  = 1.0
+        var first = 0_u64
+        let lead  = Latin1.trim(parsed.arguments[0].toString())
         if lead.count and not htmlParseColor(lead).matched and not (lead[0] == 'r' or lead[0] == 'h')
         {
             first = 1
             if lead.count > 3 and lead[0] == 't' and lead[1] == 'o' and lead[2] == ' '
             {
-                var sx = 0.0
-                var sy = 0.0
+                var sx    = 0.0
+                var sy    = 0.0
                 let words = htmlSplitValue(lead[3 to])
                 for word in words
                 {

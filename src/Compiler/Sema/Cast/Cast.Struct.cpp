@@ -480,7 +480,7 @@ namespace
             return failStructFieldCount(args, srcFields.size(), dstFields.size());
 
         const bool named = args.srcType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous) ||
-                            args.dstType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous);
+                           args.dstType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous);
         bool sameFieldOrder = named && dstFields.size() >= 8;
         if (sameFieldOrder)
         {
@@ -565,7 +565,7 @@ namespace
         const bool       identifierNames = literalRef.isValid() &&
                                      (args.sema->node(literalRef).is(AstNodeId::StructInitializerList) ||
                                       (args.sema->node(literalRef).is(AstNodeId::StructLiteral) && args.sema->token(args.sema->node(literalRef).codeRef()).is(TokenId::SymLeftCurly)));
-        bool             sameFieldOrder = !identifierNames && srcTypes.size() >= 8 && srcTypes.size() == dstFields.size();
+        bool sameFieldOrder = !identifierNames && srcTypes.size() >= 8 && srcTypes.size() == dstFields.size();
         if (sameFieldOrder)
         {
             for (size_t i = 0; i < srcTypes.size(); ++i)

@@ -7,7 +7,7 @@
      exactly 1.4 pixels, as in the GUI theme atlas. The application rasterizes this document on
      demand at any requested icon size and scale and tints it at draw time, so everything is
      white. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 168">
   <g id="Html" transform="translate(0 0) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="8" cy="8" r="5.5"/>
     <path d="M8 2.5c-3.2 3-3.2 8 0 11M8 2.5c3.2 3 3.2 8 0 11M2.5 8h11"/>
@@ -141,5 +141,9 @@
   </g>
   <g id="ThreeColumns" transform="translate(120 120) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.5 3.5h11v9h-11zM6.17 3.5v9M9.83 3.5v9"/>
+  </g>
+  <g id="DocumentOutline" transform="translate(0 144) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="3.5" cy="3.5" r="1.5"/>
+    <path d="M3.5 5v7h3M8 3.5h5M9 12h4"/>
   </g>
 </svg>

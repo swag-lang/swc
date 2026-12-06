@@ -350,7 +350,7 @@ const SymbolVariable* CodeGenMoveElision::returnedVariable(CodeGen& codeGen, Ast
 
     if (const auto* unary = codeGen.node(exprRef).safeCast<AstUnaryExpr>())
     {
-        if (codeGen.token(unary->codeRef()).id != TokenId::ModifierMove)
+        if (!isMoveTransferToken(codeGen.token(unary->codeRef()).id))
             return nullptr;
         exprRef = unary->nodeExprRef;
     }

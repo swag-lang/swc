@@ -19,6 +19,7 @@ using Core, Gui
         {
             loadViewerState(window, saved)
         }
+
         window.sendStateEvent(.Init)
         window.showEmpty(appStrings().ui_DropTitle)
         window.applyLayout()
@@ -41,8 +42,8 @@ using Core, Gui
     scope
     {
         var host: Testing.HeadlessHost
-        let window = launch(&host, saved.toSlice())
-        let home   = window.home
+        let window     = launch(&host, saved.toSlice())
+        let home       = window.home
         let generation = home.placesGeneration
         Swag.require(home.openButton.text() == "Open File…")
         assertPlaces(home, ["Pictures", "Videos", "Music", "Documents", "Downloads"])

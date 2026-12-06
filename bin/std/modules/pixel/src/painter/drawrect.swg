@@ -79,10 +79,14 @@ impl Painter
         // Keep this choice beside the geometry, so layers and ordinary texture copies share it.
         // Other blend modes can depend on the general shader discarding zero-alpha texels;
         // explicit effects and custom shaders must never be replaced by this shortcut.
-        let simpleCopy = .usesDefaultShader and brush.type == .Texture and .curState.blendingMode == .Copy
-        let fullCoverageRect = .usesDefaultShader and .canSetTexture0 and not simpleCopy and
+        let simpleCopy       = .usesDefaultShader and brush.type == .Texture and .curState.blendingMode == .Copy
+        let fullCoverageRect = .usesDefaultShader and
+                               .canSetTexture0 and
+                               not simpleCopy and
                                brush.type == .SolidColor
-        let fullCoverageTexture = .usesDefaultShader and .canSetTexture0 and not simpleCopy and
+        let fullCoverageTexture = .usesDefaultShader and
+                                  .canSetTexture0 and
+                                  not simpleCopy and
                                   brush.type == .Texture
         if simpleCopy
         {

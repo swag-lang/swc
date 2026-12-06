@@ -1241,7 +1241,7 @@ struct TagBin2TypedCompressedRootType
 
     let bytes = expect Serialization.TagBin2.encodeTyped(&source,
                                                          #typeof(TagBin2TypedPlannedSidecar))
-    var directBuffer: ConcatBuffer
+    var directBuffer:  ConcatBuffer
     var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
     expect directEncoder.writeAll(&directBuffer, source)
     directBuffer.makeLinear()
@@ -1249,10 +1249,11 @@ struct TagBin2TypedCompressedRootType
                  "planned text fields must keep unknown sidecars in canonical ID order")
 
     var decoded: TagBin2TypedPlannedSidecar
-    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded,
-                                               #typeof(TagBin2TypedPlannedSidecar))
-    Swag.require(decoded.text == source.text and decoded.unknown.count == 2 and
-                 decoded.unknown[0].id == 2 and decoded.unknown[1].id == 5,
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2TypedPlannedSidecar))
+    Swag.require(decoded.text == source.text and
+                 decoded.unknown.count == 2 and
+                 decoded.unknown[0].id == 2 and
+                 decoded.unknown[1].id == 5,
                  "planned field encoding must retain unknown fields before and after the known field")
     let reencoded = expect Serialization.TagBin2.encodeTyped(&decoded,
                                                              #typeof(TagBin2TypedPlannedSidecar))
@@ -1266,7 +1267,7 @@ struct TagBin2TypedCompressedRootType
     collision.unknown.add(#move duplicate)
     var error: Swag.Error
     discard catch Serialization.TagBin2.encodeTyped(&collision,
-                                                     #typeof(TagBin2TypedPlannedSidecar)) as error
+                                                    #typeof(TagBin2TypedPlannedSidecar)) as error
     Swag.require(error.value() is Errors.SerializationError and
                  Utf8.contains(Errors.message(error.value()), "collides"),
                  "planned fields must preserve unknown-field collision diagnostics")
@@ -1503,8 +1504,8 @@ struct TagBin2TypedCompressedRootType
     let old    = TagBin2TypedOldReader{count: 13}
 
     var futureBytes: ConcatBuffer
-    var oldBytes: ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var oldBytes:    ConcatBuffer
+    var encoder:     Serialization.Encoder!{Serialization.Write.TagBin2}
     expect encoder.writeAll(&futureBytes, future)
     expect encoder.writeAll(&oldBytes, old)
 
@@ -1520,12 +1521,12 @@ struct TagBin2TypedCompressedRootType
 
 #test
 {
-    let source = TagBin2TypedFutureRecord{count: 41, futureText: String.from("out of order")}
-    let bytes  = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2TypedFutureRecord))
-    let type   = assume cast(const *Swag.TypeInfoStruct, #typeof(TagBin2TypedFutureRecord))
+    let source      = TagBin2TypedFutureRecord{count: 41, futureText: String.from("out of order")}
+    let bytes       = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2TypedFutureRecord))
+    let type        = assume cast(const *Swag.TypeInfoStruct, #typeof(TagBin2TypedFutureRecord))
     var destination = TagBin2TypedFutureRecord{}
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
-    let backend = &decoder.serializer
+    let backend     = &decoder.serializer
 
     expect backend.startRead(bytes.toSlice())
     expect backend.setExpectedRootType(#typeof(TagBin2TypedFutureRecord))

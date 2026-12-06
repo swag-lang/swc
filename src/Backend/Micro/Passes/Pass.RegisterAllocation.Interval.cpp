@@ -134,7 +134,7 @@ void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& 
                 uint64_t       starts    = startBits & inputBits;
                 while (starts)
                 {
-                    const uint32_t bitIndex  = std::countr_zero(starts);
+                    const uint32_t bitIndex   = std::countr_zero(starts);
                     const uint32_t denseIndex = wordIndex * 64u + bitIndex;
                     SWC_ASSERT(denseIndex < virtualCount);
                     openFrom[denseIndex] = idx * 2;
@@ -144,7 +144,7 @@ void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& 
                 starts = startBits & defBits & ~inputBits;
                 while (starts)
                 {
-                    const uint32_t bitIndex  = std::countr_zero(starts);
+                    const uint32_t bitIndex   = std::countr_zero(starts);
                     const uint32_t denseIndex = wordIndex * 64u + bitIndex;
                     SWC_ASSERT(denseIndex < virtualCount);
                     openFrom[denseIndex] = idx * 2 + 1;
@@ -156,7 +156,7 @@ void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& 
                 uint64_t       closes   = openMasks[wordIndex] & ~liveNext;
                 while (closes)
                 {
-                    const uint32_t bitIndex  = std::countr_zero(closes);
+                    const uint32_t bitIndex   = std::countr_zero(closes);
                     const uint32_t denseIndex = wordIndex * 64u + bitIndex;
                     SWC_ASSERT(denseIndex < virtualCount);
                     const bool     definedHere = (defBits & (1ull << bitIndex)) != 0;
@@ -430,14 +430,14 @@ namespace
         std::vector<uint32_t>                                   unhandled; // node indices, smallest start at the heap front
         SmallVector<uint32_t, 32>                               active;
         std::vector<uint32_t>                                   inactive;
-        const std::vector<uint32_t>*                            loopDepth  = nullptr;
-        const SmallVector<LoopRange, 8>*                        loops      = nullptr;
+        const std::vector<uint32_t>*                            loopDepth = nullptr;
+        const SmallVector<LoopRange, 8>*                        loops     = nullptr;
         SmallVector<const LoopRange*, 8>                        electionLoops;
         bool                                                    electionLoopsPrepared = false;
-        uint32_t                                                splitCount = 0;
-        uint32_t                                                spillCount = 0;
-        bool                                                    failed     = false;
-        const char*                                             failReason = nullptr;
+        uint32_t                                                splitCount            = 0;
+        uint32_t                                                spillCount            = 0;
+        bool                                                    failed                = false;
+        const char*                                             failReason            = nullptr;
     };
 
     // The paper's optimal split position (section 5.3): a split is legal
@@ -646,8 +646,8 @@ namespace
         for (const LoopRange* loopPtr : walk.electionLoops)
         {
             const LoopRange& loop    = *loopPtr;
-            const uint32_t headPos = loop.head * 2;
-            const uint32_t tailPos = loop.tail * 2;
+            const uint32_t   headPos = loop.head * 2;
+            const uint32_t   tailPos = loop.tail * 2;
             if (tailPos >= next)
                 continue;
             if (!node.covers(headPos) || !node.covers(tailPos))

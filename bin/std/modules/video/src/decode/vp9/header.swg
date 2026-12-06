@@ -69,20 +69,31 @@ impl BitReader
 {
     mtd read(count: u32)->u32 fail
     {
+        Swag.assert(count <= 32)
         if count > .bytes.count * 8 - .position
         {
             fail InvalidFormatError{"truncated VP9 frame header"}
         }
 
-        var result: u32
-        for count
+        let start = .position
+        let end   = start + count
+        .position = end
+        if not count
         {
-            let byte = cast(u32, .bytes[.position / 8])
-            result    = (result << 1) | ((byte >> (7 - (.position & 7))) & 1)
-            .position += 1
+            return 0
         }
 
-        return result
+        // An unaligned 32-bit field touches at most five bytes.
+        let first = start / 8
+        let last  = (end - 1) / 8
+        var word  = cast(u64, .bytes[first])
+        for byte in first + 1 until last + 1
+        {
+            word = (word << 8) | .bytes[byte]
+        }
+
+        let mask = (1_u64 << count) - 1
+        return cast(u32, (word >> ((8 - (end & 7)) & 7)) & mask)
     }
 }
 
@@ -203,16 +214,18 @@ func parseFrameHeader(bytes: const [..] u8)->ParsedFrameHeader fail
     header.altReference      = cast(u8, try bits.read(3))
     header.altSignBias       = try bits.read(1) != 0
 
-    let useLastSize   = try bits.read(1) != 0
-    let useGoldenSize = try bits.read(1) != 0
-    let useAltSize    = try bits.read(1) != 0
-    if useLastSize or useGoldenSize or useAltSize
+    // The first set flag ends the size selection and is followed by render size syntax.
+    for reference in [header.lastReference, header.goldenReference, header.altReference]
     {
-        header.sizeFromReference  = true
-        header.sizeReferenceIndex = useLastSize ? header.lastReference :
-                                    (useGoldenSize ? header.goldenReference : header.altReference)
+        if try bits.read(1)
+        {
+            header.sizeFromReference  = true
+            header.sizeReferenceIndex = reference
+            break
+        }
     }
-    else
+
+    if not header.sizeFromReference
     {
         header.width  = try bits.read(16) + 1
         header.height = try bits.read(16) + 1

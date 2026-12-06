@@ -188,8 +188,8 @@ namespace
     template<typename T>
     void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values, std::vector<SymbolSort::Entry<T>>& ties)
     {
-        const CompilerInstance&           compiler = ctx.compiler();
-        size_t                            first = 0;
+        const CompilerInstance& compiler = ctx.compiler();
+        size_t                  first    = 0;
         while (first < values.size())
         {
             const SourceFile* file  = compiler.srcView(values[first]->srcViewRef()).file();
@@ -559,9 +559,7 @@ namespace
         return members;
     }
 
-    bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions,
-                                   size_t& nextFunctionIndex, SmallVector<SymbolFunction*>& deps,
-                                   std::vector<SymbolFunction*>* pendingFunctions = nullptr)
+    bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions, size_t& nextFunctionIndex, SmallVector<SymbolFunction*>& deps, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
         for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
@@ -1036,8 +1034,7 @@ namespace
         return Stats::hasError() ? Result::Error : Result::Continue;
     }
 
-    Result scheduleCodeGen(NativeBackendBuilder& builder, SourceFile* firstFile, const std::span<SymbolFunction* const> functions,
-                           std::vector<uint32_t>& order, std::vector<uint64_t>& estimates)
+    Result scheduleCodeGen(NativeBackendBuilder& builder, SourceFile* firstFile, const std::span<SymbolFunction* const> functions, std::vector<uint32_t>& order, std::vector<uint64_t>& estimates)
     {
         if (functions.empty())
             return Result::Continue;
@@ -1055,9 +1052,9 @@ namespace
         // round. The order changes when each function is generated, never what is generated.
         order.clear();
         estimates.clear();
-        size_t                orderCount    = 0;
-        uint64_t              firstEstimate = 0;
-        bool                  estimatesVary = false;
+        size_t   orderCount    = 0;
+        uint64_t firstEstimate = 0;
+        bool     estimatesVary = false;
         for (uint32_t index = 0; index < functions.size(); ++index)
         {
             SymbolFunction* symbol = functions[index];
@@ -1441,9 +1438,9 @@ const NativeFunctionInfo* NativeBackendBuilder::tryFindFunctionInfo(const Symbol
     if (!targetFunction.srcViewRef().isValid())
         return nullptr;
 
-    const Utf8 sortKey = SymbolSort::locationKey(compiler(), targetFunction);
+    const Utf8 sortKey         = SymbolSort::locationKey(compiler(), targetFunction);
     const auto sourceSortedEnd = functionInfos.begin() + std::min(sourceSortedFunctionInfoCount, functionInfos.size());
-    const auto found = std::lower_bound(functionInfos.begin(), sourceSortedEnd, sortKey, [](const NativeFunctionInfo& info, const Utf8& key) {
+    const auto found           = std::lower_bound(functionInfos.begin(), sourceSortedEnd, sortKey, [](const NativeFunctionInfo& info, const Utf8& key) {
         return info.sortKey < key;
     });
     if (found != sourceSortedEnd && found->sortKey == sortKey)
@@ -1943,8 +1940,8 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     std::vector<uint32_t> codeGenOrder;
     std::vector<uint64_t> codeGenEstimates;
     // Codegen can append call edges. The global graph version lets an unchanged round skip a full rescan.
-    size_t   callsWalked                  = 0;
-    uint64_t callGraphVersionWalked = 0;
+    size_t      callsWalked             = 0;
+    uint64_t    callGraphVersionWalked  = 0;
     bool        functionsNeedSort       = true;
     bool        functionsHaveBeenSorted = false;
     SourceFile* codeGenSource           = nullptr;
@@ -1992,14 +1989,14 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions, codeGenOrder, codeGenEstimates));
 
         const uint64_t callGraphVersionBeforePostCodeGenScan = SymbolFunction::callGraphVersion();
-        size_t         nextCallDependencyIndex              = 0;
-        const bool     addedCallDeps = callGraphVersionBeforePostCodeGenScan != callGraphVersionWalked &&
+        size_t         nextCallDependencyIndex               = 0;
+        const bool     addedCallDeps                         = callGraphVersionBeforePostCodeGenScan != callGraphVersionWalked &&
                                    appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex,
-                                                            constantScan.callDependencies, &constantScan.pendingFunctions);
-        callGraphVersionWalked = callGraphVersionBeforePostCodeGenScan;
-        callsWalked = functions.size();
-        const bool addedConstantDeps       = appendConstantFunctionDependencies(*this, functions, seenCodeGenFunctions, constantScan);
-        functionsNeedSort                  = addedCallDeps || addedConstantDeps;
+                                                             constantScan.callDependencies, &constantScan.pendingFunctions);
+        callGraphVersionWalked       = callGraphVersionBeforePostCodeGenScan;
+        callsWalked                  = functions.size();
+        const bool addedConstantDeps = appendConstantFunctionDependencies(*this, functions, seenCodeGenFunctions, constantScan);
+        functionsNeedSort            = addedCallDeps || addedConstantDeps;
         if (!addedCallDeps && !addedConstantDeps)
         {
             // These buffers are reused between waves, then released before the function-info

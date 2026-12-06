@@ -29,6 +29,7 @@ using Audio, Core, Gui
                not document.explorer!.load.started and
                Path.equals(document.explorer!.listing.path, folder[])
     }
+
     journey.waitFor("Explorer loaded the ten-film folder", explorerReady)
     Swag.require(workspace.activeDocument().explorer!.entries.count == films.count)
 

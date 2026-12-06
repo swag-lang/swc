@@ -1,0 +1,167 @@
+#global private
+
+// A temporary passed to a '#fwd' parameter is handed over: an aggregate literal or a call
+// result selects the move variant, which takes the value without running 'opPostCopy', and
+// nothing is dropped twice. A named value still selects the copy variant, and '#move' still
+// selects the move variant.
+
+var g_copies: s32
+var g_moves:  s32
+var g_drops:  s32
+
+struct Inner
+{
+    id: s32
+}
+
+impl Inner
+{
+    mtd opPostCopy()
+    {
+        g_copies += 1
+    }
+
+    mtd opPostMove()
+    {
+        g_moves += 1
+    }
+
+    mtd opDrop()
+    {
+        if .id
+        {
+            g_drops += 1
+        }
+    }
+}
+
+struct Holder
+{
+    inner: Inner
+    tag:   s32
+    pad:   [4] u64
+}
+
+struct Store
+{
+    items: [4] Holder
+    count: u32
+}
+
+impl Store
+{
+    mtd add(value: #fwd Holder)
+    {
+        .items[.count] = #nodrop #fwd value
+        .count += 1
+    }
+
+    mtd drop()
+    {
+        for index in .count
+        {
+            Swag.drop(&.items[index])
+        }
+
+        .count = 0
+    }
+}
+
+#[Swag.NoInline]
+func makeHolder(id: s32)->Holder => {inner: {id}, tag: 5}
+
+func reset()
+{
+    g_copies = 0
+    g_moves  = 0
+    g_drops  = 0
+}
+
+#test
+{
+    reset()
+    var store: Store
+    var inner = Inner{1}
+    store.add({inner: #move inner, tag: 2})
+    Swag.require(g_copies == 0)
+    Swag.require(g_drops == 0)
+    Swag.require(store.items[0].inner.id == 1)
+    Swag.require(store.items[0].tag == 2)
+    store.drop()
+    Swag.require(g_drops == 1)
+}
+
+#test
+{
+    reset()
+    var store: Store
+    store.add(makeHolder(9))
+    Swag.require(g_copies == 0)
+    Swag.require(g_drops == 0)
+    Swag.require(store.items[0].inner.id == 9)
+    store.drop()
+    Swag.require(g_drops == 1)
+}
+
+#test
+{
+    reset()
+    var store: Store
+    scope
+    {
+        var named = Holder{inner: {3}, tag: 4}
+        store.add(named)
+        Swag.require(g_copies == 1)
+        store.add(#move named)
+        Swag.require(g_copies == 1)
+        Swag.require(named.inner.id == 0)
+    }
+    Swag.require(g_drops == 0)
+    Swag.require(store.items[0].inner.id == 3 and store.items[1].inner.id == 3)
+    store.drop()
+    Swag.require(g_drops == 2)
+}
+
+// In the move variant, '#fwd value' inside an aggregate literal moves the parameter into the
+// field, exactly as '#move value' would.
+struct(T) Entry
+{
+    tag:   s32
+    value: T
+}
+
+struct(T) Slot
+{
+    last: Entry!{T}
+}
+
+impl Slot
+{
+    mtd put(value: #fwd T)
+    {
+        var entry = Entry!{T}{tag: 1, value: #fwd value}
+        .last = #move entry
+    }
+}
+
+#test
+{
+    reset()
+    scope
+    {
+        var slot:  Slot!{Inner}
+        var named = Inner{7}
+        slot.put(#move named)
+        Swag.require(named.id == 0)
+        Swag.require(slot.last.value.id == 7)
+        slot.put(Inner{8})
+        Swag.require(slot.last.value.id == 8)
+        Swag.require(g_drops == 1)
+        var other = Inner{9}
+        slot.put(other)
+        Swag.require(g_copies == 1)
+        Swag.require(g_drops == 2)
+        Swag.require(other.id == 9 and slot.last.value.id == 9)
+    }
+    Swag.require(g_drops == 4)
+}

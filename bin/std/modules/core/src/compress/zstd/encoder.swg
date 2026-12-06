@@ -568,7 +568,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     let single          = size <= MaxBlock
     let repeatDistances = level == .Compact or level == .BestCompression
     let useFrameHistory = repeatDistances and size >= 65536
-    let skipSearch = level == .Fast and size >= 1024 and not hasRepeatedSparseWordSample(buffer)
+    let skipSearch      = level == .Fast and size >= 1024 and not hasRepeatedSparseWordSample(buffer)
     if skipSearch
     {
         // Raw blocks retain the input, so reserve their maximum frame size once.
@@ -580,8 +580,8 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
         }
     }
 
-    let sizeWidth       = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
-    let flags           = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
+    let sizeWidth = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
+    let flags     = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
     result.add(cast(u8, flags))
     if not single
     {

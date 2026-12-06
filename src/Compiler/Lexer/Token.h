@@ -61,6 +61,13 @@ enum class TokenId : uint16_t
     Count
 };
 
+// The prefix of a unary expression that transfers its operand. The parser keeps '#fwd' as a
+// unary only in the move variant of a '#fwd' function, where it means '#move'.
+constexpr bool isMoveTransferToken(TokenId id)
+{
+    return id == TokenId::ModifierMove || id == TokenId::ModifierFwd;
+}
+
 inline constexpr std::array TOKEN_ID_INFOS = {
 #define SWC_TOKEN_DEF(__enum, __name, __kind) TokenIdInfo{#__enum, __name, TokenIdKind{__kind}},
 #include "Compiler/Lexer/Tokens.Def.inc"

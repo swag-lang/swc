@@ -420,8 +420,8 @@ using Core, Gui, Audio
     // nothing closes from the foot any more.
     let tabs = workspace.tabs
     Swag.require(not closeFile.isVisible() and tabs.isVisible() and tabs.items.count == 1)
-    let tab     = tabs.items[0].rect
-    let middleX = host.surfaceWnd.localToSurface(host.surfaceWnd.clientRect().center()).x
+    let tab         = tabs.items[0].rect
+    let middleX     = host.surfaceWnd.localToSurface(host.surfaceWnd.clientRect().center()).x
     let groupCenter = tabs.localToSurface(Math.Point{(tabs.position.width + SceneTabs.Gap + workspace.newTabButton.position.width) * 0.5,
                                                      tab.vertCenter()}).x
     Swag.require(Math.abs(groupCenter - middleX) <= 1)

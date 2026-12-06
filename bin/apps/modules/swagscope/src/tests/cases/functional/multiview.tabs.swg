@@ -175,7 +175,7 @@ using Core, Gui, Pixel
     Swag.require(name == "design")
     Swag.require(width == Math.ceil(Painter.measureStringSnapped(name, font, deviceScale: tabs.deviceScale())))
     Swag.require(Painter.elideString(name, font, width, tabs.deviceScale()) == name)
-    let addRect = workspace.newTabButton.surfaceRect()
+    let addRect     = workspace.newTabButton.surfaceRect()
     let groupCenter = (tabs.surfaceRect().x + addRect.right()) * 0.5
     Swag.require(Math.abs(groupCenter - host.surfaceWnd.clientRect().horzCenter()) <= 0.5)
 
@@ -404,7 +404,7 @@ using Core, Gui, Pixel
     let frame = &host.surfaceWnd
     let room  = frame.captionContentRect()
     let rect  = tabs.surfaceRect()
-    let add    = workspace.newTabButton.surfaceRect()
+    let add   = workspace.newTabButton.surfaceRect()
     Swag.require(tabs.isLocallyVisible() and frame.titleHidden)
     Swag.require(rect.x >= room.x and rect.right() <= room.right() + 0.5 and rect.bottom() <= frame.stripInset())
     Swag.require(add.x >= rect.right() and add.right() <= room.right() + 0.5)

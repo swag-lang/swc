@@ -541,7 +541,7 @@ impl HtmlLayout
         // A text field shows its value; a button made from an input shows its label.
         if .document.constNode(node).tag == .Input
         {
-            let kind = .document.attribute(node, "type")
+            let kind  = .document.attribute(node, "type")
             var shown = .document.attribute(node, "value")
             if kind == "submit" and not shown.count
             {
@@ -552,7 +552,11 @@ impl HtmlLayout
                 shown = "Reset"
             }
 
-            if shown.count and kind != "checkbox" and kind != "radio" and kind != "hidden" and kind != "image"
+            if shown.count and
+               kind != "checkbox" and
+               kind != "radio" and
+               kind != "hidden" and
+               kind != "image"
             {
                 .appendText(&pending, node, style, shown)
             }
@@ -720,7 +724,7 @@ impl HtmlLayout
             {
                 let digit = cast(u8, ((value - 1) % 26))
                 var piece = Format.toString("%", cast(rune, ((kind == .LowerAlpha ? 'a'_u8 : 'A'_u8) + digit)))
-                piece += result.toString()
+                piece  += result.toString()
                 result = #move piece
                 value  = (value - 1) / 26
             }

@@ -87,6 +87,7 @@ struct ViewerWindow
         mainSplitter:                *SplitterCtrl
         outlinePanelPlaceholder:     *Wnd
         sidePanelPlaceholder:        *Wnd
+        readingCover:                *Wnd
         loadingOverlay:              *ViewerLoadingOverlay
         searchOverlay:               *ViewerSearchOverlay
         dropHighlight:               *FileDropHighlight
@@ -163,6 +164,7 @@ struct ViewerWindow
     privacyTimer:            *Timer?
     fileWatchTimer:          *Timer?
     readingState:            ViewerReadingState
+    applyingReadingRestore:  bool
     reloading:               bool
     currentFile:             String
     currentFileSize:         String
@@ -395,7 +397,6 @@ func reportViewerLoadingChanged(view: *Wnd)
             }
 
             .workspace?.updateMedia()
-            .finishReadingRestore()
         }
     }
 }
@@ -1014,7 +1015,11 @@ impl ViewerWindow
     mtd refreshArtwork()
     {
         .commandsCaptionButton.button.setIcon(.theme().icon(.MainMenu, .themeMetrics().wnd_CaptionButtonGlyph))
-        .outlineCaptionButton.button.setIcon(.theme().icon(.Outline, .themeMetrics().wnd_CaptionButtonGlyph))
+        if .isWorkspacePrimary()
+        {
+            .outlineCaptionButton.button.setIcon(.scopeIcon(.DocumentOutline, .themeMetrics().wnd_CaptionButtonGlyph))
+        }
+
         .returnExplorerCaptionButton.button.setIcon(.theme().icon(.ChevronLeft, .themeMetrics().wnd_CaptionButtonGlyph))
         .searchPrevious.setIcon(.theme().icon(.SearchPrevious, themeActionIconSize(.themeMetrics())))
         .searchNext.setIcon(.theme().icon(.SearchNext, themeActionIconSize(.themeMetrics())))

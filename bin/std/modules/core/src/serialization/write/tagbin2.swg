@@ -76,7 +76,7 @@ impl TagBin2
             return .cachedPlan
         }
 
-        let plan       = try Serialization.tagBin2PlanFor(type)
+        let plan = try Serialization.tagBin2PlanFor(type)
         .cachedPlanType = type
         .cachedPlan     = plan
         return plan
@@ -247,6 +247,7 @@ impl TagBin2
                 .appendByte(cast(u8, (zigzag & 0x7F) | 0x80))
                 .appendByte(cast(u8, zigzag >> 7))
             }
+
             return
         }
 
@@ -286,6 +287,7 @@ impl TagBin2
                 .appendByte(cast(u8, (value & 0x7F) | 0x80))
                 .appendByte(cast(u8, value >> 7))
             }
+
             return
         }
 
@@ -692,8 +694,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd writePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind,
-                          data: const [*]u8?)->bool fail
+    mtd writePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind, data: const [*]u8?)->bool fail
     {
         switch kind
         {
@@ -738,7 +739,7 @@ impl TagBin2
                 fail SerializationError{"missing data for planned TagBin2 text field"}
             }
 
-            let text = cast(const *Core.String, data).toString()
+            let text  = cast(const *Core.String, data).toString()
             let bytes = cast(const [..]u8, text)
             if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
             {
@@ -774,6 +775,7 @@ impl TagBin2
                 .writeError = true
                 return true
             }
+
             try .beginPlannedField(id, nodeLength)
             .appendByte(8)
             .appendVarint(array.count)
@@ -781,6 +783,7 @@ impl TagBin2
             {
                 .appendBytes(Swag.makeSlice(array.buffer, array.count))
             }
+
             return true
 
         default:

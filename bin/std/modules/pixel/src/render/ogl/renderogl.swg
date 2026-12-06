@@ -178,35 +178,35 @@ struct RenderOgl
         // The program a planar texture displaced, restored as soon as one stops being drawn.
         planarPrevShader: *ShaderBase?
 
-        gradientTexture:         GLuint                    // Dynamically sized gradient-stop table.
-        gradientTextureCapacity: u64                       // Stop slots allocated in `gradientTexture`.
-        gradientUploadValid:     bool                      // Upload arrays match the stop table in the current texture.
-        boundProgram:            GLuint                    // Program bound by this submission.
-        boundProgramValid:       bool                      // Whether `boundProgram` is known for this submission.
-        shaderUniformsValid:     bool                      // Base uniforms match state in the current shader.
-        paintType0:              BrushType = .SolidColor   // Paint source last bound on texture unit 0.
-        paintBoundRect:          Vector4                   // Last texture-0 brush bounds.
-        paintTextureRect:        Vector4                   // Last normalized texture-0 source rectangle.
-        paintTexturePixelBounds: Vector4                   // Last texture-0 inclusive texel bounds.
-        paintTextureW:           f32                       // Last texture-0 width.
-        paintTextureH:           f32                       // Last texture-0 height.
-        paintUVMode:             UVMode = .Fill            // Last texture-0 UV mode.
-        paintInterpolation:      InterpolationMode = .Pixel // Last texture-0 interpolation.
-        textureSamplers:         [6]GLuint                 // Brush filters plus bitmap/MSDF font filters.
-        boundSampler0:           GLuint                    // Last unit-0 sampler bound in the current submission.
-        boundSampler0Valid:      bool                      // Whether `boundSampler0` is known for unit 0.
-        boundSampler1:           GLuint                    // Last unit-1 font sampler bound in the current submission.
-        boundSampler1Valid:      bool                      // Whether `boundSampler1` is known for unit 1.
-        gradientOffsetUpload:    Array!{Vector4}           // Reused first texture row.
-        gradientColorUpload:     Array!{Vector4}           // Reused second texture row.
-        blendingMode:            BlendingMode = .Alpha     // Active OpenGL blending mode.
-        blendStateMode:          BlendingMode = .Alpha     // Logical mode last written to OpenGL.
-        blendStateValid:         bool                      // Whether that mode still describes OpenGL state.
-        colorMask:               ColorMask    = {true, true, true, false}     // Painter-requested channel mask.
-        curRC:                   RenderContext             // Active drawable and viewport.
-        activeTextureUnit:       GLenum                    // Active unit last selected in a painter submission.
-        activeTextureValid:      bool                      // Whether that unit is known in the active submission.
-        activeTextureCaching:    bool                      // Direct renderer operations stay uncached outside drawImpl.
+        gradientTexture:         GLuint                              // Dynamically sized gradient-stop table.
+        gradientTextureCapacity: u64                                 // Stop slots allocated in `gradientTexture`.
+        gradientUploadValid:     bool                                // Upload arrays match the stop table in the current texture.
+        boundProgram:            GLuint                              // Program bound by this submission.
+        boundProgramValid:       bool                                // Whether `boundProgram` is known for this submission.
+        shaderUniformsValid:     bool                                // Base uniforms match state in the current shader.
+        paintType0:              BrushType         = .SolidColor     // Paint source last bound on texture unit 0.
+        paintBoundRect:          Vector4                             // Last texture-0 brush bounds.
+        paintTextureRect:        Vector4                             // Last normalized texture-0 source rectangle.
+        paintTexturePixelBounds: Vector4                             // Last texture-0 inclusive texel bounds.
+        paintTextureW:           f32                                 // Last texture-0 width.
+        paintTextureH:           f32                                 // Last texture-0 height.
+        paintUVMode:             UVMode            = .Fill           // Last texture-0 UV mode.
+        paintInterpolation:      InterpolationMode = .Pixel          // Last texture-0 interpolation.
+        textureSamplers:         [6]GLuint                           // Brush filters plus bitmap/MSDF font filters.
+        boundSampler0:           GLuint                              // Last unit-0 sampler bound in the current submission.
+        boundSampler0Valid:      bool                                // Whether `boundSampler0` is known for unit 0.
+        boundSampler1:           GLuint                              // Last unit-1 font sampler bound in the current submission.
+        boundSampler1Valid:      bool                                // Whether `boundSampler1` is known for unit 1.
+        gradientOffsetUpload:    Array!{Vector4}                     // Reused first texture row.
+        gradientColorUpload:     Array!{Vector4}                     // Reused second texture row.
+        blendingMode:            BlendingMode      = .Alpha          // Active OpenGL blending mode.
+        blendStateMode:          BlendingMode      = .Alpha          // Logical mode last written to OpenGL.
+        blendStateValid:         bool                                // Whether that mode still describes OpenGL state.
+        colorMask:               ColorMask         = {true, true, true, false}     // Painter-requested channel mask.
+        curRC:                   RenderContext                       // Active drawable and viewport.
+        activeTextureUnit:       GLenum                              // Active unit last selected in a painter submission.
+        activeTextureValid:      bool                                // Whether that unit is known in the active submission.
+        activeTextureCaching:    bool                                // Direct renderer operations stay uncached outside drawImpl.
 
         stackReleasedRT: Array!{*RenderTarget?}     // Targets queued for deferred release.
         stackRT:         Array!{*RenderTarget?}     // Nested bound render targets.
@@ -1162,11 +1162,11 @@ impl RenderOgl
         // zero-sized target and a zero transform, and draw nothing at all.
         .curRC = rc
         .native.setCurrentContext(oglContext(rc)[])
-        .boundSampler0      = 0
-        .boundSampler0Valid = false
-        .boundSampler1      = 0
-        .boundSampler1Valid = false
-        .boundProgramValid  = false
+        .boundSampler0       = 0
+        .boundSampler0Valid  = false
+        .boundSampler1       = 0
+        .boundSampler1Valid  = false
+        .boundProgramValid   = false
         .shaderUniformsValid = false
         .resetTransformImpl()
     }
@@ -2373,12 +2373,16 @@ impl RenderOgl
 
         case .DrawTriangles:
             let params = &cmd.drawTriangles
-            var restoreAAShader = false
+            var restoreAAShader   = false
             let canUseSimplePaint = params.fullCoverageRect or
                                     (params.fullCoverageTexture and .paintType0 == .Texture)
-            if .curShader == &.shaderAA and canUseSimplePaint and
-               .blendingMode == .Alpha and not .clipMaskOn and not .clipMaskWriting and
-               not .overlapMode and not .alphaReplay
+            if .curShader == &.shaderAA and
+               canUseSimplePaint and
+               .blendingMode == .Alpha and
+               not .clipMaskOn and
+               not .clipMaskWriting and
+               not .overlapMode and
+               not .alphaReplay
             {
                 .selectProgram(&.shaderSimple)
                 .setSimplePaintUniforms()
@@ -2604,11 +2608,11 @@ impl RenderOgl
             cache.dirty = false
 
         case .ResetTexture0:
-            .paintType0        = .SolidColor
-            .paintUVMode       = .Fill
+            .paintType0         = .SolidColor
+            .paintUVMode        = .Fill
             .paintInterpolation = .Pixel
-            .paintTextureW     = 0
-            .paintTextureH     = 0
+            .paintTextureW      = 0
+            .paintTextureH      = 0
             if .planarPrevShader
             {
                 .setShader(.planarPrevShader)
@@ -2624,15 +2628,15 @@ impl RenderOgl
             glBindTexture(GL_TEXTURE_2D, .whiteTexture)
 
         case .BindTexture0:
-            let params         = &cmd.texture0
-            .paintType0         = params.type
-            .paintBoundRect     = params.boundRect
-            .paintTextureRect   = params.textureRect
+            let params = &cmd.texture0
+            .paintType0              = params.type
+            .paintBoundRect          = params.boundRect
+            .paintTextureRect        = params.textureRect
             .paintTexturePixelBounds = params.texturePixelBounds
-            .paintUVMode        = params.uvMode
-            .paintInterpolation = params.interpolationMode
-            .paintTextureW      = cast(f32, params.texture.width)
-            .paintTextureH      = cast(f32, params.texture.height)
+            .paintUVMode             = params.uvMode
+            .paintInterpolation      = params.interpolationMode
+            .paintTextureW           = cast(f32, params.texture.width)
+            .paintTextureH           = cast(f32, params.texture.height)
             let textureCurrent = params.type == .Texture and params.texture.isValid()
 
             // A planar picture is three textures and its own program. Selecting it here, from the
@@ -2965,6 +2969,7 @@ impl RenderOgl
             .selectProgram(params.shader)
 
         case .SetShaderParam:
+
             // Public handles may target a base uniform that `setShader` normally restores.
             .shaderUniformsValid = false
             let params = &cmd.shaderParam
@@ -3009,12 +3014,13 @@ impl RenderOgl
             .activeTextureCaching = false
             .activeTextureValid   = false
         }
+
         .blendStateValid     = false
-        .boundSampler0      = 0
-        .boundSampler0Valid = false
-        .boundSampler1      = 0
-        .boundSampler1Valid = false
-        .boundProgramValid  = false
+        .boundSampler0       = 0
+        .boundSampler0Valid  = false
+        .boundSampler1       = 0
+        .boundSampler1Valid  = false
+        .boundProgramValid   = false
         .shaderUniformsValid = false
         let previousTarget = .curRT
         let targetDepth    = .stackRT.count
@@ -3037,11 +3043,11 @@ impl RenderOgl
             }
 
             .stackRT.resize(targetDepth)
-            .curRT           = previousTarget
-            .clipMaskOn      = false
-            .clipMaskWriting = false
-            .alphaReplay     = false
-            .overlapMode     = false
+            .curRT               = previousTarget
+            .clipMaskOn          = false
+            .clipMaskWriting     = false
+            .alphaReplay         = false
+            .overlapMode         = false
             .boundProgramValid   = false
             .shaderUniformsValid = false
             .stackClipMaskOn.clear()
@@ -3177,6 +3183,7 @@ impl RenderOgl
         {
             interpolation = 2.0
         }
+
         glUniform1f(cast(GLint, shader.interpolationMode), interpolation)
         glUniform1f(cast(GLint, shader.paintType), cast(GLfloat, cast(u32, .paintType0)))
         glUniform1i(cast(GLint, shader.gradientCount), 0)
@@ -3205,10 +3212,12 @@ impl RenderOgl
     // The matrices, blending, and clipping uniforms of the program are refreshed.
     mtd setShader(shader: *ShaderBase? = null)
     {
-        let targetShader = shader orelse &.shaderAA
-        let program = cast(GLuint, targetShader.handle)
-        let uniformsCurrent = .boundProgramValid and .boundProgram == program and
-                             .shaderUniformsValid and .curShader == targetShader
+        let targetShader    = shader orelse &.shaderAA
+        let program         = cast(GLuint, targetShader.handle)
+        let uniformsCurrent = .boundProgramValid and
+                              .boundProgram == program and
+                              .shaderUniformsValid and
+                              .curShader == targetShader
         .curShader = targetShader
         .bindProgram(program)
         if uniformsCurrent

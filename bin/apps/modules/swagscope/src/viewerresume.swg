@@ -146,7 +146,7 @@ impl ViewerWindow
         }
 
         let session = &.instances[.activeChoiceIndex]
-        if not session.view or not .recent.contains(.currentFile)
+        if not session.view or session.waitingForReading or not .recent.contains(.currentFile)
         {
             return
         }

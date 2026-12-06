@@ -653,6 +653,7 @@ impl AvcStream
             {
                 try .installAnnexPictureSet(source, .nextDecode, lane)
             }
+
             try readStoredFrame(source, entry, .prefix.toSlice(), payload)
             if .readsAnnexB
             {

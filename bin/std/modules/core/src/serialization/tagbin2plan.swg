@@ -19,10 +19,10 @@ public struct TagBin2PlanField
 {
     public
     {
-        value:      Swag.TypeValue     // Reflected field metadata used by the direct backend.
-        id:         u32      // Stable nonzero field identifier written on the wire.
-        compressed: bool     // Whether compression is requested by an attribute.
-        writeKind:  TagBin2PlanWriteKind // A direct scalar/blob encoding supported by the typed writer.
+        value:      Swag.TypeValue           // Reflected field metadata used by the direct backend.
+        id:         u32                      // Stable nonzero field identifier written on the wire.
+        compressed: bool                     // Whether compression is requested by an attribute.
+        writeKind:  TagBin2PlanWriteKind     // A direct scalar/blob encoding supported by the typed writer.
     }
 }
 
@@ -78,7 +78,9 @@ public impl TagBin2Plan
             planned.id         = assume cast(u32, idValue)
             planned.compressed = Reflection.hasAttribute(field, Serialization.Compress) or
                                  Reflection.hasAttribute(field.pointedType, Serialization.Compress)
-            if not planned.compressed and field.pointedType and field.pointedType.flags & .Nullable == 0
+            if not planned.compressed and
+               field.pointedType and
+               field.pointedType.flags & .Nullable == 0
             {
                 let fieldType = Reflection.resolveAliases(field.pointedType)
                 if fieldType == #typeof(bool)
@@ -98,6 +100,7 @@ public impl TagBin2Plan
                     planned.writeKind = .Bytes
                 }
             }
+
             .fields.add(planned)
         }
 

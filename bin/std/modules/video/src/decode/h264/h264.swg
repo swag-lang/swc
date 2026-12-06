@@ -1352,7 +1352,7 @@ impl Decoder
             .prevFrameNumOffset = frameNumOffset
             .prevFrameNum       = header.frameNum
 
-            let cycleCount = cast(s32, .sps.pocCycle.count)
+            let cycleCount  = cast(s32, .sps.pocCycle.count)
             var absFrameNum = frameNumOffset + frameNum
             if not cycleCount
             {

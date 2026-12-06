@@ -186,7 +186,7 @@ func freeReallocateFree()
 #[Swag.Sanity(.Lifecycle, true)]
 func releaseDistinctHandles()
 {
-    var first: Handle
+    var first:  Handle
     var second: Handle
     first.pointer  = cast(*s32, heapAlloc(4))
     second.pointer = cast(*s32, heapAlloc(4))

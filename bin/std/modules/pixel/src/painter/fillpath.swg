@@ -409,20 +409,20 @@ public impl Painter
         let dirs = contour.offsetDirections()
 
         // Adjacent edges share their offset vertices, so carry each pair into the next quad.
-        let argb = color.argb
-        let firstPoint = polygon.points[0]
+        let argb           = color.argb
+        let firstPoint     = polygon.points[0]
         let firstDirection = dirs[0]
-        let firstInner = firstPoint + firstDirection * innerOff
-        let firstOuter = firstPoint + firstDirection * outerOff
-        var previousInner = firstInner
-        var previousOuter = firstOuter
+        let firstInner     = firstPoint + firstDirection * innerOff
+        let firstOuter     = firstPoint + firstDirection * outerOff
+        var previousInner  = firstInner
+        var previousOuter  = firstOuter
         for i in count - 1
         {
-            let nextIndex = i + 1
-            let nextPoint = polygon.points[nextIndex]
+            let nextIndex     = i + 1
+            let nextPoint     = polygon.points[nextIndex]
             let nextDirection = dirs[nextIndex]
-            let nextInner = nextPoint + nextDirection * innerOff
-            let nextOuter = nextPoint + nextDirection * outerOff
+            let nextInner     = nextPoint + nextDirection * innerOff
+            let nextOuter     = nextPoint + nextDirection * outerOff
             .pushFringeQuad(previousInner, previousOuter, nextInner, nextOuter, argb)
             previousInner = nextInner
             previousOuter = nextOuter
@@ -452,7 +452,8 @@ public impl Painter
         let aa     = .aaHalfPathSpace()
         let inset  = .curState.paintParams & .Antialiased ? aa : 0
         let offset = p.triangleOffsets.count == p.triangles.vertices.count
-        if not Math.isZeroEpsilon(inset) and offset and
+        if not Math.isZeroEpsilon(inset) and
+           offset and
            (p.triangleInsetScale != inset or p.triangleInsetVertices.count != p.triangles.vertices.count)
         {
             p.triangleInsetVertices.clear()
@@ -550,7 +551,8 @@ public impl Painter
             {
                 discard .pushTriangle(offsetLinePathPoint(path, insetDirections, 0, so),
                                       offsetLinePathPoint(path, insetDirections, 1, so),
-                                      offsetLinePathPoint(path, insetDirections, 2, so), brush.color)
+                                      offsetLinePathPoint(path, insetDirections, 2, so),
+                                      brush.color)
             }
             // Convex shape : 2 triangles
             else if count == 4

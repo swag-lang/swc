@@ -687,7 +687,7 @@ func htmlPropertyFromName(name: string)->HtmlProperty
 func htmlGradientText(value: string)->string
 {
     const Name = "linear-gradient("
-    var start  = 0_u64
+    var start = 0_u64
     while start + Name.count <= value.count
     {
         if Utf8.compare(value[start until start + Name.count], Name, .Latin1NoCase) == 0

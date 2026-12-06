@@ -109,9 +109,9 @@ func fillLetters(output: [..] u8)
     var random = 17_u32
     for index in input.count
     {
-        random ^= random << 13
-        random ^= random >> 17
-        random ^= random << 5
+        random       ^= random << 13
+        random       ^= random >> 17
+        random       ^= random << 5
         input[index] = Math.byteAt(random, 0)
     }
 

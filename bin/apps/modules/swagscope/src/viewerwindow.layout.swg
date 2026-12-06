@@ -289,6 +289,26 @@ impl ViewerWindow
 
         .home = ViewerHome.create(.documentPanel, me)
 
+        // The editor can measure its scroll range during paint, while the cover keeps that
+        // preliminary frame off screen. Apply the saved position after the editor has drawn.
+        with .readingCover = Wnd.create!{Wnd}(.documentPanel, "scope.readingCover")
+        {
+            .dockStyle       = .Center
+            .backgroundStyle = .View
+            .wndFlags        |= WndFlags.TopMost | WndFlags.Disabled
+            .hookOnEvent     = func|window = me|(_, evt)
+            {
+                if evt is PaintEvent
+                {
+                    window.finishReadingRestore(afterPaint: true)
+                }
+
+                return false
+            }
+
+            .hide()
+        }
+
         .loadingOverlay = ViewerLoadingOverlay.create(.documentPanel)
         .searchOverlay  = ViewerSearchOverlay.create(.documentPanel)
         with .outlinePanelPlaceholder = Wnd.create!{Wnd}(.mainSplitter)

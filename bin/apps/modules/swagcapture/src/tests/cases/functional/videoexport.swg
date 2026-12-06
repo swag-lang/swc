@@ -101,7 +101,14 @@ using Swag, Core, Gui, Pixel, Video
 
     // Library export gives a video its playable MP4, with the same edits and sound tracks.
     expect f.capture.save()
-    let folder = Gui.Testing.tempFilePath("capture-video-folder-", "")
+    var folder = Gui.Testing.tempFilePath("capture-video-folder-", "")
+
+    // Exercise a destination where appending both temporary suffixes would exceed Windows' path limit.
+    while folder.count < 160
+    {
+        folder += 'x'_u8
+    }
+
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
     let library = f.setupLibraryWnd()

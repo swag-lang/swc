@@ -256,8 +256,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: large modular consumers have reproducible valid images and measured locality gains,
   stack-walking/debug fixtures pass, unprofiled builds retain useful placement, and runtime, size,
   startup, and build costs are evaluated separately.
-- Related: compiler.optimization.118, compiler.optimization.119, compiler.optimization.120,
-  compiler.codegen.003.
+- Related: compiler.optimization.118, compiler.optimization.119, compiler.optimization.120.
 
 ### compiler.optimization.107 — Preserve resolved bodies before ABI lowering
 
@@ -814,7 +813,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   functional and unittest campaigns with the runtime-storage fix.
 - Done when: the minimal regression and `painter.scanfill` pass, followed by green full functional
   and unittest campaigns.
-- Related: compiler.codegen.003, compiler.optimization.111.
+- Related: compiler.optimization.111.
 
 ### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 
@@ -1025,7 +1024,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: `fib` (naive recursion, 267914296 as result) takes 1494 ms against 501-552 ms for gcc and 948-1031 ms for rustc and clang; Go matches Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
 - Next: compare prologue, epilogue and spill traffic per call with gcc, which likely turns one recursive call into a loop; measure which part costs.
 - Done when: `fib` is within clang's time, or the remaining difference is explained by a named transform.
-- Related: compiler.optimization.156.
 
 ### compiler.optimization.170 — Close the Collatz branch and select gap
 

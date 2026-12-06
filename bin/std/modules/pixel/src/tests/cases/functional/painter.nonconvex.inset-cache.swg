@@ -7,9 +7,9 @@ private func buildConcavePath(path: *LinePath, count: u64)
     let step = (Math.ConstF64.Pi * 2.0) / cast(f64, count)
     for i in count
     {
-        let angle = cast(f32, cast(f64, i) * step)
+        let angle  = cast(f32, cast(f64, i) * step)
         let radius = i % 2 == 0 ? 72_f32 : 54_f32
-        let point = Math.Vector2{96 + Math.cos(angle) * radius, 96 + Math.sin(angle) * radius}
+        let point  = Math.Vector2{96 + Math.cos(angle) * radius, 96 + Math.sin(angle) * radius}
         if i == 0
         {
             path.start(point.x, point.y)
@@ -22,7 +22,6 @@ private func buildConcavePath(path: *LinePath, count: u64)
 
     path.close()
 }
-
 
 private func buildRuleContours(paths: *LinePathList)
 {
@@ -146,7 +145,6 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
     Swag.require(evenOddMesh.triangles.vertices.count != 0)
     Swag.require(nonZeroVertices != 0)
 }
-
 
 private func verifyRawMeshVertices(painter: *Painter, path: *LinePath)
 {

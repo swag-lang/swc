@@ -1932,10 +1932,10 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     SmallVector<Promotion> filtered;
     for (Promotion& p : promotions)
     {
-        const uint64_t pStart  = p.offset;
-        const uint64_t pEnd    = p.offset + getNumBytes(p.bits);
-        bool           overlap = false;
-        const auto inspectOverlap = [&](const uint64_t otherOffset, const SlotInfo& otherSlot) {
+        const uint64_t pStart         = p.offset;
+        const uint64_t pEnd           = p.offset + getNumBytes(p.bits);
+        bool           overlap        = false;
+        const auto     inspectOverlap = [&](const uint64_t otherOffset, const SlotInfo& otherSlot) {
             if (otherOffset == p.offset || otherSlot.maxAccessEnd <= pStart || pEnd <= otherOffset)
                 return true;
 

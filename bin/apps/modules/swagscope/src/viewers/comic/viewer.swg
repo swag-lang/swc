@@ -596,8 +596,8 @@ private impl Panel
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + 256)
         result.pageLabel = result.steps.createReading(commands, readings, "scope.comic.page", .Page, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showPage(index) })
 
-        result.embedded        = host.createEmbedded(result, readings)
-        result.status          = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+        result.embedded = host.createEmbedded(result, readings)
+        result.status   = Viewer.createLoadingLabel(result, texts().ui_Preparing)
         result.status.setLocalizedText(&texts().ui_Preparing)
         result.status.wndFlags |= .TopMost
 

@@ -79,7 +79,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     var image = host.renderSettled(window)
     image.crop(outline.surfaceRect())
     Pixel.Testing.assertImageGolden(&image, "viewer.outline.markdown")
-    var whole = host.render(window)
+    var whole = host.renderSettled(&host.surfaceWnd)
     Pixel.Testing.assertImageGolden(&whole, "viewer.outline.markdown.window")
 
     expect host.app.setLanguage("fr")

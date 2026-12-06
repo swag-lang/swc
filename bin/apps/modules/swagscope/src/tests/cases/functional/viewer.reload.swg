@@ -3,7 +3,92 @@
 
 using Core, Gui, Viewers
 
-// External edits keep the Markdown reading position and zoom through progressive replacement.
+func firstViewport(wnd: *Wnd)->*ScrollWnd?
+{
+    if wnd is ScrollWnd as scroll
+    {
+        return scroll
+    }
+
+    for child in wnd.children
+    {
+        if let scroll = firstViewport(child[])
+        {
+            return scroll
+        }
+    }
+
+    return null
+}
+
+// The replacement must already be at the saved scroll position when it becomes visible.
+#test
+{
+    let fixtures = [
+        {extension: ".html", line: "<p>A paragraph of the document.</p>\n"},
+        {extension: ".md",   line: "## Section\n\nA paragraph of the document.\n\n"},
+        {extension: ".txt",  line: "A line in the document.\n"},
+        {extension: ".cpp",  line: "// A line in the source file.\n"}]
+
+    for fixture in fixtures
+    {
+        let fileName = Testing.tempFilePath("scope-reload-scroll-", fixture.extension)
+        var source: String
+        for 2_000
+        {
+            source += fixture.line
+        }
+
+        writeReloadFile(fileName, source)
+        defer discard catch File.delete(fileName)
+
+        var host: Testing.HeadlessHost
+        host.setup(960, 680)
+        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        window.openFile(fileName, remember: false)
+        completeQueuedViewerFile(&host, window)
+        discard host.render(&host.surfaceWnd)
+        let original       = unwrap window.currentView
+        let originalScroll = unwrap firstViewport(original)
+        originalScroll.setScrollPos(0, 480)
+        let saved = originalScroll.scrollPosition()
+        Swag.require(saved.y == 480, fixture.extension)
+
+        window.reloadCurrentFile()
+        completeViewerWindowClassification(&host, window)
+        var replacement = unwrap window.instances[window.activeChoiceIndex].view
+        Swag.require(replacement != original)
+        if fixture.extension == ".html"
+        {
+            // A second save during the first load still inherits the original position.
+            Swag.require(window.instances[window.activeChoiceIndex].waitingForReading)
+            let firstReplacement = replacement
+            window.reloadCurrentFile()
+            completeViewerWindowClassification(&host, window)
+            replacement = unwrap window.instances[window.activeChoiceIndex].view
+            Swag.require(replacement != firstReplacement)
+        }
+
+        let scroll = unwrap firstViewport(replacement)
+        for 512
+        {
+            if window.currentView == replacement and not window.readingCover.isLocallyVisible()
+            {
+                break
+            }
+
+            Swag.drainWork()
+            host.pump()
+            host.fireTimers()
+            discard host.render(&host.surfaceWnd)
+        }
+
+        Swag.require(window.currentView == replacement and not window.readingCover.isLocallyVisible(), fixture.extension)
+        discard host.render(&host.surfaceWnd)
+        Swag.require(not window.readingState.restoring and scroll.scrollPosition() == saved,
+                     Format.toString("%: restored %, expected %, restoring %", fixture.extension, scroll.scrollPosition(), saved, window.readingState.restoring))
+    }
+}
 
 // Idle document streams permit exclusive saves before all their content has been consumed.
 #test
@@ -166,6 +251,10 @@ using Core, Gui, Viewers
         host.fireTimers()
         host.fireTimer(window.fileWatchTimer)
         host.advanceAnimations(0.1)
+        if window.readingCover.isLocallyVisible()
+        {
+            discard host.render(&host.surfaceWnd)
+        }
     }
 
     let replacement = assume cast(*Markdown.View, window.currentView)

@@ -11,7 +11,7 @@ using Swag, Core, Ogl
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = &ogl
-    var context = expect gpu.createContext(null, 96, 64)
+    var context        = expect gpu.createContext(null, 96, 64)
     defer gpu.deleteContext(&context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -68,7 +68,7 @@ using Swag, Core, Ogl
     let first = gpu.readRenderTarget(&target, 0, 0, 96, 64)
     Swag.require(first.pixelColor(10, 10).a == 0, "repeated shader selection did not restore copyMode")
     let transformed = first.pixelColor(34, 8)
-    let blended    = first.pixelColor(30, 8)
+    let blended     = first.pixelColor(30, 8)
     Swag.require(transformed.g > 120 and transformed.r < 20,
                  "transform uniform was stale after a repeated shader selection")
     Swag.require(blended.g > 40 and blended.b > 100 and blended.r < 20,

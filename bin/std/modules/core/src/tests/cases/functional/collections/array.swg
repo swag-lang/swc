@@ -26,6 +26,12 @@ struct ArrayVisitProbe
     value: s32
 }
 
+struct FwdArrayPlane
+{
+    width, height: u32
+    samples:       Array!{s32}
+}
+
 impl ArrayDropTracked
 {
     mtd opDrop()
@@ -118,6 +124,24 @@ func assertConstArrayBorrows(values: const *Array!{s32})->s32
     return total
 }
 
+func inspectFwdArrayPlane(value: #fwd FwdArrayPlane)->bool
+{
+    return value.width == 7 and
+           value.height == 9 and
+           value.samples.count == 0 and
+           value.samples.capacity == 0 and
+           not value.samples.buffer
+}
+
+func storedFwdArrayPlaneMatches(value: const *FwdArrayPlane, width, height: u32)->bool
+{
+    return value[].width == width and
+           value[].height == height and
+           value[].samples.count == 0 and
+           value[].samples.capacity == 0 and
+           not value[].samples.buffer
+}
+
 func(T) assertConstArrayEnds(values: const *Array!{T})->T
 {
     let front = values[].frontPtr()
@@ -139,6 +163,41 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
 {
     let result = Swag.catchPanic(func|values, x, y, w|() { callArrayPtr2(values, x, y, w) })
     return result.raised
+}
+
+#test
+{
+    Swag.require(inspectFwdArrayPlane({width: 7, height: 9}))
+}
+
+// Repeated fresh values with an owning Array field survive both Array.add paths.
+#test
+{
+    var reserved: Array!{FwdArrayPlane}
+    reserved.reserve(3)
+
+    var copied: Array!{FwdArrayPlane}
+    var growing: Array!{FwdArrayPlane}
+    for index in 3
+    {
+        let width  = cast(u32, index + 7)
+        let height = cast(u32, index + 9)
+
+        reserved.add({width, height})
+        growing.add({width, height})
+        let named = FwdArrayPlane{width, height}
+        copied.add(named)
+    }
+
+    Swag.require(reserved.count == 3 and growing.count == 3 and copied.count == 3)
+    for index in 3
+    {
+        let width  = cast(u32, index + 7)
+        let height = cast(u32, index + 9)
+        Swag.require(storedFwdArrayPlaneMatches(&reserved[index], width, height))
+        Swag.require(storedFwdArrayPlaneMatches(&growing[index], width, height))
+        Swag.require(storedFwdArrayPlaneMatches(&copied[index], width, height))
+    }
 }
 
 #test

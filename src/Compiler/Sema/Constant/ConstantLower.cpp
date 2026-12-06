@@ -1075,7 +1075,7 @@ Result ConstantLower::lowerAggregateArrayToBytes(Sema& sema, std::span<std::byte
     return lowerAggregateArrayToBytesInternal(sema, dstBytes, dstType, values);
 }
 
-Result ConstantLower::materializeStaticPayload(Sema& sema, uint32_t& outOffset, DataSegment& segment, const TypeInfo& typeInfo, const std::span<const std::byte> srcBytes)
+Result ConstantLower::materializeStaticPayload(Sema& sema, uint32_t& outOffset, DataSegment& segment, const TypeInfo& typeInfo, const std::span<const std::byte> srcBytes, uint32_t minAlignment)
 {
     outOffset = INVALID_REF;
 
@@ -1083,7 +1083,7 @@ Result ConstantLower::materializeStaticPayload(Sema& sema, uint32_t& outOffset, 
     SWC_INTERNAL_CHECK(typeRef.isValid());
 
     const uint64_t sizeOf  = typeInfo.sizeOf(sema.ctx());
-    const uint32_t alignOf = typeInfo.alignOf(sema.ctx());
+    const uint32_t alignOf = std::max(typeInfo.alignOf(sema.ctx()), minAlignment);
     SWC_ASSERT(sizeOf <= std::numeric_limits<uint32_t>::max());
     SWC_INTERNAL_CHECK(sizeOf == srcBytes.size());
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "Backend/Micro/MicroPass.h"
 #include "Support/Core/Result.h"
+#include <set>
 
 SWC_BEGIN_NAMESPACE();
 
@@ -15,8 +16,20 @@ SWC_BEGIN_NAMESPACE();
 class MicroLoopUnrollPass final : public MicroPass
 {
 public:
-    std::string_view name() const override { return "loop-unroll"; }
+    MicroLoopUnrollPass() = default;
+    // The vectorize-phase instance only looks for loops to vectorize, on the converged body.
+    explicit MicroLoopUnrollPass(const bool vectorizeOnly) :
+        vectorizeOnly_(vectorizeOnly)
+    {
+    }
+
+    std::string_view name() const override { return vectorizeOnly_ ? "loop-vectorize" : "loop-unroll"; }
     Result           run(MicroPassContext& context) override;
+
+private:
+    bool vectorizeOnly_ = false;
+    // Headers of the loops this pass vectorized in the function at hand.
+    std::set<uint64_t> vectorizedHeaders_;
 };
 
 SWC_END_NAMESPACE();

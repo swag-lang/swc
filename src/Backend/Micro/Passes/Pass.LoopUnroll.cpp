@@ -1767,7 +1767,12 @@ namespace
     // an invariant row offset `sext(r + j)`), `f` is made of float add, subtract, multiply and
     // divide, or of 32 and 64-bit integer add, subtract, and, or, xor, 32-bit multiply and constant
     // shifts (which wrap in the lane width like the scalar code), and the other operands are
-    // loop-invariant scalars. Several stores are allowed; every pair of accesses that involves a
+    // loop-invariant scalars. A compare followed by a conditional move of one register onto the
+    // other is a 32-bit signed or unsigned min or max: elementwise it is a packed min/max (so a
+    // clamp is two of them), and on a loop-carried accumulator it is a min/max reduction folded
+    // horizontally after the loop. 8 and 16-bit integer lanes (add, subtract, bitwise, 16-bit
+    // multiply, selects) use the packed byte and word forms, without reductions or floats.
+    // Several stores are allowed; every pair of accesses that involves a
     // store is proved apart or guarded below. The body is interpreted
     // symbolically instead of matched instruction by instruction, so copies, address
     // temporaries, sign extensions and a relocation inside the body do not hide the shape.
@@ -1784,7 +1789,7 @@ namespace
     // index stays within 32 signed bits.
     bool vectorizeFloatElementwise(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const RelocationsBySlot& relocsBySlot, uint32_t header, uint32_t jump)
     {
-        constexpr uint32_t maxBody = 40;
+        constexpr uint32_t maxBody = 76;
         const auto&        cfg     = context.builder->backendBuildCfg();
         if (!cfg.vectorize || jump < header + 4 || jump - header - 4 > maxBody || jump + 1 >= order.size())
             return false;
@@ -1866,6 +1871,7 @@ namespace
             LinSum,    // r + counter in 32 bits
             LinIndex,  // the sign extension of r + counter
             Address,   // base + index * scale + disp, as a pointer
+            Triple,    // three times the index: the element position of an interleaved group of three
         };
         struct IntInfo
         {
@@ -1875,6 +1881,7 @@ namespace
             MicroReg lin   = MicroReg::invalid(); // Address: r of a linear index
             uint64_t scale = 0;
             int64_t  disp  = 0;
+            bool     tripled = false; // Address: built on the Triple index
         };
         enum class FloatKind : uint8_t
         {
@@ -1895,6 +1902,8 @@ namespace
             int64_t  disp     = 0;
             bool     store    = false;
             uint32_t position = 0;
+            bool     tripled  = false; // the index is three times the counter
+            bool     floatValue = false; // a store of a float register
         };
         struct Base
         {
@@ -1972,6 +1981,7 @@ namespace
         std::vector<Lane>             lanes;
         std::vector<MicroReg>         definedRegs;
         std::vector<MicroReg>         relocRegs;
+        std::set<uint32_t>            clearedFloats; // zeroed floats that no copy has filled yet
 
         // Registers defined anywhere in the body; reading one before its definition is a carried value.
         for (const Copy& inst : body)
@@ -1987,7 +1997,7 @@ namespace
 
         MicroOpBits bits    = MicroOpBits::Zero;
         const auto  setBits = [&](MicroOpBits value) {
-            if (value != MicroOpBits::B32 && value != MicroOpBits::B64)
+            if (value != MicroOpBits::B8 && value != MicroOpBits::B16 && value != MicroOpBits::B32 && value != MicroOpBits::B64)
                 return false;
             if (bits != MicroOpBits::Zero && bits != value)
                 return false;
@@ -2077,12 +2087,19 @@ namespace
             MicroOp  scalarOp = MicroOp::Add; // Add, And, Or, Xor
             MicroOp  vecOp    = MicroOp::VecAdd32;
             bool     wide     = false;
-            uint32_t mentions = 0; // body instructions that name the register
+            uint32_t mentions = 0;     // body instructions that name the register
+            bool     select   = false; // a signed or unsigned min or max, from a compare and a conditional move
         };
         std::vector<Reduction>       reductions;
         std::map<uint32_t, MicroReg> accAlias;       // temporary -> the register it was copied from
         std::map<uint32_t, uint32_t> copyMentions;   // copies into and out of temporaries, per register
         std::set<uint32_t>           pendingCarried; // registers whose temporary has not been written back
+        // A temporary that was copied onward: it still holds the register's value, for reading by a
+        // compare, until the register is updated or written back.
+        std::map<uint32_t, MicroReg> snapshots;
+        const auto                   dropSnapshots = [&](MicroReg target) {
+            std::erase_if(snapshots, [&](const auto& entry) { return entry.second == target; });
+        };
         // The register a temporary stands for, or the register itself when it may start a reduction.
         const auto accumulatorTarget = [&](MicroReg reg, MicroReg& target, uint32_t& mentions) {
             if (const auto it = accAlias.find(reg.packed); it != accAlias.end())
@@ -2096,17 +2113,17 @@ namespace
             return reg.isVirtualInt() && reg != counter && !ints.contains(reg.packed) && !floats.contains(reg.packed) && definedInBody(reg);
         };
         // Finds or creates the reduction of `reg`; false when it was seen with another operation.
-        const auto reductionOf = [&](MicroReg reg, MicroOp scalarOp, MicroOp vecOp, bool wide, uint32_t mentions, uint32_t& out) {
+        const auto reductionOf = [&](MicroReg reg, MicroOp scalarOp, MicroOp vecOp, bool wide, uint32_t mentions, uint32_t& out, bool select = false) {
             for (uint32_t i = 0; i < reductions.size(); ++i)
                 if (reductions[i].reg == reg)
                 {
                     out = i;
                     reductions[i].mentions += mentions;
-                    return reductions[i].vecOp == vecOp && reductions[i].wide == wide;
+                    return reductions[i].vecOp == vecOp && reductions[i].wide == wide && reductions[i].select == select;
                 }
             if (reductions.size() >= 4)
                 return false;
-            reductions.push_back({reg, scalarOp, vecOp, wide, mentions});
+            reductions.push_back({reg, scalarOp, vecOp, wide, mentions, select});
             out = static_cast<uint32_t>(reductions.size() - 1);
             return true;
         };
@@ -2121,6 +2138,7 @@ namespace
         const auto accumulate = [&](uint32_t reduction, const FloatInfo& value, uint32_t position) {
             if (value.kind != FloatKind::Lane)
                 return false;
+            dropSnapshots(reductions[reduction].reg);
             Statement statement;
             statement.kind = Statement::Kind::Accumulate;
             statement.lane = reduction;
@@ -2131,11 +2149,12 @@ namespace
         // The address of one access, from either addressing form.
         const auto addAccess = [&](const IntInfo& base, MicroReg index, uint64_t scale, int64_t disp, bool store, uint32_t position, uint32_t& out) {
             IntInfo indexInfo;
-            if (base.kind != IntKind::Invariant || !intInfo(index, indexInfo) || (indexInfo.kind != IntKind::Counter && indexInfo.kind != IntKind::Index && indexInfo.kind != IntKind::LinIndex))
+            if (base.kind != IntKind::Invariant || !intInfo(index, indexInfo) ||
+                (indexInfo.kind != IntKind::Counter && indexInfo.kind != IntKind::Index && indexInfo.kind != IntKind::LinIndex && indexInfo.kind != IntKind::Triple))
                 return false;
-            if (scale != (bits == MicroOpBits::B64 ? 8u : 4u) || disp > (1 << 28) || disp < -(1 << 28))
+            if (scale != getNumBytes(bits) || disp > (1 << 28) || disp < -(1 << 28))
                 return false;
-            accesses.push_back({baseIndex(base, indexInfo.kind == IntKind::LinIndex ? indexInfo.root : MicroReg::invalid()), disp, store, position});
+            accesses.push_back({baseIndex(base, indexInfo.kind == IntKind::LinIndex ? indexInfo.root : MicroReg::invalid()), disp, store, position, indexInfo.kind == IntKind::Triple});
             out = static_cast<uint32_t>(accesses.size() - 1);
             return true;
         };
@@ -2148,9 +2167,9 @@ namespace
             base.root  = info.root;
             base.reloc = info.reloc;
             // The pointer was built from a base and an index at its definition; rebuild its record.
-            accesses.push_back({baseIndex(base, info.lin), info.disp + extra, store, position});
+            accesses.push_back({baseIndex(base, info.lin), info.disp + extra, store, position, info.tripled});
             out = static_cast<uint32_t>(accesses.size() - 1);
-            return info.scale == (bits == MicroOpBits::B64 ? 8u : 4u) && (info.disp + extra) <= (1 << 28) && (info.disp + extra) >= -(1 << 28);
+            return info.scale == getNumBytes(bits) && (info.disp + extra) <= (1 << 28) && (info.disp + extra) >= -(1 << 28);
         };
 
         // Repeats a pure integer computation of loop-invariant values on a fresh register:
@@ -2311,14 +2330,154 @@ namespace
             }
         };
 
-        bool hasStore  = false;
-        bool hasMulAdd = false;
+        // The packed form of an integer operation of any lane width, wrapping in that width.
+        const auto laneVectorOp = [](MicroOp operation, MicroOpBits width, MicroOp& out) {
+            switch (operation)
+            {
+                case MicroOp::Add: out = width == MicroOpBits::B8 ? MicroOp::VecAdd8 : (width == MicroOpBits::B16 ? MicroOp::VecAdd16 : (width == MicroOpBits::B32 ? MicroOp::VecAdd32 : MicroOp::VecAdd64)); return true;
+                case MicroOp::Subtract: out = width == MicroOpBits::B8 ? MicroOp::VecSub8 : (width == MicroOpBits::B16 ? MicroOp::VecSub16 : (width == MicroOpBits::B32 ? MicroOp::VecSub32 : MicroOp::VecSub64)); return true;
+                case MicroOp::And: out = MicroOp::VecAnd; return true;
+                case MicroOp::Or: out = MicroOp::VecOr; return true;
+                case MicroOp::Xor: out = MicroOp::VecXor; return true;
+                case MicroOp::MultiplySigned:
+                case MicroOp::MultiplyUnsigned:
+                    // The low half of a product wraps in the lane width; no packed byte or 64-bit product exists.
+                    out = width == MicroOpBits::B16 ? MicroOp::VecMul16 : MicroOp::VecMul32;
+                    return width == MicroOpBits::B16 || width == MicroOpBits::B32;
+                default: return false;
+            }
+        };
+
+        bool     hasStore  = false;
+        bool     hasMulAdd = false;
+        uint32_t selectEnd = ~0u; // the conditional move already taken with its compare
         for (uint32_t position = 0; position < body.size(); ++position)
         {
+            if (position == selectEnd)
+                continue;
             const Copy& inst = body[position];
             const auto* ops  = inst.ops;
             switch (inst.op)
             {
+                case MicroInstrOpcode::CmpRegReg:
+                case MicroInstrOpcode::CmpRegImm:
+                {
+                    // `cmp x, y; d = s if cond` where s is one of the compared registers and the other, c,
+                    // is d or a temporary standing for it: a 32-bit min or max, signed or unsigned. Either
+                    // d is a loop-carried accumulator taking a lane (a reduction), or d and s are lanes and
+                    // invariants (an elementwise clamp). Nothing may sit between the compare and the select:
+                    // the flags are the only link.
+                    if (position + 1 >= body.size() || body[position + 1].op != MicroInstrOpcode::LoadCondRegReg || relocsBySlot.contains(inst.ref.get()) ||
+                        relocsBySlot.contains(body[position + 1].ref.get()))
+                        return false;
+                    const auto* sel       = body[position + 1].ops; // dst, src, cond, opBits
+                    const bool  immediate = inst.op == MicroInstrOpcode::CmpRegImm;
+                    if ((immediate ? ops[1].opBits : ops[2].opBits) != MicroOpBits::B32 || sel[3].opBits != MicroOpBits::B32 || !setBits(MicroOpBits::B32))
+                        return false;
+                    const MicroReg destination = sel[0].reg;
+                    const MicroReg source      = sel[1].reg;
+                    bool           sourceFirst = false;
+                    MicroReg       other;
+                    if (immediate)
+                    {
+                        // `cmp x, C` with the select taking a register that holds C: set once before the loop.
+                        if (ops[2].hasWideImmediateValue() || !source.isVirtualInt() || definedInBody(source))
+                            return false;
+                        bool     found    = false;
+                        uint32_t defCount = 0;
+                        for (uint32_t i = 0; i < order.size(); ++i)
+                        {
+                            if (i > header && i <= jump)
+                                continue;
+                            const MicroInstr* def = storage.ptr(order[i]);
+                            if (!def || !defsRegister(*def, operands, context.encoder, source))
+                                continue;
+                            ++defCount;
+                            const auto* defOps = def->ops(operands);
+                            if (i < header && defOps && !relocsBySlot.contains(order[i].get()))
+                            {
+                                if (def->op == MicroInstrOpcode::ClearReg)
+                                    found = (ops[2].valueU64 & 0xFFFFFFFFu) == 0;
+                                else if (def->op == MicroInstrOpcode::LoadRegImm && !defOps[2].hasWideImmediateValue() && (defOps[1].opBits == MicroOpBits::B32 || defOps[1].opBits == MicroOpBits::B64))
+                                    found = (defOps[2].valueU64 & 0xFFFFFFFFu) == (ops[2].valueU64 & 0xFFFFFFFFu);
+                            }
+                        }
+                        if (!found || defCount != 1)
+                            return false;
+                        other = ops[0].reg;
+                    }
+                    else
+                    {
+                        sourceFirst = source == ops[0].reg;
+                        if (!sourceFirst && source != ops[1].reg)
+                            return false;
+                        other = sourceFirst ? ops[1].reg : ops[0].reg;
+                    }
+                    // The select takes the source when `x cond y`, so a smaller-than test that takes the first
+                    // operand keeps the smaller value.
+                    bool wantMin  = false;
+                    bool isSigned = false;
+                    switch (sel[2].cpuCond)
+                    {
+                        case MicroCond::Less:
+                        case MicroCond::LessOrEqual: wantMin = sourceFirst; isSigned = true; break;
+                        case MicroCond::Greater:
+                        case MicroCond::GreaterOrEqual: wantMin = !sourceFirst; isSigned = true; break;
+                        case MicroCond::Below:
+                        case MicroCond::BelowOrEqual: wantMin = sourceFirst; break;
+                        case MicroCond::Above:
+                        case MicroCond::AboveOrEqual: wantMin = !sourceFirst; break;
+                        default: return false;
+                    }
+                    const MicroOp vectorOp = wantMin ? (isSigned ? MicroOp::VecMinS32 : MicroOp::VecMinU32) : (isSigned ? MicroOp::VecMaxS32 : MicroOp::VecMaxU32);
+                    FloatInfo     value;
+                    if (!dataInfo(source, value))
+                        return false;
+                    if (!isLane(other) && !isLane(destination))
+                    {
+                        // The compare reads the register, a temporary standing for it, or a copied-onward
+                        // temporary; the select writes the register or the temporary standing for it.
+                        MicroReg accumulator;
+                        uint32_t accumulatorMentions = 0;
+                        MicroReg selected;
+                        uint32_t selectedMentions = 0;
+                        if (!accumulatorTarget(destination, selected, selectedMentions))
+                            return false;
+                        if (const auto it = snapshots.find(other.packed); it != snapshots.end())
+                            accumulator = it->second;
+                        else if (!accumulatorTarget(other, accumulator, accumulatorMentions))
+                            return false;
+                        if (accumulator != selected || (accumulatorMentions != 0 && selectedMentions != 0 && other != destination))
+                            return false;
+                        uint32_t reduction = 0;
+                        if (!reductionOf(accumulator, MicroOp::Move, vectorOp, false, accumulatorMentions + selectedMentions, reduction, true) || !accumulate(reduction, value, position))
+                            return false;
+                    }
+                    else
+                    {
+                        // A lane clamped against another lane or an invariant: the result is a new lane.
+                        // The destination is the compared register or a copy of its value.
+                        FloatInfo target;
+                        FloatInfo compared;
+                        if (!dataInfo(destination, target) || !dataInfo(other, compared) || target.kind != compared.kind || target.root != compared.root || target.ordinal != compared.ordinal ||
+                            target.lane != compared.lane || (target.kind != FloatKind::Lane && value.kind != FloatKind::Lane))
+                            return false;
+                        Statement statement;
+                        statement.kind = Statement::Kind::Binary;
+                        statement.op   = vectorOp;
+                        statement.lhs  = operandOf(target, position);
+                        statement.rhs  = operandOf(value, position);
+                        lanes.push_back({position, position});
+                        statement.lane = static_cast<uint32_t>(lanes.size() - 1);
+                        statements.push_back(statement);
+                        FloatInfo result;
+                        result.kind                    = FloatKind::Lane;
+                        result.lane                    = statement.lane;
+                        floats[destination.packed] = result;
+                    }
+                    selectEnd = position + 1;
+                    break;
+                }
                 case MicroInstrOpcode::LoadRegPtrReloc:
                 {
                     const auto* relocs = relocsBySlot.find(inst.ref.get());
@@ -2341,6 +2500,7 @@ namespace
                         FloatInfo source;
                         if (!ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[1].reg, source) || floats.contains(ops[0].reg.packed))
                             return false;
+                        clearedFloats.erase(ops[0].reg.packed);
                         floats[ops[0].reg.packed] = source;
                         break;
                     }
@@ -2358,6 +2518,7 @@ namespace
                             ++copyMentions[ops[0].reg.packed];
                             pendingCarried.erase(ops[0].reg.packed);
                             accAlias.erase(back);
+                            dropSnapshots(ops[0].reg);
                             break;
                         }
                         if (back != accAlias.end() && ops[0].reg != counter && !ints.contains(ops[0].reg.packed) && !floats.contains(ops[0].reg.packed) && !accAlias.contains(ops[0].reg.packed))
@@ -2366,6 +2527,7 @@ namespace
                             const MicroReg target2      = back->second;
                             accAlias[ops[0].reg.packed] = target2;
                             accAlias.erase(ops[1].reg.packed);
+                            snapshots[ops[1].reg.packed] = target2;
                             break;
                         }
                         if (carried && !pendingCarried.contains(ops[1].reg.packed) && accumulatorTarget(ops[1].reg, target, ignored))
@@ -2378,14 +2540,17 @@ namespace
                     }
                     if (ops[0].reg.isVirtualInt() && isLane(ops[1].reg))
                     {
-                        // A copy of an integer lane.
-                        if (ops[0].reg == counter || ints.contains(ops[0].reg.packed) || !setBits(ops[2].opBits))
+                        // A copy of an integer lane. A wider copy of a narrower lane moves the same meaningful
+                        // bits: every operation on lanes keeps to the lane width.
+                        const MicroOpBits copyBits = bits != MicroOpBits::Zero && getNumBits(ops[2].opBits) > getNumBits(bits) ? bits : ops[2].opBits;
+                        if (ops[0].reg == counter || ints.contains(ops[0].reg.packed) || !setBits(copyBits))
                             return false;
                         floats[ops[0].reg.packed] = floats.find(ops[1].reg.packed)->second;
                         break;
                     }
                     IntInfo source;
-                    if (!ops[0].reg.isVirtualInt() || (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B32) || !intInfo(ops[1].reg, source) ||
+                    const bool narrowCopy = ops[2].opBits == MicroOpBits::B8 || ops[2].opBits == MicroOpBits::B16;
+                    if (!ops[0].reg.isVirtualInt() || (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B32 && !narrowCopy) || !intInfo(ops[1].reg, source) ||
                         ops[0].reg == counter)
                         return false;
                     if (source.kind == IntKind::Invariant && source.reloc < 0)
@@ -2395,6 +2560,8 @@ namespace
                             return false;
                         break;
                     }
+                    if (narrowCopy)
+                        return false;
                     // A 64-bit copy keeps everything; a 32-bit one only of values that stay 32-bit meaningful.
                     if (ops[2].opBits == MicroOpBits::B32 && source.kind != IntKind::Counter)
                         return false;
@@ -2448,11 +2615,10 @@ namespace
                     if (ops[0].reg.isVirtualInt() && (isLane(ops[0].reg) || isLane(ops[1].reg)))
                     {
                         // Integer lanes: dst = dst op src, wrapping in the lane width.
-                        const bool wide = ops[2].opBits == MicroOpBits::B64;
-                        if ((!wide && ops[2].opBits != MicroOpBits::B32) || !ops[1].reg.isVirtualInt() || !setBits(ops[2].opBits))
+                        if (!ops[1].reg.isVirtualInt() || !setBits(ops[2].opBits))
                             return false;
                         MicroOp vectorOp = MicroOp::Add;
-                        if (!integerVectorOp(ops[3].microOp, wide, vectorOp))
+                        if (!laneVectorOp(ops[3].microOp, ops[2].opBits, vectorOp))
                             return false;
                         FloatInfo lhs, rhs;
                         if (!dataInfo(ops[0].reg, lhs) || !dataInfo(ops[1].reg, rhs))
@@ -2527,6 +2693,38 @@ namespace
                     floats[ops[0].reg.packed] = result;
                     break;
                 }
+                case MicroInstrOpcode::OpBinaryRegRegReg:
+                {
+                    // dst = a op b on floats: the three-operand form of the arithmetic above.
+                    MicroOp vectorOp = MicroOp::Add;
+                    switch (ops[4].microOp)
+                    {
+                        case MicroOp::FloatAdd: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecAddF64 : MicroOp::VecAddF32; break;
+                        case MicroOp::FloatSubtract: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecSubF64 : MicroOp::VecSubF32; break;
+                        case MicroOp::FloatMultiply: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecMulF64 : MicroOp::VecMulF32; break;
+                        case MicroOp::FloatDivide: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecDivF64 : MicroOp::VecDivF32; break;
+                        default: return false;
+                    }
+                    FloatInfo lhs, rhs;
+                    if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !setBits(ops[3].opBits) || floats.contains(ops[0].reg.packed) ||
+                        !floatInfo(ops[1].reg, lhs) || !floatInfo(ops[2].reg, rhs) || (lhs.kind != FloatKind::Lane && rhs.kind != FloatKind::Lane))
+                        return false;
+                    if (ops[4].microOp == MicroOp::FloatMultiply)
+                        hasMulAdd = true;
+                    Statement statement;
+                    statement.kind = Statement::Kind::Binary;
+                    statement.op   = vectorOp;
+                    statement.lhs  = operandOf(lhs, position);
+                    statement.rhs  = operandOf(rhs, position);
+                    lanes.push_back({position, position});
+                    statement.lane = static_cast<uint32_t>(lanes.size() - 1);
+                    statements.push_back(statement);
+                    FloatInfo result;
+                    result.kind               = FloatKind::Lane;
+                    result.lane               = statement.lane;
+                    floats[ops[0].reg.packed] = result;
+                    break;
+                }
                 case MicroInstrOpcode::OpBinaryRegMem:
                 case MicroInstrOpcode::OpBinaryRegAmcMem:
                 {
@@ -2536,8 +2734,8 @@ namespace
                     const bool wide     = width == MicroOpBits::B64;
                     MicroOp    vectorOp = MicroOp::Add;
                     FloatInfo  lhs;
-                    if (relocsBySlot.contains(inst.ref.get()) || !ops[0].reg.isVirtualInt() || (!wide && width != MicroOpBits::B32) || (amc && ops[4].opBits != MicroOpBits::B64) ||
-                        !integerVectorOp(ops[amc ? 7 : 3].microOp, wide, vectorOp) || !setBits(width))
+                    if (relocsBySlot.contains(inst.ref.get()) || !ops[0].reg.isVirtualInt() || (amc && ops[4].opBits != MicroOpBits::B64) ||
+                        !laneVectorOp(ops[amc ? 7 : 3].microOp, width, vectorOp) || !setBits(width))
                         return false;
                     const MicroOp scalarOp = ops[amc ? 7 : 3].microOp;
                     MicroReg      accumulator;
@@ -2545,7 +2743,8 @@ namespace
                     const bool    reduction           = !dataInfo(ops[0].reg, lhs) && accumulatorTarget(ops[0].reg, accumulator, accumulatorMentions);
                     if (reduction)
                     {
-                        if (scalarOp != MicroOp::Add && scalarOp != MicroOp::And && scalarOp != MicroOp::Or && scalarOp != MicroOp::Xor)
+                        // Narrow lanes do not fold: their accumulators would need two more halving steps.
+                        if ((scalarOp != MicroOp::Add && scalarOp != MicroOp::And && scalarOp != MicroOp::Or && scalarOp != MicroOp::Xor) || (!wide && width != MicroOpBits::B32))
                             return false;
                     }
                     else if (!dataInfo(ops[0].reg, lhs))
@@ -2598,15 +2797,19 @@ namespace
                     if (isLane(ops[0].reg))
                     {
                         // Integer lanes with an immediate; a shift count must stay below the lane width.
-                        const bool wide = ops[1].opBits == MicroOpBits::B64;
-                        if ((!wide && ops[1].opBits != MicroOpBits::B32) || ops[3].hasWideImmediateValue() || !setBits(ops[1].opBits))
+                        const bool wide   = ops[1].opBits == MicroOpBits::B64;
+                        const bool narrow = ops[1].opBits == MicroOpBits::B8 || ops[1].opBits == MicroOpBits::B16;
+                        if (ops[3].hasWideImmediateValue() || !setBits(ops[1].opBits))
                             return false;
-                        const uint64_t value = wide ? ops[3].valueU64 : (ops[3].valueU64 & 0xFFFFFFFFu);
+                        const uint64_t value = ops[3].valueU64 & getBitsMask(ops[1].opBits);
                         FloatInfo      lhs;
                         if (!dataInfo(ops[0].reg, lhs))
                             return false;
                         Statement statement;
                         bool      shift = false;
+                        // No packed shift exists for byte and word lanes.
+                        if (narrow && (ops[2].microOp == MicroOp::ShiftLeft || ops[2].microOp == MicroOp::ShiftRight || ops[2].microOp == MicroOp::ShiftArithmeticRight))
+                            return false;
                         switch (ops[2].microOp)
                         {
                             case MicroOp::ShiftLeft:
@@ -2624,7 +2827,7 @@ namespace
                                 shift        = true;
                                 break;
                             default:
-                                if (!integerVectorOp(ops[2].microOp, wide, statement.op))
+                                if (!laneVectorOp(ops[2].microOp, ops[1].opBits, statement.op))
                                     return false;
                                 break;
                         }
@@ -2657,6 +2860,22 @@ namespace
                         return false;
                     break;
                 }
+                case MicroInstrOpcode::ClearReg:
+                {
+                    // A float cleared ahead of the copy that fills it: the zero is never read.
+                    if (ops[0].reg.isVirtualFloat())
+                    {
+                        if (floats.contains(ops[0].reg.packed))
+                            return false;
+                        clearedFloats.insert(ops[0].reg.packed);
+                        break;
+                    }
+                    // A zero: an invariant, repeated ahead of the vector loops.
+                    if (!ops[0].reg.isVirtualInt() || ops[0].reg == counter || (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64) ||
+                        !cloneInvariant(MicroInstrOpcode::LoadRegImm, ops[0].reg, ops[1].opBits, MicroReg::invalid(), MicroReg::invalid(), MicroOp::Move, 0, false))
+                        return false;
+                    break;
+                }
                 case MicroInstrOpcode::LoadRegImm:
                 {
                     if (ops[0].reg.isVirtualInt())
@@ -2678,8 +2897,20 @@ namespace
                 case MicroInstrOpcode::LoadAddrAmcRegMem:
                 {
                     IntInfo base;
-                    if (!ops[0].reg.isVirtualInt() || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ints.contains(ops[0].reg.packed) || !intInfo(ops[1].reg, base) ||
-                        base.kind != IntKind::Invariant)
+                    if (!ops[0].reg.isVirtualInt() || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ints.contains(ops[0].reg.packed) || !intInfo(ops[1].reg, base))
+                        return false;
+                    if (base.kind == IntKind::Index || base.kind == IntKind::Counter)
+                    {
+                        // index + index * 2: the position of an element in an array of three-element groups.
+                        IntInfo twice;
+                        if (ops[0].reg == counter || ops[2].reg != ops[1].reg || ops[5].valueU64 != 2 || ops[6].valueU64 != 0 || !intInfo(ops[2].reg, twice) || twice.kind != base.kind)
+                            return false;
+                        IntInfo triple;
+                        triple.kind              = IntKind::Triple;
+                        ints[ops[0].reg.packed] = triple;
+                        break;
+                    }
+                    if (base.kind != IntKind::Invariant)
                         return false;
                     IntInfo index;
                     if (!intInfo(ops[2].reg, index))
@@ -2691,14 +2922,50 @@ namespace
                             return false;
                         break;
                     }
-                    if (index.kind != IntKind::Counter && index.kind != IntKind::Index && index.kind != IntKind::LinIndex)
+                    if (index.kind != IntKind::Counter && index.kind != IntKind::Index && index.kind != IntKind::LinIndex && index.kind != IntKind::Triple)
                         return false;
                     IntInfo info            = base;
                     info.kind               = IntKind::Address;
+                    info.tripled            = index.kind == IntKind::Triple;
                     info.lin                = index.kind == IntKind::LinIndex ? index.root : MicroReg::invalid();
                     info.scale              = ops[5].valueU64;
                     info.disp               = static_cast<int64_t>(ops[6].valueU64);
                     ints[ops[0].reg.packed] = info;
+                    break;
+                }
+                case MicroInstrOpcode::LoadZeroExtRegMem:
+                case MicroInstrOpcode::LoadSignedExtRegMem:
+                case MicroInstrOpcode::LoadZeroExtAmcRegMem:
+                case MicroInstrOpcode::LoadSignedExtAmcRegMem:
+                {
+                    // A byte or word loaded and widened: the lane keeps the narrow width, since every use of
+                    // the lane reads that many bits.
+                    const bool amc     = inst.op == MicroInstrOpcode::LoadZeroExtAmcRegMem || inst.op == MicroInstrOpcode::LoadSignedExtAmcRegMem;
+                    const auto srcBits = ops[amc ? 4 : 3].opBits;
+                    if (relocsBySlot.contains(inst.ref.get()) || !ops[0].reg.isVirtualInt() || (srcBits != MicroOpBits::B8 && srcBits != MicroOpBits::B16) || floats.contains(ops[0].reg.packed) ||
+                        ints.contains(ops[0].reg.packed) || ops[0].reg == counter || !setBits(srcBits))
+                        return false;
+                    IntInfo addressBase;
+                    if (!intInfo(ops[1].reg, addressBase))
+                        return false;
+                    uint32_t access = 0;
+                    if (amc)
+                    {
+                        if (!addAccess(addressBase, ops[2].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), false, position, access))
+                            return false;
+                    }
+                    else if (!addressOf(ops[1].reg, static_cast<int64_t>(ops[4].valueU64), false, position, access))
+                        return false;
+                    lanes.push_back({position, position});
+                    Statement statement;
+                    statement.kind   = Statement::Kind::Load;
+                    statement.lane   = static_cast<uint32_t>(lanes.size() - 1);
+                    statement.access = access;
+                    statements.push_back(statement);
+                    FloatInfo result;
+                    result.kind               = FloatKind::Lane;
+                    result.lane               = statement.lane;
+                    floats[ops[0].reg.packed] = result;
                     break;
                 }
                 case MicroInstrOpcode::LoadRegMem:
@@ -2734,6 +3001,31 @@ namespace
                     }
                     else if (!addressOf(ops[1].reg, static_cast<int64_t>(ops[3].valueU64), false, position, access))
                         return false;
+                    if (accesses[access].tripled)
+                    {
+                        // Elements of a group are told apart by their position, and the regions of different
+                        // bases stay clear of each other: a load of the element this trip stored last reads
+                        // the value that was stored.
+                        int32_t stored = -1;
+                        for (int32_t s = static_cast<int32_t>(statements.size()) - 1; s >= 0 && stored < 0; --s)
+                        {
+                            if (statements[s].kind != Statement::Kind::Store)
+                                continue;
+                            const Access& earlier = accesses[statements[s].access];
+                            if (earlier.base == accesses[access].base && earlier.disp == accesses[access].disp && earlier.tripled)
+                                stored = s;
+                        }
+                        if (stored >= 0 && statements[stored].lhs.isLane && accesses[statements[stored].access].floatValue == ops[0].reg.isVirtualFloat())
+                        {
+                            accesses.pop_back();
+                            FloatInfo forwarded;
+                            forwarded.kind                = FloatKind::Lane;
+                            forwarded.lane                = statements[stored].lhs.index;
+                            lanes[forwarded.lane].lastUsed = position;
+                            floats[ops[0].reg.packed]     = forwarded;
+                            break;
+                        }
+                    }
                     lanes.push_back({position, position});
                     Statement statement;
                     statement.kind   = Statement::Kind::Load;
@@ -2771,6 +3063,7 @@ namespace
                     statement.kind   = Statement::Kind::Store;
                     statement.lhs    = operandOf(value, position);
                     statement.access = access;
+                    accesses[access].floatValue = source.isVirtualFloat();
                     statements.push_back(statement);
                     hasStore = true;
                     break;
@@ -2781,8 +3074,205 @@ namespace
             if (inst.op != MicroInstrOpcode::LoadRegPtrReloc && relocsBySlot.contains(inst.ref.get()))
                 return false;
         }
-        if ((!hasStore && reductions.empty()) || bits == MicroOpBits::Zero || !pendingCarried.empty())
+        if ((!hasStore && reductions.empty()) || bits == MicroOpBits::Zero || !pendingCarried.empty() || !clearedFloats.empty())
             return false;
+
+        // Elements reached through three times the counter walk an array of three-element groups.
+        // When the body is one computation repeated for each element of the group, on its own
+        // element and with nothing crossing between them, the loop is the elementwise loop over the
+        // flattened array: the three copies collapse into one statement list over a position that
+        // runs three times as fast as the counter, and each pass of three registers covers whole
+        // groups, so the original loop stays as the remainder.
+        uint32_t stride = 1;
+        if (!std::ranges::any_of(accesses, [](const Access& access) { return access.tripled; }) && body.size() > 41)
+            return false;
+        if (std::ranges::any_of(accesses, [](const Access& access) { return access.tripled; }))
+        {
+            constexpr uint32_t groupSize = 3;
+            const auto         esBytes   = static_cast<int64_t>(getNumBytes(bits));
+            if (!std::ranges::all_of(accesses, [](const Access& access) { return access.tripled; }) || !reductions.empty() || !hasStore ||
+                std::ranges::any_of(bases, [](const Base& base) { return base.lin.isValid(); }) || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+                return false;
+            std::vector<uint32_t> parent(lanes.size());
+            std::iota(parent.begin(), parent.end(), 0u);
+            const auto find = [&](uint32_t x) {
+                while (parent[x] != x)
+                    x = parent[x] = parent[parent[x]];
+                return x;
+            };
+            const auto join = [&](uint32_t a, uint32_t b) { parent[find(a)] = find(b); };
+            for (const Statement& statement : statements)
+            {
+                switch (statement.kind)
+                {
+                    case Statement::Kind::Load: break;
+                    case Statement::Kind::Binary:
+                        if (statement.lhs.isLane)
+                            join(statement.lane, statement.lhs.index);
+                        if (statement.rhs.isLane)
+                            join(statement.lane, statement.rhs.index);
+                        break;
+                    case Statement::Kind::Shift:
+                        if (statement.lhs.isLane)
+                            join(statement.lane, statement.lhs.index);
+                        break;
+                    case Statement::Kind::Store:
+                        if (!statement.lhs.isLane)
+                            return false;
+                        break;
+                    case Statement::Kind::Accumulate: return false;
+                }
+            }
+            std::vector<uint32_t>              roots;
+            std::vector<std::vector<uint32_t>> members;
+            for (uint32_t index = 0; index < statements.size(); ++index)
+            {
+                const Statement& statement = statements[index];
+                const uint32_t   root      = find(statement.kind == Statement::Kind::Store ? statement.lhs.index : statement.lane);
+                size_t           slot      = 0;
+                while (slot < roots.size() && roots[slot] != root)
+                    ++slot;
+                if (slot == roots.size())
+                {
+                    roots.push_back(root);
+                    members.emplace_back();
+                }
+                members[slot].push_back(index);
+            }
+            if (roots.size() != groupSize)
+                return false;
+
+            // Every copy matches the first statement by statement, and reaches its own elements.
+            const auto floorMod = [](int64_t value, int64_t modulus) {
+                const int64_t rest = value % modulus;
+                return rest < 0 ? rest + modulus : rest;
+            };
+            const auto&          reference = members[0];
+            std::vector<int64_t> firstElement(groupSize);
+            std::vector<int64_t> deltas(reference.size(), 0);
+            for (uint32_t copy = 0; copy < groupSize; ++copy)
+            {
+                const auto& mine = members[copy];
+                if (mine.size() != reference.size())
+                    return false;
+                std::map<uint32_t, uint32_t> laneMap;
+                bool                         haveFirst = false;
+                int64_t                      first     = 0;
+                for (uint32_t k = 0; k < mine.size(); ++k)
+                {
+                    const Statement& a = statements[reference[k]];
+                    const Statement& b = statements[mine[k]];
+                    if (a.kind != b.kind || a.op != b.op || a.imm != b.imm)
+                        return false;
+                    const auto sameOperand = [&](const Operand& x, const Operand& y) {
+                        if (x.isLane != y.isLane)
+                            return false;
+                        if (!x.isLane)
+                            return x.index == y.index;
+                        const auto it = laneMap.find(y.index);
+                        return it != laneMap.end() && it->second == x.index;
+                    };
+                    switch (a.kind)
+                    {
+                        case Statement::Kind::Load: break;
+                        case Statement::Kind::Binary:
+                            if (!sameOperand(a.lhs, b.lhs) || !sameOperand(a.rhs, b.rhs))
+                                return false;
+                            break;
+                        case Statement::Kind::Shift:
+                        case Statement::Kind::Store:
+                            if (!sameOperand(a.lhs, b.lhs))
+                                return false;
+                            break;
+                        case Statement::Kind::Accumulate: return false;
+                    }
+                    if (a.kind != Statement::Kind::Store)
+                        laneMap[b.lane] = a.lane;
+                    if (a.kind == Statement::Kind::Load || a.kind == Statement::Kind::Store)
+                    {
+                        const Access& x = accesses[a.access];
+                        const Access& y = accesses[b.access];
+                        if (x.base != y.base || x.store != y.store || x.disp % esBytes != 0 || y.disp % esBytes != 0)
+                            return false;
+                        const int64_t element = y.disp / esBytes;
+                        if (!haveFirst)
+                        {
+                            haveFirst = true;
+                            first     = element;
+                        }
+                        const int64_t delta = element - first;
+                        if (copy == 0)
+                            deltas[k] = delta;
+                        else if (deltas[k] != delta)
+                            return false;
+                    }
+                }
+                if (!haveFirst)
+                    return false;
+                firstElement[copy] = first;
+            }
+            // Within a copy every access lands on its own residue of the group size, and the copies
+            // take the three residues in turn on the same group row, so no two copies reach one element.
+            int64_t row = 0;
+            for (uint32_t copy = 0; copy < groupSize; ++copy)
+            {
+                const int64_t residue = floorMod(firstElement[copy], groupSize);
+                const int64_t base    = (firstElement[copy] - residue) / groupSize;
+                if (copy == 0)
+                    row = base;
+                else if (base != row)
+                    return false;
+                for (uint32_t other = 0; other < copy; ++other)
+                    if (floorMod(firstElement[other], groupSize) == residue)
+                        return false;
+            }
+            for (const int64_t delta : deltas)
+                if (floorMod(delta, groupSize) != 0)
+                    return false;
+
+            // Keep the first copy, its accesses moved to the flattened position.
+            std::vector<uint32_t>  laneRemap(lanes.size(), ~0u);
+            std::vector<Lane>      keptLanes;
+            std::vector<Access>    keptAccesses;
+            std::vector<Statement> keptStatements;
+            const auto             remapOperand = [&](Operand operand) {
+                if (operand.isLane)
+                    operand.index = laneRemap[operand.index];
+                return operand;
+            };
+            uint32_t accessOrdinal = 0;
+            for (const uint32_t index : reference)
+            {
+                Statement statement = statements[index];
+                statement.lhs       = remapOperand(statement.lhs);
+                statement.rhs       = remapOperand(statement.rhs);
+                if (statement.kind != Statement::Kind::Store)
+                {
+                    laneRemap[statement.lane] = static_cast<uint32_t>(keptLanes.size());
+                    keptLanes.push_back(lanes[statement.lane]);
+                    statement.lane = laneRemap[statement.lane];
+                }
+                if (statement.kind == Statement::Kind::Load || statement.kind == Statement::Kind::Store)
+                {
+                    Access access = accesses[statement.access];
+                    access.disp   = (row * groupSize + deltas[accessOrdinal++]) * esBytes;
+                    keptAccesses.push_back(access);
+                    statement.access = static_cast<uint32_t>(keptAccesses.size() - 1);
+                }
+                keptStatements.push_back(statement);
+            }
+            lanes      = std::move(keptLanes);
+            accesses   = std::move(keptAccesses);
+            statements = std::move(keptStatements);
+            stride     = groupSize;
+        }
+        if (bits == MicroOpBits::B8 || bits == MicroOpBits::B16)
+        {
+            // Byte and word lanes are integer only and do not fold.
+            if (!reductions.empty() || std::ranges::any_of(floats, [](const auto& entry) { return MicroReg::fromPacked(entry.first).isVirtualFloat(); }) ||
+                std::ranges::any_of(splats, [](const Splat& splat) { return splat.root.isVirtualFloat(); }))
+                return false;
+        }
         // Every instruction that names a carried register belongs to its reduction.
         for (const Reduction& reduction : reductions)
         {
@@ -2820,7 +3310,7 @@ namespace
             }
         }
 
-        const uint64_t        elementSize = bits == MicroOpBits::B64 ? sizeof(double) : sizeof(float);
+        const uint64_t        elementSize = getNumBytes(bits);
         constexpr MicroOpBits vectorBits  = MicroOpBits::B256;
         constexpr uint64_t    vectorBytes = 32;
         const uint64_t        singleLanes = vectorBytes / elementSize;
@@ -2859,10 +3349,15 @@ namespace
         }
         const uint32_t budget = 15 - std::min<uint32_t>(static_cast<uint32_t>(splats.size()), 8);
         maxLive += static_cast<uint32_t>(reductions.size());
-        const uint32_t groupRegs  = budget / maxLive >= 4 ? 4 : (budget / maxLive >= 2 ? 2 : 1);
+        if (stride > 1 && (budget / maxLive < stride || (immBound && boundImm > 0x1FFFFF)))
+            return false;
+        const uint32_t groupRegs  = stride > 1 ? stride : (budget / maxLive >= 4 ? 4 : (budget / maxLive >= 2 ? 2 : 1));
         const uint64_t groupBytes = groupRegs * vectorBytes;
         const uint64_t groupLanes = groupBytes / elementSize;
-        if (immBound && boundImm < 2 * groupLanes)
+        // What one pass of the main loop takes off the counter: a group of three registers holds
+        // as many whole groups as a register holds elements.
+        const uint64_t passUnits = stride > 1 ? singleLanes : groupLanes;
+        if (immBound && boundImm < 2 * passUnits)
             return false;
 
         // Same-base accesses decide their overlap statically. Every pair that involves a store is
@@ -2903,7 +3398,7 @@ namespace
                 return false;
         }
 
-        const uint64_t intNeeded   = 4 + bases.size() * 3 + accesses.size() + 2 * pairs.size() + 4 * invLoads.size() * accesses.size() + splats.size() + 2 * reductions.size() + 2;
+        const uint64_t intNeeded   = 6 + bases.size() * 3 + accesses.size() + 8 * pairs.size() + 4 * invLoads.size() * accesses.size() + 3 * splats.size() + 2 * reductions.size() + 2;
         const uint64_t floatNeeded = splats.size() * 3 + lanes.size() * groupRegs + reductions.size() * (groupRegs + 6) + 2;
         if (nextInt + intNeeded >= MicroReg::K_MAX_INDEX || nextFloat + floatNeeded >= MicroReg::K_MAX_INDEX)
             return false;
@@ -2913,6 +3408,9 @@ namespace
         const auto freshFloat = [&] {
             return MicroReg::virtualFloatReg(nextFloat++);
         };
+
+        // The position the vector loops address through: the counter, or its flattened form.
+        const MicroReg flat = stride > 1 ? freshInt() : counter;
 
         const uint64_t groupId    = builder.createLabel().get();
         const uint64_t singleId   = builder.createLabel().get();
@@ -3087,10 +3585,46 @@ namespace
             emitCompareImm(distance, groupBytes - 2);
             emitJump(MicroCond::BelowOrEqual, scalarId);
         };
+        // Reordering the copies of a group needs the regions the loop reaches through different
+        // bases to stay clear of each other altogether, not only inside one pass.
+        const auto emitSpanCheck = [&](uint32_t earlier, uint32_t later) {
+            const MicroReg distance = freshInt();
+            emitCopy(distance, pointerOf(later));
+            emitBinaryReg(distance, pointerOf(earlier), MicroOp::Subtract);
+            if (immBound)
+            {
+                const uint64_t span = boundImm * stride * elementSize;
+                emitBinaryImm(distance, MicroOp::Add, span - 1);
+                emitCompareImm(distance, 2 * span - 2);
+            }
+            else
+            {
+                const MicroReg span = freshInt();
+                emitCopy(span, boundReg);
+                emitBinaryImm(span, MicroOp::MultiplyUnsigned, stride * elementSize);
+                emitBinaryReg(distance, span, MicroOp::Add);
+                emitBinaryImm(distance, MicroOp::Subtract, 1);
+                const MicroReg limit = freshInt();
+                emitCopy(limit, span);
+                emitBinaryReg(limit, span, MicroOp::Add);
+                emitBinaryImm(limit, MicroOp::Subtract, 2);
+                emitCompareReg(distance, limit);
+            }
+            emitJump(MicroCond::BelowOrEqual, scalarId);
+        };
+        std::set<std::tuple<uint32_t, int64_t, uint32_t, int64_t>> spanChecked;
         for (const Pair& pair : pairs)
         {
             if (bases[accesses[pair.first].base] == bases[accesses[pair.second].base])
                 continue;
+            if (stride > 1)
+            {
+                const Access& first  = accesses[pair.first];
+                const Access& second = accesses[pair.second];
+                if (spanChecked.insert({first.base, first.disp, second.base, second.disp}).second)
+                    emitSpanCheck(pair.first, pair.second);
+                continue;
+            }
             emitWindowCheck(pair.first, pair.second);
             if (pair.both)
                 emitWindowCheck(pair.second, pair.first);
@@ -3117,12 +3651,14 @@ namespace
                 emitBinaryReg(address, pointerOf(storeIndex), MicroOp::Subtract);
                 emitBinaryImm(address, MicroOp::Add, load.bytes - 1);
                 if (immBound)
-                    emitCompareImm(address, boundImm * elementSize + load.bytes - 1);
+                    emitCompareImm(address, boundImm * stride * elementSize + load.bytes - 1);
                 else
                 {
                     const MicroReg length = freshInt();
                     emitCopy(length, boundReg);
-                    emitBinaryImm(length, MicroOp::ShiftLeft, elementSize == 8 ? 3 : 2);
+                    if (stride > 1)
+                        emitBinaryImm(length, MicroOp::MultiplyUnsigned, stride);
+                    emitBinaryImm(length, MicroOp::ShiftLeft, static_cast<uint64_t>(std::countr_zero(elementSize)));
                     emitBinaryImm(length, MicroOp::Add, load.bytes - 1);
                     emitCompareReg(address, length);
                 }
@@ -3136,17 +3672,28 @@ namespace
             MicroReg source = splats[i].root;
             if (splats[i].immediate || source.isVirtualInt())
             {
-                // An integer lane value: move it into a vector register first.
+                // An integer lane value: move it into a vector register first. A byte or word value is
+                // repeated across 32 bits and broadcast as a doubleword.
+                const bool     narrow  = bits == MicroOpBits::B8 || bits == MicroOpBits::B16;
+                const uint64_t pattern = bits == MicroOpBits::B8 ? 0x01010101u : 0x00010001u;
                 if (splats[i].immediate)
                 {
                     source = freshInt();
-                    emitLoadImm(source, splats[i].value);
+                    emitLoadImm(source, narrow ? (splats[i].value & getBitsMask(bits)) * pattern : splats[i].value);
+                }
+                else if (narrow)
+                {
+                    const MicroReg repeated = freshInt();
+                    emitCopy(repeated, source);
+                    emitBinaryImm(repeated, MicroOp::And, getBitsMask(bits));
+                    emitBinaryImm(repeated, MicroOp::MultiplyUnsigned, pattern);
+                    source = repeated;
                 }
                 const MicroReg    moved   = freshFloat();
                 MicroInstrOperand args[3] = {};
                 args[0].reg               = moved;
                 args[1].reg               = source;
-                args[2].opBits            = bits;
+                args[2].opBits            = narrow ? MicroOpBits::B32 : bits;
                 emit(MicroInstrOpcode::LoadRegReg, args);
                 source = moved;
             }
@@ -3180,7 +3727,7 @@ namespace
                 emitBinaryImm(end, MicroOp::And, ~(lanesPerPass - 1));
             }
         };
-        emitEnd(groupEnd, groupLanes);
+        emitEnd(groupEnd, passUnits);
         emitEnd(singleEnd, singleLanes);
 
         std::vector<std::vector<MicroReg>> laneRegs(lanes.size());
@@ -3195,8 +3742,13 @@ namespace
             const Reduction& reduction = reductions[r];
             for (uint32_t i = 0; i < groupRegs; ++i)
                 accRegs[r].push_back(freshFloat());
-            const MicroReg source = freshInt();
-            emitLoadImm(source, reduction.scalarOp == MicroOp::And ? ~uint64_t{0} : 0);
+            // A min or max starts from the register's own value, which it leaves unchanged.
+            MicroReg source = reduction.reg;
+            if (!reduction.select)
+            {
+                source = freshInt();
+                emitLoadImm(source, reduction.scalarOp == MicroOp::And ? ~uint64_t{0} : 0);
+            }
             const MicroReg    moved   = freshFloat();
             MicroInstrOperand args[3] = {};
             args[0].reg               = moved;
@@ -3237,7 +3789,7 @@ namespace
                             MicroInstrOperand args[7] = {};
                             args[load ? 0 : 2].reg    = load ? laneRegs[statement.lane][i] : operandReg(statement.lhs, i);
                             args[load ? 1 : 0].reg    = baseRegs[access.base].adjusted;
-                            args[load ? 2 : 1].reg    = counter;
+                            args[load ? 2 : 1].reg    = flat;
                             args[load ? 3 : 4].opBits = vectorBits;
                             args[load ? 4 : 3].opBits = MicroOpBits::B64;
                             args[5].valueU64          = elementSize;
@@ -3282,28 +3834,35 @@ namespace
                     }
                 }
             }
-            emitBinaryImm(counter, MicroOp::Add, count * vectorBytes / elementSize);
+            emitBinaryImm(flat, MicroOp::Add, count * vectorBytes / elementSize);
+            if (stride > 1)
+                emitBinaryImm(counter, MicroOp::Add, count * vectorBytes / elementSize / stride);
         };
 
+        if (stride > 1)
+            emitLoadImm(flat, 0);
         if (groupRegs > 1)
         {
             if (!immBound)
             {
-                emitCompareImm(boundReg, groupLanes);
-                emitJump(belowCond, singleTest);
+                emitCompareImm(boundReg, passUnits);
+                emitJump(belowCond, stride > 1 ? tailTest : singleTest);
             }
             emitLabel(groupId);
             emitPass(groupRegs);
             emitCompareReg(counter, groupEnd);
             emitJump(MicroCond::Below, groupId);
         }
-        emitLabel(singleTest);
-        emitCompareReg(counter, singleEnd);
-        emitJump(MicroCond::AboveOrEqual, tailTest);
-        emitLabel(singleId);
-        emitPass(1);
-        emitCompareReg(counter, singleEnd);
-        emitJump(MicroCond::Below, singleId);
+        if (stride == 1)
+        {
+            emitLabel(singleTest);
+            emitCompareReg(counter, singleEnd);
+            emitJump(MicroCond::AboveOrEqual, tailTest);
+            emitLabel(singleId);
+            emitPass(1);
+            emitCompareReg(counter, singleEnd);
+            emitJump(MicroCond::Below, singleId);
+        }
 
         emitLabel(tailTest);
         for (uint32_t r = 0; r < reductions.size(); ++r)
@@ -3352,6 +3911,15 @@ namespace
                 args[1].reg               = total;
                 args[2].opBits            = bits;
                 emit(MicroInstrOpcode::LoadRegReg, args);
+            }
+            if (reduction.select)
+            {
+                MicroInstrOperand args[3] = {};
+                args[0].reg               = reduction.reg;
+                args[1].reg               = scalar;
+                args[2].opBits            = bits;
+                emit(MicroInstrOpcode::LoadRegReg, args);
+                continue;
             }
             MicroInstrOperand args[4] = {};
             args[0].reg               = reduction.reg;
@@ -4143,6 +4711,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
         bool rotated = false;
         for (const auto& [jumpOrdinal, headerId] : jumps)
         {
+            if (vectorizeOnly_)
+                break;
             const LabelInfo&  label = *findLabel(labels, headerId);
             const MicroInstr* jump  = storage.ptr(order[jumpOrdinal]);
             if (label.firstJump != jumpOrdinal || label.lastJump != jumpOrdinal || jump->ops(operands)[0].cpuCond != MicroCond::Unconditional)
@@ -4212,6 +4782,22 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             if (relocLabels.contains(headerId))
                 continue;
 
+            if (vectorizeOnly_)
+            {
+                // The converged body: only the counted elementwise loops are looked at.
+                const MicroInstr* latchCmp = storage.ptr(order[jccOrdinal - 1]);
+                const MicroInstr* latchAdd = storage.ptr(order[jccOrdinal - 2]);
+                if ((cond == MicroCond::Less || cond == MicroCond::Below) && latchCmp && latchAdd && latchAdd->op == MicroInstrOpcode::OpBinaryRegImm &&
+                    (latchCmp->op == MicroInstrOpcode::CmpRegReg || latchCmp->op == MicroInstrOpcode::CmpRegImm) &&
+                    !vectorizedHeaders_.contains(headerId) && vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal))
+                {
+                    vectorizedHeaders_.insert(headerId);
+                    unrolledOne = true;
+                    break;
+                }
+                continue;
+            }
+
             const bool newlineMatched = cond == MicroCond::Unconditional &&
                                         vectorizeNewlineScan(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal);
             if (newlineMatched)
@@ -4229,18 +4815,28 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 (cmp->op != MicroInstrOpcode::CmpRegReg && cmp->op != MicroInstrOpcode::CmpRegImm))
                 continue;
 
-            if (cmp->op == MicroInstrOpcode::CmpRegImm &&
+            // A vectorized loop stays as the remainder under its own header: that loop is not
+            // vectorized again, even when the checks ahead of it fold away and leave it alone.
+            const bool vectorizedBefore = vectorizedHeaders_.contains(headerId);
+            if (cmp->op == MicroInstrOpcode::CmpRegImm && !vectorizedBefore &&
                 (vectorizeIndexedXorLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal) ||
                  vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal)))
             {
+                vectorizedHeaders_.insert(headerId);
+                unrolledOne = true;
+                break;
+            }
+            if (cmp->op == MicroInstrOpcode::CmpRegReg && !vectorizedBefore &&
+                (vectorizeIndexedSum(context, order, relocsBySlot, h, jccOrdinal) ||
+                 vectorizeIndexedStream(context, order, relocsBySlot, h, jccOrdinal) ||
+                 vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal)))
+            {
+                vectorizedHeaders_.insert(headerId);
                 unrolledOne = true;
                 break;
             }
             if (cmp->op == MicroInstrOpcode::CmpRegReg &&
-                (vectorizeIndexedSum(context, order, relocsBySlot, h, jccOrdinal) ||
-                 vectorizeIndexedStream(context, order, relocsBySlot, h, jccOrdinal) ||
-                 vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal) ||
-                 partiallyUnrollIndexedLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal, headerId).isValid()))
+                partiallyUnrollIndexedLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal, headerId).isValid())
             {
                 unrolledOne = true;
                 break;
@@ -4403,9 +4999,22 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             }
             // Exact larger loops can retain one latch per two trips. Keep the
             // counter updates between copies: body readers see the original value.
+            // A loop that walks groups of three elements is left whole for the vectorize phase, which
+            // flattens the groups once the body has converged.
+            const auto indexesGroups = [&] {
+                for (uint32_t o = bodyBegin; o < bodyEnd; ++o)
+                {
+                    const MicroInstr*        inst = storage.ptr(order[o]);
+                    const MicroInstrOperand* ops  = inst ? inst->ops(operands) : nullptr;
+                    if (ops && inst->op == MicroInstrOpcode::LoadAddrAmcRegMem && ops[1].reg == ops[2].reg && ops[5].valueU64 == 2 && ops[6].valueU64 == 0 && ops[1].reg.isVirtualInt())
+                        return true;
+                }
+                return false;
+            };
             const bool partial = trips > limits.maxTrips && trips % 2 == 0 &&
                                  trips > limits.maxTotalInstructions / bodyCount &&
-                                 bodyCount >= MicroOptimizationLimits::LoopUnroll::K_MIN_PAIRED_BODY_INSTR && bodyCount <= limits.maxOrdinaryBodyInstructions;
+                                 bodyCount >= MicroOptimizationLimits::LoopUnroll::K_MIN_PAIRED_BODY_INSTR && bodyCount <= limits.maxOrdinaryBodyInstructions &&
+                                 (context.builder->backendBuildCfg().vectorize ? !indexesGroups() : true);
             const uint64_t copies = partial ? 2 : trips;
             if (context.optimizerStats)
             {

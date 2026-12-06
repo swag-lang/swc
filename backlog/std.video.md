@@ -1634,6 +1634,18 @@ ms with a maximum per-sample difference of one level.
 ### std.video.020 — Keep H.264 pixel kernels in the narrowest profitable lane shape
 
 - Evidence: H.264 kernels widen byte samples to 16-bit lanes even where the operation has a byte-lane form in the SIMD API and backend. This halves the samples processed per vector; the luma six-tap filter already fuses loads with widening, so rewriting it may trade instructions for register pressure.
+- Validated: the strong luma deblock kernel uses 16 unsigned byte lanes for the
+  threshold tests and six filtered rows. Correcting the parity of rounded
+  averages preserves every weighted result. The body shrinks from 1,685 to
+  1,267 bytes. Seven same-binary kernel brackets take 34.75 to 31.29 ns CPU per
+  edge, a paired reduction of 9.84% against 1.95% A/A variation, with six wins.
+  The matched one-worker Release builds on `ca90b97011` match FFmpeg 9.1 on all
+  120 High and 48 six-slice 4K camera pictures. The integration passes 171
+  Video native Release tests. Seven camera brackets reduce
+  CPU by 1.44% and elapsed time by 1.73%, with six wins and 0.64% CPU A/A
+  flank variation. Camera CPU is 36.49 to 36.11 ms per picture, with FFmpeg at
+  22.00 ms. High CPU changes by −2.64% against 3.53% A/A, with 6.42 ms per
+  picture against 4.73 ms for FFmpeg.
 - Next: profile the current decode lane, optimize the largest remaining pixel kernel, and compare emitted instructions and lane samples on the same fixture. Revisit the luma six-tap byte path only if it reduces `interpolateLuma` cost without adding spills.
 - Done when: prediction, residual, reconstruction, and deblocking stay byte-exact and fit the measured pixel budget on the maintained fixture; delete the entry if profiling shows no viable improvement.
 

@@ -57,6 +57,7 @@ struct ServerConnection
     input:            [4096] u8
     inputOffset:      u64
     inputCount:       u64
+    requestMethod:    String
     requestsServed:   u32
     requestPending:   bool
     requestKeepAlive: bool
@@ -540,6 +541,7 @@ impl ServerConnection
         }
 
         .requestsServed   += 1
+        .requestMethod    = request.method
         .requestPending   = true
         .requestKeepAlive = .requestsServed < .options.maxRequestsPerConnection and
                             not connectionClose and
@@ -594,7 +596,12 @@ impl ServerConnection
 
     private mtd writeResponseHead(status: u32, headers: const [..] Header, chunked: bool, bodyLength: u64) fail
     {
-        if not .requestPending or .responseStarted or status < 200 or status > 599
+        if not .requestPending or
+           .responseStarted or
+           status < 200 or
+           status > 599 or
+           chunked and
+           (.requestMethod == "HEAD" or status == 204 or status == 205 or status == 304)
         {
             fail Errors.BadParameterError{}
         }
@@ -610,7 +617,7 @@ impl ServerConnection
         {
             text += "Transfer-Encoding: chunked\r\n"
         }
-        else
+        else if status != 204
         {
             text += Format.toString("Content-Length: %\r\n", bodyLength)
         }
@@ -621,14 +628,31 @@ impl ServerConnection
     }
 
     // Writes a complete response with a known body length and applies the connection policy.
+    //
+    // A HEAD response sends no body and reports the supplied body's length. Status 204 and 205
+    // require an empty body; 204 omits Content-Length. A 304 response sends no body and may report
+    // the supplied representation's length. Non-empty bodies for status 204 or 205 fail with
+    // [[Core.Errors.BadParameterError]].
     mtd respond(status: u32, body: const [..] u8, headers: const [..] Header = []) fail
     {
+        if (status == 204 or status == 205) and body.count != 0
+        {
+            fail Errors.BadParameterError{}
+        }
+
         try .writeResponseHead(status, headers, false, body.count)
-        try .writeAll(body)
+        if .requestMethod != "HEAD" and status != 204 and status != 205 and status != 304
+        {
+            try .writeAll(body)
+        }
+
         .completeResponse()
     }
 
     // Starts a chunked response for a body whose length is not known in advance.
+    //
+    // Chunked responses are not available for HEAD requests or status 204, 205, or 304. These
+    // responses have no body on the wire; use [[Net.Http.ServerConnection.respond]] instead.
     mtd beginChunkedResponse(status: u32, headers: const [..] Header = []) fail
     {
         try .writeResponseHead(status, headers, true, 0)

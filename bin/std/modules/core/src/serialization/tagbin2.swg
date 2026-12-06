@@ -826,8 +826,7 @@ namespace TagBin2
                     }
 
                     encodedKeyBytes += key.count
-                    var encoded = EncodedMapEntry{key: #move key, index: index}
-                    entries.add(#move encoded)
+                    entries.add(EncodedMapEntry{key: #move key, index: index})
                     order.add(index)
                 }
 

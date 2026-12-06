@@ -83,6 +83,10 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
         Swag.require(header.subsamplingX == subsamplingX and header.subsamplingY == subsamplingY)
         Swag.require(header.fullRange == rgb and (header.colorSpace == 7) == rgb)
         Swag.require(header.showFrame)
+
+        let layout     = expect Vp9.parseKeyFrameLayout(packet)
+        let compressed = packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize]
+        discard expect Vp9.readKeyProbabilityUpdates(compressed, layout.quantization.lossless)
     }
 
     const Fixtures = [
@@ -347,4 +351,248 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     var outcome: Swag.Error
     discard catch reader.read(2) as outcome
     Swag.require(outcome.value() is InvalidFormatError and reader.position == BitCount - 1)
+}
+
+// FFmpeg traces the lossless key layout through its 112-byte compressed header.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.header.width == 96 and layout.header.height == 64)
+    Swag.require(layout.refreshFrameContext and layout.frameParallel and layout.frameContextIndex == 0)
+    Swag.require(layout.loopFilter.level == 0 and
+                 layout.loopFilter.sharpness == 0 and
+                 layout.loopFilter.deltaEnabled)
+    Swag.require(layout.loopFilter.refDeltas == [1_s8, 0, -1, -1])
+    Swag.require(layout.quantization.lossless and not layout.segmentation.enabled)
+    Swag.require(layout.tileColumns == 1 and layout.tileRows == 1)
+    Swag.require(layout.compressedOffset == 18 and layout.compressedSize == 112)
+
+    let updates      = expect Vp9.readKeyProbabilityUpdates(packet[18 until 130], lossless: true)
+    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    Swag.require(updates.transformMode == 0 and updates.skip == [0_u8, 0, 0])
+    Swag.require(Hash.Crc32.compute(coefficients) == 0x46E31013)
+
+    var cursor = layout.tileCursor()
+    let tile   = expect cursor.next(packet)
+    Swag.require(tile.offset == 130 and tile.size == 2375 and cursor.remaining == 0)
+    Swag.require(Hash.Crc32.compute(packet[tile.offset until tile.offset + tile.size]) == 0xEEC13875)
+}
+
+// A lossy key picture exercises probability changes, segmentation and a 2x2 tile grid.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.header.width == 512 and layout.header.height == 192)
+    Swag.require(layout.loopFilter.level == 2 and
+                 layout.quantization.baseIndex == 43 and
+                 not layout.quantization.lossless)
+    Swag.require(layout.segmentation.enabled and layout.segmentation.updateData and layout.segmentation.updateMap)
+    Swag.require(not layout.segmentation.absolute and not layout.segmentation.temporalUpdate)
+    Swag.require(layout.segmentation.treeProbs == [92_u8, 163, 255, 218, 108, 255, 128])
+    for value, segment in [-30_s16, -25, -16, 0, 17, 0, 0, 0]
+    {
+        let feature = layout.segmentation.features[segment, 0]
+        Swag.require(feature.enabled == (value != 0) and feature.value == value)
+    }
+
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2)
+    Swag.require(layout.compressedOffset == 33 and layout.compressedSize == 161)
+    let updates      = expect Vp9.readKeyProbabilityUpdates(packet[33 until 194], lossless: false)
+    let transform    = Swag.makeSlice(cast(const [*] u8, updates.transform.buffer), #sizeof(updates.transform))
+    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    Swag.require(updates.transformMode == 4 and updates.skip == [0_u8, 0, 5])
+    Swag.require(Hash.Crc32.compute(transform) == 0x25CDB22C)
+    Swag.require(Hash.Crc32.compute(coefficients) == 0xF8B17CD8)
+    Swag.require(Vp9.applyProbabilityUpdate(64, updates.skip[2]) == 34)
+    Swag.require(Vp9.applyProbabilityUpdate(192, 5) == 222)
+    Swag.require(Vp9.applyProbabilityUpdate(1, 255) == 254)
+    Swag.require(Vp9.applyProbabilityUpdate(255, 255) == 2)
+    Swag.require(Vp9.applyProbabilityUpdate(128, 0) == 128)
+
+    const Offsets = [198_u64, 2208, 2752, 2843]
+    const Sizes   = [2006_u64, 540, 91, 3095]
+    const Crcs    = [0x54E4B4AE_u32, 0x60775089, 0x33680C75, 0x444E3370]
+    var cursor = layout.tileCursor()
+    for index in Offsets.count
+    {
+        let tile = expect cursor.next(packet)
+        Swag.require(tile.offset == Offsets[index] and tile.size == Sizes[index])
+        let payload = packet[tile.offset until tile.offset + tile.size]
+        Swag.require(Hash.Crc32.compute(payload) == Crcs[index])
+        discard expect Vp9.startRangeReader(payload)
+    }
+
+    Swag.require(cursor.remaining == 0 and cursor.offset == packet.count)
+}
+
+// Bad partition bounds and markers fail before reaching a neighboring partition.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    var outcome: Swag.Error
+    for count in [0_u64, 17, 18, 129, 130]
+    {
+        discard catch Vp9.parseKeyFrameLayout(packet[until count]) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+
+    var changed: Array!{u8}
+    changed.add(packet)
+    changed[17] |= 1
+    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    discard catch Vp9.readKeyProbabilityUpdates(packet[18 until 19], lossless: true) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    discard catch Vp9.startRangeReader([0x80_u8]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    var cursor = Vp9.TileCursor{remaining: 2}
+    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
+    discard catch cursor.next([0_u8, 0, 1]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
+}
+
+// Find the first leaf of a tile. Its top and left probability contexts start empty.
+func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.KeyBlockModes
+{
+    let layout  = expect Vp9.parseKeyFrameLayout(packet)
+    let updates = expect Vp9.readKeyProbabilityUpdates(packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize],
+                                                       layout.quantization.lossless)
+    var cursor     = layout.tileCursor()
+    let tile       = expect cursor.next(packet)
+    var reader     = expect Vp9.startRangeReader(packet[tile.offset until tile.offset + tile.size])
+    let tileWidth  = ((layout.header.width + 63) / 64) / layout.tileColumns * 64
+    let tileHeight = ((layout.header.height + 63) / 64) / layout.tileRows * 64
+    let columns    = (Math.min(tileWidth, layout.header.width) + 7) / 8
+    let rows       = (Math.min(tileHeight, layout.header.height) + 7) / 8
+    var size       = 6_u32
+    for expected in path
+    {
+        let half      = 1_u32 << (size - 1)
+        let partition = expect Vp9.readKeyPartition(&reader,
+                                                    size,
+                                                    aboveSplit: false,
+                                                    leftSplit: false,
+                                                    hasRight: columns * 8 > half,
+                                                    hasBottom: rows * 8 > half)
+        Swag.require(partition == expected)
+        if partition == .Split and size > 3
+        {
+            size -= 1
+            continue
+        }
+
+        let width  = size - cast(u32, partition == .Vertical or partition == .Split)
+        let height = size - cast(u32, partition == .Horizontal or partition == .Split)
+        var neighbors: Vp9.KeyBlockNeighbors
+        return expect Vp9.readKeyBlockModes(&reader, width, height, &layout, &updates, &neighbors)
+    }
+
+    Swag.require(false, "partition path must reach a leaf")
+    return {}
+}
+
+// Read a whole skipped DC block and reconstruct its visible YUV planes like FFmpeg.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-8x8.ivf"))
+    let block = firstKeyBlock(expect ivfPacket(bytes.toSlice(), 0), [Vp9.Partition.Split, .Split, .Split, .None])
+    Swag.require(block.skip and block.segment == 0 and block.transformSize == 0 and block.uvMode == .Dc)
+    Swag.require(block.yModes == [[Vp9.IntraMode.Dc, .Dc], [.Dc, .Dc]])
+
+    var packed: [96] u8
+    let edges = bytes.toSlice()[until 0]
+    Vp9.predictIntraDc8(packed.buffer, 8, 8, 8, edges, edges)
+    Vp9.predictIntraDc8(packed.buffer + 64, 4, 4, 4, edges, edges)
+    Vp9.predictIntraDc8(packed.buffer + 80, 4, 4, 4, edges, edges)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed)) == "817DBF600CACED6F1556C6690595F08F")
+}
+
+// The first textured block exercises key true-motion and the lossy segmented sub-8x8 mode contexts.
+#test
+{
+    let lossless = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let block    = firstKeyBlock(expect ivfPacket(lossless.toSlice(), 0), [Vp9.Partition.Split, .Split, .Split, .None])
+    Swag.require(not block.skip and block.segment == 0 and block.transformSize == 0 and block.uvMode == .Dc)
+    Swag.require(block.yModes == [[Vp9.IntraMode.TrueMotion, .TrueMotion], [.TrueMotion, .TrueMotion]])
+
+    let lossy = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let split = firstKeyBlock(expect ivfPacket(lossy.toSlice(), 0), [Vp9.Partition.Split, .Split, .Split, .Split])
+    Swag.require(not split.skip and split.segment == 4 and split.transformSize == 0 and split.uvMode == .Dc)
+    Swag.require(split.yModes == [[Vp9.IntraMode.Dc, .Horizontal], [.Vertical, .Vertical]])
+}
+
+// DC prediction rounds the mean of the available edge samples and respects the destination stride.
+#test
+{
+    var pixels: [24] u8
+    const Above = [31_u8, 34, 35, 36]
+    const Left  = [18_u8, 20, 19, 21]
+    Vp9.predictIntraDc8(pixels.buffer, 6, 4, 4, Above, Left)
+    for row in 4_u64
+    {
+        Swag.require(pixels[row * 6 until row * 6 + 4] == [27_u8, 27, 27, 27])
+        Swag.require(pixels[row * 6 + 4] == 0 and pixels[row * 6 + 5] == 0)
+    }
+}
+
+// Read every block across multiple superblocks and crop the stored 4:2:0 planes to odd dimensions.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeDcKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
+    Swag.require(frame.strideLuma == 144 and frame.strideChroma == 72)
+
+    var packed: Array!{u8}
+    for row in 73_u64
+    {
+        let at = row * frame.strideLuma
+        packed.add(frame.luma.toSlice()[at until at + 137])
+    }
+
+    for plane in [frame.chromaB.toSlice(), frame.chromaR.toSlice()]
+    {
+        for row in 37_u64
+        {
+            let at = row * frame.strideChroma
+            packed.add(plane[at until at + 69])
+        }
+    }
+
+    Swag.require(packed.count == 15107)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "B2A90A0A8965D89388F8BFB527926082")
+}
+
+// The current reconstruction boundary rejects coded residuals, non-DC modes and missing tile data.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    var outcome: Swag.Error
+    discard catch Vp9.decodeDcKeyPicture(packet) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    discard catch Vp9.decodeDcKeyPicture(packet[until 130]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    let neutral       = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-8x8.ivf"))
+    let neutralPacket = expect ivfPacket(neutral.toSlice(), 0)
+    var nonDc: Array!{u8}
+    nonDc.add(neutralPacket[until 20])
+    nonDc.add([0x45_u8, 0xC0, 0])     // A skipped block using luma TrueMotion and chroma DC.
+    discard catch Vp9.decodeDcKeyPicture(nonDc.toSlice()) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+
+    let cropped    = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
+    let cropPacket = expect ivfPacket(cropped.toSlice(), 0)
+    discard catch Vp9.decodeDcKeyPicture(cropPacket[until 21]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
 }

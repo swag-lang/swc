@@ -278,6 +278,12 @@ ms with a maximum per-sample difference of one level.
   paired CPU by 3.33% on camera and 2.06% on fractal; same-binary controls
   vary by +0.99% and −0.68%. Swag/FFmpeg medians are 49.07/25.94 ms per
   camera picture and 47.71/24.84 ms per fractal picture.
+- Experiment: a packed CAVLC level lookup returns the signed level, bit count and next
+  suffix width together. It preserves 376 pictures against FFmpeg 9.1 and passes the
+  32 focused Release tests. The 11-bracket confirmation changes CPU time by −2.96%
+  on Baseline 1080p, −0.14% on textured Baseline and +2.51% on High CABAC. Median
+  absolute A/A drift is 3.70%, 1.79% and 3.05%. The initial gain on both Baseline clips
+  does not reproduce, so the lookup stays out of production.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -321,6 +327,21 @@ ms with a maximum per-sample difference of one level.
   Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes
   an end-to-end speedup beyond A/A drift, which is 7.11% and 15.61% on the two
   4K clips. Keep the variants out of production.
+- Experiment: keeping 16-output luma accumulators in YMM registers, packing the even and
+  odd lanes directly, and sharing row-pair loads between vertical outputs each preserve
+  all 264 compared pictures against FFmpeg 9.1. In seven triplets per 4K clip, the final
+  register tail changes paired CPU time by +0.86% on camera and +1.82% on synthetic.
+  The packed tail changes it by +1.95% and +2.31%. The adjacent vertical outputs change
+  it by −0.99% and +1.46%. These paths stay outside production. In the same comparison
+  Swag and FFmpeg use 37.92 and 28.78 ms CPU per camera picture, and 43.99 and 29.11 ms
+  on the synthetic Main10 picture.
+- Experiment: single-substream HEVC slices can reuse the first unescaped payload and
+  hand ownership to the frame worker. The 154 focused Release tests pass, and 216 Main10,
+  Main12 and WPP pictures match FFmpeg 9.1 with packed output. In seven A/B/A triplets the
+  camera and synthetic 4K CPU changes are −2.72% and +1.21%, with 11.98% and 4.76% median
+  absolute A/A drift. The WPP control, which keeps the second unescape pass, improves in only
+  four of seven triplets. The reuse path stays outside production. Swag and FFmpeg use
+  41.37 and 30.83 ms CPU per camera picture and 43.49 and 26.74 ms per synthetic picture.
 - Experiment: hoisting a shared significance-context base preserves decoded
   samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four
@@ -649,10 +670,23 @@ ms with a maximum per-sample difference of one level.
   in nine one-worker triplets of 6.5 million header parses. The same 26 coded fixture frames
   preserve their checksum, with 8/9 wins and 3.28% median absolute A/A drift. The
   Release 1186 tests cover fields of zero to 32 bits and the unchanged cursor on truncation.
-- Next: parse the remaining uncompressed syntax and the compressed header, then use the
-  reference slots for pixel reconstruction through the existing picture/plane and seek contract.
-  Keep unsupported intra-only paths rejected until their parsing and reference behavior are
-  covered. Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
+- Evidence: the internal key-picture parser reads the full uncompressed layout, transform and
+  entropy probability updates, and bounded tile spans. A lossy 512 by 192 libvpx fixture
+  exercises segmentation and a 2 by 2 tile grid. FFmpeg header traces and an independent
+  bit-at-a-time range-reader replay agree on the partition layout and probability tokens.
+  The 14 focused native Release tests pass, including the existing profile 0 through 3 fixtures.
+- Evidence: key-picture block syntax reads partition, segmentation, skip, transform size and
+  intra modes with neighbor contexts. A skipped 8 by 8 key block reconstructs all 96 packed
+  YUV samples exactly against FFmpeg. Lossless true-motion and lossy sub-8 by 8 mode traces
+  exercise two more layouts. The 17 focused native Release tests pass.
+- Evidence: the internal tile walk reconstructs the skipped DC blocks of a lossless profile
+  0 key picture across six superblocks. All 15,107 visible YUV samples, including odd chroma
+  dimensions, match FFmpeg. The 19 focused native Release tests pass with unsupported modes
+  and residuals rejected, as well as truncation before and inside the tile.
+- Next: apply residuals and extend intra prediction, then complete inter-picture syntax and
+  use the reference slots through the existing picture/plane and seek contract. Keep unsupported
+  intra-only paths rejected until their parsing and reference behavior are covered.
+  Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the
   supported format automatically while keeping its separate binary structure viewer.

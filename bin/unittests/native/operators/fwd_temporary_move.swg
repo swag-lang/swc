@@ -1,7 +1,7 @@
 #global private
 
-// A temporary passed to a '#fwd' parameter is handed over: an aggregate literal or a call
-// result selects the move variant, which takes the value without running 'opPostCopy', and
+// A temporary passed to a '#fwd' parameter is handed over: an aggregate literal, typed or not,
+// or a call result selects the move variant, which takes the value without running 'opPostCopy', and
 // nothing is dropped twice. A named value still selects the copy variant, and '#move' still
 // selects the move variant.
 
@@ -87,6 +87,21 @@ func reset()
     Swag.require(g_drops == 0)
     Swag.require(store.items[0].inner.id == 1)
     Swag.require(store.items[0].tag == 2)
+    store.drop()
+    Swag.require(g_drops == 1)
+}
+
+// A typed literal with a runtime field reaches the call through its typing cast; it is still
+// a temporary and is handed over.
+#test
+{
+    reset()
+    var store: Store
+    var inner = Inner{6}
+    store.add(Holder{inner: #move inner, tag: 2})
+    Swag.require(g_copies == 0)
+    Swag.require(g_drops == 0)
+    Swag.require(store.items[0].inner.id == 6)
     store.drop()
     Swag.require(g_drops == 1)
 }

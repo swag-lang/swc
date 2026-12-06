@@ -409,8 +409,7 @@ impl TagBin2
         if record.sidecar
         {
             try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
-            var entry = Serialization.UnknownField{id: field.id, value: #move value}
-            record.sidecar.add(#move entry)
+            record.sidecar.add(Serialization.UnknownField{id: field.id, value: #move value})
         }
     }
 
@@ -680,8 +679,7 @@ impl TagBin2
                 if sidecar
                 {
                     try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
-                    var entry = Serialization.UnknownField{id: field.id, value: #move unknown}
-                    sidecar.add(#move entry)
+                    sidecar.add(Serialization.UnknownField{id: field.id, value: #move unknown})
                 }
             }
         }
@@ -968,14 +966,11 @@ impl TagBin2
         try .chargeAllocation(count)
         var owner = String.from(cast(string, bytes))
 
-        // Force heap backing so the view stays valid when the sidecar array moves. The entry is
-        // moved in: adding a temporary copies it, and the copy shrinks the owner back to inline
-        // storage that moves with the array.
+        // Force heap backing so the view stays valid when the sidecar array moves.
         owner.reserve(Math.max(owner.count + 1, 17))
         try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
-        var entry = Serialization.UnknownField{id: fieldId, value: Serialization.Value.nullValue(),
-                                               ownsStringView: true, stringOwner: #move owner}
-        sidecar.add(#move entry)
+        sidecar.add(Serialization.UnknownField{id: fieldId, value: Serialization.Value.nullValue(),
+                                               ownsStringView: true, stringOwner: #move owner})
         cast(*string, destination)[] = sidecar.backPtr().stringOwner.toString()
         var newOwnerIndex = sidecar.count - 1
         var ownerIndex    = 0_u64

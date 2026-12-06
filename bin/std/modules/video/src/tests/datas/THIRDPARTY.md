@@ -1157,6 +1157,38 @@ between both independent decoders on all 7,776 bytes, raw YUV MD5
 `f9160d5ffd0e43d84b19d5135fa5d866`. The 1,034-byte IVF has SHA-256
 `933fcad1de79666911ec7a6c9351892c99a210e03e9cf444e9b273c59687e773`.
 
+`vp9-profile0-lossless-inter-one.ivf` and
+`vp9-profile0-lossless-inter-planes.ivf` use the 128×96 testsrc2 source
+from the stationary fixture. Five input pictures alternate edits and
+repeated samples. FFmpeg 7.1.5 with libvpx-vp9 uses
+`-lossless 1 -threads 1 -deadline good -error-resilient default -cpu-used 2
+-g 60 -lag-in-frames 0 -aq-mode 0 -tile-columns 0 -tile-rows 0`.
+Both edited P pictures use only zero-motion NEARESTMV and LAST. The
+first fixture changes luma, while the second changes all three planes
+and reaches a nonempty transform neighbor context. FFmpeg 9.1 strict
+and libvpx 1.15.0 software reproduce all 92,160 visible samples in each
+file, raw YUV MD5 `2a4c1fc2eda90d3e193e09426eed4b59` and
+`1b8cef3fa93ff357a56c630101e605e5`. The 3,700- and 3,734-byte IVFs
+have SHA-256
+`a6226bb5bd25b8938782cfca8f2c1751ee5f691cec2b19e23991c1b7217d12b8` and
+`15412c34136cee459a3de1a42760bf2f6c45c37a15f5997fe2c37511b3e17a53`.
+
+`vp9-profile0-lossless-inter-directed-empty.ivf` uses the 24×24 libvpx
+key from the stationary switchable fixture with independently coded
+lossless P packets. The edits update the first inter coefficient
+probability of each plane type and then code signed DC on all planes.
+The first repeat signals a nonskip block whose transforms all have
+zero EOB. Both reference decoders agree on all 4,320 visible samples,
+raw YUV MD5 `019eb2488a118327e511f2d29d0d954a`. The 849-byte IVF has
+SHA-256 `3d2a368d7a66082a5f088a422f4939a9df94e7b113740b866160ebd8ddcf0bb0`.
+
+`vp9-profile0-lossless-inter-crop.ivf` uses the same stock encoder
+settings on a 129×97 crop of `testsrc2=size=130x98:rate=1`. Its first P
+uses a clipped intra block at the edited corner. The two references
+agree on the decoded stream. Swag exercises rejecting the unsupported
+P and retaining its preceding key. The 3,970-byte IVF has SHA-256
+`32ac0842dee8f7477faecab8fe9932eeeb9f0852c1bb5f2f8a19326b8ce7ba85`.
+
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's
 `testsrc2=size=512x194:rate=1` cropped by one luma row. FFmpeg 7.1.5 with
@@ -2627,3 +2659,17 @@ The two nonempty segments show two and three pictures, respectively.
 
 - `edited-heif-sequence-edits.heics`, 13,900 bytes, SHA-256 `253581bbc3dfedb747eb251aa884ca2d6cc711b976f7cc215801315f902fc1a3`.
 - Licensed under the same terms as the repository.
+
+`vp9-profile0-key-four-columns.ivf` is a 1025×193 Profile 0 4:2:0 key
+picture with four tile columns and two tile rows. Its procedural source
+uses an independent Python `random.Random(729145 + 8*plane + column)`
+texture for each plane and column, with low-amplitude strips at the
+tile seams. FFmpeg 7.1.5 encodes the raw YUV through libvpx-vp9 with
+`-threads 1 -deadline good -cpu-used 2 -b:v 0 -crf 44 -g 1 -aq-mode 0
+-tile-columns 2 -tile-rows 1`. Its original loop filter level is three.
+FFmpeg 9.1 software decode and libvpx 1.15.0 agree byte for byte on
+all 297,347 visible samples, raw YUV MD5
+`46a9dd55a0544342222b580ddc4f6190`. Changing only the picture filter
+level to zero changes 146, 149 and 64 samples near the three column
+seams and 1,789 near the row seam. The 139,009-byte IVF has SHA-256
+`555a871be47e150aa3f77892c155447b48b68f5519fabf0f4cfe085472596c25`.

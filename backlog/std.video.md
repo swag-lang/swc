@@ -896,6 +896,14 @@ ms with a maximum per-sample difference of one level.
   1.30% A/A drift. All 49,152 direct cases and 1,231,747 decoded samples agree,
   including the fallback and controls. The current compiler passes 69 focused
   native Release tests.
+- Landed: the 8 by 8 inverse transform narrows rounded residuals before a
+  saturating signed word add with the prediction. All 16,384 direct tests
+  agree, including signed limits and untouched padding. The isolated DCT
+  kernel takes 45.07 ns instead of 47.52, a paired 7.12% CPU reduction in
+  19 of 21 brackets against 3.17% A/A drift. The 512 by 288 key takes
+  1,066.63/882.61 microseconds for Swag/FFmpeg 9.1, with its elapsed change
+  within repeat-run drift. The six-fixture CPU mix also stays within drift.
+  All 1,231,747 reference samples agree and 70 native Release tests pass.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
@@ -1014,6 +1022,21 @@ ms with a maximum per-sample difference of one level.
   FFmpeg and libvpx, and 70 native Release tests pass with one and two workers.
   Late entropy failures in either column preserve the previous reference and
   permit an exact retry.
+- Landed: error-resilient lossless Profile 0 inter pictures can add 4 by 4
+  residuals to zero-motion predictions from one unscaled LAST reference. Two
+  libvpx clips and a directed coefficient-update clip match all 188,640
+  visible samples against FFmpeg 9.1 and libvpx 1.15.0. All-skip pictures and
+  coded blocks without coefficients reuse their plane storage. The existing
+  compact resilient path changes by +2.84% CPU against 5.21% A/A drift, with
+  identical planes and reference storage. Late truncation preserves the old
+  reference and permits an exact retry.
+- Evidence: a filtered 1025 by 193 libvpx key with four tile columns and
+  two tile rows matches all 297,347 visible samples against FFmpeg 9.1 and
+  libvpx 1.15.0. One, two and four active workers give the same output.
+  Seven Release brackets reduce elapsed time by 41.93% at two workers and
+  61.85% at four. Swag/FFmpeg 9.1 elapsed medians are 11.746/10.416,
+  6.559/5.578 and 4.402/3.199 ms per picture. Four-worker process CPU
+  rises 7.99% relative to one worker, against 4.38% A/A drift.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

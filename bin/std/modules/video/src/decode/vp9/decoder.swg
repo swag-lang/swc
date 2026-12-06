@@ -88,22 +88,40 @@ impl Decoder
                 fail UnsupportedFormatError{"VP9 stationary inter decoding needs unchanged color settings"}
             }
 
-            let layout   = try readInterFrameLayout(ref bits, ref header, info.width)
-            let defaults = StationaryProbabilities{}
-            let previous = header.errorResilient ? ref defaults : ref .contexts[layout.tiles.frameContextIndex]
-            let probs    = layout.switchableInterpolation ?
-                           (try readStationaryPicture!{true}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous)) :
-                           (try readStationaryPicture!{false}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous))
-            if header.errorResilient
+            let layout = try readInterFrameLayout(ref bits, ref header, info.width)
+            info.surface = reference.surface
+            if header.errorResilient and layout.tiles.quantization.lossless
             {
+                let reconstructed = #move try decodeLosslessInterPicture(bytes,
+                                                                         ref info,
+                                                                         ref layout.tiles,
+                                                                         layout.highPrecisionMotion,
+                                                                         layout.switchableInterpolation,
+                                                                         frame)
+                if reconstructed.width
+                {
+                    info.surface = .freeSurface()
+                    .frames[info.surface] = #move reconstructed
+                }
+
                 .resetFrameContexts()
             }
-            else if layout.tiles.refreshFrameContext
+            else
             {
-                .contexts[layout.tiles.frameContextIndex] = probs
+                let defaults = StationaryProbabilities{}
+                let previous = header.errorResilient ? ref defaults : ref .contexts[layout.tiles.frameContextIndex]
+                let probs    = layout.switchableInterpolation ?
+                               (try readStationaryPicture!{true}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous)) :
+                               (try readStationaryPicture!{false}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous))
+                if header.errorResilient
+                {
+                    .resetFrameContexts()
+                }
+                else if layout.tiles.refreshFrameContext
+                {
+                    .contexts[layout.tiles.frameContextIndex] = probs
+                }
             }
-
-            info.surface = reference.surface
         }
         else
         {

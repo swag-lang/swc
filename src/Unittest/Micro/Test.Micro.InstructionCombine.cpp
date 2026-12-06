@@ -453,6 +453,66 @@ SWC_TEST_BEGIN(InstCombine_RipGlobalStoreForwardsOnlyLiveMatchingLoad)
 }
 SWC_TEST_END()
 
+// A lane copied to a general register is stored from the vector register it came from, and
+// copied back into a vector register from that register too, whenever the vector register still
+// holds the value. A redefinition in between, or a copy wider than the store or the copy back,
+// keeps the general register. Both rewrites claim the vector register's definition, so each case
+// carries one of them.
+SWC_TEST_BEGIN(InstCombine_LaneRoundTripThroughGeneralRegister_UsesTheVectorRegister)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg gpr  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg lane = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg back = MicroReg::virtualFloatReg(2);
+    constexpr MicroReg term = MicroReg::virtualFloatReg(3);
+    for (uint32_t variant = 0; variant < 6; ++variant)
+    {
+        const bool store      = variant % 2 == 0;
+        const bool redefined  = variant == 2 || variant == 3;
+        const bool wideCopy   = variant >= 4;
+        const bool rewritable = variant < 2;
+
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegMem(lane, base, 0, MicroOpBits::B32);
+        builder.emitLoadRegReg(gpr, lane, wideCopy ? MicroOpBits::B64 : MicroOpBits::B32);
+        if (redefined)
+            builder.emitOpBinaryRegReg(lane, term, MicroOp::FloatAdd, MicroOpBits::B32);
+        if (store)
+            builder.emitLoadMemReg(base, 8, gpr, MicroOpBits::B32);
+        else
+        {
+            builder.emitLoadRegReg(back, gpr, MicroOpBits::B32);
+            builder.emitOpBinaryRegReg(back, term, MicroOp::FloatAdd, MicroOpBits::B32);
+            builder.emitLoadMemReg(base, 16, back, MicroOpBits::B32);
+        }
+        builder.emitLoadMemReg(base, 24, lane, MicroOpBits::B32);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        bool storesLane = false;
+        bool movesBack  = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (!ops)
+                continue;
+            if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == base && ops[3].valueU64 == 8)
+                storesLane = ops[1].reg == lane;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg == back)
+                movesBack = ops[1].reg == lane;
+        }
+
+        if ((store ? storesLane : movesBack) != rewritable)
+            return Result::Error;
+        // The copy back keeps its zeroed upper lanes through a clear in front of it.
+        if (!store && rewritable && Backend::Unittest::countOpcode(builder, MicroInstrOpcode::ClearReg) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A 64-bit copy of a slot built by two 32-bit stores becomes two 32-bit stores of the registers
 // that built it: no store forwards half of the wide load. A write to the slot between the stores
 // and the copy, or a second reader of the loaded value, keeps the copy as it is.

@@ -128,56 +128,6 @@ TokenRef Parser::lastConsumedRef() const
     return result;
 }
 
-// 'maybe' is a contextual prefix: it starts a type only when a type follows it on the same
-// line, so it stays an ordinary identifier everywhere else. In an expression, '*' and '['
-// are also binary and index operators, so they count only in their type-looking spellings.
-bool Parser::isMaybeType(const bool inExpression) const
-{
-    if (!is(TokenId::Identifier) || curToken_ + 1 >= lastToken_)
-        return false;
-
-    const Token& next = curToken_[1];
-    if (next.hasFlag(TokenFlagsE::EolBefore))
-        return false;
-
-    bool startsType = Token::isType(next.id);
-    if (!startsType)
-    {
-        switch (next.id)
-        {
-            case TokenId::Identifier:
-            case TokenId::KwdConst:
-            case TokenId::KwdFunc:
-            case TokenId::KwdMtd:
-            case TokenId::KwdStruct:
-            case TokenId::KwdUnion:
-            case TokenId::CompilerDeclType:
-            case TokenId::ModifierMove:
-            case TokenId::ModifierSimd:
-                startsType = true;
-                break;
-
-            case TokenId::SymLeftCurly:
-            case TokenId::SymLeftParen:
-                startsType = !inExpression;
-                break;
-
-            case TokenId::SymAsterisk:
-                startsType = !inExpression || (next.hasFlag(TokenFlagsE::BlankBefore) && curToken_ + 2 < lastToken_ && !curToken_[2].hasFlag(TokenFlagsE::BlankBefore));
-                break;
-
-            case TokenId::SymLeftBracket:
-                startsType = !inExpression || (curToken_ + 2 < lastToken_ && (curToken_[2].id == TokenId::SymDotDot || curToken_[2].id == TokenId::SymQuestion || curToken_[2].id == TokenId::SymAsterisk));
-                break;
-
-            default:
-                break;
-        }
-    }
-
-    return startsType && ast_->srcView().tokenString(ref()) == "maybe";
-}
-
 // A token that opens a type constructor: '*T', '[N] T', '[..] T', '[*] T' or '#move T'.
 bool Parser::isTypeConstructorStart() const
 {
@@ -315,10 +265,10 @@ AstNodeRef Parser::parseSubType(const bool allowNullableSuffix)
 
     // 'maybe T': nullability is a prefix on the type that follows, like every other
     // type constructor, so '*maybe T' and 'maybe *T' need no precedence rule.
-    if (isMaybeType(false))
+    if (is(TokenId::KwdMaybe))
     {
         const TokenRef maybeRef = consume();
-        while (isMaybeType(false))
+        while (is(TokenId::KwdMaybe))
         {
             const Diagnostic diag = reportError(DiagnosticId::parser_err_duplicate_type_qualifier, ref());
             diag.report(*ctx_);

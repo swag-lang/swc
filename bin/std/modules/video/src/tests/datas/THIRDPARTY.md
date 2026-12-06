@@ -1231,6 +1231,27 @@ zero EOB. Both reference decoders agree on all 4,320 visible samples,
 raw YUV MD5 `019eb2488a118327e511f2d29d0d954a`. The 849-byte IVF has
 SHA-256 `3d2a368d7a66082a5f088a422f4939a9df94e7b113740b866160ebd8ddcf0bb0`.
 
+`vp9-profile0-lossless-inter-ordinary.ivf` encodes the same 128×96
+edited and repeated pictures as the resilient separate-plane fixture. The
+encoder uses `-error-resilient 0 -frame-parallel 1` with the other settings
+above. All four P pictures use ordinary frame-parallel context refresh
+with a two-zero-byte compressed header. Each edited picture has four
+nonempty 4×4 transforms across the three planes. FFmpeg 9.1 strict and
+libvpx 1.15.0 software agree on the 92,160 source samples with raw YUV MD5
+`1b8cef3fa93ff357a56c630101e605e5`. The 3,722-byte IVF has SHA-256
+`492cfdf1511c0e5ef819472a6b2ad541c9cd069eadc4152880b048569a4213f3`.
+
+`vp9-profile0-lossless-inter-contexts.ivf` updates the inter coefficient
+probabilities in the 24×24 libvpx key from the switchable fixture, keeping
+the original key tile. Its independently authored inter pictures exercise
+parallel refresh, local forward updates, backward adaptation of an all-skip
+picture, lossy all-skip forward updates for the 4×4 model, and resilient
+reset. Two included negative test packets derive from the same syntax.
+FFmpeg 9.1 strict and libvpx 1.15.0 software agree on 10,368 visible
+samples, raw YUV MD5 `e2a45aa15833eea6802644481a423ca4`. The 1,115-byte
+IVF has SHA-256
+`88ae0e67ac262da024b5e022680a5b60443069624e97d3f7a7957812171f6d2c`.
+
 `vp9-profile0-lossless-inter-crop.ivf` uses the same stock encoder
 settings on a 129×97 crop of `testsrc2=size=130x98:rate=1`. Its first P
 uses a clipped intra block at the edited corner. The two references
@@ -2289,6 +2310,36 @@ done
 | `ffmpeg-hevc-main444-12.yuv` | 421794 | `e10343fae6e77e0ace6e7cbf42d53c18970676e28ffe60f6276e96e094e783f1` |
 
 These fixtures use the same license as this repository.
+
+### HEVC 12-bit 4:4:4 with 8×8 transform skip
+
+The synthetic clip has two 64×64 `yuv444p12le` pictures. Each 8×8 block
+contains a positive impulse of 1280 and a negative one of 640 around
+`800 + 384 * component + 32 * frame`. For block coordinates `(bx, by)`, the
+positive impulse sits at `((5*bx + 3*by + 7*component + 3*frame) % 8,
+(3*bx + 5*by + 5*component + 7*frame) % 8)`. The negative impulse is offset
+by `(3, 5)` modulo 8.
+
+[HM 16.8](https://github.com/listenlink/HM/tree/382e0a040c7f0189670c4aad9716d45db977b319)
+encodes the source with the high-bit-depth build, `encoder_intra_main_rext.cfg`,
+profile `main_444_12`, Main tier level 3.1, two frames at 24 fps and QP 16.
+The input, internal and output depths are 12 bits. The maximum partition
+depth is 3 and both transform-size logarithms are 3. Transform skip is
+enabled with `TransformSkipFast=0` and `TransformSkipLog2MaxSize=3`.
+Implicit and explicit residual DPCM, residual rotation, single significance
+map context, Golomb–Rice parameter adaptation, high-precision prediction
+weighting, cross-component prediction and extended precision are disabled.
+The VUI signals full-range BT.709.
+
+HM's decoder reports 126 signaled 8×8 transform skips per plane. FFmpeg
+7.1.5 remuxes the Annex B stream to an `hvc1` MP4 at 24 fps. FFmpeg 9.1
+decodes both containers to identical native sample planes and agrees
+byte for byte with the HM reconstruction. The files are licensed under
+the same terms as the repository.
+
+- `hm-hevc-main444-12-transform-skip8.hevc`, 2,332 bytes, SHA-256 `115b1138819cc24b566ac0a4a59b733152d863ed5af611540aa19705047a19dc`.
+- `hm-hevc-main444-12-transform-skip8.mp4`, 3,263 bytes, SHA-256 `a20d8772ec77628e5d4b6f54f469bab2778f5e1caa7b5c2844d7862b0ae2a9ba`.
+- `hm-hevc-main444-12-transform-skip8.yuv`, 49,152 bytes, SHA-256 `665fff9e6574cd3ca3d177011268461b9486ce6c758c5e0173ca2807c8dcc1b2`.
 
 ## HEVC Main12 stills in HEIF
 

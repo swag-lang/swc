@@ -708,7 +708,7 @@ impl Slice
         var range = .cabac.range
         var low   = .cabac.low
         var binState: s64
-        var ref   = 0_u32
+        var codeRange = 0_u32
         while true
         {
             .binDecision(54 + ctx)
@@ -717,9 +717,9 @@ impl Slice
                 break
             }
 
-            ref += 1
+            codeRange += 1
             ctx = (ctx >> 2) + 4
-            if ref >= 32
+            if codeRange >= 32
             {
                 break
             }
@@ -727,7 +727,7 @@ impl Slice
 
         .cabac.range = range
         .cabac.low   = low
-        return ref
+        return codeRange
     }
 
     // Reports whether the block at `rx`, `ry` relative to the macroblock contributes to the
@@ -770,8 +770,8 @@ impl Slice
             return false
         }
 
-        let ref = list == 0 ? dec.motionL0[index].refIdx : dec.motionL1[index].refIdx
-        return ref > 0
+        let referenceIndex = list == 0 ? dec.motionL0[index].refIdx : dec.motionL1[index].refIdx
+        return referenceIndex > 0
     }
 
     // Decodes one motion vector difference pair, section 9.3.3.1.1.7.

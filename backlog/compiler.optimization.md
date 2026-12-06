@@ -894,6 +894,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   reordered runs at 162. Looking further ahead does not fit in 32 registers. Reloading the
   positions to relieve pressure costs 30%, because they reload slots the previous step has
   just stored.
+- Evidence: the codegen-benchmark `nbody` kernel on the Linux host measured 532 ms against gcc -O2 513 ms
+  after the group-flattening work, so no further gap shows there beyond the hand-measured 3%.
+  No general scheduling rule was found while looking at it: the gain needs the next pair's head
+  hoisted across the previous pair's FMAs within the register budget, which the existing
+  list scheduling does not model. The entry stays open on the Next below.
 - Next: give Micro a block scheduling step that starts each divider chain as soon as its inputs
   allow, within the block's register budget. Check it on bench, bench2 and bench3 before
   extending it. If it does not pay, delete this entry: the step is then at its divider bound

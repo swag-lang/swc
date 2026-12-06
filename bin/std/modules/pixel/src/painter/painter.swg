@@ -285,6 +285,32 @@ struct BrushBinding
     texturePixelBounds: Vector4
 }
 
+// The operation a command performs and the parameters it reads.
+union CommandOp(CommandId)
+{
+    case .Clear:                                       clear:           struct{ color: Color }
+    // The vertex range recorded by this draw, for readers of the painter's command stream.
+    public case .DrawTriangles:                        drawTriangles:   TriangleBatch
+    case .DrawScanFill:                                scanFill:        ScanFillBatch
+    case .DrawScanClip:                                scanClip:        struct{ first, end: u64 }
+    // The transform recorded for subsequent drawing commands.
+    public case .Transform:                            transform:       struct{ tr: Transform2 }
+    case .SetClippingRect:                             clippingRect:    struct{ rect: Math.Rectangle }
+    case .StartClippingRegion, .SetClippingRegionMode: clippingRegion:  struct{ mode: ClippingMode }
+    case .UpdateFont:                                  font:            struct{ fontRef: *Font }
+    case .SetBlendingMode:                             blendingMode:    struct{ mode: BlendingMode }
+    case .BindTextureFont:                             textureFont:     struct{ font: *Font, atlasIndex: s32 }
+    case .ColorMask:                                   colorMask:       ColorMask
+    case .BindRenderTarget, .ReleaseRenderTarget:      renderTgt:       struct{ tgt: *RenderTarget, paintAlpha: bool }
+    case .SetDefaultShader:                            defaultShader:   struct{ id: DefaultShaderId, axis: s32, radius: f32, factor: s32 }
+    case .SetShader:                                   shader:          struct{ shader: maybe *ShaderBase }
+    case .SetShaderParam:                              shaderParam:     struct{ param: ShaderParamHandle, type: typeinfo, _f32: f32, _s32: s32 }
+    case .SetFontEffect:                               fontEffect:      FontEffectParams
+    case .CaptureBackdrop:                             backdropCapture: struct{ tgt: *RenderTarget, rect: Math.Rectangle }
+    case .SetBackdropShader:                           backdropPass:    BackdropPass
+    case .BindTexture0, .ReleaseTexture:               texture0:        BrushBinding
+}
+
 // Stores one deferred painter command and its command-specific payload.
 //
 // This is the transport format consumed by Pixel renderers. Applications
@@ -293,28 +319,7 @@ struct Command
 {
     public
     {
-        using op: union(CommandId)     // Operation performed and the parameters it reads.
-        {
-            case .Clear:                                       clear:           struct{ color: Color }
-            case .DrawTriangles:                               drawTriangles:   TriangleBatch
-            case .DrawScanFill:                                scanFill:        ScanFillBatch
-            case .DrawScanClip:                                scanClip:        struct{ first, end: u64 }
-            case .Transform:                                   transform:       struct{ tr: Transform2 }
-            case .SetClippingRect:                             clippingRect:    struct{ rect: Math.Rectangle }
-            case .StartClippingRegion, .SetClippingRegionMode: clippingRegion:  struct{ mode: ClippingMode }
-            case .UpdateFont:                                  font:            struct{ fontRef: *Font }
-            case .SetBlendingMode:                             blendingMode:    struct{ mode: BlendingMode }
-            case .BindTextureFont:                             textureFont:     struct{ font: *Font, atlasIndex: s32 }
-            case .ColorMask:                                   colorMask:       ColorMask
-            case .BindRenderTarget, .ReleaseRenderTarget:      renderTgt:       struct{ tgt: *RenderTarget, paintAlpha: bool }
-            case .SetDefaultShader:                            defaultShader:   struct{ id: DefaultShaderId, axis: s32, radius: f32, factor: s32 }
-            case .SetShader:                                   shader:          struct{ shader: maybe *ShaderBase }
-            case .SetShaderParam:                              shaderParam:     struct{ param: ShaderParamHandle, type: typeinfo, _f32: f32, _s32: s32 }
-            case .SetFontEffect:                               fontEffect:      FontEffectParams
-            case .CaptureBackdrop:                             backdropCapture: struct{ tgt: *RenderTarget, rect: Math.Rectangle }
-            case .SetBackdropShader:                           backdropPass:    BackdropPass
-            case .BindTexture0, .ReleaseTexture:               texture0:        BrushBinding
-        } = .ResetTexture0
+        using op: CommandOp = .ResetTexture0
     }
 }
 
@@ -429,8 +434,8 @@ struct Painter
 
         // Currently bound glyph atlas, to skip redundant per-glyph BindTextureFont commands
         // (consecutive glyphs of a run share an atlas); this keeps their triangles in one batch.
-        curTextureFont:      maybe *Font       // Font owning the currently bound glyph atlas.
-        curTextureFontAtlas: s32 = -1     // Zero-based bound atlas index, or `-1`.
+        curTextureFont:      maybe *Font     // Font owning the currently bound glyph atlas.
+        curTextureFontAtlas: s32 = -1        // Zero-based bound atlas index, or `-1`.
 
         drawingBegin:         bool            // Whether a `begin`/`end` recording scope is active.
         submissionPending:    bool            // Whether the ended command stream has not been submitted.
@@ -670,7 +675,7 @@ impl Painter
             .lastTexture0Handle = cast(TextureHandle, 0)
             .lastTexture0Type   = .SolidColor
             .texture0Dirty      = false
-            .newCommand(.ResetTexture0, true).op = .ResetTexture0
+            .putCommand(.ResetTexture0, true)
         }
     }
 
@@ -687,8 +692,8 @@ impl Painter
             return
         }
 
-        let cmd = .newCommand(.BindTexture0, true)
-        cmd.op = .BindTexture0
+        let cmd = .putCommand(.BindTexture0, true)
+        Swag.assert(cmd.op is .BindTexture0)
         let params = ref cmd.texture0
 
         // A brush normally covers the shape it fills, which is what a paint source local to the
@@ -776,7 +781,7 @@ impl Painter
             .texture0Dirty  = true
         }
 
-        .newCommand(.StartFont, true).op = .StartFont
+        .putCommand(.StartFont, true)
     }
 
     private mtd startMsdfFont()
@@ -788,7 +793,7 @@ impl Painter
             .texture0Dirty  = true
         }
 
-        .newCommand(.StartMsdfFont, true).op = .StartMsdfFont
+        .putCommand(.StartMsdfFont, true)
     }
 
     private mtd endFont()
@@ -800,7 +805,7 @@ impl Painter
             .texture0Dirty  = true
         }
 
-        .newCommand(.EndFont, true).op = .EndFont
+        .putCommand(.EndFont, true)
     }
 
     // Set the MSDF font-effect uniforms for the following glyph runs. Emitted only
@@ -827,7 +832,7 @@ impl Painter
         .lastFontEffect = fx
         .hasFontEffect  = true
 
-        .newCommand(.SetFontEffect, true).op = .SetFontEffect{fx}
+        .putCommand(.SetFontEffect{fx}, true)
     }
 
     private mtd resetTextureFont()
@@ -840,7 +845,7 @@ impl Painter
         }
 
         .hasTextureFont = false
-        .newCommand(.ResetTextureFont, true).op = .ResetTextureFont
+        .putCommand(.ResetTextureFont, true)
     }
 
     private mtd setTextureFont(font: *Font, atlasIndex: s32)
@@ -852,7 +857,7 @@ impl Painter
             return
         }
 
-        .newCommand(.BindTextureFont, true).op = .BindTextureFont{font, atlasIndex}
+        .putCommand(.BindTextureFont{font, atlasIndex}, true)
         .hasTextureFont      = true
         .curTextureFont      = font
         .curTextureFontAtlas = atlasIndex
@@ -872,8 +877,8 @@ impl Painter
         }
 
         // An empty batch starts inverted, so the first point it takes in becomes both bounds.
-        let cmd = .newCommand(.DrawTriangles)
-        cmd.op = .DrawTriangles{start: cast(u32, .vertexBuffer.count), bbMin: Vector2{Swag.F32.Max, Swag.F32.Max}, bbMax: Vector2{-Swag.F32.Max, -Swag.F32.Max}}
+        let cmd = .putCommand(.DrawTriangles{start: cast(u32, .vertexBuffer.count), bbMin: Vector2{Swag.F32.Max, Swag.F32.Max}, bbMax: Vector2{-Swag.F32.Max, -Swag.F32.Max}})
+        Swag.assert(cmd.op is .DrawTriangles)
         return ref cmd.drawTriangles
     }
 
@@ -1182,24 +1187,27 @@ impl Painter
         .addEdgeAA(tri, start.x, start.y, end.x, end.y)
     }
 
-    // The command an operation writes into: the previous command when `replaceLast` finds the
-    // same operation there, else a new command at the end of the stream. The caller writes the
-    // operation and its parameters into it in one assignment.
-    #[Swag.Inline]
-    private mtd newCommand(op: CommandId, replaceLast = false)->*Command
+    // Records an operation with its parameters. It overwrites the previous command when
+    // `replaceLast` finds the same operation there, else it appends a new command to the
+    // stream. The command written is returned for callers that go on to fill its payload.
+    #[Swag.Discardable]
+    private mtd putCommand(op: CommandOp, replaceLast = false)->*Command
     {
         Swag.assert(.drawingBegin, "begin() not called before")
 
         if replaceLast and .commandBuffer.count
         {
             let last = .commandBuffer.storage() + .commandBuffer.count - 1
-            if Swag.kindOf(last.op) == op
+            if Swag.kindOf(last.op) == Swag.kindOf(op)
             {
+                last.op = op
                 return last
             }
         }
 
-        return .commandBuffer.emplaceAddress(1)
+        let slot = .commandBuffer.emplaceAddress(1)
+        slot.op = op
+        return slot
     }
 
     private mtd updateFont(fontRef: *Font)
@@ -1211,7 +1219,7 @@ impl Painter
         }
 
         .updatedFontCaches.add(cache)
-        .newCommand(.UpdateFont).op = .UpdateFont{fontRef}
+        .putCommand(.UpdateFont{fontRef})
     }
 
     private mtd startOverlapMode(pen: Pen)
@@ -1235,7 +1243,7 @@ impl Painter
         if alpha and .curState.blendingMode == .Alpha
         {
             .overlapMode = true
-            .newCommand(.StartNoOverlap, true).op = .StartNoOverlap
+            .putCommand(.StartNoOverlap, true)
             .lastBlendModeValid = false
         }
     }
@@ -1245,7 +1253,7 @@ impl Painter
         if .overlapMode
         {
             .overlapMode = false
-            .newCommand(.StopNoOverlap, true).op = .StopNoOverlap
+            .putCommand(.StopNoOverlap, true)
             .lastBlendModeValid = false
         }
     }
@@ -1312,12 +1320,12 @@ impl Painter
         Swag.assert(.drawingBegin)
         for texture in .transientTextures
         {
-            .newCommand(.ReleaseTexture).op = .ReleaseTexture{texture: texture}
+            .putCommand(.ReleaseTexture{texture: texture})
         }
 
         for target in .transientTargets
         {
-            .newCommand(.ReleaseRenderTarget).op = .ReleaseRenderTarget{tgt: target}
+            .putCommand(.ReleaseRenderTarget{tgt: target})
         }
 
         .drawingBegin      = false
@@ -1330,7 +1338,7 @@ impl Painter
     // when later blend equations need the cleared color to be an opaque backdrop.
     mtd clear(color: Color)
     {
-        .newCommand(.Clear).op = .Clear{color}
+        .putCommand(.Clear{color})
     }
 
     // Restores default transform, clipping, blending, interpolation, and color masks.
@@ -1365,7 +1373,7 @@ impl Painter
                              (hadClippingRect and .curState.clippingRectOn and previousClipRect != .curState.clippingRect)
         if hadClippingRect and not .curState.clippingRectOn
         {
-            .newCommand(.ResetClippingRect, true).op = .ResetClippingRect
+            .putCommand(.ResetClippingRect, true)
         }
 
         .emitState(previousColorMask, clippingChanged: clippingChanged)
@@ -1594,7 +1602,7 @@ impl Painter
 
         .lastTransformCommand = tr
         .lastTransformValid   = true
-        .newCommand(.Transform, true).op = .Transform{tr}
+        .putCommand(.Transform{tr}, true)
     }
 
     // Returns the current path-to-surface transform.
@@ -1638,7 +1646,7 @@ impl Painter
     private mtd emitClippingRect()
     {
         .curState.clippingRectOn = true
-        .newCommand(.SetClippingRect, true).op = .SetClippingRect{.curState.clippingRect}
+        .putCommand(.SetClippingRect{.curState.clippingRect}, true)
     }
 
     // Disables rectangular clipping and forgets every pushed clipping rectangle.
@@ -1648,7 +1656,7 @@ impl Painter
         {
             .curState.clippingRectOn = false
             .curState.stackClipRect.clear()
-            .newCommand(.ResetClippingRect, true).op = .ResetClippingRect
+            .putCommand(.ResetClippingRect, true)
         }
     }
 
@@ -1737,28 +1745,28 @@ impl Painter
     // ```
     mtd startClippingRegion(mode = ClippingMode.Set)
     {
-        .newCommand(.StartClippingRegion, true).op = .StartClippingRegion{mode}
+        .putCommand(.StartClippingRegion{mode}, true)
         .lastBlendModeValid = false
     }
 
     // Changes how what is drawn next joins the region being written.
     mtd setClippingRegionMode(mode: ClippingMode)
     {
-        .newCommand(.SetClippingRegionMode, true).op = .SetClippingRegionMode{mode}
+        .putCommand(.SetClippingRegionMode{mode}, true)
         .lastBlendModeValid = false
     }
 
     // Finishes the region and puts it into effect.
     mtd endClippingRegion()
     {
-        .newCommand(.EndClippingRegion, true).op = .EndClippingRegion
+        .putCommand(.EndClippingRegion, true)
         .lastBlendModeValid = false
     }
 
     // Lifts the clipping region.
     mtd resetClippingRegion()
     {
-        .newCommand(.ResetClippingRegion, true).op = .ResetClippingRegion
+        .putCommand(.ResetClippingRegion, true)
         .lastBlendModeValid = false
     }
 
@@ -1776,7 +1784,7 @@ impl Painter
             return
         }
 
-        .newCommand(.SetBlendingMode, true).op = .SetBlendingMode{mode}
+        .putCommand(.SetBlendingMode{mode}, true)
         .lastBlendMode      = mode
         .lastBlendModeValid = true
     }
@@ -1801,7 +1809,7 @@ impl Painter
     // Sets the writable framebuffer channels from a mask value.
     mtd setColorMask(cm: ColorMask)
     {
-        .newCommand(.ColorMask, true).op = .ColorMask{cm}
+        .putCommand(.ColorMask{cm}, true)
         .curState.colorMask = cm
     }
 
@@ -1831,7 +1839,7 @@ impl Painter
         // The backend recomputes its model matrix when the target changes.
         .lastTransformValid = false
         .pushState()
-        .newCommand(.BindRenderTarget, true).op = .BindRenderTarget{tgt, paintAlpha}
+        .putCommand(.BindRenderTarget{tgt, paintAlpha}, true)
         // A target switch may run renderer-owned passes. Emit the reset state's blend mode
         // after the bind even when it matches the stream's preceding mode.
         .lastBlendModeValid = false
@@ -1852,7 +1860,7 @@ impl Painter
     {
         // Unbinding recalculates the backend matrix before `popState` restores this one.
         .lastTransformValid = false
-        .newCommand(.UnbindRenderTarget, true).op = .UnbindRenderTarget
+        .putCommand(.UnbindRenderTarget, true)
         // A paintAlpha target rebuilds its alpha using a temporary max equation on OGL. The
         // state restored by popState must re-emit its blend even when it equals the prior mode.
         .lastBlendModeValid = false
@@ -1904,7 +1912,7 @@ impl Painter
     {
         .usesDefaultShader = shader == null
         .texture0Dirty     = true
-        .newCommand(.SetShader, true).op = .SetShader{shader}
+        .putCommand(.SetShader{shader}, true)
     }
 
     // Selects the default antialiased or simple textured built-in program.
@@ -1916,7 +1924,7 @@ impl Painter
         Swag.assert(shader == .Default or shader == .Simple)
         .usesDefaultShader = shader == .Default
         .texture0Dirty     = true
-        .newCommand(.SetDefaultShader, true).op = .SetDefaultShader{id: shader}
+        .putCommand(.SetDefaultShader{id: shader}, true)
     }
 
     // Selects one separable blur pass.
@@ -1928,7 +1936,7 @@ impl Painter
         Swag.assert((axis == 0 or axis == 1) and radius > 0)
         .usesDefaultShader = false
         .texture0Dirty     = true
-        .newCommand(.SetDefaultShader, true).op = .SetDefaultShader{id: .Blur, axis: axis, radius: radius}
+        .putCommand(.SetDefaultShader{id: .Blur, axis: axis, radius: radius}, true)
     }
 
     internal mtd backdropTargetBounds()->Math.Rectangle
@@ -1941,14 +1949,14 @@ impl Painter
 
     internal mtd captureBackdrop(target: *RenderTarget, rect: Math.Rectangle)
     {
-        .newCommand(.CaptureBackdrop, true).op = .CaptureBackdrop{target, rect}
+        .putCommand(.CaptureBackdrop{target, rect}, true)
     }
 
     internal mtd setBackdropShader(params: BackdropPass)
     {
         .usesDefaultShader = false
         .texture0Dirty     = true
-        .newCommand(.SetBackdropShader, true).op = .SetBackdropShader{params}
+        .putCommand(.SetBackdropShader{params}, true)
     }
 
     // Selects the supersampling resolve program.
@@ -1959,7 +1967,7 @@ impl Painter
         Swag.assert(factor >= 1 and factor <= 8)
         .usesDefaultShader = false
         .texture0Dirty     = true
-        .newCommand(.SetDefaultShader, true).op = .SetDefaultShader{id: .Resolve, factor: factor}
+        .putCommand(.SetDefaultShader{id: .Resolve, factor: factor}, true)
     }
 
     // Records a new value for one uniform of the current custom shader.
@@ -1967,7 +1975,7 @@ impl Painter
     {
         .lastTransformValid = false
         .lastBlendModeValid = false
-        .newCommand(.SetShaderParam).op = .SetShaderParam{param: param, type: s32, _s32: val}
+        .putCommand(.SetShaderParam{param: param, type: s32, _s32: val})
     }
 
     // Records a new floating-point value for one uniform of the current custom shader.
@@ -1975,6 +1983,6 @@ impl Painter
     {
         .lastTransformValid = false
         .lastBlendModeValid = false
-        .newCommand(.SetShaderParam).op = .SetShaderParam{param: param, type: f32, _f32: val}
+        .putCommand(.SetShaderParam{param: param, type: f32, _f32: val})
     }
 }

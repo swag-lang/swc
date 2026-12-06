@@ -12,7 +12,7 @@ namespace ConstantLower
 {
     Result lowerToBytes(Sema& sema, std::span<std::byte> dstBytes, ConstantRef cstRef, const TypeInfo& dstType);
     Result lowerAggregateArrayToBytes(Sema& sema, std::span<std::byte> dstBytes, const TypeInfo& dstType, const std::vector<ConstantRef>& values);
-    Result materializeStaticPayload(Sema& sema, uint32_t& outOffset, DataSegment& segment, const TypeInfo& typeInfo, std::span<const std::byte> srcBytes);
+    Result materializeStaticPayload(Sema& sema, uint32_t& outOffset, DataSegment& segment, const TypeInfo& typeInfo, std::span<const std::byte> srcBytes, uint32_t minAlignment = 0);
 }
 
 SWC_END_NAMESPACE();

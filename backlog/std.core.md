@@ -184,7 +184,7 @@ outcomes owned by `core` together.
 - Done when: callers express both roles and the collision policy. Tests on Linux and Windows
   cover refusing to replace an existing or concurrently created destination, preserving the
   old destination on a failed replacement copy, same-file calls, and cross-filesystem moves.
-- Related: language.design.044, compiler.query.003.
+- Related: compiler.query.003. The `#[Swag.Named]` parameter attribute now exists for the source and destination roles.
 
 ---
 

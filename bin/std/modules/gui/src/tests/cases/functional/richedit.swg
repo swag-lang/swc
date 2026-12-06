@@ -109,12 +109,20 @@ using Swag, Core
 
     Swag.require(tokens.count >= 250)
     using RichEditLexerSwag.Style
+    var roundQ15Line: u64 = Swag.U64.Max
     for word, line in tokens
     {
         let first = Utf8.startsWith(word, "Swag.") ? 5_u64 : 0_u64
         let style = editor.runeAt({line, first}).style
         Swag.require(style != Default and style != Error and style != Class, word)
+        if word == "Swag.vecMulRoundQ15"
+        {
+            roundQ15Line = line
+        }
     }
+
+    Swag.require(roundQ15Line != Swag.U64.Max and
+                 editor.runeAt({roundQ15Line, 5}).style == Builtin)
 }
 
 // Raw and multiline strings use the compiler's delimiters. A broken single-line literal

@@ -4,11 +4,27 @@ using Core, Gui
 
 impl ViewerWorkspace
 {
-    // The folder an Explorer setup starts from: the folder of the file a lone view shows.
+    // The folder an Explorer setup starts from: the current Explorer location or a lone file's folder.
     mtd explorerSetupFolder()->maybe string
     {
         let scene = .scene()
-        if not scene or scene.views.count != 1
+        if not scene
+        {
+            if not .primary.isExploring()
+            {
+                return null
+            }
+
+            let explorer = .primary.explorer
+            if not explorer
+            {
+                return null
+            }
+
+            return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
+        }
+
+        if scene.views.count != 1
         {
             return null
         }
@@ -19,9 +35,18 @@ impl ViewerWorkspace
             return null
         }
 
-        if document.isExploring() or
-           document.currentFile.isEmpty() or
-           not document.pendingFile.isEmpty()
+        if document.isExploring()
+        {
+            let explorer = document.explorer
+            if not explorer
+            {
+                return null
+            }
+
+            return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
+        }
+
+        if document.currentFile.isEmpty() or not document.pendingFile.isEmpty()
         {
             return null
         }
@@ -32,7 +57,7 @@ impl ViewerWorkspace
     mtd canOpenExplorerSetup()->bool
     {
         let scene = .scene()
-        return scene and (scene.views.isEmpty() or .explorerSetupFolder() != null)
+        return (scene and scene.views.isEmpty()) or .explorerSetupFolder() != null
     }
 
     mtd explorerSetupsHidden()->bool => not .canOpenExplorerSetup()
@@ -42,6 +67,7 @@ impl ViewerWorkspace
     // so that a file chosen in any Explorer opens in that content cell.
     mtd openExplorerSetup(explorers: u64)->bool
     {
+        .adoptExplorerTab()
         let scene = .scene()
         if not scene
         {
@@ -49,6 +75,8 @@ impl ViewerWorkspace
         }
 
         let directory = .explorerSetupFolder()
+        let soloExplorer = scene.views.count == 1 and
+                           (scene.views[0].document?.isExploring() orelse false)
         var folder: String
         if directory
         {
@@ -89,12 +117,27 @@ impl ViewerWorkspace
         }
         else
         {
-            scene.views[0].cellPlusOne = explorers + 1
-            for cell in explorers
+            if soloExplorer and explorers == 2
             {
-                .focusVacancy(cell)
+                .focusVacancy(1)
                 let explorer = unwrap .vacancy
                 explorer.openExplorer(folder)
+            }
+
+            if soloExplorer
+            {
+                .focusVacancy(explorers)
+                .fillVacancy(unwrap .vacancy, "")
+            }
+            else
+            {
+                scene.views[0].cellPlusOne = explorers + 1
+                for cell in explorers
+                {
+                    .focusVacancy(cell)
+                    let explorer = unwrap .vacancy
+                    explorer.openExplorer(folder)
+                }
             }
         }
 

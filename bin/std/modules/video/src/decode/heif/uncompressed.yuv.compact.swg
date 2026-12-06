@@ -93,10 +93,10 @@ private func compactYuv10Lookup()->[2][1024] u16
     var result: #returntype
     for sample in 1024
     {
-        result[0, sample] = cast(u16, (sample * 65535 + 511) / 1023)
+        result[0][sample] = cast(u16, (sample * 65535 + 511) / 1023)
         let value  = cast(s32, sample) - 512
         let offset = (value * 65535 + (value < 0 ? -511 : 511)) / 1023
-        result[1, sample] = cast(u16, Math.clamp(offset + 32768, 0, 65535))
+        result[1][sample] = cast(u16, Math.clamp(offset + 32768, 0, 65535))
     }
 
     return result
@@ -107,13 +107,13 @@ private const CompactYuv10Lookup = #run compactYuv10Lookup()
 #[Swag.Inline]
 private func extendCompactYuv10!{Full: bool}(sample: u32)->u16
 {
-    return Full ? CompactYuv10Lookup[0, sample] : cast(u16, sample << 6)
+    return Full ? CompactYuv10Lookup[0][sample] : cast(u16, sample << 6)
 }
 
 #[Swag.Inline]
 private func extendCompactChroma10!{Full: bool}(sample: u32)->u16
 {
-    return Full ? CompactYuv10Lookup[1, sample] : cast(u16, sample << 6)
+    return Full ? CompactYuv10Lookup[1][sample] : cast(u16, sample << 6)
 }
 
 private func unpackUncompressedY210!{Full: bool}(y, cb, cr: [*] u16, bytes: [*] const u8, pairs: u64)

@@ -145,6 +145,11 @@ namespace ModuleApi
         if (!symbol.isPublic() && !isEmptyPublicInterfaceImpl)
             return;
 
+        // An anonymous aggregate is spelled inside the declaration that owns it: it has no
+        // entry of its own, and exporting it alone would write a type without a name.
+        if (symbol.hasAnonymousAggregateDeclaration())
+            return;
+
         const SourceFile* sourceFile = ctx.compiler().sourceViewFile(symbol);
         const SourceFile* astFile    = ctx.compiler().ownerSourceFile(symbol.srcViewRef());
         if (!astFile)

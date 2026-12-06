@@ -686,7 +686,7 @@ public impl Painter
         let end = .scanContourEnds.count
         if start < end
         {
-            .newCommand(.DrawScanFill).op = .DrawScanFill{first: start, end: end, low: lowest, high: highest, color: color, rule: rule, stroke: stroke}
+            .putCommand(.DrawScanFill{first: start, end: end, low: lowest, high: highest, color: color, rule: rule, stroke: stroke})
         }
     }
 
@@ -715,7 +715,7 @@ public impl Painter
         }
 
         .startClippingRegion(.Set)
-        .newCommand(.DrawScanClip).op = .DrawScanClip{first: first, end: .scanClipShapes.count}
+        .putCommand(.DrawScanClip{first: first, end: .scanClipShapes.count})
         .endClippingRegion()
         return true
     }
@@ -758,7 +758,7 @@ public impl Painter
         let batch = .recordScanContours(pathList, color, rule)
         if batch.first != batch.end
         {
-            .newCommand(.DrawScanFill).op = .DrawScanFill{batch}
+            .putCommand(.DrawScanFill{batch})
         }
 
         return true

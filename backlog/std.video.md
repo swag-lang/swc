@@ -278,6 +278,12 @@ ms with a maximum per-sample difference of one level.
   paired CPU by 3.33% on camera and 2.06% on fractal; same-binary controls
   vary by +0.99% and −0.68%. Swag/FFmpeg medians are 49.07/25.94 ms per
   camera picture and 47.71/24.84 ms per fractal picture.
+- Experiment: a packed CAVLC level lookup returns the signed level, bit count and next
+  suffix width together. It preserves 376 pictures against FFmpeg 9.1 and passes the
+  32 focused Release tests. The 11-bracket confirmation changes CPU time by −2.96%
+  on Baseline 1080p, −0.14% on textured Baseline and +2.51% on High CABAC. Median
+  absolute A/A drift is 3.70%, 1.79% and 3.05%. The initial gain on both Baseline clips
+  does not reproduce, so the lookup stays out of production.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -321,6 +327,14 @@ ms with a maximum per-sample difference of one level.
   Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes
   an end-to-end speedup beyond A/A drift, which is 7.11% and 15.61% on the two
   4K clips. Keep the variants out of production.
+- Experiment: keeping 16-output luma accumulators in YMM registers, packing the even and
+  odd lanes directly, and sharing row-pair loads between vertical outputs each preserve
+  all 264 compared pictures against FFmpeg 9.1. In seven triplets per 4K clip, the final
+  register tail changes paired CPU time by +0.86% on camera and +1.82% on synthetic.
+  The packed tail changes it by +1.95% and +2.31%. The adjacent vertical outputs change
+  it by −0.99% and +1.46%. These paths stay outside production. In the same comparison
+  Swag and FFmpeg use 37.92 and 28.78 ms CPU per camera picture, and 43.99 and 29.11 ms
+  on the synthetic Main10 picture.
 - Experiment: hoisting a shared significance-context base preserves decoded
   samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four

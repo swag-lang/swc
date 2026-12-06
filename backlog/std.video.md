@@ -335,6 +335,13 @@ ms with a maximum per-sample difference of one level.
   it by −0.99% and +1.46%. These paths stay outside production. In the same comparison
   Swag and FFmpeg use 37.92 and 28.78 ms CPU per camera picture, and 43.99 and 29.11 ms
   on the synthetic Main10 picture.
+- Experiment: paired one-axis vertical luma rows improve the kernel by 21.16–27.08%,
+  rolling chroma by 9.53–28.50%, and wide whole-sample copies by 14.14% and 24.75%
+  at widths 32 and 64. Each variant preserves 264 pictures against FFmpeg 9.1 and passes
+  153 focused Release tests. The camera 4K CPU changes are +8.54%, +8.06% and −0.57%,
+  against 3.64% median absolute A/A drift. Synthetic 4K changes are −5.51%, +1.82% and
+  +1.68%, against 5.22% A/A drift. Keep the variants outside production. Swag and FFmpeg
+  use 38.80 and 27.59 ms CPU per camera picture, and 44.36 and 27.87 ms per synthetic picture.
 - Experiment: single-substream HEVC slices can reuse the first unescaped payload and
   hand ownership to the frame worker. The 154 focused Release tests pass, and 216 Main10,
   Main12 and WPP pictures match FFmpeg 9.1 with packed output. In seven A/B/A triplets the
@@ -687,6 +694,12 @@ ms with a maximum per-sample difference of one level.
   Walsh-Hadamard transform, and predicts all ten intra modes at 4 by 4. Two textured fixtures
   preserve all 9,216 and 15,107 visible samples against FFmpeg, with 22 focused native
   Release tests passing. The decoder exercises an odd crop and neighboring transform contexts.
+- Evidence: seven one-worker brackets on repeated actual key packets compare the lossless
+  path to FFmpeg 7.1.5. The 96 by 64 fixture takes 138.18 versus 134.72 microseconds per
+  picture, with a paired difference of +3.56% against 3.91% A/A drift. The 137 by 73
+  high-entropy fixture takes 1,319.52 versus 1,038.28 microseconds, with a paired
+  difference of +24.66% against 2.78% drift. The mixed batch uses 298.79 versus
+  268.13 microseconds of process CPU per frame with matching decoded checksums.
 - Next: apply quantization and lossy transforms, then complete inter-picture syntax and use
   the reference slots through the existing picture/plane and seek contract. Keep unsupported
   intra-only paths rejected until their parsing and reference behavior are covered.

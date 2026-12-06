@@ -19,11 +19,10 @@ ApInt::ApInt(uint32_t bitWidth) :
     clearWords();
 }
 
-ApInt::ApInt(uint64_t value, uint32_t bitWidth) :
-    bitWidth_(bitWidth),
-    numWords_(computeNumWords(bitWidth))
+void ApInt::initWidth(const uint64_t value)
 {
-    SWC_ASSERT(bitWidth <= MAX_BITS);
+    SWC_ASSERT(bitWidth_ <= MAX_BITS);
+    numWords_ = computeNumWords(bitWidth_);
     clearWords();
     words_[0] = value;
     normalize();

@@ -9,7 +9,16 @@ class ApInt
 public:
     ApInt();
     explicit ApInt(uint32_t bitWidth);
-    explicit ApInt(uint64_t value, uint32_t bitWidth);
+    // A 64-bit value is the common case (every micro-instruction operand builds one), so its
+    // construction stays inline; any other width takes the general path.
+    explicit ApInt(uint64_t value, uint32_t bitWidth) :
+        words_{value, 0},
+        bitWidth_(bitWidth),
+        numWords_(1)
+    {
+        if (bitWidth != WORD_BITS)
+            initWidth(value);
+    }
     explicit ApInt(const void* data, uint32_t bitWidth);
 
     template<typename T>
@@ -118,6 +127,7 @@ protected:
     uint32_t numWords_;
 
     void            clearWords();
+    void            initWidth(uint64_t value);
     static uint32_t computeNumWords(uint32_t bitWidth);
     void            normalize();
     bool            hasTopBitsOverflow() const;

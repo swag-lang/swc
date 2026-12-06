@@ -2015,3 +2015,16 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
     let pixels = packedVp9Frame(retained.frame())
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(pixels.toSlice())) == Hash.Md5.toString(Hash.Md5.compute(original.toSlice())))
 }
+
+// A clipped 4:2:0 key with four tile columns and two tile rows keeps all seams exact.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-key-four-columns.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 4 and layout.tileRows == 2 and layout.loopFilter.level == 3)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(ref frame)
+    Swag.require(frame.width == 1025 and frame.height == 193 and packed.count == 297347)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "46A9DD55A0544342222B580DDC4F6190")
+}

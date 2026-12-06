@@ -1030,6 +1030,13 @@ ms with a maximum per-sample difference of one level.
   compact resilient path changes by +2.84% CPU against 5.21% A/A drift, with
   identical planes and reference storage. Late truncation preserves the old
   reference and permits an exact retry.
+- Evidence: a filtered 1025 by 193 libvpx key with four tile columns and
+  two tile rows matches all 297,347 visible samples against FFmpeg 9.1 and
+  libvpx 1.15.0. One, two and four active workers give the same output.
+  Seven Release brackets reduce elapsed time by 41.93% at two workers and
+  61.85% at four. Swag/FFmpeg 9.1 elapsed medians are 11.746/10.416,
+  6.559/5.578 and 4.402/3.199 ms per picture. Four-worker process CPU
+  rises 7.99% relative to one worker, against 4.38% A/A drift.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

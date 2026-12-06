@@ -2659,3 +2659,17 @@ The two nonempty segments show two and three pictures, respectively.
 
 - `edited-heif-sequence-edits.heics`, 13,900 bytes, SHA-256 `253581bbc3dfedb747eb251aa884ca2d6cc711b976f7cc215801315f902fc1a3`.
 - Licensed under the same terms as the repository.
+
+`vp9-profile0-key-four-columns.ivf` is a 1025×193 Profile 0 4:2:0 key
+picture with four tile columns and two tile rows. Its procedural source
+uses an independent Python `random.Random(729145 + 8*plane + column)`
+texture for each plane and column, with low-amplitude strips at the
+tile seams. FFmpeg 7.1.5 encodes the raw YUV through libvpx-vp9 with
+`-threads 1 -deadline good -cpu-used 2 -b:v 0 -crf 44 -g 1 -aq-mode 0
+-tile-columns 2 -tile-rows 1`. Its original loop filter level is three.
+FFmpeg 9.1 software decode and libvpx 1.15.0 agree byte for byte on
+all 297,347 visible samples, raw YUV MD5
+`46a9dd55a0544342222b580ddc4f6190`. Changing only the picture filter
+level to zero changes 146, 149 and 64 samples near the three column
+seams and 1,789 near the row seam. The 139,009-byte IVF has SHA-256
+`555a871be47e150aa3f77892c155447b48b68f5519fabf0f4cfe085472596c25`.

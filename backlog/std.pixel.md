@@ -232,21 +232,6 @@ ships; history lives in Git, not here.
   fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
   and the measured host-memory saving justifies the additional ownership machinery.
 
-### std.pixel.045 — Every MSDF glyph update rebuilds the full atlas mip chain
-
-- Evidence: `RenderOgl` used to call `glGenerateMipmap` after every dirty atlas upload. The active
-  `font_msdf.frag` reads atlas dimensions at level 0 and fetches all four samples with
-  `texelFetch(..., 0)`, so no mip level participates in rendering. Pixel now keeps only level 0,
-  selects `GL_LINEAR`, and skips the full mip rebuild. The `font.sampler.ogl` regression checks that
-  level 0 exists and level 1 does not; the shared text parity scene covers plain MSDF,
-  outline/glow, bevel, and shadow. On llvmpipe, three paired runs measured a median incremental
-  glyph upload/draw of 528/44 µs, 566/56 µs, and 493/46 µs (baseline/candidate), an 11.5×
-  median-of-medians speedup. All 15 incremental-batch hashes and four MSDF effect-scene hashes
-  matched exactly. The timing is specific to the software renderer; level-0-only shader access is
-  the correctness basis for omitting the unused levels.
-- Done when: the OpenGL atlas contains only the levels its active shader reads, and font sampling
-  plus the shared MSDF parity scenes remain unchanged.
-
 ### std.pixel.028 — Fallback selection does not yet preserve shaping clusters
 
 - Evidence: `Font.resolveRune` and `Painter.shapeRunInto` now resolve missing Unicode scalars,

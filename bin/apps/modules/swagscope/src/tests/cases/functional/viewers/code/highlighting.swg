@@ -130,7 +130,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         afterStyle: Style
     }
 
-    const Samples: [14] ChunkSample = [
+    const Samples: [15] ChunkSample = [
         {.Cpp,        "const auto s = R\"(first line\n", "another \"quote\"\n)\"; return 3;",       "another",                .String,  "return",   .Keyword},
         {.Rust,       "/* outside /* inner\n",           "*/ resumed */ fn read() {}",              "resumed",                .Comment, "fn",       .Keyword},
         {.Rust,       "let content = br##\"first\n",     "\"# resumed\"##; let done = true;",       "resumed",                .String,  "done",     .Default},
@@ -143,6 +143,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         {.JavaScript, "const value = `first\n",          "resumed`; let after = 1;",                "resumed",                .String,  "let",      .Keyword},
         {.Go,         "const value = `first\n",          "\\`\nvar sample = 1",                     "\\",                     .String,  "var",      .Keyword},
         {.Nix,        "let value = ''first\n",           "resumed ''; in value",                    "resumed",                .String,  "in",       .Keyword},
+        {.Matlab,     "%{\n",                         "still %} inline\n  %} \nfunction value = read()", "inline", .Comment, "function", .Keyword},
         {.Html,       "<main title=\"first\n",           "resumed > still quoted\">Outside</main>", "resumed > still quoted", .String,  "Outside",  .Default},
         {.Xml,        "<root><![CDATA[first\n",          "<resumed>]]><child/>",                    "<resumed>",              .String,  "<child/>", .Keyword}]
 

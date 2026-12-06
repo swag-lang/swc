@@ -107,6 +107,9 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryPackLaneTrees);
         r.add(MicroInstrOpcode::LoadRegMem, tryLoadDirectlyIntoFloat);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryLoadDirectlyIntoFloat);
+        r.add(MicroInstrOpcode::LoadMemReg, tryStoreLaneFromVectorRegister);
+        r.add(MicroInstrOpcode::LoadAmcMemReg, tryStoreLaneFromVectorRegister);
+        r.add(MicroInstrOpcode::LoadRegReg, tryReturnLaneWithoutGeneralRegister);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoExtend);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoRegCompare);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoSignExtend);

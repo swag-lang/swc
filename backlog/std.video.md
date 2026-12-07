@@ -781,6 +781,10 @@ ms with a maximum per-sample difference of one level.
   Swag and FFmpeg 9.1 take 37.56 and 22.14 ms per picture. With the frozen b56b3744ca
   Release compiler and library sources from 1919e32b81, all 336 camera, fractal, High and
   Baseline pictures match at both one and four workers, and 70 native Release tests pass.
+  Five additional brackets per worker count measure 20.94/11.83 ms per picture at two
+  workers and 11.56/6.74 ms at four for Swag/FFmpeg. Against the previous Swag binary,
+  the paired wall delta is -3.88% at two workers (three wins, 1.95% A/A drift) and
+  +2.83% at four (10.93% A/A drift). The four-worker change is within the observed noise.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

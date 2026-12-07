@@ -37,40 +37,13 @@ func keyCoefficientProbs(updates: *const KeyProbabilityUpdates)->KeyCoefficientP
     return result
 }
 
-private func readCoefficientMagnitude(reader: *RangeReader, pivot: u8, energy: [*] u8)->s32 fail
+// Reads a magnitude of five or more: its category, then the bits the category carries.
+//
+// These are the rare tokens, so the reader's fields make one round trip here and the common
+// path in [[readTransformCoefficients]] stays small.
+#[Swag.NoInline]
+private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, energy: [*] u8)->s32 fail
 {
-    let model = cast(u32, pivot) - 1
-    if not (try reader.read(CoefficientParetoProbs[model, 0]))
-    {
-        if not (try reader.read(CoefficientParetoProbs[model, 1]))
-        {
-            energy[0] = 2
-            return 2
-        }
-
-        energy[0] = 3
-        return 3 + cast(s32, try reader.read(CoefficientParetoProbs[model, 2]))
-    }
-
-    var category: u32
-    if not (try reader.read(CoefficientParetoProbs[model, 3]))
-    {
-        energy[0] = 4
-        category  = cast(u32, try reader.read(CoefficientParetoProbs[model, 4]))
-    }
-    else
-    {
-        energy[0] = 5
-        if try reader.read(CoefficientParetoProbs[model, 5])
-        {
-            category = 4 + cast(u32, try reader.read(CoefficientParetoProbs[model, 7]))
-        }
-        else
-        {
-            category = 2 + cast(u32, try reader.read(CoefficientParetoProbs[model, 6]))
-        }
-    }
-
     const Minimum = [5_s32, 7, 11, 19, 35, 67]
     const Bits    = [1_u32, 2, 3, 4, 5, 14]
     const Extra: [6, 14] u8 = [[159, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -79,12 +52,46 @@ private func readCoefficientMagnitude(reader: *RangeReader, pivot: u8, energy: [
                                [176, 155, 140, 135, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                                [180, 157, 141, 134, 130, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                                [254, 254, 254, 252, 249, 243, 230, 196, 177, 153, 140, 133, 130, 129]]
-    var value: s32
-    for bit in Bits[category]
+
+    var code      = reader.code
+    var range     = reader.range
+    var extraBits = reader.extraBits
+    var bit: bool
+
+    var category: u32
+    try reader.decide(pareto[3])
+    if not bit
     {
-        value = (value << 1) | cast(s32, try reader.read(Extra[category, bit]))
+        energy[0] = 4
+        try reader.decide(pareto[4])
+        category = cast(u32, bit)
+    }
+    else
+    {
+        energy[0] = 5
+        try reader.decide(pareto[5])
+        if bit
+        {
+            try reader.decide(pareto[7])
+            category = 4 + cast(u32, bit)
+        }
+        else
+        {
+            try reader.decide(pareto[6])
+            category = 2 + cast(u32, bit)
+        }
     }
 
+    var value: s32
+    for index in Bits[category]
+    {
+        try reader.decide(Extra[category, index])
+        value = (value << 1) | cast(s32, bit)
+    }
+
+    reader.code      = code
+    reader.range     = range
+    reader.extraBits = extraBits
     return Minimum[category] + value
 }
 
@@ -267,14 +274,17 @@ private const KeyScan32 = #run
 #[Swag.Inline]
 func keyCoefficientRows32(endOfBlock: u32)->u32 => KeyScan32[endOfBlock - 1, 3]
 
-// Larger transforms use the same bands, with every position from 21 onward using band 5.
-private const KeyLargeCoefficientBands = #run
+// The offset of each scan position's band in one plane of the probabilities: a band holds
+// six contexts of three nodes. Larger transforms use the bands of the 4x4 one at their first
+// positions, and band 5 from position 21 onward.
+private const BandNodes = 6 * 3
+private const KeyLargeBandOffsets = #run
 {
-    const Leading = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
-    var result: [1024] u32
+    const Leading = [0_u8, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+    var result: [1024] u8
     for index in result.count
     {
-        result[index] = index < Leading.count ? Leading[index] : 5_u32
+        result[index] = cast(u8, BandNodes) * (index < Leading.count ? Leading[index] : 5_u8)
     }
 
     return result
@@ -282,7 +292,7 @@ private const KeyLargeCoefficientBands = #run
 
 func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const CoefficientProbabilities, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
 {
-    const Band4 = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5]
+    const BandOffsets4 = [0_u8, 18, 18, 36, 36, 36, 54, 54, 54, 54, 72, 72, 72, 90, 90, 90]
 
     // Each entry contains the raster position followed by the two energy neighbors.
     const Scan4: [3, 16, 3] u8 = [
@@ -353,56 +363,102 @@ func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: 
                     (Size == 8 ? cast([*] const u8, Scan8.buffer) :
                      (Size == 16 ? cast([*] const u8, KeyScan16.buffer) : cast([*] const u8, KeyScan32.buffer)))
     let scanTable = positions + scan * Count * EntrySize
-    let bands     = Size == 4 ? Band4.buffer : KeyLargeCoefficientBands.buffer
+    let bands     = Size == 4 ? BandOffsets4.buffer : KeyLargeBandOffsets.buffer
     Swag.assert(initialContext <= 2)
-    let plane        = cast(u32, chroma)
+    let planeNodes = cast([*] const u8, probabilities) + (chroma ? 6 * BandNodes : 0)
+
     var energy: [Count] u8
+
+    var code      = reader.code
+    var range     = reader.range
+    var extraBits = reader.extraBits
+    var bit: bool
+
+    var index        = 0_u32
     var afterNonzero = true
-    for index in Count
+    while index < Count
     {
-        let bytes = scanTable + EntrySize * index
+        let entry = scanTable + EntrySize * index
         var position, above, left: u32
         #static if Size == 32
         {
-            let entry = cast([*] const u16, bytes)
+            let wide = cast([*] const u16, entry)
+            position = wide[0]
+            above    = wide[1]
+            left     = wide[2]
+        }
+        else
+        {
             position = entry[0]
             above    = entry[1]
             left     = entry[2]
         }
-        else
+
+        let context = index ? (1 + cast(u32, energy[above]) + energy[left]) >> 1 : initialContext
+        let nodes   = planeNodes + bands[index] + 3 * context
+        if afterNonzero
         {
-            position = bytes[0]
-            above    = bytes[1]
-            left     = bytes[2]
+            try reader.decide(nodes[0])
+            if not bit
+            {
+                break
+            }
         }
 
-        let context = index ? (1 + cast(u32, energy[above]) + energy[left]) / 2 : initialContext
-        let band    = bands[index]
-        if afterNonzero and not (try reader.read((deref probabilities)[plane, band, context, 0]))
-        {
-            return cast(u32, index)
-        }
-
-        if not (try reader.read((deref probabilities)[plane, band, context, 1]))
+        try reader.decide(nodes[1])
+        if not bit
         {
             // VP9 omits EOB decisions between consecutive ZERO tokens.
             afterNonzero = false
+            index        += 1
             continue
         }
 
         afterNonzero     = true
         energy[position] = 1
         var magnitude = 1_s32
-        let pivot     = (deref probabilities)[plane, band, context, 2]
-        if try reader.read(pivot)
+        let pivot     = nodes[2]
+        try reader.decide(pivot)
+        if bit
         {
-            magnitude = try readCoefficientMagnitude(reader, pivot, ref energy[position])
+            let pareto = cast([*] const u8, CoefficientParetoProbs.buffer) + 8 * (cast(u32, pivot) - 1)
+            try reader.decide(pareto[0])
+            if bit
+            {
+                reader.code      = code
+                reader.range     = range
+                reader.extraBits = extraBits
+                magnitude        = try readLargeMagnitude(reader, pareto, ref energy[position])
+                code             = reader.code
+                range            = reader.range
+                extraBits        = reader.extraBits
+            }
+            else
+            {
+                try reader.decide(pareto[1])
+                if bit
+                {
+                    energy[position] = 3
+                    try reader.decide(pareto[2])
+                    magnitude = 3 + cast(s32, bit)
+                }
+                else
+                {
+                    energy[position] = 2
+                    magnitude        = 2
+                }
+            }
         }
 
-        coefficients[position] = (try reader.readHalf()) ? -magnitude : magnitude
+        try reader.decideHalf()
+        coefficients[position] = bit ? -magnitude : magnitude
+        index += 1
     }
 
-    return Count
+    reader.code      = code
+    reader.range     = range
+    reader.extraBits = extraBits
+    return index
 }
 
 // Every lane holds one independent transform along the four input vectors.

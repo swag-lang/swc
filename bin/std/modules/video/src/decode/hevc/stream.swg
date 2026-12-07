@@ -166,7 +166,7 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = [], annexUsesWavefront = false) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = []) fail
     {
         if not config.count
         {
@@ -183,7 +183,12 @@ impl HevcStream
             .lanePpsEpoch[lane] = 0
         }
 
-        .laneCount = Math.max(1_u32, Math.min(Swag.workerCount(), HevcMaxFrameThreads))
+        // A frame thread is its own thread, outside the job pool, and the thread that asked for
+        // a picture only waits for one. A lane that waits for rows of its reference uses no
+        // processor either, so two lanes more than the job workers keep every processor busy.
+        let processors  = frameThreadProcessors()
+        let wantedLanes = processors > 1 ? processors + 2 : 1_u32
+        .laneCount = Math.min(wantedLanes, HevcMaxFrameThreads)
         let pixels = cast(u64, .width) * cast(u64, .height)
         let wanted = cast(u32, Math.min((pixels + HevcPixelsPerLane - 1) / HevcPixelsPerLane, cast(u64, HevcMaxFrameThreads)))
         .laneCount = Math.min(.laneCount, Math.max(wanted, HevcMinFrameThreads))
@@ -201,9 +206,11 @@ impl HevcStream
             .laneCount = Math.max(1_u32, Math.min(.laneCount, cast(u32, Math.max(HevcLaneMemoryBudget / laneBytes, 1_u64))))
         }
 
-        if annexUsesWavefront or .hasWavefrontConfiguration()
+        // Several lanes overlap pictures that predict from each other, which needs every picture
+        // to publish its rows as they become final.
+        for lane in .laneCount
         {
-            .laneCount = Math.min(.laneCount, 4_u32)
+            .decoders[lane].publishRowProgress = .laneCount > 1
         }
 
         try .installFrames(#move frames)
@@ -211,18 +218,6 @@ impl HevcStream
         {
             .syncFlags[sample] = HevcCraRestart
         }
-    }
-
-    // Wavefront pictures already spend the global workers across their independently coded rows.
-    // Starting several such pictures at once would fill that same queue with dependency waiters.
-    private mtd const hasWavefrontConfiguration()->bool
-    {
-        for index in 64_u32 where .decoders[0].pps[index].valid and .decoders[0].pps[index].entropyCodingSync
-        {
-            return true
-        }
-
-        return false
     }
 
     // Replaces the container window while keeping the configured decoder.

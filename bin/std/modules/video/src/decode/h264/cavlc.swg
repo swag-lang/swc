@@ -125,21 +125,46 @@ private const ChromaTotalZeros = #run buildVlcLookup!{3, 3}(ChromaDcTotalZerosLe
 private const ShortRuns        = #run buildVlcLookup!{6, 3}(RunBeforeLen[0 until 96], RunBeforeBits[0 until 96])
 private const LongRuns         = #run buildVlcLookup!{1, 11}(RunBeforeLen[96 until 112], RunBeforeBits[96 until 112])
 
-#[Swag.Inline]
-private func readVlcLeaf(bits: *BitReader, leaf: u16, missing: u64)->u64
+// The residual reader keeps its bit position in a local and writes it back once per block, so the
+// codes of a block cost no round trip through the reader. A position may run past the end of the
+// payload in between: the bits read there are zeros, and [[BitReader.commit]] records the overrun.
+
+// Returns the sixteen bits at bit `position` of a payload near its end, zeros past it.
+#[Swag.NoInline]
+private func peekTail(data: [*] const u8, size, position: u64)->u32
 {
-    if not leaf
+    let byteIndex = position >> 3
+    var result    = 0_u32
+    for offset in 3_u64
     {
-        return missing
+        result <<= 8
+        if byteIndex + offset < size
+        {
+            result |= cast(u32, data[byteIndex + offset])
+        }
     }
 
-    bits.skip(cast(u32, (leaf >> 8)))
-    return cast(u64, ((leaf & 255) - 1))
+    return (result >> cast(u32, (8 - (position & 7)))) & 0xFFFF
 }
 
-func matchCoeffToken(bits: *BitReader, table: u64)->u64
+// Returns the sixteen bits at bit `position` of a payload of `size` bytes, zeros past its end.
+#[Swag.Inline]
+private func peekAt(data: [*] const u8, size, position: u64)->u32
 {
-    let peek = bits.peek16()
+    let byteIndex = position >> 3
+    if byteIndex + 4 <= size
+    {
+        let packed = Math.bigEndianToNative(cast([*] const u32, data + byteIndex)[0])
+        return (packed >> cast(u32, (16 - (position & 7)))) & 0xFFFF
+    }
+
+    return peekTail(data, size, position)
+}
+
+// Returns the coefficient token leaf of syntax table `table` for the lookahead `peek`.
+#[Swag.Inline]
+private func coeffTokenLeaf(table, peek: u32)->u16
+{
     var leaf = CoeffTokens.primary[table * 256 + (peek >> 8)]
     if leaf & VlcSubtable
     {
@@ -148,9 +173,23 @@ func matchCoeffToken(bits: *BitReader, table: u64)->u64
         leaf = CoeffTokens.tails[cast(u32, (leaf & 0x1FF)) + suffix]
     }
 
-    return readVlcLeaf(bits, leaf, 68)
+    return leaf
 }
 
+// Reads one coefficient token of syntax table `table`, or returns 68 when no code matches.
+func matchCoeffToken(bits: *BitReader, table: u64)->u64
+{
+    let leaf = coeffTokenLeaf(cast(u32, table), bits.peek16())
+    if not leaf
+    {
+        return 68
+    }
+
+    bits.skip(cast(u32, (leaf >> 8)))
+    return cast(u64, ((leaf & 255) - 1))
+}
+
+// Reads the level code whose unary prefix or suffix does not fit the sixteen-bit lookahead.
 #[Swag.NoInline]
 private func readLongLevelCode(bits: *BitReader, startPrefix, suffixLength: u32)->s32 fail
 {
@@ -209,34 +248,25 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
 {
     Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(s16))
 
-    // coeff_token: total coefficients and trailing ones.
-    var totalCoeff   = 0_u32
-    var trailingOnes = 0_u32
+    // The position is written back on every way out, a failure included.
+    let data = unwrap bits.data
+    let size = bits.size
+    var pos  = bits.bitPos
+
+    // coeff_token: total coefficients and trailing ones. A leaf packs the consumed bit count
+    // above the symbol plus one, and no code maps to an empty leaf.
+    var leaf: u16
     if MaxCoeffs == 8
     {
-        let index = readVlcLeaf(bits, Chroma422Tokens[bits.peek16() >> 3], 36)
-        if index == Chroma422DcCoeffTokenLen.count
-        {
-            fail InvalidFormatError{"H.264 chroma DC coefficient token does not decode"}
-        }
-
-        totalCoeff   = cast(u32, (index / 4))
-        trailingOnes = cast(u32, (index % 4))
+        leaf = Chroma422Tokens[peekAt(data, size, pos) >> 3]
     }
     else if nC == -1
     {
-        let index = readVlcLeaf(bits, ChromaTokens[bits.peek16() >> 8], 20)
-        if index == ChromaDcCoeffTokenLen.count
-        {
-            fail InvalidFormatError{"H.264 chroma DC coefficient token does not decode"}
-        }
-
-        totalCoeff   = cast(u32, (index / 4))
-        trailingOnes = cast(u32, (index % 4))
+        leaf = ChromaTokens[peekAt(data, size, pos) >> 8]
     }
     else
     {
-        var table = 3_u64
+        var table = 3_u32
         if nC < 2
         {
             table = 0
@@ -250,37 +280,46 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
             table = 2
         }
 
-        let index = matchCoeffToken(bits, table)
-        if index == 68
-        {
-            fail InvalidFormatError{"H.264 coefficient token does not decode"}
-        }
-
-        totalCoeff   = cast(u32, (index / 4))
-        trailingOnes = cast(u32, (index % 4))
+        leaf = coeffTokenLeaf(table, peekAt(data, size, pos))
     }
 
+    if not leaf
+    {
+        bits.commit(pos)
+        fail InvalidFormatError{"H.264 coefficient token does not decode"}
+    }
+
+    pos += cast(u64, leaf >> 8)
+    let token        = cast(u32, (leaf & 255)) - 1
+    let totalCoeff   = token >> 2
+    let trailingOnes = token & 3
     if totalCoeff > MaxCoeffs
     {
+        bits.commit(pos)
         fail InvalidFormatError{"H.264 block declares more coefficients than it can hold"}
     }
 
     if totalCoeff == 0
     {
+        bits.commit(pos)
         return 0
     }
 
-    // Levels, most significant coefficient first.
+    // Levels, most significant coefficient first. The signs of the trailing ones come out of
+    // one lookahead.
     var levels: [16] s32
+    let signs = peekAt(data, size, pos)
     for index in cast(u64, trailingOnes)
     {
-        levels[index] = bits.bit() != 0 ? -1 : 1
+        levels[index] = 1 - cast(s32, ((signs >> (14 - cast(u32, index))) & 2))
     }
+
+    pos += cast(u64, trailingOnes)
 
     var suffixLength = totalCoeff > 10 and trailingOnes < 3 ? 1_u32 : 0_u32
     for index in cast(u64, trailingOnes) until cast(u64, totalCoeff)
     {
-        let peek   = bits.peek16()
+        let peek   = peekAt(data, size, pos)
         let prefix = Swag.leadingZeros(peek) - 16
         var levelCode: s32
         if prefix < 10
@@ -289,12 +328,14 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
             // The extracted value still holds the unary stop bit above the suffix.
             let width         = prefix + 1 + suffixLength
             let stopAndSuffix = cast(s32, (peek >> (16 - width)))
-            bits.skip(width)
+            pos       += cast(u64, width)
             levelCode = stopAndSuffix + ((cast(s32, prefix) - 1) << suffixLength)
         }
         else
         {
+            bits.commit(pos)
             levelCode = try readLongLevelCode(bits, prefix, suffixLength)
+            pos       = bits.bitPos
         }
 
         if index == cast(u64, trailingOnes) and trailingOnes < 3
@@ -319,41 +360,29 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
     var totalZeros = 0_u32
     if totalCoeff < MaxCoeffs
     {
+        let peek = peekAt(data, size, pos)
         if MaxCoeffs == 8
         {
-            let row   = (totalCoeff - 1) * 32
-            let index = readVlcLeaf(bits, Chroma422Zeros[row + (bits.peek16() >> 11)], 8)
-            if index == 8
-            {
-                fail InvalidFormatError{"H.264 chroma DC zero count does not decode"}
-            }
-
-            totalZeros = cast(u32, index)
+            leaf = Chroma422Zeros[(totalCoeff - 1) * 32 + (peek >> 11)]
         }
         else if nC == -1
         {
-            let row   = (totalCoeff - 1) * 8
-            let index = readVlcLeaf(bits, ChromaTotalZeros[row + (bits.peek16() >> 13)], 4)
-            if index == 4
-            {
-                fail InvalidFormatError{"H.264 chroma DC zero count does not decode"}
-            }
-
-            totalZeros = cast(u32, index)
+            leaf = ChromaTotalZeros[(totalCoeff - 1) * 8 + (peek >> 13)]
         }
         else
         {
-            let peek = bits.peek16()
-            let leaf = totalCoeff == 1 ? FirstTotalZeros[peek >> 7] :
-                       OtherTotalZeros[(totalCoeff - 2) * 64 + (peek >> 10)]
-            let index = readVlcLeaf(bits, leaf, 16)
-            if index == 16
-            {
-                fail InvalidFormatError{"H.264 zero count does not decode"}
-            }
-
-            totalZeros = cast(u32, index)
+            leaf = totalCoeff == 1 ? FirstTotalZeros[peek >> 7] :
+                   OtherTotalZeros[(totalCoeff - 2) * 64 + (peek >> 10)]
         }
+
+        if not leaf
+        {
+            bits.commit(pos)
+            fail InvalidFormatError{"H.264 zero count does not decode"}
+        }
+
+        pos        += cast(u64, leaf >> 8)
+        totalZeros = cast(u32, (leaf & 255)) - 1
     }
 
     // Placement from the highest scan position down, decoding the zero run before each
@@ -364,6 +393,7 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
     {
         if position >= MaxCoeffs
         {
+            bits.commit(pos)
             fail InvalidFormatError{"H.264 coefficient runs place a coefficient out of range"}
         }
 
@@ -377,32 +407,36 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
         var run = 0_u32
         if zerosLeft > 0
         {
-            let peek = bits.peek16()
-            let leaf = zerosLeft <= 6 ? ShortRuns[(zerosLeft - 1) * 8 + (peek >> 13)] :
-                       LongRuns[peek >> 5]
-            let matched = readVlcLeaf(bits, leaf, 16)
-            if matched == 16
+            let peek = peekAt(data, size, pos)
+            leaf = zerosLeft <= 6 ? ShortRuns[(zerosLeft - 1) * 8 + (peek >> 13)] :
+                   LongRuns[peek >> 5]
+            if not leaf
             {
+                bits.commit(pos)
                 fail InvalidFormatError{"H.264 coefficient run does not decode"}
             }
 
-            run = cast(u32, matched)
+            pos += cast(u64, leaf >> 8)
+            run = cast(u32, (leaf & 255)) - 1
         }
 
         if run > zerosLeft
         {
+            bits.commit(pos)
             fail InvalidFormatError{"H.264 coefficient run exceeds the remaining zeros"}
         }
 
         zerosLeft -= run
         if position < run + 1
         {
+            bits.commit(pos)
             fail InvalidFormatError{"H.264 coefficient runs place a coefficient out of range"}
         }
 
         position -= run + 1
     }
 
+    bits.commit(pos)
     if bits.overran
     {
         fail InvalidFormatError{"H.264 residual block is truncated"}

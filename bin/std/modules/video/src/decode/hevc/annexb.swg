@@ -162,7 +162,6 @@ private struct AnnexIndex
     renewedPps:    Array!{u8}
     ppsChanges:    Array!{AnnexBPictureSet}
     ppsPending:    bool
-    usesWavefront: bool
     rate:          FrameRate
     start:         u64
     group:         s64
@@ -357,8 +356,7 @@ impl AnnexIndex
             }
 
             try .probe.readParameterSet(NalPps, .renewedPps.toSlice()[2 to])
-            .usesWavefront = .usesWavefront or .probe.pps[.probe.renewablePpsId].entropyCodingSync
-            .ppsPending    = false
+            .ppsPending = false
         }
 
         let size  = Math.min(unit.size - 2, MaxAnnexPictureHeader)
@@ -657,7 +655,7 @@ impl IDecoder for AnnexBReader
         let config = index.configuration()
         .stream.annexPpsChanges = #move index.ppsChanges
         .stream.annexPpsId      = .stream.annexPpsChanges.count ? index.probe.renewablePpsId : Swag.U32.Max
-        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice(), annexUsesWavefront: index.usesWavefront)
+        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice())
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,

@@ -521,6 +521,11 @@ ms with a maximum per-sample difference of one level.
   variation. The confirmation gives 4.41 ms CPU per picture for Swag against
   2.30 ms for FFmpeg. Camera 4K changes by −1.19% with 1.64% A/A. The
   four-worker WPP control also stays within its repeat-run variation.
+- An HEVC Main10 candidate specializes the second inverse DCT pass for one or two active
+  columns. On 16x16 and 32x32 blocks the isolated transform uses 40–43% and 63–65% less
+  CPU respectively. All 78 pictures match FFmpeg 9.1 in native 10-bit and packed 8-bit
+  output. On the full 4K camera decode, five one-worker brackets show +2.51% elapsed,
+  with one win and 2.15% same-binary drift. The candidate stays experimental.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -823,6 +828,14 @@ ms with a maximum per-sample difference of one level.
   All 336 pictures across those four clips match FFmpeg at all three worker counts.
   The 75 focused Release tests pass, including all nine 8x8 intra modes, every reference
   layout, signed DC rounding limits and a scalar comparison of intra deblocking.
+- The 48-picture camera input uses 1080p camera material scaled to 3840x2160 before
+  encoding (High, CABAC, six slices, two GOPs of 24). Each timing scores 42 pictures
+  after six warm-up pictures with the same packed planar output and CPU affinity.
+  A subsequent compiler experiment lowered dynamic byte and word splats to AVX2
+  broadcasts. Both compiler builds reproduce the 336 control pictures at one and four
+  workers. Seven camera brackets at each count put its paired elapsed changes at +0.25%
+  and -4.64%, within same-binary drift of 3.35% and 11.17%. The compiler change stays
+  experimental.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

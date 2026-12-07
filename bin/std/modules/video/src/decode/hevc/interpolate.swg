@@ -33,6 +33,9 @@ const ChromaByteOrder: [2] Simd.U8x16 = [cast(Simd.U8x16, [0_u8, 1, 1, 2, 2, 3, 
 // The same for four outputs, whose seven samples one load holds.
 const ChromaByteOrder4: [2] Simd.U8x16 = [cast(Simd.U8x16, [0_u8, 1, 1, 2, 2, 3, 3, 4, 128, 128, 128, 128, 128, 128, 128, 128]), cast(Simd.U8x16, [2_u8, 3, 3, 4, 4, 5, 5, 6, 128, 128, 128, 128, 128, 128, 128, 128])]
 
+// Where two rows narrowed into one vector hold each vertical tap pair of eight columns.
+const RowPairByteOrder: Simd.U8x16 = cast(Simd.U8x16, [0_u8, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15])
+
 // The taps of one filter, in the pair layout `pmaddwd` sums, read once for a whole block.
 //
 // The fraction a block is filtered at does not change inside it, and reading the table in the
@@ -223,25 +226,91 @@ private func filterChromaHorizontal8(source: [*] const u16, taps: ChromaTaps, sh
 }
 
 #[Swag.Inline]
-private func filterLumaSigned8Parts!{Bias: s32}(source: [*] const s16, stride: u64, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
+private func rowPairLow(first, second: Simd.S16x8)->Simd.S16x8 => cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, first), cast #bit(Simd.U16x8, second)))
+
+#[Swag.Inline]
+private func rowPairHigh(first, second: Simd.S16x8)->Simd.S16x8 => cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, first), cast #bit(Simd.U16x8, second)))
+
+#[Swag.Inline]
+private func rowPairBytes(first, second: [*] const u16)->Simd.U8x16
 {
-    var first0  = cast #bit(Simd.U16x8, Simd.load(source))
-    var second0 = cast #bit(Simd.U16x8, Simd.load(source + stride))
-    var low     = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(first0, second0)), pair0)
-    var high    = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(first0, second0)), pair0)
-    var first1  = cast #bit(Simd.U16x8, Simd.load(source + 2 * stride))
-    var second1 = cast #bit(Simd.U16x8, Simd.load(source + 3 * stride))
-    low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(first1, second1)), pair1)
-    high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(first1, second1)), pair1)
-    var first2  = cast #bit(Simd.U16x8, Simd.load(source + 4 * stride))
-    var second2 = cast #bit(Simd.U16x8, Simd.load(source + 5 * stride))
-    low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(first2, second2)), pair2)
-    high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(first2, second2)), pair2)
-    var first3  = cast #bit(Simd.U16x8, Simd.load(source + 6 * stride))
-    var second3 = cast #bit(Simd.U16x8, Simd.load(source + 7 * stride))
-    low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(first3, second3)), pair3)
-    high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(first3, second3)), pair3)
-    return Simd.packSigned((low >> shift) - Simd.splat(Bias), (high >> shift) - Simd.splat(Bias))
+    return Simd.shuffle(Simd.packUnsigned(cast #bit(Simd.S16x8, Simd.load(first)), cast #bit(Simd.S16x8, Simd.load(second))), RowPairByteOrder)
+}
+
+// Filters every other row of an eight-sample column strip of 8-bit reference rows vertically.
+//
+// The rows are narrowed two at a time into the byte pairs one multiply-add sums, and an output
+// row shares three of its four pairs with the one two below it.
+#[Swag.NoInline]
+private func filterLumaParityBytes8(source: [*] const u16, stride: u64, out: [*] s16, outStride: u64, count: u32, pair0, pair1, pair2, pair3: Simd.S8x16)
+{
+    var cursor = source
+    var sink   = out
+    var a0     = rowPairBytes(cursor, cursor + stride)
+    var a1     = rowPairBytes(cursor + 2 * stride, cursor + 3 * stride)
+    var a2     = rowPairBytes(cursor + 4 * stride, cursor + 5 * stride)
+    cursor += 6 * stride
+    for count
+    {
+        let a3 = rowPairBytes(cursor, cursor + stride)
+        Simd.store(sink, Simd.mulAddPairs(a0, pair0) + Simd.mulAddPairs(a1, pair1) + Simd.mulAddPairs(a2, pair2) + Simd.mulAddPairs(a3, pair3))
+        a0     = a1
+        a1     = a2
+        a2     = a3
+        cursor += 2 * stride
+        sink   += 2 * outStride
+    }
+}
+
+// Filters every other row of an eight-sample column strip of the intermediate rows vertically.
+//
+// An output row and the one two below it share three of their four row pairs, so walking one row
+// parity keeps those pairs interleaved and each output costs two loads, not eight. The second
+// stage always shifts by six.
+#[Swag.NoInline]
+private func filterLumaParitySigned8!{Bias: s32}(source: [*] const s16, stride: u64, out: [*] s16, outStride: u64, count: u32, pair0, pair1, pair2, pair3: Simd.S16x8)
+{
+    var cursor = source
+    var sink   = out
+    let r0     = Simd.load(cursor)
+    let r1     = Simd.load(cursor + stride)
+    let r2     = Simd.load(cursor + 2 * stride)
+    let r3     = Simd.load(cursor + 3 * stride)
+    let r4     = Simd.load(cursor + 4 * stride)
+    let r5     = Simd.load(cursor + 5 * stride)
+    var a0l    = rowPairLow(r0, r1)
+    var a0h    = rowPairHigh(r0, r1)
+    var a1l    = rowPairLow(r2, r3)
+    var a1h    = rowPairHigh(r2, r3)
+    var a2l    = rowPairLow(r4, r5)
+    var a2h    = rowPairHigh(r4, r5)
+    cursor += 6 * stride
+    for count
+    {
+        let r6   = Simd.load(cursor)
+        let r7   = Simd.load(cursor + stride)
+        let a3l  = rowPairLow(r6, r7)
+        let a3h  = rowPairHigh(r6, r7)
+        let low  = Simd.mulAddPairs(a0l, pair0) + Simd.mulAddPairs(a1l, pair1) + Simd.mulAddPairs(a2l, pair2) + Simd.mulAddPairs(a3l, pair3)
+        let high = Simd.mulAddPairs(a0h, pair0) + Simd.mulAddPairs(a1h, pair1) + Simd.mulAddPairs(a2h, pair2) + Simd.mulAddPairs(a3h, pair3)
+        if Bias != 0
+        {
+            Simd.store(sink, Simd.packSigned((low >> 6) - Simd.splat(Bias), (high >> 6) - Simd.splat(Bias)))
+        }
+        else
+        {
+            Simd.store(sink, Simd.packSigned(low >> 6, high >> 6))
+        }
+
+        a0l    = a1l
+        a0h    = a1h
+        a1l    = a2l
+        a1h    = a2h
+        a2l    = a3l
+        a2h    = a3h
+        cursor += 2 * stride
+        sink   += 2 * outStride
+    }
 }
 
 #[Swag.Inline]
@@ -850,6 +919,35 @@ impl Decoder
                 filterTailColumns(cast([*] const s16, source), referenceStride, referenceStride, out, step, step, height, true, yFrac, shift1, 0)
             }
 
+            if bitDepth == 8
+            {
+                let b0     = LumaByteWeights[yFrac, 0]
+                let b1     = LumaByteWeights[yFrac, 1]
+                let b2     = LumaByteWeights[yFrac, 2]
+                let b3     = LumaByteWeights[yFrac, 3]
+                var column = 0_u64
+                while column + 8 <= step
+                {
+                    filterLumaParityBytes8(source + column, referenceStride, out + column, step, (height + 1) >> 1, b0, b1, b2, b3)
+                    filterLumaParityBytes8(source + column + referenceStride, referenceStride, out + column + step, step, height >> 1, b0, b1, b2, b3)
+                    column += 8
+                }
+
+                if column + 4 <= step
+                {
+                    source += column
+                    out    += column
+                    for height
+                    {
+                        storeLow4(out, filterLumaUnsigned4(source, referenceStride, lumaTapsY, shift1))
+                        source += referenceStride
+                        out    += step
+                    }
+                }
+
+                return
+            }
+
             for height
             {
                 var column = 0_u64
@@ -982,23 +1080,24 @@ impl Decoder
             filterTailColumns(middle, step, step, out, step, step, height, true, yFrac, shift2, Bias)
         }
 
-        for height
+        var column = 0_u64
+        while column + 8 <= step
         {
-            var column = 0_u64
-            while column + 8 <= step
-            {
-                Simd.store(out + column, filterLumaSigned8Parts!{Bias}(middle + column, step, y0, y1, y2, y3, shift2))
-                column += 8
-            }
+            filterLumaParitySigned8!{Bias}(middle + column, step, out + column, step, (height + 1) >> 1, y0, y1, y2, y3)
+            filterLumaParitySigned8!{Bias}(middle + column + step, step, out + column + step, step, height >> 1, y0, y1, y2, y3)
+            column += 8
+        }
 
-            if column + 4 <= step
+        if column + 4 <= step
+        {
+            middle += column
+            out    += column
+            for height
             {
-                storeLow4(out + column, filterLumaSigned4!{Bias}(middle + column, step, lumaTapsY, shift2))
-                column += 4
+                storeLow4(out, filterLumaSigned4!{Bias}(middle, step, lumaTapsY, shift2))
+                middle += step
+                out    += step
             }
-
-            middle += step
-            out    += step
         }
     }
 

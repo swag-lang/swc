@@ -568,16 +568,20 @@ buys a proof nothing can infer.
   out into another owner without `#move`.
 - First user: `List.head` is marked, and the exported module API carries the attribute.
   The `std`, `examples` and `apps` workspaces build with no
-  new report, and `let node = unwrap list.head; list.clear(); node.value` is rejected. Two
-  limits showed at once. A node returned by `addBack` and read after `clear` is not reported:
-  nothing says the result is part of what the list owns. And a method releasing one node
+  new report, and `let node = unwrap list.head; list.clear(); node.value` is rejected.
+  A local stored into a marked field becomes a view of the owner from that store on, so
+  a method that returns the node it linked says so in its inferred summary: a node returned by
+  `addFront` or `addBack` and read after `clear` is rejected. One limit remains in that shape:
+  `insertAfter` never assigns `head`, the node reaches the list only through the unmarked
+  `next` of another node, and its result stays untracked. A second limit is on the other side:
+  a method releasing one node
   through the field is summarized as changing the whole owned storage, so a pointer to another
   node read out of the same list would be reported although it is still valid; no code in the
   repository does that yet. `ConcatBuffer.firstBucket` is not marked: it also addresses the
   bucket embedded in the value, which the buffer does not release.
-- Next: let a method say its result belongs to what a marked field owns, for the `addBack`
-  shape. Decide whether an owned chain is one storage or one storage per node before marking
-  `ListEntry.next`. Mark the `Swag.TaskGroup` block list. Let the backend field checks see a
+- Next: decide whether an owned chain is one storage or one storage per node before marking
+  `ListEntry.next`; that decision also settles `insertAfter`.
+  Mark the `Swag.TaskGroup` block list. Let the backend field checks see a
   marked field of a struct that has its own drop, which they skip today, so a double release
   and a read after a freed field are reported too. Report an owner dropped without releasing
   a marked field: no leak diagnostic exists yet.

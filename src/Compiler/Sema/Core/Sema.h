@@ -195,7 +195,10 @@ struct SemaEscapeInfo
             return;
         }
 
-        if (other.rank() > rank())
+        // A pending call result and a view of what a parameter owns rank alike. The
+        // view is the fact a caller can act on, whichever alternative came first.
+        const bool otherIsOwnedView = other.kind == SemaEscapeKind::Parameter && other.viaOwnedPayload;
+        if (other.rank() > rank() || (kind == SemaEscapeKind::DeferredCall && otherIsOwnedView))
             *this = other;
 
         if (!sameIndexedStorage)

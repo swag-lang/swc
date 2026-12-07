@@ -43,6 +43,30 @@ impl OwnsTree
         .root = null
     }
 
+    mtd makeNode(value: s32)->*OwnsNode
+    {
+        var req: AllocatorRequest
+        req.size = #sizeof(OwnsNode)
+
+        let alloc = unwrap Swag.getContext().allocator
+        alloc.alloc(ref req)
+
+        let node = assume cast(*OwnsNode, req.address)
+        node.value = value
+        return node
+    }
+
+    // The new node is handed to the owning field, so the result is part of what the
+    // tree owns and dies with it.
+    mtd plant(value: s32)->*OwnsNode
+    {
+        .release()
+
+        let node = .makeNode(value)
+        .root = node
+        return node
+    }
+
     // Only assigns a field that owns nothing: every view of the tree survives it.
     mtd attach(owner: *OwnsTree)
     {
@@ -70,6 +94,21 @@ func callerReleasesView(tree: *OwnsTree)->s32
     let view = unwrap tree.root     // swc-expected-note {{sema_note_borrow_taken_here}}
     tree.release()                  // swc-expected-error {{sanity_err_borrow_invalidated}}
     return view.value               // swc-expected-note {{sema_note_borrow_read_here}}
+}
+
+func callerReleasesPlantedNode(tree: *OwnsTree)->s32
+{
+    let node = tree.plant(7)        // swc-expected-note {{sema_note_borrow_taken_here}}
+    tree.release()                  // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return node.value               // swc-expected-note {{sema_note_borrow_read_here}}
+}
+
+func callerReadsPlantedNode(tree: *OwnsTree)->s32
+{
+    let node  = tree.plant(7)
+    let value = node.value
+    tree.release()
+    return value
 }
 
 // The back-reference is not owned: a view of the parent survives the release of the child.
@@ -119,10 +158,99 @@ impl OwnsUnmarkedTree
     }
 }
 
+// A chain owned through its head, like a linked list. Only one of the two ways 'push'
+// links a node stores it in the owning field; the result is still part of the chain.
+struct OwnsLink
+{
+    next:  maybe *OwnsLink
+    value: s32
+}
+
+struct OwnsChain
+{
+    #[Swag.Owns]
+    first: maybe *OwnsLink
+    last:  maybe *OwnsLink
+}
+
+impl OwnsChain
+{
+    mtd opDrop()
+    {
+        .clear()
+    }
+
+    mtd clear()
+    {
+        let alloc = unwrap Swag.getContext().allocator
+
+        var link = .first
+        while link
+        {
+            let current = link
+            link = current.next
+
+            var req: AllocatorRequest
+            req.address = current
+            req.size    = #sizeof(OwnsLink)
+            alloc.free(ref req)
+        }
+
+        .first, .last = null
+    }
+
+    mtd makeLink(value: s32)->*OwnsLink
+    {
+        var req: AllocatorRequest
+        req.size = #sizeof(OwnsLink)
+
+        let alloc = unwrap Swag.getContext().allocator
+        alloc.alloc(ref req)
+
+        let link = assume cast(*OwnsLink, req.address)
+        link.next  = null
+        link.value = value
+        return link
+    }
+
+    mtd push(value: s32)->*OwnsLink
+    {
+        let link = .makeLink(value)
+        if .last
+        {
+            .last.next, .last = link
+        }
+        else
+        {
+            .first, .last = link
+        }
+
+        return link
+    }
+}
+
+func callerClearsPushedLink(chain: *OwnsChain)->s32
+{
+    let link = chain.push(3)        // swc-expected-note {{sema_note_borrow_taken_here}}
+    chain.clear()                   // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return link.value               // swc-expected-note {{sema_note_borrow_read_here}}
+}
+
+func callerReadsPushedLink(chain: *OwnsChain)->s32
+{
+    let link  = chain.push(3)
+    let value = link.value
+    chain.clear()
+    return value
+}
+
+var g_ownsChain:  OwnsChain
 var g_ownsTree:   OwnsTree
 var g_ownsParent: OwnsTree
 
 #test
 {
     Swag.require(callerKeepsParentView(ref g_ownsTree, ref g_ownsParent))
+    Swag.require(callerReadsPlantedNode(ref g_ownsTree) == 7)
+    Swag.require(callerReadsPushedLink(ref g_ownsChain) == 3)
 }

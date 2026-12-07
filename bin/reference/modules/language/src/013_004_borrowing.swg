@@ -225,6 +225,16 @@ let node = tree.root
 tree.clear()           // Error: 'clear' releases what 'root' owns...
 Console.print(node.value)   // ...and this reads it
 ```
+
+A pointer handed to the field joins what the struct owns. A method that allocates a node,
+stores it in the marked field and returns it therefore returns a view of its receiver,
+with nothing more to write, and that node is invalidated by the same calls.
+
+```swag
+let leaf = tree.plant(7)    // 'plant' stores the new node in 'root' and returns it
+tree.clear()                // Error: 'leaf' is part of what the tree owns
+Console.print(leaf.value)
+```
 */
 
 /**

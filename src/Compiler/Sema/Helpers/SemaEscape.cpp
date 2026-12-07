@@ -5475,6 +5475,52 @@ namespace SemaEscape
         }
     }
 
+    namespace
+    {
+        // 'owner.field = node' with a field marked 'Swag.Owns' hands the pointee to the
+        // owner. A local that still names it is from then on what a read of the field
+        // would be: a view of the owner, so returning it tells callers the result dies
+        // with the owner, and a later release in the same body invalidates it.
+        void adoptPointeeOfOwningField(Sema& sema, AstNodeRef leftRef, AstNodeRef rightRef)
+        {
+            const AstNodeRef leftResolvedRef = sema.resolvedNodeRef(leftRef);
+            if (leftResolvedRef.isInvalid() || sema.node(leftResolvedRef).isNot(AstNodeId::MemberAccessExpr))
+                return;
+
+            const SymbolVariable* field = identifierVariable(sema, leftResolvedRef);
+            if (!field || !field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
+                return;
+
+            const AstNodeRef rightResolvedRef = sema.resolvedNodeRef(rightRef);
+            if (rightResolvedRef.isInvalid() || sema.node(rightResolvedRef).isNot(AstNodeId::Identifier))
+                return;
+
+            const SymbolVariable* pointerVar = identifierVariable(sema, rightResolvedRef);
+            if (!pointerVar || !isLocalVariableStorage(sema, *pointerVar) || pointerVar->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+                return;
+
+            const SymbolVariable* ownedRoot = ownedPayloadStorageRootAt(sema, leftResolvedRef, false, 0);
+            if (!ownedRoot)
+                return;
+
+            const SymbolVariable* sigParam = signatureParameterFor(sema, *ownedRoot);
+            const SymbolVariable& ownerVar = sigParam ? *sigParam : *ownedRoot;
+
+            SemaEscapeInfo ownedInfo = variableStorageInfo(sema, ownerVar, leftResolvedRef, pointerVar->typeRef());
+            if (!ownedInfo.hasBorrow())
+                return;
+
+            if (ownedInfo.kind == SemaEscapeKind::Local && ownerVar.hasExtraFlag(SymbolVariableFlagsE::Parameter))
+                ownedInfo.kind = SemaEscapeKind::Parameter;
+            if (ownedInfo.kind == SemaEscapeKind::Parameter)
+                setParameterOrigin(sema, ownedInfo, ownerVar);
+
+            ownedInfo.typeRef         = pointerVar->typeRef();
+            ownedInfo.viaOwnedPayload = true;
+            sema.setVariableEscapeInfo(*pointerVar, ownedInfo);
+        }
+    }
+
     Result applyAssignment(Sema& sema, AstNodeRef leftRef, AstNodeRef rightRef)
     {
         const TypeRef targetTypeRef = destinationTypeRef(sema, leftRef);
@@ -5585,6 +5631,11 @@ namespace SemaEscape
         SemaEscapeInfo info   = expressionEscapeInfoWithTarget(sema, rightRef, targetTypeRef, budget);
         if (!info.hasBorrow())
             info = directTargetStorageBorrowInfo(sema, rightRef, targetTypeRef);
+
+        // A node made by a helper still carries that call's pending borrow; the store
+        // settles whose it is.
+        if (!info.hasBorrow() || info.isDeferredCallBorrow())
+            adoptPointeeOfOwningField(sema, leftRef, rightRef);
 
         if (!info.hasBorrow())
         {

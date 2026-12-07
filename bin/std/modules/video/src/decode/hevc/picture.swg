@@ -282,6 +282,7 @@ impl Decoder
         try .holdReference(frame, .ShortTerm)
         .current = frame
 
+        .rowFiltering    = false
         .filteredRows    = 0
         .offsetRows      = 0
         .extendedLines   = 0

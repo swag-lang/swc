@@ -140,6 +140,7 @@
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.CommandNew.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Doc.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.GeneratedAst.cpp"/>
+        <ClCompile Include="src\Unittest\Compiler\Test.Compiler.GuardReport.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.InMemorySource.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.LangSpec.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.SymbolMap.cpp"/>
@@ -360,6 +361,7 @@
         <ClCompile Include="src\Backend\Micro\MicroPassHelpers.cpp"/>
         <ClCompile Include="src\Backend\Micro\MicroSsaState.cpp"/>
         <ClCompile Include="src\Backend\Micro\MicroPassManager.cpp"/>
+        <ClCompile Include="src\Backend\Micro\MicroGuardReport.cpp"/>
         <ClCompile Include="src\Backend\Micro\MicroOptimizerStats.cpp"/>
         <ClCompile Include="src\Backend\Micro\MicroVerify.cpp"/>
         <ClCompile Include="src\Backend\Encoder\Encoder.X64.cpp"/>
@@ -736,6 +738,7 @@
         <ClInclude Include="src\Backend\Sanitizer\SanitizerState.h"/>
         <ClInclude Include="src\Backend\Sanitizer\SanitizerValue.h"/>
         <ClInclude Include="src\Backend\Micro\MicroPassManager.h"/>
+        <ClInclude Include="src\Backend\Micro\MicroGuardReport.h"/>
         <ClInclude Include="src\Backend\Micro\MicroOptimizerStats.h"/>
         <ClInclude Include="src\Backend\JIT\JIT.h"/>
         <ClInclude Include="src\Backend\JIT\JITThreadStorage.Linux.h"/>

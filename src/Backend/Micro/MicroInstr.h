@@ -238,11 +238,17 @@ struct MicroInstr
     uint8_t          numOperands = 0;
 
     // Generated guards may touch their private records, but preserve source-program memory.
-    bool compilerSafetyCall = false;
+    // The three fields below share one byte so that naming a guard's class costs no storage.
+    uint8_t compilerSafetyCall : 1 = false;
 
     // A value-borrow write guard emitted while the function had no borrow of its own open.
     // A write it proves lands in this frame cannot meet a live borrow, so it needs no check.
-    bool frameWriteGuard = false;
+    uint8_t frameWriteGuard : 1 = false;
+
+    // The 'Runtime::SafetyWhat' class of the runtime guard this call reports for, as its bit
+    // index plus one; zero for every other instruction. A call that still carries it after the
+    // passes is a guard no proof removed (see MicroGuardReport).
+    uint8_t guardClass : 5 = 0;
 
     MicroInstrOperand*       ops(MicroOperandStorage& operands) const;
     const MicroInstrOperand* ops(const MicroOperandStorage& operands) const;

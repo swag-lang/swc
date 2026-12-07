@@ -1,0 +1,146 @@
+#include "pch.h"
+
+#if SWC_HAS_UNITTEST
+
+#include "Backend/Micro/MicroGuardReport.h"
+#include "Backend/RuntimeName.h"
+#include "Support/Os/Os.h"
+#include "Unittest/Compiler/CompilerTestFile.h"
+#include "Unittest/Unittest.h"
+
+SWC_BEGIN_NAMESPACE();
+
+namespace
+{
+    constexpr std::string_view K_HOST_OS_ARGUMENT = hostTargetOs() == Runtime::TargetOs::Windows ? "windows" : "linux";
+
+    // 'readAt' indexes with a value nothing bounds, so its guard stays. 'sumAll' indexes a fixed
+    // array with its own loop counter, which the compiler proves. Each function turns its own
+    // guard on, so the outcome does not depend on the build configuration.
+    constexpr std::string_view GUARD_REPORT_SOURCE = R"(#global private
+
+#[Swag.Safety(.BoundCheck, true)]
+func readAt(values: [..] const s32, index: u64)->s32 => values[index]
+
+#[Swag.Safety(.BoundCheck, true)]
+func sumAll(values: [4] s32)->s32
+{
+    var total = 0
+    for i in 4
+    {
+        total += values[i]
+    }
+
+    return total
+}
+
+#[Swag.Safety(.Overflow, true)]
+func addOne(value: s32)->s32 => value + 1
+
+#run
+{
+    let values = [1, 2, 3, 4]
+    Swag.assert(readAt(values, 2) == 3)
+    Swag.assert(sumAll(values) == 10)
+    Swag.assert(addOne(1) == 2)
+}
+)";
+
+    struct GuardReportRun
+    {
+        Os::ProcessRunResult process  = Os::ProcessRunResult::StartFailed;
+        uint32_t             exitCode = UINT32_MAX;
+        std::string          output;
+    };
+
+    Result runGuardReport(const TaskContext& ctx, GuardReportRun& run, const fs::path& directory, std::string_view option)
+    {
+        const fs::path sourcePath = directory / "guard_report.swg";
+        SWC_RESULT(CompilerTestFile::writeText(sourcePath, GUARD_REPORT_SOURCE));
+
+        const std::vector<Utf8> args = {"sema", "--os", K_HOST_OS_ARGUMENT, "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "-bc", "release", "-f", Utf8(sourcePath.string()), Utf8(option)};
+
+        Os::ProcessRunOptions options;
+        options.capturedOutput = &run.output;
+        options.forwardOutput  = false;
+        run.process            = Os::runProcess(run.exitCode, Os::getExeFullName(), args, directory, &options);
+        return Result::Continue;
+    }
+
+    bool listsGuard(std::string_view output, std::string_view guardClass, std::string_view function)
+    {
+        return output.find(std::format("guard[{}]: function '{}'", guardClass, function)) != std::string_view::npos;
+    }
+}
+
+SWC_TEST_BEGIN(Compiler_GuardReportNamesEverySafetyClass)
+{
+    constexpr std::pair<Runtime::SafetyWhat, std::string_view> names[] = {
+        {Runtime::SafetyWhat::BoundCheck, "bound-check"},
+        {Runtime::SafetyWhat::Overflow, "overflow"},
+        {Runtime::SafetyWhat::Math, "math"},
+        {Runtime::SafetyWhat::DynCast, "dyn-cast"},
+        {Runtime::SafetyWhat::Switch, "switch"},
+        {Runtime::SafetyWhat::Bool, "bool"},
+        {Runtime::SafetyWhat::NaN, "nan"},
+        {Runtime::SafetyWhat::Unreachable, "unreachable"},
+        {Runtime::SafetyWhat::Null, "null"},
+        {Runtime::SafetyWhat::Memory, "memory"},
+        {Runtime::SafetyWhat::Expect, "expect"},
+        {Runtime::SafetyWhat::Lifecycle, "lifecycle"},
+        {Runtime::SafetyWhat::Assert, "assert"},
+        {Runtime::SafetyWhat::Assume, "assume"},
+        {Runtime::SafetyWhat::ValueBorrow, "value-borrow"},
+    };
+
+    for (const auto& [what, name] : names)
+    {
+        if (MicroGuardReport::className(MicroGuardReport::guardClass(what)) != name)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
+{
+    const fs::path  directory = (Os::getTemporaryPath() / "swc_unittest" / "guard_report" / std::format("p{}", Os::currentProcessId())).lexically_normal();
+    std::error_code ec;
+    fs::remove_all(directory, ec);
+
+    Result         result = Result::Continue;
+    GuardReportRun sites;
+    SWC_RESULT(runGuardReport(ctx, sites, directory, "--guard-sites"));
+    if (sites.process != Os::ProcessRunResult::Ok || sites.exitCode != 0 ||
+        !listsGuard(sites.output, "bound-check", "readAt") ||
+        !listsGuard(sites.output, "overflow", "addOne") ||
+        listsGuard(sites.output, "bound-check", "sumAll") ||
+        sites.output.find("guard_report.swg:4:") == std::string::npos ||
+        sites.output.find("Runtime guards:") == std::string::npos)
+    {
+        std::println(stderr, "[guard sites] {}", sites.output);
+        result = Result::Error;
+    }
+
+    // The totals alone name no site.
+    GuardReportRun totals;
+    SWC_RESULT(runGuardReport(ctx, totals, directory, "--guard-report"));
+    if (result == Result::Continue &&
+        (totals.process != Os::ProcessRunResult::Ok || totals.exitCode != 0 ||
+         totals.output.find("guard[") != std::string::npos ||
+         totals.output.find("  bound-check: ") == std::string::npos ||
+         totals.output.find("  overflow: ") == std::string::npos))
+    {
+        std::println(stderr, "[guard report] {}", totals.output);
+        result = Result::Error;
+    }
+
+    fs::remove_all(directory, ec);
+    return result;
+}
+SWC_TEST_END()
+
+SWC_END_NAMESPACE();
+
+#endif

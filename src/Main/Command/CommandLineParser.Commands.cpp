@@ -262,6 +262,12 @@ void CommandLineParser::registerCommands()
     add(HelpOptionGroup::Development, "sema test build run smoke", "--optimizer-stats", nullptr,
         &cmdLine_->optimizerStats,
         "Report per-pass time, analysis work, and observed optimizer budgets when compilation ends; bypass native function reuse");
+    add(HelpOptionGroup::Development, "sema test build run smoke", "--guard-report", nullptr,
+        &cmdLine_->guardReport,
+        "Report, by safety class, the runtime guards that no compile-time proof removed from generated code when compilation ends; a configuration that emits no guards reports none; bypass native function reuse");
+    add(HelpOptionGroup::Development, "sema test build run smoke", "--guard-sites", nullptr,
+        &cmdLine_->guardSites,
+        "List the source location, safety class, and function of every runtime guard left in generated code, then report the totals of '--guard-report'");
 
 #if SWC_DEV_MODE
     add(HelpOptionGroup::Development, "all", "--dev-stop", "-ds",

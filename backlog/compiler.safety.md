@@ -290,22 +290,28 @@ is the current scorecard.
 ### compiler.safety.036 — An unproven guard is checked in `devmode` and silent in `release`
 
 - Evidence: every `SafetyWhat` guard the compiler cannot prove away is emitted when
-  `buildCfg.safetyGuards` is on and dropped otherwise. Nothing lists which guards a function still
-  needs, so a `release` build cannot tell a proven operation from an unchecked one, and neither can
-  the agent that wrote it.
+  `buildCfg.safetyGuards` is on and dropped otherwise, so a `release` build cannot tell a proven
+  operation from an unchecked one. `--guard-report` now totals, by class, the guards still in
+  generated code after the passes, and `--guard-sites` lists each one as
+  `<path>:<line>:<column>-<end>: guard[<class>]: function '<name>'`; a source check lowered
+  several times is one site. On `std/core` built `release-safe` the report gives 16,052 sites:
+  9,998 `value-borrow`, 4,108 `overflow`, 1,386 `bound-check`, 341 `expect`, 112 `dyn-cast`,
+  56 `math`, 34 `switch`, 16 `null`, 1 `unreachable`.
 - Proposed contract: a guarded operation is in exactly one of three states. Proven: no code, the
   normal case. Checked: the test is written by the caller (`try`, `if`, `orelse`) and is part of
   the program in every configuration. Assumed: an explicit `assume` with its `SafetyWhat` class,
   counted. A runtime guard stays what it is today, a diagnostic aid for the assumed and
   not-yet-classified sites; it stops being the thing that makes the code correct.
-- Next: emit the residual obligations first, before enforcing anything. Add one machine-readable
-  line per unproven guard (function, source location, `SafetyWhat` class, the fact the proof
-  lacked), following the message grammar, and total them per module. Run it over `bin/std` to
-  size each class. Then prototype a declaration attribute that rejects a function with any
-  residual obligation, and a per-module budget in the build configuration that a build may not
-  exceed.
-- Done when: a build reports its residual obligations per class, a function or module can require
-  zero of a class and be rejected otherwise, and the reference states the three states. No
+- Limits of the report: it sees only the guards a configuration emits, so `release` reports the
+  explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
+  `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
+  counted; a guard without a source location is skipped.
+- Next: prototype a declaration attribute that turns the named classes on for one function and
+  rejects it when a guard of those classes survives the passes, so a proven function carries no
+  guard in any configuration. Then add a per-module budget in the build configuration that a
+  build may not exceed, and name the missing fact for the two largest classes.
+- Done when: a function or module can require zero residual guards of a class and be rejected
+  otherwise, the report covers every class, and the reference states the three states. No
   instruction is added to a guard-free build.
 - Related: compiler.safety.008, compiler.safety.030, compiler.safety.034.
 
@@ -313,8 +319,10 @@ is the current scorecard.
 
 - Evidence: a by-value struct parameter borrows a const address, and `.ValueBorrow` registers the
   borrow at run time to catch a write to that storage during the call. It is the most expensive
-  guard measured (compiler.safety.030) and it is absent from `release`, where the same write goes
-  unseen. Function summaries already record what a callee stores, frees and invalidates.
+  guard measured (compiler.safety.030), the most frequent one left after the passes — 9,998 of
+  the 16,052 residual sites of `std/core` (compiler.safety.036) — and it is absent from
+  `release`, where the same write goes unseen. Function summaries already record what a callee
+  stores, frees and invalidates.
 - Proposed contract: exclusivity is decided at the call site. Intersect the storage the callee and
   what it calls may write with the storage each value argument borrows. Disjoint: pass the
   address, no guard. Not provably disjoint: the argument is copied into a call-site temporary,

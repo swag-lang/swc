@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Main/CompilerCli.h"
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Main/Command/Command.h"
 #include "Main/Command/CommandLine.h"
@@ -68,6 +69,8 @@ ExitCode runCompilerCli(const int argc, char* argv[])
         result = compiler.run();
         if (compiler.optimizerStats())
             compiler.optimizerStats()->print(startupCtx);
+        if (compiler.guardReport())
+            compiler.guardReport()->print(startupCtx, cmdLine.guardSites);
     }
 
 #if SWC_DEV_MODE

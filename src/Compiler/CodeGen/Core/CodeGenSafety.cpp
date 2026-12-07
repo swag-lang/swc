@@ -4,6 +4,7 @@
 #include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Backend/RuntimeContext.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
 #include "Compiler/CodeGen/Core/CodeGenArrayTraversal.h"
@@ -94,7 +95,20 @@ namespace
         return codeGen.compiler().runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind::SafetyPanic);
     }
 
-    Result emitRuntimePanicCall(CodeGen& codeGen, SymbolFunction& runtimeFunction, const AstNode& node, std::span<const MicroReg> reportArgs)
+    // Names the guard class on every call emitted after 'previous', so the guard report can
+    // tell which checks reach generated code once the passes have removed the proven ones.
+    void markGuardCalls(CodeGen& codeGen, const MicroInstrRef previous, const Runtime::SafetyWhat what)
+    {
+        auto& instructions = codeGen.builder().instructions();
+        for (MicroInstrRef ref = instructions.findNextInstructionRef(previous); ref.isValid(); ref = instructions.findNextInstructionRef(ref))
+        {
+            auto* instruction = instructions.ptr(ref);
+            if (MicroInstr::info(instruction->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
+                instruction->guardClass = MicroGuardReport::guardClass(what);
+        }
+    }
+
+    Result emitRuntimePanicCall(CodeGen& codeGen, const Runtime::SafetyWhat what, SymbolFunction& runtimeFunction, const AstNode& node, std::span<const MicroReg> reportArgs)
     {
         codeGen.function().addCallDependency(&runtimeFunction);
         const auto& parameters = runtimeFunction.parameters();
@@ -113,7 +127,9 @@ namespace
         const auto sourceLocArg = CodeGenConstantHelpers::makeAddressPayloadFromConstant(codeGen, sourceLocCstRef);
         CodeGenCallHelpers::appendDirectPreparedArg(preparedArgs, codeGen, callConv, parameters.back()->typeRef(), sourceLocArg.reg);
 
+        const MicroInstrRef previous = codeGen.builder().instructions().lastInstructionRef();
         CodeGenCallHelpers::emitPreparedCall(codeGen, runtimeFunction, callConv, preparedArgs);
+        markGuardCalls(codeGen, previous, what);
 
         // The report never comes back. Ending its path here leaves nothing live across the
         // call, so the passing path keeps its registers instead of preserving them for a
@@ -124,19 +140,19 @@ namespace
         return Result::Continue;
     }
 
-    Result emitRuntimePanicCall(CodeGen& codeGen, SymbolFunction& runtimeFunction, const AstNode& node, std::string_view message)
+    Result emitRuntimePanicCall(CodeGen& codeGen, const Runtime::SafetyWhat what, SymbolFunction& runtimeFunction, const AstNode& node, std::string_view message)
     {
         const ConstantRef messageCstRef = CodeGenConstantHelpers::materializeRuntimeStringConstant(codeGen, codeGen.typeMgr().typeString(), message);
         SWC_ASSERT(messageCstRef.isValid());
         const auto       messageArg = CodeGenConstantHelpers::makeAddressPayloadFromConstant(codeGen, messageCstRef);
         const std::array reportArgs = {messageArg.reg};
-        return emitRuntimePanicCall(codeGen, runtimeFunction, node, reportArgs);
+        return emitRuntimePanicCall(codeGen, what, runtimeFunction, node, reportArgs);
     }
 
-    Result emitRuntimeDiagnosticCall(CodeGen& codeGen, SymbolFunction& runtimeFunction, const AstNode& node, const DiagnosticId diagId)
+    Result emitRuntimeDiagnosticCall(CodeGen& codeGen, const Runtime::SafetyWhat what, SymbolFunction& runtimeFunction, const AstNode& node, const DiagnosticId diagId)
     {
         SWC_ASSERT(diagId != DiagnosticId::None);
-        return emitRuntimePanicCall(codeGen, runtimeFunction, node, Diagnostic::diagIdMessage(diagId));
+        return emitRuntimePanicCall(codeGen, what, runtimeFunction, node, Diagnostic::diagIdMessage(diagId));
     }
 
     MicroReg materializeIndexBoundReg(CodeGen& codeGen, const TypeInfo& indexedType, const CodeGenNodePayload& indexedPayload)
@@ -623,6 +639,10 @@ namespace
             {
                 instruction->compilerSafetyCall = true;
                 instruction->frameWriteGuard    = frameWriteGuard;
+                // Leaving a borrow closes what entering it opened; only the opening and the
+                // write checks are guards of their own.
+                if (kind != IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave)
+                    instruction->guardClass = MicroGuardReport::guardClass(Runtime::SafetyWhat::ValueBorrow);
             }
         }
 
@@ -865,7 +885,7 @@ Result CodeGenSafety::emitBoundCheck(CodeGen& codeGen, AstNodeRef indexRef, cons
     const MicroReg signedReg = codeGen.nextVirtualIntRegister();
     builder.emitLoadRegImm(signedReg, ApInt(indexSigned ? 1 : 0, 8), MicroOpBits::B8);
     const std::array reportArgs = {indexReg, countReg, signedReg};
-    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(indexRef), reportArgs));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, *panicFunction, codeGen.node(indexRef), reportArgs));
     builder.placeLabel(inBoundsRef);
     return Result::Continue;
 }
@@ -877,7 +897,7 @@ Result CodeGenSafety::emitFixedArraySliceStorageCheck(CodeGen& codeGen, SymbolFu
     builder.emitCmpRegImm(indexReg, ApInt(arrayCount, 64), MicroOpBits::B64);
     builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, indexInRange);
 
-    SWC_RESULT(emitRuntimePanicCall(codeGen, panicFunction, codeGen.curNode(), "array view must start before the end of its storage"));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, panicFunction, codeGen.curNode(), "array view must start before the end of its storage"));
     builder.placeLabel(indexInRange);
 
     const MicroReg      availableReg = codeGen.nextVirtualIntRegister();
@@ -886,7 +906,7 @@ Result CodeGenSafety::emitFixedArraySliceStorageCheck(CodeGen& codeGen, SymbolFu
     builder.emitOpBinaryRegReg(availableReg, indexReg, MicroOp::Subtract, MicroOpBits::B64);
     builder.emitCmpRegReg(countReg, availableReg, MicroOpBits::B64);
     builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, countInRange);
-    SWC_RESULT(emitRuntimePanicCall(codeGen, panicFunction, codeGen.curNode(), "view length exceeds the remaining elements in its array"));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, panicFunction, codeGen.curNode(), "view length exceeds the remaining elements in its array"));
     builder.placeLabel(countInRange);
     return Result::Continue;
 }
@@ -900,12 +920,12 @@ Result CodeGenSafety::emitFixedArrayByteCountCheck(CodeGen& codeGen, SymbolFunct
         builder.emitCmpRegImm(byteCountReg, ApInt(availableBytes, 64), MicroOpBits::B64);
         builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, inBounds);
 
-        SWC_RESULT(emitRuntimePanicCall(codeGen, panicFunction, codeGen.curNode(), "memory operation exceeds the remaining bytes in its array"));
+        SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, panicFunction, codeGen.curNode(), "memory operation exceeds the remaining bytes in its array"));
         builder.placeLabel(inBounds);
         return Result::Continue;
     }
 
-    SWC_RESULT(emitRuntimePanicCall(codeGen, panicFunction, codeGen.curNode(), "memory operation starts beyond the end of its array"));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, panicFunction, codeGen.curNode(), "memory operation starts beyond the end of its array"));
     return Result::Continue;
 }
 
@@ -916,7 +936,7 @@ Result CodeGenSafety::emitDynamicFixedArrayByteCountCheck(CodeGen& codeGen, Symb
     builder.emitCmpRegImm(indexReg, ApInt(arrayCount, 64), MicroOpBits::B64);
     builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, indexInRange);
 
-    SWC_RESULT(emitRuntimePanicCall(codeGen, panicFunction, codeGen.curNode(), "memory operation starts beyond the end of its array"));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, panicFunction, codeGen.curNode(), "memory operation starts beyond the end of its array"));
     builder.placeLabel(indexInRange);
 
     const MicroReg availableReg = codeGen.nextVirtualIntRegister();
@@ -932,7 +952,7 @@ Result CodeGenSafety::emitDynamicFixedArrayByteCountCheck(CodeGen& codeGen, Symb
     const MicroLabelRef countInRange = builder.createLabel();
     builder.emitCmpRegReg(byteCountReg, availableReg, MicroOpBits::B64);
     builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, countInRange);
-    SWC_RESULT(emitRuntimePanicCall(codeGen, panicFunction, codeGen.curNode(), "memory operation exceeds the remaining bytes in its array"));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, panicFunction, codeGen.curNode(), "memory operation exceeds the remaining bytes in its array"));
     builder.placeLabel(countInRange);
     return Result::Continue;
 }
@@ -962,13 +982,13 @@ Result CodeGenSafety::emitLoopBoundCheck(CodeGen& codeGen, AstNodeRef nodeRef, M
         SymbolFunction* panicFunction = codeGen.compiler().runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind::LoopCountPanic);
         SWC_ASSERT(panicFunction != nullptr);
         const std::array reportArgs = {upperReg};
-        SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), reportArgs));
+        SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, *panicFunction, codeGen.node(nodeRef), reportArgs));
     }
     else
     {
         SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen, nodePayload);
         SWC_ASSERT(panicFunction != nullptr);
-        SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), "loop range starts after its end"));
+        SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, *panicFunction, codeGen.node(nodeRef), "loop range starts after its end"));
     }
     builder.placeLabel(inBoundsRef);
     return Result::Continue;
@@ -1028,7 +1048,7 @@ Result CodeGenSafety::normalizeAndCheckSliceBounds(CodeGen& codeGen, AstNodeRef 
     builder.emitLoadRegImm(flagsReg, ApInt(flags, 8), MicroOpBits::B8);
 
     const std::array reportArgs = {bounds.startReg, bounds.endReg, lengthReg, flagsReg};
-    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), reportArgs));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::BoundCheck, *panicFunction, codeGen.node(nodeRef), reportArgs));
     builder.placeLabel(inRangeRef);
     return Result::Continue;
 }
@@ -1037,7 +1057,7 @@ Result CodeGenSafety::emitSwitchCheck(CodeGen& codeGen, const AstNode& node, Sym
 {
     SymbolFunction* resolvedPanicFunction = panicFunction ? panicFunction : runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(resolvedPanicFunction != nullptr);
-    return emitRuntimePanicCall(codeGen, *resolvedPanicFunction, node, "complete switch received a value not covered by its cases");
+    return emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Switch, *resolvedPanicFunction, node, "complete switch received a value not covered by its cases");
 }
 
 Result CodeGenSafety::emitMathCheck(CodeGen& codeGen, const AstNode& node)
@@ -1048,7 +1068,7 @@ Result CodeGenSafety::emitMathCheck(CodeGen& codeGen, const AstNode& node)
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(panicFunction != nullptr);
-    return emitRuntimeDiagnosticCall(codeGen, *panicFunction, node, DiagnosticId::safety_err_invalid_argument);
+    return emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Math, *panicFunction, node, DiagnosticId::safety_err_invalid_argument);
 }
 
 Result CodeGenSafety::emitNotNullCheck(CodeGen& codeGen, const AstNode& node)
@@ -1059,7 +1079,7 @@ Result CodeGenSafety::emitNotNullCheck(CodeGen& codeGen, const AstNode& node)
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen, nodePayload);
     SWC_ASSERT(panicFunction != nullptr);
-    return emitRuntimePanicCall(codeGen, *panicFunction, node, "notnull on null value");
+    return emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Expect, *panicFunction, node, "notnull on null value");
 }
 
 // Guard nullable values for 'notnull' and '!.'; valueRef needs a live payload.
@@ -1099,7 +1119,7 @@ Result CodeGenSafety::emitNotNullGuard(CodeGen& codeGen, AstNodeRef ownerRef, As
     const MicroLabelRef presentLabel = builder.createLabel();
     builder.emitCmpRegImm(presenceReg, ApInt(0, 64), presenceBits);
     builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, presentLabel);
-    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(ownerRef), what));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Expect, *panicFunction, codeGen.node(ownerRef), what));
     builder.placeLabel(presentLabel);
     return Result::Continue;
 }
@@ -1144,7 +1164,7 @@ Result CodeGenSafety::emitNullExtractCheck(CodeGen& codeGen, const AstNode& node
         SWC_ASSERT(panicIdRef.isValid());
         SymbolFunction* panicFunction = codeGen.compiler().runtimeFunctionSymbol(panicIdRef);
         SWC_ASSERT(panicFunction != nullptr);
-        SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, node, "null value cast into a non-null type"));
+        SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Null, *panicFunction, node, "null value cast into a non-null type"));
     }
 
     builder.placeLabel(presentLabel);
@@ -1181,7 +1201,7 @@ Result CodeGenSafety::emitLateReadCheck(CodeGen& codeGen, const AstNode& node, M
     SWC_ASSERT(panicIdRef.isValid());
     SymbolFunction* panicFunction = codeGen.compiler().runtimeFunctionSymbol(panicIdRef);
     SWC_ASSERT(panicFunction != nullptr);
-    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, node, "read of a 'late' value before initialization"));
+    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Null, *panicFunction, node, "read of a 'late' value before initialization"));
     builder.placeLabel(presentLabel);
     return Result::Continue;
 }
@@ -1202,7 +1222,7 @@ Result CodeGenSafety::emitTaggedCaseCheck(CodeGen& codeGen, const AstNode& node,
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(panicFunction != nullptr);
-    SWC_RESULT(emitRuntimeDiagnosticCall(codeGen, *panicFunction, node, DiagnosticId::safety_err_tagged_case));
+    SWC_RESULT(emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Switch, *panicFunction, node, DiagnosticId::safety_err_tagged_case));
     builder.placeLabel(activeLabel);
     return Result::Continue;
 }
@@ -1214,7 +1234,7 @@ Result CodeGenSafety::emitOverflowCheck(CodeGen& codeGen, const AstNode& node)
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(panicFunction != nullptr);
-    return emitRuntimeDiagnosticCall(codeGen, *panicFunction, node, DiagnosticId::safety_err_integer_overflow);
+    return emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Overflow, *panicFunction, node, DiagnosticId::safety_err_integer_overflow);
 }
 
 Result CodeGenSafety::emitOverflowTrapOnFailure(CodeGen& codeGen, const AstNode& node, const MicroCond successCond)
@@ -1323,7 +1343,7 @@ Result CodeGenSafety::emitDivOrModIntLike(CodeGen& codeGen, const AstNode& node,
         const MicroLabelRef nonZeroLabel = builder.createLabel();
         builder.emitCmpRegImm(rightReg, ApInt(0, 64), opBits);
         builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, nonZeroLabel);
-        SWC_RESULT(emitRuntimeDiagnosticCall(codeGen, *panicFunction, node, DiagnosticId::safety_err_division_zero));
+        SWC_RESULT(emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Math, *panicFunction, node, DiagnosticId::safety_err_division_zero));
         builder.emitClearReg(leftReg, opBits);
         builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, doneLabel);
         builder.placeLabel(nonZeroLabel);
@@ -1357,7 +1377,7 @@ Result CodeGenSafety::emitShiftAmountCheck(CodeGen& codeGen, const AstNode& node
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(panicFunction != nullptr);
-    return emitRuntimeDiagnosticCall(codeGen, *panicFunction, node, DiagnosticId::safety_err_shift_amount);
+    return emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Overflow, *panicFunction, node, DiagnosticId::safety_err_shift_amount);
 }
 
 Result CodeGenSafety::emitUnaryMathDomainCheck(CodeGen& codeGen, const MicroReg valueReg, const TypeInfo& floatType, Math::FoldIntrinsicUnaryFloatOp op, const MicroLabelRef failLabel)
@@ -1570,7 +1590,7 @@ Result CodeGenSafety::emitPowIntrinsicCall(CodeGen& codeGen, const AstIntrinsicC
 
 Result CodeGenSafety::emitDynCastCheck(CodeGen& codeGen, SymbolFunction& panicFunction, const AstNode& node)
 {
-    return emitRuntimeDiagnosticCall(codeGen, panicFunction, node, DiagnosticId::safety_err_dyn_cast);
+    return emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::DynCast, panicFunction, node, DiagnosticId::safety_err_dyn_cast);
 }
 
 Result CodeGenSafety::emitUnreachableCheck(CodeGen& codeGen, const AstNode& node)
@@ -1581,7 +1601,7 @@ Result CodeGenSafety::emitUnreachableCheck(CodeGen& codeGen, const AstNode& node
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(panicFunction != nullptr);
-    return emitRuntimePanicCall(codeGen, *panicFunction, node, "reached unreachable statement");
+    return emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Unreachable, *panicFunction, node, "reached unreachable statement");
 }
 
 SWC_END_NAMESPACE();

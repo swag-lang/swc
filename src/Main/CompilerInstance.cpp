@@ -3,6 +3,7 @@
 #include "Backend/JIT/JIT.h"
 #include "Backend/JIT/JITExecManager.h"
 #include "Backend/JIT/JITMemoryManager.h"
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Native/NativeBackendBuilder.h"
 #include "Backend/RuntimeContext.h"
@@ -369,6 +370,8 @@ CompilerInstance::CompilerInstance(const Global& global, const CommandLine& cmdL
         CompilerCacheStore::invalidateAll();
     if (cmdLine.optimizerStats)
         optimizerStats_ = std::make_unique<MicroOptimizerStats>();
+    if (cmdLine.guardReport || cmdLine.guardSites)
+        guardReport_ = std::make_unique<MicroGuardReport>();
 
     // Headless test runs must never block on an interactive panic dialog. The test
     // command auto-injects the 'swag.test' run-arg (see effectiveGeneratedArtifactRunArgs),

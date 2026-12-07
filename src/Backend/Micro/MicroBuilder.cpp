@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/ABI/ABITypeNormalize.h"
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
@@ -1346,6 +1347,10 @@ Result MicroBuilder::runPasses(const MicroPassManager& passes, Encoder* encoder,
         ctx_->compiler().optimizerStats()->merge(*profile);
         context.optimizerStats = nullptr;
     }
+
+    // Whatever guard is still here was proven away by nothing: the passes are done.
+    if (result == Result::Continue && ctx_ && ctx_->hasCompiler() && ctx_->compiler().guardReport())
+        ctx_->compiler().guardReport()->collect(*ctx_, *this);
     return result;
 }
 

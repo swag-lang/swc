@@ -269,3 +269,24 @@ func assertConstReversedListBorrows(values: *const List!{s32})->s32
     Swag.require(assertIntList(ref values, expected))
     Swag.require(values.head!.prev == null and values.tail!.next == null)
 }
+
+// A node stays at its address until it is removed: a pointer to it survives the removal of
+// another node and every insertion, and the compiler accepts it.
+#[Swag.Sanity(.Lifecycle | .Memory, true)]
+#test
+{
+    var values: List!{s32}
+    let first  = values.addBack(1)
+    let second = values.addBack(2)
+    let third  = values.addBack(3)
+
+    values.remove(first)
+    Swag.require(second.value == 2)
+
+    values.remove(unwrap values.head)
+    Swag.require(third.value == 3)
+
+    values.addFront(0)
+    values.insertAfter(third, 4)
+    Swag.require(third.value == 3 and values.count == 3)
+}

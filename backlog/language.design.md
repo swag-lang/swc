@@ -563,9 +563,18 @@ buys a proof nothing can infer.
   method that releases or replaces the pointee invalidates it (`sanity_err_borrow_invalidated`);
   an unmarked `*T` keeps today's meaning and stays silent.
   [owns_pointer.swg](../bin/unittests/sanity/owns_pointer.swg) holds both cases.
+- Decided: an owned chain is one storage held through its head. Links are not marked: a
+  link belongs to a node, which has no lifecycle of its own, and marking it would say nothing.
+  Emptying or dropping the holder invalidates every node; removing one node is a release of
+  the pointer the caller passes, so it kills that pointer and no other. `Core.List` keeps its
+  documented promise that a node pointer survives changes to the rest of the list
+  ([list.swg](../bin/std/modules/core/src/tests/cases/functional/collections/list.swg)), and
+  a node read after `clear` or after its own `remove` is rejected
+  ([list_nodes.swg](../bin/unittests/workspace/modules/verify_expectations/src/tests/cases/functional/list_nodes.swg)).
 - Decisions: whether the marker stays an attribute or becomes a type spelling once it has
   users. Whether an owning pointer names its allocator. Whether a marked field may be copied
-  out into another owner without `#move`.
+  out into another owner without `#move`. Whether a cursor into owned storage, such as
+  `List.tail`, gets a marker of its own; today it stays unmarked.
 - First user: `List.head` is marked, and the exported module API carries the attribute.
   The `std`, `examples` and `apps` workspaces build with no
   new report, and `let node = unwrap list.head; list.clear(); node.value` is rejected.
@@ -574,15 +583,14 @@ buys a proof nothing can infer.
   `addFront` or `addBack` and read after `clear` is rejected. One limit remains in that shape:
   `insertAfter` never assigns `head`, the node reaches the list only through the unmarked
   `next` of another node, and its result stays untracked. A second limit is on the other side:
-  a method releasing one node through the field is summarized as changing the whole owned
-  storage, so a pointer to another node read out of the same list would be reported although
-  it is still valid; no code in the repository does that yet. `ConcatBuffer.firstBucket` is not marked: it also addresses the
+  a method that frees the pointer it read out of the marked field, a `removeFront` say, is
+  summarized as changing the whole owned storage and would invalidate every node; `Core.List`
+  has no such method, and one written that way should release through a parameter. `ConcatBuffer.firstBucket` is not marked: it also addresses the
   bucket embedded in the value, which the buffer does not release.
-- Next: decide whether an owned chain is one storage or one storage per node before marking
-  `ListEntry.next`; that decision also settles `insertAfter`. Report an owner dropped without
-  releasing a marked field: no leak diagnostic exists yet. Extend the release checks below to
-  an owner reached through a pointer, and to a method whose release and rewrite of the field
-  are ordered.
+- Next: report an owner dropped without releasing a marked field: no leak diagnostic exists
+  yet. Extend the release checks below to an owner reached through a pointer, and to a method
+  whose release and rewrite of the field are ordered. Let `insertAfter` say its result joins
+  the chain; the cursor decision above is one way.
 - Release checks: the backend field checks skip a type that has its own drop, because its
   methods release under conditions a summary does not carry. A marked field is exempt from
   that skip. A method that frees it and neither clears nor rewrites it marks the field

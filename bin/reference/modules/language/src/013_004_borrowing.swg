@@ -236,6 +236,18 @@ tree.clear()                // Error: 'leaf' is part of what the tree owns
 Console.print(leaf.value)
 ```
 
+A chain of nodes is owned as a whole through its head: the links between nodes are left
+unmarked. Emptying the owner invalidates every node, while removing one node releases the
+pointer handed to the removal and no other, so a pointer to a different node stays valid.
+
+```swag
+let first  = list.addBack(1)
+let second = list.addBack(2)
+list.remove(first)          // Releases 'first' only
+Console.print(second.value) // Fine: 'second' is still in the list
+Console.print(first.value)  // Error: 'first' was released by 'remove'
+```
+
 The mark also makes a release final. A method that frees the pointee and leaves the
 pointer in the field has released that field for its callers: freeing it again, or
 reading through it, is an error. A method that clears or refills the field after

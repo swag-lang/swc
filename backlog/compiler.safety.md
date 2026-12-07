@@ -275,18 +275,6 @@ is the current scorecard.
   backed by a test in `bin/unittests`.
 - Related: compiler.safety.033, compiler.safety.008.
 
-### compiler.safety.035 — Preserve borrow provenance through ownership-changing casts
-
-- Evidence: passing `cast(string, bytes.toSlice())` to `Array!{String}.add` can make a borrowed byte
-  view look like an owning `String`. Clearing `bytes` then leaves the stored string pointing at
-  freed memory; the borrow analysis does not report the invalidation.
-- Next: trace cast result provenance through `SemaEscape` and reject or retain the source borrow
-  when a cast changes a view into an owning type. Add a regression that fails statically before the
-  source buffer is cleared.
-- Done when: an owning cast cannot hide a borrowed source from invalidation and escape checks, with
-  focused tests covering a collection store followed by source clear and drop.
-- Related: compiler.safety.033.
-
 ### compiler.safety.036 — An unproven guard is checked in `devmode` and silent in `release`
 
 - Evidence: every `SafetyWhat` guard the compiler cannot prove away is emitted when

@@ -3036,6 +3036,11 @@ namespace
         if (!paramType.isReference())
             return TypeRef::invalid();
 
+        // A copy bound to '#move' materializes the converted value. In particular,
+        // an opSet cast from a view to an owner can change the storage size.
+        if (paramType.isMoveReference())
+            return paramType.payloadTypeRef();
+
         const AstNodeRef   sourceRef  = SemaHelpers::resolveTransparentExprSourceRef(sema, argRef);
         const SemaNodeView sourceView = sema.viewStored(sourceRef, SemaNodeViewPartE::Type);
         if (!sourceView.typeRef().isValid())

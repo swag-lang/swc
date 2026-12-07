@@ -1149,3 +1149,17 @@ by portable modules and products. The earlier entries prepare and enforce the sa
   readiness failure that reproduces there to its owning application or desktop backend.
 - Done when: the supported Linux desktop runs these journeys through focus, Capture startup, and
   native file selection, with a focused regression for each reproduced product defect.
+
+### platform.portability.105 — Verify native binding signatures against platform headers
+
+- Evidence: Scope's thumbnail worker released an unacquired SRW lock and crashed in
+  `RtlReleaseSRWLockExclusive`. The two `TryAcquireSRWLock` bindings declared the Windows SDK's
+  8-bit `BOOLEAN` result as a 32-bit `BOOL`, so generated code could treat a failed acquisition
+  as successful. The compiler checked callers against the Swag declaration and the linker
+  resolved the symbol by name. Neither could compare the declaration with the SDK.
+- Next: add a static signature check for the Windows lock family against the installed SDK,
+  including the declarations duplicated in the runtime bootstrap. Extend it to other maintained
+  bindings once it can compare widths, signedness and calling conventions.
+- Done when: changing either failing lock probe back to `BOOL` fails validation before running
+  the program.
+- Related: compiler.safety.007.

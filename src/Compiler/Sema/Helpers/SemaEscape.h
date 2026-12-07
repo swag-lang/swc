@@ -36,6 +36,7 @@ namespace SemaEscape
     // Opaque calls defer retained-argument checks and record summary propagation
     // when arguments borrow the caller's parameters.
     void noteCallArguments(Sema& sema, AstNodeRef callRef);
+    void noteOwningSetConversion(Sema& sema, AstNodeRef callRef, TypeRef resultTypeRef, const SymbolFunction& setter);
 
     // setContext retains a pointer beyond this frame, so local storage would
     // dangle after return. A defer restoring the old context makes scoped use safe.

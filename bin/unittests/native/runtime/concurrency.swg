@@ -41,6 +41,26 @@
     lock.unlock()
 }
 
+// A failed acquisition must report false even when the host only writes the low return byte.
+#test
+{
+    var mutex: Swag.Mutex
+    mutex.lock()
+    let acquired = mutex.tryLock()
+    mutex.unlock()
+    Swag.require(not acquired)
+}
+
+#test
+{
+    var lock: Swag.RWLock
+    lock.lock()
+    let acquiredWriter = lock.tryLock()
+    let acquiredReader = lock.tryLockShared()
+    lock.unlock()
+    Swag.require(not acquiredWriter and not acquiredReader)
+}
+
 // A condition publishes a state change to a waiter that rechecks its predicate.
 #test
 {

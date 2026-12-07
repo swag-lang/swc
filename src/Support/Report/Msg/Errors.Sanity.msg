@@ -14,6 +14,7 @@ SWC_DIAG_DEF(sanity_err_use_after_free, Error, "cannot dereference a pointer to 
 SWC_DIAG_DEF(sanity_warn_possible_use_after_free, Warning, "pointer may refer to released memory; [help] move the dereference before any release, or keep the allocation live on every path reaching it")
 SWC_DIAG_DEF(sanity_err_double_free, Error, "cannot free a pointer to released memory; [help] remove the repeated release, or assign a live allocation before freeing the pointer")
 SWC_DIAG_DEF(sanity_err_borrow_escape, Error, "borrowed data from local variable '{sym}' escapes through {what}; [help] copy the data or keep '{sym}' alive longer")
+SWC_DIAG_DEF(sanity_err_borrow_owning_cast, Error, "'opSet' retains borrowed storage in the owning type '{type}'; [help] copy the borrowed data in 'opSet' before storing it")
 SWC_DIAG_DEF(sanity_err_borrow_scope_escape, Error, "destination '{value}' outlives the storage it borrows from '{sym}'; [help] declare '{sym}' in a scope that outlives '{value}', or copy the data")
 SWC_DIAG_DEF(sanity_err_borrow_temporary, Error, "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy")
 SWC_DIAG_DEF(sanity_err_borrow_materialized, Error, "borrowed data backed by function-local storage escapes through {what}; [help] copy the data into caller-owned storage")

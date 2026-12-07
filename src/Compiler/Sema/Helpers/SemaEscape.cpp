@@ -6198,6 +6198,58 @@ namespace SemaEscape
         recordDeferredCallBorrow(sema, callRef, callRef, "a stored call argument", DeferredCallUse::Argument, false);
     }
 
+    void noteOwningSetConversion(Sema& sema, AstNodeRef callRef, TypeRef resultTypeRef, const SymbolFunction& setter)
+    {
+        if (!hasOwningLifecycle(sema, resultTypeRef))
+            return;
+
+        const auto source = sema.tryGetResolvedCallArgument(callRef, 1);
+        if (!source || source->argRef.isInvalid())
+            return;
+
+        const TypeRef sourceTypeRef = setter.parameters()[1]->typeRef();
+        if (!typeCanCarryBorrowImpl(sema, sourceTypeRef))
+            return;
+
+        uint32_t       budget = K_EXPR_BUDGET;
+        SemaEscapeInfo info   = borrowInfoFromCallArgument(sema, *source, sourceTypeRef, budget);
+        if (!info.hasBorrow())
+            info = deferredCallBorrowInfo(sema, source->argRef);
+
+        // Owning values have no structural borrow tracking. A setter that stores a
+        // borrowed input in a constructed value would erase its lifetime at conversion.
+        // Use the final receiver store summary so helpers called by the setter count too.
+        SemaEscapeDeferredCallSnapshot capture;
+        if (info.isDeferredCallBorrow())
+        {
+            for (const auto& snapshot : info.deferredCalls)
+            {
+                if (snapshot)
+                    appendGuardedCallBorrows(capture, *snapshot, setter, 1);
+            }
+        }
+        else if (info.hasBorrow() && info.kind != SemaEscapeKind::Static)
+        {
+            SemaEscapeDeferredCheck check;
+            check.callee     = &setter;
+            check.paramIndex = 1;
+            if (info.isLocalBorrow() || info.isTemporaryBorrow() || info.isMaterializedBorrow())
+                fillDeferredCheckDiag(sema, check, info);
+            capture.checks.push_back(std::move(check));
+        }
+
+        for (auto& check : capture.checks)
+        {
+            check.judgePairs     = true;
+            check.intoParamIndex = 0;
+            check.diagId         = DiagnosticId::sanity_err_borrow_owning_cast;
+            check.typeRef        = resultTypeRef;
+            check.routeOnly      = false;
+        }
+
+        commitDeferredCallBorrows(sema, capture, callRef, "", false, std::nullopt);
+    }
+
     Result checkSetContext(Sema& sema, AstNodeRef intrinsicRef, AstNodeRef argRef)
     {
         if (!setContextInstallsFrameStorage(sema, argRef))

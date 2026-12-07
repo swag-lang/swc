@@ -588,6 +588,14 @@ ms with a maximum per-sample difference of one level.
   1080p Main with the same planes, and time falls 5 to 12% on one lane and 7 to 12% on four
   cores. The out-of-line significance run was measured again: 0.6% fewer instructions and
   1 to 3% more time, so it stays rejected.
+- Landed: 8-bit rows filter horizontally in byte lanes, and luma columns filter vertically
+  one row parity at a time so three of the four interleaved row pairs stay in registers;
+  8-bit reference rows are narrowed two at a time into byte pairs. A strip that keeps both
+  parities at once needs more than sixteen vector registers and gains nothing. One-lane
+  instructions on 1080p Main are now 13.7% below the starting point, and the vertical change
+  alone takes 2 to 5% off one-lane time. FFmpeg runs the same clip in 8.7 billion
+  instructions against 14.0: what remains is sixteen-bit planes and 128-bit vectors
+  (compiler.codegen.019), and per-block entry cost on streams of 8×8 blocks.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

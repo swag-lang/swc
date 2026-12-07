@@ -198,7 +198,7 @@ using Swag, Core
 
     var before: Scc.Reader
     expect before.initialize(path)
-    Swag.require(before.chunks().count == 2)
+    Swag.require(before.chunks().count == 3)
     let backgroundId    = before.chunks()[1].id
     let backgroundCodec = before.chunks()[1].codecId
     let backgroundBytes = expect before.readStoredChunk(backgroundId)
@@ -231,7 +231,7 @@ using Swag, Core
 
     var after: Scc.Reader
     expect after.initialize(path)
-    Swag.require(after.chunks().count == 2)
+    Swag.require(after.chunks().count == 3)
     Swag.require(after.chunks()[1].id == backgroundId)
     Swag.require(after.chunks()[1].codecId == backgroundCodec)
     let unchanged = expect after.readStoredChunk(backgroundId)
@@ -294,7 +294,7 @@ using Swag, Core
     var before: Scc.Reader
     expect before.initialize(source)
     let originalId = before.id()
-    Swag.require(before.chunks().count == 2)
+    Swag.require(before.chunks().count == 3)
     let background = before.chunks()[1]
     let stored     = expect before.readStoredChunk(background.id)
     before.close()

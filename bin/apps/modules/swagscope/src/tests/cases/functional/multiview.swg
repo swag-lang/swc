@@ -355,7 +355,7 @@ using Core, Gui, Pixel, Audio
         }
 
         deref checked = true
-        Swag.require(sheet.activateRow(appStrings().scene_Layout))
+        Swag.require(sheet.activateRow(appStrings().scene_Grid2))
         host.fireTimer(peerDocument.viewerBarTimer)
         Swag.require(not peerDocument.viewerBar.isVisible() and not peerDocument.viewerBarTimer)
         host.click(outside, .Right)

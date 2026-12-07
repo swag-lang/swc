@@ -53,8 +53,6 @@ impl PdfResidentPage
         .tiles.begin()
         painter.pushState()
         defer painter.popState()
-        painter.pushClippingRect(box)
-        defer painter.popClippingRect()
         painter.setBlendingMode(.Copy)
         painter.setInterpolationMode(.Pixel)
         painter.setColorMaskColor()

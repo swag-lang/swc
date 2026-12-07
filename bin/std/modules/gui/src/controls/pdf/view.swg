@@ -952,6 +952,10 @@ internal impl PdfView
             let pageToSurface = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
             let renderer      = painter.renderer()
             let textures      = func|entry, renderer|(item: *const Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
+
+            // The page can contain marks outside its crop box, independently of the viewport.
+            painter.pushClippingRect(box)
+            defer painter.popClippingRect()
             .pageLock.lock()
             var pageErrorOutcome: Swag.Error
             catch

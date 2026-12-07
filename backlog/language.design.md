@@ -587,10 +587,16 @@ buys a proof nothing can infer.
   summarized as changing the whole owned storage and would invalidate every node; `Core.List`
   has no such method, and one written that way should release through a parameter. `ConcatBuffer.firstBucket` is not marked: it also addresses the
   bucket embedded in the value, which the buffer does not release.
-- Next: report an owner dropped without releasing a marked field: no leak diagnostic exists
-  yet. Extend the release checks below to an owner reached through a pointer, and to a method
-  whose release and rewrite of the field are ordered. Let `insertAfter` say its result joins
-  the chain; the cursor decision above is one way.
+- Declaration checks: a marked field that is not a pointer is `sema_err_owns_needs_pointer`,
+  and a marked field in a struct that declares no `opDrop` is `sema_err_owns_needs_drop`.
+  The stronger leak rule, a drop that never releases the field, was measured and not adopted
+  as written: the release summary only sees the language allocator, and `Swag.TaskGroup`
+  releases its blocks through the bootstrap allocator, so the rule reported a correct type.
+- Next: give a function a summary of the parameter fields it reads, so that a drop which never
+  reads a marked field, directly or through what it calls, is a proven leak whatever allocator
+  is used. Extend the release checks below to an owner reached through a pointer, and to a
+  method whose release and rewrite of the field are ordered. Let `insertAfter` say its result
+  joins the chain; the cursor decision above is one way.
 - Release checks: the backend field checks skip a type that has its own drop, because its
   methods release under conditions a summary does not carry. A marked field is exempt from
   that skip. A method that frees it and neither clears nor rewrites it marks the field

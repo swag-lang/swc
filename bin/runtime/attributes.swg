@@ -220,7 +220,8 @@ namespace Swag
     //     parent: *Tree    // a back-reference, not owned
     // }
     // ```
-    // The struct must own a lifecycle of its own, such as an `opDrop`.
+    // The field must be a pointer, and the struct must declare an `opDrop`: that is where
+    // what the field owns is released.
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr Owns()
 

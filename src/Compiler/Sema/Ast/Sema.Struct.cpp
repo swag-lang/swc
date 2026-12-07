@@ -11,6 +11,7 @@
 #include "Compiler/Sema/Helpers/SemaTagged.h"
 #include "Compiler/Sema/Match/Match.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
+#include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Main/CompilerInstance.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -245,6 +246,60 @@ namespace
     }
 }
 
+namespace
+{
+    // 'Swag.Owns' is a promise the declaration can already be held to: only a pointer
+    // has a pointee to own, and only a type with a drop has a place to release it. An
+    // owner nobody releases would turn every view into a report about storage that leaks.
+    // An instance of a generic struct gets its drop when the method is first needed, so
+    // the question is asked of what the type declares, on itself or on its generic root.
+    bool declaresDrop(const SymbolStruct& sym)
+    {
+        if (sym.opDrop())
+            return true;
+
+        const SymbolStruct* root = sym.genericRootOrSelf();
+        for (const SymbolStruct* owner : {&sym, root})
+        {
+            for (const SymbolImpl* symImpl : owner->impls())
+            {
+                if (symImpl->isIgnored())
+                    continue;
+
+                for (const SymbolFunction* symFunc : symImpl->specOps())
+                    if (symFunc && symFunc->specOpKind() == SpecOpKind::OpDrop)
+                        return true;
+            }
+
+            if (root == &sym)
+                break;
+        }
+
+        return false;
+    }
+
+    Result checkOwningFields(Sema& sema, const SymbolStruct& sym)
+    {
+        const bool hasDrop = declaresDrop(sym);
+        for (const SymbolVariable* field : sym.fields())
+        {
+            if (!field || !field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
+                continue;
+
+            const bool isPointer = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), field->typeRef()).isAnyPointer();
+            if (isPointer && hasDrop)
+                continue;
+
+            auto diag = SemaError::report(sema, isPointer ? DiagnosticId::sema_err_owns_needs_drop : DiagnosticId::sema_err_owns_needs_pointer, *field);
+            diag.addArgument(Diagnostic::ARG_TYPE, isPointer ? sym.typeRef() : field->typeRef());
+            diag.report(sema.ctx());
+            return Result::Error;
+        }
+
+        return Result::Continue;
+    }
+}
+
 Result AstStructDecl::semaPreDecl(Sema& sema) const
 {
     auto& sym = SemaHelpers::registerSymbol<SymbolStruct>(sema, *this, tokNameRef);
@@ -293,6 +348,7 @@ Result AstStructDecl::semaPostNode(Sema& sema)
     SWC_RESULT(SemaSpecOp::ensureGeneratedOperators(sema, sym));
     SWC_RESULT(SemaSpecOp::ensureGeneratedEquality(sema, sym));
     SWC_RESULT(sym.registerSpecOps(sema));
+    SWC_RESULT(checkOwningFields(sema, sym));
 
     if (sym.inSwagNamespace(sema.ctx()))
         sema.typeMgr().registerRuntimeType(sym.idRef(), sym.typeRef());

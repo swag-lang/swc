@@ -226,6 +226,9 @@ tree.clear()           // Error: 'clear' releases what 'root' owns...
 Console.print(node.value)   // ...and this reads it
 ```
 
+The mark is held to its word at the declaration: it needs a pointer field, and a struct
+that declares an 'opDrop', the one place where what the field owns can be released.
+
 A pointer handed to the field joins what the struct owns. A method that allocates a node,
 stores it in the marked field and returns it therefore returns a view of its receiver,
 with nothing more to write, and that node is invalidated by the same calls.

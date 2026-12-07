@@ -339,6 +339,15 @@ ms with a maximum per-sample difference of one level.
   H.264 and H.265 instead of one. On two processors with Release 1186 on Linux, 1080p High
   goes from 16.4 to 8.8 ms per picture, Baseline from 14.9 to 8.3 and H.265 Main from 34.8
   to 20.0, with the same planes. A larger host capped to one job worker keeps one lane.
+- Landed: a macroblock publishes how finely its motion regions cut it, and an inner edge
+  whose two sides lie in one region takes its strengths from the coded flags alone; a
+  partition four or two blocks wide stores its grid rows with packed writes. With Release
+  1186 on Linux, one-lane instructions fall 5.6% on 1080p Baseline and 1.8% on High with
+  the same planes; the strength pass falls from 715 to 306 million instructions.
+- Measurement: this host has no hardware counters and its timings drift by 5 to 10%, so
+  compare `valgrind --tool=callgrind --dump-instr=yes` instruction counts per function, and
+  confirm with the minimum of five interleaved runs. The decoder runs near 10 instructions
+  per nanosecond there, so a count that falls shows on the clock, except in CABAC.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -569,6 +578,16 @@ ms with a maximum per-sample difference of one level.
   workers, taking queued rows back from the scheduler, and waking a waiting row every four
   blocks instead of every block changes 1080p wavefront time by -5% on one clip and by
   nothing on another, within run noise. Reject it.
+- Landed: interpolation and prediction rounding walk rows with pointers and handle the
+  columns past the packed groups in one call per block; the deblocking scan tests edge
+  flags inline; the coefficient walk derives its escape positions before it starts; block
+  grids fill with one store per row; `isAvailable` reads the z-scan only for a neighbour
+  below-left or above-right. A scalar tail or a call inside a row loop, even one never
+  taken, costs every row its address arithmetic and saved registers: rows there are one or
+  two packed groups long. With Release 1186 on Linux, one-lane instructions fall 10.8% on
+  1080p Main with the same planes, and time falls 5 to 12% on one lane and 7 to 12% on four
+  cores. The out-of-line significance run was measured again: 0.6% fewer instructions and
+  1 to 3% more time, so it stays rejected.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

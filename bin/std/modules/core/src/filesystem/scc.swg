@@ -1445,8 +1445,12 @@ impl Writer
 
         if position < .header.declaredFileSize
         {
-            try output.padNewFile(position, .header.declaredFileSize, final: true)
+            try output.padNewFile(position, .header.declaredFileSize, final: false)
         }
+
+        // A trailing empty chunk can leave the cursor at the declared size without extending
+        // the file on platforms where seeking does not materialize it.
+        try output.resize(.header.declaredFileSize)
 
         try output.flush()
         try output.closeChecked()

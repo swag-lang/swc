@@ -566,11 +566,21 @@ buys a proof nothing can infer.
 - Decisions: whether the marker stays an attribute or becomes a type spelling once it has
   users. Whether an owning pointer names its allocator. Whether a marked field may be copied
   out into another owner without `#move`.
-- Next: mark the chain owners of `core` (`List`, `ConcatBuffer`) and the `Swag.TaskGroup`
-  block list, and fix what the proofs then report. Let the backend field checks see a marked
-  field of a struct that has its own drop, which they skip today, so a double release and a
-  read after a freed field are reported too. Report an owner dropped without releasing a
-  marked field: no leak diagnostic exists yet. Check the marker survives module API export.
+- First user: `List.head` is marked, and the exported module API carries the attribute.
+  The `std`, `examples` and `apps` workspaces build with no
+  new report, and `let node = unwrap list.head; list.clear(); node.value` is rejected. Two
+  limits showed at once. A node returned by `addBack` and read after `clear` is not reported:
+  nothing says the result is part of what the list owns. And a method releasing one node
+  through the field is summarized as changing the whole owned storage, so a pointer to another
+  node read out of the same list would be reported although it is still valid; no code in the
+  repository does that yet. `ConcatBuffer.firstBucket` is not marked: it also addresses the
+  bucket embedded in the value, which the buffer does not release.
+- Next: let a method say its result belongs to what a marked field owns, for the `addBack`
+  shape. Decide whether an owned chain is one storage or one storage per node before marking
+  `ListEntry.next`. Mark the `Swag.TaskGroup` block list. Let the backend field checks see a
+  marked field of a struct that has its own drop, which they skip today, so a double release
+  and a read after a freed field are reported too. Report an owner dropped without releasing
+  a marked field: no leak diagnostic exists yet.
 - Done when: a child reached only through a marked pointer is visible to use-after-free,
   double-release and escape analysis, the chain containers of `core` are marked, and the
   unmarked back-reference case stays silent.

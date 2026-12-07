@@ -15,6 +15,9 @@ using Core, Core.Errors, Core.Math, Pixel
 // replicated. Longer excursions clamp through the bounded fallback of the interpolator.
 const FramePadding = 80_u32
 
+// Samples kept after the last row of a plane for loads that run past it.
+const PlaneSlack = 16_u64
+
 // The granularity the standard stores collocated motion at, clause 8.5.3.2.8.
 //
 // Temporal prediction rounds the collocated position down to a sixteen-sample grid, so a picture
@@ -123,8 +126,10 @@ impl Frame
         .strideLuma   = cast(u64, (.width + FramePadding * 2))
         .strideChroma = cast(u64, (.chromaWidth + FramePadding * 2))
 
-        let lumaSize   = .strideLuma * cast(u64, (.height + FramePadding * 2))
-        let chromaSize = monochrome ? 0 : .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2))
+        // The packed interpolation loads read a few samples past the window they filter, which
+        // at the last padded row is past the plane.
+        let lumaSize   = .strideLuma * cast(u64, (.height + FramePadding * 2)) + PlaneSlack
+        let chromaSize = monochrome ? 0 : .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2)) + PlaneSlack
         if .luma.count != lumaSize
         {
             .luma.resize(lumaSize)

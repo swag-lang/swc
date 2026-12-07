@@ -485,6 +485,23 @@ decode is about 2.6 times slower than Protobuf parse-only and 1.8 times slower t
 `UnPack`; the borrowed direct view is about 4.1 times faster. The direct view does not
 materialize an owned graph, and FlatBuffers' declared recursive union is not schema-free.
 
+### Generic scalar framing A/B
+
+The generic writer now emits scalar payload lengths directly when it can know them before writing.
+It no longer reserves ten bytes for the length varint and shifts each scalar payload afterward;
+compound values still use backpatching. Five alternating CPU 2-pinned process pairs used the same
+Release compiler binary and runner, with seven rounds of 80 operations per process. Encoded sizes
+and round-trip checks were unchanged:
+
+| Generic `Value` path | Baseline median (range) | Direct scalar header (range) | Pairs faster |
+| --- | ---: | ---: | ---: |
+| Static corpus, encode | 422 µs (413–460) | 400 µs (389–412) | 5/5 |
+| Rich corpus, encode | 1,511 µs (1,403–1,593) | 1,355 µs (1,296–1,401) | 5/5 |
+
+The encode medians improved by 5.2% on the static corpus and 10.3% on the rich corpus. These are
+same-host local A/B measurements, not comparisons with other serializers. Scalar decode is
+unchanged by this writer-only path.
+
 ## Reproduce the compiled native runs
 
 The build script verifies SHA-256 for the official Protobuf 36.2, Abseil 20250512.1, and

@@ -229,23 +229,23 @@ internal struct Header
 }
 
 // Stable TagBin identities for SCC header records, separate from the in-memory structs.
-private func sccV2TypeId(text: string)->Guid128 => expect Guid128.parse(text)
+private func tagBinTypeId(text: string)->Guid128 => expect Guid128.parse(text)
 
-private const SccV2HeaderTypeId   = "1f1b3f84-608d-4c64-94cf-8095b9df0001"
-private const SccV2ManifestTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0002"
-private const SccV2EntryTypeId    = "1f1b3f84-608d-4c64-94cf-8095b9df0003"
-private const SccV2PropertyTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0004"
-private const SccV2MetadataTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0005"
-private const SccV2ChunkTypeId    = "1f1b3f84-608d-4c64-94cf-8095b9df0006"
-private const SccV2DateTimeTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0007"
+private const SccHeaderTypeId   = "1f1b3f84-608d-4c64-94cf-8095b9df0001"
+private const SccManifestTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0002"
+private const SccEntryTypeId    = "1f1b3f84-608d-4c64-94cf-8095b9df0003"
+private const SccPropertyTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0004"
+private const SccMetadataTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0005"
+private const SccChunkTypeId    = "1f1b3f84-608d-4c64-94cf-8095b9df0006"
+private const SccDateTimeTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0007"
 
-private func sccV2Bytes(value: [..] const u8)->Value => Value.fromBytes(value)
+private func tagBinBytes(value: [..] const u8)->Value => Value.fromBytes(value)
 
-private func sccV2Text(value: String)->Value fail => try Value.fromText(value.toString())
+private func tagBinText(value: String)->Value fail => try Value.fromText(value.toString())
 
-private func sccV2Guid(value: Guid128)->Value => sccV2Bytes(cast([..] const u8, value.bytes))
+private func tagBinGuid(value: Guid128)->Value => tagBinBytes(cast([..] const u8, value.bytes))
 
-private func sccV2Add(record: *Value, id: u32, value: Value) fail
+private func tagBinAdd(record: *Value, id: u32, value: Value) fail
 {
     try record.reserveRecordFields(record.count() + 1)
     var owned = value
@@ -280,13 +280,13 @@ private func sccV2Add(record: *Value, id: u32, value: Value) fail
     try record.addFieldMove(id, #move owned)
 }
 
-private func sccV2Append(array: *Value, value: Value) fail
+private func tagBinAppend(array: *Value, value: Value) fail
 {
     var owned = value
     try array.appendMove(#move owned)
 }
 
-private func sccV2AppendUnknownFields(record: *Value, fields: [..] const Serialization.UnknownField) fail
+private func tagBinAppendUnknownFields(record: *Value, fields: [..] const Serialization.UnknownField) fail
 {
     for ref unknown in fields
     {
@@ -304,7 +304,7 @@ private func sccV2AppendUnknownFields(record: *Value, fields: [..] const Seriali
     }
 }
 
-private func sccV2CaptureUnknownFields(value: *const Value, knownIds: [..] const u32)->Array!{Serialization.UnknownField} fail
+private func tagBinCaptureUnknownFields(value: *const Value, knownIds: [..] const u32)->Array!{Serialization.UnknownField} fail
 {
     var result: Array!{Serialization.UnknownField}
     let fields = try value.recordFields()
@@ -329,159 +329,159 @@ private func sccV2CaptureUnknownFields(value: *const Value, knownIds: [..] const
     return result
 }
 
-private func sccV2EncodeDateTime(value: Time.DateTime, unknownFields: [..] const Serialization.UnknownField)->Value fail
+private func tagBinEncodeDateTime(value: Time.DateTime, unknownFields: [..] const Serialization.UnknownField)->Value fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2DateTimeTypeId), 1)
-    try sccV2Add(ref result, 1, Value.fromU64(value.year))
-    try sccV2Add(ref result, 2, Value.fromU64(value.month))
-    try sccV2Add(ref result, 3, Value.fromU64(value.day))
-    try sccV2Add(ref result, 4, Value.fromU64(value.hour))
-    try sccV2Add(ref result, 5, Value.fromU64(value.minute))
-    try sccV2Add(ref result, 6, Value.fromU64(value.second))
-    try sccV2Add(ref result, 7, Value.fromU64(value.millisecond))
-    try sccV2AppendUnknownFields(ref result, unknownFields)
+    var result = try Value.record(tagBinTypeId(SccDateTimeTypeId), 1)
+    try tagBinAdd(ref result, 1, Value.fromU64(value.year))
+    try tagBinAdd(ref result, 2, Value.fromU64(value.month))
+    try tagBinAdd(ref result, 3, Value.fromU64(value.day))
+    try tagBinAdd(ref result, 4, Value.fromU64(value.hour))
+    try tagBinAdd(ref result, 5, Value.fromU64(value.minute))
+    try tagBinAdd(ref result, 6, Value.fromU64(value.second))
+    try tagBinAdd(ref result, 7, Value.fromU64(value.millisecond))
+    try tagBinAppendUnknownFields(ref result, unknownFields)
     return result
 }
 
-private func sccV2EncodeMetadata(value: *const MetadataValue)->Value fail
+private func tagBinEncodeMetadata(value: *const MetadataValue)->Value fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2MetadataTypeId), 1)
-    try sccV2Add(ref result, 1, Value.fromU64(cast(u64, value.kind)))
-    try sccV2Add(ref result, 2, try sccV2Text(value.textValue))
-    try sccV2Add(ref result, 3, Value.fromS64(value.signedValue))
-    try sccV2Add(ref result, 4, Value.fromU64(value.unsignedValue))
-    try sccV2Add(ref result, 5, Value.fromF64(value.floatValue))
-    try sccV2Add(ref result, 6, Value.fromBool(value.booleanValue))
-    try sccV2Add(ref result, 7, sccV2Bytes(value.bytesValue.toSlice()))
-    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    var result = try Value.record(tagBinTypeId(SccMetadataTypeId), 1)
+    try tagBinAdd(ref result, 1, Value.fromU64(cast(u64, value.kind)))
+    try tagBinAdd(ref result, 2, try tagBinText(value.textValue))
+    try tagBinAdd(ref result, 3, Value.fromS64(value.signedValue))
+    try tagBinAdd(ref result, 4, Value.fromU64(value.unsignedValue))
+    try tagBinAdd(ref result, 5, Value.fromF64(value.floatValue))
+    try tagBinAdd(ref result, 6, Value.fromBool(value.booleanValue))
+    try tagBinAdd(ref result, 7, tagBinBytes(value.bytesValue.toSlice()))
+    try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeProperty(value: *const Property)->Value fail
+private func tagBinEncodeProperty(value: *const Property)->Value fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2PropertyTypeId), 1)
-    try sccV2Add(ref result, 1, try sccV2Text(value.name))
-    try sccV2Add(ref result, 2, try sccV2EncodeMetadata(ref value.value))
-    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    var result = try Value.record(tagBinTypeId(SccPropertyTypeId), 1)
+    try tagBinAdd(ref result, 1, try tagBinText(value.name))
+    try tagBinAdd(ref result, 2, try tagBinEncodeMetadata(ref value.value))
+    try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeEntry(value: *const Entry)->Value fail
+private func tagBinEncodeEntry(value: *const Entry)->Value fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2EntryTypeId), 1)
-    try sccV2Add(ref result, 1, sccV2Guid(value.id))
-    try sccV2Add(ref result, 2, sccV2Guid(value.parentId))
-    try sccV2Add(ref result, 3, Value.fromU64(cast(u64, value.kind)))
-    try sccV2Add(ref result, 4, try sccV2Text(value.name))
+    var result = try Value.record(tagBinTypeId(SccEntryTypeId), 1)
+    try tagBinAdd(ref result, 1, tagBinGuid(value.id))
+    try tagBinAdd(ref result, 2, tagBinGuid(value.parentId))
+    try tagBinAdd(ref result, 3, Value.fromU64(cast(u64, value.kind)))
+    try tagBinAdd(ref result, 4, try tagBinText(value.name))
 
     var tags = Value.array()
     for tag in value.tags
     {
-        try sccV2Append(ref tags, try sccV2Text(tag))
+        try tagBinAppend(ref tags, try tagBinText(tag))
     }
 
-    try sccV2Add(ref result, 5, tags)
-    try sccV2Add(ref result, 6, sccV2Guid(value.primaryChunk))
+    try tagBinAdd(ref result, 5, tags)
+    try tagBinAdd(ref result, 6, tagBinGuid(value.primaryChunk))
 
     var variants = Value.array()
     for variant in value.variantChunks
     {
-        try sccV2Append(ref variants, sccV2Guid(variant))
+        try tagBinAppend(ref variants, tagBinGuid(variant))
     }
 
-    try sccV2Add(ref result, 7, variants)
+    try tagBinAdd(ref result, 7, variants)
 
     var properties = Value.array()
     for ref property in value.properties
     {
-        try sccV2Append(ref properties, try sccV2EncodeProperty(property))
+        try tagBinAppend(ref properties, try tagBinEncodeProperty(property))
     }
 
-    try sccV2Add(ref result, 8, properties)
-    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    try tagBinAdd(ref result, 8, properties)
+    try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeManifest(value: *const Manifest)->Value fail
+private func tagBinEncodeManifest(value: *const Manifest)->Value fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2ManifestTypeId), 1)
-    try sccV2Add(ref result, 1, Value.fromU64(value.version))
-    try sccV2Add(ref result, 2, Value.fromU64(value.profileVersion))
-    try sccV2Add(ref result, 3, try sccV2Text(value.name))
-    try sccV2Add(ref result, 4, try sccV2Text(value.description))
-    try sccV2Add(ref result, 5, try sccV2EncodeDateTime(value.createdAt, value.tagBinCreatedAtUnknownFields.toSlice()))
-    try sccV2Add(ref result, 6, try sccV2EncodeDateTime(value.modifiedAt, value.tagBinModifiedAtUnknownFields.toSlice()))
+    var result = try Value.record(tagBinTypeId(SccManifestTypeId), 1)
+    try tagBinAdd(ref result, 1, Value.fromU64(value.version))
+    try tagBinAdd(ref result, 2, Value.fromU64(value.profileVersion))
+    try tagBinAdd(ref result, 3, try tagBinText(value.name))
+    try tagBinAdd(ref result, 4, try tagBinText(value.description))
+    try tagBinAdd(ref result, 5, try tagBinEncodeDateTime(value.createdAt, value.tagBinCreatedAtUnknownFields.toSlice()))
+    try tagBinAdd(ref result, 6, try tagBinEncodeDateTime(value.modifiedAt, value.tagBinModifiedAtUnknownFields.toSlice()))
 
     var tags = Value.array()
     for tag in value.tags
     {
-        try sccV2Append(ref tags, try sccV2Text(tag))
+        try tagBinAppend(ref tags, try tagBinText(tag))
     }
 
-    try sccV2Add(ref result, 7, tags)
+    try tagBinAdd(ref result, 7, tags)
 
     var entries = Value.array()
     for ref entry in value.entries
     {
-        try sccV2Append(ref entries, try sccV2EncodeEntry(entry))
+        try tagBinAppend(ref entries, try tagBinEncodeEntry(entry))
     }
 
-    try sccV2Add(ref result, 8, entries)
+    try tagBinAdd(ref result, 8, entries)
 
     var properties = Value.array()
     for ref property in value.properties
     {
-        try sccV2Append(ref properties, try sccV2EncodeProperty(property))
+        try tagBinAppend(ref properties, try tagBinEncodeProperty(property))
     }
 
-    try sccV2Add(ref result, 9, properties)
-    try sccV2Add(ref result, 10, sccV2Bytes(value.profileData.toSlice()))
-    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    try tagBinAdd(ref result, 9, properties)
+    try tagBinAdd(ref result, 10, tagBinBytes(value.profileData.toSlice()))
+    try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeChunk(value: *const ChunkInfo)->Value fail
+private func tagBinEncodeChunk(value: *const ChunkInfo)->Value fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2ChunkTypeId), 1)
-    try sccV2Add(ref result, 1, sccV2Guid(value.id))
-    try sccV2Add(ref result, 2, sccV2Guid(value.typeId))
-    try sccV2Add(ref result, 3, sccV2Guid(value.roleId))
-    try sccV2Add(ref result, 4, sccV2Guid(value.codecId))
-    try sccV2Add(ref result, 5, Value.fromU64(value.schemaVersion))
-    try sccV2Add(ref result, 6, Value.fromU64(cast(u64, value.flags)))
-    try sccV2Add(ref result, 7, Value.fromU64(value.offset))
-    try sccV2Add(ref result, 8, Value.fromU64(value.storedSize))
-    try sccV2Add(ref result, 9, Value.fromU64(value.decodedSize))
-    try sccV2Add(ref result, 10, Value.fromU64(value.storedChecksum))
-    try sccV2Add(ref result, 11, Value.fromU64(value.decodedChecksum))
-    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    var result = try Value.record(tagBinTypeId(SccChunkTypeId), 1)
+    try tagBinAdd(ref result, 1, tagBinGuid(value.id))
+    try tagBinAdd(ref result, 2, tagBinGuid(value.typeId))
+    try tagBinAdd(ref result, 3, tagBinGuid(value.roleId))
+    try tagBinAdd(ref result, 4, tagBinGuid(value.codecId))
+    try tagBinAdd(ref result, 5, Value.fromU64(value.schemaVersion))
+    try tagBinAdd(ref result, 6, Value.fromU64(cast(u64, value.flags)))
+    try tagBinAdd(ref result, 7, Value.fromU64(value.offset))
+    try tagBinAdd(ref result, 8, Value.fromU64(value.storedSize))
+    try tagBinAdd(ref result, 9, Value.fromU64(value.decodedSize))
+    try tagBinAdd(ref result, 10, Value.fromU64(value.storedChecksum))
+    try tagBinAdd(ref result, 11, Value.fromU64(value.decodedChecksum))
+    try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
 
-private func sccV2EncodeHeader(value: *const Header)->Array!{u8} fail
+private func tagBinEncodeHeader(value: *const Header)->Array!{u8} fail
 {
-    var result = try Value.record(sccV2TypeId(SccV2HeaderTypeId), 1)
-    try sccV2Add(ref result, 1, sccV2Guid(value.containerKind))
-    try sccV2Add(ref result, 2, sccV2Guid(value.containerId))
-    try sccV2Add(ref result, 3, Value.fromU64(value.generation))
-    try sccV2Add(ref result, 4, Value.fromU64(value.declaredFileSize))
-    try sccV2Add(ref result, 5, try sccV2EncodeManifest(ref value.manifest))
+    var result = try Value.record(tagBinTypeId(SccHeaderTypeId), 1)
+    try tagBinAdd(ref result, 1, tagBinGuid(value.containerKind))
+    try tagBinAdd(ref result, 2, tagBinGuid(value.containerId))
+    try tagBinAdd(ref result, 3, Value.fromU64(value.generation))
+    try tagBinAdd(ref result, 4, Value.fromU64(value.declaredFileSize))
+    try tagBinAdd(ref result, 5, try tagBinEncodeManifest(ref value.manifest))
 
     var chunks = Value.array()
     for ref chunk in value.chunks
     {
-        try sccV2Append(ref chunks, try sccV2EncodeChunk(chunk))
+        try tagBinAppend(ref chunks, try tagBinEncodeChunk(chunk))
     }
 
-    try sccV2Add(ref result, 6, chunks)
-    try sccV2AppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    try tagBinAdd(ref result, 6, chunks)
+    try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return try TagBin.encode(ref result)
 }
 
-private func sccV2RequireRecord(value: *const Value, typeIdText: string)->u32 fail
+private func tagBinRequireRecord(value: *const Value, typeIdText: string)->u32 fail
 {
     if value.valueKind() != .Record or
-       try value.getTypeId() != sccV2TypeId(typeIdText)
+       try value.getTypeId() != tagBinTypeId(typeIdText)
     {
         fail InvalidFormatError{"SCC TagBin header contains a record with the wrong type ID"}
     }
@@ -498,7 +498,7 @@ private func sccV2RequireRecord(value: *const Value, typeIdText: string)->u32 fa
     return version
 }
 
-private func sccV2Field(value: *const Value, id: u32)->*const Value fail
+private func tagBinField(value: *const Value, id: u32)->*const Value fail
 {
     let field = value.findField(id)
     if not field
@@ -509,9 +509,9 @@ private func sccV2Field(value: *const Value, id: u32)->*const Value fail
     return field
 }
 
-private func sccV2U64(value: *const Value)->u64 fail => try value.asU64()
+private func tagBinU64(value: *const Value)->u64 fail => try value.asU64()
 
-private func sccV2U32(value: *const Value)->u32 fail
+private func tagBinU32(value: *const Value)->u32 fail
 {
     let result = try value.asU64()
     if result > Swag.U32.Max
@@ -522,7 +522,7 @@ private func sccV2U32(value: *const Value)->u32 fail
     return cast(u32, result)
 }
 
-private func sccV2U16(value: *const Value)->u16 fail
+private func tagBinU16(value: *const Value)->u16 fail
 {
     let result = try value.asU64()
     if result > Swag.U16.Max
@@ -533,9 +533,9 @@ private func sccV2U16(value: *const Value)->u16 fail
     return cast(u16, result)
 }
 
-private func sccV2TextValue(value: *const Value)->String fail => try value.asText()
+private func tagBinTextValue(value: *const Value)->String fail => try value.asText()
 
-private func sccV2BytesValue(value: *const Value)->Array!{u8} fail
+private func tagBinBytesValue(value: *const Value)->Array!{u8} fail
 {
     if value.valueKind() != .Bytes
     {
@@ -545,9 +545,9 @@ private func sccV2BytesValue(value: *const Value)->Array!{u8} fail
     return try value.asBytes()
 }
 
-private func sccV2DecodeGuid(value: *const Value)->Guid128 fail
+private func tagBinDecodeGuid(value: *const Value)->Guid128 fail
 {
-    let bytes = try sccV2BytesValue(value)
+    let bytes = try tagBinBytesValue(value)
     if bytes.count != 16
     {
         fail InvalidFormatError{"SCC TagBin GUID must contain 16 bytes"}
@@ -562,24 +562,24 @@ private func sccV2DecodeGuid(value: *const Value)->Guid128 fail
     return result
 }
 
-private func sccV2DecodeDateTime(value: *const Value, unknownFields: *Array!{Serialization.UnknownField})->Time.DateTime fail
+private func tagBinDecodeDateTime(value: *const Value, unknownFields: *Array!{Serialization.UnknownField})->Time.DateTime fail
 {
-    discard try sccV2RequireRecord(value, SccV2DateTimeTypeId)
-    deref unknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
+    discard try tagBinRequireRecord(value, SccDateTimeTypeId)
+    deref unknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
     return Time.DateTime{
-        year: try sccV2U16(try sccV2Field(value, 1)),
-        month: try sccV2U16(try sccV2Field(value, 2)),
-        day: try sccV2U16(try sccV2Field(value, 3)),
-        hour: try sccV2U16(try sccV2Field(value, 4)),
-        minute: try sccV2U16(try sccV2Field(value, 5)),
-        second: try sccV2U16(try sccV2Field(value, 6)),
-        millisecond: try sccV2U16(try sccV2Field(value, 7))}
+        year: try tagBinU16(try tagBinField(value, 1)),
+        month: try tagBinU16(try tagBinField(value, 2)),
+        day: try tagBinU16(try tagBinField(value, 3)),
+        hour: try tagBinU16(try tagBinField(value, 4)),
+        minute: try tagBinU16(try tagBinField(value, 5)),
+        second: try tagBinU16(try tagBinField(value, 6)),
+        millisecond: try tagBinU16(try tagBinField(value, 7))}
 }
 
-private func sccV2DecodeMetadata(value: *const Value)->MetadataValue fail
+private func tagBinDecodeMetadata(value: *const Value)->MetadataValue fail
 {
-    discard try sccV2RequireRecord(value, SccV2MetadataTypeId)
-    let kind = try sccV2U64(try sccV2Field(value, 1))
+    discard try tagBinRequireRecord(value, SccMetadataTypeId)
+    let kind = try tagBinU64(try tagBinField(value, 1))
     if kind > cast(u64, MetadataKind.Bytes)
     {
         fail InvalidFormatError{"SCC TagBin metadata kind is invalid"}
@@ -596,34 +596,34 @@ private func sccV2DecodeMetadata(value: *const Value)->MetadataValue fail
     case 5: metadataKind = .Bytes
     }
 
-    var bytes  = try sccV2BytesValue(try sccV2Field(value, 7))
-    var text   = try sccV2TextValue(try sccV2Field(value, 2))
+    var bytes  = try tagBinBytesValue(try tagBinField(value, 7))
+    var text   = try tagBinTextValue(try tagBinField(value, 2))
     var result = MetadataValue{
         kind: metadataKind,
         textValue: #move text,
-        signedValue: try (sccV2Field(value, 3)).asS64(),
-        unsignedValue: try sccV2U64(try sccV2Field(value, 4)),
-        floatValue: try (sccV2Field(value, 5)).asF64(),
-        booleanValue: try (sccV2Field(value, 6)).asBool(),
+        signedValue: try (tagBinField(value, 3)).asS64(),
+        unsignedValue: try tagBinU64(try tagBinField(value, 4)),
+        floatValue: try (tagBinField(value, 5)).asF64(),
+        booleanValue: try (tagBinField(value, 6)).asBool(),
         bytesValue: #move bytes}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
     return result
 }
 
-private func sccV2DecodeProperty(value: *const Value)->Property fail
+private func tagBinDecodeProperty(value: *const Value)->Property fail
 {
-    discard try sccV2RequireRecord(value, SccV2PropertyTypeId)
-    var name     = try sccV2TextValue(try sccV2Field(value, 1))
-    let metadata = try sccV2DecodeMetadata(try sccV2Field(value, 2))
+    discard try tagBinRequireRecord(value, SccPropertyTypeId)
+    var name     = try tagBinTextValue(try tagBinField(value, 1))
+    let metadata = try tagBinDecodeMetadata(try tagBinField(value, 2))
     var result   = Property{name: #move name, value: metadata}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2])
     return result
 }
 
-private func sccV2DecodeEntry(value: *const Value)->Entry fail
+private func tagBinDecodeEntry(value: *const Value)->Entry fail
 {
-    discard try sccV2RequireRecord(value, SccV2EntryTypeId)
-    let rawKind = try sccV2U64(try sccV2Field(value, 3))
+    discard try tagBinRequireRecord(value, SccEntryTypeId)
+    let rawKind = try tagBinU64(try tagBinField(value, 3))
     if rawKind > cast(u64, EntryKind.File)
     {
         fail InvalidFormatError{"SCC TagBin entry kind is invalid"}
@@ -631,76 +631,76 @@ private func sccV2DecodeEntry(value: *const Value)->Entry fail
 
     let entryKind = rawKind == 0 ? EntryKind.Directory : EntryKind.File
 
-    var name      = try sccV2TextValue(try sccV2Field(value, 4))
+    var name      = try tagBinTextValue(try tagBinField(value, 4))
     var tags: Array!{String}
-    let tagValues = try (sccV2Field(value, 5)).arrayItems()
+    let tagValues = try (tagBinField(value, 5)).arrayItems()
     for ref tag in tagValues
     {
         tags.add(try tag.asText())
     }
 
     var variants: Array!{Guid128}
-    let variantValues = try (sccV2Field(value, 7)).arrayItems()
+    let variantValues = try (tagBinField(value, 7)).arrayItems()
     for ref variant in variantValues
     {
-        variants.add(try sccV2DecodeGuid(variant))
+        variants.add(try tagBinDecodeGuid(variant))
     }
 
     var properties: Array!{Property}
-    let propertyValues = try (sccV2Field(value, 8)).arrayItems()
+    let propertyValues = try (tagBinField(value, 8)).arrayItems()
     for ref property in propertyValues
     {
-        properties.add(try sccV2DecodeProperty(property))
+        properties.add(try tagBinDecodeProperty(property))
     }
 
     var result = Entry{
-        id: try sccV2DecodeGuid(try sccV2Field(value, 1)),
-        parentId: try sccV2DecodeGuid(try sccV2Field(value, 2)),
+        id: try tagBinDecodeGuid(try tagBinField(value, 1)),
+        parentId: try tagBinDecodeGuid(try tagBinField(value, 2)),
         kind: entryKind,
         name: #move name,
         tags: tags,
-        primaryChunk: try sccV2DecodeGuid(try sccV2Field(value, 6)),
+        primaryChunk: try tagBinDecodeGuid(try tagBinField(value, 6)),
         variantChunks: variants,
         properties: properties}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8])
     return result
 }
 
-private func sccV2DecodeManifest(value: *const Value)->Manifest fail
+private func tagBinDecodeManifest(value: *const Value)->Manifest fail
 {
-    discard try sccV2RequireRecord(value, SccV2ManifestTypeId)
-    var name        = try sccV2TextValue(try sccV2Field(value, 3))
-    var description = try sccV2TextValue(try sccV2Field(value, 4))
+    discard try tagBinRequireRecord(value, SccManifestTypeId)
+    var name        = try tagBinTextValue(try tagBinField(value, 3))
+    var description = try tagBinTextValue(try tagBinField(value, 4))
 
     var tags: Array!{String}
-    let tagValues = try (sccV2Field(value, 7)).arrayItems()
+    let tagValues = try (tagBinField(value, 7)).arrayItems()
     for ref tag in tagValues
     {
         tags.add(try tag.asText())
     }
 
     var entries: Array!{Entry}
-    let entryValues = try (sccV2Field(value, 8)).arrayItems()
+    let entryValues = try (tagBinField(value, 8)).arrayItems()
     for ref entry in entryValues
     {
-        entries.add(try sccV2DecodeEntry(entry))
+        entries.add(try tagBinDecodeEntry(entry))
     }
 
     var properties: Array!{Property}
-    let propertyValues = try (sccV2Field(value, 9)).arrayItems()
+    let propertyValues = try (tagBinField(value, 9)).arrayItems()
     for ref property in propertyValues
     {
-        properties.add(try sccV2DecodeProperty(property))
+        properties.add(try tagBinDecodeProperty(property))
     }
 
-    var profileData = try sccV2BytesValue(try sccV2Field(value, 10))
+    var profileData = try tagBinBytesValue(try tagBinField(value, 10))
     var createdAtUnknownFields:  Array!{Serialization.UnknownField}
     var modifiedAtUnknownFields: Array!{Serialization.UnknownField}
-    var createdAt   = try sccV2DecodeDateTime(try sccV2Field(value, 5), ref createdAtUnknownFields)
-    var modifiedAt  = try sccV2DecodeDateTime(try sccV2Field(value, 6), ref modifiedAtUnknownFields)
+    var createdAt   = try tagBinDecodeDateTime(try tagBinField(value, 5), ref createdAtUnknownFields)
+    var modifiedAt  = try tagBinDecodeDateTime(try tagBinField(value, 6), ref modifiedAtUnknownFields)
     var result      = Manifest{
-        version: try sccV2U32(try sccV2Field(value, 1)),
-        profileVersion: try sccV2U32(try sccV2Field(value, 2)),
+        version: try tagBinU32(try tagBinField(value, 1)),
+        profileVersion: try tagBinU32(try tagBinField(value, 2)),
         name: #move name,
         description: #move description,
         createdAt: #move createdAt,
@@ -709,57 +709,57 @@ private func sccV2DecodeManifest(value: *const Value)->Manifest fail
         entries: entries,
         properties: properties,
         profileData: #move profileData}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     result.tagBinCreatedAtUnknownFields  = #move createdAtUnknownFields
     result.tagBinModifiedAtUnknownFields = #move modifiedAtUnknownFields
     return result
 }
 
-private func sccV2DecodeChunk(value: *const Value)->ChunkInfo fail
+private func tagBinDecodeChunk(value: *const Value)->ChunkInfo fail
 {
-    discard try sccV2RequireRecord(value, SccV2ChunkTypeId)
-    let rawFlags = try sccV2U64(try sccV2Field(value, 6))
+    discard try tagBinRequireRecord(value, SccChunkTypeId)
+    let rawFlags = try tagBinU64(try tagBinField(value, 6))
     if rawFlags > 0xF
     {
         fail InvalidFormatError{"SCC TagBin chunk flags contain unsupported bits"}
     }
 
     var result = ChunkInfo{
-        id: try sccV2DecodeGuid(try sccV2Field(value, 1)),
-        typeId: try sccV2DecodeGuid(try sccV2Field(value, 2)),
-        roleId: try sccV2DecodeGuid(try sccV2Field(value, 3)),
-        codecId: try sccV2DecodeGuid(try sccV2Field(value, 4)),
-        schemaVersion: try sccV2U32(try sccV2Field(value, 5)),
+        id: try tagBinDecodeGuid(try tagBinField(value, 1)),
+        typeId: try tagBinDecodeGuid(try tagBinField(value, 2)),
+        roleId: try tagBinDecodeGuid(try tagBinField(value, 3)),
+        codecId: try tagBinDecodeGuid(try tagBinField(value, 4)),
+        schemaVersion: try tagBinU32(try tagBinField(value, 5)),
         flags: cast(ChunkFlags, rawFlags),
-        offset: try sccV2U64(try sccV2Field(value, 7)),
-        storedSize: try sccV2U64(try sccV2Field(value, 8)),
-        decodedSize: try sccV2U64(try sccV2Field(value, 9)),
-        storedChecksum: try sccV2U32(try sccV2Field(value, 10)),
-        decodedChecksum: try sccV2U32(try sccV2Field(value, 11))}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+        offset: try tagBinU64(try tagBinField(value, 7)),
+        storedSize: try tagBinU64(try tagBinField(value, 8)),
+        decodedSize: try tagBinU64(try tagBinField(value, 9)),
+        storedChecksum: try tagBinU32(try tagBinField(value, 10)),
+        decodedChecksum: try tagBinU32(try tagBinField(value, 11))}
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     return result
 }
 
-private func sccV2DecodeHeader(bytes: [..] const u8)->Header fail
+private func tagBinDecodeHeader(bytes: [..] const u8)->Header fail
 {
     var value = try TagBin.decode(bytes)
-    discard try sccV2RequireRecord(ref value, SccV2HeaderTypeId)
+    discard try tagBinRequireRecord(ref value, SccHeaderTypeId)
     var chunks: Array!{ChunkInfo}
-    let chunkValues = try (sccV2Field(ref value, 6)).arrayItems()
+    let chunkValues = try (tagBinField(ref value, 6)).arrayItems()
     for ref chunk in chunkValues
     {
-        chunks.add(try sccV2DecodeChunk(chunk))
+        chunks.add(try tagBinDecodeChunk(chunk))
     }
 
-    let manifest = try sccV2DecodeManifest(try sccV2Field(ref value, 5))
+    let manifest = try tagBinDecodeManifest(try tagBinField(ref value, 5))
     var result   = Header{
-        containerKind: try sccV2DecodeGuid(try sccV2Field(ref value, 1)),
-        containerId: try sccV2DecodeGuid(try sccV2Field(ref value, 2)),
-        generation: try sccV2U64(try sccV2Field(ref value, 3)),
-        declaredFileSize: try sccV2U64(try sccV2Field(ref value, 4)),
+        containerKind: try tagBinDecodeGuid(try tagBinField(ref value, 1)),
+        containerId: try tagBinDecodeGuid(try tagBinField(ref value, 2)),
+        generation: try tagBinU64(try tagBinField(ref value, 3)),
+        declaredFileSize: try tagBinU64(try tagBinField(ref value, 4)),
         manifest: manifest,
         chunks: chunks}
-    result.tagBinUnknownFields = try sccV2CaptureUnknownFields(ref value, [1_u32, 2, 3, 4, 5, 6])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(ref value, [1_u32, 2, 3, 4, 5, 6])
     return result
 }
 
@@ -1202,7 +1202,7 @@ impl Writer
         let maxIterations = (.chunks.count + 1) * 9 + 1
         for maxIterations
         {
-            let encoded = try sccV2EncodeHeader(ref .header)
+            let encoded = try tagBinEncodeHeader(ref .header)
             headerBytes.clear()
             headerBytes.addBytes(encoded.toSlice())
             if headerBytes.count() > Swag.U64.Max - PrefixSize
@@ -1420,7 +1420,7 @@ impl Reader
             fail InvalidFormatError{"SCC header checksum does not match its bytes"}
         }
 
-        var header = try sccV2DecodeHeader(headerBytes.toSlice())
+        var header = try tagBinDecodeHeader(headerBytes.toSlice())
         if header.manifest.version > 1
         {
             fail InvalidVersion{wantedVersion: 1, foundVersion: header.manifest.version}

@@ -114,7 +114,7 @@ func sccTestRecordAtVersion(source: *const Serialization.Value, typeId: Guid128,
     return result
 }
 
-func sccTestWriteV2Header(path: string, header: *Serialization.Value) fail
+func sccTestWriteHeader(path: string, header: *Serialization.Value) fail
 {
     var declaredSize = 0_u64
     var encoded: Array!{u8}
@@ -1277,7 +1277,7 @@ namespace Scc
 
     let rootId     = sccTestId(HeaderTypeId)
     var futureRoot = expect sccTestRecordAtVersion(ref baselineHeader, rootId, 2)
-    expect sccTestWriteV2Header(path, ref futureRoot)
+    expect sccTestWriteHeader(path, ref futureRoot)
     var rootReader: Scc.Reader
     var rootError:  Swag.Error
     discard catch rootReader.initialize(path) into rootError
@@ -1290,7 +1290,7 @@ namespace Scc
     sccTestPrepareEmptyValue(ref futureManifest)
     expect currentRoot.reserveRecordFields(currentRoot.count() + 1)
     expect currentRoot.addFieldMove(5, #move futureManifest)
-    expect sccTestWriteV2Header(path, ref currentRoot)
+    expect sccTestWriteHeader(path, ref currentRoot)
     var manifestReader: Scc.Reader
     var manifestError:  Swag.Error
     discard catch manifestReader.initialize(path) into manifestError

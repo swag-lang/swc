@@ -6,8 +6,6 @@ SetBlendingMode Alpha
 ColorMask rgb-
 DrawTriangles n=6 bbox=(0,0)-(240,60) colors=[FF1F2026] cov=solid
 SetClippingRect 0 0 240 60
-SetBlendingMode Alpha
-SetClippingRect 0 0 240 60
 Transform 1 0 0 1 20 20
 SetClippingRect 20 20 200 20
 BindTexture0 Texture uv=FillSubRect interp=Linear tex#0 bound=(7,1)-(20,10) src=(0.163352,0.481534)-(0.197443,0.515625)
@@ -26,9 +24,6 @@ BindTexture0 Texture uv=FillSubRect interp=Linear tex#0 bound=(0,3)-(14,17) src=
 DrawTriangles n=6 bbox=(0,3)-(14,17) colors=[FFFFFFFF] cov=solid
 BindTexture0 Texture uv=FillSubRect interp=Linear tex#0 bound=(0,3)-(14,17) src=(0.242898,0.401989)-(0.316761,0.475852)
 DrawTriangles n=6 bbox=(0,3)-(14,17) colors=[FF4C4F59] cov=solid
-SetBlendingMode Alpha
 SetClippingRect 0 0 240 60
 Transform 1 0 0 1 0 0
-SetBlendingMode Alpha
-SetClippingRect 0 0 240 60
 ResetClippingRect

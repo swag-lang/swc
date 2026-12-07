@@ -4,6 +4,4 @@ SetBlendingMode Alpha
 ColorMask rgb-
 DrawTriangles n=6 bbox=(0,0)-(200,80) colors=[FF1F2026] cov=solid
 SetClippingRect 0 0 200 80
-SetBlendingMode Alpha
-SetClippingRect 0 0 200 80
 ResetClippingRect

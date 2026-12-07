@@ -127,21 +127,24 @@ impl Frame
         .strideChroma = cast(u64, (.chromaWidth + FramePadding * 2))
 
         // The packed interpolation loads read a few samples past the window they filter, which
-        // at the last padded row is past the plane.
-        let lumaSize   = .strideLuma * cast(u64, (.height + FramePadding * 2)) + PlaneSlack
-        let chromaSize = monochrome ? 0 : .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2)) + PlaneSlack
+        // at the last padded row is past the plane: the storage keeps a slack the count excludes.
+        let lumaSize   = .strideLuma * cast(u64, (.height + FramePadding * 2))
+        let chromaSize = monochrome ? 0 : .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2))
         if .luma.count != lumaSize
         {
+            .luma.reserve(lumaSize + PlaneSlack)
             .luma.resize(lumaSize)
         }
 
         if .chromaB.count != chromaSize
         {
+            .chromaB.reserve(chromaSize + PlaneSlack)
             .chromaB.resize(chromaSize)
         }
 
         if .chromaR.count != chromaSize
         {
+            .chromaR.reserve(chromaSize + PlaneSlack)
             .chromaR.resize(chromaSize)
         }
 

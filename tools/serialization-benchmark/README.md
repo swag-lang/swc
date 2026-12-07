@@ -502,6 +502,21 @@ The encode medians improved by 5.2% on the static corpus and 10.3% on the rich c
 same-host local A/B measurements, not comparisons with other serializers. Scalar decode is
 unchanged by this writer-only path.
 
+### Generic varint decode A/B
+
+TagBin's generic reader now handles one-byte varints directly and reads longer values from a
+contiguous slice, while retaining the canonical-encoding and overflow checks. Five alternating CPU
+2-pinned process pairs used the same Release compiler binary and runner, with seven rounds of 80
+operations per process. Round-trip and byte-parity checks passed:
+
+| Generic `Value` path | Baseline median (range) | Direct slice reader (range) | Pairs faster |
+| --- | ---: | ---: | ---: |
+| Static corpus, decode | 1,403 µs (1,330–1,823) | 1,087 µs (914–1,097) | 5/5 |
+| Rich corpus, decode | 3,223 µs (2,858–3,685) | 2,752 µs (2,528–3,150) | 5/5 |
+
+The decode medians improved by 22.5% and 14.6%. The rich-corpus ranges overlap; the candidate was
+faster in every pair. These are local same-host measurements, not cross-format comparisons.
+
 ## Reproduce the compiled native runs
 
 The build script verifies SHA-256 for the official Protobuf 36.2, Abseil 20250512.1, and

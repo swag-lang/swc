@@ -525,38 +525,60 @@ namespace TagBin
         Memory.copy(output.storage() + offset, ref prefix, width)
     }
 
+    // Reads short varints directly from the input slice and keeps TagBin's stricter wire checks.
     private func readVarint(source: *ByteStream)->u64 fail
     {
-        var value = 0_u64
-        var index = 0_u32
-        while index < 10
+        let remaining = source.length() - source.position()
+        if not remaining
         {
-            if source.position() >= source.length()
-            {
-                fail SerializationError{"TagBin varint is truncated"}
-            }
+            fail SerializationError{"TagBin varint is truncated"}
+        }
 
-            let byte = source.readU8()
-            if index == 9 and byte > 1
-            {
-                fail SerializationError{"TagBin varint exceeds u64"}
-            }
+        let bytes = source.remainingBytes()
+        let first = bytes[0]
+        if first < 0x80
+        {
+            source.advance(1)
+            return first
+        }
 
+        let ordinary = Math.min(remaining, 9_u64)
+        var value    = cast(u64, first & 0x7F)
+        for index in 1 until ordinary
+        {
+            let byte = bytes[index]
             value |= cast(u64, byte & 0x7F) << (index * 7)
             if byte < 0x80
             {
-                if index > 0 and byte == 0
+                source.advance(index + 1)
+                if byte == 0
                 {
                     fail SerializationError{"TagBin contains a noncanonical varint"}
                 }
 
                 return value
             }
-
-            index += 1
         }
 
-        fail SerializationError{"TagBin varint is too long"}
+        source.advance(ordinary)
+        if remaining <= ordinary
+        {
+            fail SerializationError{"TagBin varint is truncated"}
+        }
+
+        let last = bytes[9]
+        source.advance(1)
+        if last > 1
+        {
+            fail SerializationError{"TagBin varint exceeds u64"}
+        }
+
+        if last == 0
+        {
+            fail SerializationError{"TagBin contains a noncanonical varint"}
+        }
+
+        return value | (cast(u64, last) << 63)
     }
 
     private func writeRecordBody(output: *Array!{u8}, value: *const Value, state: *EncodeState, depth: u64, enclosingPayloadStart: u64 = Swag.U64.Max) fail

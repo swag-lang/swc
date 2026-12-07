@@ -348,10 +348,10 @@ outcomes owned by `core` together.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate
-  capability gap. Scalar writes now use their known payload lengths directly; profile whether
-  compound-value backpatching still justifies a second pass. Then define compression and type/field
-  registry policies and decide whether adapters need numeric equality in addition to TagBin's exact
-  width-and-bit float identity.
+  capability gap. Scalar writes now use their known payload lengths directly, and generic varints
+  use a direct slice reader; profile whether compound-value backpatching still justifies a second
+  pass. Then define compression and type/field registry policies and decide whether adapters need
+  numeric equality in addition to TagBin's exact width-and-bit float identity.
 - Done when: independent implementations pass the same golden and unknown-value round-trip
   corpus, malformed lengths and resource limits are covered, SCC readers can inspect and
   preserve unfamiliar payload chunks, and benchmarks report size and throughput for compact,

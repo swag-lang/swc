@@ -23,6 +23,13 @@ turns them on — `buildCfg.safetyGuards`, or a target of its own — and a fix 
 instruction to a guard-free build is not a fix. What the entries below ask for instead is more
 proof at compile time, where the cost is the compiler's rather than the program's.
 
+The direction is safety by design before safety by guard: a rule the language enforces on every
+build outranks a proof the tooling may find, which outranks a guard a configuration may carry.
+compiler.safety.035 states the contract the other entries serve — every dangerous operation is
+proven, checked by code the caller wrote, or visibly assumed — and the language-side changes that
+make more of the program provable are in [language.design.md](language.design.md)
+(language.design.067 through language.design.074).
+
 Measured against that line, the frame is in good shape and the heap is catching up. Escapes, view
 invalidation, iterator invalidation, definite initialization, non-null types and mandatory error
 handling are all enforced without a single annotation, and a value that owns a release now states
@@ -109,7 +116,7 @@ is the current scorecard.
   reports a conflict. Tiny-call ratios must not stand in for application overhead.
 - Done when: reproducible measurements state the workload, compiler and program configurations,
   guard settings and variability, and give a bounded assessment of the runtime overhead.
-- Related: compiler.safety.033,
+- Related: compiler.safety.033, compiler.safety.036,
   language.parallelism.015.
 
 ### compiler.safety.019 — Bound current sanity cost and attribute retained-state storage
@@ -239,11 +246,14 @@ is the current scorecard.
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
   foreign attribute sites, their 1,161 attributed signatures, and tagged native integrations,
   then choose which boundary can cover the remaining sites without marking checked operations
-  unsafe.
+  unsafe. Prefer one named class per kind of operation (raw memory, integer-to-pointer,
+  reinterpretation, lifecycle bypass, foreign) over a single undifferentiated marker, so that
+  compiler.safety.038 can grant them per module, and decide whether a trusted block must state
+  the invariant it restores on exit (language.design.067).
 - Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of
   them without a visible marker, `bin/` compiles with the boundary enforced, and the reference
   states which faults the safe subset excludes.
-- Related: language.design.055, compiler.safety.007, compiler.safety.034.
+- Related: language.design.055, compiler.safety.007, compiler.safety.034, compiler.safety.038.
 
 ### compiler.safety.034 — Nothing states what the safe subset guarantees
 
@@ -264,3 +274,97 @@ is the current scorecard.
   excludes it, in which build configurations, and by which mechanism — and every claim on it is
   backed by a test in `bin/unittests`.
 - Related: compiler.safety.033, compiler.safety.008.
+
+### compiler.safety.035 — An unproven guard is checked in `devmode` and silent in `release`
+
+- Evidence: every `SafetyWhat` guard the compiler cannot prove away is emitted when
+  `buildCfg.safetyGuards` is on and dropped otherwise. Nothing lists which guards a function still
+  needs, so a `release` build cannot tell a proven operation from an unchecked one, and neither can
+  the agent that wrote it.
+- Proposed contract: a guarded operation is in exactly one of three states. Proven: no code, the
+  normal case. Checked: the test is written by the caller (`try`, `if`, `orelse`) and is part of
+  the program in every configuration. Assumed: an explicit `assume` with its `SafetyWhat` class,
+  counted. A runtime guard stays what it is today, a diagnostic aid for the assumed and
+  not-yet-classified sites; it stops being the thing that makes the code correct.
+- Next: emit the residual obligations first, before enforcing anything. Add one machine-readable
+  line per unproven guard (function, source location, `SafetyWhat` class, the fact the proof
+  lacked), following the message grammar, and total them per module. Run it over `bin/std` to
+  size each class. Then prototype a declaration attribute that rejects a function with any
+  residual obligation, and a per-module budget in the build configuration that a build may not
+  exceed.
+- Done when: a build reports its residual obligations per class, a function or module can require
+  zero of a class and be rejected otherwise, and the reference states the three states. No
+  instruction is added to a guard-free build.
+- Related: compiler.safety.008, compiler.safety.030, compiler.safety.034.
+
+### compiler.safety.036 — Value-argument stability is guarded at run time instead of proven at the call
+
+- Evidence: a by-value struct parameter borrows a const address, and `.ValueBorrow` registers the
+  borrow at run time to catch a write to that storage during the call. It is the most expensive
+  guard measured (compiler.safety.030) and it is absent from `release`, where the same write goes
+  unseen. Function summaries already record what a callee stores, frees and invalidates.
+- Proposed contract: exclusivity is decided at the call site. Intersect the storage the callee and
+  what it calls may write with the storage each value argument borrows. Disjoint: pass the
+  address, no guard. Not provably disjoint: the argument is copied into a call-site temporary,
+  and the copy is reported as a residual obligation (compiler.safety.035). Prove or copy, never
+  guard.
+- Decisions: whether an unproven site copies silently, copies with a diagnostic, or is rejected
+  until the caller writes `#copy`. A copy is an instruction in a guard-free build, which the
+  header rules out for fixes; here it replaces an unsound read, so decide it explicitly rather
+  than by default. Indirect calls, interfaces and foreign callees need a summary or take the
+  unproven path.
+- Next: extend the summary with a written-storage set (parameters, receiver fields, globals,
+  unknown). Count, over `bin/std` and `aoc2024`, how many value-argument sites are proven
+  disjoint, to size the unproven remainder before choosing its policy.
+- Done when: a value argument is either proven stable or copied, in every configuration, the
+  `.ValueBorrow` registry is no longer needed for sites the compiler classified, and the
+  reference states the rule beside the borrow rules.
+- Related: compiler.safety.030, compiler.safety.035, language.design.058, language.design.071.
+
+### compiler.safety.037 — An index does not carry the collection it is valid for
+
+- Evidence: bound proofs are range proofs on integers (compiler.safety.008). An index obtained
+  from a loop over a collection, from a search, or from `count` is a plain integer afterwards;
+  its validity is re-derived at each use or guarded. View and iterator invalidation already track
+  which storage a view depends on and which methods shrink or reallocate it.
+- Proposed contract: treat a checked index as a borrow of the collection's extent. An index
+  produced by `for i in a`, by a successful bound test, or by a container's own search stays
+  proven for `a` until a method that can shrink `a` runs — the same event that invalidates a
+  view. Growth does not invalidate it. No new type is written; the fact lives in the analysis.
+- Next: prototype on `Core.Array` and slices: carry the index-to-extent fact through locals and
+  immutable copies, kill it on the invalidating summaries that already exist, and count the
+  `.BoundCheck` obligations it removes in `bin/std`. Check that two collections of proven equal
+  count can share an index before considering any syntax.
+- Done when: an index proven once for a collection needs no guard and no second test while the
+  collection cannot have shrunk, and a use after a shrinking call is diagnosed or falls back to
+  an obligation.
+- Related: compiler.safety.008, compiler.safety.035, language.design.067.
+
+### compiler.safety.038 — A dependency can use any raw or foreign operation without its importer agreeing
+
+- Evidence: once compiler.safety.033 fixes the unsafe operation list, the marker is still local
+  to the code that uses it. A workspace importing a module learns nothing about whether that
+  module forges pointers, calls foreign code, or touches the file system from a `#run` block at
+  compile time.
+- Proposed contract: the operation classes of compiler.safety.033 are named capabilities. A
+  module's manifest declares the ones it uses, the compiler rejects a use that is not declared,
+  and an importing workspace can state which capabilities it grants its dependencies.
+  Compile-time execution is held to the same grants.
+- Next: after the compiler.safety.033 inventory, tabulate which `bin/std` modules need which
+  class. If most modules need none, specify the manifest field and the diagnostic; if most need
+  several, the grain is wrong and the classes must be split first.
+- Done when: a module using an undeclared capability does not compile, an importer can refuse a
+  capability, and compile-time code cannot reach the host beyond what its module declares.
+- Related: compiler.safety.033, compiler.safety.007.
+
+### compiler.safety.039 — Stack depth has no compile-time bound
+
+- Evidence: [013_002_safety.swg](../bin/reference/modules/language/src/013_002_safety.swg) treats
+  stack exhaustion at run time. The compiler knows every frame size and the static call graph;
+  recursion, indirect calls and foreign callbacks are the only unbounded parts.
+- Next: compute a per-entry-point worst-case depth over the direct call graph and report the
+  functions that make it unbounded (recursive cycles, indirect and foreign calls). Use the report
+  to decide whether a recursion needs a declared bound or only a diagnostic on request.
+- Done when: a program without unbounded constructs gets a stated stack bound, and the constructs
+  that prevent one are listed by the compiler.
+- Related: compiler.safety.035, language.design.071.

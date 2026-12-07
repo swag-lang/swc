@@ -472,3 +472,172 @@ with exactly one language and keeps deliberately.
   names, source locations, generated docs and visibility before generalizing to all syntax.
 - Done when: the reflected-field transformation uses checked declarations, errors identify both the
   generator and source member, and the implementation does not add a competing macro language.
+
+## Safety by design
+
+These entries change the language so that more of a program is provable at compile time, rather
+than adding a guard. [compiler.safety.md](compiler.safety.md) owns the analyses and the contract
+they serve (compiler.safety.035). The usual objection to proof obligations — that a person will
+not write them — weighs less here: the code is written by an agent, so an obligation is
+affordable as long as the compiler names the exact fact it lacks. Every entry must keep the
+existing property that ordinary code needs no annotation; a declaration is paid only where it
+buys a proof nothing can infer.
+
+### language.design.067 — A function cannot state what its arguments must satisfy
+
+- Evidence: [`where`](../bin/reference/modules/language/src/009_003_where_constraints.swg)
+  constrains generic parameters at compile time. A requirement on a runtime value — an index below
+  a count, a nonzero divisor, a non-negative `Swag.sqrt` argument, a finite float — is an
+  assertion or a `.BoundCheck`/`.Math`/`.NaN` guard inside the callee, where the caller's
+  knowledge is lost. A struct cannot state a relation between its fields either.
+- Proposed contract: a value precondition on a function and an invariant on a struct, written as
+  ordinary boolean expressions. A precondition is discharged at each call site by the existing
+  range and flow proofs; an unproven one is the caller's obligation (compiler.safety.035), so
+  the test is written where the value is known. An invariant is assumed on entry to a method and
+  owed at every public exit. A block that performs raw operations can state the same way what
+  it restores (compiler.safety.033).
+- Decisions: the spelling (extending `where` to values, or a separate clause); whether a
+  postcondition is in scope; what an unproven precondition costs in a build that has guards on.
+  Because the compiler can execute Swag, decide whether it should also try a contract on small
+  or boundary inputs at compile time to refute it, as a diagnostic and never as a proof.
+- Next: prototype preconditions only, on `Core.Array` indexing and slicing, integer division and
+  the math intrinsics with a domain. Measure how many call sites in `bin/std` prove them with the
+  current range analysis before adding any new proof power.
+- Done when: a bound, divisor or domain requirement is declared once on the callee, proven or
+  owed at the caller, and the corresponding guard inside the callee is gone.
+- Related: compiler.safety.035, compiler.safety.037, compiler.safety.008, language.design.072.
+
+### language.design.068 — A type cannot state the order its operations must be called in
+
+- Evidence: definite initialization already tracks two states of one variable through branches,
+  loops and calls, with no annotation. Protocols with more states — open before read, begin
+  before draw, end exactly once, no use after close — are documentation and runtime assertions.
+- Proposed contract: a struct declares a small set of named states, and a method declares the
+  state it requires and the state it leaves. The compiler tracks the state of each local owner
+  with the definite-initialization flow, on the same variable: no phantom generic parameter and
+  no rebinding. A value whose state is not statically known (a field, an element, an escaped
+  pointer) falls back to a checked query.
+- Next: pick two shipped protocols with real misuse potential (a file or socket handle, a
+  begin/end painter or builder) and write the declarations by hand as comments to fix the
+  vocabulary. Specify branch merges, failure paths (`try` leaving a call half-done), `defer`,
+  and what a method taking the value by pointer may assume.
+- Done when: calling an operation in the wrong state on a local owner is a compile error naming
+  the state it has and the state required, with regressions for merges and failure paths.
+- Related: language.design.057, language.design.069.
+
+### language.design.069 — A value that must be finished can be silently dropped
+
+- Evidence: `opDrop` gives a default ending to every owner, and the leak proof covers
+  allocations. Nothing expresses that a default ending is wrong: a transaction that must be
+  committed or rolled back, a task whose result must be joined, a lock guard, a native handle
+  whose close can fail. `#[Swag.Discardable]` governs ignored return values, not ignored owners.
+- Proposed contract: a type can be marked as requiring consumption. Every path must pass the
+  value to a consuming parameter or return it; reaching the end of its scope otherwise is an
+  error. This is linear rather than affine ownership, and it reuses the moved-source state of
+  language.design.057.
+- Decisions: the interaction with failure unwinding (a `throw` crossing a live must-consume
+  value needs a declared fallback or is rejected), with containers, and with `defer`.
+- Next: land language.design.057 for whole locals first. Then prototype the marker on a counted
+  test resource and on `Swag.Task`, covering conditional consumption, loops and a throwing
+  operand.
+- Done when: forgetting to finish a marked value is a compile error on every path, including
+  failure paths, and the allocation-leak proof is expressible as one instance of the rule.
+- Related: language.design.057, language.design.068, language.parallelism.015.
+
+### language.design.070 — Nothing in a type says which pointer owns its pointee
+
+- Evidence: the ownership analysis deliberately does not treat a plain `*T` field as owning,
+  because parent and callback back-references have the same type (language.parallelism.015,
+  linked-storage gap). The heap-side gaps listed in [compiler.safety.md](compiler.safety.md)
+  begin with "the shape nothing marks as an owner at all".
+- Proposed contract: one owning-pointer spelling, distinct from the borrowing `*T`. An owning
+  pointer is not copyable, is released exactly once, and makes its pointee part of its holder for
+  escape, invalidation and drop-order analysis. A plain `*T` keeps today's meaning.
+- Decisions: keyword, attribute on the field, or a `Swag.Strict`-style library type the compiler
+  recognises — the header of this file asks for a concrete gain before new syntax, and the gain
+  here is a proof, not a spelling. Whether an owning pointer names its allocator.
+- Next: inventory pointer fields in `bin/std/modules/core` as owning, borrowing or ambiguous.
+  If owning fields are a clear minority with a regular shape, prototype the marker on the
+  `Swag.TaskGroup` block list and on one linked container, with the non-owned parent pointer as
+  the negative case.
+- Done when: a child reached only through a marked pointer is visible to use-after-free,
+  double-release and escape analysis, and the unmarked back-reference case stays silent.
+- Related: language.parallelism.015, language.design.057, language.design.074.
+
+### language.design.071 — What a function does besides returning is visible only to the analysis
+
+- Evidence: summaries of what a function stores, frees and invalidates are inferred and drive the
+  borrow rules; `#[Swag.BorrowSummary]` writes one by hand for a foreign declaration
+  (compiler.safety.007). They are not part of a public signature, so a new version of a module
+  can start retaining a parameter and only its callers' diagnostics show it. Other effects that
+  callers depend on — allocating, panicking, blocking, writing a global, calling foreign code,
+  recursing — are not summarised at all.
+- Proposed contract: effects stay inferred inside a module and are pinned at exported
+  boundaries, so a changed effect is a detected compatibility change. A declaration can require
+  the absence of one (no panic in `opDrop` and `defer` bodies, no allocation, no global write),
+  checked against the inferred set of everything it calls.
+- Next: extend the summary with three effects whose absence is most useful — may panic, may
+  allocate, writes non-local storage — and report them through the query command for
+  `bin/std/modules/core` exports. Then decide which are worth pinning and how an indirect call
+  or an interface method declares its bound.
+- Done when: a function can require the absence of an effect and is rejected with the call chain
+  that introduces it, and an exported function's effect change is reported against the
+  previous build of its module.
+- Related: compiler.safety.007, compiler.safety.036, compiler.safety.039,
+  language.parallelism.015, language.parallelism.016.
+
+### language.design.072 — Integer arithmetic takes its operand type and guards the result
+
+- Evidence: [Overflow Safety](../bin/reference/modules/language/src/013_002_safety.swg) checks
+  `.Overflow` at run time, with `#wrap` and promotion as the written alternatives. The sanity
+  pass already carries value ranges.
+- Proposed contract: the range of an arithmetic result is computed statically from its operand
+  ranges, and the only place an obligation arises is where a value is stored into a type its
+  range does not fit. That narrowing is proven, written (`#wrap`, `try cast`, a test), or owed
+  (compiler.safety.035). The storage types do not change; intermediate expressions stop
+  overflowing by construction.
+- Decisions: whether intermediates are evaluated in a wider machine type when the range needs
+  it, and the cost of that in hot loops; how loop-carried accumulators, whose range is unbounded
+  without an invariant, are handled.
+- Next: measure first. Classify the `.Overflow` obligations of `bin/std` into those a range
+  computation already proves, those that become a narrowing at a store, and loop accumulators.
+  Do not change expression typing before that split is known.
+- Done when: an overflow obligation exists only at a narrowing store, and each one is proven,
+  written or reported.
+- Related: compiler.safety.035, language.design.067, language.design.022.
+
+### language.design.073 — Untrusted and secret data are typed like any other data
+
+- Evidence: a length read from a file and a length computed by the program are both `u64`, and
+  both reach `Swag.makeSlice`, an allocation size or an index the same way; the raw-operation
+  inventory in compiler.safety.033 shows how many such sinks exist. A key or passphrase in Swag
+  Vault is a byte slice that can be logged, formatted, compared with an early-exit loop, or
+  copied into storage that is never wiped.
+- Proposed contract: two qualifiers tracked by the type checker and erased at code generation.
+  Untrusted: produced by decoding external input, rejected at declared sinks until it passes a
+  validating function. Secret: rejected by logging, formatting and ordinary comparison, copyable
+  only into storage that is wiped on drop.
+- Decisions: qualifier, `Swag.Strict` wrapper types, or attributes on parameters; where the
+  sources and sinks are declared; how a secret-dependent branch is treated.
+- Next: prototype with library wrapper types only, on one binary decoder under `bin/std` and on
+  Swag Vault's key handling, to learn how far existing strict aliases go before proposing a
+  language qualifier.
+- Done when: an unvalidated external length cannot reach an allocation size or a raw view, and
+  a secret cannot reach a log or a format call, both as compile errors.
+- Related: compiler.safety.033, compiler.safety.010, language.design.053.
+
+### language.design.074 — An allocation's lifetime is unrelated to the scope that owns its allocator
+
+- Evidence: the allocator is carried by the context, and each allocation is released
+  individually; use-after-free is proven per pointer and per path. Storage released all at once —
+  a frame arena, a parse tree, a per-request pool — still gets the per-pointer treatment or
+  none.
+- Proposed contract: an allocation scope whose results are views of that scope. Everything
+  allocated in it is borrowed from it under the existing escape rule and released when it ends,
+  so no individual release exists to get wrong.
+- Next: write a parse-and-discard workload both ways with the current allocators and check
+  whether the escape rule already rejects a pointer leaving a block-local arena when the arena is
+  an ordinary local owner. Specify syntax only for what that experiment cannot express.
+- Done when: a pointer into a scoped arena cannot outlive the scope, with no annotation on the
+  allocation sites, or the experiment shows the existing rules already give that.
+- Related: language.design.070.

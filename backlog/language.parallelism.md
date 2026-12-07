@@ -346,4 +346,20 @@ of simplicity when every useful helper needs an unchecked contract.
   hidden aliases, escaped borrows and cross-module global writes without optional analysis.
   Until then the capture list states intent rather than proving race freedom.
 - Related: compiler.safety.033, compiler.safety.007, compiler.safety.034,
-  language.parallelism.001.
+  language.parallelism.001, language.design.070, language.design.071.
+
+### language.parallelism.016 — Lock order is a convention the compiler does not check
+
+- Evidence: the progression table in language.parallelism.001 lists ranked locks as preventing
+  acquisition cycles "only while all acquisitions obey the declared order", and notes that
+  nothing declares one yet.
+- Proposed contract: a lock declares a rank as part of its type or declaration. A function's
+  inferred effects (language.design.071) include the highest rank it may hold and the ranks it
+  may acquire; acquiring a rank not above the ones held is a compile error. Locks without a
+  rank keep today's behaviour.
+- Next: assign ranks by hand to the runtime's own locks and the `std/core` ones, and check on
+  paper whether any existing acquisition path violates them. Then prototype the check for
+  direct calls only.
+- Done when: an out-of-order acquisition between two ranked locks is rejected at compile time
+  with both acquisition sites, across direct calls.
+- Related: language.parallelism.001, language.design.071.

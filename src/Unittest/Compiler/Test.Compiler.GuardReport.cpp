@@ -19,9 +19,10 @@ namespace
     // guard on, so the outcome does not depend on the build configuration. A struct received by
     // value registers a borrow that only a callee able to write can observe: 'half' is pure, so
     // 'viaPure' registers nothing, while 'bump' writes a global and 'viaWriter' keeps its borrow.
-    // At a call, nothing can write a constant or the temporary another call returned, so
-    // 'viaConstant' and 'viaResult' register no borrow. Neither does 'viaLocal', whose local is
-    // named by this function alone; 'viaExposed' hands the address of its local out first.
+    // At a call, nothing can write a constant, so 'viaConstant' registers no borrow, while the
+    // callee of 'viaResult' could have published its return storage. 'viaLocal' registers none
+    // either: its local is named by this function alone; 'viaExposed' hands the address of its
+    // local out first.
     constexpr std::string_view GUARD_REPORT_SOURCE = R"(#global private
 
 #[Swag.Safety(.BoundCheck, true)]
@@ -200,9 +201,9 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         !listsGuard(sites.output, "value-borrow", "viaWriter") ||
         listsGuard(sites.output, "value-borrow", "viaPure") ||
         !listsGuard(sites.output, "value-borrow", "viaExposed") ||
+        !listsGuard(sites.output, "value-borrow", "viaResult") ||
         listsGuard(sites.output, "value-borrow", "viaLocal") ||
         listsGuard(sites.output, "value-borrow", "viaConstant") ||
-        listsGuard(sites.output, "value-borrow", "viaResult") ||
         sites.output.find("guard_report.swg:4:") == std::string::npos ||
         sites.output.find("Runtime guards:") == std::string::npos)
     {

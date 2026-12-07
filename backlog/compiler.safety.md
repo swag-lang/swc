@@ -308,8 +308,8 @@ is the current scorecard.
   cache, so the verdict does not depend on the build. Two proofs it exposed are in place: a
   register-register compare decides a later compare of the same two values on a dominated path,
   and an incoming argument copied in the entry block is no longer treated as frame-derived when
-  value-borrow calls take its address. `std/core` built `release-safe` is at 14,381 sites
-  (8,417 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
+  value-borrow calls take its address. `std/core` built `release-safe` is at 14,853 sites
+  (8,889 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
@@ -355,18 +355,24 @@ is the current scorecard.
   callee at entry, so that either side built without the guard is still covered. Before any
   proof at the call, the 9,986 `value-borrow` sites of `std/core` built `release-safe` split
   into about 5,700 write checks, 3,200 registrations at a call and 1,250 at a callee's entry.
-- Proven at the call, registering nothing there: an argument that is a compile-time constant,
-  the temporary a call returned, or a local or by-value parameter (or a field path through
-  struct values) that the function exposes to nothing. The exposure scan accounts for a name
-  passed by value, a scalar field read or written, a whole copy, and the count and element
-  reads of a slice or string; every other use exposes the variable, as do closures, inline
-  expansions and returned locals. `std/core` is at 8,417 `value-borrow` sites.
-- Next: widen the scan where it gives up most often: a value under a cast, a method receiver
-  taken by value, an inline argument, array elements, intrinsics that only read. Once the
-  unproven remainder is small, an unproven site copies into a temporary of the call and is
-  reported (compiler.safety.036): no borrow is registered anywhere, and the write checks,
-  more than half of the class, go with the registry. Decide what an exported function entered
-  from foreign code keeps.
+- Proven at the call, registering nothing there: an argument built blind, that is a
+  compile-time constant of the parameter's own type, and a local or by-value parameter (or a
+  field path through struct values) that the function exposes to nothing. A local qualifies
+  only when its type has no lifecycle hook and its initializer is blind too (none, a constant
+  of its type, a plain copy): a hook, an implicit `opSet` and a callee writing its return
+  storage all receive the address and can publish it, which
+  `bin/unittests/native/functions/value_borrow_edges.swg` requires to stay detected. The
+  exposure scan accounts for a name passed by value, a scalar field read or written, a whole
+  copy, and the count and element reads of a slice or string; every other use exposes the
+  variable, as do closures, inline expansions and returned locals. `std/core` is at 8,889
+  `value-borrow` sites.
+- Next: a summary saying a function does not expose its return storage, so a local
+  initialized by a call qualifies; that is the largest group left. Then widen the scan where
+  it gives up most often: a value under a cast, a method receiver taken by value, an inline
+  argument, array elements, intrinsics that only read. Once the unproven remainder is small,
+  an unproven site copies into a temporary of the call and is reported (compiler.safety.036):
+  no borrow is registered anywhere, and the write checks, more than half of the class, go
+  with the registry. Decide what an exported function entered from foreign code keeps.
 - Done when: a value argument is either proven stable or copied, in every configuration, the
   `.ValueBorrow` registry is no longer needed for sites the compiler classified, and the
   reference states the rule beside the borrow rules.

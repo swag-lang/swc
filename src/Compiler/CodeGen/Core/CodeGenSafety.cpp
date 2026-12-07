@@ -382,6 +382,7 @@ namespace
         std::vector<Visit>                        visits;
         RefSet<AstNodeRef>                        valueArguments;
         std::unordered_set<const SymbolVariable*> exposed;
+        std::unordered_set<const SymbolVariable*> blindLocals;
         bool                                      ready = false;
     };
 
@@ -405,6 +406,12 @@ namespace
         if (!symVar || symVar->hasGlobalStorage() || symVar->isClosureCapture() || symVar->hasExtraFlag(SymbolVariableFlagsE::RetVal))
             return nullptr;
         if (!symVar->hasExtraFlag(SymbolVariableFlagsE::FunctionLocal) && !symVar->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+            return nullptr;
+
+        // A parameter of an inlined callee names the caller's expression, not storage a
+        // caller of this function vouched for.
+        const auto& params = codeGen.function().parameters();
+        if (symVar->hasExtraFlag(SymbolVariableFlagsE::Parameter) && std::ranges::find(params, symVar) == params.end())
             return nullptr;
         if (!CodeGenSafety::isBorrowedValueType(codeGen, symVar->typeRef()))
             return nullptr;
@@ -440,6 +447,28 @@ namespace
         }
 
         return privateStorageCandidate(codeGen, ref);
+    }
+
+    // Whether 'ref' lays its value down without running code that receives the address of
+    // the storage it is built in. A lifecycle hook and an implicit 'opSet' receive that
+    // address as their instance, and a callee receives its return storage: any of them can
+    // publish it. Constant data is built blind; so is a plain copy of an existing value,
+    // which 'allowCopy' admits where the value gets storage of its own.
+    bool isAddressBlindValue(CodeGen& codeGen, AstNodeRef ref, TypeRef targetTypeRef, bool allowCopy)
+    {
+        ref = stripParens(codeGen, ref);
+        if (ref.isInvalid() || SemaHelpers::typeHasLifecycle(codeGen.ctx(), targetTypeRef))
+            return false;
+
+        const TypeRef storedTypeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+        if (storedTypeRef.isInvalid() || &codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), storedTypeRef) != &codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), targetTypeRef))
+            return false;
+
+        if (codeGen.sema().viewTypeConstant(ref).hasConstant())
+            return true;
+
+        const AstNode& node = codeGen.node(ref);
+        return allowCopy && (node.is(AstNodeId::Identifier) || node.is(AstNodeId::MemberAccessExpr));
     }
 
     void collectValueArguments(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef callRef)
@@ -617,6 +646,15 @@ namespace
 
             collectValueArguments(codeGen, exposure, ref);
 
+            if (node.is(AstNodeId::SingleVarDecl))
+            {
+                const Symbol*    declared = codeGen.viewSymbol(ref).sym();
+                const auto*      declVar  = declared ? declared->safeCast<SymbolVariable>() : nullptr;
+                const AstNodeRef initRef  = node.cast<AstSingleVarDecl>().nodeInitRef;
+                if (declVar && (initRef.isValid() ? isAddressBlindValue(codeGen, initRef, declVar->typeRef(), true) : !SemaHelpers::typeHasLifecycle(codeGen.ctx(), declVar->typeRef())))
+                    exposure.blindLocals.insert(declVar);
+            }
+
             children.clear();
             node.collectChildrenFromAst(children, codeGen.ast());
             for (const AstNodeRef child : children)
@@ -637,38 +675,25 @@ namespace
     }
 
     // The stability of a value argument is proven, and its borrow not registered, when no code
-    // can write the storage the parameter borrows while the call runs. A compile-time constant
-    // lives in constant data. The value a call returns lives in a temporary made for this
-    // argument alone, unless the call hands back a reference to storage that already existed.
-    // A local or a by-value parameter, or a field of one, is storage only this function names
-    // when the function exposes it to nothing; a by-value parameter then inherits what its
-    // own caller proved or registered.
-    bool isUnwritableArgumentStorage(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef bodyRef, AstNodeRef argRef)
+    // can write the storage the parameter borrows while the call runs. That holds for a value
+    // built blind for this argument, and for a local or a by-value parameter, or a field of
+    // one, that the function exposes to nothing: a local must have been built blind as well,
+    // and a by-value parameter inherits what the caller of this function proved or registered.
+    bool isUnwritableArgumentStorage(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef bodyRef, AstNodeRef argRef, TypeRef borrowTypeRef)
     {
         const AstNodeRef ref = stripParens(codeGen, argRef);
         if (ref.isInvalid())
             return false;
 
-        if (codeGen.sema().viewTypeConstant(ref).hasConstant())
-            return true;
+        const SymbolVariable* root = privateStorageRoot(codeGen, ref);
+        if (!root)
+            return isAddressBlindValue(codeGen, ref, borrowTypeRef, false);
 
-        if (const SymbolVariable* root = privateStorageRoot(codeGen, ref))
-        {
-            if (!exposure.ready)
-                buildStorageExposure(codeGen, exposure, bodyRef);
-            return !exposure.exposed.contains(root);
-        }
-
-        const AstNode& node = codeGen.node(ref);
-        if (!node.is(AstNodeId::CallExpr) && !node.is(AstNodeId::IntrinsicCallExpr))
+        if (!exposure.ready)
+            buildStorageExposure(codeGen, exposure, bodyRef);
+        if (!root->hasExtraFlag(SymbolVariableFlagsE::Parameter) && !exposure.blindLocals.contains(root))
             return false;
-
-        const TypeRef storedTypeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
-        if (storedTypeRef.isInvalid())
-            return false;
-
-        const TypeInfo& storedType = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), storedTypeRef);
-        return !storedType.isReference() && !storedType.isAnyPointer();
+        return !exposure.exposed.contains(root);
     }
 }
 
@@ -783,7 +808,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                     if (!abi.isIndirect || abi.needsIndirectCopy)
                         continue;
 
-                    if (isUnwritableArgumentStorage(codeGen, exposure, bodyRef, args[i].argRef))
+                    if (isUnwritableArgumentStorage(codeGen, exposure, bodyRef, args[i].argRef, borrowType))
                         continue;
 
                     frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));

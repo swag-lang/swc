@@ -132,3 +132,75 @@ func gatherEight(table: [*] const s32, indices: #simd [8] u32)->S32x8 => Swag.ve
     let r     = cast([8] s32, gatherEight(table.buffer, indices))
     for i in 8 { Swag.require(r[i] == table[lanes[i]]); }
 }
+
+// A loop that keeps 256-bit and 128-bit splats alive across a row loop makes the register
+// allocator break a copy cycle between vector registers. The exchange must move all 32 bytes.
+#[Swag.Inline]
+func roundRow(samples, rounding, maxima: S16x16, shift: u32)->S16x16
+{
+    let rounded = Swag.vecSatAdd(samples, rounding) >> shift
+    return Swag.max(Swag.min(rounded, maxima), Swag.vecSplatWide(0_s16))
+}
+
+#[Swag.Inline]
+func roundRow(samples, rounding, maxima: #simd [8] s16, shift: u32)->#simd [8] s16
+{
+    let rounded = Swag.vecSatAdd(samples, rounding) >> shift
+    return Swag.max(Swag.min(rounded, maxima), Swag.vecSplat(0_s16))
+}
+
+#[Swag.NoInline]
+func combineRows(first, second: [*] const s16, out: [*] s16, count, rows, shift: u32, maximum, offset: s32)
+{
+    let maxima       = Swag.vecSplat(cast(s16, maximum))
+    let maximaWide   = Swag.vecSplatWide(cast(s16, maximum))
+    let rounding     = Swag.vecSplat(cast(s16, offset))
+    let roundingWide = Swag.vecSplatWide(cast(s16, offset))
+    var target       = out
+    var a            = first
+    var b            = second
+    for rows
+    {
+        var column = 0_u32
+        while column + 16 <= count
+        {
+            let sum = Swag.vecSatAdd(cast([*] const S16x16, a + column)[0], cast([*] const S16x16, b + column)[0])
+            cast([*] S16x16, target + column)[0] = roundRow(sum, roundingWide, maximaWide, shift)
+            column += 16
+        }
+
+        if column + 8 <= count
+        {
+            let sum = Swag.vecSatAdd(cast([*] const #simd [8] s16, a + column)[0], cast([*] const #simd [8] s16, b + column)[0])
+            cast([*] #simd [8] s16, target + column)[0] = roundRow(sum, rounding, maxima, shift)
+            column += 8
+        }
+
+        while column < count
+        {
+            target[column] = cast(s16, Swag.min(Swag.max((cast(s32, a[column]) + b[column] + offset) >> shift, 0), maximum))
+            column         += 1
+        }
+
+        target += count
+        a      += count
+        b      += count
+    }
+}
+
+#test
+{
+    var first, second, out: [96] s16
+    for i in 96
+    {
+        first[i]  = cast(s16, cast(s32, (i * 40503) & 0x3FFF) - 2000)
+        second[i] = cast(s16, cast(s32, (i * 30011) & 0x3FFF) - 1000)
+    }
+
+    combineRows(first.buffer, second.buffer, out.buffer, 24, 4, 5, 1023, 19)
+    for i in 96
+    {
+        let expected = Swag.min(Swag.max((cast(s32, first[i]) + second[i] + 19) >> 5, 0), 1023)
+        Swag.require(out[i] == cast(s16, expected))
+    }
+}

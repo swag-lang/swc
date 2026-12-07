@@ -47,6 +47,7 @@ void IdentifierManager::setup(const TaskContext& ctx)
         {.name = PredefinedName::Commutative, .str = "Commutative"},
         {.name = PredefinedName::Operators, .str = "Operators"},
         {.name = PredefinedName::OperatorIgnore, .str = "OperatorIgnore"},
+        {.name = PredefinedName::Owns, .str = "Owns"},
         {.name = PredefinedName::CalleeReturn, .str = "CalleeReturn"},
         {.name = PredefinedName::NoReturn, .str = "NoReturn"},
         {.name = PredefinedName::Foreign, .str = "Foreign"},

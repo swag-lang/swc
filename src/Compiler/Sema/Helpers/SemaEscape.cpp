@@ -437,13 +437,15 @@ namespace
 
     // A block pointer ('[*] T') inside an owner denotes a buffer released with that owner.
     // Plain '*T' fields may be back-references to parents or callback targets; rooting
-    // those at the holder would invent ownership and report nonexistent borrows.
-    bool isOwnedPayloadCarrier(Sema& sema, TypeRef typeRef)
+    // those at the holder would invent ownership and report nonexistent borrows. Such a
+    // field is an owner only when its declaration says so with 'Swag.Owns'.
+    bool isOwnedPayloadCarrier(Sema& sema, TypeRef typeRef, const SymbolVariable* field = nullptr)
     {
         if (!typeRef.isValid())
             return false;
 
-        return sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef).isBlockPointer();
+        const TypeInfo& type = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef);
+        return type.isBlockPointer() || (field && type.isAnyPointer() && field->attributes().hasRtFlag(RtAttributeFlagsE::Owns));
     }
 
     // Find the owner whose payload a carrier expression addresses. Reads borrow that
@@ -508,7 +510,7 @@ namespace
         // use the expression type only when the field symbol is unavailable.
         const SymbolVariable* memberField   = identifierVariable(sema, resolvedRef);
         const TypeRef         memberTypeRef = memberField ? memberField->typeRef() : expressionTypeRef(sema, resolvedRef);
-        if (!isOwnedPayloadCarrier(sema, memberTypeRef))
+        if (!isOwnedPayloadCarrier(sema, memberTypeRef, memberField))
             return nullptr;
 
         // The value the member was read out of, seen through the pointer or reference
@@ -1761,9 +1763,6 @@ namespace
     // them. Collection copy hooks use this boundary to retain and copy the old buffer.
     void detachReplacedOwnedPayloadViews(Sema& sema, const SemaEscapeProjection& rawProjection, TypeRef targetTypeRef)
     {
-        if (!isOwnedPayloadCarrier(sema, targetTypeRef) && !hasOwningLifecycle(sema, targetTypeRef))
-            return;
-
         SemaEscapeProjection replaced = rawProjection;
         normalizeProjectionRoot(sema, replaced);
         if (!replaced.root || replaced.components.empty())
@@ -1771,6 +1770,8 @@ namespace
 
         const SymbolVariable* replacedField = firstProjectionField(replaced);
         if (!replacedField)
+            return;
+        if (!isOwnedPayloadCarrier(sema, targetTypeRef, replacedField) && !hasOwningLifecycle(sema, targetTypeRef))
             return;
 
         SmallVector<const SymbolVariable*> detachedViews;

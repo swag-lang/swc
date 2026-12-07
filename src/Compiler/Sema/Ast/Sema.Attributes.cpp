@@ -161,6 +161,7 @@ namespace
             {.name = IdentifierManager::PredefinedName::NoDoc, .flag = RtAttributeFlagsE::NoDoc},
             {.name = IdentifierManager::PredefinedName::Strict, .flag = RtAttributeFlagsE::Strict},
             {.name = IdentifierManager::PredefinedName::OperatorIgnore, .flag = RtAttributeFlagsE::OperatorIgnore},
+            {.name = IdentifierManager::PredefinedName::Owns, .flag = RtAttributeFlagsE::Owns},
         };
 
         for (const auto& mapping : PREDEFINED_RT_FLAGS)

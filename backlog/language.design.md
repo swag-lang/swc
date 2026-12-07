@@ -549,19 +549,31 @@ buys a proof nothing can infer.
 - Evidence: the ownership analysis deliberately does not treat a plain `*T` field as owning,
   because parent and callback back-references have the same type (language.parallelism.015,
   linked-storage gap). The heap-side gaps listed in [compiler.safety.md](compiler.safety.md)
-  begin with "the shape nothing marks as an owner at all".
-- Proposed contract: one owning-pointer spelling, distinct from the borrowing `*T`. An owning
-  pointer is not copyable, is released exactly once, and makes its pointee part of its holder for
-  escape, invalidation and drop-order analysis. A plain `*T` keeps today's meaning.
-- Decisions: keyword, attribute on the field, or a `Swag.Strict`-style library type the compiler
-  recognises — the header of this file asks for a concrete gain before new syntax, and the gain
-  here is a proof, not a spelling. Whether an owning pointer names its allocator.
-- Next: inventory pointer fields in `bin/std/modules/core` as owning, borrowing or ambiguous.
-  If owning fields are a clear minority with a regular shape, prototype the marker on the
-  `Swag.TaskGroup` block list and on one linked container, with the non-owned parent pointer as
-  the negative case.
+  begin with "the shape nothing marks as an owner at all". `bin/std/modules/core` declares 113
+  pointer fields outside its tests. About 20 own their pointee, in two regular shapes: a buffer
+  beside a capacity (`String.buffer`, `Array.buffer`, `BitArray.buffer`, `HashTable.table`,
+  `HashSet.table`, `ConcatBufferBucket.data`), already owned as `[*] T`, and the head or link
+  of a chain (`List.head`, `ListEntry.next`, `ConcatBuffer.firstBucket`,
+  `ConcatBufferBucket.next`, `Deflate.state`, `MountPrivacy.reader`, `Event.state`). The rest
+  are back-references and cursors (`List.tail`, `ListEntry.prev`, every `Reversed*.source`,
+  `ConcatBuffer.curBucket`), views over storage owned elsewhere, and about 25 opaque `*void`
+  native handles.
+- Contract in place: `#[Swag.Owns]` on a pointer field makes it an owned payload of a struct
+  that has a lifecycle of its own. A pointer read out of the field roots at the holder, and a
+  method that releases or replaces the pointee invalidates it (`sanity_err_borrow_invalidated`);
+  an unmarked `*T` keeps today's meaning and stays silent.
+  [owns_pointer.swg](../bin/unittests/sanity/owns_pointer.swg) holds both cases.
+- Decisions: whether the marker stays an attribute or becomes a type spelling once it has
+  users. Whether an owning pointer names its allocator. Whether a marked field may be copied
+  out into another owner without `#move`.
+- Next: mark the chain owners of `core` (`List`, `ConcatBuffer`) and the `Swag.TaskGroup`
+  block list, and fix what the proofs then report. Let the backend field checks see a marked
+  field of a struct that has its own drop, which they skip today, so a double release and a
+  read after a freed field are reported too. Report an owner dropped without releasing a
+  marked field: no leak diagnostic exists yet. Check the marker survives module API export.
 - Done when: a child reached only through a marked pointer is visible to use-after-free,
-  double-release and escape analysis, and the unmarked back-reference case stays silent.
+  double-release and escape analysis, the chain containers of `core` are marked, and the
+  unmarked back-reference case stays silent.
 - Related: language.parallelism.015, language.design.057, language.design.074.
 
 ### language.design.071 — What a function does besides returning is visible only to the analysis

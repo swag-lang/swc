@@ -113,6 +113,7 @@ them explicitly for tests that need a GPU, a native window, or another host reso
 |---|---|
 | 'Operators(operators: string...)' | Generate selected structural operators |
 | 'OperatorIgnore()' | Exclude one field from generated operators |
+| 'Owns()' | State that a pointer field owns what it points to |
 | 'Commutative(operators: Operator...)' | Allow selected binary overloads with the receiver on the right |
 | 'FullInit()' | Assert complete initialization for an opaque 'opSet' body the compiler cannot inspect |
 | 'Incomplete()' | Document that an enum's declared values are not the full set |

@@ -205,6 +205,25 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr OperatorIgnore()
 
+    // States that a pointer field owns what it points to.
+    //
+    // A plain `*T` field says nothing about ownership: it may just as well be a back-reference
+    // to a parent or a callback target. A field marked with this attribute holds an allocation
+    // that lives and dies with the struct, exactly like a `[*] T` buffer does. A pointer read
+    // out of it is a view of the struct, and the compiler rejects a use of that view after a
+    // call that released or replaced the allocation.
+    // ```swag
+    // struct Tree
+    // {
+    //     #[Swag.Owns]
+    //     root:   *Node    // released by the tree
+    //     parent: *Tree    // a back-reference, not owned
+    // }
+    // ```
+    // The struct must own a lifecycle of its own, such as an `opDrop`.
+    #[AttrUsage(AttributeUsage.StructVariable)]
+    attr Owns()
+
     // Makes a 'return' in the macro or mixin leave the macro itself rather than its caller.
     #[AttrUsage(AttributeUsage.Function)]
     attr CalleeReturn()

@@ -104,6 +104,7 @@ public:
         Commutative,
         Operators,
         OperatorIgnore,
+        Owns,
         CalleeReturn,
         NoReturn,
         Foreign,

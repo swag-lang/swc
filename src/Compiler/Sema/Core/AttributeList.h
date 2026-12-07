@@ -51,6 +51,7 @@ enum class RtAttributeFlagsE : uint64_t
     Signal         = 1ull << 31,
     Incomplete     = 1ull << 32,
     Named          = 1ull << 33,
+    Owns           = 1ull << 34,
 };
 using RtAttributeFlags = EnumFlags<RtAttributeFlagsE>;
 

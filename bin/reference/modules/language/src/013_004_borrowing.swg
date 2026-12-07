@@ -201,6 +201,30 @@ globals alone — but growing a global container moves the very bytes a view was
 exactly like growing a local one, and both are rejected. What is judged is one function
 body at a time: a global changed by some other function, while a view taken here is still
 live, is beyond what the compiler can see, and it stays silent rather than guess.
+
+## Saying Which Pointer Owns
+
+What a value owns is read from its fields. A '[*] T' buffer inside a type with a lifecycle
+of its own — an 'opDrop', say — is owned storage. A plain '*T' field is not: nothing tells
+a child node from a back-reference to a parent or a callback target, and treating every
+pointer as an owner would report borrows that do not exist.
+
+'#[Swag.Owns]' on the field removes the doubt. The pointee then lives and dies with the
+struct exactly like a buffer does, and a pointer read out of the field is a view that a
+releasing or replacing method invalidates.
+
+```swag
+struct Tree
+{
+    #[Swag.Owns]
+    root:   *Node      // Released by the tree
+    parent: *Tree      // A back-reference: not owned, never invalidated
+}
+
+let node = tree.root
+tree.clear()           // Error: 'clear' releases what 'root' owns...
+Console.print(node.value)   // ...and this reads it
+```
 */
 
 /**

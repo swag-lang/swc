@@ -504,21 +504,27 @@ impl Decoder
             return false
         }
 
-        let currentZ   = .zScan[.blockIndex(xCurr, yCurr)]
-        let neighbourZ = .zScan[.blockIndex(xNb, yNb)]
-        if neighbourZ > currentZ
+        // The z-order grows with each coordinate, so a neighbour above or to the left, or both,
+        // always comes first: only one above and to the right, or below and to the left, asks.
+        if xNb > xCurr or yNb > yCurr
         {
-            return false
+            let currentZ   = .zScan[.blockIndex(xCurr, yCurr)]
+            let neighbourZ = .zScan[.blockIndex(xNb, yNb)]
+            if neighbourZ > currentZ
+            {
+                return false
+            }
         }
 
         // Most neighbours lie in the coding tree block of the current position, which is in one
         // tile and one slice.
-        let currentRs   = .ctbAddressRs(xCurr, yCurr)
-        let neighbourRs = .ctbAddressRs(xNb, yNb)
-        if currentRs == neighbourRs
+        if (cast(u32, (xCurr ^ xNb) | (yCurr ^ yNb)) >> sps.ctbLog2Size) == 0
         {
             return true
         }
+
+        let currentRs   = .ctbAddressRs(xCurr, yCurr)
+        let neighbourRs = .ctbAddressRs(xNb, yNb)
 
         if .tileId[.ctbRsToTs[currentRs]] != .tileId[.ctbRsToTs[neighbourRs]]
         {

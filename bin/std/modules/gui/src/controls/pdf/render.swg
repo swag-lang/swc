@@ -120,7 +120,7 @@ internal enum TextBoundsMode
     Measure  // Reject offscreen runs before recording the first tile at a new scale.
 }
 
-private impl TextPaintBounds
+impl TextPaintBounds
 {
     mtd const placement(base: Transform2)->Transform2
     {
@@ -129,7 +129,7 @@ private impl TextPaintBounds
         return transform
     }
 
-    mtd set(rect: Math.Rectangle, transform: Transform2, horizontalScale: f32)
+    private mtd set(rect: Math.Rectangle, transform: Transform2, horizontalScale: f32)
     {
         .rect            = rect
         .snapOrigin      = {transform.tx, transform.ty}
@@ -137,7 +137,7 @@ private impl TextPaintBounds
         .known           = Math.isFinite(rect.x) and Math.isFinite(rect.y) and Math.isFinite(rect.width) and Math.isFinite(rect.height)
     }
 
-    mtd record(vertices: [..] const VertexLayout, transform: Transform2, horizontalScale: f32)
+    private mtd record(vertices: [..] const VertexLayout, transform: Transform2, horizontalScale: f32)
     {
         // Translation-only text can snap differently when the origin moves.
         if transform.isTranslationOnly()
@@ -914,7 +914,7 @@ internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
 //
 // Fills cache their tessellation inside the page items, which is what makes drawing the same
 // page again cheap. The caller owns the painter's transform state and restores it afterwards.
-internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached) fail
+internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null) fail
 {
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
@@ -973,12 +973,27 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         repainted.inflate(2 / density)
     }
 
+    var pending:  TilePaintSelection = {}
     var measured: MeasuredText
-    for itemIndex in page.items.count
+    if let selected = selection
     {
+        pending = deref selected
+    }
+
+    let count = selection ? pending.count() : page.items.count
+    for ordinal in count
+    {
+        var itemIndex = ordinal
+        var slot      = textureIndex
+        if selection
+        {
+            let mark = pending.take()
+            itemIndex = mark.index
+            slot      = mark.textureSlot
+        }
+
         let item       = page.itemAt(itemIndex)
         let hasTexture = item.kind == .Image or item.hasMask
-        let slot       = textureIndex
         textureIndex  += cast(u64, hasTexture)
         measured.font  = null
         var recorded: maybe *TextPaintBounds

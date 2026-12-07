@@ -19,6 +19,7 @@ struct PdfResidentPage
 
     fonts:       Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
     tiles:       ViewportTileCache!{PdfPageTile}
+    paintIndex:  Pdf.TilePaintIndex
     tileDensity: f32
     tileFlatten: f32
 
@@ -272,7 +273,7 @@ impl PdfPageCache
         var result = 0_u64
         for page in .pages
         {
-            result += page!.bytes + page.fonts.textBounds.capacity * #sizeof(Pdf.TextPaintBounds)
+            result += page!.bytes + page.fonts.textBounds.capacity * #sizeof(Pdf.TextPaintBounds) + page.paintIndex.memoryUsage()
         }
 
         return result

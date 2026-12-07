@@ -471,6 +471,7 @@ struct TaskGroup
     inlinedUsed: u32
 
     // Blocks holding the children beyond the inline storage, most recent first.
+    #[Swag.Owns]
     blocks: maybe *GroupBlock
 
     // Children spawned into this group.

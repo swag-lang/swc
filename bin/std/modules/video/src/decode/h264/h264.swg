@@ -455,9 +455,12 @@ impl Decoder
                 return try .decodeSeparatePlanes()
             }
 
-            let parallelOrdered = .inlineRecon and .pictureSlices.count > 1 and Swag.workerCount() > 1
+            // With other pictures in flight, every row publishes its metadata as it is parsed
+            // and a B slice waits for the co-located row it reads rather than for the whole
+            // reference, so a B picture runs a few rows behind the P picture after it.
+            let parallelOrdered = .inlineRecon and Swag.workerCount() > 1
             var needsParseWait  = false
-            if .inlineRecon and .pictureSlices.count == 1
+            if .inlineRecon and not parallelOrdered and .pictureSlices.count == 1
             {
                 let slice = ref .pictureSlices[0]
                 if slice.header.type == SliceTypeB

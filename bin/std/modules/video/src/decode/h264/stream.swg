@@ -140,7 +140,12 @@ impl AvcStream
             .annexPpsEpoch[lane] = 0
         }
 
-        .laneCount = Math.max(1_u32, Math.min(Swag.workerCount(), AvcMaxFrameThreads))
+        // A frame thread is its own thread, outside the job pool, and the thread that asked for
+        // a picture only waits for one. A lane that waits for rows of its reference uses no
+        // processor either, so two lanes more than the job workers keep every processor busy
+        // on a stream whose B pictures wait for the P picture after them.
+        let wantedLanes = Swag.workerCount() > 1 ? Swag.workerCount() + 2 : 1_u32
+        .laneCount = Math.min(wantedLanes, AvcMaxFrameThreads)
         let sps = .decoders[0].firstSps()
         if not sps
         {

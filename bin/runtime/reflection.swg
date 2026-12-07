@@ -156,9 +156,9 @@ namespace Swag
             pointedType: maybe *const TypeInfo          // Type of the value
             value:       maybe *const void              // Pointer to the constant value
             attributes:  maybe [..] const Attribute     // Associated attributes
-            offset:      u32                       // Offset, in bytes
-            crc:         u32                       // Unique CRC
-            flags:       TypeValueFlags            // Associated flags
+            offset:      u32                            // Offset, in bytes
+            crc:         u32                            // Unique CRC
+            flags:       TypeValueFlags                 // Associated flags
             padding:     u32
         }
     }
@@ -172,8 +172,8 @@ namespace Swag
     {
         public
         {
-            fullname:    maybe string             // The full scoped name of the type
-            name:        maybe string             // The unscoped name
+            fullname:    maybe string        // The full scoped name of the type
+            name:        maybe string        // The unscoped name
             sizeof:      u32                 // Size in bytes
             crc:         u32                 // Stable type hash; collisions are possible
             flags = TypeInfoFlags.Zero       // Some additional flags
@@ -224,7 +224,7 @@ namespace Swag
     {
         public
         {
-            type:        *const TypeInfo      // Type of the complete object
+            type:        *const TypeInfo           // Type of the complete object
             offset:      u64     // Byte offset of the slot from the complete object
             runtimeType: maybe *const TypeInfo     // Sealed self reference for a compiler-emitted type descriptor; otherwise null
         }
@@ -235,11 +235,11 @@ namespace Swag
         public
         {
             using base:   TypeInfo
-            opInit:       maybe func(maybe *void)                   // Initialization hook; null when zero-initialization suffices or explicit initialization is required
-            opDrop:       maybe func(maybe *void)                   // Pointer to the function to drop an instance of that struct
-            opPostCopy:   maybe func(maybe *void)                   // Pointer to the function to call after a copy
-            opPostMove:   maybe func(maybe *void)                   // Pointer to the function to call after a move
-            structName:   maybe string                           // User name of the struct
+            opInit:       maybe func(maybe *void)                // Initialization hook; null when zero-initialization suffices or explicit initialization is required
+            opDrop:       maybe func(maybe *void)                // Pointer to the function to drop an instance of that struct
+            opPostCopy:   maybe func(maybe *void)                // Pointer to the function to call after a copy
+            opPostMove:   maybe func(maybe *void)                // Pointer to the function to call after a move
+            structName:   maybe string     // User name of the struct
             fromGeneric:  maybe *const TypeInfo                  // If it comes from a generic instantiation, this is the original generic struct
             generics:     maybe [..] const TypeValue             // Generic parameters
             fields:       maybe [..] const TypeValue             // All the fields

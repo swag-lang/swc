@@ -751,7 +751,9 @@ private impl Ac3Codec
     #[Swag.Inline]
     mtd synthesizeBlock(bsi: *const Ac3Bsi, blockSwitch: *const ([MaxFullBandwidthChannels] bool), coefficients: [*] const f64, destination: [*] s16, channels: u32)
     {
-        if channels == 2 and not (deref blockSwitch)[0] and (bsi.nfchans < 2 or not (deref blockSwitch)[1])
+        if channels == 2 and
+           not (deref blockSwitch)[0] and
+           (bsi.nfchans < 2 or not (deref blockSwitch)[1])
         {
             if bsi.acmod == 2
             {

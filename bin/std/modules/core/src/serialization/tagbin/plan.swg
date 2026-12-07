@@ -19,9 +19,9 @@ public struct TagBinPlanField
 {
     public
     {
-        value:      Swag.TypeValue           // Reflected field metadata used by the direct backend.
-        id:         u32                      // Stable nonzero field identifier written on the wire.
-        compressed: bool                     // Whether compression is requested by an attribute.
+        value:      Swag.TypeValue          // Reflected field metadata used by the direct backend.
+        id:         u32                     // Stable nonzero field identifier written on the wire.
+        compressed: bool                    // Whether compression is requested by an attribute.
         writeKind:  TagBinPlanWriteKind     // A direct scalar/blob encoding supported by the typed writer.
     }
 }
@@ -33,13 +33,13 @@ public struct TagBinPlan
     public
     {
         structType:          maybe *const Swag.TypeInfoStruct     // Reflected record schema that produced this plan.
-        typeId:              Guid128                         // Stable nonzero UUID for the record.
-        version:             u32                             // Schema version written in the document header.
-        fields:              Array!{TagBinPlanField}        // Serialized fields in ascending ID order.
-        idToIndex:           HashTable!{u32, u64}            // Lookup from stable field ID to `fields` index.
-        hasUnknownFields:    bool                            // Whether the schema has an unknown-field sidecar.
-        unknownFieldsOffset: u64                             // Byte offset of that sidecar in the struct.
-        hasISerialize:       bool                            // Whether this record supplies custom serialization.
+        typeId:              Guid128                     // Stable nonzero UUID for the record.
+        version:             u32                         // Schema version written in the document header.
+        fields:              Array!{TagBinPlanField}     // Serialized fields in ascending ID order.
+        idToIndex:           HashTable!{u32, u64}        // Lookup from stable field ID to `fields` index.
+        hasUnknownFields:    bool                        // Whether the schema has an unknown-field sidecar.
+        unknownFieldsOffset: u64                         // Byte offset of that sidecar in the struct.
+        hasISerialize:       bool                        // Whether this record supplies custom serialization.
     }
 }
 

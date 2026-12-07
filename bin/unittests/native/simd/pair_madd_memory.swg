@@ -31,7 +31,7 @@ func filterBeforeStore(input: [*] const Words, destination: [*] Words, weights, 
     {
         for lane in 4
         {
-            let at = lane * 2
+            let at       = lane * 2
             let expected = cast(s32, input[row][at]) * cast(s32, Pattern[at]) +
                            cast(s32, input[row][at + 1]) * cast(s32, Pattern[at + 1])
             Swag.require(output[row][lane] == expected)

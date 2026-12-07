@@ -18,11 +18,11 @@ internal struct OglContext
         hDC:        maybe *const void     // Platform device context.
         hRC:        maybe *const void     // OpenGL rendering context.
         hWnd:       maybe *const void     // Associated drawable, or `null` for an externally supplied context.
-        width:      s32              // Drawable width, in pixels.
-        height:     s32              // Drawable height, in pixels.
-        ownsDC:     bool             // Whether dropping the context must release `hDC`.
-        ownsRC:     bool             // Whether dropping the context must delete `hRC`.
-        ownsWindow: bool             // Whether an off-screen context host belongs to this context.
+        width:      s32                   // Drawable width, in pixels.
+        height:     s32                   // Drawable height, in pixels.
+        ownsDC:     bool                  // Whether dropping the context must release `hDC`.
+        ownsRC:     bool                  // Whether dropping the context must delete `hRC`.
+        ownsWindow: bool                  // Whether an off-screen context host belongs to this context.
     }
 }
 
@@ -63,7 +63,7 @@ impl IRenderer for RenderOgl
         }
 
         let storage = Memory.new!{OglContext}()
-        deref storage     = ogl
+        deref storage = ogl
         .contextCount += 1
         .contexts.add(storage)
         return RenderContext{renderHandle, storage, width, height}

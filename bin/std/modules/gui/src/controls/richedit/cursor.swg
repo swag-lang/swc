@@ -614,7 +614,7 @@ impl RichEditCtrl
                 }
 
                 scanIndex -= 1
-                scanPos = .lines[scanIndex]!.length()
+                scanPos   = .lines[scanIndex]!.length()
             }
         }
 

@@ -214,7 +214,7 @@ impl WasapiCapture
         }
 
         .pendingFrames = frames
-        deref packet       = WasapiCapturePacket{data, frames, flags, devicePosition, timestamp}
+        deref packet   = WasapiCapturePacket{data, frames, flags, devicePosition, timestamp}
         return true
     }
 

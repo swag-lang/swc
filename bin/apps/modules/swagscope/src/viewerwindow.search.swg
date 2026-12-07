@@ -180,15 +180,14 @@ impl ViewerWindow
         {
         case Viewers.Code.Panel as view:      return view.editor.scrollPosition().y > 0
         case Viewers.PlainText.Panel as view: return view.editor.scrollPosition().y > 0
-        default:                            return false
+        default: return false
         }
     }
 
     // Searches the active viewer again for the text of the search box. Filter mode hands the query
-    // to the viewer's filter; otherwise matches come from the viewer or a scan of the file, and
-    // `selectLast` selects the last one instead of the first. `keepPosition` rebuilds results
-    // without moving the viewport.
-    mtd restartSearch(selectLast = false, keepPosition = false)
+    // to the viewer's filter; otherwise matches come from the viewer or a scan of the file.
+    // A restored or scrolled document can rebuild results without moving its viewport.
+    mtd restartSearch(keepPosition = false, direction = 0_s32)
     {
         if .isExploring()
         {
@@ -215,10 +214,10 @@ impl ViewerWindow
         if let comparison = .lineComparison()
         {
             .forgetSearch()
-            .searchComparison   = comparison
-            .searchQuery        = .searchBox.text()
-            .searchSelectLast   = selectLast
-            .searchKeepPosition = keepPosition
+            .searchComparison       = comparison
+            .searchQuery            = .searchBox.text()
+            .searchPendingDirection = direction
+            .searchKeepPosition     = keepPosition
             .searchError.clear()
             if not .searchQuery.isEmpty() and .searchBox.isValid()
             {
@@ -252,12 +251,13 @@ impl ViewerWindow
         }
 
         .forgetSearch()
-        .searchSelectLast   = selectLast
-        .searchKeepPosition = keepPosition
-        .searchQuery        = requestedQuery
-        .searchSpan         = Math.max(.searchQuery.length, 1)
+        .searchPendingDirection = direction
+        .searchKeepPosition     = keepPosition
+        .searchQuery            = requestedQuery
+        .searchSpan             = Math.max(.searchQuery.length, 1)
+        .searchStartedAt        = Time.monotonicMicroseconds()
         .searchError.clear()
-        .refreshSearchReadout()
+        defer .refreshSearchReadout()
 
         if not .searchBox.isEnabled() or
            .currentFile.isEmpty() or
@@ -271,7 +271,6 @@ impl ViewerWindow
         {
             instance.filterSearch(.searchQuery, .searchOptions())
             .searchComplete = true
-            .refreshSearchReadout()
             return
         }
 
@@ -291,7 +290,6 @@ impl ViewerWindow
         if not .searchBox.isValid() and not (instance.prepareSearch and instance.view)
         {
             .searchComplete = true
-            .refreshSearchReadout()
             return
         }
 
@@ -316,13 +314,13 @@ impl ViewerWindow
             let state = hasPreparedPlan ? preparedState : instance.prepareSearch(.searchQuery, ref plan)
             if state != .Valid
             {
-                .searchComplete = true
+                .searchComplete   = true
+                .searchIncomplete = state == .Incomplete
                 if state == .InvalidVisible
                 {
                     .searchError = #move plan.error
                 }
 
-                .refreshSearchReadout()
                 return
             }
 
@@ -355,61 +353,104 @@ impl ViewerWindow
             options.expression = ref expression
         }
 
-        let complete = instance.collectMatches!(.searchQuery, options, ref .searchProgress, ref .searchMatches)
-        if not complete and
-           not .searchSelectLast and
-           not .searchKeepPosition and
-           .searchIndex >= .searchMatches.count and
-           not .searchMatches.isEmpty()
-        {
-            .searchIndex = 0
-            .revealCurrentSearchMatch()
-        }
-
-        return complete
+        return instance.collectMatches!(.searchQuery, options, ref .searchProgress, ref .searchMatches)
     }
 
     // Comes back to a viewer still reading its document from the search timer.
     private mtd continueViewerSearch()
     {
         .searchTimer = .addTimer(Viewer.BackgroundPollInterval)
-        .refreshSearchReadout()
+        .presentSearchResults()
     }
 
-    // Moves to the next or previous match, wrapping around. A query edited since the last search
-    // restarts it first, landing on the last match when moving backward.
+    // Moves to the next or previous match. During a scan, remember a move beyond the
+    // current results until more arrive or wrapping is possible.
     private mtd navigateSearch(direction: s32)
     {
-        if not .searchBox.isEnabled() or not (.searchBox.text()).count
+        if not .searchBox.isEnabled() or
+           .isExploring() or
+           .searchFilterMode or
+           not (.searchBox.text()).count
         {
             return
         }
 
         if .searchQuery != .searchBox.text()
         {
-            .restartSearch(selectLast: direction < 0)
+            .restartSearch(direction: direction)
             return
         }
 
-        if .searchMatches.isEmpty()
+        .searchPendingDirection = direction
+        .presentSearchResults()
+    }
+
+    private mtd presentSearchResults()
+    {
+        defer .refreshSearchReadout()
+        let count = .searchMatches.count
+        if not count
         {
             return
         }
 
-        if .searchIndex >= .searchMatches.count
+        let direction = .searchPendingDirection
+        let selected  = .searchIndex < count
+        if not direction
         {
-            .searchIndex = direction < 0 ? .searchMatches.count - 1 : 0
-        }
-        else if direction < 0
-        {
-            .searchIndex = .searchIndex ? .searchIndex - 1 : .searchMatches.count - 1
-        }
-        else
-        {
-            .searchIndex = (.searchIndex + 1) % .searchMatches.count
+            if not selected and .searchKeepPosition and .searchComplete and .searchBox.hasFocus()
+            {
+                .selectVisibleSourceResult()
+            }
+            else if not selected and not .searchKeepPosition
+            {
+                .selectSearchMatch(0)
+            }
+
+            return
         }
 
-        .revealCurrentSearchMatch()
+        var index: u64
+        if direction < 0
+        {
+            if .searchComplete or (selected and .searchIndex > 0)
+            {
+                index = selected and .searchIndex > 0 ? .searchIndex - 1 : count - 1
+            }
+            else
+            {
+                return
+            }
+        }
+        else if selected and .searchIndex + 1 < count
+        {
+            index = .searchIndex + 1
+        }
+        else if selected and not .searchComplete
+        {
+            return
+        }
+
+        .searchPendingDirection = 0
+        .selectSearchMatch(index, direction)
+    }
+
+    private mtd selectVisibleSourceResult()
+    {
+        let matches = .searchMatches.toSlice()
+        var index   = Swag.U64.Max
+        switch .currentView
+        {
+        case Viewers.Code.Panel as view: index = Viewer.selectVisibleSourceMatch(view.editor, view.residentText, view.encoding, view.residentStart, view.bytesRead, matches)
+        case Viewers.PlainText.Panel as view where view.displayedEncoding == view.encoding: index = Viewer.selectVisibleSourceMatch(view.editor, view.residentText, view.encoding, view.residentStart, view.bytesRead, matches)
+        }
+
+        if index < matches.count
+        {
+            .searchIndex = index
+            .searchMatch = matches[index].offset
+            .refreshSearchHighlight()
+        }
     }
 
     // Shows the search state in the count label, its tooltip and the navigation buttons: an error,
@@ -425,7 +466,7 @@ impl ViewerWindow
             .searchNext.enable(false)
             .searchCancelButton.show(false)
             .searchCancelButton.enable(false)
-            .searchBox.toolTip = .searchToolTip
+            .searchBox.toolTip = .searchBox.isValid() ? .searchToolTip.toString() : appStrings().ui_SearchInvalidRegularExpression
             return
         }
 
@@ -437,11 +478,11 @@ impl ViewerWindow
             .searchNext.enable(false)
             .searchCancelButton.show(false)
             .searchCancelButton.enable(false)
-            .searchBox.toolTip = .searchToolTip
+            .searchBox.toolTip = .searchBox.isValid() ? .searchToolTip.toString() : appStrings().ui_SearchInvalidRegularExpression
             return
         }
 
-        if .searchQuery.isEmpty()
+        if .searchQuery.isEmpty() or .searchIncomplete
         {
             .searchCountLabel.setText("")
             .searchCountLabel.toolTip = ""
@@ -453,29 +494,24 @@ impl ViewerWindow
         }
         else if not .searchBox.isValid()
         {
-            .searchCountLabel.setText("0/0")
+            .searchCountLabel.setText("!")
             .searchCountLabel.toolTip = appStrings().ui_SearchInvalidRegularExpression
         }
         else if not .searchComplete
         {
-            var current = Format.toString("…")
-            if .searchIndex < .searchMatches.count
-            {
-                current = Format.toString("%", .searchIndex + 1)
-            }
-
             var total = Format.toString("%", .searchMatches.count)
             if .searchMatchesCapped
             {
                 total += "+"
             }
 
-            var status = Format.toString("%/%…", current, total)
+            let selected = .searchIndex < .searchMatches.count
+            let status   = selected ? Format.toString("%/%…", .searchIndex + 1, total) :
+                           .searchMatches.count ? Format.toString("%…", total) : String.from("…")
             .searchCountLabel.toolTip = appStrings().ui_Searching
             if .searchStream.isOpen()
             {
                 let processed = StrConv.toDisplaySize(.searchProcessed)
-                status = Format.toString("% · %", status, processed)
                 .searchCountLabel.toolTip = Format.toString(appStrings().ui_SearchProgress,
                                                             processed,
                                                             StrConv.toDisplaySize(.searchTotalBytes))
@@ -491,9 +527,9 @@ impl ViewerWindow
         }
         else if .searchMatches.isEmpty()
         {
-            .searchCountLabel.setText("0/0")
+            .searchCountLabel.setText(.searchCancelled ? "0…" : "0/0")
             .searchCountLabel.toolTip = .searchCancelled ?
-                                        Format.toString(appStrings().ui_SearchCancelled, StrConv.toDisplaySize(.searchProcessed)) :
+                                        .searchCancelledText() :
                                         appStrings().ui_NoMatch
             if not .searchCancelled and .activeChoiceIndex < .instances.count
             {
@@ -516,9 +552,10 @@ impl ViewerWindow
                 total += "+"
             }
 
-            let current = .searchIndex < .searchMatches.count ? Format.toString("%", .searchIndex + 1) : String.from("–")
-            .searchCountLabel.setText(Format.toString("%/%", current, total))
-            .searchCountLabel.toolTip = .searchCountLabel.text()
+            let selected = .searchIndex < .searchMatches.count
+            .searchCountLabel.setText(selected ? Format.toString("%/%", .searchIndex + 1, total) : total)
+            .searchCountLabel.toolTip = selected ? String.from(.searchCountLabel.text()) :
+                                        Format.toString(appStrings().ui_SearchUnselected, total)
             if .searchMatchesCapped
             {
                 .searchCountLabel.toolTip = Format.toString(appStrings().ui_SearchResultsLimited, SearchMatchLimit)
@@ -526,8 +563,8 @@ impl ViewerWindow
 
             if .searchCancelled
             {
-                .searchCountLabel.toolTip = Format.toString(appStrings().ui_SearchCancelled,
-                                                            StrConv.toDisplaySize(.searchProcessed))
+                .searchCountLabel.setText(Format.toString("%…", .searchCountLabel.text()))
+                .searchCountLabel.toolTip = .searchCancelledText()
                 if .searchMatchesCapped
                 {
                     .searchCountLabel.toolTip += Format.toString(" · %",
@@ -553,71 +590,114 @@ impl ViewerWindow
             }
         }
 
-        let canNavigate = not .searchMatches.isEmpty()
+        let canNavigate = not .searchQuery.isEmpty() and
+                          not .searchIncomplete and
+                          .searchError.isEmpty() and
+                          .searchBox.isValid() and
+                          (not .searchComplete or not .searchMatches.isEmpty())
         .searchPrevious.enable(canNavigate)
         .searchNext.enable(canNavigate)
-        let canCancel = .searchStream.isOpen() and not .isExploring()
+        let canCancel = .searchTimer and Time.monotonicMicroseconds() - .searchStartedAt >= SearchCancelDelayMicroseconds
         .searchCancelButton.show(canCancel)
         .searchCancelButton.enable(canCancel)
         .searchBox.toolTip = .searchError.isEmpty() ? .searchToolTip.toString() : .searchError.toString()
     }
 
+    private mtd searchCancelledText()->String
+    {
+        if not .searchTotalBytes
+        {
+            return String.from(appStrings().ui_SearchStopped)
+        }
+
+        return Format.toString(appStrings().ui_SearchCancelled, StrConv.toDisplaySize(.searchProcessed))
+    }
+
     // Scrolls the active viewer to the current match and refreshes the readout and highlight, leaving
     // the keyboard in the search box when the reveal started there.
-    private mtd revealCurrentSearchMatch()
+    private mtd selectSearchMatch(index: u64, direction = 1_s32)
     {
-        if .searchIndex >= .searchMatches.count
-        {
-            return
-        }
-
-        if let comparison = .searchComparison
-        {
-            if comparison == .lineComparison()
-            {
-                comparison.revealLineRow(.searchMatches[.searchIndex].major)
-                .refreshSearchReadout()
-            }
-
-            return
-        }
-
-        if .activeChoiceIndex >= .instances.count
-        {
-            return
-        }
-
-        let instance = ref .instances[.activeChoiceIndex]
-        if not instance.revealMatch or not instance.view
-        {
-            return
-        }
-
-        // Revealing may legitimately focus a document when invoked outside the search bar. Live
-        // typing is different: the viewer scrolls and selects behind the field, while the caret
-        // stays in the query so the next letter extends it instead of going into the document.
         let preserveSearchFocus = .searchBox.hasFocus()
         defer if preserveSearchFocus
         {
             .searchBox.setFocus()
         }
 
-        let match = .searchMatches[.searchIndex]
-        if not instance.revealMatch(match, .searchQuery)
+        var candidate = index
+        while candidate < .searchMatches.count
         {
-            return
+            let match = .searchMatches[candidate]
+            if .revealSearchMatch(match)
+            {
+                .searchIndex = candidate
+                .searchMatch = match.offset
+                .refreshSearchHighlight()
+                return
+            }
+
+            // A viewer may reject an occurrence that no longer has a location to reveal.
+            .searchMatches.removeAt(candidate)
+            if .searchIndex == candidate
+            {
+                .searchIndex = Swag.U64.Max
+                .searchMatch = Swag.U64.Max
+                .searchOverlay.hide()
+            }
+            else if .searchIndex != Swag.U64.Max and .searchIndex > candidate
+            {
+                .searchIndex -= 1
+            }
+
+            if .searchMatches.isEmpty()
+            {
+                return
+            }
+
+            if direction < 0
+            {
+                candidate = candidate ? candidate - 1 : .searchMatches.count - 1
+            }
+            else if candidate == .searchMatches.count and .searchComplete
+            {
+                candidate = 0
+            }
+
+            if candidate == .searchIndex
+            {
+                return
+            }
+        }
+    }
+
+    private mtd revealSearchMatch(match: Viewer.SearchMatch)->bool
+    {
+        if let comparison = .searchComparison
+        {
+            if comparison != .lineComparison()
+            {
+                return false
+            }
+
+            comparison.revealLineRow(match.major)
+            return true
         }
 
-        .searchMatch = match.offset
-        .refreshSearchReadout()
-        .refreshSearchHighlight()
+        if .activeChoiceIndex >= .instances.count
+        {
+            return false
+        }
+
+        let instance = ref .instances[.activeChoiceIndex]
+        return instance.revealMatch and instance.view and instance.revealMatch(match, .searchQuery)
     }
 
     // Places the highlight over the current match, clipped to the viewer, and keeps polling its bounds
     // on a timer while it stays current. Hides the highlight when the viewer cannot locate the match.
     private mtd refreshSearchHighlight()
     {
-        if .searchIndex >= .searchMatches.count or .activeChoiceIndex >= .instances.count
+        if .searchComparison or
+           .searchIndex >= .searchMatches.count or
+           .activeChoiceIndex >= .instances.count
         {
             .searchOverlay.hide()
             return
@@ -662,38 +742,20 @@ impl ViewerWindow
     {
         .stopSearch(clearPresentation: false)
         .searchComplete = true
-        if .searchKeepPosition
-        {
-            .refreshSearchReadout()
-            return
-        }
-
-        if .searchSelectLast and not .searchMatches.isEmpty()
-        {
-            .searchIndex = .searchMatches.count - 1
-        }
-        else if .searchIndex >= .searchMatches.count and not .searchMatches.isEmpty()
-        {
-            .searchIndex = 0
-        }
-
-        if not .searchMatches.isEmpty()
-        {
-            .revealCurrentSearchMatch()
-        }
-
-        .refreshSearchReadout()
+        .presentSearchResults()
+        .searchPendingDirection = 0
     }
 
-    // Stops the current file scan immediately while preserving matches already found.
+    // Stops the current scan immediately while preserving matches already found.
     mtd cancelSearch()
     {
-        if not .searchStream.isOpen()
+        if not .searchTimer
         {
             return
         }
 
-        .searchCancelled = true
+        .searchCancelled        = true
+        .searchPendingDirection = 0
         .finishSearch()
     }
 
@@ -863,9 +925,11 @@ impl ViewerWindow
             }
         }
 
-        .stopTimer(ref .searchBoundsTimer)
-
-        .searchOverlay.hide()
+        if clearPresentation
+        {
+            .stopTimer(ref .searchBoundsTimer)
+            .searchOverlay.hide()
+        }
     }
 
     // Stops the search and forgets its query, its matches, and the match it was on.
@@ -874,14 +938,18 @@ impl ViewerWindow
         .stopSearch()
         .searchQuery.clear()
         .searchMatches.clear()
-        .searchIndex         = Swag.U64.Max
-        .searchMatch         = Swag.U64.Max
-        .searchComplete      = false
-        .searchTotalBytes    = 0
-        .searchMatchesCapped = false
-        .searchCancelled     = false
-        .searchByteRange     = {}
-        .searchBytesRead     = 0
+        .searchIndex            = Swag.U64.Max
+        .searchMatch            = Swag.U64.Max
+        .searchComplete         = false
+        .searchIncomplete       = false
+        .searchTotalBytes       = 0
+        .searchMatchesCapped    = false
+        .searchCancelled        = false
+        .searchPendingDirection = 0
+        .searchByteRange        = {}
+        .searchBytesRead        = 0
+        .searchProcessed        = 0
+        .searchError.clear()
     }
 
     mtd beginSearch()
@@ -890,10 +958,7 @@ impl ViewerWindow
         .searchCancelled     = false
         .searchStream        = catch File.openReadLive(.currentFile)
         {
-            if .searchByteRange.length > 0
-            {
-                .searchError = appStrings().ui_SearchRangeUnavailable
-            }
+            .searchError = .searchByteRange.length ? appStrings().ui_SearchRangeUnavailable : appStrings().ui_SearchReadFailed
 
             .finishSearch()
             return
@@ -966,10 +1031,7 @@ impl ViewerWindow
         bytes.resize(requested)
         let count = catch .searchStream.read(bytes.toSlice())
         {
-            if .searchByteRange.length > 0
-            {
-                .searchError = appStrings().ui_SearchRangeUnavailable
-            }
+            .searchError = .searchByteRange.length ? appStrings().ui_SearchRangeUnavailable : appStrings().ui_SearchReadFailed
 
             .finishSearch()
             return
@@ -993,12 +1055,14 @@ impl ViewerWindow
         // interface remains responsive, then evaluate once against the complete source.
         if .searchRegexOption and not instance.collectFileMatches and not eof
         {
-            .searchTimer = .addTimer(1_ms)
+            .searchTimer     = .addTimer(1_ms)
+            .searchProcessed = .searchBytesRead
+            .refreshSearchReadout()
             return
         }
 
         let unit      = Text.unitSize(.searchEncoding)
-        let deferSize = (.searchSpan + SearchCarryMargin) * unit
+        let deferSize = (instance.collectFileMatches ? .searchSpan : .searchSpan * 4) + SearchCarryMargin * unit
         var stableEnd = 0_u64
         if eof
         {
@@ -1007,26 +1071,35 @@ impl ViewerWindow
         else if .searchCarry.length > deferSize
         {
             stableEnd = .searchCarry.length - deferSize
+            if not instance.collectFileMatches
+            {
+                stableEnd = searchCharacterBoundary(.searchCarry, stableEnd, .searchEncoding)
+            }
         }
 
+        let absoluteProcessed = rangeOrigin + (.searchRegexOption and not instance.collectFileMatches ? 0 : .searchProcessed)
+        let absoluteEnd       = .searchCarryBase + stableEnd
+        var next              = absoluteEnd
         var candidates: Array!{Viewer.SearchMatch}
         if instance.collectFileMatches and instance.view
         {
             instance.collectFileMatches(.searchCarry, .searchCarryBase, ref candidates)
         }
-        else if .searchEncoding != .Utf8
-        {
-            Viewer.collectEncodedMatches(.searchCarry, .searchQuery, .searchEncoding, .searchOptions(), .searchCarryBase, ref candidates)
-        }
         else
         {
-            Viewer.collectTextMatches(.searchCarry, .searchQuery, .searchOptions(), 0, 0, .searchCarryBase, ref candidates)
+            next = Viewer.collectFileTextMatches(.searchCarry,
+                                                 .searchQuery,
+                                                 .searchEncoding,
+                                                 .searchOptions(),
+                                                 .searchCarryBase,
+                                                 absoluteProcessed,
+                                                 absoluteEnd,
+                                                 ref candidates)
         }
 
-        let absoluteProcessed = rangeOrigin + .searchProcessed
-        for match in candidates where match.offset >= absoluteProcessed and (eof or match.offset < .searchCarryBase + stableEnd)
+        for match in candidates where match.offset >= absoluteProcessed and match.offset < absoluteEnd
         {
-            if not instance.collectFileMatches or .searchMatches.count < SearchMatchLimit
+            if .searchMatches.count < SearchMatchLimit
             {
                 .searchMatches.add(match)
             }
@@ -1036,14 +1109,7 @@ impl ViewerWindow
             }
         }
 
-        if not .searchKeepPosition and not .searchSelectLast and
-           .searchIndex >= .searchMatches.count and not .searchMatches.isEmpty()
-        {
-            .searchIndex = 0
-            .revealCurrentSearchMatch()
-        }
-
-        .searchProcessed = .searchCarryBase + stableEnd - rangeOrigin
+        .searchProcessed = next - rangeOrigin
         if eof
         {
             .finishSearch()
@@ -1051,10 +1117,41 @@ impl ViewerWindow
         }
 
         var retainStart = stableEnd > SearchCarryMargin * unit ? stableEnd - SearchCarryMargin * unit : 0
-        retainStart      -= retainStart % unit
+        if not instance.collectFileMatches
+        {
+            retainStart = searchCharacterBoundary(.searchCarry, retainStart, .searchEncoding)
+        }
+
         .searchCarryBase += retainStart
         .searchCarry     = .searchCarry.toString()[retainStart to]
         .searchTimer     = .addTimer(1_ms)
-        .refreshSearchReadout()
+        .presentSearchResults()
     }
+}
+
+// Leaves a carried text window on a complete encoded character, including surrogate pairs.
+private func searchCharacterBoundary(text: string, offset: u64, encoding: Text.Encoding)->u64
+{
+    let unit = Text.unitSize(encoding)
+    var at   = offset - offset % unit
+    switch encoding
+    {
+    case .Utf8:
+        while at and at < text.count and (text[at] & 0xC0) == 0x80
+        {
+            at -= 1
+        }
+
+    case .Utf16Le, .Utf16Be:
+        let highByte = at + (encoding == .Utf16Le ? 1 : 0)
+        if at and highByte < text.count and (text[highByte] & 0xFC) == 0xDC
+        {
+            at -= unit
+        }
+
+    default:
+        break
+    }
+
+    return at
 }

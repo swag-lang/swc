@@ -376,7 +376,7 @@ internal impl HighContext
             let upperBit = blocks == 16 ? 10 : blocks == 8 ? 6 : 2
             let leftBit  = blocks == 16 ? 5 : 1
             let seed     = left ? ((deref left)[component] >> leftBit) & 1 : above ? ((deref above)[component] >> upperBit) & 1 : 1_u32
-            masks[component]     = invertBlockPrediction(ref .patterns[group], actual, seed, blocks)
+            masks[component] = invertBlockPrediction(ref .patterns[group], actual, seed, blocks)
             (deref current)[component] = actual
         }
 

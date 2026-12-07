@@ -76,14 +76,14 @@ public struct Voice
 
     internal
     {
-        late allocationAllocator: IAllocator     // Allocator that owns this voice and its buffers.
-        handle:          maybe *void                  // Identity of the voice inside the driver.
-        file:            maybe *const SoundFile       // Borrowed source, alive for the voice's lifetime.
-        dataMutex:       Swag.Mutex              // Serializes buffer feeding with transport changes.
+        late allocationAllocator: IAllocator        // Allocator that owns this voice and its buffers.
+        handle:          maybe *void                // Identity of the voice inside the driver.
+        file:            maybe *const SoundFile     // Borrowed source, alive for the voice's lifetime.
+        dataMutex:       Swag.Mutex                 // Serializes buffer feeding with transport changes.
         routingBusCount: u32
         routingBuses:    [16] maybe *Bus
 
-        requestedEncoding          = SoundFileEncoding.Unknown     // Encoding the caller asked to decode to.
+        requestedEncoding               = SoundFileEncoding.Unknown     // Encoding the caller asked to decode to.
         createFlags: VoiceCreateFlags
         panValue:    f32     // Backend-neutral stereo pan, from -1 (left) to 1 (right).
         codec:       maybe ICodec       = null     // Decoder instance for a streamed source.

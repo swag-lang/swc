@@ -1747,6 +1747,12 @@ img, video, table { max-width: 100% !important; }
     // Removes the programmatic search highlight without changing the document selection.
     public mtd clearSearch()
     {
+        if not .pendingSearch.isEmpty()
+        {
+            .pendingSearch.clear()
+            .hasReveal = false
+        }
+
         .clearSearchHighlight()
     }
 

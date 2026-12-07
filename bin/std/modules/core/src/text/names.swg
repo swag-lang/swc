@@ -42,8 +42,8 @@ public struct NameOrderOptions
 {
     public
     {
-        matchCase: bool = false     // Whether letter case affects the order.
-        natural:   bool = true      // Whether ASCII digit runs compare by numeric value.
+        matchCase: bool = false          // Whether letter case affects the order.
+        natural:   bool = true           // Whether ASCII digit runs compare by numeric value.
         compare:   maybe NameCompare     // Overrides the built-in order for consumer-specific or typed text.
     }
 }

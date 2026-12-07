@@ -44,7 +44,7 @@ const MaxEdges = 4096_u32
 
 struct Graph
 {
-    adj:      maybe [*] bool             // MaxNodes * MaxNodes adjacency matrix
+    adj:      maybe [*] bool        // MaxNodes * MaxNodes adjacency matrix
     names:    [MaxEdges] [2] u8     // node names (2 chars each)
     nodeUsed: [MaxNodes] bool
     count:    u32

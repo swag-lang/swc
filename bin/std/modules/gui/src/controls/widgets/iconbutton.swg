@@ -89,7 +89,7 @@ struct IconButton
 
     // The popup this button owns while it is open, and the background animation.
     aniBk: BlendColor     // Color animation of the background.
-    popup: maybe *Wnd          // Popup currently shown by this button.
+    popup: maybe *Wnd     // Popup currently shown by this button.
 }
 
 // Returns the chevron a given arrow placement points with.

@@ -104,10 +104,10 @@ impl Painter
         .setTexture0(Vector2{l, t}, Vector2{l + w, t + h}, brush)
         .resetTextureFont()
 
-        let v0 = Math.Vector2{l, t}
-        let v1 = Math.Vector2{l + w, t}
-        let v2 = Math.Vector2{l + w, t + h}
-        let v3 = Math.Vector2{l, t + h}
+        let v0    = Math.Vector2{l, t}
+        let v1    = Math.Vector2{l + w, t}
+        let v2    = Math.Vector2{l + w, t + h}
+        let v3    = Math.Vector2{l, t + h}
         let batch = .pushTriangleBatch()
         if batch.count == 0
         {

@@ -140,9 +140,9 @@ func decodePalette4Row(source: [*] const u8, destination: [*] u8, count: u64, co
         deref cast(*u64, (dst + 6))  = pairs[src[1]]
         deref cast(*u64, (dst + 12)) = pairs[src[2]]
         deref cast(*u64, (dst + 18)) = pairs[src[3]]
-        src                      += 4
-        dst                      += 24
-        left                     -= 8
+        src                          += 4
+        dst                          += 24
+        left                         -= 8
     }
 
     while left >= 3
@@ -178,9 +178,9 @@ func decodePalette8Row(source: [*] const u8, destination: [*] u8, count: u64, co
         // The next pixel overwrites the two bytes beyond this block.
         deref cast(*u64, dst)       = first
         deref cast(*u64, (dst + 6)) = last
-        src                     += 4
-        dst                     += 12
-        left                    -= 4
+        src                         += 4
+        dst                         += 12
+        left                        -= 4
     }
 
     for pixel in left - 1

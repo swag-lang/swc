@@ -94,7 +94,7 @@ func refDerefSum(first, second: *s32)->s32 => deref first + deref second
     var points = [RefDerefPoint{1, 2}, RefDerefPoint{3, 4}]
     for ref point, index in points
     {
-        point.x += cast(s32, index)
+        point.x     += cast(s32, index)
         deref point = RefDerefPoint{point.x + 100, point.y}
     }
 
@@ -110,7 +110,7 @@ func refDerefSum(first, second: *s32)->s32 => deref first + deref second
     add(3)
     Swag.require(counter == 5)
 
-    var other = 1
+    var other    = 1
     let addTotal = func|total = ref other|(amount: s32) { deref total += amount }
     addTotal(4)
     Swag.require(other == 5)

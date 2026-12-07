@@ -12,9 +12,9 @@ public struct XcbDrawable
     public
     {
         connection: maybe *void     // Borrowed xcb_connection_t pointer.
-        window:     u32        // Native X11 window identifier.
-        visual:     u32        // Visual of the window, used to select a compatible renderer configuration.
-        screen:     s32        // Zero-based X11 screen selected by DISPLAY.
+        window:     u32             // Native X11 window identifier.
+        visual:     u32             // Visual of the window, used to select a compatible renderer configuration.
+        screen:     s32             // Zero-based X11 screen selected by DISPLAY.
     }
 }
 

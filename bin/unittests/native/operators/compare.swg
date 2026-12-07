@@ -46,8 +46,8 @@ func touch(flag: bool, delta: s32)->bool
 #test
 {
     var a: maybe *s32 = null
-    let b        = a == null
-    let c        = a != null
+    let b = a == null
+    let c = a != null
     #assert(#typeof(b) == bool)
     #assert(#typeof(c) == bool)
     Swag.require(b)

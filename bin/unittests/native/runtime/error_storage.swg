@@ -279,7 +279,7 @@ func failStoredTextWithCleanup() fail
     defer context.errorAllocator.release()
     Swag.setContext(context)
 
-    let baseline      = allocator.stats().countAlloc
+    let baseline = allocator.stats().countAlloc
     var last: maybe string = ""
     for 16384
     {

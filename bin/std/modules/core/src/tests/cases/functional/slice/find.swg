@@ -9,7 +9,7 @@ using Swag
 #test
 {
     var empty:  maybe [..] s32 = null
-    let values: [6] s32   = [1, 3, 5, 7, 9, 11]
+    let values: [6] s32        = [1, 3, 5, 7, 9, 11]
 
     Swag.require(Slice.findSorted(empty, 1) == Swag.U64.Max)
     Swag.require(Slice.findSorted(values, 1) == 0)
@@ -24,7 +24,7 @@ using Swag
 {
     var emptyNumbers: maybe [..] s32 = null
     var emptyBytes:   maybe [..] u8  = null
-    let duplicates:   [5] s32   = [1, 3, 3, 3, 7]
+    let duplicates:   [5] s32        = [1, 3, 3, 3, 7]
 
     Swag.require(Slice.findLinear(emptyNumbers, 1) == Swag.U64.Max)
     Swag.require(not Slice.contains(emptyNumbers, 1))
@@ -102,9 +102,9 @@ using Swag
 {
     var emptyA: maybe [..] s32 = null
     var emptyB: maybe [..] s32 = null
-    let left:   [4] s32   = [1, 2, 3, 4]
-    let same:   [4] s32   = [1, 2, 3, 4]
-    let other:  [4] s32   = [1, 2, 4, 3]
+    let left:   [4] s32        = [1, 2, 3, 4]
+    let same:   [4] s32        = [1, 2, 3, 4]
+    let other:  [4] s32        = [1, 2, 4, 3]
 
     Swag.require(Slice.equals(emptyA, emptyB))
     Swag.require(Slice.equals(left, same))

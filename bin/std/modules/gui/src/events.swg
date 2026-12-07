@@ -12,7 +12,7 @@ struct Event
     public
     {
         target:   maybe *Wnd     // Current routing target; changes while an event bubbles.
-        accepted: bool      // Whether propagation has been handled and must stop.
+        accepted: bool           // Whether propagation has been handled and must stop.
     }
 }
 
@@ -37,7 +37,7 @@ struct CommandEvent
     {
         using base: Event          // Routing state shared by every GUI event.
         id:         WndId = ""     // Command identifier.
-        source:     maybe *Wnd          // Window that originated the command, when known.
+        source:     maybe *Wnd     // Window that originated the command, when known.
     }
 
     private
@@ -129,7 +129,7 @@ struct CommandStateEvent
         using base: Event          // Routing state shared by every GUI event.
         kind:       Kind           // Whether state is being computed or applied.
         id:         WndId = ""     // Command identifier.
-        source:     maybe *Wnd          // Window that requested the state, when known.
+        source:     maybe *Wnd     // Window that requested the state, when known.
 
         icon:          Icon              // Command icon when `UpdatedFields.Icon` is set.
         name:          String            // Compact command label when `UpdatedFields.Name` is set.
@@ -356,10 +356,10 @@ struct FocusEvent
             CanLose     // Queries whether the window may lose keyboard focus.
         }
 
-        using base: Event         // Routing state shared by every GUI event.
-        kind:       Kind          // Focus event kind.
-        other:      maybe *Wnd         // Window at the other end of the focus transition.
-        canChangeFocus = true     // Whether the queried focus transition is allowed.
+        using base: Event          // Routing state shared by every GUI event.
+        kind:       Kind           // Focus event kind.
+        other:      maybe *Wnd     // Window at the other end of the focus transition.
+        canChangeFocus = true      // Whether the queried focus transition is allowed.
     }
 }
 
@@ -422,8 +422,8 @@ struct ThemeEvent
 {
     public
     {
-        using base: Event            // Routing state shared by every GUI event.
-        late style: *ThemeStyle      // Style being updated.
+        using base: Event                 // Routing state shared by every GUI event.
+        late style: *ThemeStyle           // Style being updated.
         parent:     maybe *ThemeStyle     // Parent style inherited by `style`, when any.
     }
 }
@@ -460,7 +460,7 @@ struct NotifyEvent
             ShortcutsChanged          // The configured shortcuts or available system registrations changed.
         }
 
-        kind: Kind      // Notification kind.
+        kind: Kind           // Notification kind.
         from: maybe *Wnd     // Control that originated the notification; the framework's own notifications leave it `null`.
     }
 }

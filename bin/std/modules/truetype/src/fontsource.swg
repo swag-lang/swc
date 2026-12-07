@@ -162,7 +162,7 @@ impl FontSource
 
         var program = try parseType1Font(bytes)
         let cached  = Memory.new!{Type1Font}(storage.allocator)
-        deref cached = #move program
+        deref cached         = #move program
         storage.type1Program = cached
         return cached
     }

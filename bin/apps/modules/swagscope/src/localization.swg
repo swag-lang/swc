@@ -309,9 +309,12 @@ struct AppStrings
     ui_SearchRegularExpression:        string = "Use Regular Expression"                                   // Search-options menu entry enabling regexp syntax.
     ui_SearchInvalidRegularExpression: string = "Invalid regular expression"                               // Status tooltip for regexp syntax that cannot be compiled.
     ui_NoMatch:                        string = "No match"                                                 // Status line when a search reached the end with nothing.
+    ui_SearchUnselected:               string = "% found. Use Next or Previous to show a match."           // Completed count before an occurrence is selected.
     ui_Searching:                      string = "Searching…"                                               // Status line while a search scans the file.
     ui_SearchProgress:                 string = "Processed % of %"                                         // Status tooltip naming the stable scanned and total file sizes.
     ui_SearchCancelled:                string = "Search cancelled after %"                                 // Status tooltip after the reader stops a file scan.
+    ui_SearchStopped:                  string = "Search cancelled"                                         // Status tooltip when there is no byte progress to report.
+    ui_SearchReadFailed:               string = "Could not read the file for search"                       // Error when Find could not read its source.
     ui_SearchResultsLimited:           string = "Showing the first % matches"                              // Status when the bounded file-search index reached its limit.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.

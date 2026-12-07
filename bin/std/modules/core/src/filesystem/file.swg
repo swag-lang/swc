@@ -192,7 +192,7 @@ private func normalizeFileEol(text: *String)
             break
         }
 
-        deref target       = '\n'
+        deref target   = '\n'
         source, target += 1
         if source < end and deref source == '\n'
         {
@@ -200,8 +200,8 @@ private func normalizeFileEol(text: *String)
         }
     }
 
-    text.length = cast(u64, target - start)
-    deref target    = 0
+    text.length  = cast(u64, target - start)
+    deref target = 0
     if start[text.length - 1] != '\n'
     {
         text.append('\n'_u8)

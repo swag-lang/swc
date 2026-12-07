@@ -103,11 +103,11 @@ public struct Bitmap
 
     public readonly
     {
-        rows:      u32           // Number of pixel rows.
-        width:     u32           // Number of pixels in each row.
-        pitch:     s32           // Byte distance between consecutive rows.
-        buffer:    maybe [*] u8       // Borrowed address of the first pixel, or null when empty.
-        grayCount: u16           // Number of representable coverage levels.
-        pixelMode: PixelMode     // Encoding used by `buffer`.
+        rows:      u32              // Number of pixel rows.
+        width:     u32              // Number of pixels in each row.
+        pitch:     s32              // Byte distance between consecutive rows.
+        buffer:    maybe [*] u8     // Borrowed address of the first pixel, or null when empty.
+        grayCount: u16              // Number of representable coverage levels.
+        pixelMode: PixelMode        // Encoding used by `buffer`.
     }
 }

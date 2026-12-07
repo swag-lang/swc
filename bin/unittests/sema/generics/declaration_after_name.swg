@@ -102,10 +102,10 @@ func semaTest001()
     #assert(#typeof(classify(1_s32)) == u8)
     #assert(#typeof(classify(1.5_f32)) == u8)
 
-    let buffer: Buffer!{bool, 3}
+    let buffer:    Buffer!{bool, 3}
     let defaulted: Buffer!{s32}
-    let counter: Counter
-    let wide: Counter!{u64}
+    let counter:   Counter
+    let wide:      Counter!{u64}
     #assert(#typeof(buffer.values) == #type [3] bool)
     #assert(#typeof(defaulted.values) == #type [4] s32)
     #assert(#typeof(counter.value) == s32)
@@ -114,7 +114,7 @@ func semaTest001()
 
 func semaTest002()
 {
-    let box = Box!{u16}{value: 12}
+    let box  = Box!{u16}{value: 12}
     let pair = box.pair("items")
     #assert(#typeof(pair.first) == u16)
     #assert(#typeof(pair.second) == string)

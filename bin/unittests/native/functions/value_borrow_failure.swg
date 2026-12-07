@@ -11,8 +11,8 @@ impl Owner
 {
     mtd opDrop()
     {
-        .values[0] = 0
-        deref .drops   += 1
+        .values[0]   = 0
+        deref .drops += 1
     }
 }
 

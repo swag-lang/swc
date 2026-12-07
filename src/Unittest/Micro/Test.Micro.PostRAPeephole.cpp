@@ -8459,7 +8459,7 @@ SWC_TEST_BEGIN(PostRAPeephole_ScalarCopyPreservesReturnAndCalleeSavedLanes)
             builder.emitLoadMemReg(base, 16, copied, MicroOpBits::B64);
             builder.emitRet();
             SWC_RESULT(runPostRaPeepholePass(builder));
-            const auto* inst = builder.instructions().ptr(copy);
+            const auto* inst     = builder.instructions().ptr(copy);
             const bool  keptLane = destination == 6 && CallConv::swag().isFloatPersistentReg(copied);
             const bool  wide     = !keptLane && (destination != 0 || !floatReturn);
             if (!inst || inst->op != MicroInstrOpcode::LoadRegReg ||
@@ -8703,11 +8703,11 @@ SWC_TEST_BEGIN(PostRAPeephole_DoesNotContractReloadedFactorIntoMinMax)
     {
         for (const bool multiplyInPlace : {false, true})
         {
-            const MicroReg product   = multiplyInPlace ? result : temp;
+            const MicroReg product            = multiplyInPlace ? result : temp;
             const MicroReg accumulationResult = multiplyInPlace ? result : factor;
             MicroBuilder   builder(ctx);
             auto           config = builder.backendBuildCfg();
-            config.math.fma     = true;
+            config.math.fma       = true;
             builder.setBackendBuildCfg(config);
             builder.emitOpBinaryRegRegReg(product, multiplyInPlace ? product : factor, multiplyInPlace ? factor : other,
                                           MicroOp::FloatMultiply, MicroOpBits::B32);
@@ -11136,7 +11136,7 @@ SWC_TEST_BEGIN(PostRAPeephole_ContractionRunSettlesWithinFewSweeps)
         fused += inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem ? 1 : 0;
     if (fused != K_SITES)
         return Result::Error;
-    const auto it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
+    const auto  it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
     const auto* sweeps = it == profile.budgets.end() ? nullptr : &*it;
     if (!sweeps || sweeps->stopped || sweeps->peakWork > 8)
         return Result::Error;
@@ -11237,7 +11237,7 @@ SWC_TEST_BEGIN(PostRAPeephole_GuardedReloadsGoInOneRun)
         loads += inst.op == MicroInstrOpcode::LoadRegMem ? 1 : 0;
     if (loads != K_SITES)
         return Result::Error;
-    const auto it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
+    const auto  it     = std::ranges::find(profile.budgets, "post-ra-sweeps", &MicroOptimizerBudgetStats::name);
     const auto* sweeps = it == profile.budgets.end() ? nullptr : &*it;
     if (!sweeps || sweeps->stopped || sweeps->peakWork > 4)
         return Result::Error;
@@ -11264,7 +11264,7 @@ SWC_TEST_BEGIN(PostRAPeephole_RedundantClearsGoInOneRun)
     }
     builder.emitRet();
 
-    X64Encoder encoder(ctx);
+    X64Encoder              encoder(ctx);
     MicroPostRaPeepholePass pass;
     MicroPassManager        passManager;
     passManager.addPostRaOptimPass(pass);

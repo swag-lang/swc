@@ -44,11 +44,11 @@ private func diagonalOverlap(values: *[16]s64)
     let halfB = diff >> 1
     var a     = (deref values)[10] - halfA
     var b     = (deref values)[11] + halfB
-    a            -= (b * 3 + 6) >> 3
-    b            += (a * 3 + 2) >> 2
-    a            -= (b * 3 + 4) >> 3
-    a            += halfA
-    b            -= halfB
+    a                  -= (b * 3 + 6) >> 3
+    b                  += (a * 3 + 2) >> 2
+    a                  -= (b * 3 + 4) >> 3
+    a                  += halfA
+    b                  -= halfB
     (deref values)[10] = a
     (deref values)[11] = b
     (deref values)[14] = diff + b

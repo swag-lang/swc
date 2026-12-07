@@ -41,7 +41,7 @@ private func updateAdlerBlocks16(input: [*] const u8, count: u64, byteSum, weigh
     }
 
     deref weightedSum += 16 * (cast(u32, count) * deref byteSum + cast(u32, Simd.sum(prefixes))) +
-                     cast(u32, Simd.sum(weighted))
+                         cast(u32, Simd.sum(weighted))
     deref byteSum += cast(u32, Simd.sum(sum))
 }
 

@@ -95,7 +95,7 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
     defer releaseTagBinArrayHolder(ref holder)
 
     let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
-    let bytes = expect Serialization.TagBin.encodeNamed(ref holder, TagBinArrayHolder, schema)
+    let bytes  = expect Serialization.TagBin.encodeNamed(ref holder, TagBinArrayHolder, schema)
     var loaded: TagBinArrayHolder
     expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref loaded, TagBinArrayHolder, schema)
     defer releaseTagBinArrayHolder(ref loaded)

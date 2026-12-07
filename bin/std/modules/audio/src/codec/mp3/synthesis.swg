@@ -534,7 +534,9 @@ func inverseTransformBands(lines: *Granule576, overlap: *SubbandOverlap, start, 
         let base = cast(u64, (active - 1)) * 18
         let data = cast([*] const u32, ref (deref lines)[base])
         let bits = (load(data) | load(data + 4) | load(data + 8) | load(data + 12)) & 0x7FFFFFFF_u32
-        if anyTrue(bits != splat(0_u32)) or (deref lines)[base + 16] != 0 or (deref lines)[base + 17] != 0
+        if anyTrue(bits != splat(0_u32)) or
+           (deref lines)[base + 16] != 0 or
+           (deref lines)[base + 17] != 0
         {
             break
         }

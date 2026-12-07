@@ -33,12 +33,12 @@ struct PasswordEdit
     public
     {
         revealButton: maybe *IconButton     // Optional press-and-hold reveal action.
-        storage:      [1024] u8        // Fixed storage avoids reallocating plaintext through a general allocator.
-        byteCount:    u64              // Number of occupied plaintext bytes.
-        runeCount:    u64              // Number of entered Unicode code points.
-        savedSelBeg:  u64              // Mask selection start saved while plaintext is visible.
-        savedSelEnd:  u64              // Mask selection end saved while plaintext is visible.
-        isRevealed:   bool             // Whether the child currently contains plaintext for painting.
+        storage:      [1024] u8             // Fixed storage avoids reallocating plaintext through a general allocator.
+        byteCount:    u64                   // Number of occupied plaintext bytes.
+        runeCount:    u64                   // Number of entered Unicode code points.
+        savedSelBeg:  u64                   // Mask selection start saved while plaintext is visible.
+        savedSelEnd:  u64                   // Mask selection end saved while plaintext is visible.
+        isRevealed:   bool                  // Whether the child currently contains plaintext for painting.
     }
 }
 

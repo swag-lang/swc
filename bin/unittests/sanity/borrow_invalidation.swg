@@ -1041,9 +1041,9 @@ impl BorrowInvIndexedOwner
 
     mtd slotAfterGrowth()->u8
     {
-        let slot = .readSlot()     // swc-expected-note {{sema_note_borrow_taken_here}}
+        let slot = .readSlot()        // swc-expected-note {{sema_note_borrow_taken_here}}
         .grow()     // swc-expected-error {{sanity_err_borrow_invalidated}}
-        return (deref slot).value        // swc-expected-note {{sema_note_borrow_read_here}}
+        return (deref slot).value     // swc-expected-note {{sema_note_borrow_read_here}}
     }
 }
 
@@ -1114,7 +1114,7 @@ impl BorrowInvTable
     mtd slotPointerDoesNotSurviveGrowth()->u8
     {
         let slot = unwrap .slots + 0     // swc-expected-note {{sema_note_borrow_taken_here}}
-        .reserve(64)            // swc-expected-error {{sanity_err_borrow_invalidated}}
-        return (deref slot).value     // swc-expected-note {{sema_note_borrow_read_here}}
+        .reserve(64)     // swc-expected-error {{sanity_err_borrow_invalidated}}
+        return (deref slot).value        // swc-expected-note {{sema_note_borrow_read_here}}
     }
 }

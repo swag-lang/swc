@@ -39,8 +39,8 @@ func falseBoolFallback(value: bool)->bool
 func nullStringFallback()->bool
 {
     var value: maybe string = null
-    let fallback       = "fallback"
-    let resolved       = value orelse fallback
+    let fallback = "fallback"
+    let resolved = value orelse fallback
     return resolved == fallback
 }
 
@@ -55,8 +55,8 @@ func nonNullStringWins()->bool
 func nullSliceFallback()->bool
 {
     var value:          maybe [..] u32 = null
-    let fallbackValues: [2] u32   = [7, 9]
-    let fallback:       [..] u32  = fallbackValues
+    let fallbackValues: [2] u32        = [7, 9]
+    let fallback:       [..] u32       = fallbackValues
     let resolved = value orelse fallback
     return resolved.count == 2 and resolved[0] == 7 and resolved[1] == 9
 }

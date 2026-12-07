@@ -433,8 +433,8 @@ impl GenericScopedVisits
     for ref value, ordinal in values
     {
         #assert(#typeof(value) == #type *s32)
-        deref value    += cast(s32, (ordinal + 1))
-        mutatedSum += deref value
+        deref value += cast(s32, (ordinal + 1))
+        mutatedSum  += deref value
     }
 
     Swag.require(values.first == 2)

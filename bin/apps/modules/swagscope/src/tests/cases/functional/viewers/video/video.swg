@@ -1491,7 +1491,10 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
             view.requestPlaybackToggle()
         }
 
-        Swag.require(view.playing and view.audioRangePending and view.resumeAudioAfterSeek and not view.voice.isPlaying())
+        Swag.require(view.playing and
+                     view.audioRangePending and
+                     view.resumeAudioAfterSeek and
+                     not view.voice.isPlaying())
         Swag.require(view.currentSeconds() >= 1.9 and view.voice.playbackSampleFrame() == 0)
         view.followAudioClock()
         Swag.require(view.currentSeconds() >= 1.9)

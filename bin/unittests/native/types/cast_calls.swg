@@ -119,7 +119,7 @@ func nullableStaticInterface(value: maybe *CastCallChild)->maybe ICastCall
 #test
 {
     let missing:      maybe string = null
-    let boxed:        any     = missing
+    let boxed:        any = missing
     var errorOutcome: Swag.Error
     var length:       #decltype(expect checkedBoxedString(boxed))
     catch { length = try checkedBoxedString(boxed) } into errorOutcome

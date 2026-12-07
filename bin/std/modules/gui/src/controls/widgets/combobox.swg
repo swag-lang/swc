@@ -68,18 +68,18 @@ struct ComboBox
             flags         = ComboBoxFlags.None         // Active presentation options.
             items:   ArrayPtr!{ComboBoxItem}           // Entries in display order.
             selectedIndex = Swag.U32.Max               // Selected item index, or U32.Max when empty.
-            editBox: maybe *EditBox     // Embedded editor in editable mode, otherwise null.
+            editBox: maybe *EditBox                    // Embedded editor in editable mode, otherwise null.
             textHorizontalAlignment = StringHorzAlignment.Left     // Horizontal alignment of selected text in selection mode.
         }
     }
 
     // Hover state, the open popup, and the color animations of the painted parts.
-    isHot:                bool                   // Whether the mouse is over the combo.
-    popup:                maybe *PopupListCtrl        // Drop-down list while it is open.
-    pointerFocusReturn:   maybe *Wnd                  // Focus owner restored after pointer use.
-    maxIconSize:          s32                    // Widest item icon, sizing the icon column.
-    hotSegment:           u32 = Swag.U32.Max     // Segment under the pointer, when segmented.
-    segmentWidths:        Array!{f32}            // Optional content widths for a hosted segmented choice.
+    isHot:                bool                             // Whether the mouse is over the combo.
+    popup:                maybe *PopupListCtrl             // Drop-down list while it is open.
+    pointerFocusReturn:   maybe *Wnd                       // Focus owner restored after pointer use.
+    maxIconSize:          s32                              // Widest item icon, sizing the icon column.
+    hotSegment:           u32 = Swag.U32.Max               // Segment under the pointer, when segmented.
+    segmentWidths:        Array!{f32}                      // Optional content widths for a hosted segmented choice.
     sigSegmentReselected: SigArray!{func||(*Wnd, u32)}     // A pressed segment that was already selected.
 
     internal quietCell:   bool     // Reads as an inline value while the list is closed.

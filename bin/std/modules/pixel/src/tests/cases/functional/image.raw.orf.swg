@@ -147,6 +147,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
     discard catch Image.decode("malformed.orf", malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
 #test
 {
     let path = getTestDataPath("filesamples-sample.orf")
@@ -165,7 +166,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
     {
         let error = Math.abs(cast(s32, rgb.pixels[index]) - cast(s32, reference[index]))
         maximumError = Math.max(maximumError, error)
-        totalError += cast(u32, error)
+        totalError   += cast(u32, error)
     }
 
     Swag.require(maximumError <= 32)

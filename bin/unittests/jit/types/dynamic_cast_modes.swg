@@ -140,7 +140,7 @@ func readCastValue!{T}(value: *T)->s32
     let boxed:    const any        = readOnly
     Swag.require((catch cast(maybe *const CastValue, boxed) orelse null) == readOnly)
     let absent: maybe *CastValue = null
-    let castResult4         = cast(maybe *CastValue, absent)
+    let castResult4 = cast(maybe *CastValue, absent)
     Swag.require(castResult4 == null)
 }
 
@@ -164,6 +164,6 @@ func readCastValue!{T}(value: *T)->s32
     let castResult5 = catch cast(maybe *CastValue, source) orelse null
     Swag.require(castResult5 == null)
     let absent: maybe *CastValue = null
-    let castResult6         = cast(maybe ICastLabel, absent)
+    let castResult6 = cast(maybe ICastLabel, absent)
     Swag.require(castResult6 == null)
 }

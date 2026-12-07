@@ -383,7 +383,7 @@ namespace
 
     std::optional<FixedArrayByteCheck> fixedArrayByteCheck(CodeGen& codeGen, AstNodeRef pointerRef, AstNodeRef sizeRef)
     {
-        bool             isAlias   = false;
+        bool             isAlias    = false;
         const AstNodeRef elementRef = fixedArrayIndexThroughImmutableAlias(codeGen, pointerRef, isAlias);
         if (elementRef.isInvalid())
             return std::nullopt;
@@ -1211,15 +1211,15 @@ namespace
 
         AstNodeRef       indexRef;
         uint64_t         arrayCount = 0;
-        bool             isAlias   = false;
+        bool             isAlias    = false;
         const AstNodeRef elementRef = fixedArrayIndexThroughImmutableAlias(codeGen, ptrRef, isAlias);
         if (elementRef.isValid())
         {
             const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
             arrayCount                    = codeGen.viewType(indexNode.nodeExprRef).type()->payloadArrayDims()[0];
             const SemaNodeView indexView  = codeGen.viewTypeConstant(indexNode.nodeArgRef);
-            const auto          index     = unsignedConstant(indexView);
-            const auto count              = unsignedConstant(codeGen.viewTypeConstant(sizeRef));
+            const auto         index      = unsignedConstant(indexView);
+            const auto         count      = unsignedConstant(codeGen.viewTypeConstant(sizeRef));
             if ((!indexView.hasConstant() && (!isAlias || isStableDynamicFixedArrayIndex(codeGen, indexNode.nodeArgRef))) ||
                 (indexView.hasConstant() && (!index || *index >= arrayCount || !count || *count > arrayCount - *index)))
                 indexRef = indexNode.nodeArgRef;

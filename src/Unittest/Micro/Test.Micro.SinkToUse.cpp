@@ -184,9 +184,9 @@ SWC_TEST_BEGIN(SinkToUse_OperandTreesSettleWithoutRotating)
     builder.emitLoadRegReg(MicroReg::intReg(0), byte, MicroOpBits::B64);
     builder.emitRet();
 
-    X64Encoder                  encoder(ctx);
-    MicroSinkToUsePass          pass;
-    MicroPassManager            passManager;
+    X64Encoder         encoder(ctx);
+    MicroSinkToUsePass pass;
+    MicroPassManager   passManager;
     passManager.addStartPass(pass);
     MicroOptimizerFunctionStats profile;
     MicroPassContext            passContext;

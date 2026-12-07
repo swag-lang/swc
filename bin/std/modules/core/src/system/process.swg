@@ -146,16 +146,16 @@ struct StartInfo
 {
     public
     {
-        fileName:         string                           // Executable to start, as a full path or a name to look up.
-        arguments:        maybe [..] const string               // Argument values after argv[0]; null or an empty slice supplies none.
-        nativeArguments:  maybe string                          // Windows-only verbatim argument text for a program with its own command-line grammar.
-        workingDirectory: maybe string                          // Directory the child starts in, or null to inherit the current one.
-        environment:      maybe *const ProcessEnvironment       // Environment the child starts with, or null to inherit the current one. Borrowed for the call only.
-        standardInput:    StreamRedirection = .Inherit     // How the child reads standard input.
-        standardOutput:   StreamRedirection = .Inherit     // How the child writes standard output.
-        standardError:    StreamRedirection = .Inherit     // How the child writes standard error.
-        affinityMask:     u64                              // Logical processors the child may run on, one bit each. Zero inherits the current set.
-        measureResources: bool                             // Whether to account the child and everything it starts, which [[Core.Env.Process.resources]] answers.
+        fileName:         string                              // Executable to start, as a full path or a name to look up.
+        arguments:        maybe [..] const string             // Argument values after argv[0]; null or an empty slice supplies none.
+        nativeArguments:  maybe string                        // Windows-only verbatim argument text for a program with its own command-line grammar.
+        workingDirectory: maybe string                        // Directory the child starts in, or null to inherit the current one.
+        environment:      maybe *const ProcessEnvironment     // Environment the child starts with, or null to inherit the current one. Borrowed for the call only.
+        standardInput:    StreamRedirection = .Inherit        // How the child reads standard input.
+        standardOutput:   StreamRedirection = .Inherit        // How the child writes standard output.
+        standardError:    StreamRedirection = .Inherit        // How the child writes standard error.
+        affinityMask:     u64                                 // Logical processors the child may run on, one bit each. Zero inherits the current set.
+        measureResources: bool                                // Whether to account the child and everything it starts, which [[Core.Env.Process.resources]] answers.
 
         /*
         Whether a console child may be given a console of its own.

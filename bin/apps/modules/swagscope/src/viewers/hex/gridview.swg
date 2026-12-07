@@ -271,8 +271,8 @@ struct GridView
     layouting: bool     // Guards the resize a scrollbar appearing re-enters.
     syncing:   bool     // Guards the position signal our own scrollbar update raises.
 
-    selectionPoint: Math.Point     // Last local pointer position of an active drag.
-    selectionTimer: maybe *Timer        // Repeats autoscroll while the pointer stays outside the viewport.
+    selectionPoint: Math.Point       // Last local pointer position of an active drag.
+    selectionTimer: maybe *Timer     // Repeats autoscroll while the pointer stays outside the viewport.
 
     charWidth:      f32
     rowHeight:      f32

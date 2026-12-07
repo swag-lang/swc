@@ -27,9 +27,9 @@ alias SemaConstPointerAlias   = *const SemaNonNullItem
 const SEMA_NONULL_POINTER_DEFAULT_TEXT = "fallback"
 
 const SEMA_NONULL_NULL_VALUE_POINTER: maybe *void    = null
-const SEMA_NONULL_PRESENT_VALUE_POINTER         = cast(*void, 1_u64)
+const SEMA_NONULL_PRESENT_VALUE_POINTER              = cast(*void, 1_u64)
 const SEMA_NONULL_NULL_BLOCK_POINTER: maybe [*] void = null
-const SEMA_NONULL_PRESENT_BLOCK_POINTER         = cast([*] void, 1_u64)
+const SEMA_NONULL_PRESENT_BLOCK_POINTER              = cast([*] void, 1_u64)
 
 #assert(SEMA_NONULL_NULL_VALUE_POINTER < SEMA_NONULL_PRESENT_VALUE_POINTER)
 #assert(SEMA_NONULL_NULL_VALUE_POINTER <= SEMA_NONULL_PRESENT_VALUE_POINTER)
@@ -153,7 +153,7 @@ func semaNonNullConstruction()
     let boxed:                 any                           = 123
     let reflectedType:         typeinfo                      = SemaNonNullItem
     let legacyOpCast:          string                        = SemaNonNullLegacyOpCastBox{}
-    let widenedRequiredOpCast: maybe string                       = SemaNonNullRequiredOpCastBox{}
+    let widenedRequiredOpCast: maybe string                  = SemaNonNullRequiredOpCastBox{}
     let aliasReadOnly:         const SemaNonNullPointerAlias = ref first
     let aliasRequired:         SemaConstPointerAlias         = ref first
     #assert(#typeof(direct) == *SemaNonNullItem)
@@ -179,8 +179,8 @@ func semaNonNullConstruction()
     discard partialDefaults
 
     // A bare (non-null) pointer can widen to '?'.
-    let legacySource: *SemaNonNullItem  = ref first
-    let migrated:     *SemaNonNullItem  = migrateSemaLegacyPointer(legacySource)
+    let legacySource: *SemaNonNullItem       = ref first
+    let migrated:     *SemaNonNullItem       = migrateSemaLegacyPointer(legacySource)
     var widened:      maybe *SemaNonNullItem = migrated
     widened = null     // the qualifier is real: null flows into it below
     widened = migrated
@@ -224,12 +224,12 @@ func semaNonNullConstruction()
     let nullableString:            maybe string               = null
     let nullableCString:           maybe cstring              = null
     let nullableTypeInfo:          maybe typeinfo             = null
-    let boxedNullableValuePointer: any                   = nullableValuePointer
-    let boxedNullableBlockPointer: any                   = nullableBlockPointer
-    let boxedNullableSlice:        any                   = nullableSlice
-    let boxedNullableString:       any                   = nullableString
-    let boxedNullableCString:      any                   = nullableCString
-    let boxedNullableTypeInfo:     any                   = nullableTypeInfo
+    let boxedNullableValuePointer: any                        = nullableValuePointer
+    let boxedNullableBlockPointer: any                        = nullableBlockPointer
+    let boxedNullableSlice:        any                        = nullableSlice
+    let boxedNullableString:       any                        = nullableString
+    let boxedNullableCString:      any                        = nullableCString
+    let boxedNullableTypeInfo:     any                        = nullableTypeInfo
 
     #assert(boxedNullableValuePointer != null)
     #assert(boxedNullableBlockPointer != null)

@@ -68,10 +68,10 @@ func different(left, right: string)->bool => left != right
 // Empty strings compare equal whatever their pointers, and never equal a non-empty string.
 #test
 {
-    let empty    = Swag.makeString(ref g_BufferA[0], 0)
-    let other    = Swag.makeString(ref g_BufferB[16], 0)
+    let empty = Swag.makeString(ref g_BufferA[0], 0)
+    let other = Swag.makeString(ref g_BufferB[16], 0)
     let nothing: string = ""
-    let word     = fill(ref g_BufferA, 5)
+    let word  = fill(ref g_BufferA, 5)
 
     Swag.require(equal(empty, other))
     Swag.require(equal(empty, nothing))
@@ -84,8 +84,8 @@ func different(left, right: string)->bool => left != right
 // A result used as a condition must still branch correctly through the inline fast paths.
 #test
 {
-    let a = fill(ref g_BufferA, 12)
-    let b = fill(ref g_BufferB, 12)
+    let a    = fill(ref g_BufferA, 12)
+    let b    = fill(ref g_BufferB, 12)
     var hits = 0
     for i in 4
     {

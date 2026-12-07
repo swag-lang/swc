@@ -168,7 +168,7 @@ using Swag
 // Check the smallest and largest encodable values at every width, including all 64 bits.
 #test
 {
-    var buffer:  Array!{u8}
+    var buffer: Array!{u8}
     var writer = ByteStream.openWrite(ref buffer)
     for widthIndex in 10
     {

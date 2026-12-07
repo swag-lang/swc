@@ -165,7 +165,7 @@ struct LibraryView
     listRefresh:   Time.Stopwatch
     nameTimer:     maybe *Gui.Timer
     nameTick:      u64
-    late imgSpin: *Spinner
+    late imgSpin:  *Spinner
 }
 
 impl IWnd for LibraryView
@@ -454,7 +454,7 @@ impl IWnd for LibraryView
             return
         }
 
-        it.texture = renderer.addImage(capture.preview)
+        it.texture      = renderer.addImage(capture.preview)
         capture.preview = {}
     }
 
@@ -666,6 +666,7 @@ impl LibraryView
         {
             .priorityItems.add(item)
         }
+
         var hasPending: bool
         for it in .allItems where not it!.loaded
         {
@@ -704,6 +705,7 @@ impl LibraryView
             {
                 item.visible = index < LibraryInitialVisibleItems
             }
+
             return
         }
 

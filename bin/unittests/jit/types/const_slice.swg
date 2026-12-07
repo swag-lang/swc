@@ -77,8 +77,8 @@ func textRefWindow()->string
 {
     func runPickRef()->s32
     {
-        var arr:       [3] s32         = [4, 5, 6]
-        let values:    [..] s32        = arr
+        var arr:       [3] s32  = [4, 5, 6]
+        let values:    [..] s32 = arr
         let valuesRef: *const ([..] s32) = ref values
         return pickRef(deref valuesRef, 2)
     }

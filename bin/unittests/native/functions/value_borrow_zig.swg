@@ -91,7 +91,7 @@ func source(value: *Counted)->*Counted
 #[Swag.NoInline]
 func appendWithGrowth(data: *[*] Thing, item: Thing)
 {
-    deref data    = expect cast([*] Thing, testRealloc(deref data, 2 * #sizeof(Thing)))
+    deref data      = expect cast([*] Thing, testRealloc(deref data, 2 * #sizeof(Thing)))
     (deref data)[1] = item
 }
 

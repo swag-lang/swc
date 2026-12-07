@@ -224,7 +224,7 @@ public func fromUtf8(dest: [..] rune, src: [..] const u8)->u32
     {
         Swag.assert(count != dest.count, "destination buffer is too small")
 
-        deref destPtr      = c
+        deref destPtr  = c
         destPtr, count += 1
 
         srcPtr    += eat

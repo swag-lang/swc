@@ -238,7 +238,7 @@ var g_CondSt: CondSt
     func retF(c: bool, i: s32)->f32 { return c ? i : 200 }
 
     let p: maybe *CondSt = g_CondTrue ? ref g_CondSt : null
-    let f: f32      = p ? p.col : 200
+    let f: f32 = p ? p.col : 200
     Swag.require(f == 200.0)
 
     Swag.require(takeF(g_CondTrue ? g_Int42 : 200) == 42.0)

@@ -13,12 +13,12 @@ using Swag, Core.Errors
 #[Swag.NoDoc]
 struct FastWriter
 {
-    bytes:   Array!{u8}
-    hints:   Array!{u8}
-    nodes:   u64
-    invalid: bool
-    collides: bool    // A retained unknown field reuses a known or duplicate field ID.
-    fallback: bool    // A tuple failed its `Value` conversion; the caller reruns the general path.
+    bytes:    Array!{u8}
+    hints:    Array!{u8}
+    nodes:    u64
+    invalid:  bool
+    collides: bool     // A retained unknown field reuses a known or duplicate field ID.
+    fallback: bool     // A tuple failed its `Value` conversion; the caller reruns the general path.
 }
 
 // Writes `value` as a canonical varint at `dst` and returns its width.
@@ -137,7 +137,7 @@ impl FastWriter
     private mtd writeId(field: *const FastField)
     {
         deref cast(*u64, .cursor()) = field.idBytes
-        .bytes.count            += field.idWidth
+        .bytes.count += field.idWidth
     }
 
     // Writes the signed ZigZag node of a scalar: kind 3, payload length, varint.
@@ -148,9 +148,9 @@ impl FastWriter
         let code  = fastZigzag(value)
         let width = fastVarintWidth(code)
         var dst   = .cursor()
-        dst[0] = cast(u8, 2 + width)
-        dst[1] = 3
-        dst[2] = cast(u8, width)
+        dst[0]       = cast(u8, 2 + width)
+        dst[1]       = 3
+        dst[2]       = cast(u8, width)
         .bytes.count += 3 + fastPutVarint(dst + 3, code)
     }
 
@@ -160,9 +160,9 @@ impl FastWriter
         .writeId(field)
         let width = fastVarintWidth(value)
         var dst   = .cursor()
-        dst[0] = cast(u8, 2 + width)
-        dst[1] = 4
-        dst[2] = cast(u8, width)
+        dst[0]       = cast(u8, 2 + width)
+        dst[1]       = 4
+        dst[2]       = cast(u8, width)
         .bytes.count += 3 + fastPutVarint(dst + 3, value)
     }
 
@@ -180,12 +180,12 @@ impl FastWriter
         {
             // An empty array is a plain kind-9 node with a zero count.
             var empty = .cursor()
-            empty[0] = 3
-            empty[1] = 9
-            empty[2] = 1
-            empty[3] = 0
+            empty[0]     = 3
+            empty[1]     = 9
+            empty[2]     = 1
+            empty[3]     = 0
             .bytes.count += 4
-            .nodes += 1
+            .nodes       += 1
             return
         }
 
@@ -206,7 +206,7 @@ impl FastWriter
         }
 
         var dst = .cursor()
-        dst[0] = 14
+        dst[0]       = 14
         .bytes.count += 1
         let lengthOffset = .openLength(field.hintIndex + 1)
         dst = .cursor()
@@ -214,12 +214,12 @@ impl FastWriter
         switch field.kind
         {
         case .PackedU8, .PackedU16, .PackedU32, .PackedU64: subtype = 2
-        case .PackedF32:                         subtype = 3
-        case .PackedF64:                         subtype = 4
-        default:                                 break
+        case .PackedF32: subtype = 3
+        case .PackedF64: subtype = 4
+        default:         break
         }
 
-        dst[0] = subtype
+        dst[0]       = subtype
         .bytes.count += 1 + fastPutVarint(dst + 1, count)
 
         let source = buffer
@@ -356,12 +356,12 @@ impl FastWriter
         if not count
         {
             var empty = .cursor()
-            empty[0] = 3
-            empty[1] = 9
-            empty[2] = 1
-            empty[3] = 0
+            empty[0]     = 3
+            empty[1]     = 9
+            empty[2]     = 1
+            empty[3]     = 0
             .bytes.count += 4
-            .nodes += 1
+            .nodes       += 1
             return
         }
 
@@ -400,10 +400,10 @@ impl FastWriter
         }
 
         var dst = .cursor()
-        dst[0] = 14
+        dst[0]       = 14
         .bytes.count += 1
         let lengthOffset = .openLength(field.hintIndex + 1)
-        dst = .cursor()
+        dst    = .cursor()
         dst[0] = field.kind == .PackedText ? 5 : 0
         var used = 1 + fastPutVarint(dst + 1, count)
         if field.kind == .PackedText
@@ -506,8 +506,7 @@ impl FastWriter
     }
 
     // Writes the retained unknown fields whose ID is below `id`, in ascending order.
-    private mtd emitUnknownBefore(list: *const Array!{Serialization.UnknownField}, order: *Array!{u64},
-                                  next: *u64, id, depth: u64)
+    private mtd emitUnknownBefore(list: *const Array!{Serialization.UnknownField}, order: *Array!{u64}, next: *u64, id, depth: u64)
     {
         while deref next < order.count
         {
@@ -581,7 +580,7 @@ impl FastWriter
     private mtd writeFields(record: *const FastRecord, data: [*] const u8, depth: u64)
     {
         var order:   Array!{u64}
-        var next     = 0_u64
+        var next = 0_u64
         var sidecar: maybe *const Array!{Serialization.UnknownField}
         if record.hasSidecar
         {
@@ -645,18 +644,30 @@ impl FastWriter
                 .room(16)
                 .writeId(field)
                 var dst = .cursor()
-                dst[0] = 2
-                dst[1] = deref cast(*const bool, source) ? 2 : 1
-                dst[2] = 0
+                dst[0]       = 2
+                dst[1]       = deref cast(*const bool, source) ? 2 : 1
+                dst[2]       = 0
                 .bytes.count += 3
                 .nodes       += 1
 
-            case .S8:  .writeSignedField(field, deref cast(*const s8, source))
-            case .S16: .writeSignedField(field, deref cast(*const s16, source))
-            case .S32: .writeSignedField(field, deref cast(*const s32, source))
-            case .S64: .writeSignedField(field, deref cast(*const s64, source))
-            case .U8:  .writeUnsignedField(field, deref cast(*const u8, source))
-            case .U16: .writeUnsignedField(field, deref cast(*const u16, source))
+            case .S8:
+                .writeSignedField(field, deref cast(*const s8, source))
+
+            case .S16:
+                .writeSignedField(field, deref cast(*const s16, source))
+
+            case .S32:
+                .writeSignedField(field, deref cast(*const s32, source))
+
+            case .S64:
+                .writeSignedField(field, deref cast(*const s64, source))
+
+            case .U8:
+                .writeUnsignedField(field, deref cast(*const u8, source))
+
+            case .U16:
+                .writeUnsignedField(field, deref cast(*const u16, source))
+
             case .U32:
                 let value = deref cast(*const u32, source)
                 if field.isRune and not Utf8.isValidRune(cast(rune, value))
@@ -666,7 +677,9 @@ impl FastWriter
                 }
 
                 .writeUnsignedField(field, value)
-            case .U64: .writeUnsignedField(field, deref cast(*const u64, source))
+
+            case .U64:
+                .writeUnsignedField(field, deref cast(*const u64, source))
 
             case .F32:
                 .room(16)
@@ -711,9 +724,9 @@ impl FastWriter
                         .room(16)
                         .writeId(field)
                         var dst = .cursor()
-                        dst[0] = 2
-                        dst[1] = 0
-                        dst[2] = 0
+                        dst[0]       = 2
+                        dst[1]       = 0
+                        dst[2]       = 0
                         .bytes.count += 3
                         .nodes       += 1
                     }
@@ -724,8 +737,8 @@ impl FastWriter
                 let buffer = fastArrayView(field, source, ref count)
                 .writeBytes(field, buffer, count)
 
-            case .PackedS8, .PackedS16, .PackedS32, .PackedS64,
-                 .PackedU8, .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
+            case .PackedS8, .PackedS16, .PackedS32, .PackedS64, .PackedU8,
+                 .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
                 var count: u64
                 let buffer = fastArrayView(field, source, ref count)
                 .writePackedField(field, buffer, count)
@@ -756,7 +769,7 @@ impl FastWriter
                 let wireOffset = .openLength(field.hintIndex)
                 .room(16)
                 var dst = .cursor()
-                dst[0] = 9
+                dst[0]       = 9
                 .bytes.count += 1
                 let lengthOffset = .openLength(field.hintIndex + 1)
                 .room(16)
@@ -764,7 +777,7 @@ impl FastWriter
                 .nodes       += 1
                 let nested = unwrap field.record
                 let size   = (unwrap nested.structType).sizeof
-                var item = buffer
+                var item   = buffer
                 for count
                 {
                     .writeRecordNode(field.record, item, field.hintIndex + 2, depth)
@@ -804,7 +817,7 @@ impl FastWriter
         }
 
         var dst = .cursor()
-        dst[0] = 11
+        dst[0]       = 11
         .bytes.count += 1
         let lengthOffset = .openLength(slot)
         .room(record.header.count + 16)

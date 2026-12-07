@@ -607,7 +607,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
         let itf = makeAllocator(ref alloc)
 
         var blockAddr: maybe *void = null
-        var done:      s32    = 0
+        var done:      s32         = 0
         var payload:   AllocRetirePayload
         payload.allocator = itf
         payload.out       = ref blockAddr
@@ -648,7 +648,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
         let itf = makeAllocator(ref alloc)
 
         var blockAddr: maybe *void = null
-        var done:      s32    = 0
+        var done:      s32         = 0
         var payload:   AllocRetirePayload
         payload.allocator = itf
         payload.out       = ref blockAddr

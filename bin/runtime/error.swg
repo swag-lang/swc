@@ -782,7 +782,7 @@ func __bindErr(dst: *maybe any, owner: *ErrorCapture)
 
     let record = handler.record
     owner.record = record
-    deref dst        = record.value
+    deref dst    = record.value
     record.references.add(1)
     __registerErrCapture(owner, context)
 }

@@ -40,7 +40,7 @@ struct PropertiesItem
 
     public
     {
-        late line: *Wnd     // Window hosting this row's editor.
+        late line: *Wnd          // Window hosting this row's editor.
         data:      maybe *u8     // Address of the bound field.
     }
 
@@ -76,12 +76,12 @@ struct PropertiesItem
 
     public
     {
-        type:      maybe typeinfo               // Bound field type.
-        typeValue: Swag.TypeValue          // Reflection metadata of the bound field.
-        parent:    maybe *PropertiesItem        // Parent row, or null for a root.
-        flags:     PropertiesItemFlags     // Presentation and interaction flags.
-        userData0: maybe *void                  // First application-defined pointer payload.
-        userData1: maybe *void                  // Second application-defined pointer payload.
+        type:      maybe typeinfo            // Bound field type.
+        typeValue: Swag.TypeValue            // Reflection metadata of the bound field.
+        parent:    maybe *PropertiesItem     // Parent row, or null for a root.
+        flags:     PropertiesItemFlags       // Presentation and interaction flags.
+        userData0: maybe *void               // First application-defined pointer payload.
+        userData1: maybe *void               // Second application-defined pointer payload.
 
         late label:     *Label     // Primary row label.
         description:    String     // Displayed field description.

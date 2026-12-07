@@ -53,10 +53,13 @@ ui_SearchMatchCase Respecter la casse
 ui_SearchWholeWord Rechercher les mots entiers
 ui_SearchRegularExpression Utiliser une expression régulière
 ui_SearchInvalidRegularExpression Expression régulière incorrecte
+ui_SearchUnselected % trouvé(s). Utilisez Suivant ou Précédent pour afficher un résultat.
 ui_NoMatch      Aucun résultat
 ui_Searching    Recherche…
 ui_SearchProgress Octets traités : % sur %
 ui_SearchCancelled Recherche annulée après %
+ui_SearchStopped Recherche annulée
+ui_SearchReadFailed Impossible de lire le fichier pour la recherche
 ui_SearchResultsLimited Premiers résultats affichés : %
 ui_SearchRangeUnavailable La plage d’octets sélectionnée n’est plus disponible
 ui_DropTitle    Déposez un fichier pour l'afficher

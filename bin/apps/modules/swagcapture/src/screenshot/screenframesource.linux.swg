@@ -27,15 +27,15 @@ impl ScreenFrameSource
         }
 
         var result: #returntype
-        result.source     = Memory.new!{Screen.Source}()
-        deref result.source   = try Screen.Source.open({x, y, width, height, drawCursor})
-        result.x          = x
-        result.y          = y
-        result.width      = width
-        result.height     = height
-        result.drawCursor = drawCursor
-        result.sourceX    = x
-        result.sourceY    = y
+        result.source       = Memory.new!{Screen.Source}()
+        deref result.source = try Screen.Source.open({x, y, width, height, drawCursor})
+        result.x            = x
+        result.y            = y
+        result.width        = width
+        result.height       = height
+        result.drawCursor   = drawCursor
+        result.sourceX      = x
+        result.sourceY      = y
         return result
     }
 

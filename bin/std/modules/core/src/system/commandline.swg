@@ -158,7 +158,7 @@ struct FieldResult
     public
     {
         field: maybe *const Swag.TypeValue     // Designated field, or null when the option designates none.
-        index: u64 = Swag.U64.Max         // Index of the field in its struct, or [[Swag.U64.Max]] when there is none.
+        index: u64 = Swag.U64.Max     // Index of the field in its struct, or [[Swag.U64.Max]] when there is none.
     }
 }
 

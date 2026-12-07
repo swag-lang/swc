@@ -617,7 +617,8 @@ impl Slice
 
                     if entry.cbWeight != defaultChroma or
                        entry.crWeight != defaultChroma or
-                       entry.cbOffset != 0 or entry.crOffset != 0
+                       entry.cbOffset != 0 or
+                       entry.crOffset != 0
                     {
                         hasNonDefault = true
                     }

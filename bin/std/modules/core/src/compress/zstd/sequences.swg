@@ -347,7 +347,7 @@ impl SequenceDecoder
             var nextMatchEntry: u64
             if hasNext
             {
-                let nextLitState = cast(u32, (litEntry & StateBaseMask)) + (states >> lowAndMid)
+                let nextLitState   = cast(u32, (litEntry & StateBaseMask)) + (states >> lowAndMid)
                 let nextMatchState = cast(u32, (matchEntry & StateBaseMask)) +
                                      ((states >> lowBits) & ((1_u32 << midBits) - 1))
                 let nextOffState = cast(u32, (offEntry & StateBaseMask)) +
@@ -377,7 +377,9 @@ impl SequenceDecoder
                 {
                     Math.Simd.store(target, Math.Simd.load(input))
                 }
-                else if litBytes > 16 and litBytes <= 32 and available >= 32 and
+                else if litBytes > 16 and
+                        litBytes <= 32 and
+                        available >= 32 and
                         litBytes + matchBytes >= 32
                 {
                     // The match overwrites the wide store's tail, bounded by the validated

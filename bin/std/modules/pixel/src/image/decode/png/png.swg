@@ -114,7 +114,7 @@ internal struct Decoder
         inChannels:       s32                    // Channels present in the source.
         outChannels:      s32                    // Channels written to the destination.
         dcmpBuf:          Array!{u8}             // Decompressed scanlines before defiltering.
-        dstPixels:        maybe [*] u8                // Destination pixel buffer.
+        dstPixels:        maybe [*] u8           // Destination pixel buffer.
         dstPixelsSize:    u64                    // Size of the destination buffer, in bytes.
         chunkTRNS:        DecodeChunk            // Transparency chunk, when the stream carries one.
         palette:          [256] u32              // Palette entries of an indexed stream.

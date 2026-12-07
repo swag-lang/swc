@@ -70,7 +70,7 @@ func makeLegacyImage()->LegacyImage
     let legacy = makeLegacyImage()
 
     let schema = expect Guid128.parse("c7ab23ae-c525-4aeb-847d-3815dbf5e422")
-    let bytes = expect Serialization.TagBin.encodeNamed(ref legacy, LegacyImage, schema)
+    let bytes  = expect Serialization.TagBin.encodeNamed(ref legacy, LegacyImage, schema)
     var decoded: Image
     expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, Image, schema)
 

@@ -73,7 +73,7 @@ private func __linuxUnsigned(bytes: [..] const u8, offset: *u64)->(u64, bool)
             return (0, false)
         }
 
-        value    = value * 10_u64 + number
+        value        = value * 10_u64 + number
         deref offset += 1
     }
 

@@ -268,7 +268,7 @@ func runningMin(c: [*] s32, a: [*] const s32, n: u64)->s32
 
         var running: [110] s32
         var runningExpected = 0x7FFF_FFFF_s32
-        let result          = runningMin(running.buffer, a.buffer, n)
+        let result = runningMin(running.buffer, a.buffer, n)
         for i in n
         {
             runningExpected = smaller(runningExpected, a[i])

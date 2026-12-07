@@ -76,14 +76,19 @@ using Core, Gui, Pixel, Viewers
     video.seekSeconds(3)
     journey.waitFor("park the video before closing", func|video|()->bool
     {
-        return video.hasFrame and not video.awaitingFrame and not video.playing and video.frameSeconds(video.frameIndex) >= 2.9
+        return video.hasFrame and
+               not video.awaitingFrame and
+               not video.playing and
+               video.frameSeconds(video.frameIndex) >= 2.9
     })
 
     let savedFrame = video.frameIndex
     window.closeFile()
     journey.waitFor("return to the home with a saved position", func|window|()->bool
     {
-        return window.home.isLocallyVisible() and window.currentView == null and window.home.rows.count == 1
+        return window.home.isLocallyVisible() and
+               window.currentView == null and
+               window.home.rows.count == 1
     })
 
     let point  = unwrap window.resumePoint(file)

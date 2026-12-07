@@ -33,7 +33,7 @@ func fallbackString()->string
 {
     GNullShortCounter = 0
     var ptr: maybe *s32 = null
-    let value      = ptr orelse fallbackPointer()
+    let value = ptr orelse fallbackPointer()
     Swag.require(value == ref GNullShortValue)
     Swag.require(deref value == 33)
     Swag.require(GNullShortCounter == 1)
@@ -52,7 +52,7 @@ func fallbackString()->string
 {
     GNullShortCounter = 0
     var value: maybe string = null
-    let resolved       = value orelse fallbackString()
+    let resolved = value orelse fallbackString()
     Swag.require(resolved == "fallback")
     Swag.require(GNullShortCounter == 1)
 }

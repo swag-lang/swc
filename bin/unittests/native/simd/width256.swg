@@ -113,8 +113,8 @@ func accumulateHalves(source: [*] const Octet, dest: [*] Half)
 #test
 {
     var input: [3] Octet = [[5, 11, 17, 29, 101, 103, 109, 113],
-                           [1, 2, 3, 4, 10, 20, 30, 40],
-                           [100, 200, 300, 400, 5, 7, 9, 11]]
+                            [1, 2, 3, 4, 10, 20, 30, 40],
+                            [100, 200, 300, 400, 5, 7, 9, 11]]
     var actual: [4] Half
     accumulateHalves(input.buffer, actual.buffer)
 

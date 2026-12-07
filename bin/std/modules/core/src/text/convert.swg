@@ -21,7 +21,7 @@ internal func writeAsciiDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
 
     if remaining < 10
     {
-        current   -= 1
+        current       -= 1
         deref current = '0'_u8 + cast(u8, remaining)
     }
     else
@@ -33,7 +33,7 @@ internal func writeAsciiDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
 
     if negative
     {
-        current   -= 1
+        current       -= 1
         deref current = '-'
     }
 

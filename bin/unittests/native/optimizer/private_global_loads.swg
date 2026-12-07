@@ -44,8 +44,8 @@ func countThroughEscapedAddress(slots: [*] u64, target: *u64)->u64
     for i in 8
     {
         deref target = cast(u64, i) + 100
-        slots[i] = g_TakenCount
-        seen     += g_TakenCount
+        slots[i]     = g_TakenCount
+        seen         += g_TakenCount
     }
     return seen
 }
@@ -116,7 +116,7 @@ func countAcrossCalls(slots: [*] u64)->u64
 func readPrivateAroundStores(target: *u64, alternate: bool)->u64
 {
     let before = g_PrivateCount
-    deref target      = before + 7
+    deref target  = before + 7
     g_DirectCount = 99
     if alternate
     {

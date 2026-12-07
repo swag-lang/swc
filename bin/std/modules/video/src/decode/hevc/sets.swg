@@ -482,8 +482,11 @@ impl Sps
                 fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
             }
 
-            let otherRangeTools = .transformSkipRotation or .transformSkipContext or .implicitRdpcm or
-                                  .intraSmoothingDisabled or .highPrecisionOffsets
+            let otherRangeTools = .transformSkipRotation or
+                                  .transformSkipContext or
+                                  .implicitRdpcm or
+                                  .intraSmoothingDisabled or
+                                  .highPrecisionOffsets
             if .extendedPrecision or
                .persistentRiceAdaptation or
                (.explicitRdpcm and .chromaArrayType != 3) or

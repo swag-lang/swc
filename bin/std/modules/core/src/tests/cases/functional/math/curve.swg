@@ -430,7 +430,7 @@ func presetTolerance(preset: Math.CurvePreset)->f32 => preset == .EaseOutElastic
     curve.setRange(-1, 3, 5, -5)
 
     let schema = expect Guid128.parse("06798653-6498-45b0-a319-2f96d3434fd2")
-    let bytes = expect Serialization.TagBin.encodeNamed(ref curve, Math.Curve, schema)
+    let bytes  = expect Serialization.TagBin.encodeNamed(ref curve, Math.Curve, schema)
     var decoded: Math.Curve
     expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, Math.Curve, schema)
 

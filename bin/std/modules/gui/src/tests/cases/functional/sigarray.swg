@@ -34,7 +34,7 @@ func sigArrayTestAddDelta(_: *s32, delta: s32)
 
 func sigArrayTestAppendA(value: *s32)
 {
-    deref value += 1
+    deref value       += 1
     SigArrayTestTrace += "A"
 }
 
@@ -115,13 +115,13 @@ func sigArrayTestAppendA(value: *s32)
     signal += ref sigArrayTestAppendA
     signal += func(value: *s32)
     {
-        deref value *= 3
+        deref value       *= 3
         SigArrayTestTrace += "B"
     }
 
     signal += func(value: *s32)
     {
-        deref value -= 2
+        deref value       -= 2
         SigArrayTestTrace += "C"
     }
 

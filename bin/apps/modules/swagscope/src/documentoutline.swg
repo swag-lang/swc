@@ -67,9 +67,9 @@ struct DocumentOutline
     markdownFile: String
     filter:       String
     loaded:       bool
-    marking:      bool                   // Whether the selection is being moved to follow the reading, not by the reader.
+    marking:      bool     // Whether the selection is being moved to follow the reading, not by the reader.
     reading:      u64 = Swag.U64.Max     // Target last given to `markReading`, marked again when the rows change.
-    follow:       maybe func||()            // Marks the heading of what the document shows now; set by the reader of that document.
+    follow:       maybe func||()         // Marks the heading of what the document shows now; set by the reader of that document.
     headings:     Array!{DocumentHeading}
     sigSelected:  SigArray!{func||(*Wnd, u64)}
     sigPublished: SigArray!{func||(*DocumentOutline)}     // Emitted after the headings listed changed.

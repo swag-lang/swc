@@ -90,17 +90,17 @@ impl Capture
         return result
     }
 
-    private func containerKind()->Guid128       => sccId("4a67acc2-5930-4e81-81dc-d12675bc6deb")
+    private func containerKind()->Guid128      => sccId("4a67acc2-5930-4e81-81dc-d12675bc6deb")
     private func tagBinModelType()->Guid128    => sccId("ab4a39ca-26b8-424b-ad99-5336a0255825")
-    private func splitModelType()->Guid128      => sccId("87a1eef5-500b-463f-86a6-28437869f810")
-    private func formImageRole()->Guid128       => sccId("cff0643e-83f8-4423-a1f0-04ac8d761652")
+    private func splitModelType()->Guid128     => sccId("87a1eef5-500b-463f-86a6-28437869f810")
+    private func formImageRole()->Guid128      => sccId("cff0643e-83f8-4423-a1f0-04ac8d761652")
     private func tagBinImageType()->Guid128    => sccId("f82a6014-8c76-404c-a361-9eb3b2b038d9")
     private func tagBinMetadataType()->Guid128 => sccId("737a0b71-0334-49db-925c-886925c82436")
-    private func pngType()->Guid128             => sccId("9722207f-3561-44a9-bf04-3c8c5238c919")
-    private func modelRole()->Guid128           => sccId("6e677ece-9001-44bf-94cd-6721bdd7c339")
-    private func previewRole()->Guid128         => sccId("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
-    private func backgroundRole()->Guid128      => sccId("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
-    private func originalRole()->Guid128        => sccId("7206ea20-cd74-4832-afa9-0ce33c7699cd")
+    private func pngType()->Guid128            => sccId("9722207f-3561-44a9-bf04-3c8c5238c919")
+    private func modelRole()->Guid128          => sccId("6e677ece-9001-44bf-94cd-6721bdd7c339")
+    private func previewRole()->Guid128        => sccId("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
+    private func backgroundRole()->Guid128     => sccId("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
+    private func originalRole()->Guid128       => sccId("7206ea20-cd74-4832-afa9-0ce33c7699cd")
 
     // Returns whether `file` is named like a capture.
     //
@@ -418,7 +418,7 @@ impl Capture
 
         var profileBytes = try TagBin.encodeNamed(ref metadata, CaptureLibraryMetadata, tagBinMetadataType())
         var images: Array!{CaptureFormImageChunk}
-        var modelBytes = try encodeSplitModel(ref model, ref images)
+        var modelBytes   = try encodeSplitModel(ref model, ref images)
 
         let job = Memory.new!{CaptureSaveJob}()
         job.file                    = target.count == 0 ? .file : String.from(target)
@@ -712,7 +712,7 @@ impl Capture
         writer.copyHeaderFrom(ref reader)
         if duplicate
         {
-            writer.setIdentity(Guid128.random(), 0)
+            writer.setIdentity(Guid128.random(), 1)
         }
         else
         {
@@ -809,7 +809,7 @@ impl Capture
         if (chunk.roleId == backgroundRole() or chunk.roleId == originalRole()) and
            chunk.typeId == tagBinImageType()
         {
-            let image = try readImage(reader, chunk)
+            let image   = try readImage(reader, chunk)
             let options = Scc.ChunkOptions{id: chunk.id, roleId: chunk.roleId, codecId: chunk.codecId, flags: chunk.flags}
             discard try SccImage.add(writer, ref image, options)
             return

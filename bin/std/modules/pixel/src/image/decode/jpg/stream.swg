@@ -172,7 +172,7 @@ impl Decoder
             .prepareInBuffer()
             if not .inBufLeft
             {
-                deref paddingFlag      = true
+                deref paddingFlag  = true
                 .lastCharSynthetic = true
                 let t = .temFlag
                 .temFlag ^= 1
@@ -185,7 +185,7 @@ impl Decoder
             }
         }
 
-        deref paddingFlag      = false
+        deref paddingFlag  = false
         .lastCharSynthetic = false
         let inBufOfs = unwrap .inBufOfs
         let c        = deref inBufOfs
@@ -812,7 +812,7 @@ impl Decoder
         for n
         {
             deref ps = c
-            ps   += 1
+            ps       += 1
         }
     }
 

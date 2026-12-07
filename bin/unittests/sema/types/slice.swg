@@ -60,7 +60,7 @@ func semaTest007()
     let arrSlice         = (deref arrRef)[1 to 3]
     #assert(#nameof(#typeof(arrSlice)) == "[..] s32")
 
-    var view:    [..] s32        = arr
+    var view:    [..] s32 = arr
     let viewRef: *const ([..] s32) = ref view
     let sub = (deref viewRef)[1 until 3]
     #assert(#typeof(sub) == [..] s32)

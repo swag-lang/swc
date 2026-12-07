@@ -896,7 +896,7 @@ impl Decoder
         for block in 6_u64
         {
             let state = ref .blocks[mbIndex * 6 + block]
-            deref state     = {}
+            deref state = {}
             state.dc    = DefaultNeighbourDc
             state.quant = cast(u8, .quant)
         }

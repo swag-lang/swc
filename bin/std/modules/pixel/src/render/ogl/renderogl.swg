@@ -207,9 +207,9 @@ struct RenderOgl
         curRT:           maybe *RenderTarget             // Active off-screen target, if any.
         shaderBackdrop:  ShaderBackdrop
         curShader:       maybe *ShaderBase     // Active shader, or the default shader.
-        overlapMode:     bool             // Whether overlap-safe alpha drawing is active.
-        alphaReplay:     bool             // Whether commands are being replayed to rebuild a target's alpha plane.
-        contentScale:    f32 = 1          // Device pixels per unit of the painter stream being drawn.
+        overlapMode:     bool        // Whether overlap-safe alpha drawing is active.
+        alphaReplay:     bool        // Whether commands are being replayed to rebuild a target's alpha plane.
+        contentScale:    f32 = 1     // Device pixels per unit of the painter stream being drawn.
 
         // The clipping region, rendered as coverage into a texture the size of the target and read
         // by every fragment at its device position. The hardware stencil holds one bit per pixel,
@@ -220,7 +220,7 @@ struct RenderOgl
         clipMaskOn:            bool                          // Whether fragments are cut by the region.
         clipMaskWriting:       bool                          // Whether fragments are writing the region.
         stackClipMaskOn:       Array!{SuspendedClipMask}     // Regions suspended by the render targets bound inside them.
-        nativeContext:         maybe *const void                  // Shared native OpenGL context owned by interface-created drawables.
+        nativeContext:         maybe *const void             // Shared native OpenGL context owned by interface-created drawables.
         offscreen:             bool                          // Contexts own invisible drawables and never present to the desktop.
         contextCount:          u32                           // Number of live interface-created drawables.
         contexts:              Array!{*OglContext}           // The live interface-created drawables, which share `nativeContext`.
@@ -1034,6 +1034,7 @@ impl RenderOgl
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_WRAP_S, cast(GLint, GL_CLAMP_TO_EDGE))
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_WRAP_T, cast(GLint, GL_CLAMP_TO_EDGE))
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
+
         // font_msdf.frag reads level 0 with texelFetch and supersamples there.
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR))
 
@@ -3243,8 +3244,8 @@ impl RenderOgl
         .clipMaskClock += 1
 
         for ref mask, index in .clipMasks where mask.width == width and
-                                             mask.height == height and
-                                             not .clipMaskIndexIsSuspended(cast(s32, index))
+                                                mask.height == height and
+                                                not .clipMaskIndexIsSuspended(cast(s32, index))
         {
             mask.lastUse = .clipMaskClock
             return cast(s32, index)

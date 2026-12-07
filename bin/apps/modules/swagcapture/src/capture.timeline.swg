@@ -440,7 +440,7 @@ impl Capture
     {
         var spare = #move .playbackPlanes
         .playbackPlanes = #move deref planes
-        deref planes        = #move spare
+        deref planes    = #move spare
         .playbackPlanar = true
         .playhead       = frame
         .backgroundChanged()
@@ -502,6 +502,6 @@ impl Capture
     {
         let owned = Memory.new!{TimedReader}()
         deref owned = #move deref frames
-        .frames = owned
+        .frames     = owned
     }
 }

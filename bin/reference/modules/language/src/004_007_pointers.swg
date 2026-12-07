@@ -10,7 +10,7 @@ Pointers can address any type of data and are fundamental for efficient memory a
 */
 #test
 {
-    var ptr1: maybe *u8         // Pointer to a single 'u8' value
+    var ptr1: maybe *u8            // Pointer to a single 'u8' value
     var ptr2: maybe *maybe *u8     // Pointer to another pointer to 'u8'
     Swag.require(ptr1 == null and ptr2 == null)
 }
@@ -525,7 +525,7 @@ allowing indexed access and pointer movement through memory.
 #test
 {
     var ptr: maybe [*] u8     // Pointer to a block of 'u8' values
-    ptr = ptr - 1        // Move the pointer back by one element
+    ptr = ptr - 1             // Move the pointer back by one element
 }
 
 /**

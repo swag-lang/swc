@@ -42,7 +42,7 @@ private func aesCcmMacAppend(aes: *Aes, state: *[AesBlockSize] u8, block: *[AesB
         let count = Math.min(AesBlockSize - deref position, data.count - offset)
         Swag.memcpy(ref (deref block)[deref position], data.buffer + offset, count)
         deref position += count
-        offset     += count
+        offset         += count
         if deref position == AesBlockSize
         {
             try aesCcmMacBlock(aes, state, block)

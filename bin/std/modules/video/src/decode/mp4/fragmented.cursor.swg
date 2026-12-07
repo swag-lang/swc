@@ -203,9 +203,9 @@ impl FragmentedPacketCursor
         let sample = .current[.scan.currentIndex]
         let number = cast(u32, .scan.currentIndex + 1)
         .scan.currentIndex += 1
-        deref packet = {FragmentedPacketInfo{sample.offset, sample.size, sample.decodeTime,
-                                         sample.presentationTime, sample.duration, sample.isKeyFrame},
-                    .scan.currentFragmentOffset, number, .scan.currentIsVideo, .scan.currentTrackIndex}
+        deref packet       = {FragmentedPacketInfo{sample.offset, sample.size, sample.decodeTime,
+                                                   sample.presentationTime, sample.duration, sample.isKeyFrame},
+                              .scan.currentFragmentOffset, number, .scan.currentIsVideo, .scan.currentTrackIndex}
         return true
     }
 

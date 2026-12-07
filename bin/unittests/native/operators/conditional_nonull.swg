@@ -27,9 +27,9 @@ func nativeConditionalNonNullBranches(flag: bool)->bool
     var second  = NativeConditionalNonNullItem{value: 22}
     var indexed = NativeConditionalIndex!{*NativeConditionalNonNullItem}{values: [ref first]}
 
-    let legacy:   *NativeConditionalNonNullItem  = ref first
+    let legacy:   *NativeConditionalNonNullItem       = ref first
     let nullable: maybe *NativeConditionalNonNullItem = nativeConditionalMaybe(ref first)
-    let required: *NativeConditionalNonNullItem  = ref second
+    let required: *NativeConditionalNonNullItem       = ref second
 
     let indexedNullLast       = flag ? indexed[0] : null
     let indexedNullFirst      = flag ? null : indexed[0]

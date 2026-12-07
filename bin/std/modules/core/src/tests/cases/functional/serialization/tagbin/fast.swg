@@ -5,22 +5,22 @@ using Swag, Core.Errors
 
 enum FastColor: u8
 {
-    Red = 1
+    Red   = 1
     Green = 2
-    Blue = 7
+    Blue  = 7
 }
 
 enum FastSigned: s32
 {
-    Low = -5
+    Low  = -5
     High = 900
 }
 
 #[Serialization.EnumFlags]
 enum FastBits: u16
 {
-    One = 1
-    Two = 2
+    One  = 1
+    Two  = 2
     Four = 4
 }
 
@@ -29,10 +29,10 @@ enum FastBits: u16
 struct FastInner
 {
     #[Serialization.TagBinFieldId(1)]
-    code:   s32
+    code: s32
 
     #[Serialization.TagBinFieldId(3)]
-    name:   String
+    name: String
 
     #[Serialization.TagBinFieldId(2)]
     values: Array!{u16}
@@ -43,127 +43,127 @@ struct FastInner
 struct FastOuter
 {
     #[Serialization.TagBinFieldId(1)]
-    flag:    bool
+    flag: bool
 
     #[Serialization.TagBinFieldId(2)]
-    s8v:     s8
+    s8v: s8
 
     #[Serialization.TagBinFieldId(3)]
-    s16v:    s16
+    s16v: s16
 
     #[Serialization.TagBinFieldId(4)]
-    s32v:    s32
+    s32v: s32
 
     #[Serialization.TagBinFieldId(5)]
-    s64v:    s64
+    s64v: s64
 
     #[Serialization.TagBinFieldId(6)]
-    u8v:     u8
+    u8v: u8
 
     #[Serialization.TagBinFieldId(7)]
-    u16v:    u16
+    u16v: u16
 
     #[Serialization.TagBinFieldId(8)]
-    u32v:    u32
+    u32v: u32
 
     #[Serialization.TagBinFieldId(9)]
-    u64v:    u64
+    u64v: u64
 
     #[Serialization.TagBinFieldId(10)]
-    f32v:    f32
+    f32v: f32
 
     #[Serialization.TagBinFieldId(11)]
-    f64v:    f64
+    f64v: f64
 
     #[Serialization.TagBinFieldId(12)]
-    text:    String
+    text: String
 
     #[Serialization.TagBinFieldId(13)]
-    blob:    Array!{u8}
+    blob: Array!{u8}
 
     #[Serialization.TagBinFieldId(14)]
-    ps8:     Array!{s8}
+    ps8: Array!{s8}
 
     #[Serialization.TagBinFieldId(15)]
-    ps16:    Array!{s16}
+    ps16: Array!{s16}
 
     #[Serialization.TagBinFieldId(16)]
-    ps32:    Array!{s32}
+    ps32: Array!{s32}
 
     #[Serialization.TagBinFieldId(17)]
-    ps64:    Array!{s64}
+    ps64: Array!{s64}
 
     #[Serialization.TagBinFieldId(18)]
-    pu16:    Array!{u16}
+    pu16: Array!{u16}
 
     #[Serialization.TagBinFieldId(19)]
-    pu32:    Array!{u32}
+    pu32: Array!{u32}
 
     #[Serialization.TagBinFieldId(20)]
-    pu64:    Array!{u64}
+    pu64: Array!{u64}
 
     #[Serialization.TagBinFieldId(21)]
-    pf32:    Array!{f32}
+    pf32: Array!{f32}
 
     #[Serialization.TagBinFieldId(22)]
-    pf64:    Array!{f64}
+    pf64: Array!{f64}
 
     #[Serialization.TagBinFieldId(23)]
-    inner:   FastInner
+    inner: FastInner
 
     #[Serialization.TagBinFieldId(24)]
-    inners:  Array!{FastInner}
+    inners: Array!{FastInner}
 
     #[Serialization.TagBinFieldId(300)]
-    farId:   u32
+    farId: u32
 
     #[Serialization.TagBinFieldId(25)]
-    empty:   Array!{s32}
+    empty: Array!{s32}
 
     #[Serialization.TagBinFieldId(26)]
-    flags:   Array!{bool}
+    flags: Array!{bool}
 
     #[Serialization.TagBinFieldId(27)]
-    names:   Array!{String}
+    names: Array!{String}
 
     #[Serialization.TagBinFieldId(28)]
-    color:   FastColor
+    color: FastColor
 
     #[Serialization.TagBinFieldId(29)]
-    level:   FastSigned
+    level: FastSigned
 
     #[Serialization.TagBinFieldId(30)]
-    bits:    FastBits
+    bits: FastBits
 
     #[Serialization.TagBinFieldId(31)]
-    letter:  rune
+    letter: rune
 
     #[Serialization.TagBinFieldId(32)]
     letters: Array!{rune}
 
     #[Serialization.TagBinFieldId(33)]
-    colors:  Array!{FastColor}
+    colors: Array!{FastColor}
 
     #[Serialization.TagBinFieldId(34)]
-    levels:  Array!{FastSigned}
+    levels: Array!{FastSigned}
 
     #[Serialization.TagBinFieldId(35)]
     bitList: Array!{FastBits}
 
     #[Serialization.TagBinFieldId(36)]
-    fixedBytes:  [5] u8
+    fixedBytes: [5] u8
 
     #[Serialization.TagBinFieldId(37)]
-    fixedInts:   [3] s32
+    fixedInts: [3] s32
 
     #[Serialization.TagBinFieldId(38)]
-    fixedReals:  [2] f64
+    fixedReals: [2] f64
 
     #[Serialization.TagBinFieldId(39)]
-    fixedFlags:  [3] bool
+    fixedFlags: [3] bool
 
     #[Serialization.TagBinFieldId(40)]
-    fixedNames:  [2] String
+    fixedNames: [2] String
 
     #[Serialization.TagBinFieldId(41)]
     fixedInners: [2] FastInner
@@ -172,17 +172,17 @@ struct FastOuter
     fixedColors: [3] FastColor
 
     #[Serialization.TagBinFieldId(43)]
-    fixedRunes:  [2] rune
+    fixedRunes: [2] rune
 
     #[Serialization.TagBinFieldId(44)]
-    fixedWords:  [4] u16
+    fixedWords: [4] u16
 }
 
 // Closed enums reject zero, so every value of the test record needs declared members.
 func fillEnums(outer: *FastOuter)
 {
-    outer.color = .Red
-    outer.level = .High
+    outer.color          = .Red
+    outer.level          = .High
     outer.fixedColors[0] = .Red
     outer.fixedColors[1] = .Green
     outer.fixedColors[2] = .Blue
@@ -200,18 +200,18 @@ func fillInner(inner: *FastInner, seed: s32)
 
 func fillOuter(outer: *FastOuter, large: bool)
 {
-    outer.flag = true
-    outer.s8v  = Swag.S8.Min
-    outer.s16v = Swag.S16.Max
-    outer.s32v = Swag.S32.Min
-    outer.s64v = Swag.S64.Min
-    outer.u8v  = Swag.U8.Max
-    outer.u16v = 300
-    outer.u32v = Swag.U32.Max
-    outer.u64v = Swag.U64.Max
-    outer.f32v = -0.5
-    outer.f64v = 3.25e100
-    outer.text = String.from("hello é中\U0001F600")
+    outer.flag  = true
+    outer.s8v   = Swag.S8.Min
+    outer.s16v  = Swag.S16.Max
+    outer.s32v  = Swag.S32.Min
+    outer.s64v  = Swag.S64.Min
+    outer.u8v   = Swag.U8.Max
+    outer.u16v  = 300
+    outer.u32v  = Swag.U32.Max
+    outer.u64v  = Swag.U64.Max
+    outer.f32v  = -0.5
+    outer.f64v  = 3.25e100
+    outer.text  = String.from("hello é中\U0001F600")
     outer.farId = 77
     for index in 300
     {
@@ -239,9 +239,9 @@ func fillOuter(outer: *FastOuter, large: bool)
     }
 
     fillEnums(outer)
-    outer.color = .Blue
-    outer.level = .Low
-    outer.bits  = FastBits.One | FastBits.Four
+    outer.color  = .Blue
+    outer.level  = .Low
+    outer.bits   = FastBits.One | FastBits.Four
     outer.letter = cast #wrap (rune, 0x1F600_u32)
     for index in count
     {
@@ -256,17 +256,17 @@ func fillOuter(outer: *FastOuter, large: bool)
         outer.fixedBytes[index] = cast #wrap (u8, index * 50)
     }
 
-    outer.fixedInts[0]   = -1
-    outer.fixedInts[1]   = Swag.S32.Max
-    outer.fixedInts[2]   = 64
-    outer.fixedReals[0]  = 1.5
-    outer.fixedReals[1]  = -0.0
-    outer.fixedFlags[1]  = true
-    outer.fixedNames[0]  = String.from("first")
-    outer.fixedNames[1]  = String.from("second é")
-    outer.fixedRunes[0]  = cast #wrap (rune, 0x10FFFF_u32)
-    outer.fixedRunes[1]  = cast #wrap (rune, 0x7F_u32)
-    outer.fixedWords[3]  = 65535
+    outer.fixedInts[0]  = -1
+    outer.fixedInts[1]  = Swag.S32.Max
+    outer.fixedInts[2]  = 64
+    outer.fixedReals[0] = 1.5
+    outer.fixedReals[1] = -0.0
+    outer.fixedFlags[1] = true
+    outer.fixedNames[0] = String.from("first")
+    outer.fixedNames[1] = String.from("second é")
+    outer.fixedRunes[0] = cast #wrap (rune, 0x10FFFF_u32)
+    outer.fixedRunes[1] = cast #wrap (rune, 0x7F_u32)
+    outer.fixedWords[3] = 65535
     fillInner(ref outer.fixedInners[0], 7)
     fillInner(ref outer.fixedInners[1], 2)
 
@@ -319,7 +319,7 @@ func decodeInto(destination: *FastOuter, bytes: [..] const u8, fast: bool)
     {
         var source: FastOuter
         fillOuter(ref source, large == 1)
-        
+
         let general = encodeWith(ref source, false)
         let fast    = encodeWith(ref source, true)
         Swag.require(Slice.equals(general.toSlice(), fast.toSlice()), "fast and general encoders must emit identical bytes")
@@ -327,8 +327,8 @@ func decodeInto(destination: *FastOuter, bytes: [..] const u8, fast: bool)
         var decodedFast, decodedGeneral: FastOuter
         decodeInto(ref decodedFast, fast.toSlice(), true)
         decodeInto(ref decodedGeneral, fast.toSlice(), false)
-        let again          = encodeWith(ref decodedFast, false)
-        let againGeneral   = encodeWith(ref decodedGeneral, false)
+        let again        = encodeWith(ref decodedFast, false)
+        let againGeneral = encodeWith(ref decodedGeneral, false)
         Swag.require(Slice.equals(again.toSlice(), general.toSlice()), "fast decode must round-trip every field")
         Swag.require(Slice.equals(againGeneral.toSlice(), general.toSlice()), "general decode must round-trip every field")
     }
@@ -345,7 +345,7 @@ func decodeInto(destination: *FastOuter, bytes: [..] const u8, fast: bool)
     Swag.require(Slice.equals(general.toSlice(), fast.toSlice()), "an empty record must encode identically")
     var decoded: FastOuter
     decodeInto(ref decoded, fast.toSlice(), true)
-    let again   = encodeWith(ref decoded, false)
+    let again = encodeWith(ref decoded, false)
     Swag.require(Slice.equals(again.toSlice(), general.toSlice()), "an empty record must round-trip")
 }
 
@@ -373,7 +373,7 @@ func resealed(document: [..] const u8)->Array!{u8}
     for length in 48
     {
         var decoded: FastOuter
-        var error: Swag.Error
+        var error:   Swag.Error
         discard catch Serialization.TagBin.decodeTyped(document.toSlice()[until length], ref decoded, #typeof(FastOuter)) into error
         Swag.require(error.value() != null, "a document shorter than the envelope must be rejected")
     }
@@ -386,7 +386,7 @@ func resealed(document: [..] const u8)->Array!{u8}
         damaged[offset] ^= 0x80
 
         var decoded: FastOuter
-        var error: Swag.Error
+        var error:   Swag.Error
         discard catch Serialization.TagBin.decodeTyped(damaged.toSlice(), ref decoded, #typeof(FastOuter)) into error
         Swag.require(error.value() != null, "a malformed envelope must be rejected")
     }
@@ -398,7 +398,7 @@ func resealed(document: [..] const u8)->Array!{u8}
     fillOuter(ref source, false)
     let document = encodeWith(ref source, true)
 
-    var mismatches = 0
+    var mismatches   = 0
     let replacements = [0_u8, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 14, 26, 100, 0x7F, 0x80, 0x81, 0xFF]
     for position in 48 until document.count
     {
@@ -431,7 +431,7 @@ func resealed(document: [..] const u8)->Array!{u8}
                 {
                     let fastText    = fastFailed ? Errors.message(fastError.value()) : "ok"
                     let generalText = generalFailed ? Errors.message(generalError.value()) : "ok"
-                    let report = Format.toString("DIFF at % to %: fast=[%] general=[%]", position, replacement, fastText, generalText)
+                    let report      = Format.toString("DIFF at % to %: fast=[%] general=[%]", position, replacement, fastText, generalText)
                     Swag.require(false, report.toString())
                 }
 
@@ -486,7 +486,7 @@ struct FastNewer
     later: Array!{s32}
 
     #[Serialization.TagBinFieldId(9)]
-    last:  FastInner
+    last: FastInner
 }
 
 #[Serialization.Version(1)]
@@ -494,10 +494,10 @@ struct FastNewer
 struct FastOlder
 {
     #[Serialization.TagBinFieldId(1)]
-    count:   u32
+    count: u32
 
     #[Serialization.TagBinFieldId(3)]
-    name:    String
+    name: String
 
     #[Serialization.TagBinUnknownFields]
     unknown: Array!{Serialization.UnknownField}
@@ -546,7 +546,9 @@ struct FastOlder
     var restored: FastNewer
     discard catch Serialization.TagBin.decodeTyped(relayedFast.toSlice(), ref restored, #typeof(FastNewer)) into failure
     Swag.require(failure.value() == null, "the relayed document must decode as the newer record")
-    Swag.require(restored.extra.toString() == "added later" and restored.later.count == 2 and restored.last.code == source.last.code,
+    Swag.require(restored.extra.toString() == "added later" and
+                 restored.later.count == 2 and
+                 restored.last.code == source.last.code,
                  "relayed unknown fields must keep their values")
 }
 
@@ -565,7 +567,7 @@ struct FastOlder
     let document = catch Serialization.TagBin.encodeTyped(ref source, #typeof(FastNewer)) into failure orelse Array!{u8}{}
     Serialization.TagBin.setFastPathEnabled(true)
 
-    var mismatches = 0
+    var mismatches   = 0
     let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 11, 14, 26, 0x80, 0xFF]
     for position in 48 until document.count
     {
@@ -581,7 +583,7 @@ struct FastOlder
             mutated[position] = replacement
             let sealed = resealed(mutated.toSlice())
 
-            var fastOld, generalOld: FastOlder
+            var fastOld, generalOld:     FastOlder
             var fastError, generalError: Swag.Error
             Serialization.TagBin.setFastPathEnabled(true)
             discard catch Serialization.TagBin.decodeTyped(sealed.toSlice(), ref fastOld, #typeof(FastOlder)) into fastError
@@ -598,7 +600,7 @@ struct FastOlder
 
             if not fastFailed
             {
-                let general = catch Serialization.TagBin.encodeTyped(ref generalOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
+                let general       = catch Serialization.TagBin.encodeTyped(ref generalOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
                 let generalFailed = failure.value() != null
                 Serialization.TagBin.setFastPathEnabled(true)
                 let fast = catch Serialization.TagBin.encodeTyped(ref fastOld, #typeof(FastOlder)) into failure orelse Array!{u8}{}
@@ -620,16 +622,16 @@ struct FastOlder
 struct FastBorrowed
 {
     #[Serialization.TagBinFieldId(1)]
-    name:    string
+    name: string
 
     #[Serialization.TagBinFieldId(2)]
-    nickname:   maybe string
+    nickname: maybe string
 
     #[Serialization.TagBinFieldId(3)]
     missing: maybe string
 
     #[Serialization.TagBinFieldId(4)]
-    count:   u32
+    count: u32
 
     #[Serialization.TagBinUnknownFields]
     unknown: Array!{Serialization.UnknownField}
@@ -639,7 +641,7 @@ struct FastBorrowed
 struct FastBorrowedNoOwner
 {
     #[Serialization.TagBinFieldId(1)]
-    name:  string
+    name: string
 
     #[Serialization.TagBinFieldId(2)]
     nickname: maybe string
@@ -661,9 +663,9 @@ func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Arra
     Swag.require(plan != null, "borrowed strings must have a fast plan")
 
     var source = FastBorrowed{name: ""}
-    source.name  = "borrowed é中"
+    source.name     = "borrowed é中"
     source.nickname = "alias"
-    source.count = 9
+    source.count    = 9
     var failed: bool
     let general = encodeBorrowed(ref source, false, ref failed)
     Swag.require(not failed, "the general writer must encode borrowed strings")
@@ -718,13 +720,13 @@ func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Arra
 {
     // Both readers agree on every corruption of a borrowed-string document.
     var source = FastBorrowed{name: ""}
-    source.name  = "name"
+    source.name     = "name"
     source.nickname = "x"
-    source.count = 300
+    source.count    = 300
     var failed: bool
     let document = encodeBorrowed(ref source, false, ref failed)
 
-    var mismatches = 0
+    var mismatches   = 0
     let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 0x80, 0xC3, 0xFF]
     for position in 48 until document.count
     {
@@ -771,7 +773,6 @@ func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Arra
     Swag.require(mismatches == 0, "fast and general readers must agree on every corruption of borrowed strings")
 }
 
-
 #test
 {
     // Regression: re-decoding into the same value must keep every borrowed view on a live owner,
@@ -802,10 +803,10 @@ func encodeBorrowed(value: *const FastBorrowed, fast: bool, failed: *bool)->Arra
 struct FastTupleHolder
 {
     #[Serialization.TagBinFieldId(1)]
-    id:    u32
+    id: u32
 
     #[Serialization.TagBinFieldId(2)]
-    pair:  (s32, s32)
+    pair: (s32, s32)
 
     #[Serialization.TagBinFieldId(3)]
     mixed: (String, f64, bool)
@@ -824,17 +825,17 @@ struct FastTupleOuter
     holder: FastTupleHolder
 
     #[Serialization.TagBinFieldId(2)]
-    tail:   s64
+    tail: s64
 }
 
 func fillTupleOuter(outer: *FastTupleOuter)
 {
     outer.holder.id          = 77
-    outer.holder.pair.item0      = -40
-    outer.holder.pair.item1      = 300
+    outer.holder.pair.item0  = -40
+    outer.holder.pair.item1  = 300
     outer.holder.mixed.item0 = "tuple é"
     outer.holder.mixed.item1 = 2.5
-    outer.holder.mixed.item2    = true
+    outer.holder.mixed.item2 = true
     outer.holder.names.add("alpha")
     outer.holder.names.add("beta")
     fillInner(ref outer.holder.inner, 3)
@@ -885,9 +886,13 @@ func decodeTuple(bytes: [..] const u8, destination: *FastTupleOuter, fast: bool)
     {
         var decoded: FastTupleOuter
         Swag.require(decodeTuple(fast.toSlice(), ref decoded, path == 1), "both readers must decode tuples")
-        Swag.require(decoded.holder.pair.item0 == -40 and decoded.holder.pair.item1 == 300 and
-                     decoded.holder.mixed.item0 == "tuple é" and decoded.holder.mixed.item1 == 2.5 and decoded.holder.mixed.item2 and
-                     decoded.tail == -9, "tuples must round-trip")
+        Swag.require(decoded.holder.pair.item0 == -40 and
+                     decoded.holder.pair.item1 == 300 and
+                     decoded.holder.mixed.item0 == "tuple é" and
+                     decoded.holder.mixed.item1 == 2.5 and
+                     decoded.holder.mixed.item2 and
+                     decoded.tail == -9,
+                     "tuples must round-trip")
         let again = encodeTuple(ref decoded, false, ref failure)
         Swag.require(failure.isEmpty() and Slice.equals(again.toSlice(), general.toSlice()), "every field must round-trip")
     }
@@ -924,7 +929,7 @@ func decodeTuple(bytes: [..] const u8, destination: *FastTupleOuter, fast: bool)
     var failure: String
     let document = encodeTuple(ref source, false, ref failure)
 
-    var mismatches = 0
+    var mismatches   = 0
     let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 14, 0x80, 0xFF]
     for position in 48 until document.count
     {
@@ -937,7 +942,7 @@ func decodeTuple(bytes: [..] const u8, destination: *FastTupleOuter, fast: bool)
 
             var corrupt = resealed(document.toSlice())
             corrupt[position] = replacement
-            let sealed = resealed(corrupt.toSlice())
+            let sealed    = resealed(corrupt.toSlice())
             var fastValue, generalValue: FastTupleOuter
             let fastOk    = decodeTuple(sealed.toSlice(), ref fastValue, true)
             let generalOk = decodeTuple(sealed.toSlice(), ref generalValue, false)

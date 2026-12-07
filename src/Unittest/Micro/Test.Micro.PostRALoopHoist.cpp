@@ -726,9 +726,9 @@ SWC_TEST_BEGIN(PostRALoopHoist_IntegerReloadUsesUnusedFloatRegister)
             // outside that set can carry the value past it; the Swag convention on Linux has one.
             const bool spareFloatRegister = conv.floatTransientRegs.size() > conv.floatArgRegs.size();
             const bool cached             = mode == 0 || mode == 1 || mode == 5 || (mode == 4 && spareFloatRegister);
-            uint32_t   loads     = 0;
-            uint32_t   transfers = 0;
-            bool       inLoop    = false;
+            uint32_t   loads              = 0;
+            uint32_t   transfers          = 0;
+            bool       inLoop             = false;
             MicroReg   cache;
             for (const auto& inst : builder.instructions().view())
             {

@@ -2,11 +2,11 @@
 
 // A global of at least one cache line starts on one, so a wide vector access over it never
 // straddles two lines. Smaller globals keep their natural alignment.
-var GBulkZero: [64]u8
-var GBulkInts: [32]s32
-var GBulkInit: [16]u32 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-var GBulkWords: [8]u64 = [7, 0, 0, 0, 0, 0, 0, 9]
-var GSmallInit: [3]u8 = [1, 2, 3]
+var GBulkZero:  [64]u8
+var GBulkInts:  [32]s32
+var GBulkInit:  [16]u32 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+var GBulkWords: [8]u64  = [7, 0, 0, 0, 0, 0, 0, 9]
+var GSmallInit: [3]u8   = [1, 2, 3]
 
 #test
 {

@@ -57,8 +57,8 @@ impl RecentCaptureCache
             let result  = valid ? entry.capture : null
             if valid
             {
-                entry.capture = null
-                deref revision    = current
+                entry.capture  = null
+                deref revision = current
             }
 
             .bytes -= entry.bytes

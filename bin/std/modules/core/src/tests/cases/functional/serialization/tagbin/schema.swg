@@ -1240,7 +1240,7 @@ struct TagBinTypedCompressedRootType
     source.unknown.add(#move after)
 
     let bytes = expect Serialization.TagBin.encodeTyped(ref source,
-                                                         #typeof(TagBinTypedPlannedSidecar))
+                                                        #typeof(TagBinTypedPlannedSidecar))
     var directBuffer:  ConcatBuffer
     var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect directEncoder.writeAll(ref directBuffer, source)
@@ -1256,7 +1256,7 @@ struct TagBinTypedCompressedRootType
                  decoded.unknown[1].id == 5,
                  "planned field encoding must retain unknown fields before and after the known field")
     let reencoded = expect Serialization.TagBin.encodeTyped(ref decoded,
-                                                             #typeof(TagBinTypedPlannedSidecar))
+                                                            #typeof(TagBinTypedPlannedSidecar))
     Swag.require(Slice.equals(bytes.toSlice(), reencoded.toSlice()),
                  "planned sidecar relay must preserve canonical bytes")
 
@@ -1267,7 +1267,7 @@ struct TagBinTypedCompressedRootType
     collision.unknown.add(#move duplicate)
     var error: Swag.Error
     discard catch Serialization.TagBin.encodeTyped(ref collision,
-                                                    #typeof(TagBinTypedPlannedSidecar)) into error
+                                                   #typeof(TagBinTypedPlannedSidecar)) into error
     Swag.require(error.value() is Errors.SerializationError and
                  Utf8.contains(Errors.message(error.value()), "collides"),
                  "planned fields must preserve unknown-field collision diagnostics")

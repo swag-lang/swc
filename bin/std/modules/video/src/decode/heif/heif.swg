@@ -492,7 +492,7 @@ impl Container
             }
 
             packed.metadata = #move image.metadata
-            deref image         = #move packed
+            deref image     = #move packed
             return
         }
 
@@ -541,7 +541,7 @@ impl Container
         }
 
         packed.metadata = #move image.metadata
-        deref image         = #move packed
+        deref image     = #move packed
     }
 
     // An identity has no coded data. Resolve its inputs before looking at any pixels, so the

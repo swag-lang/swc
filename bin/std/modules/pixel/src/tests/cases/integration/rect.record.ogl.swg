@@ -10,7 +10,7 @@ using Core, Ogl
     var renderer: RenderOgl
     renderer.setOffscreen()
     let gpu: IRenderer = ref renderer
-    var context = expect gpu.createContext(null, 16, 16)
+    var context        = expect gpu.createContext(null, 16, 16)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -18,7 +18,7 @@ using Core, Ogl
     defer gpu.deleteRenderTarget(ref target)
 
     var painter = Painter.create(gpu)
-    let color = Color.fromArgb(255_u8, 41_u8, 129_u8, 203_u8)
+    let color   = Color.fromArgb(255_u8, 41_u8, 129_u8, 203_u8)
     painter.begin()
     painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()

@@ -1502,267 +1502,267 @@ namespace
     // several sites needs one round per site.
     Result rotateOnce(MicroPassContext& context)
     {
-    SWC_ASSERT(context.instructions != nullptr);
-    SWC_ASSERT(context.operands != nullptr);
+        SWC_ASSERT(context.instructions != nullptr);
+        SWC_ASSERT(context.operands != nullptr);
 
-    if (!context.builder)
-        return Result::Continue;
-    if (!context.builder->hasLabelReferences())
-        return Result::Continue;
+        if (!context.builder)
+            return Result::Continue;
+        if (!context.builder->hasLabelReferences())
+            return Result::Continue;
 
-    MicroStorage&        storage  = *context.instructions;
-    MicroOperandStorage& operands = *context.operands;
-    if (storage.count() < 4)
-        return Result::Continue;
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+        if (storage.count() < 4)
+            return Result::Continue;
 
-    // Finish every scan split before indexing rotations: consuming one post-RA
-    // sweep per scan could otherwise leave unrelated loops unrotated.
-    while (sinkScanCompareValue(context))
-    {
-    }
-
-    // Recognition does not mutate the listing. Index all incoming jumps once;
-    // every header can then check its unique back edge without rescanning the function.
-    struct JumpTarget
-    {
-        uint32_t count   = 0;
-        uint32_t ordinal = 0;
-    };
-    // One flat table: this runs in every post-RA sweep of every function, and a node-based
-    // map allocated for each jump target.
-    FlatKeyMap<JumpTarget>     jumpsByTarget;
-    std::vector<MicroInstrRef> order;
-    bool                       hasJumpCond = false;
-    order.reserve(storage.count());
-    for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
-    {
-        const auto ordinal = static_cast<uint32_t>(order.size());
-        order.push_back(it.current);
-        if (it->op != MicroInstrOpcode::JumpCond)
-            continue;
-        hasJumpCond     = true;
-        uint32_t target = 0;
-        if (!tryGetJumpTargetLabelId(target, *it, it->ops(operands)))
-            continue;
-        JumpTarget& incoming = jumpsByTarget.getOrInsert(target);
-        ++incoming.count;
-        incoming.ordinal = ordinal;
-    }
-
-    if (!hasJumpCond)
-        return Result::Continue;
-
-    if (unrollBoundedByteScan(context, order))
-        return Result::Continue;
-    if (peelOpposingIndexSwaps(context, order))
-        return Result::Continue;
-    if (threadRepeatedCompareExits(context, order))
-        return Result::Continue;
-    if (threadRepeatedIndexedZeroTest(context, order))
-        return Result::Continue;
-    if (placeShortLoopStep(context, order))
-        return Result::Continue;
-    if (placeMismatchStepBeforeHeader(context, order))
-        return Result::Continue;
-    if (rotateLatchConnectors(context, order))
-        return Result::Continue;
-    if (countDownUnusedIndices(context, order))
-        return Result::Continue;
-
-    // Every rotation needs an incoming jump to its header.
-    if (!jumpsByTarget.size())
-        return Result::Continue;
-
-    SmallVector<Rotation> rotations;
-
-    for (uint32_t ordinal = 0; ordinal + 3 < order.size(); ++ordinal)
-    {
-        const MicroInstr* labelInst = storage.ptr(order[ordinal]);
-        if (!labelInst || labelInst->op != MicroInstrOpcode::Label)
-            continue;
-        uint32_t labelId = 0;
-        if (!tryGetLabelId(labelId, *labelInst, labelInst->ops(operands)))
-            continue;
-
-        // A header without one incoming jump cannot rotate, regardless of
-        // its test run. The incoming-jump index stays fixed during recognition.
-        const JumpTarget* incoming = jumpsByTarget.find(labelId);
-        if (!incoming || incoming->count != 1)
-            continue;
-
-        // The test run: one duplicable compare, possibly surrounded by
-        // connectors, closed by the conditional jump.
-        const uint32_t testBegin = ordinal + 1;
-        uint32_t       testEnd   = testBegin;
-        bool           haveTest  = false;
-        bool           closed    = false;
-        for (; testEnd < order.size() && testEnd - testBegin <= K_MAX_TEST_RUN; ++testEnd)
+        // Finish every scan split before indexing rotations: consuming one post-RA
+        // sweep per scan could otherwise leave unrelated loops unrotated.
+        while (sinkScanCompareValue(context))
         {
-            const MicroInstr* testInst = storage.ptr(order[testEnd]);
-            if (!testInst)
-                break;
-            if (testInst->op == MicroInstrOpcode::JumpCond)
-            {
-                closed = haveTest;
-                break;
-            }
-            // A compare or test defines only flags. Copying an arithmetic instruction would
-            // also copy its value definition.
-            if (MicroInstr::isCompareOrTest(testInst->op))
-            {
-                if (haveTest)
-                    break;
-                haveTest = true;
-            }
-            else if (!isDuplicableHeaderConnector(*testInst))
-            {
-                break;
-            }
         }
-        if (!closed || testEnd + 1 >= order.size())
-            continue;
 
-        const MicroInstrRef      jccRef  = order[testEnd];
-        const MicroInstr*        jccInst = storage.ptr(jccRef);
-        const MicroInstrOperand* jccOps  = jccInst->ops(operands);
-        if (!jccOps || jccInst->numOperands < 3)
-            continue;
-        const MicroCond cond = jccOps[0].cpuCond;
-        if (cond == MicroCond::Unconditional)
-            continue;
-        uint32_t exitLabelId = 0;
-        if (!tryGetJumpTargetLabelId(exitLabelId, *jccInst, jccOps) || exitLabelId == labelId)
-            continue;
-
-        // The back edge must be the only jump aimed at this label, and
-        // unconditional. A second one would keep re-entering above the test
-        // this rotation stops re-running.
-        const uint32_t backOrdinal = incoming->ordinal;
-        if (backOrdinal <= testEnd)
-            continue;
-        const MicroInstrRef      backRef  = order[backOrdinal];
-        const MicroInstr*        backInst = storage.ptr(backRef);
-        const MicroInstrOperand* backOps  = backInst->ops(operands);
-        if (backOps[0].cpuCond != MicroCond::Unconditional)
-            continue;
-
-        // Falling out of the rotated back edge must reach the same exit as the
-        // header test. Adjacent labels may name that exit, or an unconditional
-        // jump may forward to it without doing any work on the fallthrough.
-        if (backOrdinal + 1 >= order.size())
-            continue;
-        bool exitsAfterBack = false;
-        for (uint32_t after = backOrdinal + 1; after < order.size(); ++after)
+        // Recognition does not mutate the listing. Index all incoming jumps once;
+        // every header can then check its unique back edge without rescanning the function.
+        struct JumpTarget
         {
-            const MicroInstr* afterInst = storage.ptr(order[after]);
-            uint32_t          afterId   = 0;
-            if (!afterInst)
-                break;
-            const MicroInstrOperand* afterOps = afterInst->ops(operands);
-            if (tryGetLabelId(afterId, *afterInst, afterOps))
-            {
-                if (afterId == exitLabelId)
-                    exitsAfterBack = true;
+            uint32_t count   = 0;
+            uint32_t ordinal = 0;
+        };
+        // One flat table: this runs in every post-RA sweep of every function, and a node-based
+        // map allocated for each jump target.
+        FlatKeyMap<JumpTarget>     jumpsByTarget;
+        std::vector<MicroInstrRef> order;
+        bool                       hasJumpCond = false;
+        order.reserve(storage.count());
+        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
+        {
+            const auto ordinal = static_cast<uint32_t>(order.size());
+            order.push_back(it.current);
+            if (it->op != MicroInstrOpcode::JumpCond)
                 continue;
-            }
-            if (!exitsAfterBack && afterInst->op == MicroInstrOpcode::JumpCond && afterOps &&
-                afterOps[0].cpuCond == MicroCond::Unconditional &&
-                tryGetJumpTargetLabelId(afterId, *afterInst, afterOps) && afterId == exitLabelId)
-                exitsAfterBack = true;
-            break;
+            hasJumpCond     = true;
+            uint32_t target = 0;
+            if (!tryGetJumpTargetLabelId(target, *it, it->ops(operands)))
+                continue;
+            JumpTarget& incoming = jumpsByTarget.getOrInsert(target);
+            ++incoming.count;
+            incoming.ordinal = ordinal;
         }
-        if (!exitsAfterBack)
-            continue;
 
-        MicroCond inverted = MicroCond::Unconditional;
-        if (!MicroPassHelpers::invertLayoutBranchCondition(inverted, cond))
-            continue;
+        if (!hasJumpCond)
+            return Result::Continue;
 
-        rotations.push_back({.testBegin = testBegin, .testEnd = testEnd, .jccRef = jccRef, .bodyFirstRef = order[testEnd + 1], .backRef = backRef, .inverted = inverted});
-    }
+        if (unrollBoundedByteScan(context, order))
+            return Result::Continue;
+        if (peelOpposingIndexSwaps(context, order))
+            return Result::Continue;
+        if (threadRepeatedCompareExits(context, order))
+            return Result::Continue;
+        if (threadRepeatedIndexedZeroTest(context, order))
+            return Result::Continue;
+        if (placeShortLoopStep(context, order))
+            return Result::Continue;
+        if (placeMismatchStepBeforeHeader(context, order))
+            return Result::Continue;
+        if (rotateLatchConnectors(context, order))
+            return Result::Continue;
+        if (countDownUnusedIndices(context, order))
+            return Result::Continue;
 
-    if (rotations.empty())
-        return Result::Continue;
+        // Every rotation needs an incoming jump to its header.
+        if (!jumpsByTarget.size())
+            return Result::Continue;
 
-    // A copied RIP-relative connector needs its own relocation. Keep a
-    // snapshot because inserting the copies grows the builder's relocation
-    // vector while rotations are applied.
-    struct RelocationGroup
-    {
-        SmallVector<MicroRelocation, 2> relocations;
-    };
-    FlatKeyMap<uint32_t>         relocationGroupByRef;
-    std::vector<RelocationGroup> relocationGroups;
-    for (const MicroRelocation& reloc : context.builder->codeRelocations())
-    {
-        if (reloc.instructionRef.isValid())
+        SmallVector<Rotation> rotations;
+
+        for (uint32_t ordinal = 0; ordinal + 3 < order.size(); ++ordinal)
         {
-            const uint32_t slot       = reloc.instructionRef.get();
-            uint32_t*      groupIndex = relocationGroupByRef.find(slot);
-            if (!groupIndex)
+            const MicroInstr* labelInst = storage.ptr(order[ordinal]);
+            if (!labelInst || labelInst->op != MicroInstrOpcode::Label)
+                continue;
+            uint32_t labelId = 0;
+            if (!tryGetLabelId(labelId, *labelInst, labelInst->ops(operands)))
+                continue;
+
+            // A header without one incoming jump cannot rotate, regardless of
+            // its test run. The incoming-jump index stays fixed during recognition.
+            const JumpTarget* incoming = jumpsByTarget.find(labelId);
+            if (!incoming || incoming->count != 1)
+                continue;
+
+            // The test run: one duplicable compare, possibly surrounded by
+            // connectors, closed by the conditional jump.
+            const uint32_t testBegin = ordinal + 1;
+            uint32_t       testEnd   = testBegin;
+            bool           haveTest  = false;
+            bool           closed    = false;
+            for (; testEnd < order.size() && testEnd - testBegin <= K_MAX_TEST_RUN; ++testEnd)
             {
-                const uint32_t newIndex = static_cast<uint32_t>(relocationGroups.size());
-                relocationGroups.emplace_back();
-                relocationGroupByRef.getOrInsert(slot) = newIndex;
-                groupIndex                             = relocationGroupByRef.find(slot);
-            }
-            relocationGroups[*groupIndex].relocations.push_back(reloc);
-        }
-    }
-
-    for (const Rotation& rotation : rotations)
-    {
-        const MicroInstr* jccInst = storage.ptr(rotation.jccRef);
-        if (!jccInst)
-            continue;
-        const MicroInstrOperand* jccOps = jccInst->ops(operands);
-        if (!jccOps)
-            continue;
-        const MicroInstrOperand jccOpBits = jccOps[1];
-
-        const uint64_t bodyLabelId = context.builder->createLabel().get();
-
-        MicroInstrOperand bodyLabelOps[1];
-        bodyLabelOps[0].valueU64 = bodyLabelId;
-        storage.insertDerivedBefore(operands, rotation.bodyFirstRef, MicroInstrOpcode::Label, bodyLabelOps);
-
-        // The test run is copied in order; each instruction is captured
-        // before the insertion that may move the storage under it.
-        for (uint32_t ordinal = rotation.testBegin; ordinal < rotation.testEnd; ++ordinal)
-        {
-            const MicroInstr* testInst = storage.ptr(order[ordinal]);
-            SWC_ASSERT(testInst);
-            const MicroInstrOperand* testOps = testInst->ops(operands);
-            SWC_ASSERT(testOps);
-            SmallVector<MicroInstrOperand, 8> testCopy;
-            testCopy.append(testOps, testInst->numOperands);
-            const MicroInstrOpcode testOp     = testInst->op;
-            const MicroInstrRef    copyRef    = storage.insertDerivedBefore(operands, rotation.backRef, testOp, {testCopy.data(), testCopy.size()});
-            const uint32_t*        groupIndex = relocationGroupByRef.find(order[ordinal].get());
-            if (groupIndex)
-            {
-                for (MicroRelocation reloc : relocationGroups[*groupIndex].relocations)
+                const MicroInstr* testInst = storage.ptr(order[testEnd]);
+                if (!testInst)
+                    break;
+                if (testInst->op == MicroInstrOpcode::JumpCond)
                 {
-                    reloc.instructionRef = copyRef;
-                    context.builder->addRelocation(reloc);
+                    closed = haveTest;
+                    break;
+                }
+                // A compare or test defines only flags. Copying an arithmetic instruction would
+                // also copy its value definition.
+                if (MicroInstr::isCompareOrTest(testInst->op))
+                {
+                    if (haveTest)
+                        break;
+                    haveTest = true;
+                }
+                else if (!isDuplicableHeaderConnector(*testInst))
+                {
+                    break;
                 }
             }
+            if (!closed || testEnd + 1 >= order.size())
+                continue;
+
+            const MicroInstrRef      jccRef  = order[testEnd];
+            const MicroInstr*        jccInst = storage.ptr(jccRef);
+            const MicroInstrOperand* jccOps  = jccInst->ops(operands);
+            if (!jccOps || jccInst->numOperands < 3)
+                continue;
+            const MicroCond cond = jccOps[0].cpuCond;
+            if (cond == MicroCond::Unconditional)
+                continue;
+            uint32_t exitLabelId = 0;
+            if (!tryGetJumpTargetLabelId(exitLabelId, *jccInst, jccOps) || exitLabelId == labelId)
+                continue;
+
+            // The back edge must be the only jump aimed at this label, and
+            // unconditional. A second one would keep re-entering above the test
+            // this rotation stops re-running.
+            const uint32_t backOrdinal = incoming->ordinal;
+            if (backOrdinal <= testEnd)
+                continue;
+            const MicroInstrRef      backRef  = order[backOrdinal];
+            const MicroInstr*        backInst = storage.ptr(backRef);
+            const MicroInstrOperand* backOps  = backInst->ops(operands);
+            if (backOps[0].cpuCond != MicroCond::Unconditional)
+                continue;
+
+            // Falling out of the rotated back edge must reach the same exit as the
+            // header test. Adjacent labels may name that exit, or an unconditional
+            // jump may forward to it without doing any work on the fallthrough.
+            if (backOrdinal + 1 >= order.size())
+                continue;
+            bool exitsAfterBack = false;
+            for (uint32_t after = backOrdinal + 1; after < order.size(); ++after)
+            {
+                const MicroInstr* afterInst = storage.ptr(order[after]);
+                uint32_t          afterId   = 0;
+                if (!afterInst)
+                    break;
+                const MicroInstrOperand* afterOps = afterInst->ops(operands);
+                if (tryGetLabelId(afterId, *afterInst, afterOps))
+                {
+                    if (afterId == exitLabelId)
+                        exitsAfterBack = true;
+                    continue;
+                }
+                if (!exitsAfterBack && afterInst->op == MicroInstrOpcode::JumpCond && afterOps &&
+                    afterOps[0].cpuCond == MicroCond::Unconditional &&
+                    tryGetJumpTargetLabelId(afterId, *afterInst, afterOps) && afterId == exitLabelId)
+                    exitsAfterBack = true;
+                break;
+            }
+            if (!exitsAfterBack)
+                continue;
+
+            MicroCond inverted = MicroCond::Unconditional;
+            if (!MicroPassHelpers::invertLayoutBranchCondition(inverted, cond))
+                continue;
+
+            rotations.push_back({.testBegin = testBegin, .testEnd = testEnd, .jccRef = jccRef, .bodyFirstRef = order[testEnd + 1], .backRef = backRef, .inverted = inverted});
         }
 
-        const MicroInstr* backInst = storage.ptr(rotation.backRef);
-        if (!backInst || backInst->numOperands < 3)
-            continue;
-        MicroInstrOperand* backOps = backInst->ops(operands);
-        if (!backOps)
-            continue;
-        backOps[0].cpuCond  = rotation.inverted;
-        backOps[1]          = jccOpBits;
-        backOps[2].valueU64 = bodyLabelId;
-    }
+        if (rotations.empty())
+            return Result::Continue;
 
-    context.builder->invalidateControlFlowGraph();
-    context.passChanged = true;
-    return Result::Continue;
+        // A copied RIP-relative connector needs its own relocation. Keep a
+        // snapshot because inserting the copies grows the builder's relocation
+        // vector while rotations are applied.
+        struct RelocationGroup
+        {
+            SmallVector<MicroRelocation, 2> relocations;
+        };
+        FlatKeyMap<uint32_t>         relocationGroupByRef;
+        std::vector<RelocationGroup> relocationGroups;
+        for (const MicroRelocation& reloc : context.builder->codeRelocations())
+        {
+            if (reloc.instructionRef.isValid())
+            {
+                const uint32_t slot       = reloc.instructionRef.get();
+                uint32_t*      groupIndex = relocationGroupByRef.find(slot);
+                if (!groupIndex)
+                {
+                    const uint32_t newIndex = static_cast<uint32_t>(relocationGroups.size());
+                    relocationGroups.emplace_back();
+                    relocationGroupByRef.getOrInsert(slot) = newIndex;
+                    groupIndex                             = relocationGroupByRef.find(slot);
+                }
+                relocationGroups[*groupIndex].relocations.push_back(reloc);
+            }
+        }
+
+        for (const Rotation& rotation : rotations)
+        {
+            const MicroInstr* jccInst = storage.ptr(rotation.jccRef);
+            if (!jccInst)
+                continue;
+            const MicroInstrOperand* jccOps = jccInst->ops(operands);
+            if (!jccOps)
+                continue;
+            const MicroInstrOperand jccOpBits = jccOps[1];
+
+            const uint64_t bodyLabelId = context.builder->createLabel().get();
+
+            MicroInstrOperand bodyLabelOps[1];
+            bodyLabelOps[0].valueU64 = bodyLabelId;
+            storage.insertDerivedBefore(operands, rotation.bodyFirstRef, MicroInstrOpcode::Label, bodyLabelOps);
+
+            // The test run is copied in order; each instruction is captured
+            // before the insertion that may move the storage under it.
+            for (uint32_t ordinal = rotation.testBegin; ordinal < rotation.testEnd; ++ordinal)
+            {
+                const MicroInstr* testInst = storage.ptr(order[ordinal]);
+                SWC_ASSERT(testInst);
+                const MicroInstrOperand* testOps = testInst->ops(operands);
+                SWC_ASSERT(testOps);
+                SmallVector<MicroInstrOperand, 8> testCopy;
+                testCopy.append(testOps, testInst->numOperands);
+                const MicroInstrOpcode testOp     = testInst->op;
+                const MicroInstrRef    copyRef    = storage.insertDerivedBefore(operands, rotation.backRef, testOp, {testCopy.data(), testCopy.size()});
+                const uint32_t*        groupIndex = relocationGroupByRef.find(order[ordinal].get());
+                if (groupIndex)
+                {
+                    for (MicroRelocation reloc : relocationGroups[*groupIndex].relocations)
+                    {
+                        reloc.instructionRef = copyRef;
+                        context.builder->addRelocation(reloc);
+                    }
+                }
+            }
+
+            const MicroInstr* backInst = storage.ptr(rotation.backRef);
+            if (!backInst || backInst->numOperands < 3)
+                continue;
+            MicroInstrOperand* backOps = backInst->ops(operands);
+            if (!backOps)
+                continue;
+            backOps[0].cpuCond  = rotation.inverted;
+            backOps[1]          = jccOpBits;
+            backOps[2].valueU64 = bodyLabelId;
+        }
+
+        context.builder->invalidateControlFlowGraph();
+        context.passChanged = true;
+        return Result::Continue;
     }
 }
 
@@ -1772,7 +1772,7 @@ Result MicroPostRaLoopRotatePass::run(MicroPassContext& context)
     // its own loop. Repeating the round here settles all of them in one invocation, where one
     // round per sweep made a function with more sites than the sweep cap keep an unrotated tail
     // and spend a whole post-RA sweep on each site.
-    const uint32_t limit = maxRounds ? maxRounds : MicroOptimizationLimits::PostRALoopRotate::K_MAX_LOCAL_ROUNDS;
+    const uint32_t limit   = maxRounds ? maxRounds : MicroOptimizationLimits::PostRALoopRotate::K_MAX_LOCAL_ROUNDS;
     uint32_t       rounds  = 0;
     bool           changed = false;
     bool           stopped = false;

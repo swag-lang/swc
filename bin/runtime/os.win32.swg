@@ -406,9 +406,9 @@ private func __hostAppendHex(name: *[64] __Win32RT.WCHAR, length: *u64, value: u
         let digit = (value >> cast(u32, shift)) & 0xF
         if digit != 0 or seen or shift == 0
         {
-            seen             = true
+            seen         = true
             (deref name)[deref length] = cast(__Win32RT.WCHAR, Digits[digit])
-            deref length         += 1
+            deref length += 1
         }
 
         shift -= 4

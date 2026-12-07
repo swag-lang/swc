@@ -258,8 +258,8 @@ struct Language
 private struct StringTable
 {
     type: typeinfo = Strings     // Reflected type of the table.
-    data: maybe *void     // The live table the fields of which are retargeted.
-    file: String     // Base name of the per-language resource.
+    data: maybe *void            // The live table the fields of which are retargeted.
+    file: String                 // Base name of the per-language resource.
 
     // Decoded translation values. The table fields are views into these heap strings,
     // so the pool is only released after the table was reset to its reference values.

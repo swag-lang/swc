@@ -320,8 +320,8 @@ private impl Block
                     let value   = ref (sampleStart + x)[row * width]
                     let set     = .decision!{RAW}(context) != 0
                     deref value += set != (deref value < 0) ? half : -half
-                    flag[0] |= Refined
-                    pending &= pending - 1
+                    flag[0]     |= Refined
+                    pending     &= pending - 1
                 }
             }
         }

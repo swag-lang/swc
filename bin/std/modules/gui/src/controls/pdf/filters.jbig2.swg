@@ -161,11 +161,11 @@ private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->J
     }
 
     var result: #returntype
-    result.width  = width
-    result.height = height
-    result.count  = cast(u32, count)
-    result.stride = (columns + 7) / 8
-    result.bitmap = #move try decodeMmrRows(body.remainingBytes(), cast(u32, columns), height)
+    result.width      = width
+    result.height     = height
+    result.count      = cast(u32, count)
+    result.stride     = (columns + 7) / 8
+    result.bitmap     = #move try decodeMmrRows(body.remainingBytes(), cast(u32, columns), height)
     deref pixelBudget -= pixels
     return #move result
 }

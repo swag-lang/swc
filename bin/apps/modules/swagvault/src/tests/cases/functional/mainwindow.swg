@@ -183,7 +183,7 @@ internal func fillPictureList(window: *MainWindow)
 
 private func encodeTestState(fields: Serialization.Value)->Array!{u8}
 {
-    let schema = expect Guid128.parse("f2a94db7-9e03-40d1-b9e3-1b00ea829fa5")
+    let schema   = expect Guid128.parse("f2a94db7-9e03-40d1-b9e3-1b00ea829fa5")
     var document = expect Serialization.Value.record(schema, 1)
     expect document.addField(1, fields)
     return expect Serialization.TagBin.encode(ref document)
@@ -206,7 +206,7 @@ internal func saveMainWindowState(window: *MainWindow)->String
 internal func loadMainWindowState(window: *MainWindow, bytes: [..] const u8)
 {
     let document = expect Serialization.TagBin.decode(bytes)
-    var fields = expect document.field(0)
+    var fields   = expect document.field(0)
     var serializer: Serialization.Serializer
     expect serializer.startNamed(ref fields.value, false)
     expect serializer.beginSection(.Unordered)

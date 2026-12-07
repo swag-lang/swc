@@ -22,8 +22,8 @@
                    0xFF95, 0xFF96, 0xFF97, 0xFF98, 0xFF99, 0xFF9A, 0xFF9B, 0xFF9C,
                    0xFF9D, 0xFF9E, 0xFF9F, 0xFFBD]
     let expected: [..] const Input.Key = [.Space, .Tab, .Return, .F1, .F2, .F3, .F4,
-                                         .Home, .Left, .Up, .Right, .Down, .PageUp, .PageDown, .End,
-                                         .Clear, .Insert, .Delete, .OemPlus]
+                                          .Home, .Left, .Up, .Right, .Down, .PageUp, .PageDown, .End,
+                                          .Clear, .Insert, .Delete, .OemPlus]
     for index in symbols.count
     {
         Swag.require(Input.Keyboard.virtualKeyToKey(symbols[index]) == expected[index])

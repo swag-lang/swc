@@ -3588,7 +3588,7 @@ SWC_TEST_BEGIN(BranchSimplify_AdjacentCellSelectKeepsFrameLocalsApart)
     const MicroReg frame = MicroReg::virtualIntReg(13);
     for (uint32_t variant = 0; variant < 2; ++variant)
     {
-        MicroBuilder builder(ctx);
+        MicroBuilder   builder(ctx);
         const MicroReg base = variant == 0 ? heap : frame;
         if (variant == 1)
             builder.emitLoadAddressRegMem(frame, CallConv::get(CallConvKind::Swag).stackPointer, 0x38, MicroOpBits::B64);

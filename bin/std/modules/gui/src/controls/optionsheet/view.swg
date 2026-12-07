@@ -73,15 +73,15 @@ struct View
     pointerOnRow: bool
 
     // Geometry, in the local coordinates of the sheet.
-    body:              Math.Rectangle     // Visible part of the ground, which holds the pages.
-    ground:            Math.Rectangle     // Ground of the sheet, which runs past the window edges it covers.
-    tab:               Math.Rectangle     // Opening button identified beside the body.
-    anchorButton:      maybe *IconButton       // Button the sheet is anchored to.
-    anchorSurfaceRect: Math.Rectangle     // Bounds of that button, or the opening point, in surface coordinates.
-    opensUp:           bool               // Whether an anchored body stands above its button.
-    bodyWidth:         f32                // Width of the body.
-    bodyHeight:        f32                // Height of the body as currently drawn.
-    maxBodyHeight:     f32                // Tallest the body may grow on its side of the button.
+    body:              Math.Rectangle        // Visible part of the ground, which holds the pages.
+    ground:            Math.Rectangle        // Ground of the sheet, which runs past the window edges it covers.
+    tab:               Math.Rectangle        // Opening button identified beside the body.
+    anchorButton:      maybe *IconButton     // Button the sheet is anchored to.
+    anchorSurfaceRect: Math.Rectangle        // Bounds of that button, or the opening point, in surface coordinates.
+    opensUp:           bool                  // Whether an anchored body stands above its button.
+    bodyWidth:         f32                   // Width of the body.
+    bodyHeight:        f32                   // Height of the body as currently drawn.
+    maxBodyHeight:     f32                   // Tallest the body may grow on its side of the button.
 
     // Motion.
     slideProgress:  f32 = 1     // Progress of the page change, from zero to one.
@@ -89,8 +89,8 @@ struct View
     openProgress:   f32 = 1     // Progress of the arrival of a sheet presented over a veil.
     slideHandle:    AnimationHandle
     heightHandle:   AnimationHandle
-    pendingTimer:   maybe *Timer         // Delay that lets a choice show its check before the sheet moves on.
-    pendingClose:   bool            // Whether the pending delay closes the sheet rather than going back.
+    pendingTimer:   maybe *Timer       // Delay that lets a choice show its check before the sheet moves on.
+    pendingClose:   bool               // Whether the pending delay closes the sheet rather than going back.
     deferredRun:    maybe func||()     // Action that closed the sheet, to run once it has left the screen.
 
     ended: bool     // Whether the modal loop must stop.

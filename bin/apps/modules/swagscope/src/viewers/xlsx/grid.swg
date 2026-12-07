@@ -782,8 +782,8 @@ impl IWnd for Grid
             {
                 let cells = ref sheet.rows[index].cells
                 for ref cell, position in deref cells where cell.column >= firstColumn and
-                                                     cell.column <= lastColumn and
-                                                     cell.merge == Swag.U32.Max
+                                                            cell.column <= lastColumn and
+                                                            cell.merge == Swag.U32.Max
                 {
                     let rect      = .cellRect({row, cell.column}, {row, cell.column})
                     var available = rect.width
@@ -862,8 +862,8 @@ impl IWnd for Grid
                 if index < sheet.rows.count and sheet.rows[index].index == row
                 {
                     for ref cell in sheet.rows[index].cells where cell.merge == Swag.U32.Max and
-                                                               (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
-                                                               cell.column <= lastColumn
+                                                                  (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
+                                                                  cell.column <= lastColumn
                     {
                         let cellRect = .cellRect({row, cell.column}, {row, cell.column})
                         let look     = .styles.look(cell.style)

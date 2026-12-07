@@ -498,19 +498,19 @@ func fillRangeMutable()->u32
     SWC_RESULT(runPrintMicro(ctx, run, directory, SOURCE, "devmode", requests));
     fs::remove_all(directory, ec);
 
-    const size_t exactCalls          = occurrencesInListing(run.output, "fillExactly", "__indexPanic");
-    const size_t dynamicCalls        = occurrencesInListing(run.output, "fillDynamic", "__indexPanic");
-    const size_t rangeExactCalls     = occurrencesInListing(run.output, "fillRangeExactly", "__indexPanic");
-    const size_t rangeInclusiveCalls = occurrencesInListing(run.output, "fillRangeInclusive", "__indexPanic");
-    const size_t rangeDynamicCalls   = occurrencesInListing(run.output, "fillRangeDynamic", "__indexPanic");
-    const size_t rangeUnsignedCalls  = occurrencesInListing(run.output, "fillRangeUnsigned", "__indexPanic");
-    const size_t rangeByteUpperCalls = occurrencesInListing(run.output, "fillRangeByteUpper", "__indexPanic");
-    const size_t rangeByteShortCalls = occurrencesInListing(run.output, "fillRangeByteUpperShort", "__indexPanic");
-    const size_t rangeByteInclCalls  = occurrencesInListing(run.output, "fillRangeByteUpperInclusive", "__indexPanic");
+    const size_t exactCalls             = occurrencesInListing(run.output, "fillExactly", "__indexPanic");
+    const size_t dynamicCalls           = occurrencesInListing(run.output, "fillDynamic", "__indexPanic");
+    const size_t rangeExactCalls        = occurrencesInListing(run.output, "fillRangeExactly", "__indexPanic");
+    const size_t rangeInclusiveCalls    = occurrencesInListing(run.output, "fillRangeInclusive", "__indexPanic");
+    const size_t rangeDynamicCalls      = occurrencesInListing(run.output, "fillRangeDynamic", "__indexPanic");
+    const size_t rangeUnsignedCalls     = occurrencesInListing(run.output, "fillRangeUnsigned", "__indexPanic");
+    const size_t rangeByteUpperCalls    = occurrencesInListing(run.output, "fillRangeByteUpper", "__indexPanic");
+    const size_t rangeByteShortCalls    = occurrencesInListing(run.output, "fillRangeByteUpperShort", "__indexPanic");
+    const size_t rangeByteInclCalls     = occurrencesInListing(run.output, "fillRangeByteUpperInclusive", "__indexPanic");
     const size_t rangeByteInclWideCalls = occurrencesInListing(run.output, "fillRangeByteUpperInclusiveWide", "__indexPanic");
-    const size_t rangeOverlongCalls  = occurrencesInListing(run.output, "fillRangeOverlong", "__indexPanic");
-    const size_t rangeNegativeCalls  = occurrencesInListing(run.output, "fillRangeNegative", "__indexPanic");
-    const size_t rangeMutableCalls   = occurrencesInListing(run.output, "fillRangeMutable", "__indexPanic");
+    const size_t rangeOverlongCalls     = occurrencesInListing(run.output, "fillRangeOverlong", "__indexPanic");
+    const size_t rangeNegativeCalls     = occurrencesInListing(run.output, "fillRangeNegative", "__indexPanic");
+    const size_t rangeMutableCalls      = occurrencesInListing(run.output, "fillRangeMutable", "__indexPanic");
     if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || exactCalls != 0 || dynamicCalls == 0 || dynamicCalls == SIZE_MAX ||
         rangeExactCalls != 0 || rangeInclusiveCalls != 0 || rangeDynamicCalls == 0 || rangeDynamicCalls == SIZE_MAX || rangeUnsignedCalls != 0 ||
         rangeByteUpperCalls != 0 || rangeByteUpperCalls == SIZE_MAX || rangeByteShortCalls == 0 || rangeByteShortCalls == SIZE_MAX || rangeByteInclCalls == 0 || rangeByteInclCalls == SIZE_MAX ||

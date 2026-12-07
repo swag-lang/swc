@@ -131,21 +131,21 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
     }
 
     const Samples: [15] ChunkSample = [
-        {.Cpp,        "const auto s = R\"(first line\n", "another \"quote\"\n)\"; return 3;",       "another",                .String,  "return",   .Keyword},
-        {.Rust,       "/* outside /* inner\n",           "*/ resumed */ fn read() {}",              "resumed",                .Comment, "fn",       .Keyword},
-        {.Rust,       "let content = br##\"first\n",     "\"# resumed\"##; let done = true;",       "resumed",                .String,  "done",     .Default},
-        {.PowerShell, "<# first\n",                      "resumed #> PaRaM($true)",                 "resumed",                .Comment, "PaRaM",    .Keyword},
-        {.PowerShell, "$s = @'\n",                       "'quote' resumed\n'@\nreturn",             "resumed",                .String,  "return",   .Keyword},
-        {.Python,     "value = '''first\n",              "\"quote\" resumed'''\nelif ready:",       "resumed",                .String,  "elif",     .Keyword},
-        {.Lua,        "--[==[ first\n",                  "]=] resumed ]==] local result",           "resumed",                .Comment, "local",    .Keyword},
-        {.D,          "/+ first /+ inner\n",             "+/ resumed +/ module reader;",            "resumed",                .Comment, "module",   .Keyword},
-        {.Swift,      "/* first /* inner\n",             "*/ resumed */ actor Reader {}",           "resumed",                .Comment, "actor",    .Keyword},
-        {.JavaScript, "const value = `first\n",          "resumed`; let after = 1;",                "resumed",                .String,  "let",      .Keyword},
-        {.Go,         "const value = `first\n",          "\\`\nvar sample = 1",                     "\\",                     .String,  "var",      .Keyword},
-        {.Nix,        "let value = ''first\n",           "resumed ''; in value",                    "resumed",                .String,  "in",       .Keyword},
-        {.Matlab,     "%{\n",                         "still %} inline\n  %} \nfunction value = read()", "inline", .Comment, "function", .Keyword},
-        {.Html,       "<main title=\"first\n",           "resumed > still quoted\">Outside</main>", "resumed > still quoted", .String,  "Outside",  .Default},
-        {.Xml,        "<root><![CDATA[first\n",          "<resumed>]]><child/>",                    "<resumed>",              .String,  "<child/>", .Keyword}]
+        {.Cpp,        "const auto s = R\"(first line\n", "another \"quote\"\n)\"; return 3;",               "another",                .String,  "return",   .Keyword},
+        {.Rust,       "/* outside /* inner\n",           "*/ resumed */ fn read() {}",                      "resumed",                .Comment, "fn",       .Keyword},
+        {.Rust,       "let content = br##\"first\n",     "\"# resumed\"##; let done = true;",               "resumed",                .String,  "done",     .Default},
+        {.PowerShell, "<# first\n",                      "resumed #> PaRaM($true)",                         "resumed",                .Comment, "PaRaM",    .Keyword},
+        {.PowerShell, "$s = @'\n",                       "'quote' resumed\n'@\nreturn",                     "resumed",                .String,  "return",   .Keyword},
+        {.Python,     "value = '''first\n",              "\"quote\" resumed'''\nelif ready:",               "resumed",                .String,  "elif",     .Keyword},
+        {.Lua,        "--[==[ first\n",                  "]=] resumed ]==] local result",                   "resumed",                .Comment, "local",    .Keyword},
+        {.D,          "/+ first /+ inner\n",             "+/ resumed +/ module reader;",                    "resumed",                .Comment, "module",   .Keyword},
+        {.Swift,      "/* first /* inner\n",             "*/ resumed */ actor Reader {}",                   "resumed",                .Comment, "actor",    .Keyword},
+        {.JavaScript, "const value = `first\n",          "resumed`; let after = 1;",                        "resumed",                .String,  "let",      .Keyword},
+        {.Go,         "const value = `first\n",          "\\`\nvar sample = 1",                             "\\",                     .String,  "var",      .Keyword},
+        {.Nix,        "let value = ''first\n",           "resumed ''; in value",                            "resumed",                .String,  "in",       .Keyword},
+        {.Matlab,     "%{\n",                            "still %} inline\n  %} \nfunction value = read()", "inline",                 .Comment, "function", .Keyword},
+        {.Html,       "<main title=\"first\n",           "resumed > still quoted\">Outside</main>",         "resumed > still quoted", .String,  "Outside",  .Default},
+        {.Xml,        "<root><![CDATA[first\n",          "<resumed>]]><child/>",                            "<resumed>",              .String,  "<child/>", .Keyword}]
 
     var host: Testing.HeadlessHost
     host.setup(480, 200)

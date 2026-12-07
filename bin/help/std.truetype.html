@@ -152,7 +152,7 @@
 <span class="SKwd">try</span> face.<span class="SFct">setPixelSize</span>(<span class="SNum">0</span>, <span class="SNum">32</span>)
 <span class="SKwd">try</span> face.<span class="SFct">loadChar</span>('<span class="SFct">A</span>', .<span class="SCst"><a href="#TrueType_LoadFlag_Render">Render</a></span>)
 
-<span class="SKwd">let</span> bitmap = &amp;face.glyph.bitmap
+<span class="SKwd">let</span> bitmap = <span class="SKwd">ref</span> face.glyph.bitmap
 <span class="SCmt">// bitmap.buffer remains valid until this face loads or renders another glyph.</span></span></div>
 <p>The module covers TrueType <span class="code-inline">glyf</span> outlines, OpenType and bare CFF1 programs, OpenType CFF2 at the default variation coordinates, Type 1 programs, <span class="code-inline">ttcf</span> collections, Unicode character maps including variation sequences, kerning from <span class="code-inline">GPOS</span> and from the legacy <span class="code-inline">kern</span> table, source-over RGBA rendering for COLR v0 and v0 fallback layers with CPAL v0 or v1 palettes, grayscale rasterization, and single- or multi-channel signed-distance fields. Faces with <span class="code-inline">vhea</span> and <span class="code-inline">vmtx</span> expose optional vertical glyph advances and top side bearings. <a href="#TrueType_Face_loadSubset">TrueType.Face.loadSubset</a> also accepts rendering-only document subsets whose family identity is supplied outside the font program.</p>
 <p>It does not shape text. Ligatures, mark attachment and script-specific reordering need <span class="code-inline">GSUB</span> and the rest of <span class="code-inline">GPOS</span>, so Arabic, Indic and Thai are positioned incorrectly rather than imperfectly. WOFF1 containers are reconstructed to sfnt before parsing; WOFF2 containers remain unsupported.</p>
@@ -240,7 +240,7 @@
 <span class="SKwd">try</span> face.<span class="SFct">hintVertical</span>()
 <span class="SKwd">try</span> face.<span class="SFct">renderGlyph</span>()
 
-<span class="SKwd">let</span> bitmap = &amp;face.glyph.bitmap</span></div>
+<span class="SKwd">let</span> bitmap = <span class="SKwd">ref</span> face.glyph.bitmap</span></div>
 <p><a href="#TrueType_Face_hintVertical">TrueType.Face.hintVertical</a>, <a href="#TrueType_Outline_translate">TrueType.Outline.translate</a>, <a href="#TrueType_Outline_transform">TrueType.Outline.transform</a>, <a href="#TrueType_Outline_embolden">TrueType.Outline.embolden</a>, and <a href="#TrueType_GlyphSlot_oblique">TrueType.GlyphSlot.oblique</a> mutate the current outline. Reload the glyph to recover its original scaled shape.</p>
 <p>Distance-field rendering intentionally follows a separate path. Do not apply pixel-grid hinting before generating an SDF or MSDF atlas. The <span class="code-inline">spread</span> argument controls the transition range and is clamped to 1 through 64 pixels.</p>
 </section>
@@ -510,7 +510,7 @@
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="TrueType_Bitmap_buffer" class="code-type">buffer</td><td class="code-type">[*] u8?</td><td><p>Borrowed address of the first pixel, or null when empty.</p>
+<tr><td id="TrueType_Bitmap_buffer" class="code-type">buffer</td><td class="code-type">maybe [*] u8</td><td><p>Borrowed address of the first pixel, or null when empty.</p>
 </td></tr>
 <tr><td id="TrueType_Bitmap_grayCount" class="code-type">grayCount</td><td class="code-type">u16</td><td><p>Number of representable coverage levels.</p>
 </td></tr>
@@ -881,15 +881,15 @@
 <tbody>
 <tr><td id="TrueType_Outline_contourCount" class="code-type">contourCount</td><td class="code-type">s16</td><td><p>Number of closed contours.</p>
 </td></tr>
-<tr><td id="TrueType_Outline_contours" class="code-type">contours</td><td class="code-type">[*] s16?</td><td><p>Borrowed inclusive contour-end indices.</p>
+<tr><td id="TrueType_Outline_contours" class="code-type">contours</td><td class="code-type">maybe [*] s16</td><td><p>Borrowed inclusive contour-end indices.</p>
 </td></tr>
 <tr><td id="TrueType_Outline_flags" class="code-type">flags</td><td class="code-type">s32</td><td><p>Reserved outline flags; currently zero.</p>
 </td></tr>
 <tr><td id="TrueType_Outline_pointCount" class="code-type">pointCount</td><td class="code-type">s16</td><td><p>Total number of outline points.</p>
 </td></tr>
-<tr><td id="TrueType_Outline_points" class="code-type">points</td><td class="code-type">[*] <a href="#TrueType_Vector">TrueType.Vector</a>?</td><td><p>Borrowed point array, or null when empty.</p>
+<tr><td id="TrueType_Outline_points" class="code-type">points</td><td class="code-type">maybe [*] <a href="#TrueType_Vector">TrueType.Vector</a></td><td><p>Borrowed point array, or null when empty.</p>
 </td></tr>
-<tr><td id="TrueType_Outline_tags" class="code-type">tags</td><td class="code-type">[*] u8?</td><td><p>Borrowed point-tag array, or null when empty.</p>
+<tr><td id="TrueType_Outline_tags" class="code-type">tags</td><td class="code-type">maybe [*] u8</td><td><p>Borrowed point-tag array, or null when empty.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1092,13 +1092,13 @@
 <p>Returns one borrowed row without its trailing pitch padding.</p>
 <p><span class="code-inline">y</span> is zero-based from the first stored row. The slice contains <span class="code-inline">width * [[TrueType.PixelMode.bytesPerPixel]]</span> bytes and remains valid until the owning face loads or renders another glyph. The pitch must be non-negative and at least as large as the row, and non-empty data requires a non-null buffer.</p>
 <p>Invalid rows or inconsistent bitmap layouts fail with an invalid-argument error.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">row</span>(y: <span class="STpe">u32</span>)-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">row</span>(y: <span class="STpe">u32</span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_countFaces" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.countFaces</span> <a class="api-item-permalink" href="#TrueType_Face_countFaces" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L391">src</a></div>
 <p>Returns how many faces an in-memory font file holds.</p>
 <p>A <span class="code-inline">ttcf</span> collection answers its declared face count; a valid WOFF1 or other standalone font answers one. WOFF1 headers and table ranges are validated without inflating table data. No face is loaded. Unsupported containers fail.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">countFaces</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u32</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">countFaces</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u32</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_destroy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.destroy</span> <a class="api-item-permalink" href="#TrueType_Face_destroy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L440">src</a></div>
@@ -1117,7 +1117,7 @@
     <span class="SLgc">if</span> (<span class="SKwd">try</span> <span class="SCst"><a href="#namespace_TrueType">TrueType</a></span>.<span class="SCst"><a href="#TrueType_Face">Face</a></span>.<span class="SFct">familyNameAt</span>(bytes.<span class="SFct">toSlice</span>(), index)) == <span class="SStr">"MS PGothic"</span> do
         <span class="SLgc">break</span>
 }</span></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">familyNameAt</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">familyNameAt</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_getAdvanceWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.getAdvanceWidth</span> <a class="api-item-permalink" href="#TrueType_Face_getAdvanceWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L568">src</a></div>
@@ -1148,7 +1148,7 @@
 <div class="api-item api-item-func"><span id="TrueType_Face_getVerticalMetrics" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.getVerticalMetrics</span> <a class="api-item-permalink" href="#TrueType_Face_getVerticalMetrics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L547">src</a></div>
 <p>Returns a glyph's vertical advance and top side bearing in font design units.</p>
 <p>The borrowed result remains valid until the face is destroyed. It is null when the face has no <span class="code-inline">vhea</span> and <span class="code-inline">vmtx</span> tables. An index outside <a href="#TrueType_Face_glyphCount">TrueType.Face.glyphCount</a> fails with an invalid-glyph error.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">getVerticalMetrics</span>(glyphIndex: <span class="STpe">u32</span>)-&gt;<span class="SKwd">const</span> *<span class="SCst"><a href="#TrueType_GlyphVerticalMetrics">GlyphVerticalMetrics</a></span>? <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">getVerticalMetrics</span>(glyphIndex: <span class="STpe">u32</span>)-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#TrueType_GlyphVerticalMetrics">GlyphVerticalMetrics</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_glyphIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.glyphIndex</span> <a class="api-item-permalink" href="#TrueType_Face_glyphIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L638">src</a></div>
@@ -1188,7 +1188,7 @@
 <p>CFF1 and Type 1 carry glyph names in their font programs. TrueType and CFF2 use names from <span class="code-inline">post</span> formats 1, 2, or 2.5. Format 3 contains no names. The returned string borrows storage from this face until <a href="#TrueType_Face_destroy">TrueType.Face.destroy</a>. Invalid glyph indices and empty or unavailable names return null.</p>
 <div class="code-block"><span class="SCde"><span class="SLgc">if</span> <span class="SKwd">let</span> name = face.<span class="SFct">glyphName</span>(glyphIndex) do
     <span class="SNsp">Swag</span>.<span class="SFct">print</span>(<span class="SStr">"glyph name: "</span>, name)</span></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">glyphName</span>(glyphIndex: <span class="STpe">u32</span>)-&gt;<span class="STpe">string</span>?</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">glyphName</span>(glyphIndex: <span class="STpe">u32</span>)-&gt;<span class="SKwd">maybe</span> <span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_hasChar" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.hasChar</span> <a class="api-item-permalink" href="#TrueType_Face_hasChar" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L645">src</a></div>
@@ -1236,7 +1236,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> bytes = <span class="SKwd">try</span> <span class="SCst"><a href="std.core.html#namespace_Core_File">File</a></span>.<span class="SFct">readAllBytes</span>(<span class="SStr">"Inter-Regular.ttf"</span>)
 <span class="SKwd">let</span> face  = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_TrueType">TrueType</a></span>.<span class="SCst"><a href="#TrueType_Face">Face</a></span>.<span class="SFct">load</span>(bytes.<span class="SFct">toSlice</span>())
 <span class="SLgc">defer</span> face.<span class="SFct">destroy</span>()</span></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_loadAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.loadAt</span> <a class="api-item-permalink" href="#TrueType_Face_loadAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L375">src</a></div>
@@ -1249,7 +1249,7 @@
     <span class="SKwd">let</span> face = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_TrueType">TrueType</a></span>.<span class="SCst"><a href="#TrueType_Face">Face</a></span>.<span class="SFct">loadAt</span>(bytes.<span class="SFct">toSlice</span>(), index)
     <span class="SLgc">defer</span> face.<span class="SFct">destroy</span>()
 }</span></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadAt</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadAt</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_loadChar" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.loadChar</span> <a class="api-item-permalink" href="#TrueType_Face_loadChar" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L764">src</a></div>
@@ -1267,7 +1267,7 @@
 <div class="api-item api-item-func"><span id="TrueType_Face_loadFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.loadFile</span> <a class="api-item-permalink" href="#TrueType_Face_loadFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L383">src</a></div>
 <p>Loads one face from a font file into storage owned by the face.</p>
 <p><span class="code-inline">faceIndex</span> selects a zero-based collection member and defaults to the first face. Later writes or removal of the file do not affect the loaded face. File errors, invalid indices and unsupported or malformed font data fail. The accepted formats, allocator and cleanup follow <a href="#TrueType_Face_load">TrueType.Face.load</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFile</span>(fileName: <span class="STpe">string</span>, faceIndex: <span class="STpe">u32</span> = <span class="SNum">0</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFile</span>(fileName: <span class="STpe">string</span>, faceIndex: <span class="STpe">u32</span> = <span class="SNum">0</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_loadGlyph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.loadGlyph</span> <a class="api-item-permalink" href="#TrueType_Face_loadGlyph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L751">src</a></div>
@@ -1280,7 +1280,7 @@
 <p>Loads a rendering-only TrueType subset from an in-memory font program.</p>
 <p>Document formats such as PDF may legally omit the <span class="code-inline">name</span>, <span class="code-inline">post</span> and <span class="code-inline">cmap</span> tables that an installable OpenType font requires: the document addresses such a font by glyph index or through its own encoding, never by asking the font what character a glyph stands for. <span class="code-inline">familyName</span> supplies the missing family identity; absent style and underline metadata use <span class="code-inline">Regular</span> and zero, absent fixed-pitch metadata is false, and a face with no character map answers no character lookup. All outline, location, and horizontal-metric tables remain mandatory. Use <a href="#TrueType_Face_load">TrueType.Face.load</a> for standalone font files, where missing metadata is an error.</p>
 <p>Ownership and cleanup match <a href="#TrueType_Face_load">TrueType.Face.load</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadSubset</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, familyName: <span class="STpe">string</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadSubset</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, familyName: <span class="STpe">string</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_metadataAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.metadataAt</span> <a class="api-item-permalink" href="#TrueType_Face_metadataAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L434">src</a></div>
@@ -1289,7 +1289,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> bytes = <span class="SKwd">try</span> <span class="SCst">Core</span>.<span class="SCst"><a href="std.core.html#namespace_Core_File">File</a></span>.<span class="SFct">readAllBytes</span>(<span class="SStr">"family.ttc"</span>)
 <span class="SKwd">let</span> metadata = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_TrueType">TrueType</a></span>.<span class="SCst"><a href="#TrueType_Face">Face</a></span>.<span class="SFct">metadataAt</span>(bytes.<span class="SFct">toSlice</span>(), <span class="SNum">1</span>)
 <span class="SNsp">Swag</span>.<span class="SFct">print</span>(metadata.familyName.<span class="SFct">toString</span>(), <span class="SStr">": "</span>, metadata.styleName.<span class="SFct">toString</span>())</span></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">metadataAt</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#TrueType_FaceMetadata">FaceMetadata</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">metadataAt</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#TrueType_FaceMetadata">FaceMetadata</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_Face_renderGlyph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Face.renderGlyph</span> <a class="api-item-permalink" href="#TrueType_Face_renderGlyph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/face.swg#L793">src</a></div>
@@ -1333,25 +1333,25 @@
 <div class="api-item api-item-func"><span id="TrueType_FontSource_bytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontSource.bytes</span> <a class="api-item-permalink" href="#TrueType_FontSource_bytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/fontsource.swg#L389">src</a></div>
 <p>Borrows the original bytes for inspection, including the original container header.</p>
 <p>The slice stays valid while this source is alive and retains the same snapshot. A default source answers an empty slice.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bytes</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bytes</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_FontSource_copy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontSource.copy</span> <a class="api-item-permalink" href="#TrueType_FontSource_copy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/fontsource.swg#L377">src</a></div>
 <p>Takes a private snapshot of bytes already in memory.</p>
 <p>The caller can overwrite or release the input after this call. Allocator lifetime and font decoding follow <a href="#TrueType_FontSource_loadFile">TrueType.FontSource.loadFile</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">copy</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#TrueType_FontSource">FontSource</a></span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">copy</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#TrueType_FontSource">FontSource</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_FontSource_loadFace" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontSource.loadFace</span> <a class="api-item-permalink" href="#TrueType_FontSource_loadFace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/fontsource.swg#L414">src</a></div>
 <p>Loads one zero-based face while retaining this snapshot.</p>
 <p>Formats and index checks follow <a href="#TrueType_Face_loadAt">TrueType.Face.loadAt</a>. The face allocator covers per-face state. The source allocator covers the shared character maps, PostScript programs and advances, glyph locations, glyph names, vertical metrics, and WOFF1 reconstruction. A default source or invalid input fails. Destroy the face with <a href="#TrueType_Face_destroy">TrueType.Face.destroy</a>. It can outlive this source value.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">loadFace</span>(faceIndex: <span class="STpe">u32</span> = <span class="SNum">0</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">loadFace</span>(faceIndex: <span class="STpe">u32</span> = <span class="SNum">0</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#TrueType_Face">Face</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_FontSource_loadFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontSource.loadFile</span> <a class="api-item-permalink" href="#TrueType_FontSource_loadFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/fontsource.swg#L361">src</a></div>
 <p>Takes a snapshot of a font file for subsequent face loads. File errors propagate.</p>
 <p>Decoding is deferred until <a href="#TrueType_FontSource_loadFace">TrueType.FontSource.loadFace</a>. Later writes to or removal of the file do not affect the snapshot. The supplied allocator, or the allocator active at the start of the call, must remain alive until all source copies and faces are gone.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFile</span>(fileName: <span class="STpe">string</span>, allocator: <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span>? = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#TrueType_FontSource">FontSource</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFile</span>(fileName: <span class="STpe">string</span>, allocator: <span class="SKwd">maybe</span> <span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#TrueType_FontSource">FontSource</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="TrueType_FontSource_metadataAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontSource.metadataAt</span> <a class="api-item-permalink" href="#TrueType_FontSource_metadataAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/truetype/src/fontsource.swg#L403">src</a></div>
@@ -1401,7 +1401,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
 </footer>
 </section>
 </main>

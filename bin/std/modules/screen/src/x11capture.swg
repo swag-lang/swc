@@ -102,15 +102,15 @@ struct X11Capture
 
 impl X11Capture
 {
-    mtd const desktopWidth()->u16          => .screen.width_in_pixels
-    mtd const desktopHeight()->u16         => .screen.height_in_pixels
-    mtd const rootWindow()->u32            => .screen.root
-    mtd const rootDepth()->u8              => .screen.root_depth
-    mtd const nativeLibrary()->maybe *void      => .library
-    mtd const nativeConnection()->maybe *void   => .connection
-    mtd const cursorExtensionReady()->bool => .fixesReady
-    mtd const usesSharedMemory()->bool     => .shmData != null
-    mtd const sharedMemorySize()->u64      => .shmSize
+    mtd const desktopWidth()->u16             => .screen.width_in_pixels
+    mtd const desktopHeight()->u16            => .screen.height_in_pixels
+    mtd const rootWindow()->u32               => .screen.root
+    mtd const rootDepth()->u8                 => .screen.root_depth
+    mtd const nativeLibrary()->maybe *void    => .library
+    mtd const nativeConnection()->maybe *void => .connection
+    mtd const cursorExtensionReady()->bool    => .fixesReady
+    mtd const usesSharedMemory()->bool        => .shmData != null
+    mtd const sharedMemorySize()->u64         => .shmSize
 
     func symbol!{T}(library: *void, name: string)->T fail
     {

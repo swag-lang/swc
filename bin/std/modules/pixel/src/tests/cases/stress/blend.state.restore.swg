@@ -33,8 +33,10 @@ using Swag, Core
     }
 
     Console.printf("blend-restore elapsed-us=%us commands=% blend-commands=% vertices=%\n",
-                   watch.elapsedMicroseconds(), painter.commandBuffer.count,
-                   blendCommands, painter.vertexBuffer.count)
+                   watch.elapsedMicroseconds(),
+                   painter.commandBuffer.count,
+                   blendCommands,
+                   painter.vertexBuffer.count)
     Swag.require(blendCommands == 1, "repeated blend modes were recorded within one submission")
 }
 
@@ -43,7 +45,7 @@ using Swag, Core
     const Width  = 32
     const Height = 8
     let background = Color.fromArgb(Argb.Black)
-    let source = Color.fromArgb(128_u8, 120_u8, 60_u8, 20_u8)
+    let source     = Color.fromArgb(128_u8, 120_u8, 60_u8, 20_u8)
     var painter: Painter
     painter.begin()
     painter.setColorMaskFull()
@@ -105,7 +107,7 @@ using Swag, Core
 #test
 {
     const Iterations = 1_000
-    var target: RenderTarget
+    var target:  RenderTarget
     var painter: Painter
     painter.begin()
     var watch: Time.Stopwatch
@@ -129,6 +131,8 @@ using Swag, Core
     }
 
     Console.printf("blend-layer-record elapsed-us=%us commands=% blend-commands=%\n",
-                   watch.elapsedMicroseconds(), painter.commandBuffer.count, blendCommands)
+                   watch.elapsedMicroseconds(),
+                   painter.commandBuffer.count,
+                   blendCommands)
     Swag.require(blendCommands == 2_001, "render-target transitions lost blend-state restores")
 }

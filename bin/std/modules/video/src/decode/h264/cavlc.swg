@@ -287,7 +287,7 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
         {
             // Prefixes below ten and suffixes up to six fit in the lookahead.
             // The extracted value still holds the unary stop bit above the suffix.
-            let width = prefix + 1 + suffixLength
+            let width         = prefix + 1 + suffixLength
             let stopAndSuffix = cast(s32, (peek >> (16 - width)))
             bits.skip(width)
             levelCode = stopAndSuffix + ((cast(s32, prefix) - 1) << suffixLength)

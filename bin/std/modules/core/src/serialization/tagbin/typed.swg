@@ -10,7 +10,7 @@ private const TagBinTypedMaxDepth = 128_u64
 internal func appendBorrowedTextOwner(sidecar: *Array!{UnknownField}, id: u32, text: string)->string
 {
     let entry = sidecar.emplaceInitAddress()
-    entry.id             = id
+    entry.id = id
     entry.ownsStringView = true
     entry.stringOwner    = String.from(text)
     entry.stringOwner.reserve(Math.max(text.count + 1, StringSmallSize + 1))

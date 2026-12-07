@@ -195,7 +195,7 @@ private func readFrameIndex(source: *ByteSource,
 
         if not hasFirstFrame
         {
-            hasFirstFrame = true
+            hasFirstFrame     = true
             deref firstHeader = header
             if offset + header.frameBytes > window.count
             {

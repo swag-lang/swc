@@ -118,8 +118,8 @@ func subtitlePresentationAt(track: *const Subtitle.Track, seconds: f64, result: 
             result.append('\n'_rune)
         }
 
-        deref result   += track.cueContent(index)
-        nextChange = Math.min(nextChange, end)
+        deref result += track.cueContent(index)
+        nextChange   = Math.min(nextChange, end)
     }
 
     return nextChange

@@ -53,8 +53,8 @@ func day5B()
             let x: u64 = x0 + i * Math.sign(x1 - x0)
             let y: u64 = y0 + i * Math.sign(y1 - y0)
             let c      = m.ptr2(x, y, W)
-            total += (deref c == 1 ? 1 : 0)
-            deref c   += 1
+            total   += (deref c == 1 ? 1 : 0)
+            deref c += 1
         }
     }
 

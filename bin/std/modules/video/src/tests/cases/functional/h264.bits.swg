@@ -464,7 +464,7 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
     const Expected = [-10_s16, 11]
     for index in Expected.count
     {
-        var bits: BitReader
+        var bits:         BitReader
         var coefficients: [16] s16
         bits.init(Blocks[index])
         let count = expect H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer)
@@ -478,9 +478,9 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
 
     // At this alignment the stop bit is the final available bit.
     let truncated = [0x00_u8, 0x3C, 0x01]
-    var bits: BitReader
+    var bits:         BitReader
     var coefficients: [16] s16
-    var rejected: Swag.Error
+    var rejected:     Swag.Error
     bits.init(truncated)
     bits.skip(5)
     discard catch H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer) into rejected

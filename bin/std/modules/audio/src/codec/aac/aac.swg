@@ -713,7 +713,7 @@ private func buildSpectralPrefixes(book: u64, code: u32, bits: u8, values: *cons
             if not deref primary
             {
                 Swag.require(g_EscapePrefixCount < EscapePrefixRows)
-                deref primary = SecondaryEscape | g_EscapePrefixCount
+                deref primary       = SecondaryEscape | g_EscapePrefixCount
                 g_EscapePrefixCount += 1
             }
 

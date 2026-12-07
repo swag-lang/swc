@@ -13,8 +13,8 @@ func semaTest001()
 func semaTest002()
 {
     var a: maybe *s32 = null
-    let b        = a == null
-    let c        = a != null
+    let b = a == null
+    let c = a != null
     #assert(#typeof(b) == bool)
     #assert(#typeof(c) == bool)
 }

@@ -258,10 +258,11 @@ private struct BlockEncoder
     sequences: Array!{Sequence}
     codes:     Array!{u32}
     encoded:   Array!{u8}
+
     // Reuse transition tables across blocks; the states reachable by each block are rewritten.
-    adaptive:  Array!{AdaptiveTables}
-    huffman:   HuffmanEncoder
-    repeats:   RepeatOffsets
+    adaptive: Array!{AdaptiveTables}
+    huffman:  HuffmanEncoder
+    repeats:  RepeatOffsets
 }
 
 private impl BlockEncoder
@@ -414,7 +415,7 @@ private impl BlockEncoder
         .codes.resize(.sequences.count)
         for index in .sequences.count
         {
-            let sequence = .sequences[index]
+            let sequence  = .sequences[index]
             let litCode   = literalSymbol(sequence.literals)
             let offCode   = 31 - Math.leadingZeros(sequence.offset)
             let matchCode = matchSymbol(sequence.match)
@@ -433,7 +434,7 @@ private impl BlockEncoder
             discard .adaptive.emplaceAddress(1)
         }
 
-        let tables = .adaptive.storage()
+        let tables  = .adaptive.storage()
         let literal = writeAdaptiveTable!{36}(ref .encoded, ref tables[0].literal, literalFrequencies, count)
         let offset  = writeAdaptiveTable!{29}(ref .encoded, ref tables[0].offset, offsetFrequencies, count)
         let match   = writeAdaptiveTable!{53}(ref .encoded, ref tables[0].match, matchFrequencies, count)
@@ -462,8 +463,8 @@ private impl BlockEncoder
         var litState, offState, matchState: u32
         for reverseIndex in count
         {
-            let sequence  = .sequences[count - 1 - reverseIndex]
-            let offset    = sequence.offset
+            let sequence = .sequences[count - 1 - reverseIndex]
+            let offset   = sequence.offset
             var litCode, offCode, matchCode: u32
             #static if Adaptive
             {

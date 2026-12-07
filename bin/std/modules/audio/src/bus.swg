@@ -9,7 +9,7 @@ public struct Bus
 {
     public readonly
     {
-        channelCount: u32       // Number of channels mixed by this bus.
+        channelCount: u32            // Number of channels mixed by this bus.
         parent:       maybe *Bus     // Parent bus, or `null` for the mastering output.
     }
 

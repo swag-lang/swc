@@ -195,7 +195,7 @@ impl Book
         var result: #returntype
         result.archive = try Archive.Zip.load(fileName)
         for ref entry, index in result.archive.entries where not entry.isDirectory and
-                                                          (Image.canLoad(entry.path) or Path.lowercaseExtension(entry.path) == ".svg")
+                                                             (Image.canLoad(entry.path) or Path.lowercaseExtension(entry.path) == ".svg")
         {
             result.pages.add(index)
         }
@@ -216,8 +216,8 @@ impl Book
     {
         var result = try Book.loadPages(fileName)
         for ref entry in result.archive.entries where not entry.isDirectory and
-                                                   entry.uncompressedSize <= ComicInfoLimit and
-                                                   Utf8.compare(entry.path, "ComicInfo.xml", .Latin1NoCase) == 0
+                                                      entry.uncompressedSize <= ComicInfoLimit and
+                                                      Utf8.compare(entry.path, "ComicInfo.xml", .Latin1NoCase) == 0
         {
             let bytes = catch Archive.Zip.loadEntry(fileName, entry) { break }
             result.info = ComicInfo.read(cast(string, bytes.toSlice()))

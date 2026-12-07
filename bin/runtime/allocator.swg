@@ -1757,8 +1757,8 @@ impl Allocator
         let entry = heap.front[best]
         heap.frontCount  -= 1
         heap.front[best] = heap.front[heap.frontCount]
-        deref blockSize      = entry.reserved
-        deref commitSize     = entry.committed
+        deref blockSize  = entry.reserved
+        deref commitSize = entry.committed
         return cast([*] u8, entry.address)
     }
 

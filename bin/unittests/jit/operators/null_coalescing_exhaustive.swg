@@ -51,7 +51,7 @@ impl IOrelseProbe for OrelseProbe
     func typeInfoFallback()->bool
     {
         let primary:  maybe typeinfo = null
-        let fallback: typeinfo  = s32
+        let fallback: typeinfo       = s32
         let resolved = primary orelse fallback
         return resolved == s32
     }
@@ -93,8 +93,8 @@ impl IOrelseProbe for OrelseProbe
     func explicitAnyChecks()->bool
     {
         let missing:   maybe any = null
-        let boolTrue:  any  = true
-        let boolFalse: any  = false
+        let boolTrue:  any       = true
+        let boolFalse: any       = false
         return missing == null and
                boolTrue != null and
                boolFalse != null and

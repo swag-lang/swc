@@ -213,7 +213,7 @@ namespace
             return false;
 
         const uint64_t       extent = indexedType.payloadArrayDims()[0];
-        const ConstantValue* bound = nullptr;
+        const ConstantValue* bound  = nullptr;
         if (loop->isRangeLoop)
         {
             if (loop->lowerBoundRef.isValid())
@@ -236,7 +236,7 @@ namespace
                         return false;
 
                     const SymbolVariable& lowerVariable = lowerSymbol->cast<SymbolVariable>();
-                    const TypeInfo&      lowerType     = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), lowerVariable.typeRef());
+                    const TypeInfo&       lowerType     = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), lowerVariable.typeRef());
                     if (!lowerType.isIntUnsigned())
                         return false;
                 }
@@ -259,7 +259,7 @@ namespace
                     return false;
 
                 const SymbolVariable& upperVariable = upperSymbol->cast<SymbolVariable>();
-                const TypeInfo&      upperType     = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), upperVariable.typeRef());
+                const TypeInfo&       upperType     = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), upperVariable.typeRef());
                 if (!upperType.isIntUnsigned())
                     return false;
 

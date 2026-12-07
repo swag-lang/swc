@@ -32,8 +32,8 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
         deref typeSize = 2
 
     case .GrayAlpha16:
-        deref vk            = 77
-        deref typeSize      = 2
+        deref vk              = 77
+        deref typeSize        = 2
         (deref channelIds)[1] = 15
 
     case .GrayF16:
@@ -42,9 +42,9 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
         deref floating = true
 
     case .GrayAlphaF16:
-        deref vk            = 83
-        deref typeSize      = 2
-        deref floating      = true
+        deref vk              = 83
+        deref typeSize        = 2
+        deref floating        = true
         (deref channelIds)[1] = 15
 
     case .GrayF32:
@@ -53,9 +53,9 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
         deref floating = true
 
     case .GrayAlphaF32:
-        deref vk            = 103
-        deref typeSize      = 4
-        deref floating      = true
+        deref vk              = 103
+        deref typeSize        = 4
+        deref floating        = true
         (deref channelIds)[1] = 15
 
     case .RGB8:
@@ -78,8 +78,8 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
         deref typeSize = 2
 
     case .RGBA16:
-        deref vk            = 91
-        deref typeSize      = 2
+        deref vk              = 91
+        deref typeSize        = 2
         (deref channelIds)[3] = 15
 
     case .RGBF16:
@@ -88,9 +88,9 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
         deref floating = true
 
     case .RGBAF16:
-        deref vk            = 97
-        deref typeSize      = 2
-        deref floating      = true
+        deref vk              = 97
+        deref typeSize        = 2
+        deref floating        = true
         (deref channelIds)[3] = 15
 
     case .RGBF32:
@@ -99,9 +99,9 @@ func formatInfo(format: PixelFormat, vk: *u32, typeSize: *u32, channelIds: *[4] 
         deref floating = true
 
     case .RGBAF32:
-        deref vk            = 109
-        deref typeSize      = 4
-        deref floating      = true
+        deref vk              = 109
+        deref typeSize        = 4
+        deref floating        = true
         (deref channelIds)[3] = 15
 
     case .Yuv420, .Yuv422, .Yuv444:

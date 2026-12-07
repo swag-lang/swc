@@ -107,7 +107,7 @@ struct PageSteps
     }
 
     counter:             maybe *IconButton     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
-    reading:             bool             // Whether the position is the reading line's, fitted to its words.
+    reading:             bool     // Whether the position is the reading line's, fitted to its words.
     unit:                PageUnit
     ordinal, totalSteps: u64
     labelAt:             maybe func||(u64)->string

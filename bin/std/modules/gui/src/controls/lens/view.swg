@@ -91,7 +91,7 @@ struct View
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
     inlineChoices:     Array!{InlineChoice}
     escapeFont:        maybe *Font     // Font of the faint words of the input band, or null until it is measured again.
-    escapeWidth:       f32        // Width of the Escape label set in `escapeFont`.
+    escapeWidth:       f32             // Width of the Escape label set in `escapeFont`.
 }
 
 internal struct InlineChoice

@@ -149,24 +149,24 @@ struct KnownVault
 // polls `task` with `timer` until the result is ready to be reported.
 struct VaultOperation
 {
-    task:           Swag.Task          // Runtime task running `kind`.
-    kind:           OperationKind      // Work the task performs, or `None` while the window is idle.
+    task:           Swag.Task               // Runtime task running `kind`.
+    kind:           OperationKind           // Work the task performs, or `None` while the window is idle.
     timer:          maybe *Timer            // Polls the task while it runs.
-    error:          Swag.Error         // Owns a worker failure until the UI thread reports it.
-    path:           String             // Container file the operation acts on.
-    mount:          String             // Stable backend destination identifier requested by a mount operation.
-    mountLabel:     String             // Host-facing destination name reported when the operation completes.
-    size:           u64                // Container size requested by a create or a grow.
-    outerReserve:   u64                // Room the outer volume keeps for ordinary files when a hidden one is created.
-    createHidden:   bool               // Whether a create operation makes a hidden volume inside an existing container.
-    protectHidden:  bool               // Whether a mount refuses outer writes into the hidden region.
-    hiddenAccess:   VaultAccess        // Hidden-volume password and key files, owned and cleared by the operation.
-    camouflageOnly: bool               // Whether resize only refreshes the random physical tail.
-    access:         VaultAccess        // Current password and key files, owned and cleared by the operation.
-    replacement:    VaultAccess        // Access installed by a password or key-file change.
-    resultKeyFiles: Array!{String}     // Key-file selection published after a verified change.
+    error:          Swag.Error              // Owns a worker failure until the UI thread reports it.
+    path:           String                  // Container file the operation acts on.
+    mount:          String                  // Stable backend destination identifier requested by a mount operation.
+    mountLabel:     String                  // Host-facing destination name reported when the operation completes.
+    size:           u64                     // Container size requested by a create or a grow.
+    outerReserve:   u64                     // Room the outer volume keeps for ordinary files when a hidden one is created.
+    createHidden:   bool                    // Whether a create operation makes a hidden volume inside an existing container.
+    protectHidden:  bool                    // Whether a mount refuses outer writes into the hidden region.
+    hiddenAccess:   VaultAccess             // Hidden-volume password and key files, owned and cleared by the operation.
+    camouflageOnly: bool                    // Whether resize only refreshes the random physical tail.
+    access:         VaultAccess             // Current password and key files, owned and cleared by the operation.
+    replacement:    VaultAccess             // Access installed by a password or key-file change.
+    resultKeyFiles: Array!{String}          // Key-file selection published after a verified change.
     volume:         maybe *MountedVault     // Mount a mount operation produced, or the one an unmount closes.
-    forceUnmount:   bool               // Explicitly confirmed invalidation of outstanding handles.
+    forceUnmount:   bool                    // Explicitly confirmed invalidation of outstanding handles.
 
     // What the result has to report but the wiped inputs no longer say.
     readOnly:          bool     // Whether a mount operation exposes the drive read only.

@@ -29,11 +29,11 @@ struct RequestOptions
         timeoutMs:         u32    = 15_000              // Timeout in milliseconds: per phase on Windows, whole transfer on Linux.
         maxBodyBytes:      u64    = 4 * 1024 * 1024     // Maximum response body size in bytes.
         maxRedirects:      u8                           // Maximum GET redirects to follow; zero returns the redirect response.
-        bodyHandler:       maybe BodyHandler                 // Receives chunks instead of storing the body when supplied.
-        bodyContext:       maybe *void                       // Borrowed state passed to `bodyHandler` for this call.
+        bodyHandler:       maybe BodyHandler            // Receives chunks instead of storing the body when supplied.
+        bodyContext:       maybe *void                  // Borrowed state passed to `bodyHandler` for this call.
         requestBodyLength: u64                          // Exact number of bytes the request body reader will produce.
-        bodyReader:        maybe BodyReader                  // Supplies request chunks when sending a streamed body.
-        requestContext:    maybe *void                       // Borrowed state passed to `bodyReader` for this call.
+        bodyReader:        maybe BodyReader             // Supplies request chunks when sending a streamed body.
+        requestContext:    maybe *void                  // Borrowed state passed to `bodyReader` for this call.
     }
 }
 

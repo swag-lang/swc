@@ -117,7 +117,7 @@ func returnFullyReboundSelfStorage(pointer: *s32, clear: bool)->SelfStorage
 #test
 {
     var source = SelfStorage{}
-    source.cursor   = ref source.values[0]
+    source.cursor       = ref source.values[0]
     deref source.cursor = 7
     let copy = source
     Swag.require(source.values[0] == 7)

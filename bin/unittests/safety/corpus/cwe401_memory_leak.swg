@@ -161,7 +161,7 @@ impl TidyOwner
 func ownerReleasesOnDrop()->s32
 {
     var owner: TidyOwner
-    owner.pointer   = cast(*s32, heapAlloc(4))
+    owner.pointer       = cast(*s32, heapAlloc(4))
     deref owner.pointer = 5
     return deref owner.pointer
 }

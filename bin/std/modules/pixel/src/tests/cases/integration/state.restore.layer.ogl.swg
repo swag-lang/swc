@@ -12,7 +12,7 @@ using Core, Ogl
     var renderer: RenderOgl
     renderer.setOffscreen()
     let gpu: IRenderer = ref renderer
-    var context = expect gpu.createContext(null, Width, Height)
+    var context        = expect gpu.createContext(null, Width, Height)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -22,9 +22,9 @@ using Core, Ogl
     var layer = gpu.createRenderTarget(Width, Height)
     defer gpu.deleteRenderTarget(ref layer)
 
-    let background = Color.fromArgb(255_u8, 32_u8, 64_u8, 96_u8)
+    let background  = Color.fromArgb(255_u8, 32_u8, 64_u8, 96_u8)
     let translucent = Color.fromArgb(128_u8, 240_u8, 40_u8, 10_u8)
-    var painter = Painter.create(gpu)
+    var painter     = Painter.create(gpu)
     painter.begin()
     painter.bindRenderTarget(ref surface)
     painter.setColorMaskFull()
@@ -35,6 +35,7 @@ using Core, Ogl
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.fillRect({0, 0, 12, 12}, Color.fromArgb(128_u8, 20_u8, 120_u8, 220_u8))
     painter.unbindRenderTarget()
+
     // No explicit blend setter here: popState after the alpha replay must restore the saved mode.
     painter.fillRect({2, 2, 8, 8}, translucent)
     painter.unbindRenderTarget()

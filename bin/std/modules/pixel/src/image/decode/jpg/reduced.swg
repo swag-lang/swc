@@ -269,6 +269,6 @@ internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, o
     }
 
     result.metadata = #move decoder.metadata
-    deref target        = #move result
+    deref target    = #move result
     return true
 }

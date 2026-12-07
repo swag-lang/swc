@@ -13,7 +13,7 @@ public struct MessageDlg
 
         readonly
         {
-            late label:    *Label          // Rich message label.
+            late label:    *Label               // Rich message label.
             detailLabel:   maybe *Label         // Mono faint line carrying the technical detail, when there is one.
             extension:     maybe *Wnd           // Optional caller-owned extension docked below the message.
             messageScroll: maybe *ScrollWnd     // Scrollable message viewport, created when the fitted text exceeds the available height.

@@ -210,9 +210,9 @@ func __hostDebugSection(base: *void, size: *u64)->maybe [*] u8
     }
 
     let record = cast(*LinuxDebugImage, memory)
-    deref record         = LinuxDebugImage{next: linuxDebugImages, base: base, section: section, size: sectionSize}
+    deref record     = LinuxDebugImage{next: linuxDebugImages, base: base, section: section, size: sectionSize}
     linuxDebugImages = record
-    deref size           = sectionSize
+    deref size       = sectionSize
     return section
 }
 

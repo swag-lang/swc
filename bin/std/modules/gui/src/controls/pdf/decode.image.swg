@@ -107,9 +107,9 @@ private func quantizeSamples16(destination: [*] u8, source: [*] const u8, count:
     {
         let value = (cast(u32, src[0]) << 8) | src[1]
         deref dst = cast(u8, (value + 128) / 257)
-        src   += 2
-        dst   += 1
-        left  -= 1
+        src       += 2
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -215,9 +215,9 @@ private func invertSamples8(destination: [*] u8, source: [*] const u8, count: u6
     while left
     {
         deref dst = 255 - deref src
-        src   += 1
-        dst   += 1
-        left  -= 1
+        src       += 1
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -299,9 +299,9 @@ private func colorKey8(destination: [*] u8, source: [*] const u8, count: u64, lo
     while left
     {
         deref dst = deref src >= low and deref src <= high ? 0 : 255
-        src   += 1
-        dst   += 1
-        left  -= 1
+        src       += 1
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -419,9 +419,9 @@ private func colorKey16(destination: [*] u8, source: [*] const u8, count: u64, l
     {
         let sample = Math.bigEndianToNative(deref src)
         deref dst = sample >= low and sample <= high ? 0 : 255
-        src   += 1
-        dst   += 1
-        left  -= 1
+        src       += 1
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -499,9 +499,9 @@ private func colorKeyRgb8(destination: [*] u8, source: [*] const u8, count: u64,
     while left
     {
         deref dst = key.opacity(src[0], src[1], src[2])
-        src   += 3
-        dst   += 1
-        left  -= 1
+        src       += 3
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -558,9 +558,9 @@ private func colorKeyCmyk8(destination: [*] u8, source: [*] const u8, count: u64
         }
 
         deref dst = matches ? 0 : 255
-        src   += 4
-        dst   += 1
-        left  -= 1
+        src       += 4
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -619,9 +619,9 @@ private func colorKeyRgb16(destination: [*] u8, source: [*] const u8, count: u64
         }
 
         deref dst = matches ? 0 : 255
-        src   += 6
-        dst   += 1
-        left  -= 1
+        src       += 6
+        dst       += 1
+        left      -= 1
     }
 }
 
@@ -2056,7 +2056,7 @@ private func decodeOpaqueSamples(image: *Image, bytes: [..] const u8, owned: *Ar
         }
 
         owned.count  = count
-        deref image      = #move Image.describe(plane.width, plane.height, pixelFormat)
+        deref image  = #move Image.describe(plane.width, plane.height, pixelFormat)
         image.pixels = #move deref owned
         return
     }
@@ -2667,9 +2667,9 @@ private func keyedRgbJpegImage(decoded: *const Image, inverted: u8, key: *const 
         let color   = cast(u32, src[2]) | (cast(u32, src[1]) << 8) | (cast(u32, src[0]) << 16)
         let opacity = cast(u32, key.opacity(src[2], src[1], src[0])) << 24
         deref dst = (color ^ channelMask) | opacity
-        src   += 3
-        dst   += 1
-        left  -= 1
+        src       += 3
+        dst       += 1
+        left      -= 1
     }
 
     return #move result
@@ -2921,7 +2921,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
                matchesJpegFrame(raw, decoded.width, decoded.height, 1) and
                canRetainSoftMask(parser, nodeId)
             {
-                deref encoded     = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, decoded.width, decoded.height, inversion != 0)
+                deref encoded = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, decoded.width, decoded.height, inversion != 0)
                 encoded.bytes = #move owned
             }
 
@@ -3001,7 +3001,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
                raw.count < byteCount and
                (decodeId == InvalidNode or readDeviceDecodeRanges(parser, decodeId, 1).canonical)
             {
-                deref encoded         = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
+                deref encoded     = #move retainedSoftMaskDescriptor(parser, nodeId, decodeId, result.width, result.height, inverted)
                 encoded.filter    = .Flate
                 encoded.bits      = cast(u8, depth)
                 encoded.predictor = predictor

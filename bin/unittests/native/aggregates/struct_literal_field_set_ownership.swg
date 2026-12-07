@@ -12,7 +12,7 @@ var SetCount, DropCount, PostMoveCount, PostCopyCount, StaleDropCount: u32
 struct Owned
 {
     addr:  maybe *Owned = null
-    value: string  = ""
+    value: string       = ""
 }
 
 impl Owned

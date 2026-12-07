@@ -31,7 +31,7 @@ SWC_TEST_BEGIN(PostRADeadCodeElim_PreservesAbiLiveOut)
     const CallConv&            conv = CallConv::get(CallConvKind::Swag);
     MicroBuilder               builder(ctx);
     SmallVector<MicroInstrRef> liveDefinitions;
-    SmallVector<MicroReg> liveRegs = SmallVector{conv.intReturn, conv.floatReturn, conv.stackPointer, conv.framePointer, conv.intPersistentRegs[0]};
+    SmallVector<MicroReg>      liveRegs = SmallVector{conv.intReturn, conv.floatReturn, conv.stackPointer, conv.framePointer, conv.intPersistentRegs[0]};
     if (!conv.floatPersistentRegs.empty())
         liveRegs.push_back(conv.floatPersistentRegs[0]);
     for (const MicroReg reg : liveRegs)

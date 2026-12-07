@@ -93,7 +93,7 @@ struct Decoder
     pool:      Array!{*Frame}     // Every allocated frame, owned by the decoder.
     shortRefs: Array!{*Frame}     // Short-term references, most recent first.
     longRefs:  Array!{*Frame}     // Long-term references, ascending index.
-    current:   maybe *Frame            // Picture being decoded.
+    current:   maybe *Frame       // Picture being decoded.
 
     // Per-macroblock state of the current picture.
     mbInfo:  Array!{MbInfo}

@@ -288,11 +288,13 @@ struct BrushBinding
 // The operation a command performs and the parameters it reads.
 union CommandOp(CommandId)
 {
-    case .Clear:                                       clear:           struct{ color: Color }
+    case .Clear: clear: struct{ color: Color }
+
     // The vertex range recorded by this draw, for readers of the painter's command stream.
-    public case .DrawTriangles:                        drawTriangles:   TriangleBatch
-    case .DrawScanFill:                                scanFill:        ScanFillBatch
-    case .DrawScanClip:                                scanClip:        struct{ first, end: u64 }
+    public case .DrawTriangles: drawTriangles: TriangleBatch
+    case .DrawScanFill:         scanFill:      ScanFillBatch
+    case .DrawScanClip:         scanClip:      struct{ first, end: u64 }
+
     // The transform recorded for subsequent drawing commands.
     public case .Transform:                            transform:       struct{ tr: Transform2 }
     case .SetClippingRect:                             clippingRect:    struct{ rect: Math.Rectangle }
@@ -1370,7 +1372,7 @@ impl Painter
         let previousColorMask = .curState.colorMask
         .curState = state
         let clippingChanged = hadClippingRect != .curState.clippingRectOn or
-                             (hadClippingRect and .curState.clippingRectOn and previousClipRect != .curState.clippingRect)
+                              (hadClippingRect and .curState.clippingRectOn and previousClipRect != .curState.clippingRect)
         if hadClippingRect and not .curState.clippingRectOn
         {
             .putCommand(.ResetClippingRect, true)
@@ -1840,6 +1842,7 @@ impl Painter
         .lastTransformValid = false
         .pushState()
         .putCommand(.BindRenderTarget{tgt, paintAlpha}, true)
+
         // A target switch may run renderer-owned passes. Emit the reset state's blend mode
         // after the bind even when it matches the stream's preceding mode.
         .lastBlendModeValid = false
@@ -1861,6 +1864,7 @@ impl Painter
         // Unbinding recalculates the backend matrix before `popState` restores this one.
         .lastTransformValid = false
         .putCommand(.UnbindRenderTarget, true)
+
         // A paintAlpha target rebuilds its alpha using a temporary max equation on OGL. The
         // state restored by popState must re-emit its blend even when it equals the prior mode.
         .lastBlendModeValid = false

@@ -43,7 +43,7 @@ func initFromThenRead(dst: *Owned, v: #fwd Owned)->s32
 func assignFrom(dst: *Owned, v: #fwd Owned)
 {
     var local: Owned
-    local = #fwd v
+    local     = #fwd v
     deref dst = #nodrop #move local
 }
 

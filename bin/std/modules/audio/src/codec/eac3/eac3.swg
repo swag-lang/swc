@@ -419,7 +419,7 @@ private impl Eac3Codec
                 subband += 1
             }
 
-            deref firstStrategy           = false
+            deref firstStrategy       = false
             block.couplingStart       = cast(s32, block.couplingBegin) * 12 + 37
             block.couplingEndMantissa = cast(s32, (block.couplingEnd + 3)) * 12 + 37
         }

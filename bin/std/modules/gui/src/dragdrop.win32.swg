@@ -17,10 +17,10 @@ using Core, Win32, Win32.Gdi32, Pixel
 internal struct SurfaceDropTarget
 {
     lpVtbl:   maybe *IDropTargetVtbl     // Interface header OLE calls through; must stay first.
-    refCount: ULONG      = 1        // OLE reference count; the surface holds one of them.
+    refCount: ULONG      = 1             // OLE reference count; the surface holds one of them.
     surface:  maybe *Surface             // Surface the gesture is routed into.
-    data:     DragData              // Payload read once per gesture and reused until it ends.
-    allowed:  DropEffect = None     // Effects the source published for the running gesture.
+    data:     DragData                   // Payload read once per gesture and reused until it ends.
+    allowed:  DropEffect = None          // Effects the source published for the running gesture.
 }
 
 private var g_DropTargetVtbl: IDropTargetVtbl
@@ -403,7 +403,7 @@ private func comQueryInterface(itf: *IDropTarget, riid: *const GUID, ppv: *LPVOI
 
     let target = dropTargetOf(itf)
     target.refCount += 1
-    deref ppv = cast([*] void, itf)
+    deref ppv       = cast([*] void, itf)
     return S_OK
 }
 
@@ -623,9 +623,9 @@ internal func buildHDrop(files: [..] const String)->HGLOBAL
     {
         let wide = Utf16.fromUtf8(f.toString())
         Memory.copy(cursor, wide.storage(), wide.count * 2)
-        cursor   += wide.count
+        cursor       += wide.count
         deref cursor = 0
-        cursor   += 1
+        cursor       += 1
     }
 
     deref cursor = 0
@@ -732,9 +732,9 @@ internal struct DragStoredFormat
 #[Swag.NoCopy]
 internal struct DragDataObject
 {
-    lpVtbl:   maybe *IDataObjectVtbl            // Interface header OLE calls through; must stay first.
+    lpVtbl:   maybe *IDataObjectVtbl       // Interface header OLE calls through; must stay first.
     refCount: ULONG = 1                    // Reference count; the session owns the storage.
-    data:     maybe *DragData                   // Payload the formats below are produced from.
+    data:     maybe *DragData              // Payload the formats below are produced from.
     formats:  Array!{FORMATETC}            // What this object can produce, and through which medium.
     stored:   Array!{DragStoredFormat}     // What was handed to it through `SetData`.
 }
@@ -762,9 +762,9 @@ internal impl DragDataObject
 internal struct DragFormatEnum
 {
     lpVtbl:   maybe *IEnumFORMATETCVtbl     // Interface header OLE calls through; must stay first.
-    refCount: ULONG = 1                // Reference count; reaching zero releases the object.
-    formats:  Array!{FORMATETC}        // Snapshot of what the data object offers.
-    index:    u64                      // Next entry the enumeration returns.
+    refCount: ULONG = 1                     // Reference count; reaching zero releases the object.
+    formats:  Array!{FORMATETC}             // Snapshot of what the data object offers.
+    index:    u64                           // Next entry the enumeration returns.
 }
 
 // The source side of the gesture: what tells OLE to keep going, drop, or give up, and what keeps
@@ -773,7 +773,7 @@ internal struct DragFormatEnum
 internal struct DragDropSource
 {
     lpVtbl:   maybe *IDropSourceVtbl     // Interface header OLE calls through; must stay first.
-    refCount: ULONG = 1             // Reference count; the session owns the storage.
+    refCount: ULONG = 1     // Reference count; the session owns the storage.
     app:      maybe *Application         // Application to keep painting for the length of the gesture.
 }
 
@@ -1181,10 +1181,10 @@ private func enumClone(itf: *IEnumFORMATETC, ppenum: *LPVOID)->HRESULT
 {
     let obj = formatEnumOf(itf)
     let res = Memory.new!{DragFormatEnum}()
-    res.lpVtbl  = ref g_FormatEnumVtbl
-    res.formats = obj.formats
-    res.index   = obj.index
-    deref ppenum    = cast([*] void, res)
+    res.lpVtbl   = ref g_FormatEnumVtbl
+    res.formats  = obj.formats
+    res.index    = obj.index
+    deref ppenum = cast([*] void, res)
     return S_OK
 }
 

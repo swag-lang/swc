@@ -181,7 +181,9 @@ impl ZLib
     // can reallocate the destination, invalidating borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
-        if buffer.count and result.buffer and result.capacity and
+        if buffer.count and
+           result.buffer and
+           result.capacity and
            buffer.buffer < result.buffer + result.capacity and
            result.buffer < buffer.buffer + buffer.count
         {

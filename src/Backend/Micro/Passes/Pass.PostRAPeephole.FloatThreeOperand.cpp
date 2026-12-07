@@ -1333,7 +1333,7 @@ namespace PostRaPeephole
                 loop.build(ctx, analysis, block.begin, block.end);
             for (uint32_t i = block.end; i > block.begin;)
             {
-                const auto ref = refs[--i];
+                const auto  ref  = refs[--i];
                 const auto* inst = ctx.storage->ptr(ref);
                 const auto* ops  = inst->ops(*ctx.operands);
 

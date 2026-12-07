@@ -139,7 +139,7 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
 {
     let source = makeRoundTrip()
     let schema = expect Guid128.parse("4cb44b87-96d2-48dd-9c2c-9dddc72e77bc")
-    let bytes = expect Serialization.TagBin.encodeNamed(ref source, RoundTripOuter, schema)
+    let bytes  = expect Serialization.TagBin.encodeNamed(ref source, RoundTripOuter, schema)
     var decoded: RoundTripOuter
     expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, RoundTripOuter, schema)
     Swag.require(sameRoundTrip(source, decoded))
@@ -197,7 +197,6 @@ func checkRoundTripStringEnum!{Writer, Reader}(expected: string = "")
     const Expected = "<root><label>&lt;x&gt;&amp;&quot; cliché</label><index>11</index></root>"
     checkRoundTripStringEnum!{Serialization.Write.Xml, Serialization.Read.Xml}(Expected)
 }
-
 
 const RoundTripF32OverflowMidpoint = "340282356779733661637539395458142568448"
 

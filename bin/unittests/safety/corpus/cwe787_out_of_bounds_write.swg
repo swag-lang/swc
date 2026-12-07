@@ -284,8 +284,8 @@ func copyPastEndThroughLocalPointer()
 {
     var source:      [5] u8
     var destination: [4] u8
-    let destinationPointer = &destination[0]
-    Swag.memcpy(destinationPointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    let destinationPointer = ref destination[0]
+    Swag.memcpy(destinationPointer, ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -297,9 +297,9 @@ func copyPastEndThroughLocalPointerChain()
 {
     var source:      [5] u8
     var destination: [4] u8
-    let firstPointer       = &destination[0]
+    let firstPointer       = ref destination[0]
     let destinationPointer = firstPointer
-    Swag.memcpy(destinationPointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(destinationPointer, ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -312,9 +312,9 @@ func copyPastEndThroughDynamicLocalPointer(index: u64)
     var source:      [5] u8
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
-    Swag.memcpy(pointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(pointer, ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -327,9 +327,9 @@ func movePastEndThroughDynamicLocalPointer(index: u64)
     var source:      [5] u8
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
-    Swag.memmove(pointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(pointer, ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -341,7 +341,7 @@ func fillPastEndThroughDynamicLocalPointer(index: u64)
 {
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
     Swag.memset(pointer, 0, 5)     // swc-expected-error {{safety_err_runtime}}
 }
@@ -356,9 +356,9 @@ func copySourcePastEndThroughDynamicLocalPointer(index: u64)
     var source:      [4] u8
     var destination: [5] u8
     let stableIndex  = index
-    let firstPointer = &source[stableIndex]
+    let firstPointer = ref source[stableIndex]
     let pointer      = firstPointer
-    Swag.memcpy(&destination[0], pointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memcpy(ref destination[0], pointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -371,9 +371,9 @@ func moveSourcePastEndThroughDynamicLocalPointer(index: u64)
     var source:      [4] u8
     var destination: [5] u8
     let stableIndex  = index
-    let firstPointer = &source[stableIndex]
+    let firstPointer = ref source[stableIndex]
     let pointer      = firstPointer
-    Swag.memmove(&destination[0], pointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(ref destination[0], pointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -386,15 +386,15 @@ func copyPastEndThroughEightDynamicPointerAliases(index: u64)
     var source:      [5] u8
     var destination: [4] u8
     let stableIndex = index
-    let pointer1 = &destination[stableIndex]
-    let pointer2 = pointer1
-    let pointer3 = pointer2
-    let pointer4 = pointer3
-    let pointer5 = pointer4
-    let pointer6 = pointer5
-    let pointer7 = pointer6
-    let pointer8 = pointer7
-    Swag.memcpy(pointer8, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    let pointer1    = ref destination[stableIndex]
+    let pointer2    = pointer1
+    let pointer3    = pointer2
+    let pointer4    = pointer3
+    let pointer5    = pointer4
+    let pointer6    = pointer5
+    let pointer7    = pointer6
+    let pointer8    = pointer7
+    Swag.memcpy(pointer8, ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -406,9 +406,9 @@ func copySourcePastEndThroughLocalPointerChain()
 {
     var source:      [4] u8
     var destination: [5] u8
-    let firstPointer   = &source[0]
-    let sourcePointer  = firstPointer
-    Swag.memcpy(&destination[0], sourcePointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
+    let firstPointer  = ref source[0]
+    let sourcePointer = firstPointer
+    Swag.memcpy(ref destination[0], sourcePointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -420,9 +420,9 @@ func movePastEndThroughLocalPointerChain()
 {
     var source:      [5] u8
     var destination: [4] u8
-    let firstPointer       = &destination[0]
+    let firstPointer       = ref destination[0]
     let destinationPointer = firstPointer
-    Swag.memmove(destinationPointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    Swag.memmove(destinationPointer, ref source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
 }
 
 #test
@@ -433,7 +433,7 @@ func movePastEndThroughLocalPointerChain()
 func fillPastEndThroughLocalPointerChain()
 {
     var destination: [4] u8
-    let firstPointer       = &destination[0]
+    let firstPointer       = ref destination[0]
     let destinationPointer = firstPointer
     Swag.memset(destinationPointer, 0, 5)     // swc-expected-error {{safety_err_runtime}}
 }
@@ -449,8 +449,8 @@ func copyArrayExactlyThroughLocalPointer()->u8
 {
     var source:      [4] u8
     var destination: [4] u8
-    let destinationPointer = &destination[0]
-    Swag.memcpy(destinationPointer, &source[0], source.count)
+    let destinationPointer = ref destination[0]
+    Swag.memcpy(destinationPointer, ref source[0], source.count)
     return destination[3]
 }
 
@@ -458,9 +458,9 @@ func copyArrayExactlyThroughLocalPointerChain()->u8
 {
     var source:      [4] u8
     var destination: [4] u8
-    let firstPointer       = &destination[0]
+    let firstPointer       = ref destination[0]
     let destinationPointer = firstPointer
-    Swag.memcpy(destinationPointer, &source[0], source.count)
+    Swag.memcpy(destinationPointer, ref source[0], source.count)
     return destination[3]
 }
 
@@ -468,9 +468,9 @@ func copyMoveAndFillExactlyThroughLocalPointerChain()->u8
 {
     var source:      [4] u8
     var destination: [4] u8
-    let sourcePointer      = &source[0]
+    let sourcePointer      = ref source[0]
     let sourceStart        = sourcePointer
-    let destinationPointer = &destination[0]
+    let destinationPointer = ref destination[0]
     let destinationStart   = destinationPointer
     Swag.memcpy(destinationStart, sourceStart, source.count)
     Swag.memmove(destinationStart, sourceStart, source.count)
@@ -483,9 +483,9 @@ func copyExactlyThroughDynamicLocalPointer(index: u64)->u8
     var source:      [4] u8
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
-    Swag.memcpy(pointer, &source[0], source.count - stableIndex)
+    Swag.memcpy(pointer, ref source[0], source.count - stableIndex)
     return destination[3]
 }
 
@@ -493,9 +493,9 @@ func moveAndFillExactlyThroughDynamicLocalPointer(index: u64)->u8
 {
     var source:      [4] u8
     var destination: [4] u8
-    let stableIndex  = index
-    let sourceStart  = &source[stableIndex]
-    let destinationStart = &destination[stableIndex]
+    let stableIndex      = index
+    let sourceStart      = ref source[stableIndex]
+    let destinationStart = ref destination[stableIndex]
     Swag.memmove(destinationStart, sourceStart, source.count - stableIndex)
     Swag.memset(destinationStart, 0, destination.count - stableIndex)
     return destination[3]
@@ -506,15 +506,15 @@ func copyExactlyThroughEightDynamicPointerAliases(index: u64)->u8
     var source:      [4] u8
     var destination: [4] u8
     let stableIndex = index
-    let pointer1 = &destination[stableIndex]
-    let pointer2 = pointer1
-    let pointer3 = pointer2
-    let pointer4 = pointer3
-    let pointer5 = pointer4
-    let pointer6 = pointer5
-    let pointer7 = pointer6
-    let pointer8 = pointer7
-    Swag.memcpy(pointer8, &source[0], source.count - stableIndex)
+    let pointer1    = ref destination[stableIndex]
+    let pointer2    = pointer1
+    let pointer3    = pointer2
+    let pointer4    = pointer3
+    let pointer5    = pointer4
+    let pointer6    = pointer5
+    let pointer7    = pointer6
+    let pointer8    = pointer7
+    Swag.memcpy(pointer8, ref source[0], source.count - stableIndex)
     return destination[3]
 }
 

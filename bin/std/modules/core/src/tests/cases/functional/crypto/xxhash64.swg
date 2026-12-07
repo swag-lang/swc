@@ -11,15 +11,14 @@ using Swag
 {
     Swag.require(Hash.xxHash64("a") == 0xD24E_C4F1_A98C_6E5B_u64)
     Swag.require(Hash.xxHash64("abc", 0xFFFF_FFFF_FFFF_FFFF_u64) == 0x2830_6E58_9CC0_2176_u64)
-    Swag.require(
-        Hash.xxHash64("The quick brown fox jumps over the lazy dog", 0xFFFF_FFFF_FFFF_FFFF_u64)
-        == 0x9F3D_039C_D26E_EAFC_u64)
+    Swag.require(Hash.xxHash64("The quick brown fox jumps over the lazy dog", 0xFFFF_FFFF_FFFF_FFFF_u64)
+                 == 0x9F3D_039C_D26E_EAFC_u64)
 }
 
 #test
 {
     const Lengths = [0_u64, 1, 7, 8, 31, 32, 33, 63, 64, 127, 255, 256, 1024]
-    const Hashes = [
+    const Hashes  = [
         0xEF46_DB37_51D8_E999_u64, 0xF592_C0C7_639C_4CB6, 0x5613_AC51_0496_C04E,
         0x57CB_2B75_21F3_E21A, 0xE4A0_E629_E519_A4AE, 0xCC6B_8AAA_DA79_0B2D,
         0x35EC_4985_0475_A832, 0xBF9F_0BA3_CF95_B28A, 0x155C_CCE4_BF32_BEFC,

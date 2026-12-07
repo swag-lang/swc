@@ -307,7 +307,7 @@ impl Source
             #static if #os == Swag.TargetOs.Windows
             {
                 deref native = try NativeSource.open(options,
-                                                 .sources.count ? .sources[0] : null)
+                                                     .sources.count ? .sources[0] : null)
             }
             else
             {

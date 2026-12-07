@@ -102,9 +102,9 @@ private func writePdfUnsigned(end: [*] u8, value: u64)->[*] u8
     var number = value
     for
     {
-        start   -= 1
+        start       -= 1
         deref start = '0'_u8 + cast(u8, number % 10)
-        number  /= 10
+        number      /= 10
         if not number
         {
             return start
@@ -385,19 +385,19 @@ private func appendPdfString(result: *String, text: string) fail
         case '(', ')', '\\':
             deref result += '\\'
             deref result += byte
-            offset   += 1
+            offset       += 1
 
         case '\n':
             deref result += "\\n"
-            offset   += 1
+            offset       += 1
 
         case '\r':
             deref result += "\\r"
-            offset   += 1
+            offset       += 1
 
         case '\t':
             deref result += "\\t"
-            offset   += 1
+            offset       += 1
 
         default:
             let {c, eat} = Utf8.decodeRune(text[offset until text.count])
@@ -408,7 +408,7 @@ private func appendPdfString(result: *String, text: string) fail
             }
 
             deref result += cast(u8, encoded)
-            offset   += eat
+            offset       += eat
         }
 
         first = offset
@@ -457,7 +457,7 @@ private func appendColor(result: *String, color: Color, stroke: bool)
     command[size]     = stroke ? 'R'_u8 : 'r'_u8
     command[size + 1] = stroke ? 'G'_u8 : 'g'_u8
     command[size + 2] = '\n'
-    deref result          += Swag.makeString(command.buffer, size + 3)
+    deref result      += Swag.makeString(command.buffer, size + 3)
 }
 
 private func appendStrokeStyle(result: *String, item: *const Item)
@@ -1033,7 +1033,7 @@ private func appendPositionedStandardText(result: *String, font: *const FontReso
             deref result += ' '
             appendPdfNumber(result, adjustment)
             deref result += ' '
-            start    = i + 1
+            start        = i + 1
         }
     }
 
@@ -2502,15 +2502,15 @@ private func allocatePageObjects(page: *const Page, nextObject: *u32, sources: m
     }
 
     var objects: #returntype
-    objects.page = deref nextObject
+    objects.page     = deref nextObject
     deref nextObject += 1
     if page.items.isEmpty()
     {
         return objects
     }
 
-    objects.content = deref nextObject
-    deref nextObject    += 1
+    objects.content  = deref nextObject
+    deref nextObject += 1
     var mayRepeat: bool
     for item in page.items where item.kind == .Image
     {
@@ -2915,7 +2915,7 @@ private impl Writer
         if not .standardFontObject
         {
             .standardFontObject = deref nextObject
-            deref nextObject        += 1
+            deref nextObject    += 1
             .beginObject(.standardFontObject)
             .append("<<")
             .appendStandardFontReferences(fontObjects)
@@ -3153,7 +3153,7 @@ private impl Writer
                         dictionary.appendFormat(" /Intent /%", mask.imageIntent.toString())
                     }
 
-                    maskObject   = deref nextObject
+                    maskObject       = deref nextObject
                     deref nextObject += 1
                     dictionary.appendFormat(" /SMask % 0 R", maskObject)
                 }
@@ -3211,7 +3211,7 @@ private impl Writer
             var maskObject: u32
             if encoded.alpha.count
             {
-                maskObject   = deref nextObject
+                maskObject       = deref nextObject
                 deref nextObject += 1
             }
 

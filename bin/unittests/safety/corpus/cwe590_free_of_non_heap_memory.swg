@@ -72,7 +72,7 @@ var globalOwned: maybe *s32
 #[Swag.Sanity(.Lifecycle, true)]
 func freeWhatAGlobalHolds()->s32
 {
-    globalOwned    = cast(*s32, heapAlloc(4))
+    globalOwned = cast(*s32, heapAlloc(4))
     deref unwrap globalOwned = 6
     let value = deref unwrap globalOwned
     heapFree(unwrap globalOwned, 4)

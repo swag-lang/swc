@@ -30,7 +30,7 @@ func readAfterFree()->s32
     let pointer = cast(*s32, heapAlloc(4))
     deref pointer = 1
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref pointer         // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -43,7 +43,7 @@ func writeAfterFree()
 {
     let pointer = cast(*s32, heapAlloc(4))
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    deref pointer = 2            // swc-expected-error {{sanity_err_use_after_free}}
+    deref pointer = 2        // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -66,7 +66,7 @@ func readAfterWrappedFree()->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
     releaseWrapper(pointer)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref pointer            // swc-expected-error {{sanity_err_use_after_free}}
+    return deref pointer        // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -165,7 +165,7 @@ func readThroughAlias()->s32
     let other   = pointer
     deref pointer = 1
     heapFree(pointer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref other           // swc-expected-error {{sanity_err_use_after_free}}
+    return deref other       // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -180,8 +180,8 @@ func readOriginalAfterAliasFree()->s32
 {
     let pointer = cast(*s32, heapAlloc(4))
     let other   = pointer
-    heapFree(other, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref pointer       // swc-expected-error {{sanity_err_use_after_free}}
+    heapFree(other, 4)       // swc-expected-note {{sanity_note_pointer_released_here}}
+    return deref pointer     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -221,7 +221,7 @@ func readObjectFieldAfterFree()->s32
     let owner = cast(*Owner, heapAlloc(16))
     owner.buffer = cast(*s32, heapAlloc(4))
     heapFree(owner.buffer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref owner.buffer         // swc-expected-error {{sanity_err_use_after_free}}
+    return deref owner.buffer     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -285,8 +285,8 @@ struct NestedOwner { child: maybe *Owner }
 func readNestedFieldAfterFree()->s32
 {
     let outer = cast(*NestedOwner, heapAlloc(#sizeof(NestedOwner)))
-    outer.child          = cast(*Owner, heapAlloc(#sizeof(Owner)))
-    outer.child.buffer   = cast(*s32, heapAlloc(4))
+    outer.child              = cast(*Owner, heapAlloc(#sizeof(Owner)))
+    outer.child.buffer       = cast(*s32, heapAlloc(4))
     deref outer.child.buffer = 11
     heapFree(outer.child.buffer, 4)
     return deref outer.child.buffer
@@ -346,7 +346,7 @@ func readAfterConditionalRebind(release: bool)->s32
     {
         heapFree(pointer, 4)
     }
-    pointer   = cast(*s32, heapAlloc(4))
+    pointer       = cast(*s32, heapAlloc(4))
     deref pointer = 7
     return deref pointer
 }
@@ -389,8 +389,8 @@ func readAfterConditionalRebind(release: bool)->s32
 func readNestedFieldBeforeFree()->s32
 {
     let outer = cast(*NestedOwner, heapAlloc(#sizeof(NestedOwner)))
-    outer.child          = cast(*Owner, heapAlloc(#sizeof(Owner)))
-    outer.child.buffer   = cast(*s32, heapAlloc(4))
+    outer.child              = cast(*Owner, heapAlloc(#sizeof(Owner)))
+    outer.child.buffer       = cast(*s32, heapAlloc(4))
     deref outer.child.buffer = 11
     let value = deref outer.child.buffer
     heapFree(outer.child.buffer, 4)
@@ -440,7 +440,7 @@ func reassignedAfterFree()->s32
 {
     var pointer = cast(*s32, heapAlloc(4))
     heapFree(pointer, 4)
-    pointer   = cast(*s32, heapAlloc(4))
+    pointer       = cast(*s32, heapAlloc(4))
     deref pointer = 7
     let value = deref pointer
     heapFree(pointer, 4)
@@ -454,7 +454,7 @@ func reassignObjectFieldAfterFree()->s32
     let owner = cast(*Owner, heapAlloc(16))
     owner.buffer = cast(*s32, heapAlloc(4))
     heapFree(owner.buffer, 4)
-    owner.buffer   = cast(*s32, heapAlloc(4))
+    owner.buffer       = cast(*s32, heapAlloc(4))
     deref owner.buffer = 8
     let value = deref owner.buffer
     heapFree(owner.buffer, 4)
@@ -467,8 +467,8 @@ func reassignObjectFieldAfterFree()->s32
 func readOtherTableElement()->s32
 {
     var table: [2] maybe *s32
-    table[0]    = cast(*s32, heapAlloc(4))
-    table[1]    = cast(*s32, heapAlloc(4))
+    table[0] = cast(*s32, heapAlloc(4))
+    table[1] = cast(*s32, heapAlloc(4))
     deref unwrap table[1] = 5
     heapFree(unwrap table[0], 4)
     let value = deref unwrap table[1]

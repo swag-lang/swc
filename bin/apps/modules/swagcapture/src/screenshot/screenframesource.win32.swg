@@ -155,10 +155,10 @@ impl ScreenFrameSource
             .triedAccelerated = true
             catch
             {
-                .accelerated   = Memory.new!{Screen.Source}()
+                .accelerated       = Memory.new!{Screen.Source}()
                 deref .accelerated = try Screen.Source.open({.x, .y, .width, .height, false})
-                .acceleratedX  = .x
-                .acceleratedY  = .y
+                .acceleratedX      = .x
+                .acceleratedY      = .y
             }
             {
                 if .accelerated

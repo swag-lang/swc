@@ -134,7 +134,7 @@ public impl Decoder
             return false
         }
 
-        deref img      = try .reader.read(.nextIndex)
+        deref img  = try .reader.read(.nextIndex)
         .nextIndex += 1
         return true
     }

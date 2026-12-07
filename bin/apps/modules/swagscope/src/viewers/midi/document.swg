@@ -320,7 +320,7 @@ private func closeNote(document: *Document, active: *u64, tick: u64)
 
     let note = ref document.notes[deref active - 1]
     note.endTick = Math.max(tick, note.startTick + 1)
-    deref active     = 0
+    deref active = 0
 }
 
 // Parses the events of one track chunk, adding its notes, tempos, and time and key signatures to

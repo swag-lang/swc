@@ -124,12 +124,12 @@ func jitNonNullConstruction()->bool
     let ctext:                     cstring                      = cast(cstring, ref cstringStorage[0])
     let boxed:                     any                          = 123
     let reflectedType:             typeinfo                     = JitNonNullItem
-    var nullableValuePointer:      maybe *JitNonNullItem             = null
-    var nullableBlockPointer:      maybe [*] JitNonNullItem          = null
-    var nullableSlice:             maybe [..] JitNonNullItem         = null
-    var nullableString:            maybe string                      = null
-    var nullableCString:           maybe cstring                     = null
-    var nullableTypeInfo:          maybe typeinfo                    = null
+    var nullableValuePointer:      maybe *JitNonNullItem        = null
+    var nullableBlockPointer:      maybe [*] JitNonNullItem     = null
+    var nullableSlice:             maybe [..] JitNonNullItem    = null
+    var nullableString:            maybe string                 = null
+    var nullableCString:           maybe cstring                = null
+    var nullableTypeInfo:          maybe typeinfo               = null
     let boxedNullableValuePointer: any                          = nullableValuePointer
     let boxedNullableBlockPointer: any                          = nullableBlockPointer
     let boxedNullableSlice:        any                          = nullableSlice
@@ -140,7 +140,7 @@ func jitNonNullConstruction()->bool
     let aliasRequired:             JitConstPointerAlias         = ref first
     let legacySource:              *JitNonNullItem              = ref first
     let migrated:                  *JitNonNullItem              = migrateJitLegacyPointer(legacySource)
-    var widened:                   maybe *JitNonNullItem             = migrated
+    var widened:                   maybe *JitNonNullItem        = migrated
     widened = null     // the qualifier is real: null flows into it
     widened = migrated
 
@@ -267,7 +267,9 @@ func jitNonNullConstruction()->bool
     {
         return false
     }
-    if nested.holder.required != ref first or nested.holder.optional != null or nested.holder.count != 7
+    if nested.holder.required != ref first or
+       nested.holder.optional != null or
+       nested.holder.count != 7
     {
         return false
     }
@@ -312,7 +314,9 @@ func jitNonNullConstruction()->bool
     {
         return false
     }
-    if pointerArray[0] != ref first or pointerArray[1] != ref second or aliasedHolder.required != ref first
+    if pointerArray[0] != ref first or
+       pointerArray[1] != ref second or
+       aliasedHolder.required != ref first
     {
         return false
     }

@@ -39,12 +39,12 @@ public struct Outline
 
     public readonly
     {
-        contourCount: s16             // Number of closed contours.
-        pointCount:   s16             // Total number of outline points.
+        contourCount: s16                  // Number of closed contours.
+        pointCount:   s16                  // Total number of outline points.
         points:       maybe [*] Vector     // Borrowed point array, or null when empty.
         tags:         maybe [*] u8         // Borrowed point-tag array, or null when empty.
         contours:     maybe [*] s16        // Borrowed inclusive contour-end indices.
-        flags:        s32             // Reserved outline flags; currently zero.
+        flags:        s32                  // Reserved outline flags; currently zero.
     }
 }
 

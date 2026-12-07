@@ -130,7 +130,6 @@ impl Encoder
     // JSON ignores the type information; XML uses it to reject unsupported root shapes.
     mtd start(result: *ConcatBuffer, rootType: typeinfo) fail
     {
-
         #static if T == Write.TagBin or T == Write.Xml
         {
             try .serializer.setRootType(rootType)
@@ -303,7 +302,6 @@ impl Encoder
                     objType = cast(maybe *const Swag.TypeInfo, deref unwrap itf.itable)
                     itfType = type
                 }
-
 
                 var typeVal: TypeValue
                 typeVal.pointedType = #typeof(maybe typeinfo)
@@ -619,6 +617,7 @@ impl Encoder
         {
             // A plain record writes straight from its flat plan, with the same bytes.
             let rootType = assume cast(*const TypeInfoStruct, Swag.kindOf(value))
+
             // Tuples stay unsupported here, as on the general path.
             let fastPlan = try Serialization.TagBin.fastPlanFor(rootType)
             if fastPlan and not fastPlan.usesValueNodes

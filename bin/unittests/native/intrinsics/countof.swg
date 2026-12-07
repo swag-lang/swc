@@ -334,7 +334,7 @@ func loopSignedRef(value: *s32)->s32
     var arrayRef: *[2, 3] u8 = ref array
     Swag.require((deref arrayRef).count == 6)
 
-    var flat:     [6] u8         = [1, 2, 3, 4, 5, 6]
+    var flat:     [6] u8 = [1, 2, 3, 4, 5, 6]
     let slice = cast([..] u8, flat)
     var sliceRef: *const ([..] u8) = ref slice
     Swag.require((deref sliceRef).count == 6)

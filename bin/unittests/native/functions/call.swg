@@ -191,7 +191,7 @@ namespace compiler1661
 
     #test
     {
-        var addr1: maybe *TT        = null
+        var addr1: maybe *TT      = null
         var addr:  [1] *maybe *TT = [ref addr1]
         var value: TT
         discard value

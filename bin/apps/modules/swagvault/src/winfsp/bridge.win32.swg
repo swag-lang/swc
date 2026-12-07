@@ -191,8 +191,8 @@ namespace WinFsp
         if status == StatusSuccess
         {
             writeNormalizedPath(info, path, normalizedPath)
-            deref fileContext    = contextFromId(nodeId)
-            activity.handles += 1
+            deref fileContext = contextFromId(nodeId)
+            activity.handles  += 1
         }
 
         return status
@@ -216,8 +216,8 @@ namespace WinFsp
         if status == StatusSuccess
         {
             writeNormalizedPath(info, path, normalizedPath)
-            deref fileContext    = contextFromId(nodeId)
-            activity.handles += 1
+            deref fileContext = contextFromId(nodeId)
+            activity.handles  += 1
         }
 
         return status

@@ -95,7 +95,7 @@ func scoreCaller(value: *NoCopySmall)->u32 => scoreOf(deref value)
     for i in 5
     {
         small.value = cast(u32, i)
-        total += scoreOf(small)
+        total       += scoreOf(small)
     }
 
     Swag.require(total == 30)

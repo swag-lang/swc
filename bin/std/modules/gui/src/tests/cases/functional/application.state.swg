@@ -35,7 +35,6 @@ impl IWnd for StateImageWnd
     Swag.require(reader.manifest().name == Path.fileName(path))
     let current = expect reader.readChunk(reader.chunks()[0].id)
     discard expect Serialization.TagBin.decode(current.toSlice())
-
 }
 
 #test

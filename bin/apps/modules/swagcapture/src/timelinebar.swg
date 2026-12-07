@@ -32,9 +32,9 @@ struct TimelineBar
     dragEdge:        TimelineEdge     // The selected form edge being dragged, if any.
     dragFromStart:   u64     // Selected form's span when its end is dragged.
     dragFromEnd:     u64
-    viewStart:       u64         // First time visible on the track.
-    zoom:            f32 = 1     // One shows the whole recording.
-    readingFont:     maybe *Font      // The font and duration `readingWidth` was measured for.
+    viewStart:       u64             // First time visible on the track.
+    zoom:            f32 = 1         // One shows the whole recording.
+    readingFont:     maybe *Font     // The font and duration `readingWidth` was measured for.
     readingDuration: u64
     readingWidth:    f32
     viewCapture:     maybe *Capture
@@ -484,7 +484,7 @@ impl TimelineBar
         if not .thumbReader
         {
             let reader = catch TimedReader.open(Capture.mediaPathOf(capture.file, capture.media), capture.media) { return; }
-            .thumbReader   = Memory.new!{TimedReader}()
+            .thumbReader       = Memory.new!{TimedReader}()
             deref .thumbReader = #move reader
         }
 
@@ -598,7 +598,7 @@ impl TimelineBar
             }
 
             let stored = Memory.new!{Video.Reader}()
-            deref stored     = #move reader
+            deref stored = #move reader
             .audioReader = stored
             .audioPath   = path
         }

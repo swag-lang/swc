@@ -4,7 +4,7 @@ func pair!{T}(first: T, second: T)->T             => first * 10 + second
 func triple!{T}(first: T, second: T, third: T)->T => first * 100 + second * 10 + third
 func apply!{T}(value: T, callback: func(T)->T)->T => callback(value)
 func choose!{T}(first: T, second: T)->T           => first * 10 + second
-func choose(value: s32, extra: s32)->s32         => value + extra
+func choose(value: s32, extra: s32)->s32          => value + extra
 
 #test
 {

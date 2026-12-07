@@ -28,16 +28,16 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         let fileName = Testing.tempFilePath("scope-scrolled-search-", extension)
         defer discard catch File.delete(fileName)
         var source = String.from("// maybe at the start\n")
-        for 4_000
+        for line in 4_000
         {
-            source += "// A line long enough to make this a streamed document.\n"
+            source += line == 123 ? "// onscreen\n" : "// A line long enough to make this a streamed document.\n"
         }
 
         source += "// maybe at the end\n"
         discard expect File.writeAllText(fileName, source)
 
-        var host: HeadlessHost
-        let window = framedViewerWindow(ref host, fileName, extension == ".txt")
+        var host:   HeadlessHost
+        let window  = framedViewerWindow(ref host, fileName, extension == ".txt")
         let current = unwrap window.currentView
         var editor: *RichEditCtrl
         if current is Code.Panel as code
@@ -75,13 +75,158 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
             }
 
             Swag.require(window.searchComplete and window.searchMatches.count != 0)
-            Swag.require(window.searchIndex == Swag.U64.Max)
+            if query == "m"
+            {
+                Swag.require(window.searchIndex < window.searchMatches.count and editor.selectedText() == "m")
+            }
+            else
+            {
+                Swag.require(window.searchIndex == Swag.U64.Max)
+            }
         }
 
         Swag.require(window.searchMatches.count == 2)
+        Swag.require(window.searchCountLabel.text() == "2")
+        window.searchBox.setText("onscreen")
+        completeFind(ref host, window)
+        Swag.require(window.searchCountLabel.text() == "1/1" and editor.selectedText() == "onscreen", extension)
+        Swag.require(editor.scrollPosition() == origin)
+
+        window.searchBox.setText("maybe")
+        completeFind(ref host, window)
         window.findNext()
         Swag.require(window.searchIndex == 0 and editor.selectedText() == "maybe")
+        Swag.require(window.searchCountLabel.text() == "1/2")
+
+        if current is PlainText.Panel as prose
+        {
+            discard host.render(window)
+            let before = editor.scrollPosition()
+            window.findPrevious()
+            Swag.require(prose.pendingFind)
+            window.searchBox.setText("")
+            completeTextReads(ref host, prose)
+            discard host.render(window)
+            Swag.require(not prose.pendingFind and editor.isSelectionEmpty())
+            Swag.require(editor.scrollPosition() == before)
+        }
     }
+}
+
+// A repeating literal keeps its non-overlapping offsets across the file read boundary.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-find-overlap-", ".txt")
+    defer discard catch File.delete(fileName)
+    const First = ViewerWindow.SearchChunkSize - 35
+    var bytes: Array!{u8}
+    bytes.resize(First + 61)
+    for ref byte in bytes.toSlice()[until First]
+    {
+        deref byte = ' '
+    }
+
+    for ref byte in bytes.toSlice()[First to]
+    {
+        deref byte = 'a'
+    }
+
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, true)
+    window.showSearch()
+    window.searchBox.setText("aaa")
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 20)
+    for match, index in window.searchMatches
+    {
+        Swag.require(match.offset == First + index * 3 and match.length == 3)
+    }
+
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("a{7}$")
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].offset == First + 54)
+}
+
+// Find uses the matched text to paint a regexp occurrence in rendered documents.
+#test
+{
+    for extension in [".md", ".html"]
+    {
+        let fileName = Testing.tempFilePath("scope-find-rendered-", extension)
+        defer discard catch File.delete(fileName)
+        let source = extension == ".md" ? "# Letters\n\n**alpha7** and alpha88\n" :
+                     "<!doctype html><html><body><p><strong>alpha7</strong> and alpha88</p></body></html>"
+        discard expect File.writeAllText(fileName, source)
+
+        var host: HeadlessHost
+        let window = framedViewerWindow(ref host, fileName, false)
+        window.showSearch()
+        window.setSearchOption(ViewerCommands.RegularExpression)
+        window.searchBox.setText("alpha[0-9]+")
+        completeFind(ref host, window)
+        Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2")
+        for 128 where not window.searchOverlay.isLocallyVisible()
+        {
+            host.fireTimers()
+            discard host.render(window)
+        }
+
+        Swag.require(window.searchOverlay.isLocallyVisible(), extension)
+        window.findNext()
+        Swag.require(window.searchIndex == 1 and window.searchCountLabel.text() == "2/2")
+    }
+}
+
+// The table's search callbacks follow the displayed row order after sorting.
+#test
+{
+    var document: Table.Document
+    document.columns.add(String.from("Name"))
+    document.columns.add(String.from("Quantity"))
+    let quantities = ["28", "4", "19"]
+    for name, index in ["Target A", "Target B", "Target C"]
+    {
+        var row: Table.Row
+        row.cells.add(String.from(name))
+        row.cells.add(String.from(quantities[index]))
+        document.rows.add(#move row)
+    }
+
+    var host: HeadlessHost
+    host.setup(900, 600)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
+    view.dockStyle = .Center
+    host.root.applyLayout()
+    view.sortBy(1)
+    var matches: Array!{Viewer.SearchMatch}
+    view.collectMatches("Target", {}, ref matches)
+    Swag.require(matches.count == 3)
+    for row, index in [1_u64, 2, 0]
+    {
+        Swag.require(matches[index].major == row and view.revealMatch(matches[index], "Target"))
+        Swag.require(view.searchRow == row and view.list.focusIndex == index)
+    }
+}
+
+// Find started during EPUB loading keeps polling until the book can answer.
+#test
+{
+    var host: HeadlessHost
+    host.setup(900, 600)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(scopeTestDataPath("viewer.navigation.epub"))
+    completeViewerWindowClassification(ref host, window)
+    let view = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(view.load.isPending())
+    window.showSearch()
+    window.searchBox.setText("Paragraph 0.")
+    Swag.require(window.searchTimer != null and not window.searchComplete)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2")
 }
 
 // Windows shell folder descriptions are UTF-16 INI documents. Search must select the actual occurrence.

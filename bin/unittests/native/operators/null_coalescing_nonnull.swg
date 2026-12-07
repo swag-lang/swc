@@ -45,10 +45,10 @@ func selectedValue(value: maybe IValue)->u32 => (value orelse fallbackValue())!.
 
 #test
 {
-    var value           = 42
-    let present         = ref value
+    var value    = 42
+    let present  = ref value
     let fallback: maybe *s32 = null
-    let resolved        = present orelse fallback
+    let resolved = present orelse fallback
     #assert(#typeof(resolved) == *s32)
     Swag.require(deref resolved == 42)
     Swag.require(deref (present orelse null) == 42)
@@ -58,16 +58,16 @@ func selectedValue(value: maybe IValue)->u32 => (value orelse fallbackValue())!.
     #assert(#typeof(resolvedAlias) == RequiredPointer)
     Swag.require(deref resolvedAlias == 42)
 
-    let text:   string  = "present"
+    let text:   string       = "present"
     let noText: maybe string = null
-    let resolvedText    = text orelse noText
+    let resolvedText         = text orelse noText
     #assert(#typeof(resolvedText) == string)
     Swag.require(resolvedText == "present")
 
-    let values:  [2] u32         = [17, 42]
-    let slice:   [..] const u32  = values
+    let values:  [2] u32              = [17, 42]
+    let slice:   [..] const u32       = values
     let noSlice: maybe [..] const u32 = null
-    let resolvedSlice            = slice orelse noSlice
+    let resolvedSlice                 = slice orelse noSlice
     #assert(#typeof(resolvedSlice) == [..] const u32)
     Swag.require(resolvedSlice[1] == 42)
 }

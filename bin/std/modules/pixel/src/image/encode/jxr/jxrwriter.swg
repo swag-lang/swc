@@ -617,7 +617,7 @@ private func transformMacroblock!{Channel, Color: bool, High: bool}(image: *cons
             {
                 #static if High
                 {
-                    (deref highs)[component][block] = forward4x4(ref samples[component])
+                    (deref highs)[component][block]     = forward4x4(ref samples[component])
                     lows.coefficients[component][block] = (deref highs)[component][block][0]
                     if quantizer.step > 1
                     {

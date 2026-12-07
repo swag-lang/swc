@@ -63,13 +63,13 @@ help: use 'try' to propagate from a 'fail' function, 'catch' to recover locally,
 <p>These static proofs, called sanity checks, also cover overflow, null dereference, constant out-of-bounds access, reads of uninitialized storage, use after free and use after move. They cost the program nothing, and they stay on in <span class="code-inline">release</span>.</p>
 <h2 id="It_rejects_views_that_outlive_their_storage">It rejects views that outlive their storage</h2>
 <p>Swag has one rule about memory: a view must not outlive the storage it views. A view is a pointer, a slice, a <span class="code-inline">string</span>, an <span class="code-inline">any</span>, an interface, or a closure that captures by address. You write nothing to get the rule. There are no lifetime parameters, no borrow sigils and no ownership annotations, and the compiler infers what it needs from the code as written.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">firstTwo</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">firstTwo</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span>
 {
     <span class="SKwd">var</span> buf: [<span class="SNum">4</span>] <span class="STpe">u8</span>
-    <span class="SLgc">return</span> <span class="SKwd">cast</span>(<span class="SKwd">const</span> [..] <span class="STpe">u8</span>, buf)
+    <span class="SLgc">return</span> <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, buf)
 }</span></div>
 <div class="code-block"><span class="SCde">e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
-    return cast(const [..] u8, buf)
+    return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
 help: copy the data or keep 'buf' alive longer</span></div>
@@ -119,7 +119,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <p><span class="code-inline">parallel for</span> is a statement. It distributes independent iterations over the process worker pool and returns once every one of them has finished. The capture list between the bars names what the body reads and writes, so what the iterations share is on the page and not inferred.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> squares: [<span class="SNum">16</span>] <span class="STpe">u64</span>
 
-<span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;squares| index <span class="SLgc">in</span> <span class="SNum">16</span>
+<span class="SLgc">parallel</span> <span class="SLgc">for</span> |<span class="SKwd">ref</span> squares| index <span class="SLgc">in</span> <span class="SNum">16</span>
 {
     squares[index] = index * index
 }</span></div>
@@ -143,7 +143,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <p>The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the repository's <a href="https://github.com/swag-lang/swc/tree/master/backlog">`backlog`</a> folder. If this fits what you want from a language, <a href="getting-started.html">run a first program</a> and then read the <a href="language.html#_001_002_language_tour_swg">language tour</a>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
 </footer>
 </section>
 </main>

@@ -73,7 +73,7 @@ func parseNumber(bytes: [..] const u8, index: *u32)->u32
     var result: u32
     while deref index < bytes.count and isDigit(bytes[deref index])
     {
-        result  = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
+        result      = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
         deref index += 1
     }
 

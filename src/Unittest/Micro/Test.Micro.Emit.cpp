@@ -385,7 +385,7 @@ SWC_TEST_BEGIN(MicroEmit_LegalizesSevenOperandScaledAddress)
 {
     MicroBuilder builder(ctx);
     builder.emitLoadAddressAmcRegMem(MicroReg::intReg(0), MicroOpBits::B64, MicroReg::intReg(3), MicroReg::intReg(1), 3, 0, MicroOpBits::B64);
-    auto& instruction = *builder.instructions().ptr(builder.instructions().view().begin().current);
+    auto& instruction       = *builder.instructions().ptr(builder.instructions().view().begin().current);
     instruction.numOperands = 7;
 
     MicroRegisterAllocationPass regAllocPass;

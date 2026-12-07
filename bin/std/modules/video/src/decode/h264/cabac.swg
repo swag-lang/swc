@@ -705,8 +705,8 @@ impl Slice
             ctx += 2
         }
 
-        var range = .cabac.range
-        var low   = .cabac.low
+        var range     = .cabac.range
+        var low       = .cabac.low
         var binState: s64
         var codeRange = 0_u32
         while true
@@ -718,7 +718,7 @@ impl Slice
             }
 
             codeRange += 1
-            ctx = (ctx >> 2) + 4
+            ctx       = (ctx >> 2) + 4
             if codeRange >= 32
             {
                 break

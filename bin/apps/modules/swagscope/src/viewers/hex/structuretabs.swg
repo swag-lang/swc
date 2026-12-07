@@ -12,7 +12,7 @@ struct StructureTabs
     using wnd: Wnd
 
     structure: maybe *Structure     // Borrowed from the panel that owns both.
-    left:      f32             // Where the format's name starts, on the edge of the grid's offsets.
+    left:      f32     // Where the format's name starts, on the edge of the grid's offsets.
     active:    u64 = Swag.U64.Max
 
     // Hit areas of the tabs, as the last paint placed them.

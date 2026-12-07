@@ -140,13 +140,15 @@ struct ViewerWindow
     searchBytesRead:         u64
     searchProcessed:         u64
     searchProgress:          u64
+    searchStartedAt:         u64
     searchTotalBytes:        u64
     searchSpan:              u64
     searchMatches:           Array!{Viewer.SearchMatch}
     searchIndex:             u64  = Swag.U64.Max
     searchMatch:             u64  = Swag.U64.Max
     searchComplete:          bool
-    searchSelectLast:        bool
+    searchIncomplete:        bool
+    searchPendingDirection:  s32
     searchKeepPosition:      bool
     searchMatchesCapped:     bool
     searchCancelled:         bool
@@ -923,6 +925,7 @@ impl ViewerWindow
 
     // How often the current match follows a moving or progressively loaded view.
     const SearchBoundsPoll: Time.Duration = 16_ms
+    const SearchCancelDelayMicroseconds   = 150_000_u64
 
     // How long a viewer may keep the window waiting before the activity mark appears, how long the
     // mark then stays once it has, and how often the wait is looked at.
@@ -2111,6 +2114,7 @@ impl ViewerWindow
         {
             .workspace?.adoptPrimary(source)
         }
+
         .workspace?.fillVacancy(me, source)
         if .isWorkspaceActive()
         {

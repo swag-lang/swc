@@ -15,9 +15,9 @@ struct MusicChoice
 func musicChoiceId(choices: [..] const MusicChoice, entry: *const ExplorerEntry)->string
 {
     for ref choice in choices where choice.path == entry.path and
-                                 choice.size == entry.size and
-                                 choice.creationStamp == entry.creationStamp and
-                                 choice.modifiedStamp == entry.modifiedStamp
+                                    choice.size == entry.size and
+                                    choice.creationStamp == entry.creationStamp and
+                                    choice.modifiedStamp == entry.modifiedStamp
     {
         return choice.id.toString()
     }

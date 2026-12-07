@@ -370,7 +370,7 @@ private func __dbgImage(base: *void)->maybe *SwagDebugImage
         return null
     }
 
-    deref image     = SwagDebugImage{next: __dbgImages, base: base}
+    deref image = SwagDebugImage{next: __dbgImages, base: base}
     __dbgImages = image
 
     var encodedSize: u64

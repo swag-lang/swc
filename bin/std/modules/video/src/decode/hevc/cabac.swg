@@ -51,7 +51,7 @@ impl CabacReader
     // I slice never reads a merge flag, so there is no value to give it.
     mtd initContexts(initType: u32, sliceQp: s32, explicitRdpcm = false)
     {
-        let qp = Math.clamp(sliceQp, 0, 51)
+        let qp         = Math.clamp(sliceQp, 0, 51)
         let groupCount = explicitRdpcm ? ContextGroups.count : ContextGroups.count - 2
         for group in ContextGroups[0 until groupCount]
         {

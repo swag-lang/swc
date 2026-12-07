@@ -154,7 +154,7 @@ struct KeyShortcut
         modifiers: Input.KeyModifiers = None     // Required modifier-key combination.
         key:       Input.Key = None     // Required non-modifier key.
         id:        WndId     = ""       // Command identifier sent on a match.
-        target:    maybe *Wnd     // Explicit command target, or `null` to use normal routing.
+        target:    maybe *Wnd           // Explicit command target, or `null` to use normal routing.
     }
 }
 
@@ -283,11 +283,11 @@ struct Wnd
 {
     public
     {
-        late itf: IWnd           // Dynamic event receiver implemented by the concrete window type.
-        surface:  maybe *Surface      // Surface containing this window, or `null` while detached.
-        style:    ThemeStyle     // Local style and inherited theme reference.
+        late itf: IWnd                       // Dynamic event receiver implemented by the concrete window type.
+        surface:  maybe *Surface             // Surface containing this window, or `null` while detached.
+        style:    ThemeStyle                 // Local style and inherited theme reference.
         wndFlags = WndFlags.ClipChildren     // Active state, clipping, and paint-order flags.
-        userData: maybe *void         // Opaque application-owned payload; never dereferenced by GUI.
+        userData: maybe *void                // Opaque application-owned payload; never dereferenced by GUI.
 
         position:      Math.Rectangle     // Logical rectangle relative to the parent client origin.
         preferredSize: Math.Point         // Natural layout size; non-positive components fall back to `position`.

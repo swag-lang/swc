@@ -56,12 +56,12 @@ public struct PopupMenuItem
         critical:   bool          // Whether the item destroys something: its words take the critical ink.
     }
 
-    submenuOpensLeft: bool       // Resolved opening side used by layout and painting.
-    commandId:        String     // Owns a dynamically supplied identifier for as long as this item exists.
-    note:             bool       // Readable information in a popup, never chosen.
-    widget:           maybe *Wnd      // Interactive child placed in this popup row.
-    dismissOnClick:   bool       // Whether a click in the child dismisses the popup.
-    widgetFullWidth:  bool       // Whether the child spans the popup content instead of the text column.
+    submenuOpensLeft: bool           // Resolved opening side used by layout and painting.
+    commandId:        String         // Owns a dynamically supplied identifier for as long as this item exists.
+    note:             bool           // Readable information in a popup, never chosen.
+    widget:           maybe *Wnd     // Interactive child placed in this popup row.
+    dismissOnClick:   bool           // Whether a click in the child dismisses the popup.
+    widgetFullWidth:  bool           // Whether the child spans the popup content instead of the text column.
 }
 
 // Displays either a persistent menu bar or a modal popup menu.
@@ -71,7 +71,7 @@ public struct MenuCtrl
     {
         using frameWnd: FrameWnd     // Embedded frame behavior and presentation.
 
-        sigCommandSelected: SigArray!{func||(*Wnd, WndId)}         // Emitted after a command is selected.
+        sigCommandSelected: SigArray!{func||(*Wnd, WndId)}            // Emitted after a command is selected.
         onPrepareItem:      maybe func(*MenuCtrl, *PopupMenuItem)     // Updates an item before menu layout is computed.
 
         readonly
@@ -82,26 +82,26 @@ public struct MenuCtrl
         }
     }
 
-    paddingSel:              f32   = 4                // Selection-background padding.
-    hotIdx:                  u32   = Swag.U32.Max     // Item currently under the pointer.
-    selectedIdx:             u32   = Swag.U32.Max     // Item selected by keyboard navigation.
-    bar:                     bool                     // Whether this control is a persistent menu bar.
-    endModal:                bool                     // Whether the active modal loop should end.
+    paddingSel:              f32        = 4                // Selection-background padding.
+    hotIdx:                  u32        = Swag.U32.Max     // Item currently under the pointer.
+    selectedIdx:             u32        = Swag.U32.Max     // Item selected by keyboard navigation.
+    bar:                     bool                          // Whether this control is a persistent menu bar.
+    endModal:                bool                          // Whether the active modal loop should end.
     endModalResult:          maybe WndId                   // Selected command, or `null` when dismissed.
     ownerMenu:               maybe *MenuCtrl               // Parent menu for a submenu.
     subVisible:              maybe *MenuCtrl               // Currently visible submenu.
     timer:                   maybe *Timer                  // Delayed submenu-opening timer.
-    dirtyLayout:             bool                     // Whether item bounds need recomputing.
-    paintByFrame:            bool                     // Whether the frame paints an anchored popup.
-    popupBarItemIdx:         u32   = Swag.U32.Max     // Owning menu-bar item for an anchored popup.
-    popupBarItemSurfaceRect: Math.Rectangle           // Owning menu-bar item bounds in surface coordinates.
+    dirtyLayout:             bool                          // Whether item bounds need recomputing.
+    paintByFrame:            bool                          // Whether the frame paints an anchored popup.
+    popupBarItemIdx:         u32        = Swag.U32.Max     // Owning menu-bar item for an anchored popup.
+    popupBarItemSurfaceRect: Math.Rectangle                // Owning menu-bar item bounds in surface coordinates.
     popupAnchorButton:       maybe *IconButton             // Icon button identified while its popup is open.
-    popupButtonOpensUp:      bool                     // Whether an anchored menu opens above its button.
+    popupButtonOpensUp:      bool                          // Whether an anchored menu opens above its button.
     accessKeyRestoreFocus:   maybe *Wnd = null             // Focus to restore when an access-key-opened bar menu closes.
-    ignoreNextRelease:       bool                     // Whether to ignore the release that opened the popup.
-    popupHasGlyphs:          bool                     // Whether visible popup entries need the shared glyph column.
+    ignoreNextRelease:       bool                          // Whether to ignore the release that opened the popup.
+    popupHasGlyphs:          bool                          // Whether visible popup entries need the shared glyph column.
     widgetHoverTarget:       maybe *Wnd                    // Deepest hosted child currently under the pointer.
-    widgetPointerPos:        Math.Point               // Last pointer position delivered to the hosted child.
+    widgetPointerPos:        Math.Point                    // Last pointer position delivered to the hosted child.
 }
 
 public impl IWnd for MenuCtrl

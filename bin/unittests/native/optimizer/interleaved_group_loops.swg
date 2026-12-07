@@ -172,7 +172,7 @@ const Capacity = 160
     for c in counts
     {
         var dst, want: [Capacity] Vec3
-        var src:      [Capacity] Vec3
+        var src:       [Capacity] Vec3
         fill(ref dst[0], Capacity, 1.0)
         fill(ref want[0], Capacity, 1.0)
         fill(ref src[0], Capacity, 7.0)
@@ -223,7 +223,7 @@ const Capacity = 160
     for c in [0_u64, 1, 3, 4, 5, 8, 11, 12, 13, 100, 160]
     {
         var dst, want: [Capacity] Vec3d
-        var src:      [Capacity] Vec3d
+        var src:       [Capacity] Vec3d
         fillD(ref dst[0], Capacity, 1.0)
         fillD(ref want[0], Capacity, 1.0)
         fillD(ref src[0], Capacity, 3.0)

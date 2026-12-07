@@ -95,7 +95,7 @@ private enum HevcLaneState
 private struct HevcFrameThread
 {
     decode:   Swag.Task!{maybe *Frame}     // The picture this lane decodes, or its error.
-    executor: Swag.Executor           // The lane's own thread.
+    executor: Swag.Executor     // The lane's own thread.
 }
 
 private struct ThreadedHevcSample

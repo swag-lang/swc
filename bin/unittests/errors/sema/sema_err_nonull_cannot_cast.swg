@@ -93,7 +93,7 @@ func returnNonNullCannotCast()->*NonNullCannotCastItem
 #test
 {
     var nullable: maybe *NonNullCannotCastItem = null
-    let value:    *NonNullCannotCastItem  = nullable     // swc-expected-error {{sema_err_cannot_cast}}
+    let value:    *NonNullCannotCastItem       = nullable     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 func clearGuardBinding(slot: *maybe *s32)->bool
@@ -167,9 +167,9 @@ func clearGuardBinding(slot: *maybe *s32)->bool
 #test
 {
     // Identical string bytes under distinct nullability contracts must keep distinct types.
-    let legacy:   string  = "same-bytes"
+    let legacy:   string       = "same-bytes"
     let optional: maybe string = "same-bytes"
-    let required: string  = "same-bytes"
+    let required: string       = "same-bytes"
     #assert(#typeof(legacy) == string)
     #assert(#typeof(optional) == maybe string)
     #assert(#typeof(required) == string)

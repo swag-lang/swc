@@ -569,7 +569,7 @@ impl Undo
                     continue
                 }
 
-                deref np  = .text
+                deref np        = .text
                 deref unwrap sp = .fontStyle
                 formFontDirty(itf)
             }
@@ -874,7 +874,7 @@ impl Undo
                     continue
                 }
 
-                deref np  = .oldText[idx]
+                deref np        = .oldText[idx]
                 deref unwrap sp = enumFromStoredValue!{FontFamilyStyle}(cast(u64, .oldU32[idx]))
                 formFontDirty(itf)
             }

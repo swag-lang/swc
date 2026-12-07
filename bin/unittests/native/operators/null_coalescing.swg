@@ -80,7 +80,7 @@ func nullCoalescingNullFallback(p: maybe *s32)->maybe *s32 => p orelse null
 {
     NullCoercCounter = 0
     var ptr: maybe *s32 = null
-    let value      = ptr orelse fallbackPointer()
+    let value = ptr orelse fallbackPointer()
 
     Swag.require(value == ref NullCoercValue)
     Swag.require(deref value == 33)
@@ -91,7 +91,7 @@ func nullCoalescingNullFallback(p: maybe *s32)->maybe *s32 => p orelse null
 {
     NullCoercCounter = 0
     var s: maybe string = null
-    let value      = s orelse fallbackString()
+    let value = s orelse fallbackString()
 
     Swag.require(value == "fallback")
     Swag.require(NullCoercCounter == 1)

@@ -1079,7 +1079,7 @@ impl HtmlPainter
                 if not found
                 {
                     deref result = rect
-                    found    = true
+                    found        = true
                     continue
                 }
 

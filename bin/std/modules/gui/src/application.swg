@@ -89,7 +89,7 @@ struct Application
         style:       ThemeStyle         // Root style inherited by surface window trees.
         keyboard:    Input.Keyboard     // Keyboard state for the current and previous frames.
         mouse:       Input.Mouse        // Mouse state for the current and previous frames.
-        mainSurface: maybe *Surface          // First surface, whose destruction requests application shutdown.
+        mainSurface: maybe *Surface     // First surface, whose destruction requests application shutdown.
 
         // Surfaces of the application, in creation order.
         //
@@ -113,17 +113,17 @@ struct Application
 
     // Keyboard recipient and pointer routing state.
     keyboardFocusWnd:     maybe *Wnd         // Window currently holding the keyboard focus.
-    pointerFocusEpoch:    u64           // Detects a pointer press during a focus callback.
-    focusRevision:        u64           // Changes whenever the keyboard recipient changes.
+    pointerFocusEpoch:    u64                // Detects a pointer press during a focus callback.
+    focusRevision:        u64                // Changes whenever the keyboard recipient changes.
     mouseCaptureWnd:      maybe *Wnd         // Window currently holding the mouse capture.
     mouseEnterWnd:        maybe *Wnd         // Window the mouse last entered.
-    nativeMouseButtons:   bool          // The native adapter dispatches queued mouse-button transitions.
-    nativeKeyboardEvents: bool          // The native adapter dispatches queued keyboard transitions.
+    nativeMouseButtons:   bool               // The native adapter dispatches queued mouse-button transitions.
+    nativeKeyboardEvents: bool               // The native adapter dispatches queued keyboard transitions.
     nativeFocusSurface:   maybe *Surface     // Surface confirmed by the native keyboard-focus backend.
 
     // Drag and drop tracking. A gesture carrying a payload gets no mouse events at all, so the
     // window it is over and the position it reached are followed apart from the pointer state.
-    dragEnterWnd:  maybe *Wnd          // Window the drag last entered, or `null` outside a gesture.
+    dragEnterWnd:  maybe *Wnd     // Window the drag last entered, or `null` outside a gesture.
     dragScreenPos: Math.Point     // Last position a drag reported, in physical screen pixels.
 
     public
@@ -149,28 +149,28 @@ struct Application
     }
 
     // Run-loop state. It only means something to the loop that owns it.
-    postedEvents:             Array!{IEvent}                  // Events queued from any thread, drained each frame.
-    postDestroy:              Array!{*Wnd}                    // Windows to destroy once the frame is over.
-    pendingTaskNotifications: Swag.AtomicValue!{u32}          // Callbacks still able to post to this application.
-    hookOnEvent:              Array!{*Wnd}                    // Windows watching every event of the application.
-    endModalExit:             maybe WndId                          // Result the innermost modal loop exits with.
-    inModalLoop:              u32                             // Depth of the modal loop nesting.
-    quitCode:                 s32                             // Exit code the run loop returns.
-    mustQuit:                 bool                            // Whether the run loop stops at the end of the frame.
-    endModal:                 bool                            // Whether the innermost modal loop stops.
-    mutexPostedEvents:        Swag.Mutex                      // Guards 'postedEvents' against other threads.
-    duringTimerEvents:        bool                            // Whether timer callbacks are running, so lists defer.
-    timers:                   Array!{*Timer}                  // Active timers.
-    timersToAdd:              Array!{*Timer}                  // Timers added while callbacks were running.
-    timersToDelete:           Array!{*Timer}                  // Timers removed while callbacks were running.
-    frameEvents:              Array!{*Wnd}                    // Windows asking for a per-frame event.
-    modalSurfaces:            Array!{*Surface}                // Surface stack of the nested modal loops.
+    postedEvents:             Array!{IEvent}                     // Events queued from any thread, drained each frame.
+    postDestroy:              Array!{*Wnd}                       // Windows to destroy once the frame is over.
+    pendingTaskNotifications: Swag.AtomicValue!{u32}             // Callbacks still able to post to this application.
+    hookOnEvent:              Array!{*Wnd}                       // Windows watching every event of the application.
+    endModalExit:             maybe WndId                        // Result the innermost modal loop exits with.
+    inModalLoop:              u32                                // Depth of the modal loop nesting.
+    quitCode:                 s32                                // Exit code the run loop returns.
+    mustQuit:                 bool                               // Whether the run loop stops at the end of the frame.
+    endModal:                 bool                               // Whether the innermost modal loop stops.
+    mutexPostedEvents:        Swag.Mutex                         // Guards 'postedEvents' against other threads.
+    duringTimerEvents:        bool                               // Whether timer callbacks are running, so lists defer.
+    timers:                   Array!{*Timer}                     // Active timers.
+    timersToAdd:              Array!{*Timer}                     // Timers added while callbacks were running.
+    timersToDelete:           Array!{*Timer}                     // Timers removed while callbacks were running.
+    frameEvents:              Array!{*Wnd}                       // Windows asking for a per-frame event.
+    modalSurfaces:            Array!{*Surface}                   // Surface stack of the nested modal loops.
     modalWatch:               maybe func||(*Surface)->String     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
     toDelete:                 Array!{{ ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
-    systemReducedMotion:      bool                            // Platform client-area-animation preference.
-    systemPrefersLight:       bool                            // Whether the platform asks applications for a light theme.
-    inClockFrame:             bool                            // Whether a clock frame runs inside a desktop loop.
-    cursorHidden:             bool                            // Whether the application hides the native pointer until it moves.
+    systemReducedMotion:      bool                               // Platform client-area-animation preference.
+    systemPrefersLight:       bool                               // Whether the platform asks applications for a light theme.
+    inClockFrame:             bool                               // Whether a clock frame runs inside a desktop loop.
+    cursorHidden:             bool                               // Whether the application hides the native pointer until it moves.
 
     public
     {
@@ -2038,7 +2038,7 @@ impl Application
 
     private func stateContainerKind()->Guid128 => stateId("89c98d18-11dc-42a0-910c-4bb64b3e2776")
     private func stateChunkRole()->Guid128     => stateId("a37d3af6-2ba5-4bc4-b796-48878fd09fe4")
-    private func tagBinStateType()->Guid128   => stateId("9a780698-6217-4a14-8420-bbb0ab07172a")
+    private func tagBinStateType()->Guid128    => stateId("9a780698-6217-4a14-8420-bbb0ab07172a")
     private func stateImageRole()->Guid128     => stateId("dd9d7c83-3664-4a2d-b1ef-85340b418706")
 
     // Saves serializable surface placement to the configured SCC file using TagBin.
@@ -2093,7 +2093,7 @@ impl Application
 
         deref writer.manifest() = #move manifest
         let stateId = try writer.addChunk(stateBytes.toSlice(),
-                                         {typeId: tagBinStateType(), roleId: stateChunkRole(), flags: .Required | .Metadata})
+                                          {typeId: tagBinStateType(), roleId: stateChunkRole(), flags: .Required | .Metadata})
 
         var entry: Scc.Entry
         entry.id           = Guid128.random()
@@ -2131,7 +2131,7 @@ impl Application
             fail Errors.InvalidFormatError{"GUI state file has no TagBin state chunk"}
         }
 
-        let bytes = try reader.readChunk(state.id)
+        let bytes    = try reader.readChunk(state.id)
         var document = try TagBin.decode(bytes.toSlice())
         if try document.getTypeId() != tagBinStateType() or try document.getSchemaVersion() != 1
         {

@@ -54,10 +54,10 @@ struct ImageCanvas
     {
         renderer:   maybe *RenderCpu        // Owns the target and executes painter commands.
         target:     maybe *RenderTarget     // Color target the painter draws into.
-        source:     Texture            // Existing pixels drawn under every frame, if any.
-        hasSource:  bool               // Whether the canvas was opened over an image.
-        background: Color              // Color the target is cleared with.
-        isOpen:     bool               // Whether the graphics resources are live.
+        source:     Texture                 // Existing pixels drawn under every frame, if any.
+        hasSource:  bool                    // Whether the canvas was opened over an image.
+        background: Color                   // Color the target is cleared with.
+        isOpen:     bool                    // Whether the graphics resources are live.
     }
 }
 

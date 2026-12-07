@@ -1121,10 +1121,10 @@ impl HtmlStyleSheet
             {
             case '*':
                 deref index += 1
-                read    = true
+                read        = true
 
             case '#':
-                deref index        += 1
+                deref index    += 1
                 result.part.id = HtmlStyleSheet.readIdentifier(selector, index)
                 read           = true
 
@@ -1267,7 +1267,7 @@ impl HtmlStyleSheet
         var element = false
         if deref index < selector.count and selector[deref index] == ':'
         {
-            element = true
+            element     = true
             deref index += 1
         }
 
@@ -1276,8 +1276,8 @@ impl HtmlStyleSheet
         if deref index < selector.count and selector[deref index] == '('
         {
             var scan = deref index
-            argument = htmlReadBalanced(selector, ref scan)
-            deref index  = scan
+            argument    = htmlReadBalanced(selector, ref scan)
+            deref index = scan
         }
 
         if element

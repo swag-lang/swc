@@ -1034,8 +1034,8 @@ impl Track
                 result.append('\n'_rune)
             }
 
-            deref result   += .cueContent(index)
-            nextChange = Math.min(nextChange, cue.endSeconds)
+            deref result += .cueContent(index)
+            nextChange   = Math.min(nextChange, cue.endSeconds)
         }
 
         return nextChange

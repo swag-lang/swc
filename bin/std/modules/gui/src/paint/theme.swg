@@ -57,10 +57,10 @@ internal struct ThemeImages
 {
     lock:           Swag.Mutex
     initialized:    bool
-    widgetsSource:  maybe string         // Static stock source, parsed only for an uncached scale.
-    widgets:        Svg.Drawing     // Vector widgets atlas, parsed once.
+    widgetsSource:  maybe string     // Static stock source, parsed only for an uncached scale.
+    widgets:        Svg.Drawing      // Vector widgets atlas, parsed once.
     widgetsRasters: HashTable!{s32, *Image}     // Raster image addresses stay stable as scales are added.
-    icons:          IconAtlas       // Vector icon set, parsed once, with its own frames.
+    icons:          IconAtlas        // Vector icon set, parsed once, with its own frames.
 }
 
 impl ThemeImages
@@ -373,7 +373,7 @@ struct ThemeResources
     }
 
     cjkTypeFace:         maybe *TypeFace     // System face covering CJK text, or `null` when none was found.
-    cjkTypeFaceResolved: bool           // Whether the system was already searched for that face.
+    cjkTypeFaceResolved: bool     // Whether the system was already searched for that face.
 }
 
 // Groups all render resources, colors, metrics, and atlas rectangles for one GUI theme.

@@ -35,7 +35,7 @@ struct CodeGenLoweringPayload
 
     // A UFCS pointer parameter receives the receiver's address as its value;
     // the receiver's bits are never converted numerically.
-    bool ufcsReceiverAddress = false;
+    bool ufcsReceiverAddress  = false;
     bool lateReadGuardHoisted = false;
 
     bool dynamicCast         = false;

@@ -234,7 +234,7 @@ private impl BitReader
             let bits = Math.bigEndianToNative(word) << cast(u32, (bitPosition & 7))
             (deref output)[2 * pair]     = cast(s32, ((cast #bit(s64, bits)) >> shift))
             (deref output)[2 * pair + 1] = cast(s32, ((cast #bit(s64, (bits << width))) >> shift))
-            bitPosition            += doubled
+            bitPosition += doubled
         }
 
         // Resume small reads with the remainder of the last consumed byte.

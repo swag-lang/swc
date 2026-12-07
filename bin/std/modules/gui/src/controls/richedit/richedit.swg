@@ -48,7 +48,7 @@ struct RichEditCtrl
         tabSize:                  s32 = 4                      // Tab width in spaces; values below one act as one.
         marginLeft:               f32                          // Blank space between the view and the left text edge.
         marginRight:              f32                          // Blank space between the right text edge and the view.
-        lexer:                    maybe IRichEditLexer              // Optional lexer responsible for assigning style indices.
+        lexer:                    maybe IRichEditLexer         // Optional lexer responsible for assigning style indices.
         form  = RichEditForm.RichEditCtrl                      // Current theme treatment.
         sigIsReadOnly:            SigArray!{func||(*bool)}     // Lets owners impose read-only state in addition to `flags`.
         sigChanged:               SigArray!{func||(*Wnd)}      // Emitted after document content changes.

@@ -41,8 +41,9 @@ using Swag, Core
             Swag.require(command.drawTriangles.fullCoverageRect)
         }
     }
+
     Swag.require(drawBatches == 1)
-    let colorBits = color.argb
+    let colorBits   = color.argb
     let expectedPos = [Math.Vector2{1, 1}, Math.Vector2{8, 1}, Math.Vector2{8, 10},
                        Math.Vector2{1, 1}, Math.Vector2{8, 10}, Math.Vector2{1, 10}]
     for index in 6
@@ -55,7 +56,7 @@ using Swag, Core
     }
 
     var vertexHash: u64 = 14695981039346656037
-    let vertexBytes = cast([*] const u8, painter.vertexBuffer.storage())
+    let vertexBytes     = cast([*] const u8, painter.vertexBuffer.storage())
     for byte in painter.vertexBuffer.count * #sizeof(VertexLayout)
     {
         vertexHash = (vertexHash ^ cast(u64, vertexBytes[byte])) * 1099511628211
@@ -64,8 +65,11 @@ using Swag, Core
     for pass in 5
     {
         Console.printf("rect-record pass=% elapsed-us=%us commands=% vertices=% vertex-hash=%\n",
-                       pass, elapsed[pass], painter.commandBuffer.count,
-                       painter.vertexBuffer.count, vertexHash)
+                       pass,
+                       elapsed[pass],
+                       painter.commandBuffer.count,
+                       painter.vertexBuffer.count,
+                       vertexHash)
     }
 
     painter.begin()

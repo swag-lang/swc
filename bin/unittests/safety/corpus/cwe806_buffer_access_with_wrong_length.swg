@@ -30,7 +30,7 @@ func viewWithSourceCountThroughPointerAlias(index: u64)->u8
 {
     var source:      [16] u8
     var destination: [4] u8
-    let firstPointer = &destination[0]
+    let firstPointer = ref destination[0]
     let pointer      = firstPointer
     let view         = Swag.makeSlice(pointer, source.count)     // swc-expected-error {{safety_err_runtime}}
     return view[index]
@@ -41,7 +41,7 @@ func viewWithSourceCountThroughDynamicPointerAlias(index: u64)->u64
     var source:      [16] u8
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
     let view         = Swag.makeSlice(pointer, source.count)     // swc-expected-error {{safety_err_runtime}}
     return view.count
@@ -52,7 +52,7 @@ func emptyViewAtEndThroughDynamicPointerAlias(index: u64)->u64
 {
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
     return Swag.makeSlice(pointer, 0).count     // swc-expected-error {{safety_err_runtime}}
 }
@@ -148,7 +148,7 @@ func stringWithSourceCountThroughPointerAlias()->u64
 {
     var source:      [16] u8
     var destination: [4] u8
-    let firstPointer = &destination[0]
+    let firstPointer = ref destination[0]
     let pointer      = firstPointer
     return Swag.makeString(pointer, source.count).count     // swc-expected-error {{safety_err_runtime}}
 }
@@ -158,7 +158,7 @@ func stringWithSourceCountThroughDynamicPointerAlias(index: u64)->u64
     var source:      [16] u8
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
     return Swag.makeString(pointer, source.count).count     // swc-expected-error {{safety_err_runtime}}
 }
@@ -167,7 +167,7 @@ func viewFromInteriorThroughDynamicPointerAlias(index: u64)->u64
 {
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
     return Swag.makeSlice(pointer, 3).count
 }
@@ -176,7 +176,7 @@ func stringFromInteriorThroughDynamicPointerAlias(index: u64)->u64
 {
     var destination: [4] u8
     let stableIndex  = index
-    let firstPointer = &destination[stableIndex]
+    let firstPointer = ref destination[stableIndex]
     let pointer      = firstPointer
     return Swag.makeString(pointer, 3).count
 }
@@ -198,7 +198,7 @@ func stringFromInteriorElement(index: u64)->u64
     Swag.require(viewFromSizedValue() == 4)
     Swag.require(viewFromInteriorElement(opaqueU64(2)) == 0)
     var destination: [4] u8
-    let firstPointer = &destination[0]
+    let firstPointer = ref destination[0]
     let pointer      = firstPointer
     Swag.require(Swag.makeSlice(pointer, destination.count).count == 4)
     Swag.require(Swag.makeString(pointer, destination.count).count == 4)

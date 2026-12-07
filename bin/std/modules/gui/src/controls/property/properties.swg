@@ -163,7 +163,7 @@ struct Properties
         readonly
         {
             items:   ArrayPtr!{PropertiesItem}     // Rows of the grid, in display order.
-            selItem: maybe *PropertiesItem     // Selected row, or 'null'.
+            selItem: maybe *PropertiesItem         // Selected row, or 'null'.
         }
 
         late readonly scrollWnd: *ScrollWnd     // Borrowed scrolling viewport, available after the grid is created.
@@ -176,20 +176,20 @@ struct Properties
     // state of one gesture. The grid maintains all of it.
     sections:     Array!{{ item: maybe *PropertiesItem, lvl: s32 }}     // Section rows and their depth.
     lastCategory: maybe *PropertiesItem     // The top-level category opened last, which a category of the same name goes on.
-    sectionRules: bool = true          // Whether a section label of a panel is followed by a hairline.
-    rowGrounds:   bool = true          // Whether the focused and the hovered rows stand on a ground.
+    sectionRules: bool = true     // Whether a section label of a panel is followed by a hairline.
+    rowGrounds:   bool = true     // Whether the focused and the hovered rows stand on a ground.
 
     // Per data-column depth: does any row at that depth show a disclosure triangle? Drives the
     // reclaimed triangle gutter for all-leaf depths (see computeLevelMarks / itemLabelGutter).
-    gridLevelHasMark:    Array!{bool}           // Whether any row at that depth shows a triangle.
-    hotItem:             maybe *PropertiesItem       // Row under the mouse.
-    currentSectionIndex: u32 = Swag.U32.Max     // Section the viewport is scrolled to.
-    stringFilter:        String                 // Active row filter.
-    stringFilterMatcher: Text.NameMatcher       // Prepared matcher reused while filtering and painting.
-    cursorSet:           bool                   // Whether the grid set the cursor this frame.
-    resizingColumn:      bool                   // Whether a column-resize drag is in progress.
-    aniBar:              BlendColor             // Animation of the live column-resize rule.
-    editPopup:           maybe *Wnd                  // Popup owned by the row being edited.
+    gridLevelHasMark:    Array!{bool}              // Whether any row at that depth shows a triangle.
+    hotItem:             maybe *PropertiesItem     // Row under the mouse.
+    currentSectionIndex: u32 = Swag.U32.Max        // Section the viewport is scrolled to.
+    stringFilter:        String                    // Active row filter.
+    stringFilterMatcher: Text.NameMatcher          // Prepared matcher reused while filtering and painting.
+    cursorSet:           bool                      // Whether the grid set the cursor this frame.
+    resizingColumn:      bool                      // Whether a column-resize drag is in progress.
+    aniBar:              BlendColor                // Animation of the live column-resize rule.
+    editPopup:           maybe *Wnd                // Popup owned by the row being edited.
 
     // "Reset to default" feature (defaultstate.swg). defaultRoots owns one default-constructed
     // instance per added struct, freed on destroy; every row's defaultData points into it.
@@ -211,9 +211,9 @@ struct Properties
     undoEnabled: bool = true     // Whether edits record undo commands.
 
     // Recording state of the undo timeline the grid owns.
-    undoMgr:      UndoManager           // Commands recorded by this grid.
-    applyingUndo: bool                  // Whether a command is restoring a value right now.
-    generation:   u64                   // Content stamp, bumped by 'clear'.
+    undoMgr:      UndoManager                // Commands recorded by this grid.
+    applyingUndo: bool                       // Whether a command is restoring a value right now.
+    generation:   u64                        // Content stamp, bumped by 'clear'.
     dragItem:     maybe *PropertiesItem      // Row of the slider drag being coalesced.
     dragCmd:      maybe *PropUndoCommand     // Command the drag accumulates into.
 

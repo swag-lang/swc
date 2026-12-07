@@ -322,8 +322,8 @@ func __dynamicCastImpl(toType, fromType: maybe typeinfo, ptr: maybe *void, view:
         if sourcePtr == null and matchedNull != null
         {
             deref matchedNull = Swag.typeCmp(targetType, sourceType, .Strict) or
-                            __hasDynamicBase(targetType, sourceType) or
-                            __hasDynamicBase(sourceType, targetType)
+                                __hasDynamicBase(targetType, sourceType) or
+                                __hasDynamicBase(sourceType, targetType)
         }
 
         acceptsNullObject = false

@@ -61,8 +61,8 @@ struct FileNotFoundError
     public
     {
         using base:    Swag.BaseError     // Embedded base state.
-        fileName:      maybe string            // Path that was not found, when known.
-        nativeErrorID: u64                // Host error code, or zero for a Core-generated failure.
+        fileName:      maybe string       // Path that was not found, when known.
+        nativeErrorID: u64     // Host error code, or zero for a Core-generated failure.
     }
 }
 
@@ -75,8 +75,8 @@ struct InvalidFileNameError
     public
     {
         using base:    Swag.BaseError     // Embedded base state.
-        fileName:      maybe string            // Rejected path, when known.
-        nativeErrorID: u64                // Host error code, or zero for a lexical rejection.
+        fileName:      maybe string       // Rejected path, when known.
+        nativeErrorID: u64     // Host error code, or zero for a lexical rejection.
     }
 }
 
@@ -86,7 +86,7 @@ struct SandboxError
     public
     {
         using base: Swag.BaseError     // Embedded base state.
-        path:       maybe string            // Path the refused operation targeted.
+        path:       maybe string       // Path the refused operation targeted.
     }
 }
 

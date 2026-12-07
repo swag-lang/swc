@@ -92,6 +92,8 @@ Execution order
    committed sources. Keep each host's build outputs and caches separate.
 
 2. On Windows, run shared step A to build the Release compiler and the bin/ workspaces.
+   Also compile the core standard module once with `--debug` to verify debug output generation;
+   this is a compilation check, not an additional test pass.
 3. Run repository maintenance once with the Release compiler. Rebuild only targets whose
    inputs changed during maintenance.
 4. On Windows, run shared step B, resolve failures, run Windows integrations, and
@@ -129,6 +131,7 @@ Shared build and test pass
 
      A. MSBuild.exe swc.sln /t:Build /m /p:Configuration=Release /p:Platform=x64
         tools\build.bat -bc release
+        tools\std.bat build core -bc release --debug --rebuild
      B. tools\tests.bat functional -bc release --keep-going
         tools\tests.bat goldens
 
@@ -137,6 +140,7 @@ Shared build and test pass
      A. tools\linux.bat --release build
         tools\linux.bat exec python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
+        tools\linux.bat exec python3 tools/tool.py std build core -bc release --debug --rebuild
      B. tools\linux.bat exec python3 tools/tool.py tests functional -bc release --keep-going
         tools\linux.bat exec python3 tools/tool.py tests goldens
 

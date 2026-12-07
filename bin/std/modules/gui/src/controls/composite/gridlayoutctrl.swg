@@ -46,9 +46,9 @@ struct GridLayoutCtrl
         verticalSpacing:   f32 = 5       // Gap between adjacent rows.
     }
 
-    layout:       Array!{maybe *Wnd}         // Window assigned to each cell.
-    columnTracks: Array!{GridTrack}     // Column definitions.
-    rowTracks:    Array!{GridTrack}     // Row definitions.
+    layout:       Array!{maybe *Wnd}     // Window assigned to each cell.
+    columnTracks: Array!{GridTrack}      // Column definitions.
+    rowTracks:    Array!{GridTrack}      // Row definitions.
 }
 
 impl IWnd for GridLayoutCtrl

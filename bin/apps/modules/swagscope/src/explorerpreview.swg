@@ -53,7 +53,7 @@ private func labelPreviewDuration(image: *Image, seconds: u64)
 func onlinePreviewStamped(image: *const Image)->bool
 {
     for ref record in image.metadata where record.isTag(cast([..] const u8, MovieCachedAtTag)) or
-                                        record.isTag(cast([..] const u8, MusicCachedAtTag))
+                                           record.isTag(cast([..] const u8, MusicCachedAtTag))
     {
         return true
     }

@@ -27,9 +27,9 @@ func jitConditionalNonNullBranches(flag: bool)->bool
     var second  = JitConditionalNonNullItem{value: 22}
     var indexed = JitConditionalIndex!{*JitConditionalNonNullItem}{values: [ref first]}
 
-    let legacy:   *JitConditionalNonNullItem  = ref first
+    let legacy:   *JitConditionalNonNullItem       = ref first
     let nullable: maybe *JitConditionalNonNullItem = jitConditionalMaybe(ref first)
-    let required: *JitConditionalNonNullItem  = ref second
+    let required: *JitConditionalNonNullItem       = ref second
 
     let indexedNullLast       = flag ? indexed[0] : null
     let indexedNullFirst      = flag ? null : indexed[0]

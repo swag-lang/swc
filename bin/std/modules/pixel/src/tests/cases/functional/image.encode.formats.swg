@@ -49,8 +49,8 @@ func makeMalformedImage()->Image
     malformed.bytesPerPixel = 4
 
     let schema = expect Guid128.parse("bd5a9de7-f2d9-4cca-bb98-de846a35416b")
-    let bytes = expect Serialization.TagBin.encodeNamed(ref malformed, #typeof(malformed), schema)
-    let image = Memory.new!{Image}()
+    let bytes  = expect Serialization.TagBin.encodeNamed(ref malformed, #typeof(malformed), schema)
+    let image  = Memory.new!{Image}()
     expect Serialization.TagBin.decodeNamed(bytes.toSlice(), image, Image, schema)
     return image
 }

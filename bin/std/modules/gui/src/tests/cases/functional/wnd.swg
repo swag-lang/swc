@@ -504,9 +504,9 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(160, 100)
 
-    let oldWindow      = Wnd.create!{Wnd}(ref host.root)
-    let newWindow      = Wnd.create!{Wnd}(ref host.root)
-    let timer          = oldWindow.addTimer(1_ms)
+    let oldWindow = Wnd.create!{Wnd}(ref host.root)
+    let newWindow = Wnd.create!{Wnd}(ref host.root)
+    let timer     = oldWindow.addTimer(1_ms)
     var stale: maybe *Timer = timer
     timer.target = newWindow
 

@@ -13,14 +13,14 @@ func update(values: *[8] f64, chooseFirst: bool)
     {
         value = (deref values)[1]
     }
-    value       *= value
+    value             *= value
     (deref values)[4] = value
-    value       = (deref values)[2] * (deref values)[3]
+    value             = (deref values)[2] * (deref values)[3]
     (deref values)[5] = value
     (deref values)[6] = (deref values)[4] + (deref values)[5]
     for 3
     {
-        value       = (deref values)[6] + 0.5
+        value = (deref values)[6] + 0.5
         (deref values)[6] = value
     }
     (deref values)[7] = (deref values)[4] + value

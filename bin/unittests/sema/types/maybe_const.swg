@@ -61,7 +61,7 @@ alias B8 = maybe [..] const s32
 // keeps the value of the element it points to.
 func readOnlyPointee(point: *const Point)->s32
 {
-    var local = point
+    var local        = point
     var other: Point = {7, 8}
     local = ref other
     return local.x + point.y
@@ -92,11 +92,11 @@ func semaTest001()
 }
 
 // Nullable conversions: a value converts to the 'maybe' type, and 'orelse' unwraps it.
-func widenPointer(value: *s32)->maybe *s32 => value
-func widenString(value: string)->maybe string => value
-func widenSlice(value: [..] s32)->maybe [..] s32 => value
+func widenPointer(value: *s32)->maybe *s32               => value
+func widenString(value: string)->maybe string            => value
+func widenSlice(value: [..] s32)->maybe [..] s32         => value
 func widenConst(value: *const Point)->maybe *const Point => value
-func widenSlot(value: *maybe *s32)->*maybe *s32 => value
+func widenSlot(value: *maybe *s32)->*maybe *s32          => value
 
 func semaTest002()
 {
@@ -132,7 +132,7 @@ func semaTest002()
 func semaTest003()
 {
     let factor = 4
-    var other = factor * 2
+    var other  = factor * 2
     other += factor
     Swag.require(other == 12)
 

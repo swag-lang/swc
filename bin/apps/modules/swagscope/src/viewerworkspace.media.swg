@@ -672,7 +672,7 @@ impl ViewerWorkspace
         let workspace = me
         let size      = themeRowIconSize(.themeMetrics())
         let scene     = .scene()
-        let selected = scene?.visibleLayout() orelse SceneLayout.Single
+        let selected  = scene?.visibleLayout() orelse SceneLayout.Single
         for choice in SceneCommands.LayoutValues where not scene or scene.supportsLayout(choice)
         {
             page.addChoice(sceneLayoutTitle(choice),

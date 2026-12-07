@@ -135,15 +135,15 @@ internal
         maxProbes:     [2] u32     // Probe limits before and after finding a 32-byte match.
         greedyParsing: bool        // Takes a match immediately instead of checking the next position.
 
-        lookaheadPos:     u32         // Source position of the first byte not yet coded.
-        dictSize:         u32         // Number of already coded bytes a match can reach back into.
+        lookaheadPos:     u32              // Source position of the first byte not yet coded.
+        dictSize:         u32              // Number of already coded bytes a match can reach back into.
         lzCodeBufAddr:    maybe [*] u8     // Next free byte of 'lzCodeBuf'.
         lzFlags:          maybe *u8        // Flag byte of the current group of eight records, one bit per match.
         outputBufAddr:    maybe [*] u8     // Next output byte of the block being coded.
         outputBufEndAddr: maybe [*] u8     // Limit past which a block no longer fits the output buffer.
-        numFlagsLeft:     u32         // Records left before 'lzFlags' is full.
-        totalLzBytes:     u32         // Input bytes covered by the pending records.
-        lzCodeBufDictPos: u32         // Source position of the first byte covered by the pending records.
+        numFlagsLeft:     u32              // Records left before 'lzFlags' is full.
+        totalLzBytes:     u32              // Input bytes covered by the pending records.
+        lzCodeBufDictPos: u32              // Source position of the first byte covered by the pending records.
 
         bitsIn:    u32     // Number of valid bits in 'bitBuffer'.
         bitBuffer: u32     // Output bits not yet written as a whole byte.
@@ -161,8 +161,8 @@ internal
 
         lzCodeBuf: [LzCodeBufSize] u8     // Pending literal and match records of the current block.
 
-        outputBuf: [OutBufSize] u8     // Staging buffer used when 'result' lacks room for a whole block.
-        result:    maybe *Array!{u8}        // Destination of the compressed stream.
+        outputBuf: [OutBufSize] u8       // Staging buffer used when 'result' lacks room for a whole block.
+        result:    maybe *Array!{u8}     // Destination of the compressed stream.
 
         // Inserted links are overwritten before each valid search. The bucket
         // heads and the final unindexed position are reset for every stream.
@@ -188,7 +188,7 @@ public struct Deflate
     private
     {
         state:     maybe *Compressor     // Compressor state, allocated on first compressed stream.
-        stored:    bool             // Writes stored blocks directly when no compression is requested.
+        stored:    bool     // Writes stored blocks directly when no compression is requested.
         initFlags: CompressionFlags = CompressionFlags.Default     // Flags 'init' was given.
     }
 
@@ -254,7 +254,7 @@ impl Deflate
         d.totalLzBytes += 1
         let lzCodeBufAddr = unwrap d.lzCodeBufAddr
         deref lzCodeBufAddr = lit
-        d.lzCodeBufAddr += 1
+        d.lzCodeBufAddr     += 1
         let lzFlags = unwrap d.lzFlags
         deref lzFlags = cast(u8, (deref lzFlags >> 1))
 
@@ -285,7 +285,7 @@ impl Deflate
         d.lzCodeBufAddr  += 3
 
         let lzFlags = unwrap d.lzFlags
-        deref lzFlags      = cast(u8, ((deref lzFlags >> 1) | 0x80))
+        deref lzFlags  = cast(u8, ((deref lzFlags >> 1) | 0x80))
         d.numFlagsLeft -= 1
         if d.numFlagsLeft == 0
         {
@@ -454,7 +454,7 @@ impl Deflate
             {
                 deref matchDistAddr = dist
                 deref matchLenAddr  = probeLen
-                matchLen        = probeLen
+                matchLen = probeLen
                 if matchLen == maxMatchLen
                 {
                     return
@@ -510,7 +510,7 @@ impl Deflate
             {
                 let outputBufAddr = unwrap d.outputBufAddr
                 deref outputBufAddr = cast(u8, d.bitBuffer)
-                d.outputBufAddr += 1
+                d.outputBufAddr     += 1
             }
 
             d.bitBuffer >>= 8
@@ -1111,7 +1111,7 @@ impl Deflate
 
         let numFlagsLeft = cast(u8, d.numFlagsLeft)
         let lzFlags      = unwrap d.lzFlags
-        deref lzFlags       = cast(u8, (deref lzFlags >> numFlagsLeft))
+        deref lzFlags   = cast(u8, (deref lzFlags >> numFlagsLeft))
         d.lzCodeBufAddr -= (d.numFlagsLeft == 8) ? 1 : 0
 
         .putBits(finish and not continued ? 1 : 0, 1)

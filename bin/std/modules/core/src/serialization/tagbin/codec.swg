@@ -251,6 +251,18 @@ namespace TagBin
         appendVarint(output, value)
     }
 
+    private func appendValueHeader(output: *Array!{u8}, kind: u8, payloadLength: u64) fail
+    {
+        if payloadLength > MaxValueBytes
+        {
+            fail SerializationError{"TagBin value exceeds the value limit"}
+        }
+
+        try ensureOutputCapacity(output, 1 + varintWidth(payloadLength))
+        output.add(kind)
+        appendVarint(output, payloadLength)
+    }
+
     private func appendValueBytes(output: *Array!{u8}, payloadStart: u64, bytes: [..] const u8) fail
     {
         try ensureOutputCapacity(output, bytes.count)
@@ -264,6 +276,73 @@ namespace TagBin
         try ensureOutputCapacity(output, width)
         try ensurePayloadCapacity(output, payloadStart, width)
         appendVarint(output, value)
+    }
+
+    // Writes scalars with known payload lengths; compound values keep the backpatch path.
+    private func writeScalarValue(output: *Array!{u8}, value: *const Value)->bool fail
+    {
+        switch value.valueKind()
+        {
+        case .Null:
+            try appendValueHeader(output, 0, 0)
+
+        case .Boolean:
+            try appendValueHeader(output, value.scalarBooleanValue() ? 2 : 1, 0)
+
+        case .Signed:
+            let signed = value.scalarSignedValue()
+            var zigzag: u64
+            if signed >= 0
+            {
+                zigzag = cast(u64, signed) * 2
+            }
+            else
+            {
+                zigzag = cast(u64, -(signed + 1)) * 2 + 1
+            }
+
+            try appendValueHeader(output, 3, varintWidth(zigzag))
+            try appendBoundedVarint(output, zigzag)
+
+        case .Unsigned:
+            let unsigned = value.scalarUnsignedValue()
+            try appendValueHeader(output, 4, varintWidth(unsigned))
+            try appendBoundedVarint(output, unsigned)
+
+        case .Float32:
+            try appendValueHeader(output, 5, 4)
+            try ensureOutputCapacity(output, 4)
+            var stream = ByteStream.openWrite(output)
+            stream.setPosition(output.count)
+            stream.writeLittleEndian(value.scalarFloat32Bits())
+
+        case .Float64:
+            try appendValueHeader(output, 6, 8)
+            try ensureOutputCapacity(output, 8)
+            var stream = ByteStream.openWrite(output)
+            stream.setPosition(output.count)
+            stream.writeLittleEndian(value.scalarFloat64Bits())
+
+        case .Text:
+            let bytes = try value.textBytes()
+            if bytes.count > MaxStringBytes
+            {
+                fail SerializationError{"TagBin text exceeds the string limit"}
+            }
+
+            try appendValueHeader(output, 7, bytes.count)
+            try appendValueBytes(output, output.count, bytes)
+
+        case .Bytes:
+            let bytes = try value.bytesView()
+            try appendValueHeader(output, 8, bytes.count)
+            try appendValueBytes(output, output.count, bytes)
+
+        default:
+            return false
+        }
+
+        return true
     }
 
     private func packedArraySubtype(value: *const Value)->u8 fail
@@ -574,6 +653,11 @@ namespace TagBin
             {
                 fail SerializationError{"TagBin preserved array exceeds item or depth limits"}
             }
+        }
+
+        if try writeScalarValue(output, value)
+        {
+            return
         }
 
         var kind: u8

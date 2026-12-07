@@ -2079,3 +2079,51 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
 
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "E2A45AA15833EEA6802644481A423CA4")
 }
+
+// Four rows of a vertical eight-wide edge can be flat, narrow, or rejected independently.
+// The two groups select distinct segment thresholds.
+#test
+{
+    const Samples: [8, 8] u8 = [[100, 108, 108, 30, 99, 254, 200, 0],
+                                [100, 108, 106, 30, 100, 254, 100, 0],
+                                [100, 108, 108, 30, 101, 255, 100, 24],
+                                [100, 108, 100, 30, 100, 255, 100, 0],
+                                [108, 100, 112, 230, 112, 250, 112, 0],
+                                [108, 100, 112, 230, 111, 250, 112, 0],
+                                [108, 100, 116, 230, 113, 255, 112, 0],
+                                [108, 100, 112, 230, 112, 250, 112, 0]]
+    const Expected: [8, 8] u8 = [[100, 108, 108, 30, 99, 254, 200, 0],
+                                 [101, 107, 106, 30, 100, 254, 100, 0],
+                                 [102, 106, 108, 30, 101, 254, 100, 24],
+                                 [103, 105, 104, 30, 100, 253, 100, 0],
+                                 [105, 103, 108, 230, 112, 252, 112, 0],
+                                 [106, 102, 112, 230, 111, 251, 112, 0],
+                                 [107, 101, 116, 230, 113, 255, 112, 0],
+                                 [108, 100, 112, 230, 112, 250, 112, 0]]
+    const Padding = 101_u8
+    var frame: PlanarFrame
+    frame.resize(16, 16)
+    Memory.set(frame.luma.storage(), Padding, frame.luma.count)
+    for row in 8_u64
+    {
+        for column in 8_u64
+        {
+            frame.luma[column * frame.strideLuma + row + 4] = Samples[row, column]
+        }
+    }
+
+    var masks: Vp9.KeyLoopMasks
+    masks.luma.resize(4, 4)
+    masks.chroma.resize(2, 2)
+    masks.luma.vertical[2] = cast(u8, Vp9.LoopWidth.Eight)
+    masks.luma.vertical[6] = cast(u8, Vp9.LoopWidth.Eight) | (1_u8 << Vp9.LoopSegmentShift)
+    let levels: [8] u8 = [24, 8, 0, 0, 0, 0, 0, 0]
+    Vp9.filterSegmentedKeyPicture(ref frame, 2, 2, 0, ref levels, ref masks)
+    for sample in frame.luma.count
+    {
+        let row    = sample / frame.strideLuma
+        let column = sample % frame.strideLuma
+        let value  = column >= 4 and column < 12 and row < 8 ? Expected[column - 4, row] : Padding
+        Swag.require(frame.luma[sample] == value)
+    }
+}

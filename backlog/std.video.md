@@ -1142,6 +1142,14 @@ ms with a maximum per-sample difference of one level.
   exact retry. In seven paired one-worker brackets, the compact resilient
   control uses 7.25% less CPU against 1.48% repeat-run drift. The ordinary
   compact and dense key controls stay within drift.
+- The vertical width-eight VP9 loop filter processes four rows together when segmentation
+  selects per-segment thresholds. On the varying ALT_LF fixture with one worker, seven
+  paired brackets reduce elapsed time by 4.8% with 2.8% same-binary drift. Swag takes
+  0.900 ms per picture and FFmpeg 9.1 takes 0.439 ms. With two workers the times are
+  0.650/0.424 ms and paired CPU falls 3.6% with 1.3% drift. The two-worker elapsed change
+  of -1.2% and the dense two- and four-worker changes are within same-binary variation.
+  All five fixtures match FFmpeg and libvpx byte for byte with unchanged padded planes.
+  Native Release validation passes at one, two and four verified workers.
 - Next: adapt coefficients in nonparallel refreshing lossless inter pictures,
   retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane

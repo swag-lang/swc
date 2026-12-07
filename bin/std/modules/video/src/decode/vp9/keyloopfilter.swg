@@ -193,7 +193,7 @@ private func widenLoopColumn!{Column: u32}(columns: Simd.U32x4)->Simd.S16x8
 }
 
 // Four rows share thresholds. The low four lanes carry the same column across them.
-private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: *const LoopThresholds)
+private func filterVerticalEdge!{Wide: bool}(pixel: [*] u8, stride: u32, limits: *const LoopThresholds)
 {
     let source = pixel - 4
     let row0   = loadLoopEdgeBytes(source)
@@ -212,8 +212,10 @@ private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: *const Loo
     let q1        = widenLoopColumn!{1}(right)
     let q2        = widenLoopColumn!{2}(right)
     let variation = max(abs(p1 - p0), abs(q1 - q0))
-    let leftStep  = max(abs(widenLoopColumn!{0}(left) - p2), abs(p2 - p1))
-    let rightStep = max(abs(widenLoopColumn!{3}(right) - q2), abs(q2 - q1))
+    let p3        = widenLoopColumn!{0}(left)
+    let leftStep  = max(abs(p3 - p2), abs(p2 - p1))
+    let q3        = widenLoopColumn!{3}(right)
+    let rightStep = max(abs(q3 - q2), abs(q2 - q1))
     let delta     = q0 - p0
     let active    = narrowLoopMask(variation, leftStep, rightStep, delta, p1 - q1, limits)
     if not Simd.anyTrue(active)
@@ -232,10 +234,51 @@ private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: *const Loo
     let newP0      = p0 + Simd.select(active, leftShift, zero)
     let newQ0      = q0 - Simd.select(active, rightShift, zero)
     let newQ1      = q1 - sideShift
-    let leftPair   = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(newP1, newP1), Simd.packUnsigned(newP0, newP0)))
-    let rightPair  = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(newQ0, newQ0), Simd.packUnsigned(newQ1, newQ1)))
-    let rows       = cast #bit(Simd.U32x4, Simd.interleaveLow(leftPair, rightPair))
-    let output     = pixel - 2
+    #static if Wide
+    {
+        let flatLeft  = max(abs(p3 - p0), abs(p2 - p0))
+        let flatRight = max(abs(q3 - q0), abs(q2 - q0))
+        let flat      = active & (max(variation, max(flatLeft, flatRight)) <= Simd.splat(1_s16))
+        if Simd.anyTrue(flat)
+        {
+            let sumP   = p3 + p2 + p1 + p0 + 4
+            let sumQ   = q3 + q2 + q1 + q0 + 4
+            let wideP2 = (sumP + 2 * p3 + p2 + q0) >> 3
+            let wideP1 = (sumP + p3 + p1 + q0 + q1) >> 3
+            let wideP0 = (sumP + p0 + q0 + q1 + q2) >> 3
+            let wideQ0 = (sumQ + q0 + p2 + p1 + p0) >> 3
+            let wideQ1 = (sumQ + q3 + q1 + p1 + p0) >> 3
+            let wideQ2 = (sumQ + 2 * q3 + q2 + p0) >> 3
+
+            // Recover each row as four bytes followed by two. The two outer samples
+            // and every lane rejected by the threshold test keep their original values.
+            let colP2      = Simd.select(flat, wideP2, p2)
+            let colP1      = Simd.select(flat, wideP1, newP1)
+            let colP0      = Simd.select(flat, wideP0, newP0)
+            let colQ0      = Simd.select(flat, wideQ0, newQ0)
+            let colQ1      = Simd.select(flat, wideQ1, newQ1)
+            let colQ2      = Simd.select(flat, wideQ2, q2)
+            let first      = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(colP2, colP2), Simd.packUnsigned(colP1, colP1)))
+            let middle     = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(colP0, colP0), Simd.packUnsigned(colQ0, colQ0)))
+            let last       = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(colQ1, colQ1), Simd.packUnsigned(colQ2, colQ2)))
+            let wideRows   = cast #bit(Simd.U32x4, Simd.interleaveLow(first, middle))
+            let wideOutput = pixel - 3
+            cast([*] u32, wideOutput)[0]                  = wideRows[0]
+            cast([*] u32, wideOutput + stride)[0]         = wideRows[1]
+            cast([*] u32, wideOutput + stride * 2)[0]     = wideRows[2]
+            cast([*] u32, wideOutput + stride * 3)[0]     = wideRows[3]
+            cast([*] u16, wideOutput + 4)[0]              = last[0]
+            cast([*] u16, wideOutput + stride + 4)[0]     = last[1]
+            cast([*] u16, wideOutput + stride * 2 + 4)[0] = last[2]
+            cast([*] u16, wideOutput + stride * 3 + 4)[0] = last[3]
+            return
+        }
+    }
+
+    let leftPair  = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(newP1, newP1), Simd.packUnsigned(newP0, newP0)))
+    let rightPair = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(newQ0, newQ0), Simd.packUnsigned(newQ1, newQ1)))
+    let rows      = cast #bit(Simd.U32x4, Simd.interleaveLow(leftPair, rightPair))
+    let output    = pixel - 2
     cast([*] u32, output)[0] = rows[0]
     cast([*] u32, output + stride)[0]     = rows[1]
     cast([*] u32, output + stride * 2)[0] = rows[2]
@@ -274,7 +317,11 @@ private func filterKeyPlane!{Masked: bool, PerSegment: bool}(data: [*] u8, strid
                             let section    = pixels + cast(u64, segment * 4) * stride
                             if size == FilterWidth4
                             {
-                                filterVerticalNarrow(section, stride, edgeLimits)
+                                filterVerticalEdge!{false}(section, stride, edgeLimits)
+                            }
+                            else if PerSegment and size == FilterWidth8
+                            {
+                                filterVerticalEdge!{true}(section, stride, edgeLimits)
                             }
                             else
                             {
@@ -297,7 +344,7 @@ private func filterKeyPlane!{Masked: bool, PerSegment: bool}(data: [*] u8, strid
                 {
                     for group in rows / 4
                     {
-                        filterVerticalNarrow(pixels + cast(u64, group * 4) * stride, stride, limits)
+                        filterVerticalEdge!{false}(pixels + cast(u64, group * 4) * stride, stride, limits)
                     }
                 }
             }

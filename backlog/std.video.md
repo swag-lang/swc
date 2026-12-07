@@ -799,6 +799,11 @@ ms with a maximum per-sample difference of one level.
   All 336 camera, fractal, High and Baseline pictures match FFmpeg at one, two and four workers.
   Four-worker checks also match 1440p ordered and reordered slices, temporal direct B slices
   and 4:4:4, and reject overlapping or missing slices. All 70 focused native Release tests pass.
+- H.264 4:2:0 and joint 4:4:4 deblocking now applies each chroma component's PPS QP
+  offset to its own filter thresholds. Two 32x32 Annex B streams reverse the offsets on
+  their second IDR. On 46f5adb58f, 1,630 Cr samples across the four pictures differed
+  from FFmpeg 9.1 by up to two levels. With the correction all three planes match at
+  one and two workers, including the case where only the Cr filter is active.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

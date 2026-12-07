@@ -567,3 +567,32 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
         }
     }
 }
+
+// Two CAVLC PCM IDRs have identical input samples. The second PPS switches the
+// positive offset from Cr to Cb. Luma stays below both deblocking thresholds.
+#test
+{
+    for name in ["h264-c420-chroma-qp-offsets", "h264-c444-chroma-qp-offsets"]
+    {
+        var reader   = expect Reader.open(videoFixturePath(Format.toString("%.h264", name).toString()))
+        let golden   = Path.combine(testSourceRoot(#curlocation), "goldens", Format.toString("%.yuv", name).toString())
+        let expected = expect File.readAllBytes(golden.toString())
+        Swag.require(reader.width() == 32 and reader.height() == 32 and reader.frameCount() == 2)
+
+        var picture: PlanarFrame
+        var offset = 0_u64
+        for rank in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            Swag.require(picture.isValid())
+            for samples in [picture.luma.toSlice(), picture.chromaB.toSlice(), picture.chromaR.toSlice()]
+            {
+                Swag.require(offset + samples.count <= expected.count)
+                Swag.require(Memory.compare(samples.buffer, expected.storage() + offset, samples.count) == 0)
+                offset += samples.count
+            }
+        }
+
+        Swag.require(offset == expected.count)
+    }
+}

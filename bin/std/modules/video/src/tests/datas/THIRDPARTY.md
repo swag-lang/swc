@@ -2839,3 +2839,21 @@ all 297,347 visible samples, raw YUV MD5
 level to zero changes 146, 149 and 64 samples near the three column
 seams and 1,789 near the row seam. The 139,009-byte IVF has SHA-256
 `555a871be47e150aa3f77892c155447b48b68f5519fabf0f4cfe085472596c25`.
+
+### H.264 component-specific chroma deblocking
+
+`h264-c420-chroma-qp-offsets.h264` and `h264-c444-chroma-qp-offsets.h264`
+are synthetic Annex B streams generated for this repository. Each contains
+two 32×32 CAVLC IDRs with four I_PCM macroblocks. Luma samples are 128.
+Both chroma planes use `96 + 3 * floor(x / 4) + 2 * floor(y / 4)` in
+component coordinates. The slice QP is zero and both loop-filter offsets
+are +12. The first PPS uses chroma QP offsets 0 for Cb and +12 for Cr.
+The second PPS reverses the offsets. Each IDR repeats the SPS and PPS.
+
+FFmpeg 9.1 produced the matching packed planar eight-bit expectations in
+`goldens/` by decoding each stream at its native chroma sampling.
+
+| Stream | Input SHA-256 | Decoded YUV SHA-256 |
+| --- | --- | --- |
+| 4:2:0 | `16647383f5b3d0ff1da2e54ebac14a52f7b5ffae1c5ad4620efa8c8ff804753b` | `a939d1be3410a1dcb3d6258a37baa2428b61e23ff827b39082eb582667a7f7c2` |
+| 4:4:4 | `c402765c401239ce5e4053248d7c9f9adb9c5f142dbd55b18a077cfb3df96f30` | `a5007efdb445408e200ebace1f590dcc58c46cf4f36931c9d574df10f0eea83e` |

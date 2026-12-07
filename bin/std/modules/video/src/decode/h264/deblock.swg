@@ -284,10 +284,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
     }
 
     let is422 = sps.is422()
-    let thresholdOffset = Math.min(cast(s32, info.alphaOffset), cast(s32, info.betaOffset))
+    let distinctChromaQp = dec.pps!.chromaQpOffset[0] != dec.pps.chromaQpOffset[1]
+    let thresholdOffset  = Math.min(cast(s32, info.alphaOffset), cast(s32, info.betaOffset))
     if maxQp + thresholdOffset < 16 and
        chromaQpAtLevel(dec, maxQp) + thresholdOffset < 16 and
-       (not is422 or chromaQpAtLevel(dec, maxQp, plane: 1) + thresholdOffset < 16)
+       (not distinctChromaQp or chromaQpAtLevel(dec, maxQp, plane: 1) + thresholdOffset < 16)
     {
         return
     }
@@ -383,6 +384,12 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         if sps.is444()
         {
+            if distinctChromaQp
+            {
+                filterChromaEdgeByPlane!{true, 3}(dec, frame, info, ref strengths, mbX * 16 + edge * 4, mbY * 16, qpP)
+                continue
+            }
+
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
             let qpcP    = edge == 0 ? chromaQpAt(dec, mbX - 1, mbY) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
@@ -406,7 +413,13 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         {
             if is422
             {
-                filterChroma422Edge!{true}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
+                filterChromaEdgeByPlane!{true, 2}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
+                continue
+            }
+
+            if distinctChromaQp
+            {
+                filterChromaEdgeByPlane!{true, 1}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 8, qpP)
                 continue
             }
 
@@ -533,6 +546,12 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         if sps.is444()
         {
+            if distinctChromaQp
+            {
+                filterChromaEdgeByPlane!{false, 3}(dec, frame, info, ref strengths, mbX * 16, mbY * 16 + edge * 4, qpP)
+                continue
+            }
+
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
             let qpcP    = edge == 0 ? chromaQpAt(dec, mbX, mbY - 1) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
@@ -565,12 +584,18 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         if is422
         {
-            filterChroma422Edge!{false}(dec, frame, info, ref strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
+            filterChromaEdgeByPlane!{false, 2}(dec, frame, info, ref strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
             continue
         }
 
         if edge == 0 or edge == 2
         {
+            if distinctChromaQp
+            {
+                filterChromaEdgeByPlane!{false, 1}(dec, frame, info, ref strengths, mbX * 8, mbY * 8 + edge * 2, qpP)
+                continue
+            }
+
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
             let qpcP    = edge == 0 ? chromaQpAt(dec, mbX, mbY - 1) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
@@ -600,10 +625,10 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
     }
 }
 
-// A 4:2:2 vertical edge spans sixteen rows, and a horizontal one spans eight columns.
-// Each chroma plane uses its own QP offset even though their strengths come from luma.
+// Handle distinct Cb and Cr quantizers, including the sixteen-row vertical edge in 4:2:2.
+// The full-size chroma planes of a joint 4:4:4 picture use luma's filter kernels.
 #[Swag.NoInline]
-private func filterChroma422Edge!{Vertical: bool}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
+private func filterChromaEdgeByPlane!{Vertical: bool, Format: u32}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
 {
     for plane in 2_u32
     {
@@ -621,7 +646,34 @@ private func filterChroma422Edge!{Vertical: bool}(dec: *Decoder, frame: *Frame, 
 
         let pix    = frame.pixChroma(plane, x, y)
         let stride = frame.strideChroma
-        if Vertical
+        let weak   = strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
+        #static if Format == 3 and Vertical
+        {
+            filterLumaVertical(pix, stride, strengths, indexA, alpha, beta)
+        }
+        else if Format == 3
+        {
+            if weak
+            {
+                filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+            }
+            else
+            {
+                filterLumaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
+            }
+        }
+        else if Format == 1 and Vertical
+        {
+            if weak
+            {
+                filterChromaWeakVertical(pix, stride, strengths, indexA, alpha, beta)
+            }
+            else
+            {
+                filterChromaStrongVertical(pix, stride, strengths, indexA, alpha, beta)
+            }
+        }
+        else if Vertical
         {
             for segment in 4_u64
             {
@@ -639,10 +691,7 @@ private func filterChroma422Edge!{Vertical: bool}(dec: *Decoder, frame: *Frame, 
         }
         else
         {
-            if strengths.bs[0] < 4 and
-               strengths.bs[1] < 4 and
-               strengths.bs[2] < 4 and
-               strengths.bs[3] < 4
+            if weak
             {
                 filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
             }

@@ -162,25 +162,26 @@ struct ReadLimits
 {
     public
     {
-        maxHeaderSize:     u64 = 64 * 1024 * 1024            // Largest encoded header accepted.
-        maxChunkCount:     u64 = 1_000_000                   // Largest chunk directory accepted.
-        maxStoredChunk:    u64 = 16 * 1024 * 1024 * 1024     // Largest stored payload accepted.
-        maxDecodedChunk:   u64 = 16 * 1024 * 1024 * 1024     // Largest decoded payload accepted.
-        maxExpansionRatio: u64 = 65_536                      // Largest decoded-to-stored ratio accepted.
+        maxHeaderSize:     u64 = 64 * 1024 * 1024              // Largest encoded header accepted.
+        maxChunkCount:     u64 = 1_000_000                     // Largest chunk directory accepted.
+        maxStoredChunk:    u64 = 1024 * 1024 * 1024 * 1024     // Largest stored payload accepted.
+        maxDecodedChunk:   u64 = 1024 * 1024 * 1024 * 1024     // Largest decoded payload accepted.
+        maxExpansionRatio: u64 = 65_536                        // Largest decoded-to-stored ratio accepted.
     }
 }
 
 // Resource limits applied before a writer accepts chunks or emits a header.
+//
 // Defaults match the corresponding Reader limits so default output is readable by default.
 struct WriteLimits
 {
     public
     {
-        maxHeaderSize:     u64 = 64 * 1024 * 1024
-        maxChunkCount:     u64 = 1_000_000
-        maxStoredChunk:    u64 = 16 * 1024 * 1024 * 1024
-        maxDecodedChunk:   u64 = 16 * 1024 * 1024 * 1024
-        maxExpansionRatio: u64 = 65_536
+        maxHeaderSize:     u64 = 64 * 1024 * 1024              // Largest encoded header emitted.
+        maxChunkCount:     u64 = 1_000_000                     // Largest chunk directory emitted.
+        maxStoredChunk:    u64 = 1024 * 1024 * 1024 * 1024     // Largest stored payload accepted.
+        maxDecodedChunk:   u64 = 1024 * 1024 * 1024 * 1024     // Largest decoded payload accepted.
+        maxExpansionRatio: u64 = 65_536                        // Largest decoded-to-stored ratio accepted.
     }
 }
 
@@ -765,9 +766,10 @@ private func tagBinDecodeHeader(bytes: [..] const u8)->Header fail
 
 internal struct PendingChunk
 {
-    info:      ChunkInfo
-    alignment: u32
-    bytes:     Array!{u8}
+    info:       ChunkInfo
+    alignment:  u32
+    bytes:      Array!{u8}
+    sourceFile: String
 }
 
 // Builds a new SCC file from independently encoded chunks.
@@ -1095,6 +1097,74 @@ impl Writer
         return id
     }
 
+    // Adds an uncompressed file as a chunk without loading the complete file into memory.
+    //
+    // The source is read in bounded blocks to compute its checksum, then copied in bounded
+    // blocks when the container is saved. The source must remain unchanged until saveAtomic
+    // completes; a changed source fails the save and leaves the destination untouched.
+    mtd addChunkFromFile(fileName: string, options: ChunkOptions)->Guid128 fail
+    {
+        if not options.codecId.isNull()
+        {
+            fail UnsupportedFormatError{"SCC file chunks do not support whole-payload compression"}
+        }
+
+        if .chunks.count >= .limits.maxChunkCount
+        {
+            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
+        }
+
+        let id = options.id.isNull() ? Guid128.random() : options.id
+        if .chunkIndices.contains(id)
+        {
+            fail BadParameterError{"SCC chunk identifiers must be unique"}
+        }
+
+        var source = try File.openRead(fileName)
+        let size   = try source.size()
+        if size > .limits.maxStoredChunk or size > .limits.maxDecodedChunk
+        {
+            fail OverflowError{"SCC file chunk exceeds the writer size limit"}
+        }
+
+        var checksum: Hash.Crc32
+        var buffer:   [64 * 1024] u8
+        var remaining = size
+        while remaining
+        {
+            let count = Math.min(remaining, buffer.count)
+            if not (try source.readExact(buffer[until count]))
+            {
+                fail InvalidFormatError{"SCC source file changed while its checksum was computed"}
+            }
+
+            checksum.update(buffer[until count])
+            remaining -= count
+        }
+
+        if try source.read(buffer[until 1])
+        {
+            fail InvalidFormatError{"SCC source file changed while its checksum was computed"}
+        }
+
+        var pending: PendingChunk
+        pending.info.id              = id
+        pending.info.typeId          = options.typeId
+        pending.info.roleId          = options.roleId
+        pending.info.codecId         = options.codecId
+        pending.info.schemaVersion   = options.schemaVersion
+        pending.info.flags           = options.flags
+        pending.info.storedSize      = size
+        pending.info.decodedSize     = size
+        pending.info.storedChecksum  = checksum.value()
+        pending.info.decodedChecksum = checksum.value()
+        pending.alignment            = options.alignment ? options.alignment : 1
+        pending.sourceFile           = fileName
+        .chunkIndices.add(id, .chunks.count)
+        .chunks.add(#move pending)
+        return id
+    }
+
     // Adds a chunk's stored bytes without decoding or recompressing them.
     //
     // `source` is the owned result of [[Core.Scc.Reader.readStoredChunk]] or equivalent stored
@@ -1305,7 +1375,7 @@ impl Writer
         var spans: [File.WriteSpanBatchSize] File.WriteSpan
         var spanCount = 0_u64
         var position  = finalHeaderEnd
-        for ref chunk in .chunks where chunk.bytes.count
+        for ref chunk in .chunks
         {
             if position < chunk.info.offset
             {
@@ -1316,17 +1386,56 @@ impl Writer
                 }
 
                 try output.padNewFile(position, chunk.info.offset, final: false)
+                position = chunk.info.offset
             }
 
-            spans[spanCount] = chunk.bytes.toSlice()
-            spanCount        += 1
-            if spanCount == spans.count
+            if not chunk.sourceFile.isEmpty()
             {
-                try output.writeSpans(spans)
-                spanCount = 0
+                if spanCount
+                {
+                    try output.writeSpans(spans[until spanCount])
+                    spanCount = 0
+                }
+
+                var source = try File.openRead(chunk.sourceFile.toString())
+                if try source.size() != chunk.info.storedSize
+                {
+                    fail InvalidFormatError{"SCC source file changed before the container was saved"}
+                }
+
+                var copyChecksum: Hash.Crc32
+                var buffer:       [64 * 1024] u8
+                var remaining = chunk.info.storedSize
+                while remaining
+                {
+                    let count = Math.min(remaining, buffer.count)
+                    if not (try source.readExact(buffer[until count]))
+                    {
+                        fail InvalidFormatError{"SCC source file changed while the container was saved"}
+                    }
+
+                    copyChecksum.update(buffer[until count])
+                    try output.writeAll(buffer[until count])
+                    remaining -= count
+                }
+
+                if try source.read(buffer[until 1]) or copyChecksum.value() != chunk.info.storedChecksum
+                {
+                    fail InvalidFormatError{"SCC source file changed while the container was saved"}
+                }
+            }
+            else if chunk.bytes.count
+            {
+                spans[spanCount] = chunk.bytes.toSlice()
+                spanCount        += 1
+                if spanCount == spans.count
+                {
+                    try output.writeSpans(spans)
+                    spanCount = 0
+                }
             }
 
-            position = chunk.info.offset + chunk.bytes.count
+            position = chunk.info.offset + chunk.info.storedSize
         }
 
         if spanCount
@@ -1575,6 +1684,49 @@ impl Reader
         }
 
         return try .readStoredPayload(info)
+    }
+
+    // Reads a bounded range from an uncompressed chunk into caller-owned memory.
+    //
+    // `offset` is relative to the chunk. The returned count is zero at the end of the chunk;
+    // otherwise it is the smaller of the destination size and remaining chunk bytes. Range
+    // reads check file bounds but cannot verify the chunk-wide CRC without reading the full
+    // chunk. Compressed chunks must be decoded with [[Core.Scc.Reader.readChunk]].
+    mtd readChunkRange(id: Guid128, offset: u64, destination: [..] u8)->u64 fail
+    {
+        let info = .findChunk(id)
+        if not info
+        {
+            fail BadParameterError{"SCC has no chunk with this identifier"}
+        }
+
+        if not info.codecId.isNull()
+        {
+            fail UnsupportedFormatError{"SCC range reads require an uncompressed chunk"}
+        }
+
+        if offset > info.decodedSize
+        {
+            fail BadParameterError{"SCC chunk range starts past the end of the chunk"}
+        }
+
+        if not .stream.isOpen()
+        {
+            fail BadParameterError{"SCC reader has no open file"}
+        }
+
+        let count = Math.min(destination.count, info.decodedSize - offset)
+        if not count
+        {
+            return 0
+        }
+
+        if not (try .stream.readFileRange(info.offset + offset, destination[until count]))
+        {
+            fail InvalidFormatError{"SCC chunk range is truncated"}
+        }
+
+        return count
     }
 
     private mtd readStoredPayload(info: *const ChunkInfo)->Array!{u8} fail

@@ -157,22 +157,43 @@ and extendable output. Large one-shot inputs use parallel chunk processing.
 
 [[Core.Scc]] writes a versioned Swag Chunk Container whose manifest remains cheap to read.
 Each payload has a stable type, role, codec, checksum, and file range, so an application can
-load a thumbnail or metadata chunk without reading the main document.
+load a thumbnail or metadata chunk without reading the main document. Large uncompressed
+payloads can be added from a file and read by range, so a media player can seek within a video
+without loading it all into memory. Store movie properties in the manifest and subtitles in
+their own typed chunks.
 
 ```swag
 using Core
 
 let profile = try Guid128.parse("fc9456cf-5ec9-4710-bd12-b6bdd64a77a5")
-let role    = try Guid128.parse("582e4036-ee6f-45b5-86d9-7972bb7e0a19")
+let movieRole = try Guid128.parse("582e4036-ee6f-45b5-86d9-7972bb7e0a19")
+let textRole  = try Guid128.parse("b390ebc7-2563-4898-82ff-67cc398d7cd3")
+let videoType = try Guid128.parse("8e93b72f-a88d-4c1c-a932-266648f0ef22")
+let textType  = try Guid128.parse("6ac9787d-16fd-4c87-871e-0acfcf0ac49d")
 
 var writer: Scc.Writer
 writer.initialize(profile)
-let previewId = try writer.addChunk("preview bytes", {roleId: role})
-try writer.saveAtomic("capture.scc")
+writer.manifest().name = "Film"
+var title: Scc.Property
+title.name = "media.title"
+title.value.kind = .Text
+title.value.textValue = "Example film"
+try writer.manifest().properties.add(title)
+let movieId = try writer.addChunkFromFile("film.mp4", {
+    typeId: videoType,
+    roleId: movieRole,
+    flags: .Streamable})
+let subtitlesId = try writer.addChunk("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello.\n", {
+    typeId: textType,
+    roleId: textRole,
+    flags: .Metadata})
+try writer.saveAtomic("film.scc")
 
 var reader: Scc.Reader
-try reader.initialize("capture.scc")
-let preview = try reader.readChunk(previewId)
+try reader.initialize("film.scc")
+var videoWindow: [256 * 1024] u8
+discard try reader.readChunkRange(movieId, 20 * 1024 * 1024, videoWindow)
+discard try reader.readChunk(subtitlesId)
 ```
 */
 #static if #os == Swag.TargetOs.Windows

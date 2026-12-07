@@ -186,7 +186,8 @@ impl HevcStream
         // A frame thread is its own thread, outside the job pool, and the thread that asked for
         // a picture only waits for one. A lane that waits for rows of its reference uses no
         // processor either, so two lanes more than the job workers keep every processor busy.
-        let wantedLanes = Swag.workerCount() > 1 ? Swag.workerCount() + 2 : 1_u32
+        let processors  = frameThreadProcessors()
+        let wantedLanes = processors > 1 ? processors + 2 : 1_u32
         .laneCount = Math.min(wantedLanes, HevcMaxFrameThreads)
         let pixels = cast(u64, .width) * cast(u64, .height)
         let wanted = cast(u32, Math.min((pixels + HevcPixelsPerLane - 1) / HevcPixelsPerLane, cast(u64, HevcMaxFrameThreads)))

@@ -93,7 +93,7 @@ struct Decoder
     pool:      Array!{*Frame}     // Every allocated frame, owned by the decoder.
     shortRefs: Array!{*Frame}     // Short-term references, most recent first.
     longRefs:  Array!{*Frame}     // Long-term references, ascending index.
-    current:   maybe *Frame            // Picture being decoded.
+    current:   maybe *Frame       // Picture being decoded.
 
     // Per-macroblock state of the current picture.
     mbInfo:  Array!{MbInfo}
@@ -458,7 +458,7 @@ impl Decoder
             // With other pictures in flight, every row publishes its metadata as it is parsed
             // and a B slice waits for the co-located row it reads rather than for the whole
             // reference, so a B picture runs a few rows behind the P picture after it.
-            let parallelOrdered = .inlineRecon and Swag.workerCount() > 1
+            let parallelOrdered = .inlineRecon and frameThreadProcessors() > 1
             var needsParseWait  = false
             if .inlineRecon and not parallelOrdered and .pictureSlices.count == 1
             {

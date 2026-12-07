@@ -335,11 +335,10 @@ ms with a maximum per-sample difference of one level.
   with B pictures from 12.5 to 5.5, Baseline from 8.3 to 4.6 and High without B pictures
   from 12.1 to 7.9, with the same planes. FFmpeg 6.1 with its default threads takes about
   5.3, 4.4, 3.7 and 6.6 ms on the same clips.
-- Evidence: with one job worker, which is what a two-processor host runs, the H.264 and
-  H.265 streams keep a single frame lane: on two processors 1080p High takes 14.2 ms per
-  picture and H.265 Main 28 ms, their serial times, while the calling thread waits. The
-  lanes are dedicated threads outside the pool, but `Swag.workerCount()` reads one both
-  there and under `SWAG_RUNTIME_THREADS=1`, which serial measurements rely on.
+- Landed: a two-processor host, whose pool holds one job worker, runs four frame lanes for
+  H.264 and H.265 instead of one. On two processors with Release 1186 on Linux, 1080p High
+  goes from 16.4 to 8.8 ms per picture, Baseline from 14.9 to 8.3 and H.265 Main from 34.8
+  to 20.0, with the same planes. A larger host capped to one job worker keeps one lane.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual

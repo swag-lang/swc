@@ -144,7 +144,8 @@ impl AvcStream
         // a picture only waits for one. A lane that waits for rows of its reference uses no
         // processor either, so two lanes more than the job workers keep every processor busy
         // on a stream whose B pictures wait for the P picture after them.
-        let wantedLanes = Swag.workerCount() > 1 ? Swag.workerCount() + 2 : 1_u32
+        let processors  = frameThreadProcessors()
+        let wantedLanes = processors > 1 ? processors + 2 : 1_u32
         .laneCount = Math.min(wantedLanes, AvcMaxFrameThreads)
         let sps = .decoders[0].firstSps()
         if not sps

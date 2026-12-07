@@ -6,10 +6,14 @@ using Swag
 # Simd Vectors
 
 The '#simd' modifier turns a one-dimensional fixed-size array shape into a
-packed vector whose lanes compute element-wise. A 16-byte vector can use any
-of the sized native integer types or 'f32' and 'f64'. The '[32] u8',
-'[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64' shapes use
-32 bytes and run on the x86-64-v3 baseline.
+packed vector whose lanes compute element-wise. A vector can use any of the
+sized native integer types or 'f32' and 'f64', in 16 bytes, such as '[4] f32',
+or in 32 bytes, such as '[8] f32'. The 32-byte shapes run on the x86-64-v3
+baseline and accept the same operators and intrinsics.
+
+An operation that moves lanes treats a 32-byte vector as two 16-byte vectors side
+by side: narrowing, interleaving, widening, aligning and byte permutes work within
+each half. Reductions, masks, lane shuffles and gathers cover the whole vector.
 
 Vectors have value semantics and align to 16 bytes. The Swag calling
 convention passes and returns a 16-byte vector in a register. A 32-byte
@@ -41,7 +45,8 @@ vector.
 
 Filling every lane with the same value is a broadcast, not a conversion, so it
 has its own operation: 'Swag.vecSplat' takes a scalar and the lane type it carries
-names the vector, so a 'u8' fills sixteen lanes and an 'f64' fills two. It folds
+names the vector, so a 'u8' fills sixteen lanes and an 'f64' fills two.
+'Swag.vecSplatWide' fills the 32-byte vector of the same lane type. Both fold
 like the other forms, which is what lets a vector be declared 'const'.
 */
 #test
@@ -56,6 +61,11 @@ like the other forms, which is what lets a vector be declared 'const'.
     const OneLanes = cast([16] u8, Ones)
     #assert(OneLanes[0] == 1 and OneLanes[15] == 1)
 
+    // The wide broadcast fills twice as many lanes.
+    const Halves    = Swag.vecSplatWide(0.5_f32)
+    const HalfLanes = cast([8] f32, Halves)
+    #assert(HalfLanes[0] == 0.5 and HalfLanes[7] == 0.5)
+
     var raw: [8] u16 = [1, 2, 3, 4, 5, 6, 7, 8]
     let packed       = cast(#simd [8] u16, raw)
     let bytesView    = cast #bit(#simd [16] u8, packed)
@@ -66,6 +76,23 @@ like the other forms, which is what lets a vector be declared 'const'.
     let vector         = cast #bit (#simd [8] u32, words)
     let pairs          = cast #bit (#simd [4] u64, vector)
     Swag.require(pairs[3] == 0x0000_0008_0000_0007)
+}
+
+/**
+'Swag.vecHalfLo' and 'Swag.vecHalfHi' take the low or high sixteen bytes of a 32-byte
+vector, and 'Swag.vecJoin' builds a 32-byte vector from two 16-byte halves. They
+connect the two widths without going through memory.
+*/
+#test
+{
+    let low: #simd [4] s32  = [1, 2, 3, 4]
+    let high: #simd [4] s32 = [5, 6, 7, 8]
+    let whole               = Swag.vecJoin(low, high)
+    Swag.require(cast([8] s32, whole)[5] == 6)
+
+    let upper = cast([4] s32, Swag.vecHalfHi(whole + 10))
+    Swag.require(upper[0] == 15 and upper[3] == 18)
+    Swag.require(cast([4] s32, Swag.vecHalfLo(whole))[2] == 3)
 }
 
 /**
@@ -176,9 +203,9 @@ stays that NaN and a negative zero becomes a positive one.
 A gather uses 'vpgatherdd' on the supported x86-64-v3 baseline; every index must
 designate a readable table element and be at most 's32.Max'.
 
-The 256-bit forms of 'Swag.vecMulAddPairsSat', 'Swag.vecMulAddPairs' and
-'Swag.vecSumAbsDiff' process both halves. 'Swag.vecReduceAdd' also accepts eight
-signed 32-bit lanes or four unsigned 64-bit lanes.
+The 32-byte forms of the pairing, narrowing, widening and byte-sum intrinsics
+process each 16-byte half as the 16-byte form would. 'Swag.vecGather' also loads
+eight values through eight indices.
 */
 #test
 {
@@ -443,8 +470,9 @@ low half comes from one vector and whose high half comes from the other is one
 'shufps', and a constant byte offset is one 'palignr'. Everything else becomes
 a permute against a constant byte table. A pattern that only exists at run time
 keeps the same meaning through the dynamic byte permute, which is what
-'Swag.vecPermute' exposes on its own. The 32-byte '[8] u32' overloads use
-whole-vector dword permutations and can select across both halves.
+'Swag.vecPermute' exposes on its own. The 32-byte
+'Swag.vecShuffle' and 'Swag.vecShuffle2' overloads with 32-bit or 64-bit lanes
+use whole-vector dword permutations and can select across both halves.
 The 32-byte 'Swag.vecPermute' overload selects within each sixteen-byte
 half independently. It preserves the rule that a control byte with the
 high bit set writes zero.

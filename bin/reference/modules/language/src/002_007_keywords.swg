@@ -141,7 +141,7 @@ Swag.vecAesDecryptLastRound  Swag.vecAesDecryptRound  Swag.vecAesEncryptLastRoun
 Swag.vecAesEncryptRound  Swag.vecAesInverseMixColumns
 Swag.vecAlign  Swag.vecAll  Swag.vecAny  Swag.vecAvgRound  Swag.vecCarrylessMul
 Swag.vecCarrylessMul2XorPair  Swag.vecCarrylessMul2XorQuad  Swag.vecCarrylessProductSum16  Swag.vecWeightedByteSums
-Swag.vecGather
+Swag.vecGather  Swag.vecHalfHi  Swag.vecHalfLo  Swag.vecJoin
 Swag.vecMultiplyAdd52High  Swag.vecMultiplyAdd52Low
 Swag.vecInterleaveHi  Swag.vecInterleaveLo  Swag.vecMask  Swag.vecMulAddPairs
 Swag.vecMulAddPairsSat  Swag.vecMulHigh  Swag.vecMulRoundQ15
@@ -150,7 +150,7 @@ Swag.vecReduceAdd  Swag.vecReduceAnd  Swag.vecReduceMax  Swag.vecReduceMin  Swag
 Swag.vecReduceXor  Swag.vecSatAdd  Swag.vecSatSub  Swag.vecSelect  Swag.vecShuffle  Swag.vecShuffle2
 Swag.vecSha1NextE  Swag.vecSha1Rounds4  Swag.vecSha1Schedule1  Swag.vecSha1Schedule2
 Swag.vecSha256Rounds2  Swag.vecSha256Schedule1  Swag.vecSha256Schedule2
-Swag.vecSplat  Swag.vecSumAbsDiff  Swag.vecTruncToS32  Swag.vecWidenHi  Swag.vecWidenLo
+Swag.vecSplat  Swag.vecSplatWide  Swag.vecSumAbsDiff  Swag.vecTruncToS32  Swag.vecWidenHi  Swag.vecWidenLo
 ```
 
 An instruction family outside the target baseline needs a runtime guard.

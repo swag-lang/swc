@@ -4464,7 +4464,7 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
     // Together with control B1 they rotate every 32-bit lane by 16 bits.
     if (op == MicroOp::VecShuffleLow16 || op == MicroOp::VecShuffleHigh16)
     {
-        emitVex(store_, op == MicroOp::VecShuffleLow16 ? 0xF2 : 0xF3, VEX_MAP_0F, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc));
+        emitVex(store_, op == MicroOp::VecShuffleLow16 ? 0xF2 : 0xF3, VEX_MAP_0F, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, 0x70);
         emitModRm(store_, regDst, regSrc);
         emitValue(store_, value, MicroOpBits::B8);
@@ -4476,7 +4476,7 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
     if (op == MicroOp::VecRoundF32 || op == MicroOp::VecRoundF64)
     {
         const VecOpEncoding enc = vecOpEncoding(op);
-        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc));
+        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, enc.opcode);
         emitModRm(store_, regDst, regSrc);
         emitValue(store_, value, MicroOpBits::B8);
@@ -4522,12 +4522,15 @@ void X64Encoder::encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, 
     const bool insert = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
     const bool wide   = op == MicroOp::VecPermute128 || op == MicroOp::VecBlend32 || (op == MicroOp::VecClmul && opBits == MicroOpBits::B256);
     SWC_ASSERT(wide || insert || op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecClmul);
-    SWC_ASSERT(opBits == (wide ? MicroOpBits::B256 : MicroOpBits::B128));
+    // The compares, vshufps and vpalignr also have a 256-bit form that applies the same
+    // control to each 128-bit half.
+    const bool halves = op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR;
+    SWC_ASSERT(halves ? opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256 : opBits == (wide ? MicroOpBits::B256 : MicroOpBits::B128));
     SWC_ASSERT(regDst.isFloat() && regSrc1.isFloat() && (insert ? regSrc2.isInt() : regSrc2.isFloat()));
     SWC_ASSERT(value <= 0xFF);
 
     const VecOpEncoding enc = vecOpEncoding(op);
-    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), op == MicroOp::VecInsert64, false, wide);
+    emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), op == MicroOp::VecInsert64, false, wide || opBits == MicroOpBits::B256);
     emitCpuOp(store_, enc.opcode);
     emitModRm(store_, regDst, regSrc2);
     emitValue(store_, value, MicroOpBits::B8);
@@ -4573,7 +4576,7 @@ void X64Encoder::encodeOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg
 
     if (op == MicroOp::VecMultiplyAddF32 || op == MicroOp::VecMultiplyAddF64)
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128 && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
+        SWC_ASSERT((opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256) && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
         SWC_ASSERT(reg0 != reg2);
         const MicroOp mulOp = op == MicroOp::VecMultiplyAddF32 ? MicroOp::VecMulF32 : MicroOp::VecMulF64;
         const MicroOp addOp = op == MicroOp::VecMultiplyAddF32 ? MicroOp::VecAddF32 : MicroOp::VecAddF64;
@@ -4588,9 +4591,9 @@ void X64Encoder::encodeOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg
     // trailing immediate.
     if (op == MicroOp::VecBlendVB)
     {
-        SWC_ASSERT(opBits == MicroOpBits::B128 && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
+        SWC_ASSERT((opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256) && reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
         const VecOpEncoding enc = vecOpEncoding(op);
-        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(reg0), microRegToX64Reg(reg0), microRegToX64Reg(reg1));
+        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(reg0), microRegToX64Reg(reg0), microRegToX64Reg(reg1), false, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, enc.opcode);
         emitModRm(store_, reg0, reg1);
         emitValue(store_, static_cast<uint64_t>(x64RegNumber(microRegToX64Reg(reg2))) << 4, MicroOpBits::B8);

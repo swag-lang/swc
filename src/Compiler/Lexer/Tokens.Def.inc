@@ -369,6 +369,10 @@ SWC_TOKEN_DEF(IntrinsicAtomicSet, "Swag.atomicStore", TokenIdKindE::Intrinsic | 
 // INTRINSICS - VECTOR
 
 SWC_TOKEN_DEF(IntrinsicVecSplat, "Swag.vecSplat", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecSplatWide, "Swag.vecSplatWide", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecHalfLo, "Swag.vecHalfLo", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecHalfHi, "Swag.vecHalfHi", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecJoin, "Swag.vecJoin", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecSatAdd, "Swag.vecSatAdd", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecSatSub, "Swag.vecSatSub", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecPackUS, "Swag.vecNarrowSatU", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)

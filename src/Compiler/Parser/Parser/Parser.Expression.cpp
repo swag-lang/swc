@@ -887,8 +887,11 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicTrailingZeros:
         case TokenId::IntrinsicLeadingZeros:
         case TokenId::IntrinsicVecSplat:
+        case TokenId::IntrinsicVecSplatWide:
         case TokenId::IntrinsicVecWidenLo:
         case TokenId::IntrinsicVecWidenHi:
+        case TokenId::IntrinsicVecHalfLo:
+        case TokenId::IntrinsicVecHalfHi:
         case TokenId::IntrinsicVecMask:
         case TokenId::IntrinsicVecAny:
         case TokenId::IntrinsicVecAll:
@@ -921,6 +924,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicVecPackSS:
         case TokenId::IntrinsicVecInterleaveLo:
         case TokenId::IntrinsicVecInterleaveHi:
+        case TokenId::IntrinsicVecJoin:
         case TokenId::IntrinsicVecAvgR:
         case TokenId::IntrinsicVecMadd:
         case TokenId::IntrinsicVecSha1Schedule1:

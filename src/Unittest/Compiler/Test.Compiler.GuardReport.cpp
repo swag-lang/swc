@@ -19,6 +19,8 @@ namespace
     // guard on, so the outcome does not depend on the build configuration. A struct received by
     // value registers a borrow that only a callee able to write can observe: 'half' is pure, so
     // 'viaPure' registers nothing, while 'bump' writes a global and 'viaWriter' keeps its borrow.
+    // At a call, nothing can write a constant or the temporary another call returned, so
+    // 'viaConstant' and 'viaResult' register no borrow; the local of 'viaLocal' is not proven.
     constexpr std::string_view GUARD_REPORT_SOURCE = R"(#global private
 
 #[Swag.Safety(.BoundCheck, true)]
@@ -65,8 +67,40 @@ func viaWriter(quad: Quad)->s64
     return quad.a + quad.d
 }
 
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
+func consume(quad: Quad)
+{
+    counter += quad.a
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
+func make()->Quad => Quad{counter, 2, 3, 4}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaConstant()
+{
+    consume(Quad{1, 2, 3, 4})
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaResult()
+{
+    consume(make())
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaLocal()
+{
+    var quad = Quad{1, 2, 3, 4}
+    quad.a = counter
+    consume(quad)
+}
+
 #run
 {
+    viaConstant()
+    viaResult()
+    viaLocal()
     let quad = Quad{8, 2, 3, 4}
     Swag.assert(viaPure(quad) == 8)
     Swag.assert(viaWriter(quad) == 12)
@@ -149,6 +183,9 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         listsGuard(sites.output, "bound-check", "sumAll") ||
         !listsGuard(sites.output, "value-borrow", "viaWriter") ||
         listsGuard(sites.output, "value-borrow", "viaPure") ||
+        !listsGuard(sites.output, "value-borrow", "viaLocal") ||
+        listsGuard(sites.output, "value-borrow", "viaConstant") ||
+        listsGuard(sites.output, "value-borrow", "viaResult") ||
         sites.output.find("guard_report.swg:4:") == std::string::npos ||
         sites.output.find("Runtime guards:") == std::string::npos)
     {

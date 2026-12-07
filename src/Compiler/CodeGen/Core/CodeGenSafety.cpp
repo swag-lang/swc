@@ -361,6 +361,33 @@ namespace
         const uint64_t     sign = negative ? (1ull << 63) : 0ull;
         return sign | ((exponent + bias) << 52);
     }
+
+    // The stability of a value argument is proven, and its borrow not registered, when no code
+    // can write the storage the parameter borrows while the call runs. A compile-time constant
+    // lives in constant data. The value a call returns lives in a temporary made for this
+    // argument alone, unless the call hands back a reference to storage that already existed.
+    bool isUnwritableArgumentStorage(CodeGen& codeGen, AstNodeRef argRef)
+    {
+        AstNodeRef ref = codeGen.resolvedNodeRef(argRef);
+        while (ref.isValid() && codeGen.node(ref).is(AstNodeId::ParenExpr))
+            ref = codeGen.resolvedNodeRef(codeGen.node(ref).cast<AstParenExpr>().nodeExprRef);
+        if (ref.isInvalid())
+            return false;
+
+        if (codeGen.sema().viewTypeConstant(ref).hasConstant())
+            return true;
+
+        const AstNode& node = codeGen.node(ref);
+        if (!node.is(AstNodeId::CallExpr) && !node.is(AstNodeId::IntrinsicCallExpr))
+            return false;
+
+        const TypeRef storedTypeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+        if (storedTypeRef.isInvalid())
+            return false;
+
+        const TypeInfo& storedType = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), storedTypeRef);
+        return !storedType.isReference() && !storedType.isAnyPointer();
+    }
 }
 
 void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyRef, uint64_t& frameSize)
@@ -471,6 +498,9 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
                     const auto abi = ABITypeNormalize::normalize(codeGen.ctx(), CallConv::get(function->callConvKind()), codeGen.typeMgr().get(borrowType), ABITypeNormalize::Usage::Argument);
                     if (!abi.isIndirect || abi.needsIndirectCopy)
+                        continue;
+
+                    if (isUnwritableArgumentStorage(codeGen, args[i].argRef))
                         continue;
 
                     frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));

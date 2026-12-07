@@ -409,55 +409,6 @@ private func storeYuvRgbPixel(destination: [*] u8, c298, rTerm, gTerm, bTerm: s3
     destination[2] = clampYuvChannel((c298 + bTerm) >> 8)
 }
 
-// Converts sixteen luma samples against their eight shared chroma samples, with the
-// exact fixed-point arithmetic of the scalar path: the products need 32-bit lanes,
-// the signed pack keeps the shifted values intact (they stay within about -204..481),
-// and the unsigned pack is exactly the scalar clamp. The three packed color vectors
-// then interleave into the 48 output bytes.
-#[Swag.Inline]
-private func convertYuvRgb16(destination: [*] u8, luma, cb, cr: [*] const u8, factors: *const YuvConversionFactors)
-{
-    // Each chroma byte serves a pair of pixels.
-    const DupPairs = cast(Simd.U8x16, [0_u8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7])
-
-    let y16 = Simd.subSaturating(Simd.load(luma), Simd.splat(cast(u8, factors.lumaOffset)))
-    let yLo = Simd.widenLow(y16)
-    let yHi = Simd.widenHigh(y16)
-    let y0  = cast #bit(Simd.S32x4, Simd.widenLow(yLo)) * factors.lumaScale
-    let y1  = cast #bit(Simd.S32x4, Simd.widenHigh(yLo)) * factors.lumaScale
-    let y2  = cast #bit(Simd.S32x4, Simd.widenLow(yHi)) * factors.lumaScale
-    let y3  = cast #bit(Simd.S32x4, Simd.widenHigh(yHi)) * factors.lumaScale
-
-    // A chroma plane may end after exactly eight bytes. Read only those bytes; the
-    // duplicated high half is ignored by DupPairs.
-    let cb8    = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, cb)[0]))
-    let cr8    = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, cr)[0]))
-    let dBytes = Simd.shuffle(cb8, DupPairs)
-    let eBytes = Simd.shuffle(cr8, DupPairs)
-    let dSLo   = cast #bit(Simd.S16x8, Simd.widenLow(dBytes)) - 128
-    let dSHi   = cast #bit(Simd.S16x8, Simd.widenHigh(dBytes)) - 128
-    let eSLo   = cast #bit(Simd.S16x8, Simd.widenLow(eBytes)) - 128
-    let eSHi   = cast #bit(Simd.S16x8, Simd.widenHigh(eBytes)) - 128
-
-    let d0 = Simd.widenLow(dSLo)
-    let d1 = Simd.widenHigh(dSLo)
-    let d2 = Simd.widenLow(dSHi)
-    let d3 = Simd.widenHigh(dSHi)
-    let e0 = Simd.widenLow(eSLo)
-    let e1 = Simd.widenHigh(eSLo)
-    let e2 = Simd.widenLow(eSHi)
-    let e3 = Simd.widenHigh(eSHi)
-
-    let r8 = Simd.packUnsigned(Simd.packSigned((y0 + e0 * factors.redCr + 128) >> 8, (y1 + e1 * factors.redCr + 128) >> 8),
-                               Simd.packSigned((y2 + e2 * factors.redCr + 128) >> 8, (y3 + e3 * factors.redCr + 128) >> 8))
-    let g8 = Simd.packUnsigned(Simd.packSigned((y0 + d0 * factors.greenCb + e0 * factors.greenCr + 128) >> 8, (y1 + d1 * factors.greenCb + e1 * factors.greenCr + 128) >> 8),
-                               Simd.packSigned((y2 + d2 * factors.greenCb + e2 * factors.greenCr + 128) >> 8, (y3 + d3 * factors.greenCb + e3 * factors.greenCr + 128) >> 8))
-    let b8 = Simd.packUnsigned(Simd.packSigned((y0 + d0 * factors.blueCb + 128) >> 8, (y1 + d1 * factors.blueCb + 128) >> 8),
-                               Simd.packSigned((y2 + d2 * factors.blueCb + 128) >> 8, (y3 + d3 * factors.blueCb + 128) >> 8))
-
-    storeYuvRgb48(destination, r8, g8, b8)
-}
-
 // Interleaves sixteen converted pixels into the 48 output bytes.
 //
 // Byte k of them is color k % 3 of pixel k / 3; a permutation index of 128 clears the lane, so
@@ -481,38 +432,31 @@ private func storeYuvRgb48(destination: [*] u8, r8, g8, b8: Simd.U8x16)
 }
 
 // Converts sixteen luma samples and their per-pixel chroma values with the same
-// fixed-point arithmetic and clamping as the scalar path.
+// fixed-point arithmetic and clamping as the scalar path: the products need 32-bit lanes,
+// the signed pack keeps the shifted values intact (they stay within about -204..481),
+// and the unsigned pack is exactly the scalar clamp.
+//
+// The sixteen samples widen in order to one wide vector of words. Widening that per half
+// gives pixels 0-3 and 8-11 in one vector and 4-7 and 12-15 in the other, and the per-half
+// signed pack puts them back in order, so each color takes one wide pass of the arithmetic.
 #[Swag.Inline]
 private func convertYuvRgb16Colors(destination: [*] u8, luma: [*] const u8, dBytes, eBytes: Simd.U8x16, factors: *const YuvConversionFactors)
 {
     let y16 = Simd.subSaturating(Simd.load(luma), Simd.splat(cast(u8, factors.lumaOffset)))
-    let yLo = Simd.widenLow(y16)
-    let yHi = Simd.widenHigh(y16)
-    let y0  = cast #bit(Simd.S32x4, Simd.widenLow(yLo)) * factors.lumaScale
-    let y1  = cast #bit(Simd.S32x4, Simd.widenHigh(yLo)) * factors.lumaScale
-    let y2  = cast #bit(Simd.S32x4, Simd.widenLow(yHi)) * factors.lumaScale
-    let y3  = cast #bit(Simd.S32x4, Simd.widenHigh(yHi)) * factors.lumaScale
+    let yW  = cast #bit(Simd.S16x16, Simd.widen(y16))
+    let yA  = Simd.widenLow(yW) * factors.lumaScale
+    let yB  = Simd.widenHigh(yW) * factors.lumaScale
 
-    let dSLo = cast #bit(Simd.S16x8, Simd.widenLow(dBytes)) - 128
-    let dSHi = cast #bit(Simd.S16x8, Simd.widenHigh(dBytes)) - 128
-    let eSLo = cast #bit(Simd.S16x8, Simd.widenLow(eBytes)) - 128
-    let eSHi = cast #bit(Simd.S16x8, Simd.widenHigh(eBytes)) - 128
+    let dW = cast #bit(Simd.S16x16, Simd.widen(dBytes)) - 128
+    let eW = cast #bit(Simd.S16x16, Simd.widen(eBytes)) - 128
+    let dA = Simd.widenLow(dW)
+    let dB = Simd.widenHigh(dW)
+    let eA = Simd.widenLow(eW)
+    let eB = Simd.widenHigh(eW)
 
-    let d0 = Simd.widenLow(dSLo)
-    let d1 = Simd.widenHigh(dSLo)
-    let d2 = Simd.widenLow(dSHi)
-    let d3 = Simd.widenHigh(dSHi)
-    let e0 = Simd.widenLow(eSLo)
-    let e1 = Simd.widenHigh(eSLo)
-    let e2 = Simd.widenLow(eSHi)
-    let e3 = Simd.widenHigh(eSHi)
-
-    let r8 = Simd.packUnsigned(Simd.packSigned((y0 + e0 * factors.redCr + 128) >> 8, (y1 + e1 * factors.redCr + 128) >> 8),
-                               Simd.packSigned((y2 + e2 * factors.redCr + 128) >> 8, (y3 + e3 * factors.redCr + 128) >> 8))
-    let g8 = Simd.packUnsigned(Simd.packSigned((y0 + d0 * factors.greenCb + e0 * factors.greenCr + 128) >> 8, (y1 + d1 * factors.greenCb + e1 * factors.greenCr + 128) >> 8),
-                               Simd.packSigned((y2 + d2 * factors.greenCb + e2 * factors.greenCr + 128) >> 8, (y3 + d3 * factors.greenCb + e3 * factors.greenCr + 128) >> 8))
-    let b8 = Simd.packUnsigned(Simd.packSigned((y0 + d0 * factors.blueCb + 128) >> 8, (y1 + d1 * factors.blueCb + 128) >> 8),
-                               Simd.packSigned((y2 + d2 * factors.blueCb + 128) >> 8, (y3 + d3 * factors.blueCb + 128) >> 8))
+    let r8 = Simd.packUnsigned(Simd.packSigned((yA + eA * factors.redCr + 128) >> 8, (yB + eB * factors.redCr + 128) >> 8))
+    let g8 = Simd.packUnsigned(Simd.packSigned((yA + dA * factors.greenCb + eA * factors.greenCr + 128) >> 8, (yB + dB * factors.greenCb + eB * factors.greenCr + 128) >> 8))
+    let b8 = Simd.packUnsigned(Simd.packSigned((yA + dA * factors.blueCb + 128) >> 8, (yB + dB * factors.blueCb + 128) >> 8))
 
     storeYuvRgb48(destination, r8, g8, b8)
 }

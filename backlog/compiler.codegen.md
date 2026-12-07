@@ -237,13 +237,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the opt-out is measured on a Release PE as well as ELF, while the default retains runtime
   frames.
 
-### compiler.codegen.019 — 256-bit vectors are not expressible
+### compiler.codegen.019 — 256-bit vectors lack dynamic type information and a module-boundary fixture
 
-- Next: extend the type constructor to 32-byte geometry (`#simd [32] u8`, `#simd [8] f32`) gated
-  on AVX2, with YMM registers, 32-byte spills/constants/alignment, operators, intrinsics, arguments,
-  returns, type information, cross-module exports, and matching `Math.Simd` aliases.
-- Done when: every supported 32-byte shape compiles and runs, crosses a module boundary, and
-  128-bit code generation remains byte-identical when the wider path is not selected.
+- Landed: every 32-byte `#simd` shape compiles and runs on YMM registers, with operators,
+  intrinsics, arguments, returns, spills, constants and the `Math.Simd` wide aliases; lane-moving
+  operations work per 16-byte half. A register-cycle exchange now moves all 32 bytes. 128-bit
+  code generation is unchanged on the hot video kernels.
+- Next: boxing a `#simd` value into `any` yields a kind that differs from `#typeof` of the same
+  shape, and a 32-byte vector reports 16 bytes there; give both widths their own type information.
+  Add a fixture that calls a non-inline function taking and returning a 32-byte vector across a
+  module boundary. `#alignof` of a 32-byte shape is 16, and wide moves are unaligned; decide whether
+  32-byte alignment pays for its padding.
+- Done when: a boxed 32-byte vector reports its own shape and size, the cross-module fixture
+  passes in JIT and native builds, and the alignment decision is recorded.
 - Related: platform.portability.103, compiler.codegen.023.
 
 ### compiler.codegen.020 — 512-bit vectors and AVX-512 masks have no representation

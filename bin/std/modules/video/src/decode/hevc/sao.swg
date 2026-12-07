@@ -31,6 +31,8 @@ private func signOf(value: s32)->s32
 // comparisons carry the whole answer and the subtraction the clause writes never runs.
 #[Swag.Inline]
 private func signOfDifference(centre, other: Simd.S16x8)->Simd.S16x8 => cast #bit(Simd.S16x8, (other > centre)) - cast #bit(Simd.S16x8, (centre > other))
+#[Swag.Inline]
+private func signOfDifference(centre, other: Simd.S16x16)->Simd.S16x16 => cast #bit(Simd.S16x16, (other > centre)) - cast #bit(Simd.S16x16, (centre > other))
 
 // Each offset is a signed word. The two bytes of a shuffle index select
 // the word's low and high byte without narrowing the offset.
@@ -39,6 +41,14 @@ private func lookupSaoOffsets(table: Simd.U8x16, entries: Simd.S16x8)->Simd.S16x
 {
     let indices = entries * Simd.splat(0x0202_s16) + Simd.splat(0x0100_s16)
     return cast #bit(Simd.S16x8, Simd.shuffle(table, cast #bit(Simd.U8x16, indices)))
+}
+
+// The wide shuffle selects within each half, so the table holds the same offsets in both.
+#[Swag.Inline]
+private func lookupSaoOffsets(table: Simd.U8x32, entries: Simd.S16x16)->Simd.S16x16
+{
+    let indices = entries * Simd.splatWide(0x0202_s16) + Simd.splatWide(0x0100_s16)
+    return cast #bit(Simd.S16x16, Simd.shuffle(table, cast #bit(Simd.U8x32, indices)))
 }
 
 // Table 8-13: the two neighbours each edge offset class compares a sample against.
@@ -416,12 +426,30 @@ impl Decoder
                              0_s16, 0, 0, 0]
             let table = cast #bit(Simd.U8x16, offsets)
 
+            let zerosWide     = Simd.splatWide(0_s16)
+            let lastEntryWide = Simd.splatWide(7_s16)
+            let masksWide     = Simd.splatWide(31_s16)
+            let maximaWide    = Simd.splatWide(cast(s16, maximum))
+            let positionsWide = Simd.splatWide(cast(s16, parameters.bandPosition[component]))
+            let tableWide     = Simd.join(table, table)
+
             for row in height
             {
                 let line   = origin + cast(u64, (y0 + row)) * stride + cast(u64, x0)
                 var column = 0_s32
 
-                while column + 8 <= width
+                while column + 16 <= width
+                {
+                    let samples = Simd.loadWide(ref source[line + cast(u64, column)])
+                    let bands   = (cast #bit(Simd.S16x16, (samples >> shift)) - positionsWide) & masksWide
+                    let offset  = lookupSaoOffsets(tableWide, Math.min(bands, lastEntryWide))
+
+                    let values = cast #bit(Simd.S16x16, samples) + offset
+                    Simd.store(ref destination[line + cast(u64, column)], cast #bit(Simd.U16x16, Math.max(Math.min(values, maximaWide), zerosWide)))
+                    column += 16
+                }
+
+                if column + 8 <= width
                 {
                     let samples = Simd.load(ref source[line + cast(u64, column)])
                     let bands   = (cast #bit(Simd.S16x8, (samples >> shift)) - positions) & masks
@@ -508,6 +536,11 @@ impl Decoder
                        parameters.offsets[component, 3], parameters.offsets[component, 4], 0, 0, 0]
         let table = cast #bit(Simd.U8x16, offsets)
 
+        let twosWide   = Simd.splatWide(2_s16)
+        let zerosWide  = Simd.splatWide(0_s16)
+        let maximaWide = Simd.splatWide(cast(s16, maximum))
+        let tableWide  = Simd.join(table, table)
+
         for y in yBegin until yEnd
         {
             let centreLine = origin + cast(u64, y) * stride
@@ -515,7 +548,20 @@ impl Decoder
             let secondLine = origin + cast(u64, (y + v1)) * stride
             var x          = xBegin
 
-            while x + 8 <= xEnd
+            while x + 16 <= xEnd
+            {
+                let centre = cast #bit(Simd.S16x16, Simd.loadWide(ref source[centreLine + cast(u64, x)]))
+                let first  = cast #bit(Simd.S16x16, Simd.loadWide(ref source[firstLine + cast(u64, (x + h0))]))
+                let second = cast #bit(Simd.S16x16, Simd.loadWide(ref source[secondLine + cast(u64, (x + h1))]))
+
+                let category = twosWide + signOfDifference(centre, first) + signOfDifference(centre, second)
+                let shift    = lookupSaoOffsets(tableWide, category)
+
+                Simd.store(ref destination[centreLine + cast(u64, x)], cast #bit(Simd.U16x16, Math.max(Math.min(centre + shift, maximaWide), zerosWide)))
+                x += 16
+            }
+
+            if x + 8 <= xEnd
             {
                 let centre = cast #bit(Simd.S16x8, Simd.load(ref source[centreLine + cast(u64, x)]))
                 let first  = cast #bit(Simd.S16x8, Simd.load(ref source[firstLine + cast(u64, (x + h0))]))

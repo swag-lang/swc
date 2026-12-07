@@ -1024,6 +1024,102 @@ impl Slice
         return 0
     }
 
+    // Decodes the magnitude and advances the level node, keeping the arithmetic registers
+    // in the caller's locals so both scan paths can finish the block without a reader round trip.
+    #[Swag.Mixin]
+    private mtd residualCabacMagnitude(absStates: [*] u8, chroma422Dc: bool)
+    {
+        magnitude = 1
+        .binDecisionAt(absStates + cast(u64, CabacTables[CabacLevel1At + node]))
+        if (binState & 1) == 0
+        {
+            node = cast(u64, CabacTables[CabacNodeAt + node])
+        }
+        else
+        {
+            magnitude = 2
+            let gt1Context = chroma422Dc and node == 7 ? 8_u64 : cast(u64, CabacTables[CabacLevelGtAt + node])
+            let gt1State   = absStates + gt1Context
+            node = cast(u64, CabacTables[CabacNodeAt + 8 + node])
+            while magnitude < 15
+            {
+                .binDecisionAt(gt1State)
+                if (binState & 1) == 0
+                {
+                    break
+                }
+
+                magnitude += 1
+            }
+
+            if magnitude >= 15
+            {
+                // Exp-Golomb order zero suffix in bypass bins.
+                var zeros = 0_u32
+                while true
+                {
+                    .binBypass()
+                    if bin == 0 or zeros >= 23
+                    {
+                        break
+                    }
+
+                    zeros += 1
+                }
+
+                var value = 1_u32
+                while zeros > 0
+                {
+                    zeros -= 1
+                    .binBypass()
+                    value = (value << 1) + bin
+                }
+
+                magnitude = cast(s32, value) + 14
+            }
+        }
+    }
+
+    // The scan closed in its first positions, so no dense list of scan indices is needed.
+    #[Swag.NoInline]
+    private func finishResidual8Prefix!{DcOnly: bool}(me, coeffs: [*] s16, scale: [*] const u32, absStates: [*] u8, inputRange, inputLow, prefix: u32)->u32
+    {
+        var range = inputRange
+        var low   = inputLow
+        var bin:       u32
+        var binState:  s64
+        var node:      u64
+        var magnitude: s32
+        var level:     s32
+        var count:     u32
+        #static if DcOnly
+        {
+            .residualCabacMagnitude(absStates, false)
+            .binSign(magnitude)
+            coeffs[0] = dequantLevel(level, scale[0], 6)
+            count     = 1
+        }
+        else
+        {
+            var positions = prefix
+            while positions
+            {
+                // The highest remaining bit is the next coefficient in reverse scan order.
+                let scan = 31 - Swag.leadingZeros(positions)
+                positions ^= 1_u32 << scan
+                .residualCabacMagnitude(absStates, false)
+                .binSign(magnitude)
+                let raster = cast(u64, ResidualOrder[ResidualOrder8x8 + cast(u64, scan)])
+                coeffs[raster] = dequantLevel(level, scale[raster], 6)
+                count += 1
+            }
+        }
+
+        .cabac.range = range
+        .cabac.low   = low
+        return count
+    }
+
     // Decodes one residual block of `MaxCoeffs` coefficients, sections 9.3.3.1.1.9 and 9.3.3.1.3.
     //
     // `cat` is the block category. A block first decodes a coded-block flag against the neighbor
@@ -1074,12 +1170,52 @@ impl Slice
         // Significance map: the scan positions of the coefficients, in scan order. The 8x8
         // categories and the 2x4 chroma DC block map scan positions to their contexts.
         const Chroma422DcContexts = [0_u64, 0, 1, 1, 2, 2, 2]
-        var indices: [64] u8
-        var count      = 0_u32
         let sigStates  = .cabac.contexts.buffer + cast(u64, CabacSigBase[cat])
         let lastStates = .cabac.contexts.buffer + cast(u64, CabacLastBase[cat])
         var scan       = 0_u64
-        var foundLast  = false
+        const PrefixCount = 3_u64
+        var prefix: u32
+        #static if MaxCoeffs == 64 and not IsDc
+        {
+            // Table 9-43 starts with significance contexts 0, 1, 2 and last contexts 0, 1, 1.
+            for position in PrefixCount
+            {
+                .binDecisionAt(sigStates + position)
+                if (binState & 1) != 0
+                {
+                    prefix |= 1_u32 << cast(u32, position)
+                    .binDecisionAt(lastStates + (position == 0 ? 0_u64 : 1_u64))
+                    if (binState & 1) != 0
+                    {
+                        let prefixAbsStates = .cabac.contexts.buffer + cast(u64, CabacAbsBase[cat])
+                        if prefix == 1
+                        {
+                            return .finishResidual8Prefix!{true}(coeffs, unwrap scale, prefixAbsStates, range, low, prefix)
+                        }
+
+                        return .finishResidual8Prefix!{false}(coeffs, unwrap scale, prefixAbsStates, range, low, prefix)
+                    }
+                }
+            }
+
+            scan = PrefixCount
+        }
+
+        var indices: [64] u8
+        var count     = 0_u32
+        var foundLast = false
+        #static if MaxCoeffs == 64 and not IsDc
+        {
+            for position in PrefixCount
+            {
+                if (prefix & (1_u32 << cast(u32, position))) != 0
+                {
+                    indices[count] = cast(u8, position)
+                    count += 1
+                }
+            }
+        }
+
         while scan < MaxCoeffs - 1
         {
             let context = MaxCoeffs == 8 ? Chroma422DcContexts[scan] : scan
@@ -1115,56 +1251,9 @@ impl Slice
         while remaining > 0
         {
             remaining -= 1
-            let position  = cast(u64, indices[remaining])
-            var magnitude = 1_s32
-            .binDecisionAt(absStates + cast(u64, CabacTables[CabacLevel1At + node]))
-            if (binState & 1) == 0
-            {
-                node = cast(u64, CabacTables[CabacNodeAt + node])
-            }
-            else
-            {
-                magnitude = 2
-                let gt1Context = MaxCoeffs == 8 and node == 7 ? 8_u64 : cast(u64, CabacTables[CabacLevelGtAt + node])
-                let gt1State   = absStates + gt1Context
-                node = cast(u64, CabacTables[CabacNodeAt + 8 + node])
-                while magnitude < 15
-                {
-                    .binDecisionAt(gt1State)
-                    if (binState & 1) == 0
-                    {
-                        break
-                    }
-
-                    magnitude += 1
-                }
-
-                if magnitude >= 15
-                {
-                    // Exp-Golomb order zero suffix in bypass bins.
-                    var zeros = 0_u32
-                    while true
-                    {
-                        .binBypass()
-                        if bin == 0 or zeros >= 23
-                        {
-                            break
-                        }
-
-                        zeros += 1
-                    }
-
-                    var value = 1_u32
-                    while zeros > 0
-                    {
-                        zeros -= 1
-                        .binBypass()
-                        value = (value << 1) + bin
-                    }
-
-                    magnitude = cast(s32, value) + 14
-                }
-            }
+            let position = cast(u64, indices[remaining])
+            var magnitude: s32
+            .residualCabacMagnitude(absStates, MaxCoeffs == 8)
 
             .binSign(magnitude)
             let raster = cast(u64, ResidualOrder[Order + position])

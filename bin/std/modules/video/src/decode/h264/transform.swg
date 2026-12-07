@@ -442,13 +442,45 @@ private func transpose8x8Lanes()
     }
 }
 
+// The SIMD IDCT adds its rounding bias in a signed word lane before either transform pass.
+#[Swag.Inline]
+func idct8DcResidual(dc: s16)->Simd.S16x8 => Simd.splat((dc + #wrap 32_s16) >> 6)
+
+#[Swag.Inline]
+func addIdct8Prediction(prediction: Simd.U8x16, residual: Simd.S16x8)->Simd.U8x16
+{
+    let sum = cast #bit(Simd.S16x8, Simd.widenLow(prediction)) + residual
+    return Simd.packUnsigned(sum, sum)
+}
+
+// Adds a CABAC block whose nonzero count covers the entire 8x8 transform.
+func addCabacResidual8x8(destination: [*] u8, stride: u64, count: u8, block: [*] s16)
+{
+    if count == 0
+    {
+        return
+    }
+
+    if count == 1 and block[0] != 0
+    {
+        let residual = idct8DcResidual(block[0])
+        for row in 8_u64
+        {
+            let predictedRow = destination + row * stride
+            Simd.storeLow8(predictedRow, addIdct8Prediction(Simd.load(predictedRow), residual))
+        }
+
+        return
+    }
+
+    addIdct8x8(destination, stride, block)
+}
+
 // Adds one transformed row to its prediction row and stores the eight clamped samples.
 #[Swag.Inline]
 private func addRow8(destination: [*] u8, row: Simd.S16x8)
 {
-    let pred = cast #bit(Simd.S16x8, Simd.widenLow(Simd.load(destination)))
-    let sum  = pred + (row >> 6)
-    Simd.storeLow8(destination, Simd.packUnsigned(sum, sum))
+    Simd.storeLow8(destination, addIdct8Prediction(Simd.load(destination), row >> 6))
 }
 
 // Adds the inverse 8x8 transform of `block`, stored transposed, to the destination, section

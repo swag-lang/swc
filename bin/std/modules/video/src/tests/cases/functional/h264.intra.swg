@@ -830,3 +830,64 @@ func initializeIntraBuffers(expected, actual: [*] u8)
         }
     }
 }
+
+// A CABAC 8x8 block uses its total nonzero count. Check none, DC, a single
+// non-DC coefficient and mixed residuals over every mode and reference layout.
+#test
+{
+    var expected, actual: [1024] u8
+    const DcValues: [13] s16 = [-32768, -16400, -97, -33, -32, -31, 0, 31, 32, 97, 32735, 32736, 32767]
+    for mode in 9_u32
+    {
+        for mask in 16_u32
+        {
+            let hasLeft     = (mask & 1) != 0
+            let hasTop      = (mask & 2) != 0
+            let hasCorner   = (mask & 4) != 0
+            let hasTopRight = (mask & 8) != 0
+            for sample in 18_u64
+            {
+                var coeffs: [64] s16
+                var count = 0_u8
+                if sample < DcValues.count
+                {
+                    coeffs[0] = DcValues[sample]
+                    count     = coeffs[0] == 0 ? 0 : 1
+                }
+                else
+                {
+                    let ac = sample - DcValues.count
+                    coeffs[1 + ac * 15] = ac & 1 != 0 ? 211 : -317
+                    count = 1
+                    if ac >= 2
+                    {
+                        coeffs[0] = ac == 3 ? 0 : 491
+                        coeffs[9] = -133
+                        count     = ac == 3 ? 2 : 3
+                    }
+                }
+
+                initializeIntraBuffers(expected.buffer, actual.buffer)
+                referenceIntra8x8(mode, expected.buffer + 33, hasLeft, hasTop, hasCorner, hasTopRight)
+                H264.addIdct8x8(expected.buffer + 33, IntraTestStride, coeffs.buffer)
+                H264.reconstructIntra8Cabac(mode, actual.buffer + 33, IntraTestStride, hasLeft, hasTop, hasCorner, hasTopRight, count, coeffs.buffer)
+                Swag.require(Slice.equals(expected, actual))
+            }
+        }
+    }
+}
+
+// Inter prediction can carry arbitrary values in every row before adding the same DC.
+#test
+{
+    var expected, actual: [1024] u8
+    var coeffs: [64] s16
+    for value in [-32768_s32, -33, 0, 1, 32, 32735, 32736, 32767]
+    {
+        initializeIntraBuffers(expected.buffer, actual.buffer)
+        coeffs[0] = cast(s16, value)
+        H264.addIdct8x8(expected.buffer + 33, IntraTestStride, coeffs.buffer)
+        H264.addCabacResidual8x8(actual.buffer + 33, IntraTestStride, value == 0 ? 0 : 1, coeffs.buffer)
+        Swag.require(Slice.equals(expected, actual))
+    }
+}

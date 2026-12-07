@@ -313,12 +313,22 @@ impl Slice
                     hasTopRight = true
                 }
 
-                let mode = cast(u32, mb.intraModes[cast(u64, (qy * 2 * 4 + qx * 2))])
+                let anchor = cast(u64, (qy * 2 * 4 + qx * 2))
+                let mode   = cast(u32, mb.intraModes[anchor])
+                #static if not Bypass
+                {
+                    if .isCabac
+                    {
+                        let block = storage.t8 + cast(u64, quad) * 64
+                        reconstructIntra8Cabac(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, storage.nz[anchor], block)
+                        continue
+                    }
+                }
+
                 intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
 
                 // CAVLC codes an 8x8 block as four interleaved 4x4 ones, so the quadrant
                 // holds coefficients when any of its four cells counted one.
-                let anchor = cast(u64, (qy * 2 * 4 + qx * 2))
                 if (storage.nz[anchor] |
                     storage.nz[anchor + 1] |
                     storage.nz[anchor + 4] |
@@ -542,7 +552,17 @@ impl Slice
                     continue
                 }
 
-                addIdct8x8(frame.pixPlane(plane, mb.mbX * 16 + (quad & 1) * 8, mb.mbY * 16 + (quad >> 1) * 8), stride, storage.t8 + cast(u64, quad) * 64)
+                let dst   = frame.pixPlane(plane, mb.mbX * 16 + (quad & 1) * 8, mb.mbY * 16 + (quad >> 1) * 8)
+                let block = storage.t8 + cast(u64, quad) * 64
+                if .isCabac
+                {
+                    let anchor = cast(u64, ((quad >> 1) * 8 + (quad & 1) * 2))
+                    addCabacResidual8x8(dst, stride, storage.nz[anchor], block)
+                }
+                else
+                {
+                    addIdct8x8(dst, stride, block)
+                }
             }
 
             return

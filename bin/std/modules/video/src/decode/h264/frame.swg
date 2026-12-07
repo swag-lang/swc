@@ -32,6 +32,14 @@ struct ColMotion
     isShort: bool
 }
 
+// Layout of the motion a reference macroblock exports to direct B prediction.
+enum ColMotionKind: u8
+{
+    Blocks
+    Uniform
+    Intra
+}
+
 // One decoded picture: padded planes plus the reference and motion state the rest of the
 // stream needs from it.
 struct Frame
@@ -77,9 +85,8 @@ struct Frame
     colPoc:   Array!{s32}     // Picture order count of the referenced frame.
     colShort: Array!{u8}      // Whether the referenced frame was short-term.
 
-    // A uniform P-skip exports the same co-located motion for all sixteen blocks. Keep it once
-    // per macroblock so the serial entropy path does not write five full grids for still areas.
-    colUniform: Array!{u8}
+    // A single partition exports its motion once. An intra macroblock has no reference.
+    colKind:    Array!{ColMotionKind}
     colMbMv:    Array!{s16}
     colMbRef:   Array!{s8}
     colMbPoc:   Array!{s32}
@@ -128,7 +135,7 @@ impl Frame
             .colShort.resize(blocks)
 
             let macroblocks = cast(u64, mbWidth) * cast(u64, mbHeight)
-            .colUniform.resize(macroblocks)
+            .colKind.resize(macroblocks)
             .colMbMv.resize(macroblocks * 2)
             .colMbRef.resize(macroblocks)
             .colMbPoc.resize(macroblocks)
@@ -266,7 +273,13 @@ impl Frame
     // macroblock from the block took an integer division and a modulo on every direct block.
     mtd const colMotion(mbIndex, blockIndex: u64)->ColMotion
     {
-        if .colUniform[mbIndex] != 0
+        let kind = .colKind[mbIndex]
+        if kind == .Intra
+        {
+            return ColMotion{[0, 0], -1, 0, false}
+        }
+
+        if kind == .Uniform
         {
             return ColMotion{
                 [.colMbMv[mbIndex * 2], .colMbMv[mbIndex * 2 + 1]],

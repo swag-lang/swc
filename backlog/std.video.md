@@ -808,6 +808,21 @@ ms with a maximum per-sample difference of one level.
   coded macroblock. The mixed 32x32 PCM/Intra16 fixture corrects 184 chroma samples and
   matches FFmpeg 9.1 on all three planes at one and two workers. Its following Intra16
   macroblock reconstructs its DC coefficient at QP 40.
+- The 4:2:0 intra filter uses the known internal and boundary strengths when both chroma
+  offsets agree. CABAC 8x8 reconstruction handles zero or DC-only residuals directly,
+  combining horizontal or vertical prediction with the DC addition. Short 8x8 CABAC
+  significance prefixes finish without materializing a dense scan list. Reference pictures
+  publish one motion record per single-partition macroblock and one tag per intra macroblock.
+  Against 8136b00a8d, seven camera 4K brackets at each of one, two and four workers give
+  31.52/23.12, 17.27/12.13 and 10.16/6.91 ms per picture for Swag/FFmpeg 9.1. Swag
+  wins all seven comparisons against its previous binary at each count. Paired elapsed
+  reductions are 11.58%, 10.90% and 4.33% with 1.57%, 3.08% and 6.60% same-binary drift.
+  The four-worker CPU reduction is 8.15% with 5.75% drift. Five one-worker control brackets
+  change elapsed time by -1.78% on Baseline 1080p, -2.83% on High 1080p and +2.26% on the
+  4K fractal, with respective same-binary drift of 15.74%, 2.40% and 3.23%.
+  All 336 pictures across those four clips match FFmpeg at all three worker counts.
+  The 75 focused Release tests pass, including all nine 8x8 intra modes, every reference
+  layout, signed DC rounding limits and a scalar comparison of intra deblocking.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

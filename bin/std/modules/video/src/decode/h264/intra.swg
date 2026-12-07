@@ -267,6 +267,91 @@ private func lowpassBytes(a, b, c: Simd.U8x16)->Simd.U8x16
     return Simd.average(outer, b)
 }
 
+#[Swag.Inline]
+private func intra8TopReferences(above: Simd.U8x16, hasTop, hasTopRight: bool)->Simd.U8x16
+{
+    const Replicate7 = cast(Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7])
+    const LowHalf    = cast(Simd.U8x16, [0xFF_u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0])
+    let missing = Simd.splat(128_u8)
+    let low     = hasTop ? above : missing
+    let high    = hasTopRight ? above : (hasTop ? Simd.shuffle(above, Replicate7) : missing)
+    return Simd.select(LowHalf, low, high)
+}
+
+#[Swag.Inline]
+private func filterIntra8Top(top, first: Simd.U8x16)->Simd.U8x16
+{
+    let previous = Simd.align(first, top, 15)
+    let next     = Simd.align(top, Simd.shuffle(top, Simd.splat(15_u8)), 1)
+    return lowpassBytes(previous, top, next)
+}
+
+// Horizontal and vertical prediction each need just one filtered edge. A DC-only
+// inverse transform adds the same rounded sample to the entire predicted block.
+func predictIntra8AxialDc(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, dc: s16)
+{
+    let corner = hasTopLeft ? (dst - stride - 1)[0] : 128_u8
+    var filtered: Simd.U8x16
+    if mode == IntraVertical
+    {
+        let raw   = intra8TopReferences(Simd.load(dst - stride), hasTop, hasTopRight)
+        let first = Simd.splat(hasTopLeft ? corner : raw[0])
+        filtered = filterIntra8Top(raw, first)
+    }
+    else
+    {
+        var raw = Simd.splat(128_u8)
+        if hasLeft
+        {
+            let edge = dst - 1
+            let low  = Math.make32(edge[3 * stride], edge[2 * stride], edge[stride], edge[0])
+            let high = Math.make32(edge[7 * stride], edge[6 * stride], edge[5 * stride], edge[4 * stride])
+            raw = cast #bit(Simd.U8x16, Simd.splat(Math.make64(high, low)))
+        }
+
+        const Next = cast(Simd.U8x16, [1_u8, 2, 3, 4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7])
+        let first = Simd.splat(hasTopLeft ? corner : raw[0])
+        filtered = lowpassBytes(Simd.align(first, raw, 15), raw, Simd.shuffle(raw, Next))
+    }
+
+    let pixels = addIdct8Prediction(filtered, idct8DcResidual(dc))
+    if mode == IntraVertical
+    {
+        for row in 8_u64
+        {
+            Simd.storeLow8(dst + row * stride, pixels)
+        }
+    }
+    else
+    {
+        var samples: [8] u8
+        Simd.storeLow8(samples.buffer, pixels)
+        for row in 8_u64
+        {
+            Simd.storeLow8(dst + row * stride, Simd.splat(samples[row]))
+        }
+    }
+}
+
+// CABAC repeats the whole 8x8 nonzero count in each of the quadrant's four cells.
+func reconstructIntra8Cabac(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool, count: u8, block: [*] s16)
+{
+    if mode <= IntraHorizontal
+    {
+        let dc = count == 1 ? block[0] : 0_s16
+        predictIntra8AxialDc(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight, dc)
+        if count != 0 and dc == 0
+        {
+            addIdct8x8(dst, stride, block)
+        }
+    }
+    else
+    {
+        intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+        addCabacResidual8x8(dst, stride, count, block)
+    }
+}
+
 // Predicts one 8x8 luma block, sections 8.3.2.2.1 and 8.3.2.2.
 //
 // The references are low-pass filtered first, as every 8x8 mode requires.
@@ -275,8 +360,6 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
     // Raw references. The top row is sixteen bytes: its upper eight repeat the eighth when
     // the top-right block is missing, and a missing side reads 128. The row above the block
     // is always inside the padded plane, so it is loaded whatever is available.
-    const Replicate7 = cast(Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7])
-    const LowHalf    = cast(Simd.U8x16, [0xFF_u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0])
     var rawLeft: [8] s32
     let rawCorner = hasTopLeft ? cast(s32, (dst - stride - 1)[0]) : 128
     for row in 8_u64
@@ -285,10 +368,7 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
     }
 
     let above   = Simd.load(dst - stride)
-    let missing = Simd.splat(128_u8)
-    let low     = hasTop ? above : missing
-    let high    = hasTopRight ? above : (hasTop ? Simd.shuffle(above, Replicate7) : missing)
-    let top     = Simd.select(LowHalf, low, high)
+    let top     = intra8TopReferences(above, hasTop, hasTopRight)
     let rawTop0 = hasTop ? cast(s32, above[0]) : 128
 
     // Filtered references, with the same two-slot lead-in as the 4x4 arrays. The top row
@@ -298,9 +378,7 @@ func intraPredict8x8(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop, hasTo
     var lp: [10] s32
     let corner   = (rawLeft[0] + 2 * rawCorner + rawTop0 + 2) >> 2
     let first    = Simd.splat(cast(u8, (hasTopLeft ? rawCorner : rawTop0)))
-    let previous = Simd.align(first, top, 15)
-    let next     = Simd.align(top, Simd.shuffle(top, Simd.splat(15_u8)), 1)
-    let filtered = lowpassBytes(previous, top, next)
+    let filtered = filterIntra8Top(top, first)
     let words    = Simd.widenLow(filtered)
     let wordsHi  = Simd.widenHigh(filtered)
     Simd.store(tp.buffer + 2, cast #bit(Simd.S32x4, Simd.widenLow(words)))

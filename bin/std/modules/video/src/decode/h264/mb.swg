@@ -2333,53 +2333,27 @@ impl Slice
         }
 
         let frame = unwrap dec.current
-        frame.colUniform[mbIdx] = 0
-
-        // An intra macroblock leaves no motion at all, so like a macroblock with a single motion
-        // it publishes one record for every block, a row at a time.
-        let intra = mb.class != MbClassInter
-        if intra or mb.jobCount == 1
+        if mb.class != MbClassInter
         {
-            let job       = ref mb.firstJob
-            var referenceIndex: s8 = -1
-            var mvX:   s16
-            var mvY:   s16
-            var poc:   s32
-            var short: u8
-            if not intra
-            {
-                let list = job.refIdx[0] >= 0 ? 0_u64 : 1_u64
-                referenceIndex = job.refIdx[list]
-                mvX = job.mv[list, 0]
-                mvY = job.mv[list, 1]
-                if referenceIndex >= 0
-                {
-                    poc   = .refs[list, cast(u64, referenceIndex)].poc
-                    short = .refs[list, cast(u64, referenceIndex)].isLong ? 0 : 1
-                }
-            }
-
-            // One motion for the whole macroblock: every row of the four arrays is the same
-            // word or vector, so a row goes out in one store each.
-            let refWord   = cast(u32, cast #bit(u8, referenceIndex)) * 0x01010101
-            let shortWord = cast(u32, short) * 0x01010101
-            let mvRow     = Simd.splat(cast(u32, cast #bit (u16, mvX)) | (cast(u32, cast #bit (u16, mvY)) << 16))
-            let pocRow    = Simd.splat(poc)
-            let colRef    = frame.colRef.storage()
-            let colShort  = frame.colShort.storage()
-            let colMv     = cast([*] u32, frame.colMv.storage())
-            let colPoc    = frame.colPoc.storage()
-            for row in 4_u64
-            {
-                let index = firstBlock + row * rowStep
-                cast([*] u32, (colRef + index))[0]   = refWord
-                cast([*] u32, (colShort + index))[0] = shortWord
-                Simd.store(colMv + index, mvRow)
-                Simd.store(colPoc + index, pocRow)
-            }
-
+            frame.colKind[mbIdx] = .Intra
             return
         }
+
+        if mb.jobCount == 1
+        {
+            let job  = ref mb.firstJob
+            let list = job.refIdx[0] >= 0 ? 0_u64 : 1_u64
+            let referenceIndex = job.refIdx[list]
+            frame.colKind[mbIdx]         = .Uniform
+            frame.colMbMv[mbIdx * 2]     = job.mv[list, 0]
+            frame.colMbMv[mbIdx * 2 + 1] = job.mv[list, 1]
+            frame.colMbRef[mbIdx]        = referenceIndex
+            frame.colMbPoc[mbIdx]        = referenceIndex >= 0 ? .refs[list, cast(u64, referenceIndex)].poc : 0
+            frame.colMbShort[mbIdx]      = referenceIndex >= 0 and not .refs[list, cast(u64, referenceIndex)].isLong ? 1 : 0
+            return
+        }
+
+        frame.colKind[mbIdx] = .Blocks
 
         // Row by row from the first block of each grid row, the arrays read and written through
         // local pointers; a block's vector goes out as one word.
@@ -2460,7 +2434,7 @@ impl Slice
 
         let frame        = unwrap dec.current
         let compactIndex = cast(u64, (mb.mbY * dec.sps.mbWidth + mb.mbX))
-        frame.colUniform[compactIndex]      = 1
+        frame.colKind[compactIndex]         = .Uniform
         frame.colMbMv[compactIndex * 2]     = job.mv[0, 0]
         frame.colMbMv[compactIndex * 2 + 1] = job.mv[0, 1]
         frame.colMbRef[compactIndex]        = referenceIndex

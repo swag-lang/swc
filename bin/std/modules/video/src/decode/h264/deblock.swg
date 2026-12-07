@@ -293,8 +293,14 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         return
     }
 
-    let gw     = sps.mbWidth * 4
     let qIntra = info.class != MbClassInter
+    if qIntra and sps.chromaArrayType == 1 and not distinctChromaQp
+    {
+        deblockIntra420(dec, frame, info, mbIndex, mbX, mbY)
+        return
+    }
+
+    let gw = sps.mbWidth * 4
 
     // Vertical edges: luma columns 0, 4, 8, 12.
     for edge in 4_s32
@@ -621,6 +627,132 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
                     }
                 }
             }
+        }
+    }
+}
+
+private struct IntraThreshold
+{
+    indexA: s32
+    alpha:  s32
+    beta:   s32
+}
+
+#[Swag.Inline]
+private func intraThreshold(qp: s32, info: *const MbInfo)->IntraThreshold
+{
+    let indexA = Math.clamp(qp + cast(s32, info.alphaOffset), 0, 51)
+    let indexB = Math.clamp(qp + cast(s32, info.betaOffset), 0, 51)
+    return {indexA, DeblockAlpha[cast(u64, indexA)], DeblockBeta[cast(u64, indexB)]}
+}
+
+// In an intra macroblock the outer edge carries four and each inner edge carries three
+// on every segment. Both directions also share the same inner thresholds.
+#[Swag.NoInline]
+private func deblockIntra420(dec: *Decoder, frame: *Frame, info: *const MbInfo, mbIndex: u64, mbX, mbY: s32)
+{
+    let qp     = cast(s32, info.qp)
+    let chroma = chromaQpAtLevel(dec, qp)
+    let innerY = intraThreshold(qp, info)
+    let innerC = intraThreshold(chroma, info)
+    var left, top: maybe *const MbInfo
+    if mbX > 0
+    {
+        left = ref dec.mbInfo[mbIndex - 1]
+    }
+
+    if mbY > 0
+    {
+        top = ref dec.mbInfo[mbIndex - cast(u64, dec.sps!.mbWidth)]
+    }
+
+    filterIntra420Direction!{true}(dec, frame, info, left, mbX, mbY, chroma, innerY, innerC)
+    filterIntra420Direction!{false}(dec, frame, info, top, mbX, mbY, chroma, innerY, innerC)
+}
+
+#[Swag.NoInline]
+private func filterIntra420Direction!{Vertical: bool}(dec: *Decoder, frame: *Frame, info: *const MbInfo, neighbor: maybe *const MbInfo, mbX, mbY, chroma: s32, innerY, innerC: IntraThreshold)
+{
+    let luma = frame.pixLuma(mbX * 16, mbY * 16)
+    let step = Vertical ? 1_u64 : frame.strideLuma
+    if neighbor and (info.deblockIdc != 2 or neighbor.sliceId == info.sliceId)
+    {
+        let pQp    = cast(s32, neighbor.qp)
+        let outerY = intraThreshold((pQp + cast(s32, info.qp) + 1) >> 1, info)
+        let outerC = intraThreshold((chromaQpAtLevel(dec, pQp) + chroma + 1) >> 1, info)
+        if outerY.alpha != 0 and outerY.beta != 0
+        {
+            filterIntra420Luma!{Vertical, true}(luma, frame.strideLuma, outerY)
+        }
+
+        if outerC.alpha != 0 and outerC.beta != 0
+        {
+            filterIntra420Chroma!{Vertical, true}(frame, mbX * 8, mbY * 8, outerC)
+        }
+    }
+
+    if innerY.alpha != 0 and innerY.beta != 0
+    {
+        if not info.transform8x8
+        {
+            filterIntra420Luma!{Vertical, false}(luma + 4 * step, frame.strideLuma, innerY)
+        }
+
+        filterIntra420Luma!{Vertical, false}(luma + 8 * step, frame.strideLuma, innerY)
+        if not info.transform8x8
+        {
+            filterIntra420Luma!{Vertical, false}(luma + 12 * step, frame.strideLuma, innerY)
+        }
+    }
+
+    if innerC.alpha != 0 and innerC.beta != 0
+    {
+        filterIntra420Chroma!{Vertical, false}(frame, mbX * 8 + (Vertical ? 4 : 0), mbY * 8 + (Vertical ? 0 : 4), innerC)
+    }
+}
+
+#[Swag.Inline]
+private func filterIntra420Luma!{Vertical: bool, Outer: bool}(pix: [*] u8, stride: u64, thresholds: IntraThreshold)
+{
+    const Strength = Outer ? 4_u32 : 3_u32
+    let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
+    #static if Vertical
+    {
+        filterLumaVertical(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+    }
+    else if Outer
+    {
+        filterLumaStrongHorizontal(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+    }
+    else
+    {
+        filterLumaWeakHorizontal(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+    }
+}
+
+#[Swag.Inline]
+private func filterIntra420Chroma!{Vertical: bool, Outer: bool}(frame: *Frame, x, y: s32, thresholds: IntraThreshold)
+{
+    const Strength = Outer ? 4_u32 : 3_u32
+    let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
+    for plane in 2_u32
+    {
+        let pix = frame.pixChroma(plane, x, y)
+        #static if Vertical and Outer
+        {
+            filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+        }
+        else if Vertical
+        {
+            filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+        }
+        else if Outer
+        {
+            filterChromaStrongHorizontal(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
+        }
+        else
+        {
+            filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
         }
     }
 }
@@ -1123,14 +1255,13 @@ func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const Edge
     }
 }
 
-// Returns the chroma QP of one macroblock, with the blue-difference offset; the two chroma
-// planes filter with the same strength, so one offset serves both.
+// Returns the chroma QP for a macroblock when both planes use the same offset.
 private func chromaQpAt(dec: *Decoder, mbX, mbY: s32)->s32
 {
     return chromaQpAtLevel(dec, cast(s32, dec.mbInfo[cast(u64, (mbY * dec.sps!.mbWidth + mbX))].qp))
 }
 
-// Returns the chroma QP that goes with the luma QP `qp`, with the same offset as [[chromaQpAt]].
+// Maps a luma QP through the selected chroma plane's PPS offset.
 #[Swag.Inline]
 private func chromaQpAtLevel(dec: *Decoder, qp: s32, plane = 0_u32)->s32 => cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[plane], 0, 51))])
 

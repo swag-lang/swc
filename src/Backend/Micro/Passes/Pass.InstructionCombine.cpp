@@ -7,6 +7,7 @@
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
 #include "Backend/Micro/Passes/Pass.SlpVectorize.Internal.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.h"
 #include "Main/TaskContext.h"
 #include "Support/Report/Assert.h"
@@ -332,6 +333,8 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
                         borrowArgs.getOrInsert(reloc.instructionRef.get()) = 4;
                     else if (idRef == leaveBorrowId)
                         borrowArgs.getOrInsert(reloc.instructionRef.get()) = 1;
+                    else if (reloc.targetSymbol->isFunction() && reloc.targetSymbol->cast<SymbolFunction>().isPure() && !reloc.targetSymbol->cast<SymbolFunction>().isForeign())
+                        borrowArgs.getOrInsert(reloc.instructionRef.get()) = K_PURE_CALLEE;
                 }
             }
         }

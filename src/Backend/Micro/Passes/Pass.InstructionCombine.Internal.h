@@ -374,7 +374,10 @@ namespace InstructionCombine
 
     void runStoreToLoadForwarding(Context& ctx);
     void runDeadStoreElimination(Context& ctx);
-    void runDropUnobservedBorrows(Context& ctx, const FlatKeyMap<uint32_t>& borrowArgs);
+    // `borrowArgs` maps a call to the argument count of the borrow registration or release it
+    // is, or to K_PURE_CALLEE when it calls a pure function.
+    constexpr uint32_t K_PURE_CALLEE = UINT32_MAX;
+    void               runDropUnobservedBorrows(Context& ctx, const FlatKeyMap<uint32_t>& borrowArgs);
 }
 
 SWC_END_NAMESPACE();

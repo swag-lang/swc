@@ -302,17 +302,29 @@ is the current scorecard.
   the program in every configuration. Assumed: an explicit `assume` with its `SafetyWhat` class,
   counted. A runtime guard stays what it is today, a diagnostic aid for the assumed and
   not-yet-classified sites; it stops being the thing that makes the code correct.
+- Function contract: `#[Swag.Proven(what)]` turns the named classes on for one function in every
+  configuration and rejects it with `sanity_err_unproven_guard` when a guard of those classes
+  survives the passes; such a function is always lowered at `O2` and never taken from the code
+  cache, so the verdict does not depend on the build. Two proofs it exposed are in place: a
+  register-register compare decides a later compare of the same two values on a dominated path,
+  and an incoming argument copied in the entry block is no longer treated as frame-derived when
+  value-borrow calls take its address. `std/core` built `release-safe` is at 15,961 sites
+  (9,997 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
   counted; a guard without a source location is skipped.
-- Next: prototype a declaration attribute that turns the named classes on for one function and
-  rejects it when a guard of those classes survives the passes, so a proven function carries no
-  guard in any configuration. Then add a per-module budget in the build configuration that a
-  build may not exceed, and name the missing fact for the two largest classes.
-- Done when: a function or module can require zero residual guards of a class and be rejected
-  otherwise, the report covers every class, and the reference states the three states. No
-  instruction is added to a guard-free build.
+- Limits of the contract: a `#[Swag.Safety(what, false)]` scope inside a proven function emits no
+  guard and so satisfies it vacuously; a callee that is not inlined is outside it; a bound tested
+  as `if values.count <= index` is not followed, because the load of `count` is folded into a
+  memory compare before the later load can be recognized as the same value, while
+  `if index >= values.count` is.
+- Next: reject or count a safety opt-out inside a proven function. Keep the memory operand of a
+  compare visible to the implied-branch proof. Add a per-module budget in the build configuration
+  that a build may not exceed, and name the missing fact for the two largest classes.
+- Done when: a module can require zero residual guards of a class and be rejected otherwise, the
+  function contract has no vacuous case, the report covers every class, and the reference states
+  the three states. No instruction is added to a guard-free build.
 - Related: compiler.safety.008, compiler.safety.030, compiler.safety.034.
 
 ### compiler.safety.037 — Value-argument stability is guarded at run time instead of proven at the call
@@ -333,9 +345,19 @@ is the current scorecard.
   header rules out for fixes; here it replaces an unsound read, so decide it explicitly rather
   than by default. Indirect calls, interfaces and foreign callees need a summary or take the
   unproven path.
-- Next: extend the summary with a written-storage set (parameters, receiver fields, globals,
-  unknown). Count, over `bin/std` and `aoc2024`, how many value-argument sites are proven
-  disjoint, to size the unproven remainder before choosing its policy.
+- Measured: the registration is emitted by the callee, and instruction combining already drops
+  it when the function calls nothing but the registration and the panic reports and keeps no
+  write check. Extending that rule to calls of pure functions (assign own locals only, call pure
+  functions only) removes 11 of the 9,997 sites of `std/core`: pure functions are small and
+  already inlined. A callee-side fact about what the function calls does not reach the bulk; the
+  remainder needs the fact the caller holds, which storage it passed.
+- Next: move the registration of an unproven site from the callee's entry to the call, so the
+  caller decides. A site is proven when the argument's storage is a temporary or a local whose
+  address reaches no other argument, global or stored pointer; inlined bindings already carry
+  that as `valueBorrowFreshStorage`. Count, over `bin/std` and `aoc2024`, how many value-argument
+  sites are proven that way, to size the unproven remainder before choosing its policy. Calls
+  entering from foreign code lose the callee-side registration: decide whether an exported
+  function keeps it.
 - Done when: a value argument is either proven stable or copied, in every configuration, the
   `.ValueBorrow` registry is no longer needed for sites the compiler classified, and the
   reference states the rule beside the borrow rules.

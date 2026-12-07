@@ -663,6 +663,9 @@ namespace InstructionCombine
     // of them while its borrows are open, so it registers none: a function reading the string or
     // the struct it received by value no longer pays for the registry on every call. Writes from
     // other threads are not the guard's to detect.
+    //
+    // A pure callee is such a function by construction: it assigns its own locals only and calls
+    // nothing but pure functions, so a call to it observes no borrow either.
     void runDropUnobservedBorrows(Context& ctx, const FlatKeyMap<uint32_t>& borrowArgs)
     {
         if (borrowArgs.empty() || !ctx.builder || !ctx.passContext || !ctx.passContext->taskContext || !ctx.passContext->taskContext->hasCompiler())
@@ -681,7 +684,10 @@ namespace InstructionCombine
         {
             if (!MicroInstr::info(it->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
                 continue;
-            if (const uint32_t* argCount = borrowArgs.find(it.current.get()); argCount && it->compilerSafetyCall)
+            const uint32_t* argCount = borrowArgs.find(it.current.get());
+            if (argCount && *argCount == K_PURE_CALLEE)
+                continue;
+            if (argCount && it->compilerSafetyCall)
                 borrowCalls.push_back({it.current, *argCount});
             else if (!ctx.isReportCall(it.current))
                 return;

@@ -16,7 +16,9 @@ namespace
 
     // 'readAt' indexes with a value nothing bounds, so its guard stays. 'sumAll' indexes a fixed
     // array with its own loop counter, which the compiler proves. Each function turns its own
-    // guard on, so the outcome does not depend on the build configuration.
+    // guard on, so the outcome does not depend on the build configuration. A struct received by
+    // value registers a borrow that only a callee able to write can observe: 'half' is pure, so
+    // 'viaPure' registers nothing, while 'bump' writes a global and 'viaWriter' keeps its borrow.
     constexpr std::string_view GUARD_REPORT_SOURCE = R"(#global private
 
 #[Swag.Safety(.BoundCheck, true)]
@@ -37,8 +39,37 @@ func sumAll(values: [4] s32)->s32
 #[Swag.Safety(.Overflow, true)]
 func addOne(value: s32)->s32 => value + 1
 
+struct Quad
+{
+    a, b, c, d: s64
+}
+
+var counter: s64
+
+#[Swag.NoInline]
+func half(value: s64)->s64 => value / 2
+
+#[Swag.NoInline]
+func bump()
+{
+    counter += 1
+}
+
+#[Swag.Safety(.ValueBorrow, true)]
+func viaPure(quad: Quad)->s64 => half(quad.a) + quad.d
+
+#[Swag.Safety(.ValueBorrow, true)]
+func viaWriter(quad: Quad)->s64
+{
+    bump()
+    return quad.a + quad.d
+}
+
 #run
 {
+    let quad = Quad{8, 2, 3, 4}
+    Swag.assert(viaPure(quad) == 8)
+    Swag.assert(viaWriter(quad) == 12)
     let values = [1, 2, 3, 4]
     Swag.assert(readAt(values, 2) == 3)
     Swag.assert(sumAll(values) == 10)
@@ -116,6 +147,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         !listsGuard(sites.output, "bound-check", "readAt") ||
         !listsGuard(sites.output, "overflow", "addOne") ||
         listsGuard(sites.output, "bound-check", "sumAll") ||
+        !listsGuard(sites.output, "value-borrow", "viaWriter") ||
+        listsGuard(sites.output, "value-borrow", "viaPure") ||
         sites.output.find("guard_report.swg:4:") == std::string::npos ||
         sites.output.find("Runtime guards:") == std::string::npos)
     {
@@ -130,7 +163,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         (totals.process != Os::ProcessRunResult::Ok || totals.exitCode != 0 ||
          totals.output.find("guard[") != std::string::npos ||
          totals.output.find("  bound-check: ") == std::string::npos ||
-         totals.output.find("  overflow: ") == std::string::npos))
+         totals.output.find("  overflow: ") == std::string::npos ||
+         totals.output.find("  value-borrow: ") == std::string::npos))
     {
         std::println(stderr, "[guard report] {}", totals.output);
         result = Result::Error;

@@ -67,5 +67,10 @@ using Core
     }
 
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(ref image, "commands.pixels.ink")
+    var golden = String.from("commands.pixels.ink")
+    #static if #os == Swag.TargetOs.Linux
+    {
+        golden += ".linux"
+    }
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }

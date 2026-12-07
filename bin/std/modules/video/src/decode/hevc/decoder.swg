@@ -104,9 +104,20 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
-    monochromeStillOnly: bool     // HEIF items accept monochrome as an independently coded still.
-    lumaOnly: bool     // An independently coded opacity item only needs its luma samples.
-    allowIdentityMatrix: bool     // The HEIF output can interpret GBR planes without YCbCr conversion.
+
+    // Set by a stream that decodes several pictures at once. A picture then filters and
+    // publishes its rows as it decodes them, and the pictures that predict from it wait for
+    // the rows they read rather than for the whole picture.
+    publishRowProgress:  bool
+    rowFiltering:        bool         // The open picture is being filtered row by row.
+    filteredRows:        u32          // Coding tree block rows deblocked so far.
+    offsetRows:          u32          // Coding tree block rows whose sample offsets are applied.
+    extendedLines:       u32          // Luma lines whose side padding is written.
+    collocatedRows:      u32          // Rows of the collocated motion grid stored so far.
+    offsetRowActive:     [3] bool     // Whether the last row applied offsets to each component.
+    monochromeStillOnly: bool         // HEIF items accept monochrome as an independently coded still.
+    lumaOnly:            bool         // An independently coded opacity item only needs its luma samples.
+    allowIdentityMatrix: bool         // The HEIF output can interpret GBR planes without YCbCr conversion.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  maybe [*] Decoder

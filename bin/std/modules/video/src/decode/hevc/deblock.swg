@@ -164,6 +164,42 @@ impl Decoder
         .filterEdges(vertical: false)
     }
 
+    // Filters the edges of one coding tree block row, the vertical ones first.
+    //
+    // The horizontal edge at the top of the row also changes the last lines of the row above,
+    // whose vertical edges were filtered with that row.
+    mtd deblockCtbRow(row: u32)
+    {
+        let sps   = unwrap .activeSps
+        let first = row << sps.ctbLog2Size
+        let end   = Math.min(first + sps.ctbSize, sps.height)
+        var y     = first
+        while y < end
+        {
+            var x = 0_u32
+            while x < sps.width
+            {
+                .filterBlockEdge(cast(s32, x), cast(s32, y), true)
+                x += 8
+            }
+
+            y += 4
+        }
+
+        y = first
+        while y < end
+        {
+            var x = 0_u32
+            while x < sps.width
+            {
+                .filterBlockEdge(cast(s32, x), cast(s32, y), false)
+                x += 4
+            }
+
+            y += 8
+        }
+    }
+
     // Filters every edge of one direction, clause 8.7.2.3.
     private mtd filterEdges(vertical: bool)
     {

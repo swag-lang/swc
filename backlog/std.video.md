@@ -551,22 +551,20 @@ ms with a maximum per-sample difference of one level.
   instruction count but raises the sampled share of residual parsing from 14.8% to 16.4%.
   Reject it. Interpolation is about 24% of that profile and works on 16-bit samples even
   for 8-bit streams, which halves the samples per 128-bit vector against a byte-lane filter.
-- Evidence: on four cores with Release 1186 on Linux, a 1080p Main stream without wavefront
-  rows takes 8.0 ms per picture against 2.8 ms for FFmpeg 6.1, and the same content with
-  wavefront rows 5.7 against 3.0 ms; serial time is 1.3 times FFmpeg's. Every picture waits
-  in `awaitReferencePictures` for its references to be complete, filters included, so the
-  P pictures of a stream decode one after another and frame lanes only overlap the B
-  pictures between them. Forcing one lane instead of three leaves a wavefront stream at
-  the same time. Deblocking and sample adaptive offset run on the whole picture after its
-  last block, and the offset pass swaps whole planes, so no row is final before the end.
+- Landed: a stream with several frame lanes decodes each picture on its lane, deblocks a
+  coding tree block row once the row below is decoded, applies its sample offsets one row
+  later from retained deblocked lines, and publishes the rows as they become final. Inter
+  prediction and collocated motion wait for the rows they read, where every picture used
+  to wait for its whole references, filters included. Wavefront pictures decode the same
+  way in such a stream, and the stream runs two lanes more than the job workers. On four
+  cores with Release 1186 on Linux, 1080p Main without wavefront rows goes from 9.0 to
+  4.8 ms per picture and three wavefront clips from 5.9, 12.1 and 11.9 to 4.7, 10.3 and
+  9.9 ms, with the same planes on these and on thirteen encoder variants. FFmpeg 6.1 takes
+  3.3, 3.2, 7.0 and 7.7 ms; serial time is 1.3 times FFmpeg's and unchanged.
 - Experiment: letting the frame thread decode wavefront rows beside the scheduler's
   workers, taking queued rows back from the scheduler, and waking a waiting row every four
   blocks instead of every block changes 1080p wavefront time by -5% on one clip and by
-  nothing on another, within run noise. Processor use stays near 2.9 of 4 cores. Reject it.
-- Next: publish reference progress by coding tree block row, as the H.264 decoder does:
-  filter each row once the row below is decoded, keep the unfiltered samples the offset
-  pass reads in row buffers rather than a swapped plane, and make inter prediction wait for
-  the rows its vectors reach instead of for the whole reference.
+  nothing on another, within run noise. Reject it.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

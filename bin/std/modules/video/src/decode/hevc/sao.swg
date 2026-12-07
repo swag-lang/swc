@@ -238,7 +238,9 @@ impl Decoder
 
         const MinParallelSaoPixels = 1280_u64 * 720
         let rows = cast(u64, sps.heightInCtbs)
-        if rows > 1 and cast(u64, sps.width) * sps.height >= MinParallelSaoPixels and Swag.workerCount() > 1
+        if rows > 1 and
+           cast(u64, sps.width) * sps.height >= MinParallelSaoPixels and
+           Swag.workerCount() > 1
         {
             // Every task reads the immutable deblocked samples, including across this row split.
             let middle  = rows / 2
@@ -253,6 +255,66 @@ impl Decoder
         }
 
         .applySaoRows(active, 0, rows, columns)
+    }
+
+    // Applies the offsets of one coding tree block row in place, once the rows around it are
+    // deblocked.
+    //
+    // The filter reads deblocked samples, including one line of the row above and one of the row
+    // below, and the row above already holds its offsets. The scratch plane keeps the deblocked
+    // lines the picture no longer has: each row copies its own lines and the first line of the
+    // next row there before it is changed, and a row that follows one without offsets copies the
+    // line above as well.
+    mtd applySaoCtbRow(row: u32)
+    {
+        let sps = unwrap .activeSps
+        if not sps.saoEnabled
+        {
+            return
+        }
+
+        let frame      = unwrap .current
+        let columns    = cast(u64, sps.widthInCtbs)
+        let parameters = .sao.storage() + cast(u64, row) * columns
+        let components = frame.chromaWidth ? 3_u32 : 1_u32
+        for component in components
+        {
+            var active = false
+            for rx in columns where parameters[rx].typeIdx[component]
+            {
+                active = true
+                break
+            }
+
+            let wasActive = .offsetRowActive[component]
+            .offsetRowActive[component] = active
+            if not active
+            {
+                continue
+            }
+
+            let plane       = component == 0 ? ref frame.luma : component == 1 ? ref frame.chromaB : ref frame.chromaR
+            let scratch     = component == 0 ? ref .saoSource : component == 1 ? ref .saoSourceChromaB : ref .saoSourceChromaR
+            let stride      = component == 0 ? frame.strideLuma : frame.strideChroma
+            let planeWidth  = component == 0 ? sps.width : sps.width / sps.subWidthC
+            let planeHeight = component == 0 ? sps.height : sps.height / sps.subHeightC
+            let ctbHeight   = component == 0 ? sps.ctbSize : sps.ctbSize / sps.subHeightC
+            if scratch.count != plane.count
+            {
+                scratch.resize(plane.count)
+            }
+
+            let top   = row * ctbHeight
+            let first = row and not wasActive ? top - 1 : top
+            let last  = Math.min(top + ctbHeight, planeHeight - 1)
+            let line  = cast(u64, (first + FramePadding)) * stride + cast(u64, FramePadding)
+            for index in cast(u64, (last - first + 1))
+            {
+                Memory.copy(scratch.storage() + line + index * stride, plane.storage() + line + index * stride, cast(u64, planeWidth) * #sizeof(u16))
+            }
+
+            .applySaoRows(1_u32 << component, cast(u64, row), cast(u64, row) + 1, columns)
+        }
     }
 
     private mtd applySaoRows(active: u32, firstRow, endRow, columns: u64)

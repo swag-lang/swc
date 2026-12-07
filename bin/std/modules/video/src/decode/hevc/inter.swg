@@ -101,7 +101,7 @@ impl Decoder
         let selected = Math.min(mergeIdx, header.maxNumMergeCand - 1)
         let needed   = selected + 1
         var candidates: [5] PuMotion
-        var count = .gatherSpatialMergeCandidates(ref candidates[0], xCb, yCb, nCbS, xP, yP, wP, hP, effectivePartIdx, effectivePartMode, needed)
+        var count    = .gatherSpatialMergeCandidates(ref candidates[0], xCb, yCb, nCbS, xP, yP, wP, hP, effectivePartIdx, effectivePartMode, needed)
 
         if count < needed and header.temporalMvpEnabled
         {
@@ -416,6 +416,13 @@ impl Decoder
     private mtd collocatedMotion(collocated: *Frame, x, y: s32, list: u32, refIdx: s32)->TemporalMotion
     {
         var result: #returntype
+
+        // The collocated picture stores the motion of a row before it publishes that row.
+        if .rowFiltering
+        {
+            collocated.waitLines(Math.min(y, cast(s32, collocated.height) - 1))
+        }
+
         let column = collocated.colMotionAt(x, y)
         if not column.predFlags
         {

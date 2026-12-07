@@ -167,8 +167,6 @@ void UseAfterFreeCheck::run(Sanitizer& sanitizer, const SanitizerState& state, c
                 if (!payloadType.isStruct())
                     continue;
                 const SymbolStruct& payloadStruct = payloadType.payloadSymStruct();
-                if (payloadStruct.opDrop() || payloadStruct.hasDynamicStorage())
-                    continue;
 
                 const SymbolVariable* field = nullptr;
                 for (const SymbolVariable* candidate : payloadStruct.fields())
@@ -178,6 +176,18 @@ void UseAfterFreeCheck::run(Sanitizer& sanitizer, const SanitizerState& state, c
                         break;
                     }
                 if (!field)
+                    continue;
+
+                // A type with its own drop can release a field under a condition the summary does
+                // not carry, so its fields are left alone unless the declaration says the field
+                // owns its pointee: 'Swag.Owns' makes a release of it final.
+                if ((payloadStruct.opDrop() || payloadStruct.hasDynamicStorage()) && !field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
+                    continue;
+
+                // The drop of an owner runs on every path, after whatever the program did
+                // to it, and is written to release only what is still held. What it finds
+                // released is its own business, not a second release by the caller.
+                if (payloadStruct.opDrop() == fn)
                     continue;
 
                 SanitizerLocation fieldLocation;

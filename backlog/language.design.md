@@ -574,17 +574,24 @@ buys a proof nothing can infer.
   `addFront` or `addBack` and read after `clear` is rejected. One limit remains in that shape:
   `insertAfter` never assigns `head`, the node reaches the list only through the unmarked
   `next` of another node, and its result stays untracked. A second limit is on the other side:
-  a method releasing one node
-  through the field is summarized as changing the whole owned storage, so a pointer to another
-  node read out of the same list would be reported although it is still valid; no code in the
-  repository does that yet. `ConcatBuffer.firstBucket` is not marked: it also addresses the
+  a method releasing one node through the field is summarized as changing the whole owned
+  storage, so a pointer to another node read out of the same list would be reported although
+  it is still valid; no code in the repository does that yet. `ConcatBuffer.firstBucket` is not marked: it also addresses the
   bucket embedded in the value, which the buffer does not release.
 - Next: decide whether an owned chain is one storage or one storage per node before marking
-  `ListEntry.next`; that decision also settles `insertAfter`.
-  Mark the `Swag.TaskGroup` block list. Let the backend field checks see a
-  marked field of a struct that has its own drop, which they skip today, so a double release
-  and a read after a freed field are reported too. Report an owner dropped without releasing
-  a marked field: no leak diagnostic exists yet.
+  `ListEntry.next`; that decision also settles `insertAfter`. Report an owner dropped without
+  releasing a marked field: no leak diagnostic exists yet. Extend the release checks below to
+  an owner reached through a pointer, and to a method whose release and rewrite of the field
+  are ordered.
+- Release checks: the backend field checks skip a type that has its own drop, because its
+  methods release under conditions a summary does not carry. A marked field is exempt from
+  that skip. A method that frees it and neither clears nor rewrites it marks the field
+  released in a caller that holds the owner in its frame: a second release is
+  `sanity_err_double_free` and a read through the field is `sanity_err_use_after_free`
+  ([owns_release.swg](../bin/unittests/sanity/owns_release.swg)). The owner's own drop is
+  never counted as a second release, and a method that writes the field at all is trusted to
+  have left it valid, since the summary keeps a release and a write without their order.
+  `Swag.TaskGroup.blocks` is marked.
 - Done when: a child reached only through a marked pointer is visible to use-after-free,
   double-release and escape analysis, the chain containers of `core` are marked, and the
   unmarked back-reference case stays silent.

@@ -2455,6 +2455,12 @@ namespace
                                         callerFn->addReallocatesParamField(i, *reallocatedField);
                                     else
                                         callerFn->addReallocatesParam(i);
+
+                                    // An owning pointer names one allocation, where a buffer
+                                    // is regrown in place: its release is also the fate of the
+                                    // field, which a second release or a later read must see.
+                                    if (reallocatedField && reallocatedField->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
+                                        callerFn->addFreedParamField(i, reallocatedField->name(sema.ctx()));
                                 }
                             }
                         }

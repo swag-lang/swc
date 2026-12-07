@@ -1851,6 +1851,15 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 info.originSlotBits       = static_cast<uint8_t>(std::min(loadBits, 128u));
                 info.hasPointerOriginSlot = true;
                 info.pointerOriginSlot    = slot;
+
+                // A released owning field sits in an object callees were handed, whose
+                // slots are no stable name for a copy: the value itself carries the fact.
+                if (const auto released = state.freedPtrSlots.find(slot); released != state.freedPtrSlots.end() && loadBits == 64 && frameObjectReachable(state, slot))
+                {
+                    info.releasedPointer = true;
+                    info.releasedOrigin  = released->second;
+                }
+
                 if (const auto alias = state.aliasPtrLocations.find(slot); alias != state.aliasPtrLocations.end())
                 {
                     info.hasOriginLocation = true;
@@ -2134,6 +2143,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
         SmallVector<int64_t>           newlyFreed;
         SmallVector<MicroReg>          newlyFreedRegs;
         SmallVector<SanitizerLocation> newlyFreedLocations;
+        SmallVector<int64_t>           newlyFreedOwnedFields;
         const auto*                    calleeFn  = transferCallTarget_ ? transferCallTarget_->safeCast<SymbolFunction>() : nullptr;
         const uint64_t                 freesMask = calleeFn ? calleeFn->freesParamsMask() : 0;
         if (freesMask && ops)
@@ -2193,10 +2203,8 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     const TypeInfo& payloadType = ctx().typeMgr().unwrapAliasEnumTypeOrSelf(ctx(), paramType.payloadTypeRef());
                     if (!payloadType.isStruct())
                         continue;
-                    const SymbolStruct& payloadStruct = payloadType.payloadSymStruct();
-                    if (payloadStruct.opDrop() || payloadStruct.hasDynamicStorage())
-                        continue;
-                    const SymbolVariable* field = nullptr;
+                    const SymbolStruct&   payloadStruct = payloadType.payloadSymStruct();
+                    const SymbolVariable* field         = nullptr;
                     for (const SymbolVariable* candidate : payloadStruct.fields())
                     {
                         if (candidate && candidate->name(ctx()) == effect.fieldName)
@@ -2206,6 +2214,12 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                         }
                     }
                     if (!field)
+                        continue;
+
+                    // A type with its own drop can release a field under a condition the summary does
+                    // not carry, so its fields are left alone unless the declaration says the field
+                    // owns its pointee: 'Swag.Owns' makes a release of it final.
+                    if ((payloadStruct.opDrop() || payloadStruct.hasDynamicStorage()) && !field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
                         continue;
 
                     if (argInfo->value.isStackAddr())
@@ -2255,9 +2269,21 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     for (const auto& [slot, location] : state.aliasPtrLocations)
                         if (location == fieldLocation)
                             appendAliasClass(newlyFreed, state, slot);
-                    if (!calleeFn->hasResetParamField(effect.paramIndex, effect.fieldName))
+                    // A method of a type with a drop commonly releases through a helper and
+                    // then clears or refills the field itself. Its summary keeps the release
+                    // and the write without their order, so the field is left alone.
+                    const bool ownerRewrites = (payloadStruct.opDrop() || payloadStruct.hasDynamicStorage()) &&
+                                               calleeFn->hasPossiblyWrittenParamField(effect.paramIndex, effect.fieldName);
+                    if (!ownerRewrites && !calleeFn->hasResetParamField(effect.paramIndex, effect.fieldName))
                     {
                         newlyFreedLocations.push_back(fieldLocation);
+
+                        // The field of an owner in this frame is a slot the caller reads
+                        // directly. A callee handed the owner could have refilled it, which
+                        // is why its slots are otherwise left alone; a summary that frees an
+                        // owning field and neither writes nor resets it says it did not.
+                        if (argInfo->value.isStackAddr() && field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
+                            newlyFreedOwnedFields.push_back(fieldLocation.slot + fieldLocation.offset);
                     }
                 }
             };
@@ -2484,6 +2510,12 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             const LocalSlotExtent* extent = findLocalSlot(slot);
             if (extent && std::ranges::find(addressedByCallee, extent->start) != addressedByCallee.end())
                 continue;
+            state.freedPtrSlots.insertOrAssign(slot, inst.debugSourceInfo.sourceCodeRef);
+            state.maybeFreedPtrSlots.insertOrAssign(slot, inst.debugSourceInfo.sourceCodeRef);
+        }
+
+        for (const int64_t slot : newlyFreedOwnedFields)
+        {
             state.freedPtrSlots.insertOrAssign(slot, inst.debugSourceInfo.sourceCodeRef);
             state.maybeFreedPtrSlots.insertOrAssign(slot, inst.debugSourceInfo.sourceCodeRef);
         }

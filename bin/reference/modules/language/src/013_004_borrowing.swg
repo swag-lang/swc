@@ -235,6 +235,17 @@ let leaf = tree.plant(7)    // 'plant' stores the new node in 'root' and returns
 tree.clear()                // Error: 'leaf' is part of what the tree owns
 Console.print(leaf.value)
 ```
+
+The mark also makes a release final. A method that frees the pointee and leaves the
+pointer in the field has released that field for its callers: freeing it again, or
+reading through it, is an error. A method that clears or refills the field after
+releasing it leaves nothing behind, and the drop of the owner is never counted as a
+second release.
+
+```swag
+box.giveUp()                // Frees 'item' and leaves the field as it was
+box.giveUp()                // Error: 'item' is already released
+```
 */
 
 /**

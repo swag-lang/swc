@@ -1029,7 +1029,7 @@ impl Slice
 
         let inter = .header.type != SliceTypeI
         let colocated: maybe *Frame = PublishRows and .header.type == SliceTypeB ? .refs[1, 0].frame : null
-        var colocatedReadyRows = colocated ? 0 : Swag.S32.Max
+        var colocatedReadyRows      = colocated ? 0 : Swag.S32.Max
         .publishMetadataRows = PublishRows
         while true
         {
@@ -2232,6 +2232,34 @@ impl Slice
     mtd const bSubIndex(mb: *Mb, quad: s32)->u64 => cast(u64, mb.subType[quad])
 
     // Writes the completed macroblock's summary for its neighbors and the filter.
+    // Classifies how finely the motion regions cut an inter macroblock.
+    //
+    // The regions tile the macroblock, so none narrower or shorter than eight samples means
+    // every quadrant lies inside one of them.
+    mtd innerMotionOf(mb: *Mb)->u8
+    {
+        if mb.class != MbClassInter
+        {
+            return InnerMotionBlock
+        }
+
+        if mb.jobCount == 1
+        {
+            return InnerMotionWhole
+        }
+
+        for index in mb.jobCount
+        {
+            let job = .jobAt(mb, index)
+            if job.width < 8 or job.height < 8
+            {
+                return InnerMotionBlock
+            }
+        }
+
+        return InnerMotionQuadrant
+    }
+
     mtd bookkeepMb(mb: *Mb)
     {
         let dec  = unwrap .dec
@@ -2249,6 +2277,7 @@ impl Slice
         info.alphaOffset  = cast(s8, .header.alphaOffset)
         info.betaOffset   = cast(s8, .header.betaOffset)
         info.uniform      = mb.class == MbClassInter and mb.jobCount == 1 and mb.cbpLuma == 0
+        info.innerMotion  = .innerMotionOf(mb)
 
         if mb.skipped and .header.type == SliceTypeP
         {

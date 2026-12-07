@@ -39,7 +39,16 @@ struct MbInfo
     // coefficients and one motion over its whole grid has strength zero on every inner edge,
     // and one strength for a whole edge against another uniform macroblock.
     uniform: bool
+
+    // How finely the motion of an inter macroblock is cut, for the strengths of its inner edges:
+    // two sides of an edge that share one motion region differ only by their coefficients.
+    innerMotion: u8
 }
+
+// The values of `MbInfo.innerMotion`.
+const InnerMotionWhole    = 0_u8     // One motion over the macroblock.
+const InnerMotionQuadrant = 1_u8     // One motion over each 8x8 quadrant.
+const InnerMotionBlock    = 2_u8     // Finer than a quadrant, or not an inter macroblock.
 
 // The most pictures one picture can reference, which is what the frame pool holds.
 const MaxReferenceIdentities = 64

@@ -222,6 +222,26 @@ private func edgeStrengths(dec: *Decoder, pMbIndex, qMbIndex, pFirst, qFirst, st
     return filtered != 0
 }
 
+// Computes the four segment strengths of an inner edge whose two sides share one motion
+// region: a segment is filtered only where one of its two blocks carries coefficients. Returns
+// whether any segment is filtered.
+#[Swag.Inline]
+private func codedEdgeStrengths(dec: *Decoder, pFirst, qFirst, step: u64, strengths: *EdgeStrength)->bool
+{
+    let coded    = dec.codedLuma.storage()
+    var filtered = 0_u32
+    for segment in 4_u64
+    {
+        let pIndex = (pFirst + segment * step) & dec.motionContextMask
+        let qIndex = (qFirst + segment * step) & dec.motionContextMask
+        let bs     = (coded[pIndex] | coded[qIndex]) != 0 ? 2_u32 : 0_u32
+        strengths.bs[segment] = bs
+        filtered |= bs
+    }
+
+    return filtered != 0
+}
+
 // One when the motion of two blocks does not match as [[deblockMotionMatches]] reads it, zero
 // when it does, as a value rather than a branch.
 #[Swag.Inline]
@@ -351,7 +371,14 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             let qFirst   = cast(u64, (mbY * 4 * gw + mbX * 4 + edge))
             let pMbIndex = edge == 0 ? mbIndex - 1 : mbIndex
             let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].class != MbClassInter : qIntra
-            hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - 1, qFirst, cast(u64, gw), edge == 0, pIntra, qIntra, ref strengths)
+            if edge != 0 and info.innerMotion <= (edge & 1)
+            {
+                hasAny = codedEdgeStrengths(dec, qFirst - 1, qFirst, cast(u64, gw), ref strengths)
+            }
+            else
+            {
+                hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - 1, qFirst, cast(u64, gw), edge == 0, pIntra, qIntra, ref strengths)
+            }
         }
 
         if not hasAny
@@ -506,7 +533,14 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             let qFirst   = cast(u64, ((mbY * 4 + edge) * gw + mbX * 4))
             let pMbIndex = edge == 0 ? mbIndex - cast(u64, sps.mbWidth) : mbIndex
             let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].class != MbClassInter : qIntra
-            hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - cast(u64, gw), qFirst, 1, edge == 0, pIntra, qIntra, ref strengths)
+            if edge != 0 and info.innerMotion <= (edge & 1)
+            {
+                hasAny = codedEdgeStrengths(dec, qFirst - cast(u64, gw), qFirst, 1, ref strengths)
+            }
+            else
+            {
+                hasAny = edgeStrengths(dec, pMbIndex, mbIndex, qFirst - cast(u64, gw), qFirst, 1, edge == 0, pIntra, qIntra, ref strengths)
+            }
         }
 
         if not hasAny
@@ -982,14 +1016,14 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Edge
         filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
     }
 
-    let p0 = Simd.load(pix - stride)
-    let q0 = Simd.load(pix)
-    let p1 = Simd.load(pix - 2 * stride)
-    let q1 = Simd.load(pix + stride)
-    let p2 = Simd.load(pix - 3 * stride)
-    let q2 = Simd.load(pix + 2 * stride)
-    let p3 = Simd.load(pix - 4 * stride)
-    let q3 = Simd.load(pix + 3 * stride)
+    let p0     = Simd.load(pix - stride)
+    let q0     = Simd.load(pix)
+    let p1     = Simd.load(pix - 2 * stride)
+    let q1     = Simd.load(pix + stride)
+    let p2     = Simd.load(pix - 3 * stride)
+    let q2     = Simd.load(pix + 2 * stride)
+    let p3     = Simd.load(pix - 4 * stride)
+    let q3     = Simd.load(pix + 3 * stride)
     let alphas = Simd.splat(cast(u8, alpha))
     let betas  = Simd.splat(cast(u8, beta))
     let shorts = Simd.splat(cast(u8, (alpha >> 2) + 2))
@@ -1002,10 +1036,10 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Edge
     let wideP = wide & (Simd.subSaturating(betas, deblockDistance(p2, p0)) != zero)
     let wideQ = wide & (Simd.subSaturating(betas, deblockDistance(q2, q0)) != zero)
 
-    let middle    = Simd.average(p0, q0)
-    let middleSum = p0 + q0
-    let innerPSum = p2 + p1 + middleSum
-    let innerQSum = q2 + q1 + middleSum
+    let middle     = Simd.average(p0, q0)
+    let middleSum  = p0 + q0
+    let innerPSum  = p2 + p1 + middleSum
+    let innerQSum  = q2 + q1 + middleSum
     let filteredP1 = correctDeblockAverage!{2}(Simd.average(Simd.average(p2, p1), middle), innerPSum + 2_u8)
     let filteredQ1 = correctDeblockAverage!{2}(Simd.average(Simd.average(q2, q1), middle), innerQSum + 2_u8)
 

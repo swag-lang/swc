@@ -1750,7 +1750,8 @@ impl Slice
             deref value = 1
         }
 
-        mb.qp = .qp
+        // I_PCM uses QP zero for deblocking. The next coded macroblock inherits the slice QP.
+        mb.qp = 0
     }
 
     // Parses the prediction of one P macroblock; `mbType` is the inter code 0..4.

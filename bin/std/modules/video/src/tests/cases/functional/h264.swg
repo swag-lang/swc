@@ -596,3 +596,19 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
         Swag.require(offset == expected.count)
     }
 }
+
+// Three I_PCM macroblocks use zero deblocking QP. The following Intra_16x16
+// macroblock dequantizes one DC coefficient at the unchanged slice QP of 40.
+#test
+{
+    var reader   = expect Reader.open(videoFixturePath("h264-pcm-deblock-qp.h264"))
+    let golden   = Path.combine(testSourceRoot(#curlocation), "goldens", "h264-pcm-deblock-qp.yuv")
+    let expected = expect File.readAllBytes(golden.toString())
+    var picture: PlanarFrame
+    expect reader.decodeFramePlanesInto(ref picture, 0)
+    Swag.require(picture.width == 32 and picture.height == 32 and expected.count == 1536)
+    Swag.require(picture.luma[24 * 32 + 24] == 132)
+    Swag.require(Memory.compare(picture.luma.storage(), expected.storage(), 1024) == 0)
+    Swag.require(Memory.compare(picture.chromaB.storage(), expected.storage() + 1024, 256) == 0)
+    Swag.require(Memory.compare(picture.chromaR.storage(), expected.storage() + 1280, 256) == 0)
+}

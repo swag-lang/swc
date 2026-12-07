@@ -2857,3 +2857,15 @@ FFmpeg 9.1 produced the matching packed planar eight-bit expectations in
 | --- | --- | --- |
 | 4:2:0 | `16647383f5b3d0ff1da2e54ebac14a52f7b5ffae1c5ad4620efa8c8ff804753b` | `a939d1be3410a1dcb3d6258a37baa2428b61e23ff827b39082eb582667a7f7c2` |
 | 4:4:4 | `c402765c401239ce5e4053248d7c9f9adb9c5f142dbd55b18a077cfb3df96f30` | `a5007efdb445408e200ebace1f590dcc58c46cf4f36931c9d574df10f0eea83e` |
+
+### H.264 PCM deblocking QP
+
+`h264-pcm-deblock-qp.h264` is a synthetic 32×32 CAVLC IDR generated for this
+repository. Three PCM macroblocks use the same component ramps as the chroma-offset
+streams. The fourth macroblock uses Intra_16x16 DC prediction, one positive luma DC
+coefficient, and the slice QP of 40. The PPS chroma offsets and filter offsets are
+zero. FFmpeg 9.1 decodes the center of the fourth luma macroblock to 132. The
+otherwise identical stream at slice QP zero decodes that sample to 128.
+
+- `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
+- `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.

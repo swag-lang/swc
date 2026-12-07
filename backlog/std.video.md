@@ -804,6 +804,10 @@ ms with a maximum per-sample difference of one level.
   their second IDR. On 46f5adb58f, 1,630 Cr samples across the four pictures differed
   from FFmpeg 9.1 by up to two levels. With the correction all three planes match at
   one and two workers, including the case where only the Cr filter is active.
+- I_PCM macroblocks now use QP zero for deblocking and preserve the slice QP for the next
+  coded macroblock. The mixed 32x32 PCM/Intra16 fixture corrects 184 chroma samples and
+  matches FFmpeg 9.1 on all three planes at one and two workers. Its following Intra16
+  macroblock reconstructs its DC coefficient at QP 40.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

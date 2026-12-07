@@ -297,7 +297,12 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.AlbumPlay).hidden)
     host.settleAnimations(window)
     var image = host.render(ref host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(ref image, "explorer.album.narrow.paper")
+    var golden = String.from("explorer.album.narrow.paper")
+    #static if #os == Swag.TargetOs.Linux
+    {
+        golden += ".linux"
+    }
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 // A mixed folder: every cell the same shape, a picture filling its cell, a film with its length

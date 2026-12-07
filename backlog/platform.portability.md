@@ -1138,3 +1138,14 @@ by portable modules and products. The earlier entries prepare and enforce the sa
   builds, and one runtime or codec kernel selects a measured optional-feature variant while retaining its
   baseline implementation.
 - Related: compiler.codegen.019, compiler.codegen.020.
+
+### platform.portability.104 — Linux desktop journeys need a verified native session
+
+- Evidence: WSLg Release integrations pass the OpenGL, Pixel and Screen groups, but three native
+  journeys fail explicit readiness checks: visible focus, Capture startup state, and the Scope
+  file dialog. Each reports a runtime panic from `Swag.require` after its timeout; none is a native
+  memory fault or evidence of an invalid borrow.
+- Next: run the three focused journeys on a native Linux window-manager session and trace any
+  readiness failure that reproduces there to its owning application or desktop backend.
+- Done when: the supported Linux desktop runs these journeys through focus, Capture startup, and
+  native file selection, with a focused regression for each reproduced product defect.

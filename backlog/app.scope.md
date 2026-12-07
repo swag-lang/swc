@@ -96,12 +96,15 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   while switching Explorer previews to local video frames or replacing the pending folder.
   DevMode and Release runs with one, two or four fixture files pass; the full concurrent journey
   has failed intermittently. No native stack was captured, so a Swag borrow/lifetime defect has
-  not been ruled in or out.
-- Next: capture a native crash stack for the full journey, then trace the failing read/write through
-  preview-task cancellation and retirement; if a borrowed value crosses that worker boundary,
-  reduce it to a static-analysis regression before fixing the caller.
+  not been ruled in or out. The compiler also has the known borrowed-view-to-owning-cast analysis
+  gap in compiler.safety.035, which makes the value provenance at this crash especially important.
+- Next: capture a native crash stack for the full journey, trace the failing read/write through
+  preview-task cancellation and retirement, and identify why static analysis accepted each source
+  borrow that reaches it. If a borrowed value crosses that worker boundary, add a static rejection
+  regression before fixing the caller.
 - Done when: the default-worker Release journey passes repeated runs and any invalid borrow in the
   failing path is rejected statically.
+- Related: compiler.safety.035
 
 ### app.scope.012 — Explorer fixture-folder tests can stop without completing
 

@@ -607,6 +607,31 @@ void MicroPassHelpers::collectFrameDerivedRegs(FlatKeySet& out, const MicroStora
         return;
     out.insert(stackPointer.packed);
 
+    // A copy out of a physical register nothing has written yet reads what the caller
+    // passed in, which cannot be an address in a frame that did not exist. The same
+    // register is reused for outgoing arguments, some of them frame addresses, and a
+    // closure without flow would otherwise hand that fact back to the parameter.
+    SmallVector<const MicroInstr*, 8> incomingReads;
+    FlatKeySet                        writtenPhysical;
+    for (const MicroInstr& inst : storage.view())
+    {
+        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
+        if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            break;
+        const MicroInstrOperand* ops = inst.ops(operands);
+        if (!ops)
+            continue;
+        if (inst.op == MicroInstrOpcode::LoadRegReg && ops[1].reg.isInt() && ops[1].reg != stackPointer && !writtenPhysical.contains(ops[1].reg.packed))
+            incomingReads.push_back(&inst);
+
+        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
+        for (size_t i = 0; i < modes.size(); ++i)
+        {
+            if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isInt())
+                writtenPhysical.insert(ops[i].reg.packed);
+        }
+    }
+
     bool changed = true;
     while (changed)
     {
@@ -615,6 +640,8 @@ void MicroPassHelpers::collectFrameDerivedRegs(FlatKeySet& out, const MicroStora
         {
             const MicroInstrOperand* ops = inst.ops(operands);
             if (!ops)
+                continue;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && std::ranges::find(incomingReads, &inst) != incomingReads.end())
                 continue;
 
             bool derived = false;

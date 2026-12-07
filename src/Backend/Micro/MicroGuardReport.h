@@ -1,10 +1,12 @@
 #pragma once
 #include "Backend/RuntimeSafety.h"
+#include "Support/Core/Result.h"
 #include "Support/Core/Utf8.h"
 
 SWC_BEGIN_NAMESPACE();
 
 class MicroBuilder;
+class SymbolFunction;
 class TaskContext;
 
 // One runtime guard that reached generated code: a check no proof removed, stated in source
@@ -36,6 +38,9 @@ public:
     // prints at the end of the command folds them in.
     void merge(const MicroGuardReport& other);
     void print(const TaskContext& ctx, bool withSites) const;
+
+    // Reports every guard that is still in a function whose 'Swag.Proven' names its class.
+    static Result rejectUnprovenGuards(TaskContext& ctx, const MicroBuilder& builder, const SymbolFunction& function);
 
     // Remaining sites of one class, for deterministic tests.
     uint64_t sites(Runtime::SafetyWhat what) const;

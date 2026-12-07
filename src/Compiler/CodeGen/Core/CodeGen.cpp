@@ -693,6 +693,11 @@ Result CodeGen::exec(SymbolFunction& symbolFunc, AstNodeRef root)
                 backendBuildCfg.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
         }
 
+        // 'Swag.Proven' is decided by what the passes remove, so it is decided at one level
+        // in every configuration: a function accepted in 'release' is accepted in 'devmode'.
+        if (attributes.provenMask() && backendBuildCfg.optimLevel < Runtime::BuildCfgBackendOptimLevel::O2)
+            backendBuildCfg.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+
         builder_->setBackendBuildCfg(backendBuildCfg);
         builder_->setFlags(builderFlags);
         builder_->setCurrentDebugSourceCodeRef(SourceCodeRef::invalid());

@@ -338,6 +338,21 @@ namespace Swag
     #[AttrUsage(AttributeUsage.All | AttributeUsage.File | AttributeUsage.Scope), AttrMulti]
     attr Sanity(what: SafetyWhat, value: bool)
 
+    // Requires every runtime check of the given classes to be proven at compile time in a function.
+    //
+    // The function is compiled with those [[SafetyWhat]] checks enabled, whatever the build
+    // configuration says, and is rejected when one of them is still in its generated code:
+    // each check must be removed by a proof. A function that compiles therefore carries no
+    // guard of those classes, and pays nothing for them, in every configuration.
+    // ```swag
+    // #[Swag.Proven(.BoundCheck | .Overflow)]
+    // func sum(values: [4] s32)->s32
+    // ```
+    // The requirement covers the code generated for the function itself, inlined calls included;
+    // a function it calls without inlining states its own.
+    #[AttrUsage(AttributeUsage.Function), AttrMulti]
+    attr Proven(what: SafetyWhat)
+
     // Computed borrow summary of a function, consumed by the static borrow analysis.
     //
     // Bit 'i' of 'returns' means the return value may borrow parameter #i; bit 'i' of

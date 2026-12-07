@@ -1,11 +1,14 @@
 #include "pch.h"
 #include "Backend/Micro/MicroGuardReport.h"
+#include "Backend/Encoder/EncoderDebugInfo.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Compiler/Lexer/SourceView.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/SourceFile.h"
 #include "Main/CompilerInstance.h"
 #include "Main/FileSystem.h"
 #include "Main/TaskContext.h"
+#include "Support/Report/Diagnostic.h"
 #include "Support/Report/Logger.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -64,6 +67,42 @@ void MicroGuardReport::collect(const TaskContext& ctx, const MicroBuilder& build
         if (!inserted && function < it->second)
             it->second = function;
     }
+}
+
+Result MicroGuardReport::rejectUnprovenGuards(TaskContext& ctx, const MicroBuilder& builder, const SymbolFunction& function)
+{
+    const uint16_t provenMask = function.attributes().provenMask();
+    SWC_ASSERT(provenMask != 0);
+
+    // One source check can lower to several instructions; it is reported once.
+    SmallVector<std::pair<SourceCodeRef, uint8_t>> reported;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (!inst.guardClass || !(provenMask & (1u << (inst.guardClass - 1))))
+            continue;
+
+        // A guard the lowering could not locate still belongs to the function that declared it.
+        DebugSourceInfo sourceInfo = inst.debugSourceInfo;
+        if (!sourceInfo.isValid())
+            sourceInfo.sourceCodeRef = function.codeRef();
+
+        const std::pair site{sourceInfo.sourceCodeRef, inst.guardClass};
+        if (std::ranges::find(reported, site) != reported.end())
+            continue;
+        reported.push_back(site);
+
+        ResolvedDebugSourceInfo resolved;
+        if (!tryResolveDebugSourceInfo(ctx, resolved, sourceInfo))
+            continue;
+
+        Diagnostic diag = Diagnostic::get(DiagnosticId::sanity_err_unproven_guard, resolved.sourceFile ? resolved.sourceFile->ref() : FileRef::invalid());
+        diag.last().addArgument(Diagnostic::ARG_WHAT, className(inst.guardClass));
+        diag.last().addArgument(Diagnostic::ARG_SYM, function.name(ctx));
+        diag.last().addSpan(resolved.codeRange, "", DiagnosticSeverity::Error);
+        diag.report(ctx);
+    }
+
+    return reported.empty() ? Result::Continue : Result::Error;
 }
 
 void MicroGuardReport::merge(const MicroGuardReport& other)

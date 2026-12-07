@@ -508,6 +508,8 @@ namespace MicroPassHelpers
     // Flow-insensitive closure of frame-derived addresses through copies,
     // address computations and additions. Consumers use the same conservative
     // set when coordinating memory forwarding with scalar stack promotion.
+    // The one flow fact it keeps: an incoming argument read at entry is not
+    // an address in this frame, whatever its register carries later.
     // The set holds registers by packed form.
     void collectFrameDerivedRegs(FlatKeySet& out, const MicroStorage& storage, const MicroOperandStorage& operands, MicroReg stackPointer);
 

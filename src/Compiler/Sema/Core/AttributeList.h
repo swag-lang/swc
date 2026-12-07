@@ -202,6 +202,16 @@ struct AttributeList
 
     bool hasRuntimeSafetyOverrides() const { return hasRuntimeSafetyOverrides_; }
 
+    // 'Swag.Proven': the guards of these classes are emitted so the passes can remove them,
+    // and the ones left are errors (see MicroGuardReport::rejectUnprovenGuards).
+    void addProven(Runtime::SafetyWhat what)
+    {
+        addRuntimeSafetyOverride(what, true);
+        provenMask_ |= SemaSafety::mask(what);
+    }
+
+    uint16_t provenMask() const { return provenMask_; }
+
     // Ordinary inlining inherits every caller disable, including bits enabled again
     // later in that caller. Presence also preserves an explicit zero-mask disable.
     std::optional<uint16_t> runtimeSafetyDisables() const { return runtimeSafetyDisableMask_; }
@@ -295,6 +305,7 @@ private:
     uint16_t                runtimeSafetyEnabledMask_  = 0;
     std::optional<uint16_t> runtimeSafetyDisableMask_;
     bool                    hasRuntimeSafetyOverrides_ = false;
+    uint16_t                provenMask_                = 0;
 
     // Sanity needs only the latest decision per bit. Preserve zero-mask presence
     // so explicit overrides keep the list nonempty; nested frames copy all state.

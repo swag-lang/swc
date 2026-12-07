@@ -780,6 +780,74 @@ namespace
         return false;
     }
 
+    // How 'a' can stand against 'b' when `cmp a, b ; j<cond>` jumps, as K_ORDER_* bits.
+    // The strict orders of the unsigned conditions and of the signed ones are different
+    // facts, so a set also says which order it speaks of; equality belongs to both.
+    constexpr uint8_t K_ORDER_LESS    = 1;
+    constexpr uint8_t K_ORDER_EQUAL   = 2;
+    constexpr uint8_t K_ORDER_GREATER = 4;
+
+    enum class CompareOrder : uint8_t
+    {
+        Either,
+        Unsigned,
+        Signed,
+    };
+
+    struct TakenOrders
+    {
+        uint8_t      orders = 0;
+        CompareOrder order  = CompareOrder::Either;
+    };
+
+    bool tryGetTakenOrders(TakenOrders& out, const MicroCond cond)
+    {
+        switch (cond)
+        {
+            case MicroCond::Equal:
+            case MicroCond::Zero:
+                out = {.orders = K_ORDER_EQUAL, .order = CompareOrder::Either};
+                return true;
+            case MicroCond::NotEqual:
+            case MicroCond::NotZero:
+                out = {.orders = K_ORDER_LESS | K_ORDER_GREATER, .order = CompareOrder::Either};
+                return true;
+            case MicroCond::Below:
+                out = {.orders = K_ORDER_LESS, .order = CompareOrder::Unsigned};
+                return true;
+            case MicroCond::BelowOrEqual:
+            case MicroCond::NotAbove:
+                out = {.orders = K_ORDER_LESS | K_ORDER_EQUAL, .order = CompareOrder::Unsigned};
+                return true;
+            case MicroCond::Above:
+                out = {.orders = K_ORDER_GREATER, .order = CompareOrder::Unsigned};
+                return true;
+            case MicroCond::AboveOrEqual:
+                out = {.orders = K_ORDER_GREATER | K_ORDER_EQUAL, .order = CompareOrder::Unsigned};
+                return true;
+            case MicroCond::Less:
+                out = {.orders = K_ORDER_LESS, .order = CompareOrder::Signed};
+                return true;
+            case MicroCond::LessOrEqual:
+                out = {.orders = K_ORDER_LESS | K_ORDER_EQUAL, .order = CompareOrder::Signed};
+                return true;
+            case MicroCond::Greater:
+                out = {.orders = K_ORDER_GREATER, .order = CompareOrder::Signed};
+                return true;
+            case MicroCond::GreaterOrEqual:
+                out = {.orders = K_ORDER_GREATER | K_ORDER_EQUAL, .order = CompareOrder::Signed};
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The same set once the two operands of the compare trade places.
+    uint8_t swappedOrders(const uint8_t orders)
+    {
+        return static_cast<uint8_t>((orders & K_ORDER_EQUAL) | (orders & K_ORDER_LESS ? K_ORDER_GREATER : 0) | (orders & K_ORDER_GREATER ? K_ORDER_LESS : 0));
+    }
+
     // A conditional jump a dominating one already decides, as LLVM's jump
     // threading folds a branch whose condition a single-predecessor chain
     // implies (processImpliedCondition):
@@ -795,6 +863,16 @@ namespace
     // it can hold; when those all make the test jump, it jumps always, and
     // when none does, never. `a == null or b == null` tests two registers:
     // the first says nothing of the second.
+    //
+    // A compare of two registers is decided the same way by an earlier compare
+    // of the same two values, in either operand order:
+    //
+    //     cmp i, n ; jae .Out        cmp i, n ; jae .Out
+    //     ...                  ->    ...
+    //     cmp i, n ; jb .InRange     jmp .InRange
+    //
+    // which is how a bound the program tested itself removes the guard on the
+    // access that follows.
     bool foldImpliedBranches(MicroStorage& storage, MicroOperandStorage& operands, const MicroSsaState& ssaState, const ProgramLayout& layout)
     {
         const uint32_t count = static_cast<uint32_t>(layout.order.size());
@@ -842,14 +920,28 @@ namespace
             }
         }
 
-        // `cmp R, imm` right before the jump at `jumpOrdinal`.
-        const auto compareBefore = [&](const uint32_t jumpOrdinal, MicroReg& outReg, MicroOpBits& outBits, uint64_t& outImm) {
+        // `cmp R, imm` or `cmp R, R2` right before the jump at `jumpOrdinal`; `outOther` is
+        // valid for the second form only.
+        const auto compareBefore = [&](const uint32_t jumpOrdinal, MicroReg& outReg, MicroReg& outOther, MicroOpBits& outBits, uint64_t& outImm) {
             if (!jumpOrdinal)
                 return false;
             const MicroInstr* cmp = storage.ptr(layout.order[jumpOrdinal - 1]);
-            if (!cmp || cmp->op != MicroInstrOpcode::CmpRegImm)
+            if (!cmp)
                 return false;
             const MicroInstrOperand* cmpOps = cmp->ops(operands);
+            outOther                        = MicroReg::invalid();
+            if (cmp->op == MicroInstrOpcode::CmpRegReg)
+            {
+                if (!cmpOps[0].reg.isVirtualInt() || !cmpOps[1].reg.isVirtualInt())
+                    return false;
+                outReg   = cmpOps[0].reg;
+                outOther = cmpOps[1].reg;
+                outBits  = cmpOps[2].opBits;
+                return getNumBits(outBits) != 0;
+            }
+
+            if (cmp->op != MicroInstrOpcode::CmpRegImm)
+                return false;
             if (!cmpOps[0].reg.isVirtualInt() || cmpOps[2].hasWideImmediateValue())
                 return false;
             outReg  = cmpOps[0].reg;
@@ -887,15 +979,20 @@ namespace
         {
             const uint32_t ordinal = candidate.ordinal;
             MicroReg       reg     = MicroReg::invalid();
+            MicroReg       other   = MicroReg::invalid();
             MicroOpBits    bits    = MicroOpBits::Zero;
             uint64_t       imm     = 0;
-            if (!compareBefore(ordinal, reg, bits, imm))
+            if (!compareBefore(ordinal, reg, other, bits, imm))
                 continue;
             ValueIntervals tested;
-            if (!tryGetTakenValues(tested, candidate.condition, imm, bits))
+            TakenOrders    testedOrders;
+            if (other.isValid() ? !tryGetTakenOrders(testedOrders, candidate.condition) : !tryGetTakenValues(tested, candidate.condition, imm, bits))
                 continue;
             const uint32_t valueId = ssaState.reachingValueId(reg, layout.order[ordinal - 1]);
             if (valueId == MicroSsaState::K_INVALID_VALUE)
+                continue;
+            const uint32_t otherValueId = other.isValid() ? ssaState.reachingValueId(other, layout.order[ordinal - 1]) : MicroSsaState::K_INVALID_VALUE;
+            if (other.isValid() && otherValueId == MicroSsaState::K_INVALID_VALUE)
                 continue;
 
             // Most backward walks remain in straight-line code. Clear the
@@ -962,6 +1059,8 @@ namespace
                         break;
                     if (std::ranges::find(useDef->defs, reg) != useDef->defs.end())
                         break;
+                    if (other.isValid() && std::ranges::find(useDef->defs, other) != useDef->defs.end())
+                        break;
                     --at;
                     continue;
                 }
@@ -969,10 +1068,41 @@ namespace
                 if (factCond == MicroCond::Unconditional)
                     continue;
 
-                MicroReg    factReg  = MicroReg::invalid();
-                MicroOpBits factBits = MicroOpBits::Zero;
-                uint64_t    factImm  = 0;
-                if (!compareBefore(factJump, factReg, factBits, factImm) || factReg != reg || factBits != bits)
+                MicroReg    factReg   = MicroReg::invalid();
+                MicroReg    factOther = MicroReg::invalid();
+                MicroOpBits factBits  = MicroOpBits::Zero;
+                uint64_t    factImm   = 0;
+                if (!compareBefore(factJump, factReg, factOther, factBits, factImm) || factBits != bits || factOther.isValid() != other.isValid())
+                    continue;
+
+                if (other.isValid())
+                {
+                    // The earlier compare may name the same two values the other way around.
+                    const bool swapped = factReg == other && factOther == reg;
+                    if (!swapped && (factReg != reg || factOther != other))
+                        continue;
+                    if (ssaState.reachingValueId(reg, layout.order[factJump - 1]) != valueId || ssaState.reachingValueId(other, layout.order[factJump - 1]) != otherValueId)
+                        continue;
+                    TakenOrders known;
+                    if (!tryGetTakenOrders(known, factCond))
+                        continue;
+                    if (known.order != CompareOrder::Either && testedOrders.order != CompareOrder::Either && known.order != testedOrders.order)
+                        continue;
+                    const uint8_t knownOrders = swapped ? swappedOrders(known.orders) : known.orders;
+                    if (!(knownOrders & ~testedOrders.orders))
+                    {
+                        decided = true;
+                        taken   = true;
+                    }
+                    else if (!(knownOrders & testedOrders.orders))
+                    {
+                        decided = true;
+                        taken   = false;
+                    }
+                    continue;
+                }
+
+                if (factReg != reg)
                     continue;
                 const uint32_t factValueId = ssaState.reachingValueId(factReg, layout.order[factJump - 1]);
                 if (factValueId != valueId)
@@ -8664,9 +8794,10 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
         (!knownValues.empty() || layout.hasIntegerClear))
         rewrote(foldKnownBranches(storage, operands, *ssaState, knownValues, knownFlags, scanCache.scan.layout, context.builder));
     // The SSA snapshot describes the code before any fold above.
-    // Implied branch facts come only from immediate compares. Avoid building
-    // its label maps for a branchy function without one.
-    if (!changed && hasConditionalJump && scanCache.scan.layout.hasImmediateCompare && ssaState && ssaState->isValid())
+    // Implied branch facts come only from compares of a register against an
+    // immediate or another register. Avoid building its label maps for a
+    // branchy function without one.
+    if (!changed && hasConditionalJump && (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare) && ssaState && ssaState->isValid())
         rewrote(foldImpliedBranches(storage, operands, *ssaState, scanCache.scan.layout));
 
     if (changed && context.builder)

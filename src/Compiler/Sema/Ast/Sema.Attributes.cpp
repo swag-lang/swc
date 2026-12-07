@@ -290,6 +290,16 @@ namespace
         return Result::Continue;
     }
 
+    Result collectProven(Sema& sema, std::span<const ResolvedCallArgument> args, AttributeList& outAttributes)
+    {
+        SWC_ASSERT(!args.empty());
+
+        uint64_t whatValue = 0;
+        SWC_RESULT(collectResolvedEnumMaskValue(sema, args[0], whatValue));
+        outAttributes.addProven(static_cast<Runtime::SafetyWhat>(whatValue));
+        return Result::Continue;
+    }
+
     Result collectWarningOptions(Sema& sema, std::span<const ResolvedCallArgument> args, AttributeList& outAttributes)
     {
         SWC_ASSERT(args.size() >= 2);
@@ -629,6 +639,7 @@ namespace
         const IdentifierRef      idRef                  = attrSym.idRef();
         const IdentifierRef      safetyIdRef            = sema.idMgr().addIdentifier("Safety");
         const IdentifierRef      sanityIdRef            = sema.idMgr().addIdentifier("Sanity");
+        const IdentifierRef      provenIdRef            = sema.idMgr().addIdentifier("Proven");
         const IdentifierRef      borrowSummaryIdRef     = sema.idMgr().addIdentifier("BorrowSummary");
         const IdentifierRef      callingConventionIdRef = sema.idMgr().addIdentifier("CallingConvention");
         const IdentifierRef      warningIdRef           = sema.idMgr().addIdentifier("Warning");
@@ -644,6 +655,8 @@ namespace
             return collectSafetyOverride(sema, resolvedArgs, outAttributes, &AttributeList::addRuntimeSafetyOverride);
         if (idRef == sanityIdRef)
             return collectSafetyOverride(sema, resolvedArgs, outAttributes, &AttributeList::addSanityOverride);
+        if (idRef == provenIdRef)
+            return collectProven(sema, resolvedArgs, outAttributes);
         if (idRef == borrowSummaryIdRef)
             return collectBorrowSummaryOptions(sema, resolvedArgs, outAttributes);
 

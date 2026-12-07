@@ -326,6 +326,15 @@ ms with a maximum per-sample difference of one level.
   same planes; High CABAC is unchanged. One-core time is about 16 ms per picture against
   10.4 ms for FFmpeg 6.1, and the remaining profile is flat: CAVLC residuals 12%, edge
   strengths 5%, deblocking 4%, chroma interpolation 4%.
+- Landed: a single-slice picture decoded beside other pictures publishes its metadata row
+  by row and a B slice waits for the co-located row it reads, as multi-slice pictures did;
+  the stream runs two frame lanes more than the job workers. Before, three lanes on four
+  cores were busy half the time on a stream with three B pictures between P pictures,
+  because each B picture waited for the whole P picture after it. On four cores with
+  Release 1186 on Linux, 1080p High goes from 15.6 to about 6.0 ms per picture, Main CAVLC
+  with B pictures from 12.5 to 5.5, Baseline from 8.3 to 4.6 and High without B pictures
+  from 12.1 to 7.9, with the same planes. FFmpeg 6.1 with its default threads takes about
+  5.3, 4.4, 3.7 and 6.6 ms on the same clips.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual

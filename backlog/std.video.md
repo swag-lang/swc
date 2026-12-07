@@ -785,6 +785,20 @@ ms with a maximum per-sample difference of one level.
   workers and 11.56/6.74 ms at four for Swag/FFmpeg. Against the previous Swag binary,
   the paired wall delta is -3.88% at two workers (three wins, 1.95% A/A drift) and
   +2.83% at four (10.93% A/A drift). The four-worker change is within the observed noise.
+- Raster decoding with subsampled chroma now reuses the motion, motion-difference, direct-flag
+  and coded-luma grids after three macroblock rows. This covers the row being reconstructed
+  and both sides of the preceding row's deblocking edge. Arbitrarily ordered slices and
+  4:4:4 retain complete grids, as do the motion records exported to later reference pictures.
+  On the six-slice 4K camera the six grids occupy 425,984 bytes per decoder lane, down from
+  13,478,400. Peak process RSS falls from 141.4 to 125.3 MiB with one worker and from 298.0
+  to 244.9 MiB with four (two fresh processes per build and worker count).
+  With the rebuilt Release compiler from 1919e32b81, seven two-worker brackets take 19.09 ms
+  per picture against 11.69 ms in FFmpeg 9.1. The paired wall reduction against 5da84cdef5
+  is 8.21% (seven wins, 4.99% same-binary drift). The one- and four-worker screens also win
+  six of seven brackets, with median reductions of 3.35% and 3.71% within the measured drift.
+  All 336 camera, fractal, High and Baseline pictures match FFmpeg at one, two and four workers.
+  Four-worker checks also match 1440p ordered and reordered slices, temporal direct B slices
+  and 4:4:4, and reject overlapping or missing slices. All 70 focused native Release tests pass.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

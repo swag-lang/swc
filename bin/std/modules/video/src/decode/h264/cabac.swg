@@ -764,8 +764,8 @@ impl Slice
         }
 
         let dec   = unwrap .dec
-        let index = neighbor.blockBase + cast(u64, ((ry & 3) * (dec.sps!.mbWidth * 4) + (rx & 3)))
-        if dec.directFlags[index] != 0 and .header.type == SliceTypeB
+        let index = (neighbor.blockBase + cast(u64, ((ry & 3) * (dec.sps!.mbWidth * 4) + (rx & 3)))) & dec.motionContextMask
+        if .header.type == SliceTypeB and dec.directFlags[index] != 0
         {
             return false
         }

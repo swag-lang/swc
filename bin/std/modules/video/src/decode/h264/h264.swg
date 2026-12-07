@@ -122,6 +122,10 @@ struct Decoder
     mvdL1:       Array!{s16}
     directFlags: Array!{u8}     // Whether the block was coded in a direct mode.
 
+    // Absolute block indices wrap over the rows still live in raster decoding and filtering.
+    // Dispersed slices and separate planes address their full grids through the identity mask.
+    motionContextMask: u64 = Swag.U64.Max
+
     // Compact identities of the pictures this one references, in first-seen order; identity 0
     // means no reference. A picture cannot reference more pictures than the pool holds, so the
     // table never fills and the scan that allocates one runs a few entries per slice reference.
@@ -395,6 +399,7 @@ impl Decoder
         }
 
         .inlineRecon = .inlineRecon or .canReconstructOrderedSlices()
+        .prepareMotionContexts(.current, raster: .inlineRecon and .pictureSlices[0].header.firstMb == 0)
 
         try .applyMarking(.current)
         .holdPictureReferences()
@@ -961,7 +966,7 @@ impl Decoder
             .isRefPicture = refIdc != 0
             .isIdrPicture = isIdr
             let poc = .computePoc(ref slice.header)
-            try .startPicture(slice.header.frameNum, poc)
+            try .startPicture(slice.header.frameNum, poc, deferMotionContexts: not decodeData and not separatePlanes)
         }
 
         if separatePlanes and .sliceCount >= Swag.U16.Max
@@ -1069,7 +1074,7 @@ impl Decoder
     }
 
     // Allocates or reuses a frame for the picture that starts decoding.
-    mtd startPicture(frameNum: u32, poc: s32) fail
+    mtd startPicture(frameNum: u32, poc: s32, deferMotionContexts: bool = false) fail
     {
         var found: maybe *Frame
         for candidate in .pool where Atomic.get(ref candidate.heldByCaller) == 0 and
@@ -1112,14 +1117,13 @@ impl Decoder
             .nonZeroLuma.resize(blocks)
             .nonZeroCb.resize(chromaCells)
             .nonZeroCr.resize(chromaCells)
-            .codedLuma.resize(blocks)
-            .motionL0.resize(blocks)
-            .motionL1.resize(blocks)
             .skipMotion.resize(mbCount)
-            .mvdL0.resize(blocks * 2)
-            .mvdL1.resize(blocks * 2)
-            .directFlags.resize(blocks)
             .parsedMbs.resize(mbCount)
+        }
+
+        if not deferMotionContexts
+        {
+            .prepareMotionContexts(frame, raster: false)
         }
 
         // A picture reconstructed after its complete parse keeps every macroblock's coefficients
@@ -1146,6 +1150,31 @@ impl Decoder
         .pictureSlices.clear()
         .pipelineBandCount = .pipelineSingleSlice ? Math.min(Swag.workerCount(), ReconstructionBands, cast(u32, sps.mbHeight)) : 0
         .pipelineScheduled = 0
+    }
+
+    // While decoding row R, the delayed filter processes R-1 and reads the outer edge in
+    // R-2. Later pictures read the separate, full-resolution motion export owned by Frame.
+    private mtd prepareMotionContexts(frame: *Frame, raster: bool)
+    {
+        let rowBlocks = cast(u64, frame.mbWidth) * 16
+        var blocks    = rowBlocks * cast(u64, frame.mbHeight)
+        .motionContextMask = Swag.U64.Max
+        if raster and frame.chromaShift != 0
+        {
+            let capacity = Math.roundUpToPowerOf2(rowBlocks * 3)
+            if capacity < blocks
+            {
+                blocks = capacity
+                .motionContextMask = capacity - 1
+            }
+        }
+
+        .motionL0.resize(blocks)
+        .motionL1.resize(blocks)
+        .codedLuma.resize(blocks)
+        .mvdL0.resize(blocks * 2)
+        .mvdL1.resize(blocks * 2)
+        .directFlags.resize(blocks)
     }
 
     private mtd clearPictureMacroblocks()

@@ -348,6 +348,7 @@ impl Slice
             index = other.blockBase + cast(u64, ((ry & 3) * gw + (rx & 3)))
         }
 
+        index &= dec.motionContextMask
         let motion = list == 0 ? ref dec.motionL0[index] : ref dec.motionL1[index]
         result.available = true
         result.refIdx    = motion.refIdx
@@ -392,6 +393,7 @@ impl Slice
         }
 
         let diffs = list == 0 ? dec.mvdL0.storage() : dec.mvdL1.storage()
+        index     &= dec.motionContextMask
         result[0] = diffs[index * 2]
         result[1] = diffs[index * 2 + 1]
         return result
@@ -493,21 +495,22 @@ impl Slice
         var index = cast(u64, ((mb.mbY * 4 + y4) * cast(s32, gw) + mb.mbX * 4 + x4))
         for cast(u64, h4)
         {
+            let context = index & dec.motionContextMask
             for column in width
             {
-                grid[index + column]  = entry
-                diffs[index + column] = diff
+                grid[context + column]  = entry
+                diffs[context + column] = diff
             }
 
             if width == 4
             {
-                cast([*] u32, (flags + index))[0] = cast(u32, flag) * 0x01010101
+                cast([*] u32, (flags + context))[0] = cast(u32, flag) * 0x01010101
             }
             else
             {
                 for column in width
                 {
-                    flags[index + column] = flag
+                    flags[context + column] = flag
                 }
             }
 
@@ -545,16 +548,17 @@ impl Slice
             let direct  = Simd.splat(isDirect ? 1_u8 : 0)
             for row in 4_u64
             {
-                let index = cast(u64, ((mb.mbY * 4 + cast(s32, row)) * gw + mb.mbX * 4))
-                let grid0 = cast([*] u64, (dec.motionL0.storage() + index))
-                let grid1 = cast([*] u64, (dec.motionL1.storage() + index))
+                let index   = cast(u64, ((mb.mbY * 4 + cast(s32, row)) * gw + mb.mbX * 4))
+                let context = index & dec.motionContextMask
+                let grid0   = cast([*] u64, (dec.motionL0.storage() + context))
+                let grid1   = cast([*] u64, (dec.motionL1.storage() + context))
                 Simd.store(grid0, pair0)
                 Simd.store(grid0 + 2, pair0)
                 Simd.store(grid1, pair1)
                 Simd.store(grid1 + 2, pair1)
-                Simd.store(dec.mvdL0.storage() + index * 2, zeros16)
-                Simd.store(dec.mvdL1.storage() + index * 2, zeros16)
-                Simd.storeLow4(dec.directFlags.storage() + index, direct)
+                Simd.store(dec.mvdL0.storage() + context * 2, zeros16)
+                Simd.store(dec.mvdL1.storage() + context * 2, zeros16)
+                Simd.storeLow4(dec.directFlags.storage() + context, direct)
             }
 
             mb.motionMask[0] |= 0xFFFF
@@ -566,14 +570,15 @@ impl Slice
         {
             for column in cast(u64, w4)
             {
-                let index = cast(u64, ((mb.mbY * 4 + y4 + cast(s32, row)) * gw + mb.mbX * 4 + x4 + cast(s32, column)))
-                dec.motionL0[index]      = entry0
-                dec.motionL1[index]      = entry1
-                dec.mvdL0[index * 2]     = 0
-                dec.mvdL0[index * 2 + 1] = 0
-                dec.mvdL1[index * 2]     = 0
-                dec.mvdL1[index * 2 + 1] = 0
-                dec.directFlags[index]   = isDirect ? 1 : 0
+                let index   = cast(u64, ((mb.mbY * 4 + y4 + cast(s32, row)) * gw + mb.mbX * 4 + x4 + cast(s32, column)))
+                let context = index & dec.motionContextMask
+                dec.motionL0[context]      = entry0
+                dec.motionL1[context]      = entry1
+                dec.mvdL0[context * 2]     = 0
+                dec.mvdL0[context * 2 + 1] = 0
+                dec.mvdL1[context * 2]     = 0
+                dec.mvdL1[context * 2 + 1] = 0
+                dec.directFlags[context]   = isDirect ? 1 : 0
             }
         }
 
@@ -2268,13 +2273,13 @@ impl Slice
         let rowStep    = cast(u64, gw)
         let modesGrid  = dec.intraModes.storage() + firstBlock
         let nzGrid     = dec.nonZeroLuma.storage() + firstBlock
-        let codedGrid  = dec.codedLuma.storage() + firstBlock
+        let codedGrid  = dec.codedLuma.storage()
         for row in 4_u64
         {
             let offset = row * rowStep
             cast([*] u32, (modesGrid + offset))[0] = perBlockModes ? modeWords[row] : dcModes
             cast([*] u32, (nzGrid + offset))[0]    = nzWords[row]
-            cast([*] u32, (codedGrid + offset))[0] = codedWords[row]
+            cast([*] u32, (codedGrid + ((firstBlock + offset) & dec.motionContextMask)))[0] = codedWords[row]
         }
 
         // A 4:4:4 colour plane has one block per luma block, and its counts go out on the
@@ -2388,13 +2393,14 @@ impl Slice
         {
             for column in 4_u64
             {
-                let index = rowIndex + column
-                var list  = 0_u64
-                var entry = ref motions0[index]
+                let index   = rowIndex + column
+                let context = index & dec.motionContextMask
+                var list    = 0_u64
+                var entry   = ref motions0[context]
                 if entry.refIdx < 0
                 {
                     list  = 1
-                    entry = ref motions1[index]
+                    entry = ref motions1[context]
                 }
 
                 let referenceIndex = entry.refIdx
@@ -2426,10 +2432,11 @@ impl Slice
         let poc   = referenceIndex >= 0 ? .refs[0, cast(u64, referenceIndex)].poc : 0
         let gw    = dec.sps!.mbWidth * 4
         let zeros = Simd.splat(0_u8)
-        let coded = dec.codedLuma.storage() + cast(u64, (mb.mbY * 4 * gw + mb.mbX * 4))
+        let first = cast(u64, (mb.mbY * 4 * gw + mb.mbX * 4))
+        let coded = dec.codedLuma.storage()
         for row in 4_u64
         {
-            Simd.storeLow4(coded + row * cast(u64, gw), zeros)
+            Simd.storeLow4(coded + ((first + row * cast(u64, gw)) & dec.motionContextMask), zeros)
         }
 
         // The lanes the deblocking filter compares for every block of this macroblock: each

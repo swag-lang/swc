@@ -229,15 +229,24 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
     reordered.add(slices[0])
     reordered.add(slices[2])
     reordered.add(slices[1])
-    let samples: [2] [..] const u8 = [bytes, reordered.toSlice()]
+
+    // The same frame lane switches between compact raster contexts and complete grids.
+    var lane: H264.Decoder
+    expect lane.configure(encoder.decoderConfig())
+    let samples: [3] [..] const u8 = [bytes, reordered.toSlice(), bytes]
     for sample, index in samples
     {
-        var decoder: H264.Decoder
-        expect decoder.configure(encoder.decoderConfig())
-        Swag.require(expect decoder.prepareAccessUnit(sample))
-        Swag.require(decoder.inlineRecon == (index == 0))
-        let frame = unwrap (expect decoder.decodePreparedAccessUnit())
-        defer decoder.releaseFrame(frame)
+        Swag.require(expect lane.prepareAccessUnit(sample))
+        let raster = index != 1
+        Swag.require(lane.inlineRecon == raster)
+        let blocks = raster ? Math.roundUpToPowerOf2(cast(u64, Width) * 3) : cast(u64, Width * Height / 16)
+        Swag.require(lane.directFlags.count == blocks)
+        Swag.require(lane.motionL0.count == blocks and
+                     lane.motionL1.count == blocks and
+                     lane.codedLuma.count == blocks)
+        Swag.require(lane.mvdL0.count == blocks * 2 and lane.mvdL1.count == blocks * 2)
+        let frame = unwrap (expect lane.decodePreparedAccessUnit())
+        defer lane.releaseFrame(frame)
         var decoded: PlanarFrame
         frame.copyPlanes(ref decoded, Width, Height, 0, 0)
         sliceTestExact(ref source, ref decoded)

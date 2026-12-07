@@ -117,7 +117,7 @@ private func deblockMotion(dec: *Decoder, mbIndex, blockIndex: u64)->Simd.S16x8
         return deblockJobMotion(dec, mbIndex)
     }
 
-    return deblockGridMotion(cast([*] const u64, dec.motionL0.storage()), cast([*] const u64, dec.motionL1.storage()), blockIndex)
+    return deblockGridMotion(cast([*] const u64, dec.motionL0.storage()), cast([*] const u64, dec.motionL1.storage()), blockIndex & dec.motionContextMask)
 }
 
 // Reports whether a macroblock's motion lives in its compact job rather than in the grid.
@@ -208,8 +208,8 @@ private func edgeStrengths(dec: *Decoder, pMbIndex, qMbIndex, pFirst, qFirst, st
     var filtered = 0_u32
     for segment in 4_u64
     {
-        let pIndex  = pFirst + segment * step
-        let qIndex  = qFirst + segment * step
+        let pIndex  = (pFirst + segment * step) & dec.motionContextMask
+        let qIndex  = (qFirst + segment * step) & dec.motionContextMask
         let p       = pFromJob ? pJob : deblockGridMotion(grid0, grid1, pIndex)
         let q       = qFromJob ? qJob : deblockGridMotion(grid0, grid1, qIndex)
         let swapped = cast #bit(Simd.S16x8, Simd.permute(cast #bit(Simd.U64x2, q), cast(Simd.U64x2, [1_u64, 0])))

@@ -15,7 +15,7 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     painter.pushClippingSurfaceRect({0, 0, 128 / density, 96 / density})
     let textures = func(_: *const Item, _: u64)->Texture { return {} }
     let scale    = placement.m11 * density
-    expect drawPageItems(ref painter, page, placement, scale, scale, fonts, "", textures, cacheTextBounds: cacheBounds)
+    expect drawPageItems(ref painter, page, placement, scale, scale, fonts, "", textures, textBoundsMode: cacheBounds ? .Measure : .Uncached)
     painter.popClippingRect()
     painter.end()
     expect painter.render()
@@ -44,8 +44,11 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     cached.prepare(0)
     uncached.prepare(0)
 
-    let first = Math.Transform2{2, 0, 0, 2, 0, 0}
-    discard paintTextTile(ref renderer, ref page, ref cached, first, 1, true)
+    let first          = Math.Transform2{2, 0, 0, 2, 0, 0}
+    let expectedFirst  = paintTextTile(ref renderer, ref page, ref uncached, first, 1, false)
+    let paintedFirst   = paintTextTile(ref renderer, ref page, ref cached, first, 1, true)
+    Swag.require(Slice.equals(paintedFirst.image.pixels.toSlice(), expectedFirst.image.pixels.toSlice()))
+    Swag.require(paintedFirst.vertices > 0 and paintedFirst.vertices < expectedFirst.vertices)
     Swag.require(cached.textBounds[0].known and cached.textBounds[1].known and cached.textBounds[2].known)
 
     for density in [1.0_f32, 1.5_f32]
@@ -56,6 +59,7 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
         let warm     = paintTextTile(ref renderer, ref page, ref cached, next, density, true)
         Swag.require(Slice.equals(painted.image.pixels.toSlice(), expected.image.pixels.toSlice()))
         Swag.require(Slice.equals(warm.image.pixels.toSlice(), expected.image.pixels.toSlice()))
+        Swag.require(painted.vertices < expected.vertices)
         Swag.require(warm.vertices < expected.vertices)
     }
 
@@ -63,4 +67,15 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     let expected = paintTextTile(ref renderer, ref page, ref uncached, zoomed, 1.5, false)
     let painted  = paintTextTile(ref renderer, ref page, ref cached, zoomed, 1.5, true)
     Swag.require(Slice.equals(painted.image.pixels.toSlice(), expected.image.pixels.toSlice()))
+    Swag.require(painted.vertices < expected.vertices)
+
+    // At unit scale a translated glyph snaps relative to the tile's exact origin.
+    for origin in [-9.1_f32, -10.37_f32]
+    {
+        let placed         = Math.Transform2.createTranslation(origin, 0.375)
+        let expectedOrigin = paintTextTile(ref renderer, ref page, ref uncached, placed, 1.5, false)
+        let paintedOrigin  = paintTextTile(ref renderer, ref page, ref cached, placed, 1.5, true)
+        Swag.require(Slice.equals(paintedOrigin.image.pixels.toSlice(), expectedOrigin.image.pixels.toSlice()))
+        Swag.require(paintedOrigin.vertices < expectedOrigin.vertices)
+    }
 }

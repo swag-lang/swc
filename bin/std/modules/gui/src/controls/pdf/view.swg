@@ -967,7 +967,7 @@ internal impl PdfView
                 else
                 {
                     entry.tiles.clear()
-                    try Pdf.drawPageItems(painter, ref entry.page, pageToSurface, devicePerPoint, flatten, ref entry.fonts, "", textures, cacheTextBounds: true)
+                    try Pdf.drawPageItems(painter, ref entry.page, pageToSurface, devicePerPoint, flatten, ref entry.fonts, "", textures, textBoundsMode: .Record)
                 }
             } into pageErrorOutcome
             let pageError = pageErrorOutcome.value()

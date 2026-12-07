@@ -11,18 +11,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ## Entries
 
-### std.gui.pdf.046 — The first PDF tile at a new scale still records offscreen text
-
-- Evidence: on the [Wuppertal transport map](https://github.com/mozilla/pdf.js/issues/2541),
-  the first tile at a new scale passes about 44,000 text items to the painter to establish glyph
-  bounds. Subsequent tiles use those bounds but still walk all 86,984 page items. A Windows
-  OpenGL probe at 150% display scaling takes about 0.9 s for the first frame at 100% and about
-  1.1 s for a move exposing five new tiles.
-- Next: measure glyph placement before recording the first tile, accounting for device snapping
-  at its actual origin. Assess indexing marks in paint order if the remaining full scan matters.
-- Done when: the first tile also skips offscreen text without changing pixels, and the same
-  zoom and move show a further measurable reduction in frame time.
-
 ### std.gui.pdf.029 — A render cannot be cancelled or bounded in time
 
 - Intent: `RenderOptions` bounds the output dimensions and pixel count and nothing else. A page

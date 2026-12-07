@@ -2033,6 +2033,7 @@ namespace
         SWC_RESULT(SemaEscape::reportBorrowInvalidations(sema, sema.curNodeRef()));
 
         SemaPurity::computePurityFlag(sema, sym);
+        SemaPurity::computeReturnStorageFlag(sema, sym);
         return Result::Continue;
     }
 

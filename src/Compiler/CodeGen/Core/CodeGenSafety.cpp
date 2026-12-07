@@ -452,8 +452,9 @@ namespace
     // Whether 'ref' lays its value down without running code that receives the address of
     // the storage it is built in. A lifecycle hook and an implicit 'opSet' receive that
     // address as their instance, and a callee receives its return storage: any of them can
-    // publish it. Constant data is built blind; so is a plain copy of an existing value,
-    // which 'allowCopy' admits where the value gets storage of its own.
+    // publish it. Constant data is built blind, and so is the result of a function known to
+    // keep its return storage to itself; a plain copy of an existing value is too, which
+    // 'allowCopy' admits where the value gets storage of its own.
     bool isAddressBlindValue(CodeGen& codeGen, AstNodeRef ref, TypeRef targetTypeRef, bool allowCopy)
     {
         ref = stripParens(codeGen, ref);
@@ -468,7 +469,13 @@ namespace
             return true;
 
         const AstNode& node = codeGen.node(ref);
-        return allowCopy && (node.is(AstNodeId::Identifier) || node.is(AstNodeId::MemberAccessExpr));
+        if (allowCopy && (node.is(AstNodeId::Identifier) || node.is(AstNodeId::MemberAccessExpr) || node.is(AstNodeId::IndexExpr)))
+            return true;
+        if (!node.is(AstNodeId::CallExpr))
+            return false;
+
+        const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, ref);
+        return function && !function->isForeign() && function->buildsReturnStorageBlind();
     }
 
     void collectValueArguments(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef callRef)

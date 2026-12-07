@@ -308,8 +308,8 @@ is the current scorecard.
   cache, so the verdict does not depend on the build. Two proofs it exposed are in place: a
   register-register compare decides a later compare of the same two values on a dominated path,
   and an incoming argument copied in the entry block is no longer treated as frame-derived when
-  value-borrow calls take its address. `std/core` built `release-safe` is at 14,853 sites
-  (8,889 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
+  value-borrow calls take its address. `std/core` built `release-safe` is at 14,796 sites
+  (8,832 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
@@ -366,13 +366,22 @@ is the current scorecard.
   copy, and the count and element reads of a slice or string; every other use exposes the
   variable, as do closures, inline expansions and returned locals. `std/core` is at 8,889
   `value-borrow` sites.
-- Next: a summary saying a function does not expose its return storage, so a local
-  initialized by a call qualifies; that is the largest group left. Then widen the scan where
-  it gives up most often: a value under a cast, a method receiver taken by value, an inline
-  argument, array elements, intrinsics that only read. Once the unproven remainder is small,
-  an unproven site copies into a temporary of the call and is reported (compiler.safety.036):
-  no borrow is registered anywhere, and the write checks, more than half of the class, go
-  with the registry. Decide what an exported function entered from foreign code keeps.
+- Return storage: body sema records on a function that it builds its result blind (every
+  `return` hands back a constant, a copy, or a local only ever returned or touched through
+  scalar fields), and the result of such a call is then storage only the caller names.
+  `std/core` is at 8,832 `value-borrow` sites: about 5,700 write checks, 1,250 registrations
+  at a callee's entry and 1,900 at a call. The proofs reach their limit here: core declares
+  about 1,100 locals of a borrowable type whose initializer is not blind (310 inline results,
+  330 direct calls, 210 `try` calls, 60 casts), far fewer than the write checks left.
+- Next: the write checks exist only because a registration can; they go when none can. An
+  unproven site should therefore copy into a temporary of the call and be reported
+  (compiler.safety.036) instead of registering: most borrowed values are 16-byte string and
+  slice headers, whose copy costs less than the guard. That removes the registry, the entry
+  registrations and the write checks together, and makes the result the same in every
+  configuration; it also turns the panics `value_borrow_edges.swg` expects into defined copy
+  semantics, so the tests and the reference change with it. Decide what an exported function
+  entered from foreign code keeps. Further proofs (struct literal and `try` results, inline
+  results, casts, receivers by value) then only reduce the number of copies.
 - Done when: a value argument is either proven stable or copied, in every configuration, the
   `.ValueBorrow` registry is no longer needed for sites the compiler classified, and the
   reference states the rule beside the borrow rules.

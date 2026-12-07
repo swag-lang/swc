@@ -151,6 +151,13 @@ public:
     void markExternalBorrowObservation() noexcept { observesExternalBorrows_ = true; }
     void markBorrowEffectsComputed() noexcept { borrowEffectsComputed_ = true; }
 
+    // The function builds its result without handing the address of its return storage to
+    // any code: a caller's temporary or local that receives the result is then storage no one
+    // else can name. Body sema publishes this before SemaCompleted; a function without a
+    // body in the module stays unknown, which reads as false.
+    bool buildsReturnStorageBlind() const noexcept { return returnStorageBlind_; }
+    void setBuildsReturnStorageBlind(bool value) noexcept { returnStorageBlind_ = value; }
+
     uint64_t storesParamsMask() const noexcept;
     bool     isAllocatorRelease(const TaskContext& ctx) const;
 
@@ -692,6 +699,7 @@ private:
     uint64_t                           returnsStorageParamsMask_       = 0;
     bool                               observesExternalBorrows_        = false;
     bool                               borrowEffectsComputed_          = false;
+    bool                               returnStorageBlind_             = false;
     std::vector<std::string>           returnGlobalKeys_;
     std::vector<const SymbolVariable*> resetGlobalCandidates_;
     std::vector<const SymbolVariable*> resetGlobals_;

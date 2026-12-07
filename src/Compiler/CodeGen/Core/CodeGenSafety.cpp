@@ -362,20 +362,302 @@ namespace
         return sign | ((exponent + bias) << 52);
     }
 
+    // The locals and by-value parameters of the function being lowered whose storage may be
+    // reached by something else than the function's own named uses.
+    //
+    // A variable keeps its storage private when every use of its name is one this scan can
+    // account for: passed by value, read as a scalar field in an expression, or copied whole.
+    // Any other use exposes it: an address taken, a method receiver, a use inside a closure
+    // or behind an inline expansion, and every form the scan does not know. A use it cannot
+    // classify is an exposure, so a new construct costs a proof, never a guard.
+    struct StorageExposure
+    {
+        struct Visit
+        {
+            AstNodeRef ref;
+            uint32_t   parent;
+            bool       nested;
+        };
+
+        std::vector<Visit>                        visits;
+        RefSet<AstNodeRef>                        valueArguments;
+        std::unordered_set<const SymbolVariable*> exposed;
+        bool                                      ready = false;
+    };
+
+    constexpr uint32_t K_NO_PARENT = UINT32_MAX;
+
+    AstNodeRef stripParens(CodeGen& codeGen, AstNodeRef ref)
+    {
+        ref = codeGen.resolvedNodeRef(ref);
+        while (ref.isValid() && codeGen.node(ref).is(AstNodeId::ParenExpr))
+            ref = codeGen.resolvedNodeRef(codeGen.node(ref).cast<AstParenExpr>().nodeExprRef);
+        return ref;
+    }
+
+    const SymbolVariable* privateStorageCandidate(CodeGen& codeGen, AstNodeRef ref)
+    {
+        if (ref.isInvalid() || !codeGen.node(ref).is(AstNodeId::Identifier))
+            return nullptr;
+
+        const Symbol* symbol = codeGen.viewSymbol(ref).sym();
+        const auto*   symVar = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+        if (!symVar || symVar->hasGlobalStorage() || symVar->isClosureCapture() || symVar->hasExtraFlag(SymbolVariableFlagsE::RetVal))
+            return nullptr;
+        if (!symVar->hasExtraFlag(SymbolVariableFlagsE::FunctionLocal) && !symVar->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+            return nullptr;
+        if (!CodeGenSafety::isBorrowedValueType(codeGen, symVar->typeRef()))
+            return nullptr;
+        return symVar;
+    }
+
+    bool isStructValue(CodeGen& codeGen, AstNodeRef ref)
+    {
+        const TypeRef typeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+        return typeRef.isValid() && codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef).isStruct();
+    }
+
+    bool isScalarValue(CodeGen& codeGen, AstNodeRef ref)
+    {
+        const TypeRef typeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+        if (typeRef.isInvalid())
+            return false;
+        const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
+        return type.isBool() || type.isIntLike() || type.isFloat();
+    }
+
+    // The variable a field path starts from: 'value', or 'value.inner.field' through struct
+    // values only, so the path stays inside the variable's own storage.
+    const SymbolVariable* privateStorageRoot(CodeGen& codeGen, AstNodeRef ref)
+    {
+        ref = stripParens(codeGen, ref);
+        while (ref.isValid() && codeGen.node(ref).is(AstNodeId::MemberAccessExpr))
+        {
+            const AstNodeRef leftRef = stripParens(codeGen, codeGen.node(ref).cast<AstMemberAccessExpr>().nodeLeftRef);
+            if (leftRef.isInvalid() || !isStructValue(codeGen, leftRef))
+                return nullptr;
+            ref = leftRef;
+        }
+
+        return privateStorageCandidate(codeGen, ref);
+    }
+
+    void collectValueArguments(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef callRef)
+    {
+        if (!codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(callRef))
+            return;
+
+        const AstNode&        node     = codeGen.node(callRef);
+        const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, callRef);
+        if (!function && node.is(AstNodeId::CallExpr))
+        {
+            const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
+            if (callee.type() && callee.type()->isFunction())
+                function = &callee.type()->payloadSymFunction();
+        }
+
+        if (!function || function->parameters().empty())
+            return;
+
+        SmallVector<ResolvedCallArgument> args;
+        codeGen.appendResolvedCallArguments(callRef, args);
+
+        const auto& params     = function->parameters();
+        size_t      paramIndex = 0;
+        for (const ResolvedCallArgument& arg : args)
+        {
+            if (arg.passKind == CallArgumentPassKind::InterfaceObject)
+                continue;
+
+            const auto* param = params[std::min(paramIndex++, params.size() - 1)];
+            if (arg.argRef.isInvalid() || arg.movesValueToParam)
+                continue;
+
+            // The callee receives the value, or a const address it may not keep.
+            const TypeInfo& paramType = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), param->typeRef());
+            if (paramType.isPointerOrReference() || paramType.isAnyVariadic() || paramType.isCodeBlock())
+                continue;
+
+            exposure.valueArguments.insert(stripParens(codeGen, arg.argRef));
+        }
+    }
+
+    void exposeNames(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef rootRef)
+    {
+        SmallVector<AstNodeRef> pending;
+        SmallVector<AstNodeRef> children;
+        RefSet<AstNodeRef>      visited;
+        pending.push_back(rootRef);
+        while (!pending.empty())
+        {
+            const AstNodeRef ref = codeGen.resolvedNodeRef(pending.back());
+            pending.pop_back();
+            if (ref.isInvalid() || !visited.insert(ref))
+                continue;
+            if (const SymbolVariable* symVar = privateStorageCandidate(codeGen, ref))
+                exposure.exposed.insert(symVar);
+
+            children.clear();
+            codeGen.node(ref).collectChildrenFromAst(children, codeGen.ast());
+            for (const AstNodeRef child : children)
+                pending.push_back(child);
+        }
+    }
+
+    bool isAccountedUse(CodeGen& codeGen, const StorageExposure& exposure, uint32_t index, const SymbolVariable& symVar)
+    {
+        const auto& visits = exposure.visits;
+        if (visits[index].nested)
+            return false;
+
+        // Climb to the whole expression the name is the storage root of.
+        uint32_t top = index;
+        for (;;)
+        {
+            const uint32_t parent = visits[top].parent;
+            if (parent == K_NO_PARENT)
+                return false;
+
+            const AstNode& parentNode = codeGen.node(visits[parent].ref);
+            if (parentNode.is(AstNodeId::ParenExpr))
+            {
+                top = parent;
+                continue;
+            }
+
+            if (parentNode.is(AstNodeId::MemberAccessExpr) && codeGen.resolvedNodeRef(parentNode.cast<AstMemberAccessExpr>().nodeLeftRef) == visits[top].ref && isStructValue(codeGen, visits[top].ref))
+            {
+                top = parent;
+                continue;
+            }
+
+            break;
+        }
+
+        const AstNodeRef topRef = visits[top].ref;
+        if (exposure.valueArguments.contains(stripParens(codeGen, topRef)))
+            return true;
+
+        const AstNodeRef parentRef  = visits[visits[top].parent].ref;
+        const AstNode&   parentNode = codeGen.node(parentRef);
+        const bool       whole      = stripParens(codeGen, topRef) == visits[index].ref;
+
+        // The count and the elements of a slice or a string are read through its header: the
+        // elements live in other storage, whatever is done with them.
+        const TypeRef topTypeRef = SemaNodeView(codeGen.sema(), topRef, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+        if (topTypeRef.isValid() && codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), topTypeRef).isStringOrSlice())
+        {
+            if (parentNode.is(AstNodeId::CountOfExpr))
+                return true;
+            if (parentNode.is(AstNodeId::IndexExpr) && codeGen.resolvedNodeRef(parentNode.cast<AstIndexExpr>().nodeExprRef) == topRef)
+                return true;
+        }
+
+        // A scalar field is read or written in place; a whole value without lifecycle hooks
+        // is copied. Neither hands the storage to anything.
+        if (whole ? SemaHelpers::typeHasLifecycle(codeGen.ctx(), symVar.typeRef()) : !isScalarValue(codeGen, topRef))
+            return false;
+
+        if (parentNode.is(AstNodeId::AssignStmt))
+            return !whole || codeGen.resolvedNodeRef(parentNode.cast<AstAssignStmt>().nodeRightRef) == topRef;
+
+        if (parentNode.is(AstNodeId::SingleVarDecl))
+        {
+            const Symbol* declared = codeGen.viewSymbol(parentRef).sym();
+            const auto*   declVar  = declared ? declared->safeCast<SymbolVariable>() : nullptr;
+            return declVar && !codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), declVar->typeRef()).isPointerOrReference();
+        }
+
+        if (whole)
+            return false;
+        return parentNode.is(AstNodeId::BinaryExpr) || parentNode.is(AstNodeId::RelationalExpr) || parentNode.is(AstNodeId::LogicalExpr) || parentNode.is(AstNodeId::ReturnStmt);
+    }
+
+    void buildStorageExposure(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef bodyRef)
+    {
+        exposure.ready = true;
+
+        RefSet<AstNodeRef>      visited;
+        SmallVector<AstNodeRef> children;
+        std::vector<uint32_t>   pending;
+        exposure.visits.push_back({bodyRef, K_NO_PARENT, false});
+        pending.push_back(0);
+        while (!pending.empty())
+        {
+            const uint32_t index = pending.back();
+            pending.pop_back();
+
+            const AstNodeRef ref = codeGen.resolvedNodeRef(exposure.visits[index].ref);
+            if (ref.isInvalid())
+                continue;
+
+            exposure.visits[index].ref = ref;
+            if (!visited.insert(ref))
+            {
+                // Reached a second time, through a parent this record does not describe.
+                exposeNames(codeGen, exposure, ref);
+                continue;
+            }
+
+            const AstNode& node   = codeGen.node(ref);
+            bool           nested = exposure.visits[index].nested;
+            if (node.is(AstNodeId::FunctionDecl) || node.is(AstNodeId::FunctionExpr) || node.is(AstNodeId::ClosureExpr))
+                nested = true;
+
+            // An inline body names its arguments through its own parameters, which this scan
+            // cannot follow back to the caller's variable.
+            if (const auto* expansion = codeGen.sema().inlinePayload(ref); expansion && expansion->inlineRootRef == ref)
+            {
+                for (const auto& binding : expansion->argMappings)
+                {
+                    if (binding.exprRef.isValid())
+                        exposeNames(codeGen, exposure, binding.exprRef);
+                }
+            }
+
+            collectValueArguments(codeGen, exposure, ref);
+
+            children.clear();
+            node.collectChildrenFromAst(children, codeGen.ast());
+            for (const AstNodeRef child : children)
+            {
+                if (child.isInvalid())
+                    continue;
+                exposure.visits.push_back({child, index, nested});
+                pending.push_back(static_cast<uint32_t>(exposure.visits.size() - 1));
+            }
+        }
+
+        for (uint32_t index = 0; index < exposure.visits.size(); ++index)
+        {
+            const SymbolVariable* symVar = privateStorageCandidate(codeGen, exposure.visits[index].ref);
+            if (symVar && !exposure.exposed.contains(symVar) && !isAccountedUse(codeGen, exposure, index, *symVar))
+                exposure.exposed.insert(symVar);
+        }
+    }
+
     // The stability of a value argument is proven, and its borrow not registered, when no code
     // can write the storage the parameter borrows while the call runs. A compile-time constant
     // lives in constant data. The value a call returns lives in a temporary made for this
     // argument alone, unless the call hands back a reference to storage that already existed.
-    bool isUnwritableArgumentStorage(CodeGen& codeGen, AstNodeRef argRef)
+    // A local or a by-value parameter, or a field of one, is storage only this function names
+    // when the function exposes it to nothing; a by-value parameter then inherits what its
+    // own caller proved or registered.
+    bool isUnwritableArgumentStorage(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef bodyRef, AstNodeRef argRef)
     {
-        AstNodeRef ref = codeGen.resolvedNodeRef(argRef);
-        while (ref.isValid() && codeGen.node(ref).is(AstNodeId::ParenExpr))
-            ref = codeGen.resolvedNodeRef(codeGen.node(ref).cast<AstParenExpr>().nodeExprRef);
+        const AstNodeRef ref = stripParens(codeGen, argRef);
         if (ref.isInvalid())
             return false;
 
         if (codeGen.sema().viewTypeConstant(ref).hasConstant())
             return true;
+
+        if (const SymbolVariable* root = privateStorageRoot(codeGen, ref))
+        {
+            if (!exposure.ready)
+                buildStorageExposure(codeGen, exposure, bodyRef);
+            return !exposure.exposed.contains(root);
+        }
 
         const AstNode& node = codeGen.node(ref);
         if (!node.is(AstNodeId::CallExpr) && !node.is(AstNodeId::IntrinsicCallExpr))
@@ -396,6 +678,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
     codeGen.needsValueBorrowRuntime = hasValueBorrowSafety(codeGen);
 
     RefSet<AstNodeRef> visited;
+    StorageExposure    exposure;
 
     struct PendingNode
     {
@@ -500,7 +783,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                     if (!abi.isIndirect || abi.needsIndirectCopy)
                         continue;
 
-                    if (isUnwritableArgumentStorage(codeGen, args[i].argRef))
+                    if (isUnwritableArgumentStorage(codeGen, exposure, bodyRef, args[i].argRef))
                         continue;
 
                     frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));

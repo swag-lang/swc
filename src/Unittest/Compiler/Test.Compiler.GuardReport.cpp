@@ -20,7 +20,8 @@ namespace
     // value registers a borrow that only a callee able to write can observe: 'half' is pure, so
     // 'viaPure' registers nothing, while 'bump' writes a global and 'viaWriter' keeps its borrow.
     // At a call, nothing can write a constant or the temporary another call returned, so
-    // 'viaConstant' and 'viaResult' register no borrow; the local of 'viaLocal' is not proven.
+    // 'viaConstant' and 'viaResult' register no borrow. Neither does 'viaLocal', whose local is
+    // named by this function alone; 'viaExposed' hands the address of its local out first.
     constexpr std::string_view GUARD_REPORT_SOURCE = R"(#global private
 
 #[Swag.Safety(.BoundCheck, true)]
@@ -96,11 +97,26 @@ func viaLocal()
     consume(quad)
 }
 
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
+func touch(quad: *Quad)
+{
+    quad.a += 1
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaExposed()
+{
+    var quad = Quad{1, 2, 3, 4}
+    touch(ref quad)
+    consume(quad)
+}
+
 #run
 {
     viaConstant()
     viaResult()
     viaLocal()
+    viaExposed()
     let quad = Quad{8, 2, 3, 4}
     Swag.assert(viaPure(quad) == 8)
     Swag.assert(viaWriter(quad) == 12)
@@ -183,7 +199,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         listsGuard(sites.output, "bound-check", "sumAll") ||
         !listsGuard(sites.output, "value-borrow", "viaWriter") ||
         listsGuard(sites.output, "value-borrow", "viaPure") ||
-        !listsGuard(sites.output, "value-borrow", "viaLocal") ||
+        !listsGuard(sites.output, "value-borrow", "viaExposed") ||
+        listsGuard(sites.output, "value-borrow", "viaLocal") ||
         listsGuard(sites.output, "value-borrow", "viaConstant") ||
         listsGuard(sites.output, "value-borrow", "viaResult") ||
         sites.output.find("guard_report.swg:4:") == std::string::npos ||

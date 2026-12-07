@@ -719,68 +719,137 @@ impl Painter
         return result
     }
 
-    // Resolves where each glyph of a run is drawn from, and which rasterization it samples.
-    //
-    // A bitmap glyph is placed at its pen position rounded to the nearest of the
-    // `SubpixelPositions` positions inside a device pixel: the whole pixel places the quad,
-    // and the remainder selects the rasterization whose ink is shifted by it. This runs before
-    // the atlas update is recorded, so a rasterization made for this draw is uploaded with it.
-    private mtd placeShapedGlyphs(runToDraw: *ShapedRun, drawFont: *Font, info: TextDrawInfo, startLeft: f32)
+    // The whole pixel places the quad. The fraction selects its subpixel rasterization.
+    private func placeShapedGlyph(glyph: *const ShapedGlyph, drawFont: *Font, info: TextDrawInfo, x: f32)->PlacedGlyph
     {
-        let positions = cast(f32, SubpixelPositions)
-        var x         = startLeft
+        var placed = PlacedGlyph{glyph.desc, x}
+        if info.snapPixels and placed.desc.width != 0 and placed.desc.height != 0
+        {
+            // Keep translation and scaling precise until the quarter-pixel quantization:
+            // an intermediate f32 rounding can move a pen just below a midpoint onto it.
+            let positions = cast(f32, SubpixelPositions)
+            let deviceX   = (cast(f64, placed.x) + cast(f64, info.snapOffsetX)) * cast(f64, info.deviceScale)
+            let device    = cast(f32, Math.round(deviceX * cast(f64, SubpixelPositions)))
+            let pixel     = Math.floor(device / positions)
+            let subpixel  = cast(u32, device - pixel * positions)
+            placed.x = pixel / info.deviceScale - info.snapOffsetX
+            if subpixel
+            {
+                placed.desc = (glyph.font orelse drawFont).cache.getGlyphDescByIndex(glyph.glyphIndex, subpixel)
+            }
+        }
+
+        return placed
+    }
+
+    // Resolve every rasterization before recording the atlas update for the draw.
+    private mtd placeShapedGlyphs(runToDraw: *const ShapedRun, drawFont: *Font, info: TextDrawInfo, startLeft: f32)
+    {
+        var x = startLeft
         .scratchPlaced.clear()
-        for glyph in runToDraw.glyphs
+        for ref glyph in runToDraw.glyphs
         {
             let step = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
             x = step.rightX
-
-            var placed = PlacedGlyph{glyph.desc, step.glyphX}
-            if info.snapPixels and placed.desc.width != 0 and placed.desc.height != 0
-            {
-                // Keep translation and scaling precise until the quarter-pixel quantization:
-                // an intermediate f32 rounding can move a pen just below a midpoint onto it.
-                let deviceX  = (cast(f64, placed.x) + cast(f64, info.snapOffsetX)) * cast(f64, info.deviceScale)
-                let device   = cast(f32, Math.round(deviceX * cast(f64, SubpixelPositions)))
-                let pixel    = Math.floor(device / positions)
-                let subpixel = cast(u32, device - pixel * positions)
-                placed.x = pixel / info.deviceScale - info.snapOffsetX
-                if subpixel
-                {
-                    placed.desc = (glyph.font orelse drawFont).cache.getGlyphDescByIndex(glyph.glyphIndex, subpixel)
-                }
-            }
-
-            .scratchPlaced.add(placed)
+            .scratchPlaced.add(placeShapedGlyph(glyph, drawFont, info, step.glyphX))
         }
+    }
+
+    private mtd shapedDrawInfo(font: *Font, zoom: f32, transform: Math.Transform2)->TextDrawInfo
+    {
+        let axes = transform.axisScale()
+        var info = Painter.computeTextDrawInfo(font, zoom, Math.max(axes.x, axes.y) * .curContentScale)
+
+        // A translation-only draw snaps against the physical surface grid.
+        if transform.isTranslationOnly()
+        {
+            info.snapOffsetX = transform.tx
+            info.snapOffsetY = transform.ty
+        }
+
+        return info
+    }
+
+    private func shapedGlyphCorners(placed: PlacedGlyph, offsetY, baselineY: f32, info: TextDrawInfo)->{first, last: Math.Vector2}
+    {
+        let refr = placed.desc
+
+        // Round scaled reference metrics before translating each quad edge.
+        let left   = Math.mulAdd(refr.shiftX, info.scale, placed.x)
+        let top    = Math.mulAdd(-refr.shiftY, info.scale, Math.mulAdd(offsetY, info.scale, baselineY))
+        let right  = Math.mulAdd(refr.width, info.scale, left)
+        let bottom = Math.mulAdd(refr.height, info.scale, top)
+
+        var result: #returntype
+        result.first.x = snapTextPosition(left, info.snapPixels, info.deviceScale, info.snapOffsetX)
+        result.first.y = snapTextPosition(top, info.snapPixels, info.deviceScale, info.snapOffsetY)
+        result.last.x  = snapTextPosition(right, info.snapPixels, info.deviceScale, info.snapOffsetX)
+        result.last.y  = snapTextPosition(bottom, info.snapPixels, info.deviceScale, info.snapOffsetY)
+        return result
+    }
+
+    // Measures the glyph quads that [[Pixel.Painter.drawShapedRun]] would place at `(left, top)`.
+    //
+    // The rectangle is in local drawing units. `transform` and the painter's content scale
+    // determine the rasterization and device snapping. The result covers the glyph faces before
+    // clipping and excludes decorations and text effects. A run with no glyph quads yields an
+    // empty rectangle. The call can populate font caches and records no drawing commands.
+    mtd measureShapedPaintBounds(left, top: f32, shaped: *const ShapedRun, font: *Font, transform: Math.Transform2, zoom = 1.0_f32)->Math.Rectangle
+    {
+        if shaped.glyphs.isEmpty()
+        {
+            return {}
+        }
+
+        let info = .shapedDrawInfo(font, zoom, transform)
+        var drawShape: ShapedRun
+        var runToDraw = shaped
+        if shaped.font != info.drawFont
+        {
+            drawShape = shapeRunForFont(shaped, info.drawFont)
+            runToDraw = ref drawShape
+        }
+
+        let baseline = snapTextPosition(top + font.ascent * zoom, info.snapPixels, info.deviceScale, info.snapOffsetY)
+        var x        = left
+        var low      = Math.Vector2{Swag.F32.Inf, Swag.F32.Inf}
+        var high     = Math.Vector2{Swag.F32.NegInf, Swag.F32.NegInf}
+        for ref glyph in runToDraw.glyphs
+        {
+            let step   = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
+            let placed = placeShapedGlyph(glyph, info.drawFont, info, step.glyphX)
+            x = step.rightX
+            if placed.desc.width != 0 and placed.desc.height != 0
+            {
+                let corners = shapedGlyphCorners(placed, glyph.offsetY, baseline, info)
+                low  = Math.Vector2.min(low, corners.first)
+                high = Math.Vector2.max(high, corners.last)
+            }
+        }
+
+        return low.x <= high.x and low.y <= high.y ? {low.x, low.y, high.x - low.x, high.y - low.y} : {}
     }
 
     // Emit the glyph quads of a shaped run placed by `placeShapedGlyphs`, translated by
     // (dx, dy) and tinted with 'color'. The offset is applied after pixel snapping so a
     // sub-pixel shadow offset survives. Shared by the face pass and the drop-shadow pass.
-    private mtd pushShapedGlyphs(runToDraw: *ShapedRun, drawFont: *Font, info: TextDrawInfo, baselineY, dx, dy: f32, snapPixels: bool, color: Color)
+    private mtd pushShapedGlyphs(runToDraw: *ShapedRun, drawFont: *Font, info: TextDrawInfo, baselineY, dx, dy: f32, color: Color)
     {
         for glyph, idx in runToDraw.glyphs
         {
-            let refr = .scratchPlaced[idx].desc
+            let placed = .scratchPlaced[idx]
+            let refr   = placed.desc
             if refr.width == 0 or refr.height == 0
             {
                 continue
             }
 
-            let glyphX = .scratchPlaced[idx].x
             .setTextureFont(glyph.font orelse drawFont, refr.atlasIndex)
-
-            // Round scaled reference metrics before translating each quad edge.
-            let left   = Math.mulAdd(refr.shiftX, info.scale, glyphX)
-            let top    = Math.mulAdd(-refr.shiftY, info.scale, Math.mulAdd(glyph.offsetY, info.scale, baselineY))
-            let right  = Math.mulAdd(refr.width, info.scale, left)
-            let bottom = Math.mulAdd(refr.height, info.scale, top)
-
-            let x1 = snapTextPosition(left, snapPixels, info.deviceScale, info.snapOffsetX) + dx
-            let y1 = snapTextPosition(top, snapPixels, info.deviceScale, info.snapOffsetY) + dy
-            let x2 = snapTextPosition(right, snapPixels, info.deviceScale, info.snapOffsetX) + dx
-            let y2 = snapTextPosition(bottom, snapPixels, info.deviceScale, info.snapOffsetY) + dy
+            let corners = shapedGlyphCorners(placed, glyph.offsetY, baselineY, info)
+            let x1 = corners.first.x + dx
+            let y1 = corners.first.y + dy
+            let x2 = corners.last.x + dx
+            let y2 = corners.last.y + dy
 
             let p1 = Math.Vector2{x1, y1}
             let p2 = Math.Vector2{x2, y1}
@@ -870,17 +939,7 @@ impl Painter
             return
         }
 
-        var info = Painter.computeTextDrawInfo(font, zoom, .textTransformScale())
-
-        // Under a translation-only transform, fold the translation into the snap so
-        // glyph edges land on the device grid on screen, matching the caret's
-        // translation-aware snapToDeviceX.
-        if .curState.transform.isTranslationOnly()
-        {
-            info.snapOffsetX = .curState.transform.tx
-            info.snapOffsetY = .curState.transform.ty
-        }
-
+        let info       = .shapedDrawInfo(font, zoom, .curState.transform)
         let drawFont   = info.drawFont
         let snapPixels = info.snapPixels
         let isMsdf     = drawFont.cache.renderMode == .Msdf
@@ -922,7 +981,7 @@ impl Painter
         {
             .resetTexture0()
             .setFontEffect(effect.shadowParams())
-            .pushShapedGlyphs(runToDraw, drawFont, info, y, effect.shadowOffset.x * zoom, effect.shadowOffset.y * zoom, snapPixels, effect.shadowColor)
+            .pushShapedGlyphs(runToDraw, drawFont, info, y, effect.shadowOffset.x * zoom, effect.shadowOffset.y * zoom, effect.shadowColor)
             .resetTextureFont()
         }
 
@@ -969,7 +1028,7 @@ impl Painter
             .canSetTexture0 = true
         }
 
-        .pushShapedGlyphs(runToDraw, drawFont, info, y, 0, 0, snapPixels, brush.color)
+        .pushShapedGlyphs(runToDraw, drawFont, info, y, 0, 0, brush.color)
 
         .resetTextureFont()
         .endFont()

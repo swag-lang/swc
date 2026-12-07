@@ -11,19 +11,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ## Entries
 
-### std.gui.pdf.046 — Rendering a new PDF tile replays the whole page's text
-
-- Evidence: on the [Wuppertal transport map](https://github.com/mozilla/pdf.js/issues/2541),
-  each new tile walks all 86,984 page items. Paths have a bounds check, while all 44,179 text
-  items reach the tile painter. A Windows OpenGL probe at 150% display scaling took 2.0 s
-  for the first 100% frame and 2.7 s for a move that exposed five new tiles. Suppressing text
-  in the probe took 0.6 s and 0.8 s respectively. Repainting the populated zoom tiles took 31 ms.
-- Next: compute conservative bounds for positioned text and use them before recording tile
-  commands. Measure the same zoom and move, then assess indexing the remaining marks in paint
-  order if the full item scan still dominates.
-- Done when: new tiles skip offscreen text, including glyphs with overhangs or transformed
-  fonts, and the same map moves faster with unchanged rendered pixels.
-
 ### std.gui.pdf.029 — A render cannot be cancelled or bounded in time
 
 - Intent: `RenderOptions` bounds the output dimensions and pixel count and nothing else. A page

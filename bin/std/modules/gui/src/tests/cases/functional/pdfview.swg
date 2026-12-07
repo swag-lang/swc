@@ -268,6 +268,12 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     let handle = tile.texture.handle
     Swag.require(entry.tiles.count() >= 2)
     Swag.require(entry.textures[0].isValid() and not entry.textures[1].isValid())
+    Swag.require(entry.paintIndex.isAvailable())
+    var leftTile = entry.paintIndex.selection(0, 0)
+    Swag.require(leftTile.count() == 1 and leftTile.take().textureSlot == 0)
+    var rightTile = entry.paintIndex.selection(3, 1)
+    Swag.require(rightTile.count() == 2)
+    Swag.require(rightTile.take().textureSlot == 0 and rightTile.take().textureSlot == 1)
     for x in 140_s32 until 800_s32
     {
         Swag.require(frame.pixelColor(x, 160).argb == Argb.Red)

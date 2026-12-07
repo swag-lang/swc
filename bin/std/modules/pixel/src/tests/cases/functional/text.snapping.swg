@@ -48,3 +48,39 @@ func assertSnappedGlyphPhase(left, origin: f32, phase: u32)
     assertSnappedGlyphPhase(-8.099998474, -67, 1)
     assertSnappedGlyphPhase(-8.100001335, -67, 0)
 }
+
+// Measure the same quads the painter records under fractional translation and an affine draw.
+#test
+{
+    var cache: FontCache
+    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let placements = [Math.Transform2.createTranslation(67.125, -20.375), Math.Transform2{2, 0.25, -0.5, 1.5, 0, 0}]
+    for mode in [FontRenderMode.Bitmap, .Msdf]
+    {
+        let font   = cache.createFont(face, 12, mode)
+        var shaped = Painter.shapeRun("fg y", font)
+        for placement in placements
+        {
+            var painter: Painter
+            painter.setContentScale(1.25)
+            painter.begin()
+            let commands = painter.commandBuffer.count
+            let measured = painter.measureShapedPaintBounds(8.099998474, 0.25, ref shaped, font, placement)
+            Swag.require(painter.commandBuffer.count == commands and painter.vertexBuffer.isEmpty())
+            painter.setTransform(placement)
+            painter.drawShapedRun(8.099998474, 0.25, ref shaped, font, Brush.createSolid(Color.fromArgb(Argb.Black)))
+            painter.end()
+
+            Swag.require(not painter.vertexBuffer.isEmpty())
+            var low  = painter.vertexBuffer[0].pos
+            var high = low
+            for vertex in painter.vertexBuffer
+            {
+                low  = Math.Vector2.min(low, vertex.pos)
+                high = Math.Vector2.max(high, vertex.pos)
+            }
+
+            Swag.require(measured == Math.Rectangle{low.x, low.y, high.x - low.x, high.y - low.y})
+        }
+    }
+}

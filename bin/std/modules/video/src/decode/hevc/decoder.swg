@@ -500,14 +500,21 @@ impl Decoder
             return false
         }
 
-        let currentCtb   = .ctbRsToTs[.ctbAddressRs(xCurr, yCurr)]
-        let neighbourCtb = .ctbRsToTs[.ctbAddressRs(xNb, yNb)]
-        if .tileId[currentCtb] != .tileId[neighbourCtb]
+        // Most neighbours lie in the coding tree block of the current position, which is in one
+        // tile and one slice.
+        let currentRs   = .ctbAddressRs(xCurr, yCurr)
+        let neighbourRs = .ctbAddressRs(xNb, yNb)
+        if currentRs == neighbourRs
+        {
+            return true
+        }
+
+        if .tileId[.ctbRsToTs[currentRs]] != .tileId[.ctbRsToTs[neighbourRs]]
         {
             return false
         }
 
-        return .ctbSliceAddr[.ctbAddressRs(xCurr, yCurr)] == .ctbSliceAddr[.ctbAddressRs(xNb, yNb)]
+        return .ctbSliceAddr[currentRs] == .ctbSliceAddr[neighbourRs]
     }
 
     // Reports whether the block covering `(xNb, yNb)` may be predicted from and is not intra,

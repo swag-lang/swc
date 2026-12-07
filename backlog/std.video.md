@@ -319,6 +319,13 @@ ms with a maximum per-sample difference of one level.
   The current integration uses 1.44% less CPU in seven High brackets,
   with six wins and 3.86% A/A drift. Swag and FFmpeg 9.1 take
   6.637 and 4.674 ms CPU per picture on this run.
+- Landed: the CAVLC residual reader keeps its bit position in a local and writes it back once
+  per block, reads the trailing-one signs from one lookahead, and `BitReader.ue` decodes a
+  code of up to 49 bits from one word. On a 60-picture 1080p Baseline clip under callgrind
+  with Release 1186 on Linux, instructions fall from 8.781 to 8.442 billion (3.9%) with the
+  same planes; High CABAC is unchanged. One-core time is about 16 ms per picture against
+  10.4 ms for FFmpeg 6.1, and the remaining profile is flat: CAVLC residuals 12%, edge
+  strengths 5%, deblocking 4%, chroma interpolation 4%.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -526,6 +533,15 @@ ms with a maximum per-sample difference of one level.
   CPU respectively. All 78 pictures match FFmpeg 9.1 in native 10-bit and packed 8-bit
   output. On the full 4K camera decode, five one-worker brackets show +2.51% elapsed,
   with one win and 2.15% same-binary drift. The candidate stays experimental.
+- Landed: `isAvailable` answers a neighbour in the current coding tree block without the
+  tile and slice lookups. Its share of a 1080p Main profile falls from 4.3% to 3.1%, and
+  with the one-word `BitReader.ue` callgrind counts 17.135 instead of 17.495 billion
+  instructions for 60 pictures (2.1%), with the same Main and Main10 planes.
+- Experiment: keeping the CABAC offset and range in locals across the significance and
+  greater-than-one bins of a sub-block, inline or in a separate function, lowers the
+  instruction count but raises the sampled share of residual parsing from 14.8% to 16.4%.
+  Reject it. Interpolation is about 24% of that profile and works on 16-bit samples even
+  for 8-bit streams, which halves the samples per 128-bit vector against a byte-lane filter.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -1178,6 +1194,12 @@ ms with a maximum per-sample difference of one level.
   of -1.2% and the dense two- and four-worker changes are within same-binary variation.
   All five fixtures match FFmpeg and libvpx byte for byte with unchanged padded planes.
   Native Release validation passes at one, two and four verified workers.
+- Landed: the key-picture coefficient reader keeps the range decoder state in locals for a
+  whole transform block, addresses the probabilities of a band and context by one pointer,
+  decodes magnitudes 2 to 4 inline and leaves larger categories to one function. On twelve
+  1080p key pictures callgrind counts 7.127 instead of 7.484 billion instructions (4.8%)
+  with the same planes; one-core time is 100 to 105 ms per picture against 92 to 95 ms for
+  FFmpeg 6.1. Coefficient reading remains 52% of the profile.
 - Next: adapt coefficients in nonparallel refreshing lossless inter pictures,
   retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane

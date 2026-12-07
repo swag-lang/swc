@@ -14,7 +14,7 @@ struct RangeReader
 
 impl RangeReader
 {
-    private mtd refill() fail
+    mtd refill() fail
     {
         let remaining = .bytes.count - .offset
         if not remaining
@@ -97,6 +97,68 @@ impl RangeReader
         .code      = (.code - (pivot & mask)) << shift
         .extraBits -= cast(s32, shift)
         return bit
+    }
+
+    // Decodes one decision against `probability` on the caller's `code`, `range` and
+    // `extraBits` locals, into its `bit`.
+    //
+    // A coefficient loop decodes thousands of decisions in a row. Through the reader, each one
+    // loads and stores the three fields, and the next range and code wait for those stores. A
+    // loop copies the fields into locals once, decodes on them, and writes them back when it
+    // leaves; only a refill goes through the reader.
+    #[Swag.Mixin]
+    mtd decide(probability: u32) fail
+    {
+        if extraBits < 0
+        {
+            .code      = code
+            .extraBits = extraBits
+            try .refill()
+            code      = .code
+            extraBits = .extraBits
+        }
+
+        // Both outcomes are computed and one comparison selects them: the decision is what
+        // the caller branches on, so the range and the code need no branch of their own.
+        let #uniq0 = 1 + (((range - 1) * probability) >> 8)
+        let #uniq1 = cast(u64, #uniq0) << 56
+        let #uniq2 = range - #uniq0
+        let #uniq3 = code - #wrap #uniq1
+        bit   = code >= #uniq1
+        range = bit ? #uniq2 : #uniq0
+        code  = bit ? #uniq3 : code
+
+        let #uniq4 = Swag.leadingZeros(range) - 24
+        range     <<= #uniq4
+        code      <<= #uniq4
+        extraBits -= cast(s32, #uniq4)
+    }
+
+    // Decodes one equiprobable decision on the caller's locals, as [[decide]] does.
+    #[Swag.Mixin]
+    mtd decideHalf() fail
+    {
+        if extraBits < 0
+        {
+            .code      = code
+            .extraBits = extraBits
+            try .refill()
+            code      = .code
+            extraBits = .extraBits
+        }
+
+        let #uniq0 = (range + 1) >> 1
+        let #uniq1 = cast(u64, #uniq0) << 56
+        let #uniq2 = code - #wrap #uniq1
+        bit  = code >= #uniq1
+        code = bit ? #uniq2 : code
+
+        // The two halves of a normalized range fit in [64, 128].
+        let #uniq3 = #uniq0 - (range & cast(u32, bit))
+        let #uniq4 = 1 - (#uniq3 >> 7)
+        range     = #uniq3 << #uniq4
+        code      <<= #uniq4
+        extraBits -= cast(s32, #uniq4)
     }
 
     mtd literal(width: u32)->u32 fail

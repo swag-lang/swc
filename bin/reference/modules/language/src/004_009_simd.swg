@@ -586,9 +586,9 @@ counts go through a nibble table, and the byte reversal is one dynamic permute.
 {
     alias V = #simd [4] s32
     let state: V = [-1, -2, -3, -4]
-    let value = Swag.abs(state)
-    let direct = [Swag.abs(state), Swag.abs(state)]
-    let backed = [value, value]
+    let value    = Swag.abs(state)
+    let direct   = [Swag.abs(state), Swag.abs(state)]
+    let backed   = [value, value]
     for op in 2
     {
         for lane in 4

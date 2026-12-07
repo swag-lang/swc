@@ -20,17 +20,17 @@ struct ByteSource
 {
     internal
     {
-        stream:       File.FileStream     // Open file, when the source reads from a file.
-        memory:       maybe [..] const u8      // Borrowed bytes, when the source reads from memory.
-        fileName:     String              // File the source reads, empty for a memory source.
-        window:       Array!{u8}          // Read-ahead storage. Only the first `windowCount` bytes are valid.
-        windowStart:  u64                 // Stream offset of the first byte held in the window.
-        windowCount:  u64                 // Number of valid bytes in the window.
-        filePosition: u64                 // Native cursor, or U64.Max after an incomplete read.
-        cursor:       u64                 // Read position in the stream.
-        length:       u64                 // Total size of the stream, in bytes.
-        isFile:       bool                // Whether the source reads from `stream`.
-        isMemory:     bool                // Whether the source reads from `memory`.
+        stream:       File.FileStream         // Open file, when the source reads from a file.
+        memory:       maybe [..] const u8     // Borrowed bytes, when the source reads from memory.
+        fileName:     String                  // File the source reads, empty for a memory source.
+        window:       Array!{u8}              // Read-ahead storage. Only the first `windowCount` bytes are valid.
+        windowStart:  u64                     // Stream offset of the first byte held in the window.
+        windowCount:  u64                     // Number of valid bytes in the window.
+        filePosition: u64                     // Native cursor, or U64.Max after an incomplete read.
+        cursor:       u64                     // Read position in the stream.
+        length:       u64                     // Total size of the stream, in bytes.
+        isFile:       bool                    // Whether the source reads from `stream`.
+        isMemory:     bool                    // Whether the source reads from `memory`.
     }
 }
 

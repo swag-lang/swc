@@ -260,7 +260,9 @@ func __memoryEqualSmall(left, right: [*] const void, size: u64)->bool
     // One to three bytes: the first, the middle and the last cover every position.
     let middle = size >> 1
     let last   = size - 1
-    return ((leftBytes[0] ^ rightBytes[0]) | (leftBytes[middle] ^ rightBytes[middle]) | (leftBytes[last] ^ rightBytes[last])) == 0
+    return ((leftBytes[0] ^ rightBytes[0]) |
+            (leftBytes[middle] ^ rightBytes[middle]) |
+            (leftBytes[last] ^ rightBytes[last])) == 0
 }
 
 #[Swag.ReadOnly]

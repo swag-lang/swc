@@ -90,6 +90,19 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   under its document, the close cross always follows its name, and the Scope goldens show it.
 - Related: app.scope.003
 
+### app.scope.014 — Explorer video preview crash has no native diagnosis
+
+- Evidence: the `browsemedialibrary.swg` journey intermittently exits Release with `0xC0000005`
+  while switching Explorer previews to local video frames or replacing the pending folder.
+  DevMode and Release runs with one, two or four fixture files pass; the full concurrent journey
+  has failed intermittently. No native stack was captured, so a Swag borrow/lifetime defect has
+  not been ruled in or out.
+- Next: capture a native crash stack for the full journey, then trace the failing read/write through
+  preview-task cancellation and retirement; if a borrowed value crosses that worker boundary,
+  reduce it to a static-analysis regression before fixing the caller.
+- Done when: the default-worker Release journey passes repeated runs and any invalid borrow in the
+  failing path is rejected statically.
+
 ### app.scope.012 — Explorer fixture-folder tests can stop without completing
 
 - Evidence: a native Linux GPU/X11 functional campaign passes 25 tests, starts

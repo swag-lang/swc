@@ -229,18 +229,18 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
                 if stream.waveletOverrides & (1_u32 << source)
                 {
                     deref plane = try reconstructPlane!{Alternate}(ref alternates[source], component, bounds, ref stream.coding,
-                                                               levels, precision, useWorkers)
+                                                                   levels, precision, useWorkers)
                 }
                 else
                 {
                     deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.coding,
-                                                            levels, precision, useWorkers)
+                                                                levels, precision, useWorkers)
                 }
             }
             else
             {
                 deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.coding,
-                                                        levels, precision, useWorkers)
+                                                            levels, precision, useWorkers)
             }
         }
 

@@ -79,7 +79,7 @@
 
 <span class="SKwd">var</span> source = <span class="SKwd">try</span> <span class="SCst"><a href="#Screen_Source">Source</a></span>.<span class="SFct">open</span>(<span class="SCst"><a href="#Screen_SourceOptions">SourceOptions</a></span>{<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">1920</span>, <span class="SNum">1080</span>})
 <span class="SKwd">var</span> frame: <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>
-<span class="SKwd">discard</span> <span class="SKwd">try</span> source.<span class="SFct">grabInto</span>(&amp;frame)</span></div>
+<span class="SKwd">discard</span> <span class="SKwd">try</span> source.<span class="SFct">grabInto</span>(<span class="SKwd">ref</span> frame)</span></div>
 <p>A source can report a temporary absence of a newer desktop frame. Its last frame remains available for a constant-rate recording. Native source loss is reported through <span class="code-inline">fail</span> and the caller may reopen it after a display change.</p>
 </section>
 <section class="api-overview">
@@ -340,7 +340,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
 </footer>
 </section>
 </main>

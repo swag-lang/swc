@@ -263,7 +263,7 @@ func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
         codes >>= width
         let set = (subsets & 3) * 2
         (deref pixels)[pixel] = interpolateBc7(colors[set], colors[set + 1], primary[code])
-        anchors         >>= 1
-        subsets         >>= 2
+        anchors >>= 1
+        subsets >>= 2
     }
 }

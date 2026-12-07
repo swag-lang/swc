@@ -70,7 +70,7 @@ func parseNum(bytes: [..] const u8, pos: *u32)->s64
     var neg = false
     if deref pos < bytes.count and bytes[deref pos] == '-'
     {
-        neg   = true
+        neg       = true
         deref pos += 1
     }
 
@@ -81,7 +81,7 @@ func parseNum(bytes: [..] const u8, pos: *u32)->s64
         {
             break
         }
-        val   = val * 10 + cast(s64, (bytes[deref pos] - '0'))
+        val       = val * 10 + cast(s64, (bytes[deref pos] - '0'))
         deref pos += 1
     }
     return neg ? -val : val

@@ -15,7 +15,7 @@ func isZero!{T}(value: T)->bool => value == 0
 func wrapEcho!{T}(value: T)->T   => echo(value)
 func doubleEcho!{T}(value: T)->T => echo(echo(value))
 
-func deref!{T}(ptr: *T)->T        => deref ptr
+func dereference!{T}(ptr: *T)->T  => deref ptr
 func addrValue!{T}(value: *T)->*T => value
 
 func makePairFirst!{A, B}(a: A, b: B)->A  => a
@@ -92,13 +92,13 @@ func makePairSecond!{A, B}(a: A, b: B)->B => b
 #test
 {
     var x: s32 = 42
-    Swag.require(deref(ref x) == 42)
+    Swag.require(dereference(ref x) == 42)
 
     var y: f64 = 3.14
-    Swag.require(deref(ref y) == 3.14)
+    Swag.require(dereference(ref y) == 3.14)
 
     var b: bool = true
-    Swag.require(deref(ref b) == true)
+    Swag.require(dereference(ref b) == true)
 
     Swag.require(addrValue(ref x) == ref x)
 }

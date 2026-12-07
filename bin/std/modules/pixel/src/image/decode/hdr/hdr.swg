@@ -117,7 +117,7 @@ private func readAxis(line: string, offset: *u64)->Axis fail
             fail UnsupportedFormatError{"Radiance dimension exceeds the image limits"}
         }
 
-        length   = length * 10 + digit
+        length       = length * 10 + digit
         deref offset += 1
     }
 

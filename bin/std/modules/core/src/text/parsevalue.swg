@@ -271,12 +271,12 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
 
     case .Bool:
         var val: bool
-        {value: val, eat}    = try parseBool(one)
+        {value: val, eat}        = try parseBool(one)
         deref cast(*bool, patch) = val
 
     case .Rune:
         var val: rune
-        {value: val, eat}    = try parseRune(one)
+        {value: val, eat}        = try parseRune(one)
         deref cast(*rune, patch) = val
 
     default:

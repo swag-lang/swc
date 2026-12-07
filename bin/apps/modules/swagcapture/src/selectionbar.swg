@@ -34,9 +34,9 @@ struct SelectionBar
     late main:     *MainWnd
 
     shownKind:     MiniBarKind = .None     // The kind of selection the bar was last filled for.
-    shownForm:     maybe *BaseForm              // The form the bar was filled for, whose face, size and style it shows.
-    faceButton:    maybe *IconButton            // Current text face, opened as a filtered choice popup.
-    sizeButton:    maybe *IconButton            // Current text size, opened through the same choice popup.
+    shownForm:     maybe *BaseForm         // The form the bar was filled for, whose face, size and style it shows.
+    faceButton:    maybe *IconButton       // Current text face, opened as a filtered choice popup.
+    sizeButton:    maybe *IconButton       // Current text size, opened through the same choice popup.
     stepNumber:    maybe *Stepper
     choicePopover: maybe *TextChoicePopover     // Open face or size list, if any.
 }

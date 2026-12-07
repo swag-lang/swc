@@ -29,10 +29,11 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
 {
     // The second L0 entry carries a Cr offset, even if a job never uses that entry.
     const Weighted: [4] u8 = [0xE0, 0x62, 0xA9, 0x60]
+
     // Ref 0 signals the identity luma weight 64, and both refs default to chroma weight 128.
     const ExplicitDefault: [6] u8 = [0xE0, 0x1C, 0x44, 0x04, 0x04, 0x60]
-    const Plain: [2] u8 = [0xE0, 0x60]
-    const Implicit: [2] u8 = [0xA8, 0x46]
+    const Plain:           [2] u8 = [0xE0, 0x60]
+    const Implicit:        [2] u8 = [0xA8, 0x46]
 
     let decoder = Memory.new!{H264.Decoder}()
     defer Memory.delete(decoder)
@@ -56,12 +57,18 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
     decoder.rbsp.clear()
     decoder.rbsp.add(Swag.makeSlice(ref Plain[0], Plain.count))
     let plainHeader = expect slice.parseHeader(decoder, refIdc: 0, isIdr: false)
-    Swag.require(plainHeader and not slice.useWeights and not slice.hasNonDefaultUniWeight and not slice.useImplicit)
+    Swag.require(plainHeader and
+                 not slice.useWeights and
+                 not slice.hasNonDefaultUniWeight and
+                 not slice.useImplicit)
     Swag.require(slice.refs[0, 1].crWeight == 1)
 
     decoder.ppsSet[0].weightedBipredIdc = 2
     decoder.rbsp.clear()
     decoder.rbsp.add(Swag.makeSlice(ref Implicit[0], Implicit.count))
     let implicitHeader = expect slice.parseHeader(decoder, refIdc: 0, isIdr: false)
-    Swag.require(implicitHeader and not slice.useWeights and not slice.hasNonDefaultUniWeight and slice.useImplicit)
+    Swag.require(implicitHeader and
+                 not slice.useWeights and
+                 not slice.hasNonDefaultUniWeight and
+                 slice.useImplicit)
 }

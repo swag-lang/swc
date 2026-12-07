@@ -120,7 +120,7 @@ func bindingGuard(evaluations: *s32, passed: bool)->bool
 
 alias MaybeBoundCount = maybe *s32
 
-func bindingNumber(value: *s32)->MaybeBoundCount    => value
+func bindingNumber(value: *s32)->MaybeBoundCount         => value
 func bindingEmptySlice(storage: [*] s32)->maybe [..] s32 => Swag.makeSlice(storage, 0)
 
 #test

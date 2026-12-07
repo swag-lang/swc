@@ -205,8 +205,8 @@ private func hasVariedPairs(source: [*] const u8, count: u64)->bool
             let word = ref buckets[key >> 6]
             if not (deref word & bit)
             {
-                deref word   |= bit
-                occupied += 1
+                deref word |= bit
+                occupied   += 1
                 if occupied == TargetPairs
                 {
                     return true

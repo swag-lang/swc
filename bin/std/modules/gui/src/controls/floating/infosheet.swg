@@ -44,13 +44,13 @@ struct InfoSheet
 
         readonly
         {
-            title:     String           // Title of the sheet, set large and bold.
-            identity:  String           // Mono line of identity under the title: a path, a format, a date.
+            title:     String                // Title of the sheet, set large and bold.
+            identity:  String                // Mono line of identity under the title: a path, a format, a date.
             action:    maybe *PushButton     // The one primary action of the sheet, when it has one.
             secondary: maybe *PushButton     // The action beside the primary one, when it has one.
-            picture:   Texture          // Picture heading the sheet, borrowed from its owner; invalid for none.
-            beside:    bool             // Whether the picture stands at the left of the title, as a poster or a cover does.
-            pageIndex: u32              // Zero-based page currently shown when the sheet has pages.
+            picture:   Texture               // Picture heading the sheet, borrowed from its owner; invalid for none.
+            beside:    bool                  // Whether the picture stands at the left of the title, as a poster or a cover does.
+            pageIndex: u32                   // Zero-based page currently shown when the sheet has pages.
         }
 
         sigCloseRequested: SigArray!{func||(*InfoSheet)}     // Emitted when the reader presses the sheet's close button.
@@ -90,20 +90,20 @@ internal enum InfoSheetBlockKind
 internal struct InfoSheetBlock
 {
     kind:      InfoSheetBlockKind
-    label:     String     // Label of a reading, unit of a fact, name of a track, words of a section, a paragraph, a note, a link or a footnote.
-    value:     String     // Value of a reading or of a fact, measures of a track, link of a footnote.
-    number:    String     // Number of a track.
-    mono:      bool       // Whether the value is a measure, set in the fixed-width face.
-    wrapped:   bool       // Whether the value of a reading runs on several lines, from the latest layout.
+    label:     String          // Label of a reading, unit of a fact, name of a track, words of a section, a paragraph, a note, a link or a footnote.
+    value:     String          // Value of a reading or of a fact, measures of a track, link of a footnote.
+    number:    String          // Number of a track.
+    mono:      bool            // Whether the value is a measure, set in the fixed-width face.
+    wrapped:   bool            // Whether the value of a reading runs on several lines, from the latest layout.
     id:        maybe WndId     // Command a link posts.
-    commandId: String     // Owns a dynamically supplied link command for as long as the block exists.
-    left:      f32        // Indent of the block in the body, from the latest layout.
-    top:       f32        // Top of the block in the body, from the latest layout.
-    width:     f32        // Width of a fact, or of the link of a footnote, from the latest layout.
-    height:    f32        // Height of the block, from the latest layout.
-    valueLeft: f32        // Indent of a reading's value or of a footnote's link, from the latest layout.
-    valueTop:  f32        // Offset of a footnote's link below the top of the block, from the latest layout.
-    page:      u32        // Page containing this block.
+    commandId: String          // Owns a dynamically supplied link command for as long as the block exists.
+    left:      f32             // Indent of the block in the body, from the latest layout.
+    top:       f32             // Top of the block in the body, from the latest layout.
+    width:     f32             // Width of a fact, or of the link of a footnote, from the latest layout.
+    height:    f32             // Height of the block, from the latest layout.
+    valueLeft: f32             // Indent of a reading's value or of a footnote's link, from the latest layout.
+    valueTop:  f32             // Offset of a footnote's link below the top of the block, from the latest layout.
+    page:      u32             // Page containing this block.
 }
 
 impl IWnd for InfoSheet

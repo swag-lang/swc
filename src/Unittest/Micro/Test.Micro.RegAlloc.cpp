@@ -2540,7 +2540,7 @@ SWC_TEST_BEGIN(RegAlloc_SixFloatArgsKeepScratchOutsideAbiBank)
 
     MicroBuilder builder(ctx);
     builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O0});
-    const MicroReg      base      = conv.intPersistentRegs.front();
+    const MicroReg     base      = conv.intPersistentRegs.front();
     constexpr uint32_t liveCount = 12;
     for (uint32_t lane = 0; lane < liveCount; ++lane)
         builder.emitLoadRegMem(MicroReg::virtualFloatReg(lane + 1), base, lane * 8, MicroOpBits::B64);

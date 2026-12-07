@@ -123,7 +123,7 @@ struct Window
     internal
     {
         nativeHandle:    maybe *const void     // Opaque platform window storage.
-        stopLoopOnClose: bool = true      // Creation policy retained through ownership moves.
+        stopLoopOnClose: bool = true           // Creation policy retained through ownership moves.
     }
 
     public callbacks: WindowCallbacks     // Callbacks dispatched by the platform event adapter.

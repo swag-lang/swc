@@ -59,7 +59,7 @@ private func paintClipStateTransitionScene(painter: *Painter)
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = ref ogl
-    var context = expect gpu.createContext(null, Width, Height)
+    var context        = expect gpu.createContext(null, Width, Height)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

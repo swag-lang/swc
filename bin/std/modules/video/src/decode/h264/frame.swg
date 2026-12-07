@@ -44,10 +44,10 @@ enum ColMotionKind: u8
 // stream needs from it.
 struct Frame
 {
-    luma:         Array!{u8}     // Padded luma plane.
-    cb:           Array!{u8}     // Padded blue-difference plane.
-    cr:           Array!{u8}     // Padded red-difference plane.
-    lumaTarget:   maybe [*] u8        // Borrowed from one of the three owned planes.
+    luma:         Array!{u8}       // Padded luma plane.
+    cb:           Array!{u8}       // Padded blue-difference plane.
+    cr:           Array!{u8}       // Padded red-difference plane.
+    lumaTarget:   maybe [*] u8     // Borrowed from one of the three owned planes.
     strideLuma:   u64
     strideChroma: u64
     mbWidth:      s32

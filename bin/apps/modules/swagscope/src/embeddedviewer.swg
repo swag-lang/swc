@@ -417,7 +417,7 @@ private impl EmbeddedViewer
             }
 
             instance.destroyWindows()
-            deref instance              = {}
+            deref instance          = {}
             instance.failureReason  = reason
             instance.view           = ViewerErrorView.create(.document, reason)
             instance.view.dockStyle = .Center

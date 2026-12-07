@@ -6,8 +6,8 @@ struct EnumerationOptions
 {
     public
     {
-        matchExtension: maybe string            // Extension an entry must have, dot included (e.g. ".txt")
-        matchFileName:  maybe string            // Exact file name an entry must have
+        matchExtension: maybe string       // Extension an entry must have, dot included (e.g. ".txt")
+        matchFileName:  maybe string       // Exact file name an entry must have
         skipAttributes         = File.FileAttributes.None     // Entries carrying any of these attributes are skipped
         recurse                = false     // Whether to enumerate subdirectories without following reparse points
         wantFiles              = true      // Whether to return files

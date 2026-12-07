@@ -313,6 +313,11 @@ private impl Panel
     // not hold the UI while every chapter is read. Offsets stay in source XHTML for HtmlView.
     internal mtd collectSearchMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
     {
+        if .load.isPending()
+        {
+            return false
+        }
+
         if not deref progress
         {
             .searchSkipped = false

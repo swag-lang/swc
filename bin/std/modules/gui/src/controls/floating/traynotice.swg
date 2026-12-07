@@ -19,7 +19,7 @@ struct TrayNotice
         readonly
         {
             optionCheck:      maybe *CheckButton     // Optional preference control, or `null` when no label was given.
-            late closeButton: *IconButton       // Dismisses this notice without changing the preference.
+            late closeButton: *IconButton            // Dismisses this notice without changing the preference.
         }
     }
 

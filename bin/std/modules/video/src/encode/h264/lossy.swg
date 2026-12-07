@@ -1336,7 +1336,7 @@ impl LossyCoder
             let distance = lossySatd16(source, .lumaStride(), pixels, frame.strideLuma)
             if distance < best
             {
-                best       = distance
+                best = distance
                 deref bestMode = mode
             }
         }

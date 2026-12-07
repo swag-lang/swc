@@ -14,11 +14,11 @@ using Core, Pixel
 // [[Gui.Theme.icon]], and an application owns its own beside its icon source.
 struct IconAtlas
 {
-    lock:          Swag.Mutex      // Guards the rasterizations against concurrent first use.
-    drawing:       Svg.Drawing     // The vector document, parsed once.
+    lock:          Swag.Mutex       // Guards the rasterizations against concurrent first use.
+    drawing:       Svg.Drawing      // The vector document, parsed once.
     rasters:       HashTable!{s64, *Image}     // Raster image addresses stay stable as the map grows.
-    embedded:      bool            // Only the unmodified stock document can use the shipped rasters.
-    pendingSource: maybe string         // Static stock source, parsed only when an uncached size needs it.
+    embedded:      bool             // Only the unmodified stock document can use the shipped rasters.
+    pendingSource: maybe string     // Static stock source, parsed only when an uncached size needs it.
 }
 
 impl IconAtlas

@@ -98,9 +98,9 @@ impl ViewerSession
     {
         var reason = #move .failureReason
         .destroyWindows()
-        deref me  = {}
+        deref me       = {}
         .failureReason = #move reason
-        .view = ViewerErrorView.create(parent, .failureReason)
+        .view          = ViewerErrorView.create(parent, .failureReason)
     }
 
     // Destroys every window the host created for this session, the document view last.

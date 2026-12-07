@@ -33,7 +33,7 @@ struct TweakFile
 // the folder keeps `signature` as a single field.
 private struct FieldPath
 {
-    offset: u64           // Byte offset of the value inside the folder.
+    offset: u64     // Byte offset of the value inside the folder.
     type:   maybe typeinfo     // Type the path ends on, or null when the name resolves to nothing.
 }
 

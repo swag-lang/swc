@@ -983,8 +983,8 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     addPngU32Be(ref frameControl, 0)      // y
     addPngU16Be(ref frameControl, 1)      // delay numerator
     addPngU16Be(ref frameControl, 10)     // delay denominator
-    frameControl.addNative(0_u8)       // dispose
-    frameControl.addNative(0_u8)       // blend
+    frameControl.addNative(0_u8)          // dispose
+    frameControl.addNative(0_u8)          // blend
 
     const rawRgbRow: [4] u8 = [0, 17, 34, 51]
     var encoded: ConcatBuffer

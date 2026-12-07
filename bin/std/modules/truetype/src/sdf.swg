@@ -209,7 +209,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                     let signedDistance = winding ? distances[lane] : -distances[lane]
                     let value = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
                     deref dst = cast(u8, Math.round(value))
-                    dst   += 1
+                    dst       += 1
                 }
 
                 px += 2
@@ -223,7 +223,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                 let signedDistance = winding ? distance : -distance
                 let value = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
                 deref dst = cast(u8, Math.round(value))
-                dst   += 1
+                dst       += 1
             }
 
             start = stop

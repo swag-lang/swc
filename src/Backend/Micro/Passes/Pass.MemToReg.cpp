@@ -2177,7 +2177,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             ensureOrdinals();
             const uint32_t            writeBlock = positions->getOrInsert(write->ref.get()).breaks;
             SmallVector<LaneSplit, 2> versions;
-            bool                      usable     = true;
+            bool                      usable = true;
             // Each slot's accesses are collected in instruction order.
             for (const SlotAccess& acc : slot.accesses)
             {
@@ -2198,7 +2198,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 continue;
 
             bool splitRead = false;
-            usable = visitOverlappingSlots(offset, end, [&](const uint64_t other, const SlotInfo& otherSlot) {
+            usable         = visitOverlappingSlots(offset, end, [&](const uint64_t other, const SlotInfo& otherSlot) {
                 if (other < offset || otherSlot.maxAccessEnd > end || (other != offset && otherSlot.hasWrite) || otherSlot.stackPointerAccess)
                     return false;
                 for (const SlotAccess& acc : otherSlot.accesses)
@@ -2209,14 +2209,14 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     if (!read)
                         return false;
 
-                    const MicroReg valueReg = slotValueRegister(read->op, read->ops(operands));
-                    const uint64_t at       = other - offset;
+                    const MicroReg valueReg   = slotValueRegister(read->op, read->ops(operands));
+                    const uint64_t at         = other - offset;
                     const bool     vectorRead = wide && valueReg.isVirtualFloat() &&
                                             (read->op == MicroInstrOpcode::LoadVecRegMem || read->op == MicroInstrOpcode::LoadRegMem ||
                                              read->op == MicroInstrOpcode::OpBinaryRegRegMem);
-                    const bool     fullRead = vectorRead && acc.bits == MicroOpBits::B256 && at == 0;
-                    const bool     halfRead = vectorRead && acc.bits == MicroOpBits::B128 && (at == 0 || at == getNumBytes(MicroOpBits::B128));
-                    const bool     laneRead = !wide && isFieldReadOp(read->op) && (!valueReg.isValid() || valueReg.isAnyInt()) &&
+                    const bool fullRead = vectorRead && acc.bits == MicroOpBits::B256 && at == 0;
+                    const bool halfRead = vectorRead && acc.bits == MicroOpBits::B128 && (at == 0 || at == getNumBytes(MicroOpBits::B128));
+                    const bool laneRead = !wide && isFieldReadOp(read->op) && (!valueReg.isValid() || valueReg.isAnyInt()) &&
                                           ((acc.bits == MicroOpBits::B32 && at % 4 == 0) || (acc.bits == MicroOpBits::B64 && at % 8 == 0));
                     if (!fullRead && !halfRead && !laneRead)
                         return false;

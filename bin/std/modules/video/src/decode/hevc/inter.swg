@@ -101,7 +101,7 @@ impl Decoder
         let selected = Math.min(mergeIdx, header.maxNumMergeCand - 1)
         let needed   = selected + 1
         var candidates: [5] PuMotion
-        var count = .gatherSpatialMergeCandidates(ref candidates[0], xCb, yCb, nCbS, xP, yP, wP, hP, effectivePartIdx, effectivePartMode, needed)
+        var count    = .gatherSpatialMergeCandidates(ref candidates[0], xCb, yCb, nCbS, xP, yP, wP, hP, effectivePartIdx, effectivePartMode, needed)
 
         if count < needed and header.temporalMvpEnabled
         {

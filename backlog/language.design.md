@@ -477,7 +477,7 @@ with exactly one language and keeps deliberately.
 
 These entries change the language so that more of a program is provable at compile time, rather
 than adding a guard. [compiler.safety.md](compiler.safety.md) owns the analyses and the contract
-they serve (compiler.safety.035). The usual objection to proof obligations — that a person will
+they serve (compiler.safety.036). The usual objection to proof obligations — that a person will
 not write them — weighs less here: the code is written by an agent, so an obligation is
 affordable as long as the compiler names the exact fact it lacks. Every entry must keep the
 existing property that ordinary code needs no annotation; a declaration is paid only where it
@@ -492,7 +492,7 @@ buys a proof nothing can infer.
   knowledge is lost. A struct cannot state a relation between its fields either.
 - Proposed contract: a value precondition on a function and an invariant on a struct, written as
   ordinary boolean expressions. A precondition is discharged at each call site by the existing
-  range and flow proofs; an unproven one is the caller's obligation (compiler.safety.035), so
+  range and flow proofs; an unproven one is the caller's obligation (compiler.safety.036), so
   the test is written where the value is known. An invariant is assumed on entry to a method and
   owed at every public exit. A block that performs raw operations can state the same way what
   it restores (compiler.safety.033).
@@ -505,7 +505,7 @@ buys a proof nothing can infer.
   current range analysis before adding any new proof power.
 - Done when: a bound, divisor or domain requirement is declared once on the callee, proven or
   owed at the caller, and the corresponding guard inside the callee is gone.
-- Related: compiler.safety.035, compiler.safety.037, compiler.safety.008, language.design.072.
+- Related: compiler.safety.036, compiler.safety.038, compiler.safety.008, language.design.072.
 
 ### language.design.068 — A type cannot state the order its operations must be called in
 
@@ -583,7 +583,7 @@ buys a proof nothing can infer.
 - Done when: a function can require the absence of an effect and is rejected with the call chain
   that introduces it, and an exported function's effect change is reported against the
   previous build of its module.
-- Related: compiler.safety.007, compiler.safety.036, compiler.safety.039,
+- Related: compiler.safety.007, compiler.safety.037, compiler.safety.040,
   language.parallelism.015, language.parallelism.016.
 
 ### language.design.072 — Integer arithmetic takes its operand type and guards the result
@@ -594,7 +594,7 @@ buys a proof nothing can infer.
 - Proposed contract: the range of an arithmetic result is computed statically from its operand
   ranges, and the only place an obligation arises is where a value is stored into a type its
   range does not fit. That narrowing is proven, written (`#wrap`, `try cast`, a test), or owed
-  (compiler.safety.035). The storage types do not change; intermediate expressions stop
+  (compiler.safety.036). The storage types do not change; intermediate expressions stop
   overflowing by construction.
 - Decisions: whether intermediates are evaluated in a wider machine type when the range needs
   it, and the cost of that in hot loops; how loop-carried accumulators, whose range is unbounded
@@ -604,7 +604,7 @@ buys a proof nothing can infer.
   Do not change expression typing before that split is known.
 - Done when: an overflow obligation exists only at a narrowing store, and each one is proven,
   written or reported.
-- Related: compiler.safety.035, language.design.067, language.design.022.
+- Related: compiler.safety.036, language.design.067, language.design.022.
 
 ### language.design.073 — Untrusted and secret data are typed like any other data
 

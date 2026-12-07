@@ -381,7 +381,7 @@ namespace
         const auto& cfg      = context.builder->controlFlowGraph();
         if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLabels())
             return false;
-        const auto refs = cfg.instructionRefs();
+        const auto                 refs = cfg.instructionRefs();
         SmallVector<MicroInstrRef> erasures;
         for (uint32_t index = 0; index + 2 < refs.size(); ++index)
         {

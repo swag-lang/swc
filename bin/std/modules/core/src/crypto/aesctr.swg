@@ -161,15 +161,15 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *Aes, prefix: 
         {
             let offset = block * AesBlockSize
             (deref aes).xorEightCountersHardware(aesCounterBlock!{CounterBits}(prefix, low, block),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 1),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 2),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 3),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 4),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 5),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 6),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 7),
-                                           sourceBytes + offset,
-                                           destinationBytes + offset)
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 1),
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 2),
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 3),
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 4),
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 5),
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 6),
+                                                 aesCounterBlock!{CounterBits}(prefix, low, block + 7),
+                                                 sourceBytes + offset,
+                                                 destinationBytes + offset)
             block += 8
         }
     }
@@ -178,11 +178,11 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *Aes, prefix: 
     {
         let offset = block * AesBlockSize
         (deref aes).xorFourHardware!{false, false}(aesCounterBlock!{CounterBits}(prefix, low, block),
-                                             aesCounterBlock!{CounterBits}(prefix, low, block + 1),
-                                             aesCounterBlock!{CounterBits}(prefix, low, block + 2),
-                                             aesCounterBlock!{CounterBits}(prefix, low, block + 3),
-                                             sourceBytes + offset,
-                                             destinationBytes + offset)
+                                                   aesCounterBlock!{CounterBits}(prefix, low, block + 1),
+                                                   aesCounterBlock!{CounterBits}(prefix, low, block + 2),
+                                                   aesCounterBlock!{CounterBits}(prefix, low, block + 3),
+                                                   sourceBytes + offset,
+                                                   destinationBytes + offset)
         block += 4
     }
 
@@ -218,9 +218,9 @@ internal func aesXorCounterPairsSoftware!{CounterBits: u32}(aes: *Aes, prefix: U
     {
         let offset = block * AesBlockSize
         (deref aes).xorTwoCountersSoftware(aesCounterBlock!{CounterBits}(prefix, low, block),
-                                     aesCounterBlock!{CounterBits}(prefix, low, block + 1),
-                                     source.buffer + offset,
-                                     destination.buffer + offset)
+                                           aesCounterBlock!{CounterBits}(prefix, low, block + 1),
+                                           source.buffer + offset,
+                                           destination.buffer + offset)
         block += 2
     }
 

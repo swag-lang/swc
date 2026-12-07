@@ -16,8 +16,8 @@ const F         = E orelse "f"
 #test
 {
     let missing:  maybe any = null
-    let fallback: any  = true
-    let resolved       = missing orelse fallback
+    let fallback: any       = true
+    let resolved            = missing orelse fallback
     Swag.require(Swag.kindOf(resolved) == bool)
 }
 

@@ -41,7 +41,7 @@ func fallbackString()->string
     {
         GNullCoercCounter = 0
         var ptr: maybe *s32 = null
-        let value      = ptr orelse fallbackPointer()
+        let value = ptr orelse fallbackPointer()
         return deref value + GNullCoercCounter * 100
     }
 
@@ -69,7 +69,7 @@ func fallbackString()->string
     {
         GNullCoercCounter = 0
         var value: maybe string = null
-        let resolved       = value orelse fallbackString()
+        let resolved = value orelse fallbackString()
         return resolved == "fallback" and GNullCoercCounter == 1
     }
 

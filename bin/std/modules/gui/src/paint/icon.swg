@@ -10,10 +10,10 @@ struct Icon
     public
     {
         imageList: maybe *ImageList     // Atlas the frame is drawn from, or `null` for an invalid icon.
-        index:     s32             // Frame index inside the atlas.
-        sizeX:     f32 = 24        // Logical draw width.
-        sizeY:     f32 = 24        // Logical draw height.
-        color:     Color           // Intrinsic tint; fully transparent lets the painting widget choose.
+        index:     s32                  // Frame index inside the atlas.
+        sizeX:     f32 = 24             // Logical draw width.
+        sizeY:     f32 = 24             // Logical draw height.
+        color:     Color                // Intrinsic tint; fully transparent lets the painting widget choose.
     }
 
     internal imageListRevision: u64

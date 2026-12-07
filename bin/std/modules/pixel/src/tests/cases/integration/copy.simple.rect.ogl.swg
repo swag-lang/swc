@@ -3,8 +3,8 @@
 
 using Swag, Core
 
-const CopyRectCount = 8192
-const CopyRectWidth = 256
+const CopyRectCount  = 8192
+const CopyRectWidth  = 256
 const CopyRectHeight = 256
 
 private func paintCopyRectScene(painter: *Painter)
@@ -15,8 +15,8 @@ private func paintCopyRectScene(painter: *Painter)
     painter.clear(Argb.Black)
     for shape in CopyRectCount
     {
-        let x = cast(f32, (shape % 32) * 8)
-        let y = cast(f32, ((shape / 32) % 32) * 8)
+        let x     = cast(f32, (shape % 32) * 8)
+        let y     = cast(f32, ((shape / 32) % 32) * 8)
         let color = Color.fromArgb(cast(u8, (shape * 19) % 256),
                                    cast(u8, (shape * 37 + 11) % 256),
                                    cast(u8, (shape * 53 + 17) % 256),
@@ -63,7 +63,7 @@ private func hashCopyRectImage(image: *Image)->u64
     var renderer: RenderOgl
     renderer.setOffscreen()
     let gpu: IRenderer = ref renderer
-    var context = expect gpu.createContext(null, CopyRectWidth, CopyRectHeight)
+    var context        = expect gpu.createContext(null, CopyRectWidth, CopyRectHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

@@ -12,6 +12,6 @@ impl INullPatternCast for NullPatternCast {}
     let castResult2 = cast(maybe INullPatternCast, missing)
     Swag.require(castResult2 == null)
     let boxed: maybe any = null
-    let castResult3 = catch cast(maybe *s32, boxed) orelse null
+    let castResult3      = catch cast(maybe *s32, boxed) orelse null
     Swag.require(castResult3 == null)
 }

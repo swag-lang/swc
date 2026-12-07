@@ -153,8 +153,8 @@ impl ICannotCastConst for CannotCastConstBox {}
 
 #test
 {
-    var value: CannotCastConstBox        = {value: 1}
+    var value:     CannotCastConstBox        = {value: 1}
     let reference: *const CannotCastConstBox = ref value
-    let itf                              = Swag.makeInterface(reference, CannotCastConstBox, ICannotCastConst)
-    let raw                              = cast(*CannotCastConstBox, itf.buffer)     // swc-expected-error {{sema_err_cannot_cast_const}}
+    let itf                                  = Swag.makeInterface(reference, CannotCastConstBox, ICannotCastConst)
+    let raw                                  = cast(*CannotCastConstBox, itf.buffer)     // swc-expected-error {{sema_err_cannot_cast_const}}
 }

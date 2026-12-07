@@ -7,9 +7,9 @@ struct ConcatBufferBucket
     {
         data:        maybe [*] u8     // Pointer to the raw memory of the bucket.
         next:        maybe *ConcatBufferBucket     // Pointer to the next bucket in the chain.
-        count:       u64         // Number of bytes used in this bucket.
-        size:        u64         // Total allocated size of this bucket in bytes.
-        countBefore: u64         // Total number of bytes in all preceding buckets.
+        count:       u64     // Number of bytes used in this bucket.
+        size:        u64     // Total allocated size of this bucket in bytes.
+        countBefore: u64     // Total number of bytes in all preceding buckets.
     }
 }
 
@@ -35,7 +35,7 @@ struct ConcatBuffer
     public
     {
         allocator:   maybe Swag.IAllocator     // The allocator to use for all memory operations.
-        granularity: u64 = 1024           // The default size for newly allocated buckets.
+        granularity: u64 = 1024     // The default size for newly allocated buckets.
     }
 
     // The bucket chain and the cursor inside it. Append and seek through the methods, which keep
@@ -47,9 +47,9 @@ struct ConcatBuffer
         curBucket:           maybe *ConcatBufferBucket     // The bucket the cursor is located in.
         lastBucket:          maybe *ConcatBufferBucket     // The last bucket in the chain.
         currentSP:           maybe [*] u8                  // The cursor inside `curBucket`.
-        isAtEnd:             bool = true              // Whether the cursor is at the very end.
-        embeddedFirstBucket: ConcatBufferBucket       // Embedded header for storage supplied by the caller.
-        usesEmbeddedBucket:  bool                     // The first bucket header lives inside this value.
+        isAtEnd:             bool = true                   // Whether the cursor is at the very end.
+        embeddedFirstBucket: ConcatBufferBucket            // Embedded header for storage supplied by the caller.
+        usesEmbeddedBucket:  bool                          // The first bucket header lives inside this value.
     }
 }
 

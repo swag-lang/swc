@@ -411,8 +411,8 @@ private func writeLiterals(result: *Array!{u8}, literals: [..] const u8)
     }
 
     let lengthField = cast(u32, literals.count - 1)
-    let width = lengthField < 60 ? 0_u32 : (39 - Math.leadingZeros(lengthField)) / 8
-    let size  = 1 + width + literals.count
+    let width       = lengthField < 60 ? 0_u32 : (39 - Math.leadingZeros(lengthField)) / 8
+    let size        = 1 + width + literals.count
     result.grow(result.count + size)
     let output = result.storage() + result.count
     if not width

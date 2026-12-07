@@ -13,7 +13,7 @@ struct ReportPage
     using wnd: Wnd
 
     document: maybe *Document     // Borrowed from the panel that owns both.
-    title:    String         // The file's name.
+    title:    String     // The file's name.
 }
 
 private

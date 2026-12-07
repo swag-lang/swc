@@ -8,7 +8,7 @@
 #[Swag.NoDoc]
 struct CancelScope
 {
-    stop:   AtomicFlag        // Raised by a cancellation request; never lowered while work runs.
+    stop:   AtomicFlag             // Raised by a cancellation request; never lowered while work runs.
     parent: maybe *CancelScope     // Outer scope whose requests this one also observes.
 }
 
@@ -68,11 +68,11 @@ enum TaskPriority
 struct TaskState
 {
     using node:  WorkNode
-    run:         maybe func||()      // Runs the body and stores its outcome; set at each submission.
-    notify:      maybe func||()      // Told the outcome exists, before the task reads as done.
-    cancelScope: CancelScope      // The cancellation state the body observes.
-    priority:    TaskPriority     // How urgently the body runs.
-    submission:  u64              // Counts the submissions, so a notification names the one it reports.
+    run:         maybe func||()     // Runs the body and stores its outcome; set at each submission.
+    notify:      maybe func||()     // Told the outcome exists, before the task reads as done.
+    cancelScope: CancelScope        // The cancellation state the body observes.
+    priority:    TaskPriority       // How urgently the body runs.
+    submission:  u64                // Counts the submissions, so a notification names the one it reports.
 }
 
 impl TaskState
@@ -408,10 +408,10 @@ private const GroupInlineCapacity = 4_u32
 #[Swag.NoDoc]
 struct GroupChild
 {
-    using node:   WorkNode             // Scheduler state and dynamic identity.
+    using node:   WorkNode                // Scheduler state and dynamic identity.
     body:         maybe func||()          // The child's work, when it cannot fail.
     fallibleBody: maybe func||() fail     // The child's work, when it can fail.
-    group:        maybe *TaskGroup          // The group the child belongs to.
+    group:        maybe *TaskGroup        // The group the child belongs to.
 }
 
 private const GroupBlockCapacity = cast(u32, ((AllocatorHostCommitGranularity - BootstrapAllocationHeaderSize - 2 * #sizeof(u64)) / #sizeof(GroupChild)))

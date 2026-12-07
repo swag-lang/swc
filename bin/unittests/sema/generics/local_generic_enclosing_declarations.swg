@@ -31,8 +31,8 @@ func genericLocalFunctionSeesValues()->s32
 {
     const K = 4
     func helper()->s32 => 6
-    func scaled!{N: s32}()->s32 => N * K + helper()
-    func countDown!{U}(u: U)->s32     => u <= 0 ? 0 : 1 + countDown(u - 1)
+    func scaled!{N: s32}()->s32   => N * K + helper()
+    func countDown!{U}(u: U)->s32 => u <= 0 ? 0 : 1 + countDown(u - 1)
 
     return scaled!{2}() + countDown(3_s32)
 }

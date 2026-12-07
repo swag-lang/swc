@@ -157,7 +157,7 @@ func checkNativeFixture(stem: string, bytesPerSample: u64, frameCount = FrameCou
         }
     }
 
-    let last = unwrap expect decoder.finishPicture()
+    let last     = unwrap expect decoder.finishPicture()
     let lastRank = last.isIrap ? count : first + cast(u64, last.poc)
     verifyNative(last, reference.toSlice(), bytesPerSample, lastRank)
     Swag.require(count + 1 == frameCount)
@@ -205,7 +205,7 @@ func checkNativeAndPlanarFixture(stem: string, width, height: u32, frameCount, b
 #test
 {
     var first, resumed: Hevc.CabacReader
-    var saved:         Hevc.CabacState
+    var saved: Hevc.CabacState
     for initType in [1_u32, 2]
     {
         first.initContexts(initType, 22, explicitRdpcm: true)

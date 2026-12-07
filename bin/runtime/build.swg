@@ -74,7 +74,7 @@ namespace Swag
             moduleName: maybe string              // Name of the module for which the message is sent.
             name:       maybe string              // Depends on 'kind'
             type:       maybe *const TypeInfo     // Depends on 'kind'
-            kind:       CompilerMsgKind      // Kind of the message
+            kind:       CompilerMsgKind           // Kind of the message
         }
     }
 
@@ -266,27 +266,27 @@ namespace Swag.Build
         public
         {
             kind                     = DocKind.None      // The kind of documentation to generate
-            outputName:          maybe string                 // The name of the HTML output file (without extension)
-            titleToc:            maybe string                 // Title for the table of content
-            titleContent:        maybe string                 // Title for the main document content
-            css:                 maybe string                 // Relative output path of the generated stylesheet
-            icon:                maybe string                 // The icon path of the page
-            morePages:           maybe string                 // Additional external file pages to process (separated with ';')
-            quoteIconNote:       maybe string                 // The icon for the note blockquote
-            quoteIconTip:        maybe string                 // The icon for the tip blockquote
-            quoteIconWarning:    maybe string                 // The icon for the warning blockquote
-            quoteIconAttention:  maybe string                 // The icon for the attention blockquote
-            quoteIconExample:    maybe string                 // The icon for the example blockquote
-            quoteTitleNote:      maybe string                 // The title for the note blockquote
-            quoteTitleTip:       maybe string                 // The title for the tip blockquote
-            quoteTitleWarning:   maybe string                 // The title for the warning blockquote
-            quoteTitleAttention: maybe string                 // The title for the attention blockquote
-            quoteTitleExample:   maybe string                 // The title for the example blockquote
-            brandName:           maybe string                 // The wordmark shown at the left of the page header
-            brandUrl:            maybe string                 // The page the wordmark links to
-            navLinks:            maybe string                 // Header navigation, as 'Label=Url' entries separated with ';'
-            footer:              maybe string                 // Extra text placed in the page footer
-            banner:              maybe string                 // A notice shown in a strip under the page header, such as a work-in-progress warning
+            outputName:          maybe string            // The name of the HTML output file (without extension)
+            titleToc:            maybe string            // Title for the table of content
+            titleContent:        maybe string            // Title for the main document content
+            css:                 maybe string            // Relative output path of the generated stylesheet
+            icon:                maybe string            // The icon path of the page
+            morePages:           maybe string            // Additional external file pages to process (separated with ';')
+            quoteIconNote:       maybe string            // The icon for the note blockquote
+            quoteIconTip:        maybe string            // The icon for the tip blockquote
+            quoteIconWarning:    maybe string            // The icon for the warning blockquote
+            quoteIconAttention:  maybe string            // The icon for the attention blockquote
+            quoteIconExample:    maybe string            // The icon for the example blockquote
+            quoteTitleNote:      maybe string            // The title for the note blockquote
+            quoteTitleTip:       maybe string            // The title for the tip blockquote
+            quoteTitleWarning:   maybe string            // The title for the warning blockquote
+            quoteTitleAttention: maybe string            // The title for the attention blockquote
+            quoteTitleExample:   maybe string            // The title for the example blockquote
+            brandName:           maybe string            // The wordmark shown at the left of the page header
+            brandUrl:            maybe string            // The page the wordmark links to
+            navLinks:            maybe string            // Header navigation, as 'Label=Url' entries separated with ';'
+            footer:              maybe string            // Extra text placed in the page footer
+            banner:              maybe string            // A notice shown in a strip under the page header, such as a work-in-progress warning
             syntaxDefaultColor:  u32 = 0x00222222        // Code syntax default color (if not colorized)
             syntaxColorLum:      f32 = 0.5               // Code syntax color luminosity in range ]0, 1]
             accentColor:         u32 = 0                 // Accent color of the pages, as 0xRRGGBB; 0 keeps the swag accent
@@ -329,13 +329,13 @@ namespace Swag.Build
     {
         public
         {
-            moduleVersion:   u32 = 0         // The module version
-            moduleRevision:  u32 = 0         // The module revision
-            moduleBuildNum:  u32 = 0         // The module build value
-            moduleNamespace: maybe string         // The namespace name of the module
-            embeddedImports      = false     // Module should embed all its dependencies
-            ignoreInWorkspace    = false     // Skip this module when building a workspace
-            publishDependencies  = false     // Place the shared libraries an executable needs beside it, so it runs without the compiler
+            moduleVersion:   u32 = 0          // The module version
+            moduleRevision:  u32 = 0          // The module revision
+            moduleBuildNum:  u32 = 0          // The module build value
+            moduleNamespace: maybe string     // The namespace name of the module
+            embeddedImports      = false      // Module should embed all its dependencies
+            ignoreInWorkspace    = false      // Skip this module when building a workspace
+            publishDependencies  = false      // Place the shared libraries an executable needs beside it, so it runs without the compiler
 
             tempAllocatorCapacity  = 4_u32 * 1024 * 1024     // Default capacity of the 'temp' allocator (in bytes)
             errorAllocatorCapacity = 16_u32 * 1024           // Default capacity of the 'error' allocator (in bytes)
@@ -381,7 +381,7 @@ namespace Swag.Build
             resAppDescription: maybe string     // For an executable, the associated application description
             resAppCompany:     maybe string     // For an executable, the associated company name
             resAppCopyright:   maybe string     // For an executable, the associated copyright notice
-            genDoc:            GenDoc      // Parameters for document generation
+            genDoc:            GenDoc           // Parameters for document generation
             registeredConfigs: string = "devmode|release|release-safe"     // Registered build configuration names used by --build-cfg and #cfg
         }
     }

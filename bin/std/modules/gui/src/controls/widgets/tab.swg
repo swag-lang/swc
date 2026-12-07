@@ -52,7 +52,7 @@ struct TabItem
     public
     {
         using item:       Item            // Embedded label, icon, identifier, and user data.
-        readonly view:    maybe *Wnd           // Page view owned by the tab control, if any.
+        readonly view:    maybe *Wnd      // Page view owned by the tab control, if any.
         readonly visible: bool = true     // Whether this item appears in the bar and can be selected.
 
         // A reading after the label, such as how many things the page holds, set in the
@@ -99,14 +99,14 @@ struct Tab
     }
 
     // Bar layout and overflow state, recomputed by the layout pass.
-    buttonPopup:       maybe *IconButton           // Button that opens the overflow list.
-    popup:             maybe *PopupListCtrl        // Overflow list while it is open.
-    firstVisibleIndex: u32                    // First tab the bar can show.
-    hotIndex:          u32 = Swag.U32.Max     // Tab under the mouse.
-    barHeight:         f32                    // Height the bar measured for itself.
-    mostRightPos:      f32                    // Right edge of the last laid out tab.
-    selectionRail:     Math.Rectangle         // Animated active-rail position.
-    hasSelectionRail:  bool                   // Whether the rail has been laid out once.
+    buttonPopup:       maybe *IconButton        // Button that opens the overflow list.
+    popup:             maybe *PopupListCtrl     // Overflow list while it is open.
+    firstVisibleIndex: u32                      // First tab the bar can show.
+    hotIndex:          u32 = Swag.U32.Max       // Tab under the mouse.
+    barHeight:         f32                      // Height the bar measured for itself.
+    mostRightPos:      f32                      // Right edge of the last laid out tab.
+    selectionRail:     Math.Rectangle           // Animated active-rail position.
+    hasSelectionRail:  bool                     // Whether the rail has been laid out once.
 }
 
 impl IWnd for Tab

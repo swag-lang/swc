@@ -181,7 +181,7 @@ func semaTest013()
     var index = 0_s64
 
     let valueRef: *s32 = values.ref1(index)
-    total      += deref valueRef
+    total += deref valueRef
     deref valueRef += 5
 
     #assert(#typeof(valueRef) == #type *s32)

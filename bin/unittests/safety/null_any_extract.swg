@@ -9,8 +9,8 @@
     func nullAnyExtractPanic()->bool
     {
         var ns:    maybe string = null
-        let boxed: any     = ns
-        let back           = assume cast(string, boxed)     // swc-expected-error {{safety_err_runtime}}
+        let boxed: any = ns
+        let back       = assume cast(string, boxed)     // swc-expected-error {{safety_err_runtime}}
         return back == null
     }
 
@@ -25,8 +25,8 @@
     func nullAnyPointerDynamicCastPanic()->bool
     {
         var np:    maybe *s32 = null
-        let boxed: any   = np
-        let back         = assume cast(*s32, boxed)     // swc-expected-error {{safety_err_runtime}}
+        let boxed: any        = np
+        let back              = assume cast(*s32, boxed)     // swc-expected-error {{safety_err_runtime}}
         return back == null
     }
 
@@ -40,8 +40,8 @@
     func nullAnyExtractDisabled()->bool
     {
         var ns:    maybe string = null
-        let boxed: any     = ns
-        let back           = assume cast(string, boxed)
+        let boxed: any = ns
+        let back       = assume cast(string, boxed)
         return back == null
     }
 
@@ -56,7 +56,7 @@
     func nullAnyExtractOk()->bool
     {
         var ns:    maybe string = null
-        var boxed: any     = ns
+        var boxed: any = ns
         if assume cast(maybe string, boxed) != null
         {
             return false

@@ -247,7 +247,7 @@ private const KeyScan32 = #run
         892, 861, 830, 799, 1017, 986, 955, 893, 862, 831, 1018, 987, 894, 863, 1019, 895,
         924, 956, 925, 988, 957, 926, 1020, 989, 958, 927, 1021, 990, 959, 1022, 991, 1023]
     var result: [1024, 4] u16
-    var rows: u16
+    var rows:   u16
     for index in 1024_u32
     {
         let position = Positions[index]
@@ -462,12 +462,12 @@ func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32,
     Simd.transpose4x4(ref rows)
     inverseWalshPass4(ref rows)
 
-    let line0 = addPrediction4(rows[0], dst)
-    let line1 = addPrediction4(rows[1], dst + stride)
-    let line2 = addPrediction4(rows[2], dst + stride * 2)
-    let line3 = addPrediction4(rows[3], dst + stride * 3)
+    let line0  = addPrediction4(rows[0], dst)
+    let line1  = addPrediction4(rows[1], dst + stride)
+    let line2  = addPrediction4(rows[2], dst + stride * 2)
+    let line3  = addPrediction4(rows[3], dst + stride * 3)
     let packed = cast #bit(Simd.U32x4, Simd.packUnsigned(Simd.packSigned(line0, line1), Simd.packSigned(line2, line3)))
-    cast([*] u32, dst)[0]              = packed[0]
+    cast([*] u32, dst)[0] = packed[0]
     cast([*] u32, dst + stride)[0]     = packed[1]
     cast([*] u32, dst + stride * 2)[0] = packed[2]
     cast([*] u32, dst + stride * 3)[0] = packed[3]

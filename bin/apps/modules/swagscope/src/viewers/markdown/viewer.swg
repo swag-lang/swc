@@ -693,11 +693,21 @@ func createViewer(host: Viewer.Host)
     host.attachView(view)
     host.setDetails(texts().ui_Details)
 
+    let fileName = host.fileName()
     with var search: Viewer.SearchApi
     {
-        .revealMatch = func|view|(match, text)->bool => view.revealFileOffset(match.offset, text)
-        .matchBounds = func|view|(_, bounds)->bool => view.searchMatchRect(bounds)
-        .clear       = func|view|() => view.clearSearchHighlight()
+        .revealMatch = func|view, fileName|(match, _)->bool
+        {
+            let text = catch Viewer.readMatchText(fileName, match) { return false }
+            return text.count == match.length and view.revealFileOffset(match.offset, text)
+        }
+
+        .matchBounds = func|view|(_, bounds)->bool
+        {
+            return view.searchMatchRect(bounds)
+        }
+
+        .clear = func|view|() => view.clearSearchHighlight()
     }
 
     host.setSearch(search)

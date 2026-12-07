@@ -36,7 +36,7 @@ func strictHandleFallback()->bool
 func typeInfoFallback()->bool
 {
     let primary:  maybe typeinfo = null
-    let fallback: typeinfo  = s32
+    let fallback: typeinfo       = s32
     let resolved = primary orelse fallback
     return resolved == s32
 }
@@ -84,8 +84,8 @@ func interfaceFallback()->bool
     func explicitAnyChecks()->bool
     {
         let missing:   maybe any = null
-        let boolTrue:  any  = true
-        let boolFalse: any  = false
+        let boolTrue:  any       = true
+        let boolFalse: any       = false
         return missing == null and
                boolTrue != null and
                boolFalse != null and

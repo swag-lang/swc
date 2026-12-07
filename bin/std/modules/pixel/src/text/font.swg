@@ -223,7 +223,7 @@ public struct FontCache
     internal
     {
         glyphCaches:       Array!{maybe *GlyphCache}     // Glyph storage, one per typeface / reference size / style.
-        fonts:             ArrayPtr!{Font}          // Views handed out by this cache.
+        fonts:             ArrayPtr!{Font}     // Views handed out by this cache.
         fallbackTypeFaces: Array!{*TypeFace}
         useSystemFallback: bool = true
     }

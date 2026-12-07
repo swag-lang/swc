@@ -127,8 +127,8 @@ using Swag, Core
     f.gui.app.sigFrame += func|host = ref f.gui, frames = ref modalFrames, didClick = ref didClick|(_)
     {
         deref frames += 1
-        g_Width  = 42
-        g_Height = 27
+        g_Width      = 42
+        g_Height     = 27
         if not deref didClick
         {
             let modalButtonClicked = host.clickModalButton(Dialog.BtnOk)

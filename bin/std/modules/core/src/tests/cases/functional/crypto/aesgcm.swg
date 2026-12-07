@@ -460,10 +460,10 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 #test
 {
     // OpenSSL 3.5.7 ciphertext-plus-tag digests straddle the wide-seal cutoff.
-    const Key      = "0123456789abcdefghijklmnopqrstuv"
-    const Nonce    = "0123456789ab"
-    const Aad      = "0123456789abcdef"
-    const Lengths: [3] u64 = [127, 128, 129]
+    const Key   = "0123456789abcdefghijklmnopqrstuv"
+    const Nonce = "0123456789ab"
+    const Aad   = "0123456789abcdef"
+    const Lengths:  [3] u64 = [127, 128, 129]
     const Expected: [3] Hash.Sha256.Digest = [
         [0x54FB2737, 0xA29515A0, 0x579636E0, 0xCA6C693D, 0xC1053676, 0x585BB7DA, 0x6F6D8A1A, 0x3B4EF9DC],
         [0x5BAF595A, 0x41AACC68, 0xCF834A95, 0xAD4D802F, 0x340BCC68, 0xF1E36889, 0x4B523FAD, 0x97FA62F5],
@@ -503,6 +503,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
         {
             Swag.require(data[position] == cast(u8, (position * 73 + 11) & 0xFF))
         }
+
         Swag.require(storage[0] == 0xA5 and storage[1 + length] == 0x5A)
     }
 }

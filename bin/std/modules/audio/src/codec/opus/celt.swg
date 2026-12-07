@@ -1985,17 +1985,17 @@ internal impl CeltDecoder
         var imid, iside, delta: s32
         if itheta == 0
         {
-            imid   = 32767
-            iside  = 0
+            imid       = 32767
+            iside      = 0
             deref fill &= (1_u32 << bBlocks) - 1
-            delta  = -16384
+            delta      = -16384
         }
         else if itheta == 16384
         {
-            imid   = 0
-            iside  = 32767
+            imid       = 0
+            iside      = 32767
             deref fill &= ((1_u32 << bBlocks) - 1) << bBlocks
-            delta  = 16384
+            delta      = 16384
         }
         else
         {

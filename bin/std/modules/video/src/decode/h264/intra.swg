@@ -197,14 +197,14 @@ func readIntra4Edges(dst: [*] const u8, stride: u64, hasLeft, hasTop, hasTopLeft
     let far    = hasTopRight ? cast([*] const u32, above + 4)[0] : (top >> 24) * 0x01010101
     cast([*] u32, ref references[2])[0] = top
     cast([*] u32, ref references[6])[0] = far
-    references[12]                   = hasLeft ? left[0] : 128
-    references[13]                   = hasLeft ? left[stride] : 128
-    references[14]                   = hasLeft ? left[stride * 2] : 128
-    references[15]                   = hasLeft ? left[stride * 3] : 128
-    references[0]                    = references[12]
-    references[1]                    = corner
-    references[10]                   = references[2]
-    references[11]                   = corner
+    references[12]                      = hasLeft ? left[0] : 128
+    references[13]                      = hasLeft ? left[stride] : 128
+    references[14]                      = hasLeft ? left[stride * 2] : 128
+    references[15]                      = hasLeft ? left[stride * 3] : 128
+    references[0]                       = references[12]
+    references[1]                       = corner
+    references[10]                      = references[2]
+    references[11]                      = corner
     return Simd.load(references.buffer)
 }
 
@@ -666,8 +666,8 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
 private func storeChromaPlaneRows(dst: [*] u8, stride, count: u64, first, h, v: s32)
 {
     const Offsets = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
-    let step = Simd.splat(cast(s16, v))
-    let zero = Simd.splat(0_s16)
+    let step   = Simd.splat(cast(s16, v))
+    let zero   = Simd.splat(0_s16)
     var values = Simd.splat(cast(s16, first)) + Offsets * cast(s16, h)
     for row in count
     {

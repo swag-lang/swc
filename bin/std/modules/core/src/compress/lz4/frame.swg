@@ -4,17 +4,17 @@ using Core.Errors
 
 private
 {
-    const FrameMagic      = 0x184D2204_u32
-    const SkippableMagic  = 0x184D2A50_u32
-    const SkippableMask   = 0xFFFFFFF0_u32
-    const Independent     = 0x20_u8
-    const BlockChecksum   = 0x10_u8
-    const ContentSize     = 0x08_u8
-    const ContentChecksum = 0x04_u8
-    const DictionaryId    = 0x01_u8
-    const StoredBlock     = 0x80000000_u32
-    const BlockSizeCode   = 5_u8
-    const EncodeBlockSize = 256_u64 * 1024
+    const FrameMagic              = 0x184D2204_u32
+    const SkippableMagic          = 0x184D2A50_u32
+    const SkippableMask           = 0xFFFFFFF0_u32
+    const Independent             = 0x20_u8
+    const BlockChecksum           = 0x10_u8
+    const ContentSize             = 0x08_u8
+    const ContentChecksum         = 0x04_u8
+    const DictionaryId            = 0x01_u8
+    const StoredBlock             = 0x80000000_u32
+    const BlockSizeCode           = 5_u8
+    const EncodeBlockSize         = 256_u64 * 1024
     const MaxInitialDecodeReserve = 128_u64 * 1024 * 1024
 
     struct FrameDescriptor
@@ -293,7 +293,9 @@ private func decodeFrame!{Owned: bool}(result: *Array!{u8}, frame: [..] const u8
     #static if Owned
     {
         // Avoid repeated block-sized growth while keeping untrusted size hints bounded.
-        if (desc.flags & ContentSize) and desc.size > desc.blockSize and desc.size <= MaxInitialDecodeReserve
+        if (desc.flags & ContentSize) and
+           desc.size > desc.blockSize and
+           desc.size <= MaxInitialDecodeReserve
         {
             result.reserve(start + desc.size)
         }

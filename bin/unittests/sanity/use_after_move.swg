@@ -94,7 +94,7 @@ func lifecycleSafetyEnabled()->bool
 #test
 {
     var a = UamItem{x: 4}
-    let p = ref a.x        // swc-expected-note {{sema_note_borrow_taken_here}}
+    let p = ref a.x     // swc-expected-note {{sema_note_borrow_taken_here}}
     var b = #move a     // swc-expected-note {{sanity_note_move_origin}}
     discard b
     Swag.require(deref p == 4)     // swc-expected-error {{sanity_err_use_after_move}}
@@ -136,7 +136,7 @@ func lifecycleSafetyEnabled()->bool
     var a = UamItem{x: 3, y: 4}
     let p = ref a.y
     var b = #move a
-    a.x = 25
+    a.x     = 25
     deref p = 26     // swc-expected-error {{sanity_err_write_after_move}}
     discard b
 }

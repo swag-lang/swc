@@ -236,8 +236,8 @@ func makeTrianglePath()->LinePath
     for 128
     {
         let path = paths.newPath()
-        deref path   = makeTrianglePath()
-        expected += Contour
+        deref path = makeTrianglePath()
+        expected   += Contour
     }
 
     expected += "\"/>\n"

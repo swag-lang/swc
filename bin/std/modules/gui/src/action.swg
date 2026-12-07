@@ -4,7 +4,7 @@ public struct ActionContext
     public
     {
         wnd: maybe *Wnd     // Window receiving the command, when available.
-        id:  WndId     // Command identifier.
+        id:  WndId          // Command identifier.
     }
 }
 

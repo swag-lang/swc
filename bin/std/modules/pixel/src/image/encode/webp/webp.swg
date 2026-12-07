@@ -478,7 +478,7 @@ private func buildCompactColorCodes(histogram: *const ([256] u32), table: *[256]
         let length = (deref table)[symbol]
         let code   = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)
         (deref table)[symbol] = code | (length << 16)
-        next[length]    += 1
+        next[length] += 1
     }
 
     return true
@@ -2280,7 +2280,7 @@ impl Encoder
                     break
                 }
 
-                used[value]      = true
+                used[value] = true
                 (deref indices)[value] = cast(u8, index)
             }
 

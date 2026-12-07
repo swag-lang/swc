@@ -37,44 +37,44 @@ public enum FastKind: u8
     Record
     RecordArray
     BorrowedText
-    ValueNode       // A tuple, converted through the generic `Value` rules.
+    ValueNode     // A tuple, converted through the generic `Value` rules.
 }
 
 // One serialized field of a fast record plan.
 #[Swag.NoDoc]
 public struct FastField
 {
-    id:        u32                    // Stable field identifier.
-    offset:    u64                    // Byte offset of the field in the reflected struct.
-    kind:      FastKind               // Wire shape of the field.
-    record:    maybe *const FastRecord     // Nested record plan for `Record` and `RecordArray`.
-    element:   maybe typeinfo              // Element type of an array field, `Bytes` and `RecordArray` included;
-                                      // the tuple type of a `ValueNode` field.
-    enumType:  maybe typeinfo              // Closed enum whose declared values the reader must enforce.
-    fixedCount: u64                   // Element count of a static array field; zero for a dynamic array.
-    zeroInit:  bool                   // A `RecordArray` element whose default value is all zero bytes.
-    isRune:    bool                   // Values are runes and must be Unicode scalar values.
-    nullable:  bool                   // A borrowed string field that may hold null.
-    idBytes:   u64                    // Canonical varint of `id`, little-endian packed.
-    idWidth:   u64                    // Width of `idBytes`.
-    hintIndex: u64                    // First writer length-width hint owned by the field.
+    id:      u32                // Stable field identifier.
+    offset:  u64                // Byte offset of the field in the reflected struct.
+    kind:    FastKind           // Wire shape of the field.
+    record:  maybe *const FastRecord     // Nested record plan for `Record` and `RecordArray`.
+    element: maybe typeinfo     // Element type of an array field, `Bytes` and `RecordArray` included;
+    // the tuple type of a `ValueNode` field.
+    enumType:   maybe typeinfo     // Closed enum whose declared values the reader must enforce.
+    fixedCount: u64      // Element count of a static array field; zero for a dynamic array.
+    zeroInit:   bool     // A `RecordArray` element whose default value is all zero bytes.
+    isRune:     bool     // Values are runes and must be Unicode scalar values.
+    nullable:   bool     // A borrowed string field that may hold null.
+    idBytes:    u64      // Canonical varint of `id`, little-endian packed.
+    idWidth:    u64      // Width of `idBytes`.
+    hintIndex:  u64      // First writer length-width hint owned by the field.
 }
 
 // Pre-resolved schema of a reflected record, with every nested type resolved too.
 #[Swag.NoDoc]
 public struct FastRecord
 {
-    structType: maybe *const Swag.TypeInfoStruct
-    typeId:     Guid128
-    version:    u32
-    fields:     Array!{FastField}
-    header:     Array!{u8}      // Nested-record prefix: type ID, version varint, field count varint.
-    sidecarOffset: u64          // Byte offset of the unknown-field sidecar when `hasSidecar` is set.
-    hasSidecar:    bool         // Whether the record retains unknown fields for lossless relay.
-    usesValueNodes: bool        // Whether the record, or one below it, holds a `ValueNode` field.
-    hintBase:   u64
-    hintCount:  u64             // Number of hint slots in this record and below (root only).
-    building:   bool
+    structType:     maybe *const Swag.TypeInfoStruct
+    typeId:         Guid128
+    version:        u32
+    fields:         Array!{FastField}
+    header:         Array!{u8}     // Nested-record prefix: type ID, version varint, field count varint.
+    sidecarOffset:  u64            // Byte offset of the unknown-field sidecar when `hasSidecar` is set.
+    hasSidecar:     bool           // Whether the record retains unknown fields for lossless relay.
+    usesValueNodes: bool           // Whether the record, or one below it, holds a `ValueNode` field.
+    hintBase:       u64
+    hintCount:      u64     // Number of hint slots in this record and below (root only).
+    building:       bool
 }
 
 private
@@ -161,16 +161,16 @@ private func fastPackedKind(type: maybe typeinfo, kind: *FastKind)->bool
     switch scalar
     {
     case .Bool: deref kind = .PackedBool
-    case .S8:  deref kind = .PackedS8
-    case .S16: deref kind = .PackedS16
-    case .S32: deref kind = .PackedS32
-    case .S64: deref kind = .PackedS64
-    case .U16: deref kind = .PackedU16
-    case .U32: deref kind = .PackedU32
-    case .U64: deref kind = .PackedU64
-    case .F32: deref kind = .PackedF32
-    case .F64: deref kind = .PackedF64
-    default:   return false
+    case .S8:   deref kind = .PackedS8
+    case .S16:  deref kind = .PackedS16
+    case .S32:  deref kind = .PackedS32
+    case .S64:  deref kind = .PackedS64
+    case .U16:  deref kind = .PackedU16
+    case .U32:  deref kind = .PackedU32
+    case .U64:  deref kind = .PackedU64
+    case .F32:  deref kind = .PackedF32
+    case .F64:  deref kind = .PackedF64
+    default:    return false
     }
 
     return true
@@ -217,7 +217,9 @@ private func fastArrayKind(element: typeinfo, field: *FastField, hintCursor: *u6
             field.kind = .PackedU8
         }
         else if not fastPackedKind(underlying, ref field.kind) or
-                field.kind == .PackedBool or field.kind == .PackedF32 or field.kind == .PackedF64
+                field.kind == .PackedBool or
+                field.kind == .PackedF32 or
+                field.kind == .PackedF64
         {
             return false
         }
@@ -306,7 +308,9 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
         // An enum travels as its underlying integer; a closed enum rejects undeclared values.
         let underlying = Reflection.enumUnderlyingType(fieldType)
         if not fastScalarKind(underlying, ref field.kind) or
-           field.kind == .Bool or field.kind == .F32 or field.kind == .F64
+           field.kind == .Bool or
+           field.kind == .F32 or
+           field.kind == .F64
         {
             return false
         }
@@ -418,10 +422,10 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
     record.structType    = type
     record.hasSidecar    = plan.hasUnknownFields
     record.sidecarOffset = plan.unknownFieldsOffset
-    record.typeId     = plan.typeId
-    record.version    = plan.version
-    record.hintBase   = deref hintCursor
-    deref hintCursor      += plan.fields.count * FastHintStride
+    record.typeId        = plan.typeId
+    record.version       = plan.version
+    record.hintBase      = deref hintCursor
+    deref hintCursor     += plan.fields.count * FastHintStride
 
     for ref planned in plan.fields
     {
@@ -522,9 +526,9 @@ public func fastPlanFor(type: *const Swag.TypeInfoStruct)->maybe *const FastReco
         return null
     }
 
-    let root = g_FastPool.addNew()
+    let root       = g_FastPool.addNew()
     var hintCursor = 0_u64
-    let built = try fastBuildRecord(type, root, ref hintCursor)
+    let built      = try fastBuildRecord(type, root, ref hintCursor)
     if not built
     {
         g_FastRejected.add(key, true)

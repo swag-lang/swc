@@ -12,9 +12,9 @@ struct LoopSemaPayload
     TypeRef     indexTypeRef = TypeRef::invalid();
     ConstantRef countCstRef  = ConstantRef::invalid();
 
-    SymbolFunction* countFn = nullptr;
-    SymbolFunction* visitFn = nullptr;
-    const SymbolVariable* lateGuardSymbol = nullptr;
+    SymbolFunction*       countFn          = nullptr;
+    SymbolFunction*       visitFn          = nullptr;
+    const SymbolVariable* lateGuardSymbol  = nullptr;
     AstNodeRef            lateGuardReadRef = AstNodeRef::invalid();
 
     SmallVector<ResolvedCallArgument> countResolvedArgs;

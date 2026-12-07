@@ -154,9 +154,9 @@ impl SaoPicture
     picture.frame.lumaAtMutable(X, y)[0]     = 110
     picture.frame.lumaAtMutable(X, y + 1)[0] = 110
 
-    picture.decoder.sao[after].typeIdx[1]    = 1
-    picture.decoder.sao[after].bandPosition[1] = 12
-    picture.decoder.sao[after].offsets[1, 1] = 3
+    picture.decoder.sao[after].typeIdx[1]             = 1
+    picture.decoder.sao[after].bandPosition[1]        = 12
+    picture.decoder.sao[after].offsets[1, 1]          = 3
     picture.frame.chromaAtMutable(0, X / 2, y / 2)[0] = 100
     let unchanged = picture.frame.chromaR.storage()
 

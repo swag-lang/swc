@@ -82,7 +82,7 @@ private impl DeferredContours
         {
             let copy = Memory.new!{LinePathList}()
             deref copy = deref original
-            .paths = copy
+            .paths     = copy
         }
     }
 }
@@ -1440,8 +1440,8 @@ private func scanCssComponent(value: string, pos: *u64, scale: f32)->f32
     var result = scanNumber(value, pos)
     if deref pos < value.count and value[deref pos] == '%'
     {
-        result *= 0.01 * scale
-        deref pos  += 1
+        result    *= 0.01 * scale
+        deref pos += 1
     }
 
     return Math.clamp(result, 0, scale)
@@ -3543,7 +3543,7 @@ private impl StyleSheet
                last.id == id and
                Memory.compare(ref last.input, state, #sizeof(GroupState)) == 0
             {
-                deref state       = last.output
+                deref state   = last.output
                 .replayMisses = 0
                 return
             }

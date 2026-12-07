@@ -135,6 +135,7 @@ impl Decoder
         else
         {
             let layout = try readIntraFrameLayout(ref bits, ref header)
+
             // Intra decoding uses context zero. Require a reset that initializes that context.
             if header.kind == .IntraOnly and
                not header.errorResilient and

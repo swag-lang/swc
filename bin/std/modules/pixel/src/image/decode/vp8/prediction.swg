@@ -155,9 +155,9 @@ impl Prediction
 
                 Webp.vp8StoreMacroblock(state, column, row)
                 state.perMbFilterParams[index] = filterParameter(state, ref block, noResidual)
-                aboveLeft = deref above
-                deref above   = block
-                left      = block
+                aboveLeft   = deref above
+                deref above = block
+                left        = block
             }
 
             try Webp.vp8CheckPartitions(state)

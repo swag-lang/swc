@@ -114,7 +114,7 @@ func boxReadOldCopy()->s32
     let item = boxNewItem()
     item.value = 4
     var box: maybe *BoxItem = item
-    boxStop(ref box)         // swc-expected-note {{sanity_note_pointer_released_here}}
+    boxStop(ref box)      // swc-expected-note {{sanity_note_pointer_released_here}}
     return item.value     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
@@ -151,7 +151,7 @@ func boxReadOldCopyThroughWrappers()->s32
     item.value = 5
     var box: maybe *BoxItem = item
     boxStopOuter(ref box)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return item.value      // swc-expected-error {{sanity_err_use_after_free}}
+    return item.value         // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]

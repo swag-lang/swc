@@ -44,7 +44,7 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] maybe *void)->*Allocator
     for first.capacityBytes() / first.blockSize
     {
         (deref held)[count] = allocOne(itf, 64)
-        count         += 1
+        count += 1
     }
 
     let second = unwrap allocatorPageOf(cast(u64, (deref held)[count - 1]))
@@ -53,7 +53,7 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] maybe *void)->*Allocator
     {
         Swag.assert(count < HeldCount)
         (deref held)[count] = allocOne(itf, 64)
-        count         += 1
+        count += 1
     }
 
     Swag.assert(allocatorPageOf(cast(u64, (deref held)[count - 1])) != second)

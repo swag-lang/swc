@@ -127,6 +127,7 @@ struct Panel
     residentText:                  String
     pendingMatchBytes:             u64
     pendingMatch:                  String
+    pendingFind:                   bool
     pendingCaret:                  bool     // Whether the window being read is to place the caret at `pendingSeekOffset`.
     pendingCaretColumn:            u64
     pendingHasCaretColumn:         bool
@@ -191,7 +192,19 @@ impl Panel
 
     mtd clearSearch()
     {
-        .pendingMatch.clear()
+        if .pendingFind
+        {
+            if .read.started and .read.replace
+            {
+                .read.cancel()
+            }
+
+            .pendingSeek  = false
+            .pendingFind  = false
+            .pendingCaret = false
+            .pendingMatch.clear()
+        }
+
         Viewer.clearRichEditMatch(.editor)
     }
 
@@ -1284,6 +1297,7 @@ impl Panel
 
                 .pendingMatch.clear()
                 .pendingCaret = false
+                .pendingFind  = false
             }
 
             if .pendingNavigation == .Home or .pendingNavigation == .End
@@ -1333,7 +1347,7 @@ impl Panel
     // With `caret`, the caret is placed at `offset` and brought into view even without text to
     // highlight; without it, an empty `text` only loads the part of the file around `offset` and
     // leaves the view where it is.
-    mtd revealOffset(offset: u64, text: string, caret = false, caretColumn = Swag.U64.Max, estimatedLine = 0_u64, matchLength = Swag.U64.Max)->bool
+    mtd revealOffset(offset: u64, text: string, caret = false, caretColumn = Swag.U64.Max, estimatedLine = 0_u64, matchLength = Swag.U64.Max, find = false)->bool
     {
         let length = matchLength == Swag.U64.Max ? Viewer.sourceByteCount(text, .encoding) : matchLength
         if (text.count or caret) and
@@ -1360,6 +1374,7 @@ impl Panel
         .pendingMatchBytes     = length
         .pendingMatch          = text
         .pendingCaret          = caret
+        .pendingFind           = find
         .pendingHasCaretColumn = caretColumn != Swag.U64.Max
         .pendingCaretColumn    = caretColumn == Swag.U64.Max ? 0 : caretColumn
         .hasEstimatedLine      = estimatedLine != 0
@@ -2089,7 +2104,7 @@ func createViewer(host: Viewer.Host)
     with var search: Viewer.SearchApi
     {
         .fileEncoding = func|view|()->Text.Encoding => view.encoding
-        .revealMatch  = func|view|(match, text)->bool => view.revealOffset(match.offset, text, caret: true, matchLength: match.length)
+        .revealMatch  = func|view|(match, text)->bool => view.revealOffset(match.offset, text, caret: true, matchLength: match.length, find: true)
         .matchBounds  = func|view|(_, bounds)->bool { return view.searchBounds(bounds) }
         .clear        = func|view|() => view.clearSearch()
     }

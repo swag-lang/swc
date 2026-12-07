@@ -67,9 +67,9 @@ using Core
 
     Swag.require(not peer.isRunning() and peer.exitCode() == 0, peer.standardError())
     let expected: [..] const Input.Key = [.Return, .Insert, .End, .Down, .PageDown, .Left, .Clear,
-                                         .Right, .Home, .Up, .PageUp, .Delete, .End,
-                                         .NumPad0, .NumPad1, .NumPad2, .NumPad3, .NumPad4, .NumPad5,
-                                         .NumPad6, .NumPad7, .NumPad8, .NumPad9, .Decimal, .End, .NumPad1]
+                                          .Right, .Home, .Up, .PageUp, .Delete, .End,
+                                          .NumPad0, .NumPad1, .NumPad2, .NumPad3, .NumPad4, .NumPad5,
+                                          .NumPad6, .NumPad7, .NumPad8, .NumPad9, .Decimal, .End, .NumPad1]
     Swag.require(presses.count == expected.count and releases.count == expected.count)
     for index in expected.count
     {

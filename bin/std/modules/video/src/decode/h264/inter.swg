@@ -64,9 +64,9 @@ private func tap6Center16(inner, outer, edges: Simd.S16x8)->Simd.S16x8
 #[Swag.Inline]
 private func tap6Byte8(pixels: Simd.U8x16)->Simd.S16x8
 {
-    const First  = cast(Simd.U8x16, [0_u8, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8])
-    const Middle = cast(Simd.U8x16, [2_u8, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10])
-    const Last   = cast(Simd.U8x16, [4_u8, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12])
+    const First        = cast(Simd.U8x16, [0_u8, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8])
+    const Middle       = cast(Simd.U8x16, [2_u8, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10])
+    const Last         = cast(Simd.U8x16, [4_u8, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12])
     const FrontWeights = cast(Simd.S8x16, [1_s8, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5])
     const RearWeights  = cast(Simd.S8x16, [-5_s8, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1])
 

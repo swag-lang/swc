@@ -166,9 +166,9 @@ SWC_TEST_BEGIN(FrameCompact_DynamicFrameIndexKeepsFrame)
     std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 16}, FrameLocal{.offset = 0x10, .size = 8}};
     declareLocals(ctx, function, locals, 0x20);
 
-    constexpr MicroReg index = MicroReg::virtualIntReg(2);
-    constexpr MicroReg value = MicroReg::virtualIntReg(3);
-    MicroBuilder       builder(ctx);
+    constexpr MicroReg  index = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  value = MicroReg::virtualIntReg(3);
+    MicroBuilder        builder(ctx);
     const MicroInstrRef entryRef = emitFrameEntry(builder, 0x20);
     builder.emitLoadRegImm(index, ApInt(2, 64), MicroOpBits::B64);
     builder.emitLoadAmcRegMem(value, MicroOpBits::B64, K_FRAME, index, 8, 0, MicroOpBits::B64);
@@ -192,10 +192,10 @@ SWC_TEST_BEGIN(FrameCompact_DynamicTrackedIndexKeepsFrame)
     std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 16}, FrameLocal{.offset = 0x10, .size = 8}};
     declareLocals(ctx, function, locals, 0x20);
 
-    constexpr MicroReg address = MicroReg::virtualIntReg(2);
-    constexpr MicroReg index   = MicroReg::virtualIntReg(3);
-    constexpr MicroReg value   = MicroReg::virtualIntReg(4);
-    MicroBuilder       builder(ctx);
+    constexpr MicroReg  address = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  index   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg  value   = MicroReg::virtualIntReg(4);
+    MicroBuilder        builder(ctx);
     const MicroInstrRef entryRef = emitFrameEntry(builder, 0x20);
     builder.emitLoadAddressRegMem(address, K_FRAME, 0x0, MicroOpBits::B64);
     builder.emitLoadRegImm(index, ApInt(2, 64), MicroOpBits::B64);

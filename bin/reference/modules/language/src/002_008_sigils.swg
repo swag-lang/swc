@@ -145,8 +145,8 @@ token is a value:
     Swag.require(missing == null)
 
     var storage = 5
-    var holder: maybe *s32 = ref storage
-    let slot: *maybe *s32 = ref holder
+    var holder: maybe *s32  = ref storage
+    let slot:   *maybe *s32 = ref holder
     Swag.require(deref slot != null)
 }
 

@@ -47,10 +47,10 @@ public func xxHash32(buffer: [..] const u8, seed: u32 = 0)->u32
 
         while end - cursor >= 16
         {
-            v1 = xxHash32Round(v1, readXxHash32Word(cursor))
-            v2 = xxHash32Round(v2, readXxHash32Word(cursor + 4))
-            v3 = xxHash32Round(v3, readXxHash32Word(cursor + 8))
-            v4 = xxHash32Round(v4, readXxHash32Word(cursor + 12))
+            v1     = xxHash32Round(v1, readXxHash32Word(cursor))
+            v2     = xxHash32Round(v2, readXxHash32Word(cursor + 4))
+            v3     = xxHash32Round(v3, readXxHash32Word(cursor + 8))
+            v4     = xxHash32Round(v4, readXxHash32Word(cursor + 12))
             cursor += 16
         }
 

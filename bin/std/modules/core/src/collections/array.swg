@@ -21,8 +21,8 @@ struct Array!{T}
     {
         allocator: maybe IAllocator     // The allocator used for memory operations.
         buffer:    maybe [*] T          // Pointer to the contiguous memory block holding the elements.
-        count:     u64             // The number of valid elements currently in the array.
-        capacity:  u64             // The total number of elements that can be stored in the allocated buffer.
+        count:     u64                  // The number of valid elements currently in the array.
+        capacity:  u64                  // The total number of elements that can be stored in the allocated buffer.
     }
 }
 
@@ -785,7 +785,7 @@ impl Array
             for index in sourceCount
             {
                 deref destPtr = #nodrop vals[index]
-                destPtr   += 1
+                destPtr       += 1
             }
         }
         else

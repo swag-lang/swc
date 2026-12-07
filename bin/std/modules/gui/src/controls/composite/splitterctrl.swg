@@ -16,12 +16,12 @@ struct SplitterItem
 {
     public
     {
-        late view:    *Wnd        // Pane content window.
-        size:         f32         // Current size along the splitting axis.
-        minimumSize:  f32 = 5     // Minimum size along the splitting axis.
-        maximumSize:  f32 = 0     // Maximum size, or zero for no upper bound.
+        late view:    *Wnd             // Pane content window.
+        size:         f32              // Current size along the splitting axis.
+        minimumSize:  f32 = 5          // Minimum size along the splitting axis.
+        maximumSize:  f32 = 0          // Maximum size, or zero for no upper bound.
         label:        maybe *Label     // Optional pane title managed by the splitter.
-        preserveSize: bool        // Whether other panes absorb resize changes first.
+        preserveSize: bool             // Whether other panes absorb resize changes first.
     }
 
     visible = true     // Whether the pane participates in layout.

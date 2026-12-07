@@ -689,23 +689,23 @@ struct Panel
     load:                        Viewer.BackgroundLoad!{ViewerContent}
     waitingForPicture:           bool     // A new picture has not replaced the one retained while loading.
     failureReason:               String
-    shownItem:                   String                // What the summary last said of the item in view.
-    selectorStart:               s32                   // First movie index represented by the bounded item selector.
-    thumbnailPixels:             Image                 // Fixed 128-cell RGBA8 atlas (384 KiB CPU and GPU).
-    thumbnailList:               ImageList             // GPU atlas borrowed by selector and popup icons.
-    thumbnailReady:              Array!{bool}          // Decoded cells in the current selector window.
-    thumbnailFailed:             Array!{bool}          // Failed cells are not retried until the window changes.
-    thumbnailRequested:          Array!{bool}          // Requested cells in this window, for bounded scheduling and verification.
-    thumbnailPopup:              maybe *PopupListCtrl       // Borrowed popup while its selector is open.
-    thumbnailGeneration:         u32                   // Invalidates work from an old selector window or file.
-    thumbnailRequestLocalIndex:  u32                   // Selector position receiving the in-flight result.
-    thumbnailRequestGeneration:  u32                   // Window generation captured when work was submitted.
-    thumbnailTask:               Swag.Task!{Image}     // At most one visible-first decode at a time.
-    probed:                      Math.Point            // Pixel of the stored picture the pointer last read.
-    hasProbe:                    bool                  // Whether the pointer has read a pixel of the picture shown.
-    probeShown:                  bool                  // Whether the probe slot shows a reading, or fades towards one.
-    probeWidth:                  s32                   // Widest content the pointer reads, in its own pixels; zero before any.
-    probeHeight:                 s32                   // Tallest content the pointer reads, in its own pixels.
+    shownItem:                   String                   // What the summary last said of the item in view.
+    selectorStart:               s32                      // First movie index represented by the bounded item selector.
+    thumbnailPixels:             Image                    // Fixed 128-cell RGBA8 atlas (384 KiB CPU and GPU).
+    thumbnailList:               ImageList                // GPU atlas borrowed by selector and popup icons.
+    thumbnailReady:              Array!{bool}             // Decoded cells in the current selector window.
+    thumbnailFailed:             Array!{bool}             // Failed cells are not retried until the window changes.
+    thumbnailRequested:          Array!{bool}             // Requested cells in this window, for bounded scheduling and verification.
+    thumbnailPopup:              maybe *PopupListCtrl     // Borrowed popup while its selector is open.
+    thumbnailGeneration:         u32                      // Invalidates work from an old selector window or file.
+    thumbnailRequestLocalIndex:  u32                      // Selector position receiving the in-flight result.
+    thumbnailRequestGeneration:  u32                      // Window generation captured when work was submitted.
+    thumbnailTask:               Swag.Task!{Image}        // At most one visible-first decode at a time.
+    probed:                      Math.Point               // Pixel of the stored picture the pointer last read.
+    hasProbe:                    bool                     // Whether the pointer has read a pixel of the picture shown.
+    probeShown:                  bool                     // Whether the probe slot shows a reading, or fades towards one.
+    probeWidth:                  s32                      // Widest content the pointer reads, in its own pixels; zero before any.
+    probeHeight:                 s32                      // Tallest content the pointer reads, in its own pixels.
 }
 
 impl Panel

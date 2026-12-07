@@ -1875,12 +1875,12 @@ namespace
         };
         struct IntInfo
         {
-            IntKind  kind  = IntKind::Invariant;
-            MicroReg root  = MicroReg::invalid(); // Invariant: the register; LinSum/LinIndex: r; Address: the base
-            int32_t  reloc = -1;                  // body ordinal of the relocation load defining the base
-            MicroReg lin   = MicroReg::invalid(); // Address: r of a linear index
-            uint64_t scale = 0;
-            int64_t  disp  = 0;
+            IntKind  kind    = IntKind::Invariant;
+            MicroReg root    = MicroReg::invalid(); // Invariant: the register; LinSum/LinIndex: r; Address: the base
+            int32_t  reloc   = -1;                  // body ordinal of the relocation load defining the base
+            MicroReg lin     = MicroReg::invalid(); // Address: r of a linear index
+            uint64_t scale   = 0;
+            int64_t  disp    = 0;
             bool     tripled = false; // Address: built on the Triple index
         };
         enum class FloatKind : uint8_t
@@ -1898,11 +1898,11 @@ namespace
         };
         struct Access
         {
-            uint32_t base     = 0; // index into bases
-            int64_t  disp     = 0;
-            bool     store    = false;
-            uint32_t position = 0;
-            bool     tripled  = false; // the index is three times the counter
+            uint32_t base       = 0; // index into bases
+            int64_t  disp       = 0;
+            bool     store      = false;
+            uint32_t position   = 0;
+            bool     tripled    = false; // the index is three times the counter
             bool     floatValue = false; // a store of a float register
         };
         struct Base
@@ -2420,9 +2420,15 @@ namespace
                     switch (sel[2].cpuCond)
                     {
                         case MicroCond::Less:
-                        case MicroCond::LessOrEqual: wantMin = sourceFirst; isSigned = true; break;
+                        case MicroCond::LessOrEqual:
+                            wantMin  = sourceFirst;
+                            isSigned = true;
+                            break;
                         case MicroCond::Greater:
-                        case MicroCond::GreaterOrEqual: wantMin = !sourceFirst; isSigned = true; break;
+                        case MicroCond::GreaterOrEqual:
+                            wantMin  = !sourceFirst;
+                            isSigned = true;
+                            break;
                         case MicroCond::Below:
                         case MicroCond::BelowOrEqual: wantMin = sourceFirst; break;
                         case MicroCond::Above:
@@ -2471,8 +2477,8 @@ namespace
                         statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                         statements.push_back(statement);
                         FloatInfo result;
-                        result.kind                    = FloatKind::Lane;
-                        result.lane                    = statement.lane;
+                        result.kind                = FloatKind::Lane;
+                        result.lane                = statement.lane;
                         floats[destination.packed] = result;
                     }
                     selectEnd = position + 1;
@@ -2548,7 +2554,7 @@ namespace
                         floats[ops[0].reg.packed] = floats.find(ops[1].reg.packed)->second;
                         break;
                     }
-                    IntInfo source;
+                    IntInfo    source;
                     const bool narrowCopy = ops[2].opBits == MicroOpBits::B8 || ops[2].opBits == MicroOpBits::B16;
                     if (!ops[0].reg.isVirtualInt() || (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B32 && !narrowCopy) || !intInfo(ops[1].reg, source) ||
                         ops[0].reg == counter)
@@ -2906,7 +2912,7 @@ namespace
                         if (ops[0].reg == counter || ops[2].reg != ops[1].reg || ops[5].valueU64 != 2 || ops[6].valueU64 != 0 || !intInfo(ops[2].reg, twice) || twice.kind != base.kind)
                             return false;
                         IntInfo triple;
-                        triple.kind              = IntKind::Triple;
+                        triple.kind             = IntKind::Triple;
                         ints[ops[0].reg.packed] = triple;
                         break;
                     }
@@ -3019,10 +3025,10 @@ namespace
                         {
                             accesses.pop_back();
                             FloatInfo forwarded;
-                            forwarded.kind                = FloatKind::Lane;
-                            forwarded.lane                = statements[stored].lhs.index;
+                            forwarded.kind                 = FloatKind::Lane;
+                            forwarded.lane                 = statements[stored].lhs.index;
                             lanes[forwarded.lane].lastUsed = position;
-                            floats[ops[0].reg.packed]     = forwarded;
+                            floats[ops[0].reg.packed]      = forwarded;
                             break;
                         }
                     }
@@ -3060,9 +3066,9 @@ namespace
                     else if (!addressOf(ops[0].reg, static_cast<int64_t>(ops[3].valueU64), true, position, access))
                         return false;
                     Statement statement;
-                    statement.kind   = Statement::Kind::Store;
-                    statement.lhs    = operandOf(value, position);
-                    statement.access = access;
+                    statement.kind              = Statement::Kind::Store;
+                    statement.lhs               = operandOf(value, position);
+                    statement.access            = access;
                     accesses[access].floatValue = source.isVirtualFloat();
                     statements.push_back(statement);
                     hasStore = true;
@@ -3100,7 +3106,9 @@ namespace
                     x = parent[x] = parent[parent[x]];
                 return x;
             };
-            const auto join = [&](uint32_t a, uint32_t b) { parent[find(a)] = find(b); };
+            const auto join = [&](uint32_t a, uint32_t b) {
+                parent[find(a)] = find(b);
+            };
             for (const Statement& statement : statements)
             {
                 switch (statement.kind)

@@ -69,8 +69,8 @@ func uafForwardFreeAndReturn(ptr: *void, size: u64)->UafIndirectResult
 {
     let p = cast(*s32, myAlloc(4))
     deref p = 1
-    myFree(p, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    let x = deref p      // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(p, 4)        // swc-expected-note {{sanity_note_pointer_released_here}}
+    let x = deref p     // swc-expected-error {{sanity_err_use_after_free}}
     discard x
 }
 
@@ -80,7 +80,7 @@ func uafForwardFreeAndReturn(ptr: *void, size: u64)->UafIndirectResult
 {
     let p = cast(*s32, myAlloc(4))
     myFree(p, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    deref p = 2          // swc-expected-error {{sanity_err_use_after_free}}
+    deref p = 2      // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 // Double free.
@@ -100,8 +100,8 @@ func rejectBranchLocalUseAfterFree(shouldFree: bool)
     deref p = 1
     if shouldFree
     {
-        myFree(p, 4)                              // swc-expected-note {{sanity_note_pointer_released_here}}
-        let value = deref p                       // swc-expected-error {{sanity_err_use_after_free}}
+        myFree(p, 4)            // swc-expected-note {{sanity_note_pointer_released_here}}
+        let value = deref p     // swc-expected-error {{sanity_err_use_after_free}}
         discard value
     }
 }
@@ -236,7 +236,7 @@ func uafForwardReleaseAndReplaceGlobal()
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
 func uafReplaceGlobal()
 {
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 12
 }
 
@@ -260,14 +260,14 @@ func uafReleaseAndReplaceGlobal()
 {
     myFree(unwrap gUafOwned, 4)
     let fresh = cast(*s32, myAlloc(4))
-    gUafOwned = fresh
-    deref fresh   = 12
+    gUafOwned   = fresh
+    deref fresh = 12
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
 func uafReplaceAndReleaseGlobal()
 {
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 12
     myFree(unwrap gUafOwned, 4)
     gUafOwned = null
@@ -281,10 +281,10 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     let old = unwrap gUafOwned
-    uafReleaseGlobal()           // swc-expected-note {{sanity_note_pointer_released_here}}
+    uafReleaseGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
     Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
@@ -296,7 +296,7 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     uafReleaseGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
     Swag.require(deref unwrap gUafOwned == 9)     // swc-expected-error {{sanity_err_use_after_free}}
@@ -310,7 +310,7 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     uafReleaseAndReplaceGlobal()
     Swag.require(deref unwrap gUafOwned == 12)
@@ -326,11 +326,11 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     let old = unwrap gUafOwned
     uafForwardReleaseAndReplaceGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref old == 9)            // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -341,7 +341,7 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     let old = unwrap gUafOwned
     uafReplaceThenReleaseGlobal()
@@ -357,7 +357,7 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     let old = unwrap gUafOwned
     uafReplaceThenDirectReleaseGlobal()
@@ -373,11 +373,11 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     let old = unwrap gUafOwned
-    uafForwardReleaseGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(deref old == 9)      // swc-expected-error {{sanity_err_use_after_free}}
+    uafForwardReleaseGlobal()        // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(deref old == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -388,7 +388,7 @@ func uafReplaceAndReleaseGlobal()
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     let old = unwrap gUafOwned
     uafReplaceAndReleaseGlobal()
@@ -399,7 +399,7 @@ func uafReplaceAndReleaseGlobal()
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {
-    gUafOwned    = cast(*s32, myAlloc(4))
+    gUafOwned = cast(*s32, myAlloc(4))
     deref unwrap gUafOwned = 9
     Swag.require(deref unwrap gUafOwned == 9)
     myFree(unwrap gUafOwned, 4)
@@ -412,7 +412,7 @@ func uafReplaceAndReleaseGlobal()
 {
     var p = cast(*s32, myAlloc(4))
     myFree(p, 4)
-    p   = cast(*s32, myAlloc(4))
+    p       = cast(*s32, myAlloc(4))
     deref p = 3
     Swag.require(deref p == 3)
     myFree(p, 4)
@@ -425,8 +425,8 @@ func uafReplaceAndReleaseGlobal()
     let p = cast(*s32, myAlloc(4))
     let q = p
     deref p = 6
-    myFree(p, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    let x = deref q      // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(p, 4)        // swc-expected-note {{sanity_note_pointer_released_here}}
+    let x = deref q     // swc-expected-error {{sanity_err_use_after_free}}
     discard x
 }
 
@@ -436,8 +436,8 @@ func uafReplaceAndReleaseGlobal()
 {
     let p = cast(*s32, myAlloc(4))
     let q = p
-    myFree(q, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    let x = deref p      // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(q, 4)        // swc-expected-note {{sanity_note_pointer_released_here}}
+    let x = deref p     // swc-expected-error {{sanity_err_use_after_free}}
     discard x
 }
 
@@ -505,15 +505,15 @@ func releaseObjectField()->s32
 {
     let node = cast(*UafNode, myAlloc(#sizeof(UafNode)))
     node.data = cast(*s32, myAlloc(4))
-    myFree(node.data, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref node.data       // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(node.data, 4)       // swc-expected-note {{sanity_note_pointer_released_here}}
+    return deref node.data     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 func releaseFieldOfParameterObject(n: *UafNode)->s32
 {
     myFree(unwrap n.data, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref n.data     // swc-expected-error {{sanity_err_use_after_free}}
+    return deref n.data          // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -535,7 +535,7 @@ impl UafNode
     mtd releaseThenTouch()
     {
         myFree(unwrap .data, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-        deref .data = 0     // swc-expected-error {{sanity_err_use_after_free}}
+        deref .data = 0             // swc-expected-error {{sanity_err_use_after_free}}
     }
 
     // Putting the field back is what a correct one does, whether with null or with a
@@ -551,7 +551,7 @@ impl UafNode
     mtd reset()
     {
         myFree(unwrap .data, 4)
-        .data   = cast(*s32, myAlloc(4))
+        .data       = cast(*s32, myAlloc(4))
         deref .data = 1
     }
 }
@@ -733,7 +733,7 @@ func replaceNodeData(n: *UafNode)
     myFree(node.data, 4)
     Swag.require(node.count == 4)
 
-    node.data   = cast(*s32, myAlloc(4))
+    node.data       = cast(*s32, myAlloc(4))
     deref node.data = 7
     Swag.require(deref node.data == 7)
 
@@ -807,8 +807,8 @@ func returnFreshAllocation()->*s32
 #[Swag.Sanity(.Lifecycle, true)]
 func releaseThenUseParameter(p: *s32)->s32
 {
-    myFree(p, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    return deref p       // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(p, 4)       // swc-expected-note {{sanity_note_pointer_released_here}}
+    return deref p     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -851,8 +851,8 @@ func releaseOneOfTwoParameters(first: *s32, second: *s32)->s32
 {
     var table: [4] maybe *s32
     table[0] = cast(*s32, myAlloc(4))
-    myFree(unwrap table[0], 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    let x = deref unwrap table[0]            // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(unwrap table[0], 4)        // swc-expected-note {{sanity_note_pointer_released_here}}
+    let x = deref unwrap table[0]     // swc-expected-error {{sanity_err_use_after_free}}
     discard x
 }
 
@@ -862,7 +862,7 @@ func releaseOneOfTwoParameters(first: *s32, second: *s32)->s32
     var table: [4] maybe *s32
     table[2] = cast(*s32, myAlloc(4))
     myFree(unwrap table[2], 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    deref unwrap table[2] = 1     // swc-expected-error {{sanity_err_use_after_free}}
+    deref unwrap table[2] = 1      // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 // Releasing one element says nothing about the next one.
@@ -870,8 +870,8 @@ func releaseOneOfTwoParameters(first: *s32, second: *s32)->s32
 #test
 {
     var table: [2] maybe *s32
-    table[0]    = cast(*s32, myAlloc(4))
-    table[1]    = cast(*s32, myAlloc(4))
+    table[0] = cast(*s32, myAlloc(4))
+    table[1] = cast(*s32, myAlloc(4))
     deref unwrap table[1] = 4
     myFree(unwrap table[0], 4)
     Swag.require(deref unwrap table[1] == 4)
@@ -890,8 +890,8 @@ struct UafOwner
 {
     var owner: UafOwner
     owner.data = cast(*s32, myAlloc(4))
-    myFree(owner.data, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
-    let x = deref owner.data      // swc-expected-error {{sanity_err_use_after_free}}
+    myFree(owner.data, 4)        // swc-expected-note {{sanity_note_pointer_released_here}}
+    let x = deref owner.data     // swc-expected-error {{sanity_err_use_after_free}}
     discard x
 }
 

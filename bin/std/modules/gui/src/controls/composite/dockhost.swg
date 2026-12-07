@@ -288,8 +288,8 @@ impl DockHost
 
         let newLeaf = .createLeaf(split)
 
-        let oldSize                      = orientation == .Vertical ? oldPosition.height : oldPosition.width
-        let newSize                      = splitSize > 0 ? splitSize : oldSize * 0.5
+        let oldSize                           = orientation == .Vertical ? oldPosition.height : oldPosition.width
+        let newSize                           = splitSize > 0 ? splitSize : oldSize * 0.5
         var oldItemMaybe: maybe *SplitterItem = null
         var newItemMaybe: maybe *SplitterItem = null
         if after

@@ -123,7 +123,7 @@ func lateSafetyReadUnsetLoop(count: u32)->s32
     var total = 0
     for count
     {
-        let item = g_lateSafetyLoopUnset          // swc-expected-error {{safety_err_runtime}}
+        let item = g_lateSafetyLoopUnset     // swc-expected-error {{safety_err_runtime}}
         total += item.value
     }
     return total
@@ -185,7 +185,7 @@ func lateSafetyAssignUnsetLoop(count: u32)->s32
     var total = 0
     for count
     {
-        item = g_lateSafetyAssignUnset     // swc-expected-error {{safety_err_runtime}}
+        item  = g_lateSafetyAssignUnset     // swc-expected-error {{safety_err_runtime}}
         total += item.value
     }
     return total
@@ -233,7 +233,7 @@ func lateSafetyConditionalUnsetLoop(count: u32, shouldRead: bool)->s32
     {
         if shouldRead
         {
-            let item = g_lateSafetyConditionalUnset    // swc-expected-error {{safety_err_runtime}}
+            let item = g_lateSafetyConditionalUnset     // swc-expected-error {{safety_err_runtime}}
             total += item.value
         }
     }
@@ -259,7 +259,7 @@ func lateSafetyConditionalUnsetLoop(count: u32, shouldRead: bool)->s32
 }
 
 var g_lateSafetyLoopStorage: LateGlobalSafetyItem
-late var g_lateSafetyLoop: *LateGlobalSafetyItem
+late var g_lateSafetyLoop:   *LateGlobalSafetyItem
 
 #[Swag.Safety(.Null, true)]
 #[Swag.Inline]
@@ -277,7 +277,7 @@ func lateSafetyReadLoop(count: u32)->s32
 #test
 {
     g_lateSafetyLoopStorage.value = 6
-    g_lateSafetyLoop               = ref g_lateSafetyLoopStorage
+    g_lateSafetyLoop = ref g_lateSafetyLoopStorage
     Swag.require(lateSafetyReadLoop(4) == 24)
 }
 

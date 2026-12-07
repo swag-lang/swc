@@ -61,12 +61,12 @@ struct Layer
         paintTarget:   maybe *RenderTarget     // Supersampled recording target, if allocated.
         contentTarget: maybe *RenderTarget     // Resolved content target, if allocated.
         shadowTarget:  maybe *RenderTarget     // Shadow-composited target, if allocated.
-        width:         s32                // Logical content width, in pixels.
-        height:        s32                // Logical content height, in pixels.
-        renderScale:   s32 = 1            // Active supersampling factor.
-        deviceScale:   f32 = 1            // Painter content scale captured at `begin`.
-        active:        bool               // Whether recording is between `begin` and `end`.
-        resolved:      bool               // Whether content is at logical resolution.
+        width:         s32                     // Logical content width, in pixels.
+        height:        s32                     // Logical content height, in pixels.
+        renderScale:   s32 = 1                 // Active supersampling factor.
+        deviceScale:   f32 = 1                 // Painter content scale captured at `begin`.
+        active:        bool                    // Whether recording is between `begin` and `end`.
+        resolved:      bool                    // Whether content is at logical resolution.
     }
 
     private

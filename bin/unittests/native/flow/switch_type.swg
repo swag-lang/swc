@@ -59,8 +59,8 @@ const TN: typeinfo = NullString
 // instead of type identity would silently fall through to 'default'.
 #test
 {
-    var text: maybe string  = "value"
-    var a:    typeinfo = #typeof(text)
+    var text: maybe string = "value"
+    var a:    typeinfo     = #typeof(text)
     Swag.require(a == string)
 
     var hit = 0

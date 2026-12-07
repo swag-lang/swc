@@ -178,7 +178,7 @@ internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target
                     }
 
                     deref destination = cast(u16, sample)
-                    destination   += columns * 2
+                    destination       += columns * 2
                 }
             }
         }

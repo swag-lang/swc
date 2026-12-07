@@ -103,10 +103,10 @@ private func previewGuid(text: string)->Guid128
     return result
 }
 
-private func captureContainerKind()->Guid128    => previewGuid("4a67acc2-5930-4e81-81dc-d12675bc6deb")
-private func capturePreviewRole()->Guid128      => previewGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
-private func captureBackgroundRole()->Guid128   => previewGuid("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
-private func captureOriginalRole()->Guid128     => previewGuid("7206ea20-cd74-4832-afa9-0ce33c7699cd")
+private func captureContainerKind()->Guid128   => previewGuid("4a67acc2-5930-4e81-81dc-d12675bc6deb")
+private func capturePreviewRole()->Guid128     => previewGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
+private func captureBackgroundRole()->Guid128  => previewGuid("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
+private func captureOriginalRole()->Guid128    => previewGuid("7206ea20-cd74-4832-afa9-0ce33c7699cd")
 private func captureTagBinImageType()->Guid128 => previewGuid("f82a6014-8c76-404c-a361-9eb3b2b038d9")
 
 // Adds a background or original image, including images from the TagBin migration pilot.

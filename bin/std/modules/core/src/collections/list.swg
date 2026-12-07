@@ -24,7 +24,7 @@ struct List!{T}
     {
         head:  maybe *ListEntry     // Pointer to the first node in the list.
         tail:  maybe *ListEntry     // Pointer to the last node in the list.
-        count: u64             // The total number of elements in the list.
+        count: u64     // The total number of elements in the list.
     }
 }
 

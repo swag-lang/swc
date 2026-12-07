@@ -244,6 +244,7 @@ struct Panel
     contentStart:      u64
     bytesRead:         u64
     residentStart:     u64
+    residentText:      String
     residentOffsetY:   f32
     virtualHeight:     f32
     loadTimer:         maybe *Timer
@@ -397,6 +398,7 @@ impl Panel
             return
         }
 
+        .residentText += chunk
         .editor.addText(chunk)
         .lexed = false
         var positionErrorOutcome: Swag.Error
@@ -426,6 +428,15 @@ impl Panel
     mtd revealOffset(offset: u64, text: string, caret = false, matchLength = Swag.U64.Max)->bool
     {
         .pendingSeek = false
+        if matchLength != Swag.U64.Max and
+           offset >= .residentStart and
+           offset <= .bytesRead and
+           matchLength <= .bytesRead - offset
+        {
+            Viewer.highlightSourceMatch(.editor, .residentText, offset - .residentStart, matchLength, .encoding)
+            return true
+        }
+
         return .reloadWindow(offset, .encoding, .contentStart, text, caret, matchLength)
     }
 
@@ -470,6 +481,7 @@ impl Panel
             .hasText       = not chunk.isEmpty()
             .lexed         = false
             .virtualHeight = previousHeight
+            .residentText  = chunk
             .editor.setText(chunk)
             .numberWindow()
             .updateEstimatedHeight()

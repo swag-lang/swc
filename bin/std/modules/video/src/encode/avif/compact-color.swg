@@ -177,7 +177,7 @@ private func buildCandidateThresholds(plan: *ColorPlan, rates: *[7] u32)
         {
             plan.candidates[kept] = current
             plan.candidates[kept].switchWeight = threshold
-            (deref rates)[kept]         = currentRate
+            (deref rates)[kept]   = currentRate
             kept += 1
         }
     }

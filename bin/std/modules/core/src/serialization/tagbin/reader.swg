@@ -403,9 +403,9 @@ impl TagBin
         let source = unwrap .input
         let raw    = source[field.start until field.end]
         var value  = try Serialization.TagBin.decodeValueBytesWithSharedBudget(raw,
-                                                                                ref .valueNodes,
-                                                                                ref .allocationBytes,
-                                                                                .records.count)
+                                                                               ref .valueNodes,
+                                                                               ref .allocationBytes,
+                                                                               .records.count)
         if record.sidecar
         {
             try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
@@ -1141,7 +1141,7 @@ impl TagBin
                     {
                         let encoded = try .readPackedS32Varint(payload, ref cursor)
                         deref values = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
-                        values   += 1
+                        values       += 1
                     }
 
                     .stream.advance(cursor)
@@ -1162,7 +1162,7 @@ impl TagBin
                     {
                         let encoded = try .readPackedS32Varint(payload, ref cursor)
                         deref values = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
-                        values   += 1
+                        values       += 1
                     }
 
                     .stream.advance(cursor)
@@ -1199,7 +1199,7 @@ impl TagBin
                     Memory.copy(array.storage(), .stream.remainingBytes().buffer, count)
                 }
 
-                array.count = count
+                array.count     = count
                 deref countElem = count
             }
             else

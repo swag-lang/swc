@@ -1147,7 +1147,7 @@ private impl Zip
                     }
 
                     deref plain = try readU64(extra, valueAt)
-                    valueAt += 8
+                    valueAt     += 8
                 }
 
                 if deref packed == Value32Overflow
@@ -1158,7 +1158,7 @@ private impl Zip
                     }
 
                     deref packed = try readU64(extra, valueAt)
-                    valueAt  += 8
+                    valueAt      += 8
                 }
 
                 if deref local == Value32Overflow
@@ -1169,7 +1169,7 @@ private impl Zip
                     }
 
                     deref local = try readU64(extra, valueAt)
-                    valueAt += 8
+                    valueAt     += 8
                 }
 
                 if deref disk == Value16Overflow

@@ -314,7 +314,7 @@ impl IRichEditLexer for RichEditLexerSwag
             case .Attribute:
                 if c == '"' or c == '\''
                 {
-                    let quoted = quotedEnd(line, seek + 1, c)
+                    let quoted  = quotedEnd(line, seek + 1, c)
                     let literal = c == '"' ? State.String : State.Character
                     seek = quoted.end
                     .paint(line, first, seek, literal)
@@ -383,8 +383,8 @@ impl IRichEditLexer for RichEditLexerSwag
                 }
                 else if c == '"' or c == '\''
                 {
-                    let triple = c == '"' and next == '"' and sourceRune(line, seek + 2) == '"'
-                    let quoted = quotedEnd(line, seek + (triple ? 3 : 1), c, triple, raw and c == '"')
+                    let triple  = c == '"' and next == '"' and sourceRune(line, seek + 2) == '"'
+                    let quoted  = quotedEnd(line, seek + (triple ? 3 : 1), c, triple, raw and c == '"')
                     let literal = c == '"' ? State.String : State.Character
                     seek = quoted.end
                     .paint(line, first, seek, literal)
@@ -508,7 +508,6 @@ private impl RichEditLexerSwag
 
         return name.count and next == '(' and (Latin1.isLetter(name[0]) or name[0] == '_') ? .FunctionCall : .Default
     }
-
 }
 
 private func sourceRune(line: *RichEditLine, index: u64)->rune => index < line.length() ? line.runeAt(index) : 0

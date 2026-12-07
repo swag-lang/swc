@@ -782,21 +782,21 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
 #test
 {
     const Samples: [8, 8] u8 = [[100, 112, 108, 30, 200, 4, 254, 0],
-                        [100, 112, 106, 30, 100, 4, 254, 0],
-                        [100, 112, 108, 30, 100, 0, 255, 24],
-                        [100, 112, 100, 30, 100, 4, 255, 0],
-                        [112, 100, 112, 230, 112, 0, 250, 0],
-                        [112, 100, 112, 230, 112, 0, 250, 0],
-                        [112, 100, 116, 230, 112, 0, 255, 0],
-                        [112, 100, 112, 230, 112, 0, 250, 0]]
+                                [100, 112, 106, 30, 100, 4, 254, 0],
+                                [100, 112, 108, 30, 100, 0, 255, 24],
+                                [100, 112, 100, 30, 100, 4, 255, 0],
+                                [112, 100, 112, 230, 112, 0, 250, 0],
+                                [112, 100, 112, 230, 112, 0, 250, 0],
+                                [112, 100, 116, 230, 112, 0, 255, 0],
+                                [112, 100, 112, 230, 112, 0, 250, 0]]
     const Expected: [8, 8] u8 = [[100, 112, 108, 30, 200, 4, 254, 0],
-                        [100, 112, 106, 30, 100, 4, 254, 0],
-                        [103, 110, 108, 30, 100, 0, 254, 24],
-                        [104, 107, 104, 30, 100, 2, 253, 3],
-                        [107, 104, 108, 230, 112, 1, 252, 0],
-                        [109, 102, 112, 230, 112, 0, 251, 0],
-                        [112, 100, 116, 230, 112, 0, 255, 0],
-                        [112, 100, 112, 230, 112, 0, 250, 0]]
+                                 [100, 112, 106, 30, 100, 4, 254, 0],
+                                 [103, 110, 108, 30, 100, 0, 254, 24],
+                                 [104, 107, 104, 30, 100, 2, 253, 3],
+                                 [107, 104, 108, 230, 112, 1, 252, 0],
+                                 [109, 102, 112, 230, 112, 0, 251, 0],
+                                 [112, 100, 116, 230, 112, 0, 255, 0],
+                                 [112, 100, 112, 230, 112, 0, 250, 0]]
     var frame: PlanarFrame
     frame.resize(8, 8)
     for row in 8_u64
@@ -827,13 +827,13 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
 #test
 {
     const Samples: [4, 8] u8 = [[100, 100, 100, 100, 112, 112, 112, 112],
-                            [108, 106, 108, 100, 112, 112, 116, 112],
-                            [30, 30, 30, 30, 230, 230, 230, 230],
-                            [0, 0, 24, 0, 0, 0, 0, 0]]
+                                [108, 106, 108, 100, 112, 112, 116, 112],
+                                [30, 30, 30, 30, 230, 230, 230, 230],
+                                [0, 0, 24, 0, 0, 0, 0, 0]]
     const Expected: [4, 8] u8 = [[100, 100, 103, 104, 107, 109, 112, 112],
-                            [108, 106, 108, 104, 108, 112, 116, 112],
-                            [30, 30, 30, 30, 230, 230, 230, 230],
-                            [0, 0, 24, 3, 0, 0, 0, 0]]
+                                 [108, 106, 108, 104, 108, 112, 116, 112],
+                                 [30, 30, 30, 30, 230, 230, 230, 230],
+                                 [0, 0, 24, 3, 0, 0, 0, 0]]
     const Padding = 104_u8
     var frame: PlanarFrame
     frame.resize(32, 16)
@@ -885,7 +885,6 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
         Swag.require(decoded == Samples)
     }
 }
-
 
 // A 32x32 transform uses the 16-sample filter on luma and chroma edges.
 #test
@@ -952,7 +951,6 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
     var outcome: Swag.Error
     discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
-
 }
 
 // Check the first unavailable decision as each possible short byte tail is reached.
@@ -1194,7 +1192,7 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
         packet.add(expect ivfPacket(source.toSlice(), 0))
         for levelIndex in Levels.count
         {
-            packet[9]  = (packet[9] & 0x81) | (Levels[levelIndex] << 1)
+            packet[9] = (packet[9] & 0x81) | (Levels[levelIndex] << 1)
             let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
             let packed = packedVp9Frame(ref frame)
             Swag.require(packed.count == Counts[i])
@@ -1308,7 +1306,10 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
         {
             let bit = expect half.readHalf()
             Swag.require(bit == (expect base.read(128)))
-            Swag.require(half.code == base.code and half.range == base.range and half.offset == base.offset and half.extraBits == base.extraBits)
+            Swag.require(half.code == base.code and
+                         half.range == base.range and
+                         half.offset == base.offset and
+                         half.extraBits == base.extraBits)
         }
 
         var outcome: Swag.Error
@@ -1322,10 +1323,10 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
 // Real streams exercise both the packed and wide 8x8 DCT with an odd crop.
 #test
 {
-    const Names = ["vp9-profile0-lossy-tx8-bench-512.ivf", "vp9-profile0-lossy-tx8-bench-odd.ivf"]
-    const Width = [512_s32, 319]
+    const Names  = ["vp9-profile0-lossy-tx8-bench-512.ivf", "vp9-profile0-lossy-tx8-bench-odd.ivf"]
+    const Width  = [512_s32, 319]
     const Height = [288_s32, 193]
-    const Md5 = ["3D35652873084C13871EF260F4C0554C", "861EA39CD50D9CA8304E201A7AD9EC50"]
+    const Md5    = ["3D35652873084C13871EF260F4C0554C", "861EA39CD50D9CA8304E201A7AD9EC50"]
     for ordinal in Names.count
     {
         let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
@@ -1659,8 +1660,8 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
     Swag.require(packed.count == 6144)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
 
-    let filtered = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-filter.ivf"))
-    let altFrame = expect Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0))
+    let filtered  = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-filter.ivf"))
+    let altFrame  = expect Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0))
     let altPacked = packedVp9Frame(ref altFrame)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(altPacked.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
 }
@@ -1692,7 +1693,7 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
         {
             var segmentation = layout.segmentation
             segmentation.features[0, 1].value = -40
-            segmentation.features[2, 1] = Vp9.SegmentFeature{true, 50}
+            segmentation.features[2, 1]       = Vp9.SegmentFeature{true, 50}
             let raised = Vp9.keySegmentFilterLevels(ref layout.loopFilter, ref segmentation)
             Swag.require(raised[0] == 1 and raised[2] == 63)
             var filter = layout.loopFilter
@@ -1709,7 +1710,10 @@ private func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-filter-multitile.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let layout = expect Vp9.parseKeyFrameLayout(packet)
-    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and layout.segmentation.enabled and not layout.segmentation.updateMap)
+    Swag.require(layout.tileColumns == 2 and
+                 layout.tileRows == 2 and
+                 layout.segmentation.enabled and
+                 not layout.segmentation.updateMap)
     let frame  = expect Vp9.decodeKeyPicture(packet)
     let packed = packedVp9Frame(ref frame)
     Swag.require(frame.width == 513 and frame.height == 193 and packed.count == 148867)
@@ -1921,7 +1925,7 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
         }
     }
 
-    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let source   = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     var decoder: Vp9.Decoder
     let original = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
     let luma     = original.frame().luma.storage()

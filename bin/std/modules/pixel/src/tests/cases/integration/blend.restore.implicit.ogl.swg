@@ -14,6 +14,7 @@ func drawClipBlendSequence(painter: *Painter, mode: BlendingMode, overlay: Color
     painter.startClippingRegion(.Set)
     painter.fillRect({4, 4, 16, 12}, Argb.White)
     painter.endClippingRegion()
+
     // Re-select the same mode after the renderer's explicit clip-mask blend restore.
     painter.setBlendingMode(mode)
     painter.fillRect({0, 0, BlendRestoreWidth, BlendRestoreHeight}, overlay)
@@ -30,6 +31,7 @@ func drawOverlapBlendSequence(painter: *Painter)
     path.lineTo(28, 4)
     let pen = Pen.createSolid(Color.fromArgb(128_u8, 255_u8, 200_u8, 20_u8), 6)
     painter.drawPath(ref path, pen)
+
     // This translucently blends on the untouched background, exposing a stale overlap equation.
     painter.setBlendingMode(.Alpha)
     painter.fillRect({2, 10, 20, 8}, Color.fromArgb(128_u8, 240_u8, 40_u8, 10_u8))
@@ -41,7 +43,7 @@ func drawOverlapBlendSequence(painter: *Painter)
     var renderer: RenderOgl
     renderer.setOffscreen()
     let gpu: IRenderer = ref renderer
-    var context = expect gpu.createContext(null, BlendRestoreWidth, BlendRestoreHeight)
+    var context        = expect gpu.createContext(null, BlendRestoreWidth, BlendRestoreHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -87,6 +89,7 @@ func drawOverlapBlendSequence(painter: *Painter)
             sawStop = true
         }
     }
+
     Swag.require(sawStart and sawStop, "the translucent stroke did not exercise overlap mode")
     painter.unbindRenderTarget()
     painter.end()

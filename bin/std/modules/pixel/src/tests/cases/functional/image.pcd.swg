@@ -224,7 +224,9 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
     Swag.require(reader.info.representativeIndex == 2 and reader.info.frames.count == 5)
     let base4  = expect reader.read(3)
     let base16 = expect reader.read(4)
-    Swag.require(base4.width == 1536 and base4.height == 1024 and matchesPixel(ref base4, 16, 16, [138_u8, 138, 138]))
+    Swag.require(base4.width == 1536 and
+                 base4.height == 1024 and
+                 matchesPixel(ref base4, 16, 16, [138_u8, 138, 138]))
     Swag.require(base16.width == 3072 and
                  base16.height == 2048 and
                  matchesPixel(ref base16, 16, 16, [133_u8, 146, 160]))

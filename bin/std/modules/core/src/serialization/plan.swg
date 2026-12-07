@@ -9,8 +9,8 @@ public struct PlanField
 {
     public
     {
-        value:      Swag.TypeValue     // The reflected field this entry describes.
-        key:        String             // Stable, human-readable wire key of the field.
+        value: Swag.TypeValue     // The reflected field this entry describes.
+        key:   String             // Stable, human-readable wire key of the field.
     }
 }
 
@@ -24,11 +24,10 @@ public struct Plan
     public
     {
         structType: maybe *const Swag.TypeInfoStruct     // The type this plan describes.
-        hasCustom:  bool                            // Whether the type implements [[Core.Serialization.ISerialize]] and drives its own fields.
-        fields:     Array!{PlanField}               // The serializable fields, in declaration order.
-        keyToIndex: HashTable!{string, u64}         // Maps a field key to its index in 'fields'.
+        hasCustom:  bool     // Whether the type implements [[Core.Serialization.ISerialize]] and drives its own fields.
+        fields:     Array!{PlanField}           // The serializable fields, in declaration order.
+        keyToIndex: HashTable!{string, u64}     // Maps a field key to its index in 'fields'.
     }
-
 }
 
 public impl Plan
@@ -58,7 +57,6 @@ public impl Plan
                 {
                     fail SerializationError{"serialized field needs a non-empty key", field: field}
                 }
-
             }
 
             let existing = .keyToIndex.tryFind(planned.key.toString())

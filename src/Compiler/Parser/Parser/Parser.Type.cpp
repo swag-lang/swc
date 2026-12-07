@@ -85,11 +85,11 @@ AstNodeRef Parser::parseSingleType()
 
         case TokenId::SymLeftParen:
         {
-            const TokenRef openRef     = consume();
-            const TokenRef savedParen  = parenTypeInnerRef_;
-            parenTypeInnerRef_         = ref();
-            const AstNodeRef firstRef  = parseType();
-            parenTypeInnerRef_         = savedParen;
+            const TokenRef openRef    = consume();
+            const TokenRef savedParen = parenTypeInnerRef_;
+            parenTypeInnerRef_        = ref();
+            const AstNodeRef firstRef = parseType();
+            parenTypeInnerRef_        = savedParen;
             if (consumeIf(TokenId::SymComma).isValid())
             {
                 SmallVector<AstNodeRef> children;
@@ -231,9 +231,9 @@ AstNodeRef Parser::parseTypeOperand(TokenRef& outConstRef)
         consume();
     }
 
-    const bool     beforeConstructor = outConstRef.isValid() && isTypeConstructorStart();
-    const TokenRef startRef          = ref();
-    const AstNodeRef child           = parseSubType(false);
+    const bool       beforeConstructor = outConstRef.isValid() && isTypeConstructorStart();
+    const TokenRef   startRef          = ref();
+    const AstNodeRef child             = parseSubType(false);
     if (child.isInvalid())
         return AstNodeRef::invalid();
 

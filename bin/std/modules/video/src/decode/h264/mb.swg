@@ -1029,7 +1029,7 @@ impl Slice
 
         let inter = .header.type != SliceTypeI
         let colocated: maybe *Frame = PublishRows and .header.type == SliceTypeB ? .refs[1, 0].frame : null
-        var colocatedReadyRows = colocated ? 0 : Swag.S32.Max
+        var colocatedReadyRows      = colocated ? 0 : Swag.S32.Max
         .publishMetadataRows = PublishRows
         while true
         {

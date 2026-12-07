@@ -121,7 +121,7 @@ impl Row
     // Closes the cell being read: its bytes become the next cell of the row, and `cell` is emptied.
     mtd finishCell(cell: *Array!{u8})
     {
-        .cells.add(cast(string, cell.toSlice()))
+        .cells.add(String.from(cast(string, cell.toSlice())))
         cell.clear()
     }
 }
@@ -1290,8 +1290,10 @@ impl Panel
     mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
     {
         var matcher = catch Viewer.createNameMatcher(text, options) { return; }
-        for row, rowIndex in .document.rows
+        for line in .document.rows.count
         {
+            let rowIndex = .documentRow(line)
+            let row      = ref .document.rows[rowIndex]
             for cell, column in row.cells
             {
                 Viewer.collectTextMatches(cell.toString(), ref matcher, rowIndex, column, 0, result)
@@ -1311,7 +1313,15 @@ impl Panel
         .searchOffset = match.offset
         .searchLength = match.length
         .list.unselectAll()
-        .list.setFocusedIndex(.lineOfRow(match.major))
+        let line = .lineOfRow(match.major)
+        .list.setFocusedIndex(line, ensureVisible: false)
+        .list.ensureVisibleLine(line)
+        var bounds: Math.Rectangle
+        if .searchBounds(ref bounds)
+        {
+            Viewer.revealListSearchBounds(.list, bounds)
+        }
+
         .list.invalidate()
         return true
     }

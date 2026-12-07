@@ -804,7 +804,7 @@ public impl Json
             values.grow(range.booleanCount)
             values.count = range.booleanCount
             target       = values.storage()
-            deref count      = range.booleanCount
+            deref count  = range.booleanCount
         }
 
         let input = .stream.data()
@@ -819,8 +819,8 @@ public impl Json
             while lanes
             {
                 deref target = (trueLanes & (1_u32 << Swag.trailingZeros(lanes))) != 0
-                target   += 1
-                lanes    &= lanes - 1
+                target       += 1
+                lanes        &= lanes - 1
             }
 
             next += BlockSize
@@ -832,7 +832,7 @@ public impl Json
             if byte == 't' or byte == 'f'
             {
                 deref target = byte == 't'
-                target   += 1
+                target       += 1
             }
 
             next += 1

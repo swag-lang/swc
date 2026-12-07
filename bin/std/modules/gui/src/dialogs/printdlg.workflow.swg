@@ -545,7 +545,7 @@ private func addPageNavigation(dlg: *FormDlg, view: *ImageView, layout: *Layout,
     count.preferredSize.x = count.measure({}).preferred.x
     count.setText(Format.toString(tr.print_PreviewPage, 1, layout.pageCount))
 
-    deref pages = {last: cast(s64, layout.pageCount) - 1, layout: layout, view: view, count: count, previous: previous, next: next}
+    deref pages         = {last: cast(s64, layout.pageCount) - 1, layout: layout, view: view, count: count, previous: previous, next: next}
     previous.sigPressed += func|pages|(_)
     {
         pages.showPage(pages.page - 1)

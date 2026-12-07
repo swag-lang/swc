@@ -3,11 +3,11 @@
 
 using Swag, Core, Ogl
 
-const AaContractWidth = 240
-const AaContractHeight = 160
-const AaStressWidth = 640
-const AaStressHeight = 360
-const AaStressLineCount = 512
+const AaContractWidth     = 240
+const AaContractHeight    = 160
+const AaStressWidth       = 640
+const AaStressHeight      = 360
+const AaStressLineCount   = 512
 const AaStressCircleCount = 96
 
 private func paintAaContractScene(painter: *Painter)
@@ -24,7 +24,7 @@ private func paintAaContractScene(painter: *Painter)
     for index in 11
     {
         let offset = cast(f32, index) * 0.1
-        let y = 94.0_f32 + cast(f32, index) * 4 + offset
+        let y      = 94.0_f32 + cast(f32, index) * 4 + offset
         painter.drawLine(8, y, 122, y, Color.fromArgb(Argb.White))
 
         let x = 145.0_f32 + cast(f32, index) * 7 + offset
@@ -56,17 +56,17 @@ private func paintAaStressScene(painter: *Painter)
 
     for circle in AaStressCircleCount
     {
-        let x = cast(f32, (circle * 67) % AaStressWidth) + 0.35
-        let y = cast(f32, (circle * 43) % AaStressHeight) + 0.65
+        let x      = cast(f32, (circle * 67) % AaStressWidth) + 0.35
+        let y      = cast(f32, (circle * 43) % AaStressHeight) + 0.65
         let radius = cast(f32, 3 + circle % 17) + 0.2
-        let color = circle % 2 == 0 ? Color.fromArgb(170_u8, Argb.Coral) : Color.fromArgb(190_u8, Argb.LimeGreen)
+        let color  = circle % 2 == 0 ? Color.fromArgb(170_u8, Argb.Coral) : Color.fromArgb(190_u8, Argb.LimeGreen)
         painter.fillCircle(x, y, radius, color)
     }
 
     for line in AaStressLineCount
     {
-        let y0 = cast(f32, (line * 37) % AaStressHeight) + 0.25
-        let y1 = cast(f32, (line * 53 + 19) % AaStressHeight) + 0.75
+        let y0    = cast(f32, (line * 37) % AaStressHeight) + 0.25
+        let y1    = cast(f32, (line * 53 + 19) % AaStressHeight) + 0.75
         let color = line % 2 == 0 ? Color.fromArgb(180_u8, Argb.DeepSkyBlue) : Color.fromArgb(210_u8, Argb.Gold)
         painter.drawLine(0.25, y0, AaStressWidth - 0.35, y1, color)
     }
@@ -78,7 +78,7 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu: RenderCpu
+    var cpu:       RenderCpu
     let reference: IRenderer = ref cpu
     reference.init()
     var cpuTarget = reference.createRenderTarget(AaContractWidth, AaContractHeight)
@@ -95,7 +95,7 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = ref ogl
-    var context = expect gpu.createContext(null, AaContractWidth, AaContractHeight)
+    var context        = expect gpu.createContext(null, AaContractWidth, AaContractHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -121,11 +121,11 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = ref ogl
-    var context = expect gpu.createContext(null, AaStressWidth, AaStressHeight)
+    var context        = expect gpu.createContext(null, AaStressWidth, AaStressHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
-    let font = gpu.fontCache().createFont(face, 20, .Msdf)
+    let font   = gpu.fontCache().createFont(face, 20, .Msdf)
     var target = gpu.createRenderTarget(AaStressWidth, AaStressHeight)
     defer gpu.deleteRenderTarget(ref target)
 
@@ -147,7 +147,7 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = ref ogl
-    var context = expect gpu.createContext(null, AaStressWidth, AaStressHeight)
+    var context        = expect gpu.createContext(null, AaStressWidth, AaStressHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

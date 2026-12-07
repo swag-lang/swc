@@ -481,7 +481,7 @@ private func buildHuffmanLookup()->HuffmanLookup
         }
 
         let row = deref nextRow
-        deref nextRow        += 1
+        deref nextRow    += 1
         table.rows[root] = cast(u8, (row + 1))
         for prefix in 1 << HuffmanPrefixBits
         {

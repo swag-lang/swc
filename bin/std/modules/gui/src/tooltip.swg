@@ -28,7 +28,7 @@ public struct State
     pending:       maybe *Request      // Request still counting down.
     current:       maybe *FrameWnd     // Tip on screen.
     currentOwner:  maybe *Wnd          // Window the visible tip annotates.
-    pointerInside: bool           // Whether the pointer is over the visible tip.
+    pointerInside: bool                // Whether the pointer is over the visible tip.
 }
 
 impl State

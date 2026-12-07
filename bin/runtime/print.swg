@@ -10,9 +10,9 @@ func __itoa(result: [*] u8, value: s64)->[*] u8
     for
     {
         let tmpValue = orgValue
-        orgValue /= 10
-        deref ptr    = conv[35 + (tmpValue - (orgValue * 10))]
-        ptr      += 1
+        orgValue  /= 10
+        deref ptr = conv[35 + (tmpValue - (orgValue * 10))]
+        ptr       += 1
         if not orgValue
         {
             break
@@ -22,21 +22,21 @@ func __itoa(result: [*] u8, value: s64)->[*] u8
     if value < 0
     {
         deref ptr = '-'
-        ptr   += 1
+        ptr       += 1
     }
 
     let retVal = ptr
     deref ptr = 0
-    ptr   -= 1
+    ptr       -= 1
 
     var ptr1 = result
     while ptr1 < ptr
     {
         let tmpChar = deref ptr
         deref ptr  = deref ptr1
-        ptr    -= 1
+        ptr        -= 1
         deref ptr1 = tmpChar
-        ptr1   += 1
+        ptr1       += 1
     }
 
     return retVal
@@ -52,9 +52,9 @@ func __utoa(result: [*] u8, value: u64)->[*] u8
     for
     {
         let tmpValue = orgValue
-        orgValue /= 10_u64
-        deref ptr    = conv[35_u64 + (tmpValue - (orgValue * 10_u64))]
-        ptr      += 1
+        orgValue  /= 10_u64
+        deref ptr = conv[35_u64 + (tmpValue - (orgValue * 10_u64))]
+        ptr       += 1
         if not orgValue
         {
             break
@@ -63,16 +63,16 @@ func __utoa(result: [*] u8, value: u64)->[*] u8
 
     let retVal = ptr
     deref ptr = 0
-    ptr   -= 1
+    ptr       -= 1
 
     var ptr1 = result
     while ptr1 < ptr
     {
         let tmpChar = deref ptr
         deref ptr  = deref ptr1
-        ptr    -= 1
+        ptr        -= 1
         deref ptr1 = tmpChar
-        ptr1   += 1
+        ptr1       += 1
     }
 
     return retVal
@@ -93,31 +93,31 @@ private func __ftoaScientific(result: [*] u8, value: f64)
     if value < 0
     {
         deref ptr = '-'
-        ptr   += 1
+        ptr       += 1
     }
 
     let firstDigit = cast(u8, mantissa)
-    deref ptr    = cast(u8, '0') + firstDigit
-    ptr      += 1
-    mantissa = (mantissa - firstDigit) * 10
-    deref ptr    = '.'
-    ptr      += 1
+    deref ptr = cast(u8, '0') + firstDigit
+    ptr       += 1
+    mantissa  = (mantissa - firstDigit) * 10
+    deref ptr = '.'
+    ptr       += 1
 
     // Seventeen significant digits retain the useful precision of an f64.
     for 16
     {
         let digit = cast(u8, mantissa)
-        deref ptr    = cast(u8, '0') + digit
-        ptr      += 1
-        mantissa = (mantissa - digit) * 10
+        deref ptr = cast(u8, '0') + digit
+        ptr       += 1
+        mantissa  = (mantissa - digit) * 10
     }
 
     deref ptr = 'e'
-    ptr   += 1
+    ptr       += 1
     if exponent >= 0
     {
         deref ptr = '+'
-        ptr   += 1
+        ptr       += 1
     }
 
     __itoa(ptr, exponent)
@@ -196,7 +196,7 @@ func __ftoa(result: [*] u8, value: f64)
         if value < 0
         {
             deref n = '-'
-            n   += 1
+            n       += 1
         }
 
         n[0] = '0'

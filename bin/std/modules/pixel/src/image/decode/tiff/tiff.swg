@@ -339,9 +339,9 @@ private func expandPaletteRow(source: [*] const u8, destination: [*] u8, count: 
         // Each overlapping store stays inside the output row.
         deref cast(*u64, dst)       = first
         deref cast(*u64, (dst + 6)) = last
-        src                     += 4
-        dst                     += 12
-        left                    -= 4
+        src                         += 4
+        dst                         += 12
+        left                        -= 4
     }
 
     for i in left - 1

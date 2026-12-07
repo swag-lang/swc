@@ -119,7 +119,7 @@ struct STGMEDIUM
         tymed: DWORD
         using DUMMYUNIONNAME: union
         {
-            hGlobal: HANDLE        // Memory block, for `TYMED_HGLOBAL`.
+            hGlobal: HANDLE             // Memory block, for `TYMED_HGLOBAL`.
             pstm:    maybe *IStream     // Stream, for `TYMED_ISTREAM`.
         }
         pUnkForRelease: maybe *void

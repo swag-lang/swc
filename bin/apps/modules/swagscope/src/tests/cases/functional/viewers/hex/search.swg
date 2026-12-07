@@ -193,13 +193,15 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     let window = openHexSearchWindow(ref host, fileName)
     window.searchBox.setText("AA")
     Swag.require(window.searchTimer != null and window.searchStream.isOpen())
-    Swag.require(window.searchCancelButton.isLocallyVisible() and window.searchCancelButton.isEnabled())
+    Swag.require(not window.searchCancelButton.isLocallyVisible())
 
+    window.searchStartedAt = 1
     host.fireTimer(window.searchTimer)
+    Swag.require(window.searchCancelButton.isLocallyVisible() and window.searchCancelButton.isEnabled())
     Swag.require(window.searchProcessed > 0 and window.searchProcessed < bytes.count)
     Swag.require(window.searchMatches.count == 2 and window.searchIndex == 0)
     Swag.require(window.searchMatch == 10 and window.searchNext.isEnabled())
-    Swag.require(Utf8.contains(window.searchCountLabel.text(), "KB"))
+    Swag.require(window.searchCountLabel.text() == "1/2…")
     let progress = Format.toString(appStrings().ui_SearchProgress,
                                    StrConv.toDisplaySize(window.searchProcessed),
                                    StrConv.toDisplaySize(bytes.count))
@@ -211,11 +213,47 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     Swag.require(window.searchTimer == null and not window.searchStream.isOpen())
     Swag.require(window.searchCancelled and window.searchComplete)
     Swag.require(window.searchMatches.count == 2 and window.searchIndex == 1)
-    Swag.require(window.searchCountLabel.text() == "2/2")
+    Swag.require(window.searchCountLabel.text() == "2/2…")
     Swag.require(Utf8.contains(window.searchCountLabel.toolTip, "cancelled"))
 
     window.findPrevious()
     Swag.require(window.searchIndex == 0 and window.searchMatch == 10)
     window.findNext()
     Swag.require(window.searchIndex == 1 and window.searchMatch == 100)
+}
+
+// A command issued before any result, or at the edge of a provisional result set,
+// is answered once its destination is known.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-find-stream-navigation-", ".bin")
+    defer discard catch File.delete(fileName)
+    const Last = ViewerWindow.SearchChunkSize * 2 + 17
+    var bytes: Array!{u8}
+    bytes.resize(Last + 16)
+    bytes[10]   = 0xAA
+    bytes[Last] = 0xAA
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    let window = openHexSearchWindow(ref host, fileName)
+    window.searchBox.setText("AA")
+    window.findNext()
+    host.fireTimer(window.searchTimer)
+    Swag.require(window.searchIndex == 0 and window.searchMatch == 10 and not window.searchComplete)
+    window.findNext()
+    Swag.require(window.searchIndex == 0)
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchIndex == 1 and window.searchMatch == Last)
+
+    window.searchBox.setText("aa")
+    window.findPrevious()
+    host.fireTimer(window.searchTimer)
+    Swag.require(window.searchIndex == Swag.U64.Max)
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchIndex == 1 and window.searchMatch == Last)
+
+    window.searchBox.setText("hex:")
+    Swag.require(window.searchIncomplete and window.searchCountLabel.text() == "")
+    Swag.require(not window.searchNext.isEnabled() and not window.searchTimer)
 }

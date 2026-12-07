@@ -17,7 +17,7 @@ struct ByteSink
     internal
     {
         stream:       File.FileStream          // Open file, when the sink writes to a file.
-        buffer:       maybe *ConcatBuffer           // Borrowed destination, when the sink writes to memory.
+        buffer:       maybe *ConcatBuffer      // Borrowed destination, when the sink writes to memory.
         origin:       ConcatBufferPosition     // Cursor the borrowed buffer held when the sink took it.
         fileName:     String                   // File the sink writes, empty for a memory sink.
         pending:      Array!{u8}               // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.

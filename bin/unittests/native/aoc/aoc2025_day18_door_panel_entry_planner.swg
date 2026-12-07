@@ -185,8 +185,8 @@ func buildPath(outPath: *PathBuffer, fromPos, toPos: KeyPos, directionalPad: boo
     }
 
     path.buttons[path.count] = 'A'_u8
-    path.count += 1
-    deref outPath  = path
+    path.count    += 1
+    deref outPath = path
     return true
 }
 

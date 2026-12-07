@@ -244,7 +244,7 @@ func readGradientContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
     for i in Size
     {
         (deref properties)[9] = Low + cast(s32, i)
-        contexts[i]     = predictionFor(plan, properties).context
+        contexts[i] = predictionFor(plan, properties).context
     }
 
     let pixels = samples.buffer
@@ -256,8 +256,8 @@ func readGradientContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
         var diagonal = left
         for x in width
         {
-            let top      = y ? previous[x] : left
-            let raw      = y ? left + top - diagonal : left
+            let top = y ? previous[x] : left
+            let raw = y ? left + top - diagonal : left
             var context: u32
             if raw >= Low and raw < Low + cast(s32, Size)
             {
@@ -294,7 +294,7 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
     for i in Size
     {
         (deref properties)[15] = Low + cast(s32, i)
-        contexts[i]      = predictionFor(plan, properties).context
+        contexts[i] = predictionFor(plan, properties).context
     }
 
     var state: WeightedRows
@@ -310,11 +310,11 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
         var diagonal = left
         for x in width
         {
-            let top      = y ? previous[x] : left
-            let ahead    = y and x + 1 < width ? previous[x + 1] : top
-            let above    = useAbove and y > 1 ? (previous - width)[x] : top
-            let nearby   = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
-            let guess    = try state.predict(weights, nearby, x, width, ref error)
+            let top    = y ? previous[x] : left
+            let ahead  = y and x + 1 < width ? previous[x + 1] : top
+            let above  = useAbove and y > 1 ? (previous - width)[x] : top
+            let nearby = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
+            let guess  = try state.predict(weights, nearby, x, width, ref error)
             var context: u32
             if error >= Low and error < Low + cast(s32, Size)
             {

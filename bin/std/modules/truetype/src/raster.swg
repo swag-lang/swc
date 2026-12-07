@@ -400,7 +400,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             let c = Math.min(1.0, Math.abs(val))
 
             deref dst = cast(u8, (c * 255.0 + 0.5))
-            dst   += 1
+            dst       += 1
         }
     }
 

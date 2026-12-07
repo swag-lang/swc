@@ -982,14 +982,14 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Edge
         filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
     }
 
-    let p0 = Simd.load(pix - stride)
-    let q0 = Simd.load(pix)
-    let p1 = Simd.load(pix - 2 * stride)
-    let q1 = Simd.load(pix + stride)
-    let p2 = Simd.load(pix - 3 * stride)
-    let q2 = Simd.load(pix + 2 * stride)
-    let p3 = Simd.load(pix - 4 * stride)
-    let q3 = Simd.load(pix + 3 * stride)
+    let p0     = Simd.load(pix - stride)
+    let q0     = Simd.load(pix)
+    let p1     = Simd.load(pix - 2 * stride)
+    let q1     = Simd.load(pix + stride)
+    let p2     = Simd.load(pix - 3 * stride)
+    let q2     = Simd.load(pix + 2 * stride)
+    let p3     = Simd.load(pix - 4 * stride)
+    let q3     = Simd.load(pix + 3 * stride)
     let alphas = Simd.splat(cast(u8, alpha))
     let betas  = Simd.splat(cast(u8, beta))
     let shorts = Simd.splat(cast(u8, (alpha >> 2) + 2))
@@ -1002,10 +1002,10 @@ func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const Edge
     let wideP = wide & (Simd.subSaturating(betas, deblockDistance(p2, p0)) != zero)
     let wideQ = wide & (Simd.subSaturating(betas, deblockDistance(q2, q0)) != zero)
 
-    let middle    = Simd.average(p0, q0)
-    let middleSum = p0 + q0
-    let innerPSum = p2 + p1 + middleSum
-    let innerQSum = q2 + q1 + middleSum
+    let middle     = Simd.average(p0, q0)
+    let middleSum  = p0 + q0
+    let innerPSum  = p2 + p1 + middleSum
+    let innerQSum  = q2 + q1 + middleSum
     let filteredP1 = correctDeblockAverage!{2}(Simd.average(Simd.average(p2, p1), middle), innerPSum + 2_u8)
     let filteredQ1 = correctDeblockAverage!{2}(Simd.average(Simd.average(q2, q1), middle), innerQSum + 2_u8)
 

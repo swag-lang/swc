@@ -202,8 +202,8 @@ binding; the whole element is read or written with 'deref'.
     for ref it in array
     {
         #assert(#typeof(it) == *s32)
-        result += deref it
-        deref it   = 555
+        result   += deref it
+        deref it = 555
     }
 
     Swag.require(result == 1 + 2 + 3 + 4)

@@ -33,7 +33,7 @@ const MaxFormCacheRefresh = 3
 // [Capture.pruneFormCaches] before the form's memory can be recycled.
 struct FormCache
 {
-    form:        maybe IForm             // The rendered form; the key of this entry. Set at creation.
+    form:        maybe IForm        // The rendered form; the key of this entry. Set at creation.
     layer:       Layer              // Retained sharp content at the current view zoom.
     shadow:      Layer              // Blurred mask retained across view zooms.
     shadowScale: f32                // Capture-to-mask scale used for the shadow bake.
@@ -676,39 +676,39 @@ impl CaptureClipboardForm
         {
         case .Arrow: let form = Memory.new!{FormArrow}()
             deref form = .arrow
-            result = form
+            result     = form
 
         case .Draw: let form = Memory.new!{FormDraw}()
             deref form = .draw
-            result = form
+            result     = form
 
         case .Image: let form = Memory.new!{FormImage}()
             deref form = .image
-            result = form
+            result     = form
 
         case .Line: let form = Memory.new!{FormLine}()
             deref form = .line
-            result = form
+            result     = form
 
         case .Polygon: let form = Memory.new!{FormPolygon}()
             deref form = .polygon
-            result = form
+            result     = form
 
         case .Shape: let form = Memory.new!{FormShape}()
             deref form = .shape
-            result = form
+            result     = form
 
         case .Step: let form = Memory.new!{FormStep}()
             deref form = .step
-            result = form
+            result     = form
 
         case .Text: let form = Memory.new!{FormText}()
             deref form = .text
-            result = form
+            result     = form
 
         case .Callout: let form = Memory.new!{FormCallout}()
             deref form = .callout
-            result = form
+            result     = form
 
         case .None: return result
         }

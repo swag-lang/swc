@@ -28,11 +28,11 @@ internal func previewWav()->Array!{u8}
     }
 
     writeU32(ref result, 4, cast(u32, 36 + PayloadSize))
-    result[22] = 1                                       // One channel.
+    result[22] = 1                                          // One channel.
     writeU32(ref result, 24, cast(u32, SampleRate))         // Frames per second.
     writeU32(ref result, 28, cast(u32, SampleRate * 2))     // Bytes per second.
-    result[32] = 2                                       // Bytes per frame.
-    result[34] = 16                                      // Bits per sample.
+    result[32] = 2                                          // Bytes per frame.
+    result[34] = 16                                         // Bits per sample.
     writeU32(ref result, 40, cast(u32, PayloadSize))
 
     for frame in FrameCount
@@ -312,7 +312,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
         if target != current
         {
             result[current] = Sound.WaveformPoint{peak, count ? cast(f32, (sum / cast(f64, count))) : 0}
-            deref ready         = current + 1
+            deref ready     = current + 1
             current         = target
             peak            = 0
             sum             = 0
@@ -334,7 +334,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     if count
     {
         result[current] = Sound.WaveformPoint{peak, cast(f32, (sum / cast(f64, count)))}
-        deref ready         = current + 1
+        deref ready     = current + 1
     }
 
     return result

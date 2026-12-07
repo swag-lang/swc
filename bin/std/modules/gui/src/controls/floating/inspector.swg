@@ -57,10 +57,10 @@ internal const ActionDot = "·"
 // One row of an [[Gui.Inspector]]: a section label, a labelled editor, or an editor spanning the width.
 internal struct InspectorRow
 {
-    label:  String     // Section label, or label of the editor; empty for a wide editor.
-    editor: maybe *Wnd      // Editor of the row, or `null` for a section label.
-    fill:   bool       // Whether the editor takes the width of its column rather than its own size.
-    top:    f32        // Top of the row in the body, from the latest layout.
+    label:  String         // Section label, or label of the editor; empty for a wide editor.
+    editor: maybe *Wnd     // Editor of the row, or `null` for a section label.
+    fill:   bool           // Whether the editor takes the width of its column rather than its own size.
+    top:    f32            // Top of the row in the body, from the latest layout.
 }
 
 impl IWnd for Inspector

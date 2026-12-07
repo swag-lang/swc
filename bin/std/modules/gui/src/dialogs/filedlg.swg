@@ -44,7 +44,7 @@ struct FileDlgOptions
         mode:              FileDlgMode = SelectFile     // Accepted selection kind.
         filters:           Array!{{ name: string, extensions: string }}     // Named extension filters; empty means all files.
         shortcuts:         Array!{{ type: Core.Env.SpecialDirectory, name: string }}     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
-        state:             maybe *FileDlgState               // Optional borrowed state captured when the modal closes and on destruction.
+        state:             maybe *FileDlgState          // Optional borrowed state captured when the modal closes and on destruction.
     }
 }
 

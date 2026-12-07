@@ -238,7 +238,9 @@ impl Decoder
 
         const MinParallelSaoPixels = 1280_u64 * 720
         let rows = cast(u64, sps.heightInCtbs)
-        if rows > 1 and cast(u64, sps.width) * sps.height >= MinParallelSaoPixels and Swag.workerCount() > 1
+        if rows > 1 and
+           cast(u64, sps.width) * sps.height >= MinParallelSaoPixels and
+           Swag.workerCount() > 1
         {
             // Every task reads the immutable deblocked samples, including across this row split.
             let middle  = rows / 2

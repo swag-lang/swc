@@ -11,7 +11,7 @@ struct LegacyViewerPreference
 
 private func encodeTestState(fields: Serialization.Value)->Array!{u8}
 {
-    let schema = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
+    let schema   = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
     var document = expect Serialization.Value.record(schema, 1)
     expect document.addField(1, fields)
     return expect Serialization.TagBin.encode(ref document)
@@ -68,7 +68,7 @@ internal func lensHasEntry(window: *ViewerWindow, title: string)->bool
 internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
 {
     let document = expect Serialization.TagBin.decode(bytes)
-    var fields = expect document.field(0)
+    var fields   = expect document.field(0)
     var serializer: Serialization.Serializer
     expect serializer.startNamed(ref fields.value, false)
     expect serializer.beginSection(.Unordered)
@@ -1046,7 +1046,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 
     window.searchBox.setText("(")
     Swag.require(not window.searchBox.isValid() and window.searchTimer == null)
-    Swag.require(window.searchCountLabel.text() == "0/0" and window.searchCountLabel.toolTip == appStrings().ui_SearchInvalidRegularExpression)
+    Swag.require(window.searchCountLabel.text() == "!" and window.searchCountLabel.toolTip == appStrings().ui_SearchInvalidRegularExpression)
 
     window.searchRegexOption = false
     discard window.searchBox.revalidate()

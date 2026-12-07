@@ -53,24 +53,24 @@ private struct TransformSums
 #[Swag.Inline]
 private func accumulateHalfRow(matrix: [*] const s16, samples: [*] const s16, size, basisStride, sample, activeBasis: u32)->TransformSums
 {
-    var low = Simd.splat(0_s32)
-    var high = Simd.splat(0_s32)
+    var low       = Simd.splat(0_s32)
+    var high      = Simd.splat(0_s32)
     var remaining = activeBasis
     while remaining
     {
         let first = Math.trailingZeros(remaining)
         remaining &= remaining - 1
-        var second = first
+        var second      = first
         var secondValue = 0_s16
         if remaining
         {
-            second = Math.trailingZeros(remaining)
+            second      = Math.trailingZeros(remaining)
             secondValue = samples[second * size]
-            remaining &= remaining - 1
+            remaining   &= remaining - 1
         }
 
-        let rowA = cast #bit(Simd.U16x8, Simd.load(matrix + first * basisStride + sample))
-        let rowB = cast #bit(Simd.U16x8, Simd.load(matrix + second * basisStride + sample))
+        let rowA   = cast #bit(Simd.U16x8, Simd.load(matrix + first * basisStride + sample))
+        let rowB   = cast #bit(Simd.U16x8, Simd.load(matrix + second * basisStride + sample))
         let values = coefficientPair(samples[first * size], secondValue)
         low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(rowA, rowB)), values)
         high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(rowA, rowB)), values)
@@ -85,19 +85,19 @@ private func accumulateHalfRow(matrix: [*] const s16, samples: [*] const s16, si
 private func inverseTransformSymmetricRows(residual: [*] s32, matrix: [*] const s16, intermediate: [*] const s16, size, step, bdShift, activeColumns: u32)
 {
     const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
-    let rounding = 1_s32 << (bdShift - 1)
-    let even = activeColumns & 0x55555555
-    let odd  = activeColumns & 0xAAAAAAAA
+    let rounding    = 1_s32 << (bdShift - 1)
+    let even        = activeColumns & 0x55555555
+    let odd         = activeColumns & 0xAAAAAAAA
     let basisStride = step * 32
     for y in size
     {
-        let out = residual + y * size
+        let out    = residual + y * size
         var sample = 0_u32
         while sample < size / 2
         {
             let mirror = size - sample - 8
-            let a = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, even)
-            let b = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, odd)
+            let a      = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, even)
+            let b      = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, odd)
             Simd.store(out + sample, (a.low + b.low + rounding) >> bdShift)
             Simd.store(out + sample + 4, (a.high + b.high + rounding) >> bdShift)
             Simd.store(out + mirror, Simd.permute((a.high - b.high + rounding) >> bdShift, Reverse))
@@ -113,17 +113,17 @@ private func inverseTransformSymmetricRows(residual: [*] s32, matrix: [*] const 
 private func inverseTransformSymmetricColumn(intermediate: [*] s16, matrix: [*] const s16, coefficients: [*] const s16, size, step, activeRows: u32)
 {
     const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
-    let even = activeRows & 0x55555555
-    let odd  = activeRows & 0xAAAAAAAA
+    let even        = activeRows & 0x55555555
+    let odd         = activeRows & 0xAAAAAAAA
     let basisStride = step * 32
-    var sample = 0_u32
+    var sample      = 0_u32
     while sample < size / 2
     {
-        let mirror = size - sample - 8
-        let a = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, even)
-        let b = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, odd)
-        let low  = (a.low + b.low + 64) >> 7
-        let high = (a.high + b.high + 64) >> 7
+        let mirror      = size - sample - 8
+        let a           = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, even)
+        let b           = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, odd)
+        let low         = (a.low + b.low + 64) >> 7
+        let high        = (a.high + b.high + 64) >> 7
         let reverseHigh = Simd.permute((a.high - b.high + 64) >> 7, Reverse)
         let reverseLow  = Simd.permute((a.low - b.low + 64) >> 7, Reverse)
         Simd.store(intermediate + sample, Simd.packSigned(low, high))
@@ -547,7 +547,7 @@ impl Decoder
             let x = Math.trailingZeros(activeColumns)
             activeColumns &= activeColumns - 1
 
-            let column = x * size
+            let column  = x * size
             let rowMask = .coefficientRows[x]
             if Swag.countOnes(rowMask) >= 6
             {
@@ -858,8 +858,8 @@ impl Decoder
             while column + 8 <= size
             {
                 let prediction = Simd.load(ref .predSamples[base + column])
-                let low    = Simd.load(ref .residual[base + column])
-                let high   = Simd.load(ref .residual[base + column + 4])
+                let low        = Simd.load(ref .residual[base + column])
+                let high       = Simd.load(ref .residual[base + column + 4])
                 Simd.store(out + column, addPackedResidual(prediction, Simd.packSigned(low, high), zeros, maxima))
                 column += 8
             }

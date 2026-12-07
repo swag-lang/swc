@@ -63,23 +63,23 @@ func acceptNullableTypeInfo(_: maybe typeinfo) {}
 
 func semaTest001()
 {
-    var storage:           s32   = 7
-    let ptr:               *s32  = ref storage
+    var storage:           s32        = 7
+    let ptr:               *s32       = ref storage
     var nullablePtr:       maybe *s32 = ptr
     var nullableStrictPtr: maybe QualifiedStrictPtr = cast(QualifiedStrictPtr, ptr)
     let widenedPtr:        maybe *s32 = widenNullablePointer(ptr)
     acceptNullablePointer(ptr)
     acceptNullablePointer(widenedPtr)
 
-    let text:               string  = "abc"
+    let text:               string       = "abc"
     let nullableText:       maybe string = text
     var nullableStrictText: maybe QualifiedStrictString = cast(QualifiedStrictString, text)
     let widenedText:        maybe string = widenNullableString(text)
     acceptNullableString(text)
     acceptNullableString(widenedText)
 
-    let values:              [3] s32   = [1, 2, 3]
-    let slice:               [..] s32  = values
+    let values:              [3] s32        = [1, 2, 3]
+    let slice:               [..] s32       = values
     let nullableSlice:       maybe [..] s32 = slice
     var nullableStrictSlice: maybe QualifiedStrictSlice = cast(QualifiedStrictSlice, slice)
     let widenedSlice:        maybe [..] s32 = widenNullableSlice(slice)
@@ -87,8 +87,8 @@ func semaTest001()
     acceptNullableSlice(widenedSlice)
 
     let boxed:           any       = 123
-    let nullableAny:     maybe any      = boxed
-    let widenedAny:      maybe any      = widenNullableAny(boxed)
+    let nullableAny:     maybe any = boxed
+    let widenedAny:      maybe any = widenNullableAny(boxed)
     let constAny:        const any = boxed
     let widenedConstAny: const any = widenConstAny(boxed)
     acceptNullableAny(boxed)
@@ -97,15 +97,15 @@ func semaTest001()
     acceptConstAny(widenedConstAny)
     #assert(#typeof(constAny) == const any)
 
-    var cstrData:           [4] u8   = ['a'_u8, 'b'_u8, 'c'_u8, 0]
-    let cstr:               cstring  = cast(cstring, ref cstrData[0])
+    var cstrData:           [4] u8        = ['a'_u8, 'b'_u8, 'c'_u8, 0]
+    let cstr:               cstring       = cast(cstring, ref cstrData[0])
     var nullableCstr:       maybe cstring = cstr
     var nullableStrictCstr: maybe QualifiedStrictCString = cast(QualifiedStrictCString, cstr)
     let widenedCstr:        maybe cstring = widenNullableCString(cstr)
     acceptNullableCString(cstr)
     acceptNullableCString(widenedCstr)
 
-    let info:               typeinfo  = s32
+    let info:               typeinfo       = s32
     let nullableInfo:       maybe typeinfo = info
     var nullableStrictInfo: maybe QualifiedStrictTypeInfo = cast(QualifiedStrictTypeInfo, info)
     let widenedInfo:        maybe typeinfo = widenNullableTypeInfo(info)

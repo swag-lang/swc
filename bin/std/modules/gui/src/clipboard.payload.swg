@@ -96,7 +96,7 @@ func decodeValue(payload: [..] const u8, data: *void, type: typeinfo) fail
         fail Errors.InvalidFormatError{}
     }
 
-    let end = payload.count - #sizeof(u64)
+    let end     = payload.count - #sizeof(u64)
     var trailer = ByteStream.openRead(payload[end to])
     let size    = try trailer.readLittleEndian!{u64}()
     if size > end
@@ -106,7 +106,7 @@ func decodeValue(payload: [..] const u8, data: *void, type: typeinfo) fail
 
     let storage   = payload[size until end]
     var remaining = storage.count
-    let decode = func|storage, remaining = ref remaining|(data: *void, type: typeinfo, value: *const Value)->bool fail
+    let decode    = func|storage, remaining = ref remaining|(data: *void, type: typeinfo, value: *const Value)->bool fail
     {
         if type != Array!{u8} or value.valueKind() != .Array
         {

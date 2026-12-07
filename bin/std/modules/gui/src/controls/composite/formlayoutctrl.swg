@@ -26,7 +26,7 @@ struct FormLayoutOptions
         controlSpacing                     = 8.0_f32       // Gap between a field and its optional action.
         helpSpacing                        = 4.0_f32       // Gap before optional help text.
         rowSpacing                         = 12.0_f32      // Gap between consecutive rows.
-        labelFont:      maybe *Font             = null          // Font applied to every created label, or the theme font.
+        labelFont:      maybe *Font        = null          // Font applied to every created label, or the theme font.
         labelFlags:     LabelFlags         = None          // Presentation options applied to every created label.
     }
 }
@@ -36,8 +36,8 @@ struct FormLayoutRow
 {
     public readonly
     {
-        label:  *Label      // Label created and owned by the form.
-        field:  *Wnd        // Caller-created field owned by the form.
+        label:  *Label           // Label created and owned by the form.
+        field:  *Wnd             // Caller-created field owned by the form.
         action: maybe *Wnd       // Optional trailing action owned by the form.
         help:   maybe *Label     // Optional explanatory label owned by the form.
     }

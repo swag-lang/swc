@@ -19,8 +19,8 @@ struct RenderContext
     {
         renderHandle: maybe *const void     // Platform drawable handle, or `null` for an off-screen context.
         data:         maybe *void           // Opaque renderer-owned state.
-        width:        s32              // Drawable width, in pixels.
-        height:       s32              // Drawable height, in pixels.
+        width:        s32                   // Drawable width, in pixels.
+        height:       s32                   // Drawable height, in pixels.
     }
 }
 

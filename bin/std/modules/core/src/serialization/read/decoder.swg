@@ -593,7 +593,6 @@ impl Decoder
                             {
                                 fail e
                             }
-
                         }
 
                         continue
@@ -611,7 +610,6 @@ impl Decoder
                         {
                             fail e
                         }
-
 
                         continue
                     }
@@ -637,7 +635,6 @@ impl Decoder
                         {
                             fail e
                         }
-
 
                         continue
                     }
@@ -713,7 +710,6 @@ impl Decoder
         }
         else
         {
-
             try .start(input)
         }
     }
@@ -724,7 +720,6 @@ impl Decoder
     private mtd finishDocument() fail
     {
         try .serializer.endRoot()
-
     }
 
     // Reads a whole document whose root is a `TR` struct and returns it in a new allocation.

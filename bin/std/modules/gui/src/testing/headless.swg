@@ -61,7 +61,7 @@ struct HeadlessHost
         mousePos:     Math.Point      // Last simulated pointer position, in physical screen pixels.
         closed:       bool            // Whether `close` ran, directly or through `closeOnCommand`.
         commandCount: u32             // Commands that reached the root since `recordCommands` or `closeOnCommand`.
-        lastCommand:  maybe WndId          // Last command identifier, borrowed from this host until the next recorded command.
+        lastCommand:  maybe WndId     // Last command identifier, borrowed from this host until the next recorded command.
 
         // Auto UI driver state, armed by `clickModalButtonWhenShown` and its siblings.
         autoHandled:          bool       // Whether every armed stage has completed.
@@ -79,7 +79,7 @@ struct HeadlessHost
     }
 
     initialized:        bool
-    modalWaited:        u32           // Frames the dialog on top has waited with nobody to answer it.
+    modalWaited:        u32     // Frames the dialog on top has waited with nobody to answer it.
     modalWaitedOn:      maybe *Surface     // Surface `modalWaited` counts for.
     autoSawModal:       bool
     autoSawButton:      bool

@@ -169,7 +169,7 @@ using Core, Pixel, Gui
     let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-staged-% (1982).mkv", Guid64.random()))
     discard expect File.writeAllText(source, "fixture")
     defer catch File.delete(source)
-    let policy = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
+    let policy   = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
     let settings = policy.encode()
     let key      = expect ThumbnailCache.key(source, settings: settings)
     defer catch File.delete(key)

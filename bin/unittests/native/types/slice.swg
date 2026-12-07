@@ -130,7 +130,7 @@ var A: maybe [..] s32
     arrSlice[1] = 77
     Swag.require(arr[2] == 77)
 
-    var view:    [..] s32        = arr
+    var view:    [..] s32 = arr
     let viewRef: *const ([..] s32) = ref view
     let sub = (deref viewRef)[1 until 3]
     Swag.require(sub.count == 2)

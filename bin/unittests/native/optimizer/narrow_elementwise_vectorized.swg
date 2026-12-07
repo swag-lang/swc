@@ -205,7 +205,7 @@ func halve(c: [*] u8, a: [*] const u8, n: u64)
     {
         for shift in 3_u64
         {
-            var buffer: [320] u8
+            var buffer:   [320] u8
             var expected: [320] u8
             fill(buffer.buffer, 320, cast(s64, n) + 11)
             fill(expected.buffer, 320, cast(s64, n) + 11)

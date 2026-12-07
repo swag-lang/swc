@@ -133,7 +133,9 @@ func managedDesktopWindow()->Env.Window fail
     g_CloseMovedWindow.callbacks.onCloseRequest = ref acceptDesktopClose
     requestDesktopClose(ref g_CloseMovedWindow)
     expectDesktopPump(true)
-    Swag.require(not g_CloseMovedWindow.isOpen() and g_CloseRequests == 2 and g_CloseOwner == ref g_CloseMovedWindow)
+    Swag.require(not g_CloseMovedWindow.isOpen() and
+                 g_CloseRequests == 2 and
+                 g_CloseOwner == ref g_CloseMovedWindow)
 }
 
 #[Swag.TestTag("integration.desktop")]

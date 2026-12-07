@@ -354,8 +354,10 @@ namespace
         // The module that declares a type sees all of it. Among importers, the one that lists the
         // most implementations, then fields, then methods, comes first.
         constexpr uint32_t maxCount = (1u << 10) - 1;
-        const auto         count    = [](const uint32_t value) { return value < maxCount ? value : maxCount; };
-        identity.rank               = count(entry.structInterfacesCount) << 20 | count(entry.structFieldsCount) << 10 | count(entry.structMethodsCount);
+        const auto         count    = [](const uint32_t value) {
+            return value < maxCount ? value : maxCount;
+        };
+        identity.rank = count(entry.structInterfacesCount) << 20 | count(entry.structFieldsCount) << 10 | count(entry.structMethodsCount);
         if (symbol && symbol->decl())
         {
             const SourceFile* file = ctx.compiler().srcView(symbol->srcViewRef()).file();

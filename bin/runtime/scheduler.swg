@@ -25,10 +25,10 @@ const MaxObservers = 64_u32
 struct WorkNode
 {
     entry:      maybe func(*WorkNode)     // Runs the work. Set by the owner before submission.
-    next:       maybe *WorkNode             // Next node in the scheduler's ready stack.
-    previous:   maybe *WorkNode             // Previous ready node; permits a joined target to be removed in constant time.
-    state:      AtomicValue!{u32}      // One of the work states below.
-    background: bool                   // Uses the background FIFO and its shared admission budget.
+    next:       maybe *WorkNode           // Next node in the scheduler's ready stack.
+    previous:   maybe *WorkNode           // Previous ready node; permits a joined target to be removed in constant time.
+    state:      AtomicValue!{u32}         // One of the work states below.
+    background: bool     // Uses the background FIFO and its shared admission budget.
 }
 
 // The work has never been submitted, or its last run was collected.
@@ -56,7 +56,7 @@ struct Worker
 {
     scheduler: maybe *Scheduler     // The pool this worker serves.
     handle:    maybe *void          // Host thread handle, owned by the scheduler.
-    context:   Context         // This thread's own runtime context.
+    context:   Context              // This thread's own runtime context.
 }
 
 // The process-wide pool that runs submitted work.
@@ -67,9 +67,9 @@ struct Worker
 #[Swag.NoDoc]
 struct Scheduler
 {
-    mutex:             Mutex          // Guards the ready stack and the worker roster.
-    ready:             Condition      // Wakes a worker when work is pushed.
-    finished:          Condition      // Wakes completion observers and process drains.
+    mutex:             Mutex               // Guards the ready stack and the worker roster.
+    ready:             Condition           // Wakes a worker when work is pushed.
+    finished:          Condition           // Wakes completion observers and process drains.
     head:              maybe *WorkNode     // Ready work, most recently submitted first.
     backgroundHead:    maybe *WorkNode     // Background work, oldest first.
     backgroundTail:    maybe *WorkNode
@@ -88,7 +88,7 @@ struct Scheduler
     capacity:          u32                   // Worker slots the roster holds.
     requested:         u32                   // Worker count the program asked for, zero for automatic.
     threadLimit:       u32                   // Launch-time ceiling, zero for the normal hardware policy.
-    workers:           maybe [*] Worker           // The worker roster, allocated once.
+    workers:           maybe [*] Worker      // The worker roster, allocated once.
 }
 
 // The anchor key of the scheduler inside one process.

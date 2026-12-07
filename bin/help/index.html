@@ -77,14 +77,14 @@
 
 <h2 id="The_compiler_s_answer">The compiler's answer</h2>
 <p>This program returns a view of storage that dies with the function:</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">firstTwo</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">firstTwo</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span>
 {
     <span class="SKwd">var</span> buf: [<span class="SNum">4</span>] <span class="STpe">u8</span>
-    <span class="SLgc">return</span> <span class="SKwd">cast</span>(<span class="SKwd">const</span> [..] <span class="STpe">u8</span>, buf)
+    <span class="SLgc">return</span> <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, buf)
 }</span></div>
 <p><span class="code-inline">swc</span> refuses it, in lines that a person or a program can act on:</p>
 <div class="code-block"><span class="SCde">e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
-    return cast(const [..] u8, buf)
+    return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
 help: copy the data or keep 'buf' alive longer</span></div>
@@ -114,7 +114,7 @@ help: copy the data or keep 'buf' alive longer</span></div>
 {
     <span class="SCmt">// Independent iterations, and a visible list of what the body touches.</span>
     <span class="SKwd">var</span> squares: [<span class="SNum">16</span>] <span class="STpe">u64</span>
-    <span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;squares| index <span class="SLgc">in</span> <span class="SNum">16</span>
+    <span class="SLgc">parallel</span> <span class="SLgc">for</span> |<span class="SKwd">ref</span> squares| index <span class="SLgc">in</span> <span class="SNum">16</span>
     {
         squares[index] = index * index
     }
@@ -179,7 +179,7 @@ help: copy the data or keep 'buf' alive longer</span></div>
 </div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
 </footer>
 </section>
 </main>

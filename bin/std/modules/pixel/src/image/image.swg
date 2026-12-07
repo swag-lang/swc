@@ -536,7 +536,7 @@ impl Image
         }
 
         .freeWorkingBuffer()
-        .workingBuffer   = Memory.new!{Image}()
+        .workingBuffer       = Memory.new!{Image}()
         deref .workingBuffer = Image.create(newWidth, newHeight, newPixelFormat, alphaMode: newAlphaMode)
     }
 

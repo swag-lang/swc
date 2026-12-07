@@ -669,7 +669,7 @@ impl Decoder
         .inBufOfs -= 1
         let inBufOfs = unwrap .inBufOfs
         deref inBufOfs = q
-        .inBufLeft += 1
+        .inBufLeft     += 1
     }
 
     mtd fixInBuffer()

@@ -136,8 +136,8 @@ func dot(a, b: Vec3)->f32
     {
         let k = cast(f32, i + 1)
         let c = scale(Vec3{k, k * 2, k * 4}, 0.5)
-        acc = add(acc, c)
-        sum += dot(acc, c)
+        acc  = add(acc, c)
+        sum  += dot(acc, c)
         last = acc
     }
 

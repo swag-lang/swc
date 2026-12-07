@@ -53,7 +53,7 @@ impl Store
     mtd add(value: #fwd Holder)
     {
         .items[.count] = #nodrop #fwd value
-        .count += 1
+        .count         += 1
     }
 
     mtd drop()
@@ -164,7 +164,7 @@ impl Slot
     reset()
     scope
     {
-        var slot:  Slot!{Inner}
+        var slot: Slot!{Inner}
         var named = Inner{7}
         slot.put(#move named)
         Swag.require(named.id == 0)

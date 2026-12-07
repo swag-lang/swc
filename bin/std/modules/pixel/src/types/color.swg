@@ -587,7 +587,7 @@ impl Color
 
         while contrast < requiredContrast and steps < maxSteps
         {
-            deref me     = .adjustBrightness(signedStep)
+            deref me = .adjustBrightness(signedStep)
             contrast = .contrastRatio(target)
             steps    += 1
         }

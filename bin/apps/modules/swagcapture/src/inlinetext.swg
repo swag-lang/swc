@@ -18,7 +18,7 @@ struct InlineText
 {
     rect:      Math.Rectangle              // Where the words stand, in capture pixels.
     text:      String                      // The words, lines separated by a line feed.
-    face:      maybe *TypeFace                  // The face they are set in.
+    face:      maybe *TypeFace             // The face they are set in.
     size:      f32                         // Their size, in capture pixels.
     spacing:   f32                         // The room between two lines, in capture pixels.
     ink:       Color                       // Their ink.

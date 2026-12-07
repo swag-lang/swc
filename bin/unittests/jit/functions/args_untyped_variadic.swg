@@ -277,7 +277,10 @@ enum VariadicKind: u16
         let p0 = cast(*s32, values[0].buffer)
         let p1 = cast(*bool, values[1].buffer)
         let p2 = cast(*f64, values[2].buffer)
-        return deref p0 == 1 and deref p1 and deref p2 == 12.5_f64 and assume cast(string, values[3]) == "ab"
+        return deref p0 == 1 and
+               deref p1 and
+               deref p2 == 12.5_f64 and
+               assume cast(string, values[3]) == "ab"
     }
 
     const V0 = #run variadicAny(1_s32, true, 12.5_f64, "ab")

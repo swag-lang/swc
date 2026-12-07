@@ -606,7 +606,7 @@ private impl GenericLexer
                 matches(line, seek, alternate.open))
             {
                 deref state = {nativeBlock ? .BlockComment : .AlternateBlockComment, 1}
-                seek    += nativeBlock ? block.open.count : alternate.open.count
+                seek        += nativeBlock ? block.open.count : alternate.open.count
                 paint(line, first, seek, .Comment)
                 continue
             }
@@ -651,14 +651,14 @@ private impl GenericLexer
                runeAt(line, seek + 2) == value and
                .tripleQuote(value)
             {
-                seek    = .language == .CSharp ? runEnd(line, seek, value) : seek + 3
+                seek        = .language == .CSharp ? runEnd(line, seek, value) : seek + 3
                 deref state = {value == '"' ? .TripleDoubleQuote : .TripleSingleQuote, cast(u32, seek - first)}
                 paint(line, first, seek, .String)
             }
             else if value == '`' and .backtickString()
             {
                 deref state = {.BacktickString, 1}
-                seek    += 1
+                seek        += 1
                 paint(line, first, seek, .String)
             }
             else if value == 'R' and .language == .Cpp and matches(line, seek, "R\"(")

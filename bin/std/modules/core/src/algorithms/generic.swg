@@ -9,7 +9,7 @@
 func swap!{T}(x, y: *T)
 {
     var tmp: T
-    tmp = #relocate deref x
+    tmp     = #relocate deref x
     deref x = #relocate deref y
     deref y = #relocate tmp
 }

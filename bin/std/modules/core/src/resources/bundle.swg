@@ -8,10 +8,10 @@ struct EmbeddedResource
 {
     public
     {
-        name:             String             // Resource name, with `/` separators.
+        name:             String     // Resource name, with `/` separators.
         bytes:            maybe [..] const u8     // Compile-time bytes, owned by the program image.
-        zlibCompressed:   bool               // Whether `bytes` is a zlib stream.
-        uncompressedSize: u64                // Decoded size, used to reserve the result buffer.
+        zlibCompressed:   bool       // Whether `bytes` is a zlib stream.
+        uncompressedSize: u64        // Decoded size, used to reserve the result buffer.
     }
 }
 

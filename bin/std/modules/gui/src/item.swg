@@ -7,12 +7,12 @@ struct Item
 {
     public
     {
-        name:      RichString     // Display label, optionally containing styled spans.
-        accessKey: rune = 0       // Case-insensitive access key; zero means none, and Alt mode reveals its underline.
-        icon:      Icon           // Optional display icon.
-        id:        maybe WndId         // Optional command identifier.
-        userData0: maybe *void         // First caller-owned payload pointer.
-        userData1: maybe *void         // Second caller-owned payload pointer.
+        name:      RichString      // Display label, optionally containing styled spans.
+        accessKey: rune = 0        // Case-insensitive access key; zero means none, and Alt mode reveals its underline.
+        icon:      Icon            // Optional display icon.
+        id:        maybe WndId     // Optional command identifier.
+        userData0: maybe *void     // First caller-owned payload pointer.
+        userData1: maybe *void     // Second caller-owned payload pointer.
     }
 }
 

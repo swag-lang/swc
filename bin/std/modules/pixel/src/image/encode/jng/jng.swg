@@ -62,11 +62,11 @@ internal impl IImageEncoder for Encoder
         var header: [16] u8
         cast([*] u32, ref header[0])[0] = Math.nativeToBigEndian(cast(u32, image.width))
         cast([*] u32, ref header[4])[0] = Math.nativeToBigEndian(cast(u32, image.height))
-        header[8]                    = colorType
-        header[9]                    = 8
-        header[10]                   = 8
-        header[11]                   = settings.jpeg.progressive ? 8 : 0
-        header[12]                   = hasAlpha ? 8 : 0
+        header[8]                       = colorType
+        header[9]                       = 8
+        header[10]                      = 8
+        header[11]                      = settings.jpeg.progressive ? 8 : 0
+        header[12]                      = hasAlpha ? 8 : 0
         try Png.writeFramedChunk(ref sink, TypeHeader, header)
 
         var crc: Hash.Crc32

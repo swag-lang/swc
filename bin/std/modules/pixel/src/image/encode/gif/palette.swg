@@ -223,10 +223,10 @@ impl Encoder
                     continue
                 }
 
-                seen[gray]         = true
-                (deref order)[gray]      = cast(u8, count)
-                data.colors[count] = {gray, gray, gray}
-                count              += 1
+                seen[gray]          = true
+                (deref order)[gray] = cast(u8, count)
+                data.colors[count]  = {gray, gray, gray}
+                count               += 1
                 if count == MaxPaletteColors
                 {
                     break

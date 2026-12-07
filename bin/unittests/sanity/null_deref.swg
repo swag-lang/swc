@@ -58,7 +58,7 @@ func nullSafetyEnabled()->bool
 #test
 {
     var p: maybe *s32 = null
-    let q        = unwrap p
+    let q = unwrap p
     deref q = 9     // swc-expected-error {{sanity_err_null_deref}}
 }
 

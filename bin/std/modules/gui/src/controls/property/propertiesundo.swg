@@ -24,13 +24,13 @@ internal struct PropFieldValue
 {
     public
     {
-        valid:    bool               // Whether a value was captured.
-        isString: bool               // Whether the value is a String copied by content.
-        n:        u64                // Number of captured instances.
-        sz:       u64                // Per-instance byte size, for raw bytes only.
-        addrs:    Array!{maybe *u8}       // Field address in each captured instance.
-        bytes:    Array!{u8}         // `n * sz` contiguous raw bytes, for raw bytes only.
-        strings:  Array!{String}     // `n` strings, for a String only.
+        valid:    bool                  // Whether a value was captured.
+        isString: bool                  // Whether the value is a String copied by content.
+        n:        u64                   // Number of captured instances.
+        sz:       u64                   // Per-instance byte size, for raw bytes only.
+        addrs:    Array!{maybe *u8}     // Field address in each captured instance.
+        bytes:    Array!{u8}            // `n * sz` contiguous raw bytes, for raw bytes only.
+        strings:  Array!{String}        // `n` strings, for a String only.
     }
 }
 

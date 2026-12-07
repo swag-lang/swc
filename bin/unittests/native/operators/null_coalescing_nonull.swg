@@ -12,17 +12,17 @@ func nativeOrelseMaybe(p: *NativeOrelseNonNullItem)->maybe *NativeOrelseNonNullI
 
 func nativeOrelseNonNullBranches()->bool
 {
-    var primaryItem                                = NativeOrelseNonNullItem{value: 11}
-    var fallbackItem                               = NativeOrelseNonNullItem{value: 22}
+    var primaryItem                                     = NativeOrelseNonNullItem{value: 11}
+    var fallbackItem                                    = NativeOrelseNonNullItem{value: 22}
     var nullPointer:     maybe *NativeOrelseNonNullItem = null
     var presentPointer:  maybe *NativeOrelseNonNullItem = nativeOrelseMaybe(ref primaryItem)
-    let fallbackPointer: *NativeOrelseNonNullItem  = ref fallbackItem
-    let selectedPointerFallback                    = nullPointer orelse fallbackPointer
-    let selectedPointerPrimary                     = presentPointer orelse fallbackPointer
-    let aliasNullPointer                           = cast(NativeOrelseNullablePointerAlias, nullPointer)
-    let aliasPresentPointer                        = cast(NativeOrelseNullablePointerAlias, presentPointer)
-    let selectedAliasFallback                      = aliasNullPointer orelse fallbackPointer
-    let selectedAliasPrimary                       = aliasPresentPointer orelse fallbackPointer
+    let fallbackPointer: *NativeOrelseNonNullItem       = ref fallbackItem
+    let selectedPointerFallback                         = nullPointer orelse fallbackPointer
+    let selectedPointerPrimary                          = presentPointer orelse fallbackPointer
+    let aliasNullPointer                                = cast(NativeOrelseNullablePointerAlias, nullPointer)
+    let aliasPresentPointer                             = cast(NativeOrelseNullablePointerAlias, presentPointer)
+    let selectedAliasFallback                           = aliasNullPointer orelse fallbackPointer
+    let selectedAliasPrimary                            = aliasPresentPointer orelse fallbackPointer
 
     #assert(#typeof(selectedPointerFallback) == *NativeOrelseNonNullItem)
     #assert(#typeof(selectedPointerPrimary) == *NativeOrelseNonNullItem)
@@ -37,13 +37,13 @@ func nativeOrelseNonNullBranches()->bool
         return false
     }
 
-    var primaryValues:  [2] u32   = [31, 32]
-    var fallbackValues: [2] u32   = [41, 42]
+    var primaryValues:  [2] u32        = [31, 32]
+    var fallbackValues: [2] u32        = [41, 42]
     var nullSlice:      maybe [..] u32 = null
     var presentSlice:   maybe [..] u32 = primaryValues
-    let fallbackSlice:  [..] u32  = fallbackValues
-    let selectedSliceFallback     = nullSlice orelse fallbackSlice
-    let selectedSlicePrimary      = presentSlice orelse fallbackSlice
+    let fallbackSlice:  [..] u32       = fallbackValues
+    let selectedSliceFallback          = nullSlice orelse fallbackSlice
+    let selectedSlicePrimary           = presentSlice orelse fallbackSlice
 
     #assert(#typeof(selectedSliceFallback) == [..] u32)
     #assert(#typeof(selectedSlicePrimary) == [..] u32)
@@ -60,11 +60,11 @@ func nativeOrelseNonNullBranches()->bool
         return false
     }
 
-    var nullAny:     maybe any   = null
-    var presentAny:  maybe any   = 51_u32
-    let fallbackAny: any    = 61_u32
-    let selectedAnyFallback = nullAny orelse fallbackAny
-    let selectedAnyPrimary  = presentAny orelse fallbackAny
+    var nullAny:     maybe any = null
+    var presentAny:  maybe any = 51_u32
+    let fallbackAny: any       = 61_u32
+    let selectedAnyFallback    = nullAny orelse fallbackAny
+    let selectedAnyPrimary     = presentAny orelse fallbackAny
 
     #assert(#typeof(selectedAnyFallback) == any)
     #assert(#typeof(selectedAnyPrimary) == any)
@@ -75,9 +75,9 @@ func nativeOrelseNonNullBranches()->bool
 
     var nullType:     maybe typeinfo = null
     var presentType:  maybe typeinfo = s32
-    let fallbackType: typeinfo  = u64
-    let selectedTypeFallback    = nullType orelse fallbackType
-    let selectedTypePrimary     = presentType orelse fallbackType
+    let fallbackType: typeinfo       = u64
+    let selectedTypeFallback         = nullType orelse fallbackType
+    let selectedTypePrimary          = presentType orelse fallbackType
 
     #assert(#typeof(selectedTypeFallback) == typeinfo)
     #assert(#typeof(selectedTypePrimary) == typeinfo)

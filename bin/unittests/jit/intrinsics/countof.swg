@@ -218,7 +218,7 @@ impl RefCountedRuntime
         var array:    [2, 3] u8
         var arrayRef: *[2, 3] u8 = ref array
 
-        var flat:     [6] u8         = [1, 2, 3, 4, 5, 6]
+        var flat:     [6] u8 = [1, 2, 3, 4, 5, 6]
         let slice = cast([..] u8, flat)
         let sliceRef: *const ([..] u8) = ref slice
         return (deref arrayRef).count + (deref sliceRef).count
@@ -226,10 +226,10 @@ impl RefCountedRuntime
 
     func loopSliceRef()->u64
     {
-        var flat:     [6] u8         = [1, 2, 3, 4, 5, 6]
-        let slice                    = cast([..] u8, flat)
+        var flat:     [6] u8 = [1, 2, 3, 4, 5, 6]
+        let slice            = cast([..] u8, flat)
         let sliceRef: *const ([..] u8) = ref slice
-        var count:    u64            = 0
+        var count:    u64    = 0
         for deref sliceRef
         {
             count += 1

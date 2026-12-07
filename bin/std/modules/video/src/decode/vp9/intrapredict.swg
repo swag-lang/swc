@@ -110,11 +110,13 @@ func predictIntraSquare!{Size: u32}(dst: [*] u8, stride, availableWidth, availab
         {
             sum += (dst + cast(u64, row) * stride - 1)[0]
         }
+
         let dc = cast(u8, (sum + Size) / (Size * 2))
         for row in Size
         {
             Memory.set(dst + cast(u64, row) * stride, dc, Size)
         }
+
         return
     }
 

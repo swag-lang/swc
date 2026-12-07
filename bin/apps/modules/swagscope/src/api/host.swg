@@ -80,7 +80,7 @@ struct HostServices
         navigateFile:             maybe NavigateFile                 // Requests a neighboring file by signed direction.
         reportFinished:           maybe ReportFinished               // Reports the end of a file that has one, and learns what follows.
         reportShown:              maybe ReportShown                  // Reports content with no end of its own, for a slideshow to time.
-        playback:                 PlaybackApi                   // Reads and changes the shared playback policy from viewer-owned controls.
+        playback:                 PlaybackApi                        // Reads and changes the shared playback policy from viewer-owned controls.
     }
 }
 

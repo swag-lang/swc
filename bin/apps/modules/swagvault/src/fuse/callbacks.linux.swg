@@ -123,7 +123,7 @@ namespace Fuse
             return -Linux.EOVERFLOW
         }
 
-        deref output        = {}
+        deref output    = {}
         output.st_ino   = node.id
         output.st_mode  = mode(node)
         output.st_nlink = node.isDirectory() ? 2 : 1
@@ -588,7 +588,7 @@ namespace Fuse
     {
         owner.volume.accessLock.lockShared()
         defer owner.volume.accessLock.unlockShared()
-        deref output         = {}
+        deref output     = {}
         output.f_bsize   = BlockSize
         output.f_frsize  = BlockSize
         output.f_blocks  = owner.volume.totalBytes() / BlockSize

@@ -5,9 +5,9 @@ using Swag, Core
 
 struct PropHeadlessData
 {
-    count:   s32     = 42
+    count:   s32          = 42
     label:   maybe string = "hello"
-    enabled: bool    = true
+    enabled: bool         = true
 }
 
 struct PropHeadlessHiddenData
@@ -1409,9 +1409,9 @@ struct PropHeadlessAngleData
 
 struct PropDefaultData
 {
-    count:   s32     = 42
+    count:   s32          = 42
     name:    maybe string = "hello"     // static string: read-only, never resettable
-    enabled: bool    = true
+    enabled: bool         = true
 }
 
 var g_PropDefResetCalls:    s32

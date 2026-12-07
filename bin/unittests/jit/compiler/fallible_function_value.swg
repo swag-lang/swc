@@ -6,9 +6,9 @@ alias Pointer = func()->maybe *u8
 
 func increment(value: *s32) { deref value += 1 }
 func twice(value: s32)->s32 => value * 2
-func absent()->maybe *u8         => null
+func absent()->maybe *u8    => null
 
-func checked!{T}(value: T)->T fail      => value
+func checked!{T}(value: T)->T fail     => value
 func action()->Action fail             => ref increment
 func relay(value: Action)->Action fail => try checked(value)
 func apply(value: Action, target: *s32) { value(target) }

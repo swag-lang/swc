@@ -60,7 +60,7 @@ struct Toast
         }
     }
 
-    timer:      maybe *Timer            // Pending departure, removed while the pointer is over the pill.
+    timer:      maybe *Timer       // Pending departure, removed while the pointer is over the pill.
     hovered:    bool               // Whether the pointer is over the pill.
     hotAction:  bool               // Whether the pointer is over the action.
     actionRect: Math.Rectangle     // Where the action stands, in local coordinates.

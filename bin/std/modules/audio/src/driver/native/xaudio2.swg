@@ -198,7 +198,7 @@ struct XAUDIO2_BUFFER
         loopBegin:  UINT32          // First sample of the region to be looped.
         loopLength: UINT32          // Length of the desired loop region in samples, or 0 to loop the entire buffer.
         loopCount:  UINT32          // Number of times to repeat the loop region, or XAUDIO2_LOOP_INFINITE to loop forever.
-        pContext:   maybe *void          // Context value to be passed back in callbacks.
+        pContext:   maybe *void     // Context value to be passed back in callbacks.
     }
 }
 

@@ -137,7 +137,7 @@ func readAfterConditionalRefresh(refresh: bool)->s32
     var source: PackedMovedWriter
     var pointer = ref source.value
     var target  = #move source
-    pointer   = ref source.value
+    pointer       = ref source.value
     deref pointer = 23
     Swag.require(source.value == 23 and target.value == 0)
 }
@@ -181,7 +181,7 @@ func moveAndReset(source: *PackedMovedWriter)->PackedMovedWriter
     var source: MovedWriter
     source.cursor = ref source.values[0]
     var target = #move source
-    target.cursor   = ref target.values[0]
+    target.cursor       = ref target.values[0]
     deref target.cursor = 29
     Swag.require(target.values[0] == 29)
 }

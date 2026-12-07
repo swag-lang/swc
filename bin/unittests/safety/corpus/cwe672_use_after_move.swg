@@ -66,8 +66,8 @@ func writeBorrowAfterMove()
 {
     var source: SelfReferential
     source.cursor = ref source.storage[0]
-    var target = #move source     // swc-expected-note {{sanity_note_move_origin}}
-    deref unwrap target.cursor = 7          // swc-expected-error {{sanity_err_write_after_move}}
+    var target = #move source          // swc-expected-note {{sanity_note_move_origin}}
+    deref unwrap target.cursor = 7     // swc-expected-error {{sanity_err_write_after_move}}
 }
 
 #test { writeBorrowAfterMove() }

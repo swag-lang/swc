@@ -131,7 +131,7 @@ func fill(values: [*] f32, count: u64, seed: s64)
     }
 }
 
-    // Globals with a constant trip count that leaves a remainder.
+// Globals with a constant trip count that leaves a remainder.
 #test
 {
     fill(g_X.buffer, N, 1)
@@ -158,7 +158,6 @@ func fill(values: [*] f32, count: u64, seed: s64)
     }
 }
 
-
 #test
 {
     fill(g_A.buffer, N, 2)
@@ -176,7 +175,6 @@ func fill(values: [*] f32, count: u64, seed: s64)
     }
 }
 
-
 #test
 {
     globalFill(3)
@@ -186,8 +184,7 @@ func fill(values: [*] f32, count: u64, seed: s64)
     }
 }
 
-
-    // Three inputs, every short length, every offset of the output against the inputs.
+// Three inputs, every short length, every offset of the output against the inputs.
 #test
 {
     var buffer: [200] f64
@@ -219,17 +216,16 @@ func fill(values: [*] f32, count: u64, seed: s64)
     }
 }
 
-
-    // A store one element above or below a load of the same array.
+// A store one element above or below a load of the same array.
 #test
 {
-    var up: [80] f32
+    var up:   [80] f32
     var down: [80] f32
     for n in 66_u64
     {
         fill(up.buffer, 80, 1)
         fill(down.buffer, 80, 1)
-        var expectedUp: [80] f32
+        var expectedUp:   [80] f32
         var expectedDown: [80] f32
         for i in 80
         {
@@ -257,8 +253,7 @@ func fill(values: [*] f32, count: u64, seed: s64)
     }
 }
 
-
-    // Rows addressed through `row * 64 + j`.
+// Rows addressed through `row * 64 + j`.
 #test
 {
     for n in 65_u64

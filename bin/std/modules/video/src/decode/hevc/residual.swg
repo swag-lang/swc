@@ -105,8 +105,8 @@ impl Decoder
             }
         }
 
-        var lastX   = prefixX
-        var lastY   = prefixY
+        var lastX = prefixX
+        var lastY = prefixY
         if prefixX > 3
         {
             lastX = .readLastSuffix(prefixX)

@@ -26,9 +26,9 @@ impl DynamicSwapStorage
 func dynamicSwapStorage!{T}(left, right: *T)
 {
     var temporary: T
-    temporary = #relocate deref left
-    deref left    = #relocate deref right
-    deref right   = #relocate temporary
+    temporary   = #relocate deref left
+    deref left  = #relocate deref right
+    deref right = #relocate temporary
 }
 
 #test

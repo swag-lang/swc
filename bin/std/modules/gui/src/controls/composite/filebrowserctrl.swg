@@ -93,7 +93,7 @@ struct FilePlacesBar
     private primaryCount: u64                         // Preferred locations kept on the row before built-in folders.
     hotIdx = Swag.U64.Max                             // Place under the pointer.
     visibleCount:         u64                         // Places that fit before the overflow button.
-    moreButton:           maybe *IconButton                // Opens built-in folders, drives and preferred places that do not fit.
+    moreButton:           maybe *IconButton           // Opens built-in folders, drives and preferred places that do not fit.
 }
 
 // Browses folders with places as text tabs, a path field that filters, a quiet file list, and name and type editors.
@@ -105,8 +105,8 @@ struct FileBrowserCtrl
 
         readonly
         {
-            options:       FileDlgOptions      // Effective browsing and selection options.
-            currentFolder: String              // Normalized folder currently displayed.
+            options:       FileDlgOptions           // Effective browsing and selection options.
+            currentFolder: String                   // Normalized folder currently displayed.
             placesBar:     maybe *FilePlacesBar     // Places, unless [[Gui.FileDlgOptions.showLocationsPane]] is off.
 
             late
@@ -133,7 +133,7 @@ struct FileBrowserCtrl
     currentEntries: Array!{FileInfo}      // Filesystem entries backing visible rows.
     history:        NavigationHistory     // Folder-navigation history.
     dateScale:      f32                   // Device scale used to fit the date column.
-    dateFont:       maybe *Pixel.Font          // Font used for its last measurement.
+    dateFont:       maybe *Pixel.Font     // Font used for its last measurement.
 }
 
 impl IWnd for FileBrowserCtrl

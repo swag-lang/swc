@@ -63,15 +63,15 @@ public struct Tessellate
         // registering one asks the nine cells that could hold a match rather than the whole
         // point set. See 'dupRegister'.
         dupCells: HashTable!{u64, u32}     // Cell key to the first slot filed in it.
-        dupNext:  Array!{u32}              // Slot to the next slot filed in the same cell.
-        dupPoint: Array!{maybe *Point}          // Slot to its point, or null once forgotten.
+        dupNext:  Array!{u32}     // Slot to the next slot filed in the same cell.
+        dupPoint: Array!{maybe *Point}     // Slot to its point, or null once forgotten.
 
         front:     AdvancingFront     // The advancing front itself.
-        head:      maybe *Point            // Left artificial point of the front.
-        tail:      maybe *Point            // Right artificial point of the front.
-        afHead:    maybe *Node             // Node holding 'head'.
-        afMiddle:  maybe *Node             // Node the sweep last searched from.
-        afTail:    maybe *Node             // Node holding 'tail'.
+        head:      maybe *Point       // Left artificial point of the front.
+        tail:      maybe *Point       // Right artificial point of the front.
+        afHead:    maybe *Node        // Node holding 'head'.
+        afMiddle:  maybe *Node        // Node the sweep last searched from.
+        afTail:    maybe *Node        // Node holding 'tail'.
         polyStart: u64                // Index the current polygon starts at in 'points'.
 
         failedSweep: bool     // A constrained edge could not be inserted safely.
@@ -87,9 +87,9 @@ public struct Result
 // Stores one tessellation point and its incident constrained edges.
 struct Point
 {
-    using v: Math.Vector2      // Point coordinates in path space.
-    edges:   Array!{*Edge}     // Incident constrained edges.
-    border:  [2] maybe *Edge      // Up to two boundary edges.
+    using v: Math.Vector2        // Point coordinates in path space.
+    edges:   Array!{*Edge}       // Incident constrained edges.
+    border:  [2] maybe *Edge     // Up to two boundary edges.
 }
 
 // Connects two tessellation points with a constrained edge.
@@ -102,12 +102,12 @@ struct Edge
 // Stores one triangle and its adjacency/classification state.
 struct Triangle
 {
-    constrainedEdge: [3] bool             // Whether each opposite edge is constrained.
-    delaunayEdge:    [3] bool             // Temporary Delaunay edge markers.
-    points:          [3] *Point           // Counter-clockwise triangle vertices.
+    constrainedEdge: [3] bool       // Whether each opposite edge is constrained.
+    delaunayEdge:    [3] bool       // Temporary Delaunay edge markers.
+    points:          [3] *Point     // Counter-clockwise triangle vertices.
     neighbors:       [3] maybe *Triangle     // Adjacent triangles opposite each point.
-    idx:             u64                  // Result-local triangle index.
-    interior:        bool                 // Whether the triangle belongs to the output interior.
+    idx:             u64            // Result-local triangle index.
+    interior:        bool           // Whether the triangle belongs to the output interior.
 }
 
 struct EdgeEvent
@@ -687,10 +687,10 @@ impl AdvancingFront
 {
     mtd locatePoint(point: *Point)->maybe *Node
     {
-        let px           = point.x
-        let start        = nnNode(.searchNode)
+        let px    = point.x
+        let start = nnNode(.searchNode)
         var node: maybe *Node = start
-        let nx           = start.point.x
+        let nx    = start.point.x
 
         if px == nx
         {
@@ -747,7 +747,7 @@ impl AdvancingFront
 
     mtd locateNode(x: f32)->*Node
     {
-        let start        = nnNode(.searchNode)
+        let start = nnNode(.searchNode)
         var node: maybe *Node = start
         if x < start.value
         {
@@ -2203,9 +2203,9 @@ impl Tessellate
 
     mtd finalizationPolygon()
     {
-        let headNext      = nnNode(nnNode(.front.head).next)
+        let headNext = nnNode(nnNode(.front.head).next)
         var t: maybe *Triangle = headNext.triangle
-        let p             = headNext.point
+        let p        = headNext.point
         while t and not t.getConstrainedEdgeCW(p)
         {
             t = t.neighborCCW(p)

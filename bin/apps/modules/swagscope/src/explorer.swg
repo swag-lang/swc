@@ -1882,7 +1882,7 @@ impl Explorer
         result.oneAlbum = true
         var namedFiles, videoPlugins: u64
         var firstAlbum: String
-        var albums: HashTable!{String, u64}
+        var albums:     HashTable!{String, u64}
         for index in .shown
         {
             let entry = ref .entries[index]
@@ -1897,15 +1897,15 @@ impl Explorer
                 {
                     result.tracks       += 1
                     result.albumFolders += 1
-                    result.hasMedia      = true
+                    result.hasMedia     = true
                 }
 
                 result.boardFiles += 1
-                result.oneAlbum    = false
+                result.oneAlbum   = false
                 continue
             }
 
-            namedFiles       += 1
+            namedFiles        += 1
             result.boardFiles += 1
             let kind = .theme().fileGlyph(entry.name, false, 16).index
 

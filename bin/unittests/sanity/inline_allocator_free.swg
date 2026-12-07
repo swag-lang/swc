@@ -36,7 +36,7 @@ func release(address: maybe *void, size: u64)
 {
     let value = cast(*u32, allocate(4))
     let same  = value
-    release(value, 4)             // swc-expected-note {{sanity_note_pointer_released_here}}
+    release(value, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
     Swag.require(deref same == 7)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
@@ -53,7 +53,7 @@ func release(address: maybe *void, size: u64)
 {
     var value = cast(*u32, allocate(4))
     release(value, 4)
-    value   = cast(*u32, allocate(4))
+    value       = cast(*u32, allocate(4))
     deref value = 7
     Swag.require(deref value == 7)
     release(value, 4)
@@ -62,7 +62,7 @@ func release(address: maybe *void, size: u64)
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
 func releaseParameter(value: *u32)
 {
-    release(value, 4)             // swc-expected-note {{sanity_note_pointer_released_here}}
+    release(value, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
     Swag.assert(deref value == 7)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 

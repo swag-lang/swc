@@ -130,7 +130,7 @@ func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarg
     painter.end()
 
     var simpleSelections = 0
-    var commands          = painter.commandBuffer.storage()
+    var commands         = painter.commandBuffer.storage()
     for commandIndex in painter.commandBuffer.count
     {
         var command = commands + commandIndex

@@ -12,7 +12,7 @@ func num(b: [..] const u8, p: *u64)->u32
     var n: u32
     while deref p < b.count and b[deref p] >= '0'_u8 and b[deref p] <= '9'_u8
     {
-        n   = n * 10 + (b[deref p] - '0'_u8)
+        n       = n * 10 + (b[deref p] - '0'_u8)
         deref p += 1
     }
     if deref p < b.count

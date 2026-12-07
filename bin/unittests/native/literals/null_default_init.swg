@@ -12,7 +12,7 @@
 // null assignment and comparison
 #test
 {
-    var v: s32   = 42
+    var v: s32        = 42
     var p: maybe *s32 = ref v
 
     Swag.require(p != null)

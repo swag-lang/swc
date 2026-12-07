@@ -11,7 +11,7 @@ public struct EditDlg
 
     public readonly
     {
-        late label: *Label             // Optional help line under the editor.
+        late label: *Label                  // Optional help line under the editor.
         edit:       maybe *EditBox          // Single-line editor, when created in single-line mode.
         richEdit:   maybe *RichEditCtrl     // Rich editor, when created in multi-line mode.
     }

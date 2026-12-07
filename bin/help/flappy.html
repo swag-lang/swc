@@ -85,7 +85,7 @@
     <span class="SCmt">// Create one application surface and dispatch its events to 'onEvent'.</span>
     <span class="SCmt">// A smoke run exits after a bounded frame count,</span>
     <span class="SCmt">// which keeps automated example tests non-interactive.</span>
-    <span class="SKwd">try</span> <span class="SFct">runExample</span>(<span class="SNum">254</span>, <span class="SNum">481</span>, title: <span class="SStr">"Flappy Bird"</span>, hook: &amp;onEvent, canSize: <span class="SKwd">false</span>)
+    <span class="SKwd">try</span> <span class="SFct">runExample</span>(<span class="SNum">254</span>, <span class="SNum">481</span>, title: <span class="SStr">"Flappy Bird"</span>, hook: <span class="SKwd">ref</span> onEvent, canSize: <span class="SKwd">false</span>)
 }</span></div>
 <h3 id="Global_definitions">Global definitions</h3>
 <h4 id="Constants">Constants</h4>
@@ -287,7 +287,7 @@
     {
         g_Start        = <span class="SKwd">true</span>
         g_Bird.speed.y = -<span class="SCst">BirdImpulseY</span>
-        <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(&amp;g_SoundFlap)
+        <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(<span class="SKwd">ref</span> g_SoundFlap)
     }
 }</span></div>
 <p>Return whether the bird's sprite bounds intersect a rectangle.</p>
@@ -323,10 +323,10 @@
         <span class="SFct">createPipe</span>()
     }
 
-    <span class="SCmt">// '&amp;pipe' binds a mutable reference so updates modify the stored array element.</span>
+    <span class="SCmt">// 'ref pipe' binds a mutable reference so updates modify the stored array element.</span>
     <span class="SLgc">if</span> g_Start
     {
-        <span class="SLgc">for</span> &amp;pipe <span class="SLgc">in</span> g_Pipes
+        <span class="SLgc">for</span> <span class="SKwd">ref</span> pipe <span class="SLgc">in</span> g_Pipes
         {
             pipe.rectUp.x   -= <span class="SCst">SpeedHorz</span> * g_Dt
             pipe.rectDown.x -= <span class="SCst">SpeedHorz</span> * g_Dt
@@ -334,14 +334,14 @@
             <span class="SCmt">// A pipe collision ends the round.</span>
             <span class="SLgc">if</span> <span class="SFct">birdInRect</span>(pipe.rectUp) <span class="SLgc">or</span> <span class="SFct">birdInRect</span>(pipe.rectDown)
             {
-                <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(&amp;g_SoundHit)
+                <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(<span class="SKwd">ref</span> g_SoundHit)
                 g_GameOver = <span class="SKwd">true</span>
             }
 
             <span class="SCmt">// Award one point when the bird passes a pipe for the first time.</span>
             <span class="SLgc">if</span> g_Bird.pos.x &gt; pipe.rectUp.<span class="SFct">right</span>() <span class="SLgc">and</span> <span class="SLgc">not</span> pipe.scored
             {
-                <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(&amp;g_SoundScore)
+                <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(<span class="SKwd">ref</span> g_SoundScore)
                 pipe.scored = <span class="SKwd">true</span>
                 g_Score     += <span class="SNum">1</span>
             }
@@ -364,13 +364,13 @@
     <span class="SLgc">if</span> g_Bird.pos.y + g_BirdTexture[<span class="SNum">0</span>].height &gt; g_Rect.<span class="SFct">bottom</span>() - <span class="SCst">GroundHeight</span>
     {
         g_GameOver = <span class="SKwd">true</span>
-        <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(&amp;g_SoundHit)
+        <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(<span class="SKwd">ref</span> g_SoundHit)
     }
 
     <span class="SCmt">// Play the death cue after either collision path.</span>
     <span class="SLgc">if</span> g_GameOver
     {
-        <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(&amp;g_SoundDie)
+        <span class="SKwd">expect</span> <span class="SCst">Audio</span>.<span class="SCst">Voice</span>.<span class="SFct">play</span>(<span class="SKwd">ref</span> g_SoundDie)
     }
 }</span></div>
 <p>Create one randomized upper/lower pipe pair at the right edge of the surface.</p>
@@ -400,7 +400,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">start</span>()
 {
     <span class="SCmt">// Reinitialize one Bird value to its declared defaults.</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">init</span>(&amp;g_Bird, <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">init</span>(<span class="SKwd">ref</span> g_Bird, <span class="SNum">1</span>)
 
     g_Bird.pos.x = g_Rect.<span class="SFct">horzCenter</span>()
     g_Bird.pos.y = g_Rect.<span class="SFct">vertCenter</span>()
@@ -445,7 +445,7 @@
 }</span></div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
 </footer>
 </section>
 </main>

@@ -74,7 +74,7 @@ impl ViewerWorkspace
             return false
         }
 
-        let directory = .explorerSetupFolder()
+        let directory    = .explorerSetupFolder()
         let soloExplorer = scene.views.count == 1 and
                            (scene.views[0].document?.isExploring() orelse false)
         var folder: String

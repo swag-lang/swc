@@ -194,10 +194,10 @@ private impl AnimationWriter
         try .sink.write(PngSignature)
         var header: [13] u8
         Encoder.writeHeaderPayload(ref header[0], {width: cast(u32, .width),
-                                                height: cast(u32, .height),
-                                                bitDepth: .options.pixelFormat.bitDepth(),
-                                                colorType: .AlphaColor,
-                                                interlaceMethod: .options.png.interlace ? 1 : 0})
+                                                   height: cast(u32, .height),
+                                                   bitDepth: .options.pixelFormat.bitDepth(),
+                                                   colorType: .AlphaColor,
+                                                   interlaceMethod: .options.png.interlace ? 1 : 0})
         try writeFramedChunk(ref .sink, TypeIHdr, header)
 
         var control: [8] u8

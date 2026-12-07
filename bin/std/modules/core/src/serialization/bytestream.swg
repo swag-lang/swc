@@ -10,8 +10,8 @@ public struct ByteStream
     {
         readBuffer:  maybe [..] const u8     // Borrowed read-only bytes.
         writeBuffer: maybe *Array!{u8}       // Borrowed writable destination.
-        seek:        u64                // Current byte position.
-        eof:         bool               // Whether a read advanced to the end.
+        seek:        u64                     // Current byte position.
+        eof:         bool                    // Whether a read advanced to the end.
     }
 }
 

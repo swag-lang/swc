@@ -68,21 +68,21 @@ struct ListLine
 {
     public
     {
-        colorBk:         Color      // Row background override, or transparent for the list color.
-        colorFg:         Color      // Row foreground override, or transparent for the list color.
+        colorBk:         Color           // Row background override, or transparent for the list color.
+        colorFg:         Color           // Row foreground override, or transparent for the list color.
         userData0:       maybe *void     // First application-defined pointer payload.
         userData1:       maybe *void     // Second application-defined pointer payload.
         userData2:       maybe *void     // Third application-defined pointer payload.
         userData3:       maybe *void     // Fourth application-defined pointer payload.
-        leftTextMargin:  f32        // Additional leading margin for this row.
-        forceExpandMark: bool       // Whether to show an expansion mark without child rows.
-        canCheck:        bool       // Whether the row exposes a check box.
-        separator:       bool       // Whether the row is a non-selectable separator.
-        iconMargin:      bool       // Whether to reserve icon space when the first cell has no icon.
+        leftTextMargin:  f32             // Additional leading margin for this row.
+        forceExpandMark: bool            // Whether to show an expansion mark without child rows.
+        canCheck:        bool            // Whether the row exposes a check box.
+        separator:       bool            // Whether the row is a non-selectable separator.
+        iconMargin:      bool            // Whether to reserve icon space when the first cell has no icon.
 
         lines:    ArrayPtr!{ListLine}     // Direct child rows.
         items:    ArrayPtr!{ListItem}     // Cells indexed by their `column` field.
-        parent:   maybe *ListLine              // Parent row, or null for a root row.
+        parent:   maybe *ListLine         // Parent row, or null for a root row.
         index:    u32                     // Stable row identity assigned by the owning list.
         level:    u32                     // Zero-based hierarchy depth.
         expanded: bool                    // Whether direct child rows are visible.
@@ -117,26 +117,26 @@ struct ListCtrl
             }
         }
 
-        sigSelectionChanged:  SigArray!{func||(*Wnd)}                 // Emitted after the selected row set changes.
-        sigCheckedChanged:    SigArray!{func||(*Wnd)}                 // Emitted after the checked row set changes.
-        sigRightClicked:      SigArray!{func||(*Wnd, Math.Point)}     // Emitted for a right click, with the local position.
-        sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}     // Emitted for a left double click, with the local position.
-        sigExpanded:          SigArray!{func||(*Wnd, *ListLine)}      // Emitted after a row expands.
-        sigCollapsed:         SigArray!{func||(*Wnd, *ListLine)}      // Emitted after a row collapses.
-        sigKeyPressed:        SigArray!{func||(*Wnd, *KeyEvent)}      // Emitted for a key press before the list reads it; accept the event to claim the key.
+        sigSelectionChanged:  SigArray!{func||(*Wnd)}                         // Emitted after the selected row set changes.
+        sigCheckedChanged:    SigArray!{func||(*Wnd)}                         // Emitted after the checked row set changes.
+        sigRightClicked:      SigArray!{func||(*Wnd, Math.Point)}             // Emitted for a right click, with the local position.
+        sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}             // Emitted for a left double click, with the local position.
+        sigExpanded:          SigArray!{func||(*Wnd, *ListLine)}              // Emitted after a row expands.
+        sigCollapsed:         SigArray!{func||(*Wnd, *ListLine)}              // Emitted after a row collapses.
+        sigKeyPressed:        SigArray!{func||(*Wnd, *KeyEvent)}              // Emitted for a key press before the list reads it; accept the event to claim the key.
         onFillVirtualLine:    maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
         compareLines:         maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
     }
 
-    toFreeLines:      ArrayPtr!{ListLine}      // Owns every allocated root row.
-    lines:            Array!{maybe *ListLine}       // Visible rows in display order.
-    idxLineToIdxList: HashTable!{u32, u32}     // Maps stable row identities to visible indexes.
-    selModel:         SelModel                 // Selected stable row identities.
-    checkModel:       SelModel                 // Checked stable row identities.
-    nextLineIndex:    u32                      // Identity assigned to the next created row.
-    turningLine:      maybe *ListLine               // Row whose disclosure mark is turning, if any.
-    turn:             f32                      // Quarter turn of that mark, from right (0) to down (1).
-    emptyText:        String                   // Sentence shown, faint, in a list with no row.
+    toFreeLines:      ArrayPtr!{ListLine}         // Owns every allocated root row.
+    lines:            Array!{maybe *ListLine}     // Visible rows in display order.
+    idxLineToIdxList: HashTable!{u32, u32}        // Maps stable row identities to visible indexes.
+    selModel:         SelModel                    // Selected stable row identities.
+    checkModel:       SelModel                    // Checked stable row identities.
+    nextLineIndex:    u32                         // Identity assigned to the next created row.
+    turningLine:      maybe *ListLine             // Row whose disclosure mark is turning, if any.
+    turn:             f32                         // Quarter turn of that mark, from right (0) to down (1).
+    emptyText:        String                      // Sentence shown, faint, in a list with no row.
 
     // The ground of the row under the pointer comes in, and the one of the row it left goes out,
     // over a quick beat, so a pointer crossing the list leaves no flicker behind it.

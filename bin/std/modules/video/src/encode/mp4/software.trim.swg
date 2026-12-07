@@ -36,7 +36,7 @@ alias SoftwareFrameRenderer = func||(frameIndex: u64, image: *Image) fail
 struct SoftwareTrimEdits
 {
     public ranges: [..] const SoftwareRenderRange = []     // Edited source-frame intervals.
-    public render: maybe SoftwareFrameRenderer     // Required when at least one range is supplied.
+    public render: maybe SoftwareFrameRenderer             // Required when at least one range is supplied.
 }
 
 private struct SoftwareTrimAudio

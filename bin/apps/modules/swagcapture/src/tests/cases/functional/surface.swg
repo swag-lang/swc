@@ -43,7 +43,7 @@ using Swag, Core
 
     func restore(main: *MainWnd, fields: *Value)
     {
-        var input:  Serializer
+        var input: Serializer
         expect input.startNamed(fields, false)
         expect input.beginSection(.Unordered)
         var event = SerializeStateEvent{serializer: ref input}

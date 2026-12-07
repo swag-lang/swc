@@ -260,8 +260,8 @@ func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: Gr
     var dir = Direction.Up
 
     let startIndex = cellIndex(grid.startX, grid.startY, grid.width)
-    visited[startIndex] = 1_u8
-    deref outVisitedCount   = 1_u32
+    visited[startIndex]   = 1_u8
+    deref outVisitedCount = 1_u32
     trace = appendIndex(trace, startIndex)
 
     while true
@@ -292,8 +292,8 @@ func collectVisitedTrace(outVisitedCount: *u32, outTrace: *IndexBuffer, grid: Gr
         y = nextY
         if visited[nextIndex] == 0_u8
         {
-            visited[nextIndex] = 1_u8
-            deref outVisitedCount  += 1_u32
+            visited[nextIndex]    = 1_u8
+            deref outVisitedCount += 1_u32
             trace = appendIndex(trace, nextIndex)
         }
     }

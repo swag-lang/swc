@@ -551,7 +551,8 @@ impl Panel
             }
 
             .audioClockLast = -1
-            .playing = true
+            .playing        = true
+
             // The old frame and sound cursor can still be parked at the end or at zero.
             // Keep the requested position until the seek's picture and audio are ready.
             .resumeAudioAfterSeek = .voice != null and not .sceneSilent and (.awaitingFrame or .audioRangePending)
@@ -761,7 +762,10 @@ impl Panel
             return
         }
 
-        if not .awaitingFrame and .audioRangePending and .audio and soundCovers(.audio, .currentSeconds())
+        if not .awaitingFrame and
+           .audioRangePending and
+           .audio and
+           soundCovers(.audio, .currentSeconds())
         {
             .resumeAudio()
         }

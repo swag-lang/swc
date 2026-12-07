@@ -117,7 +117,7 @@ func refIndexSentinelSum(values: *LoopRefIndexContainer, index: *s32)->s32
     var result = 0
     while values[deref index] != 99
     {
-        result  += values[deref index + 1]
+        result      += values[deref index + 1]
         deref index += 2
     }
 

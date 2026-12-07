@@ -25,7 +25,7 @@ struct LinePathList
     {
         fillCache:            maybe *LinePathList     // Owned normalized copy, when one was needed.
         fillCacheRevisions:   maybe [*] u64           // Revisions of two or more contours.
-        fillCacheRevision:    u64                // A single revision, or the number allocated above.
+        fillCacheRevision:    u64     // A single revision, or the number allocated above.
         fillCacheRule:        Clipper.PolyFillType = NonZero
         fillCacheEmpty:       bool     // The cache describes an empty list.
         fillCacheByDirection: bool     // The cache serves the winding-direction fill.
@@ -259,7 +259,7 @@ impl LinePathList
         for p, i in .paths
         {
             var ptr = Memory.new!{LinePath}()
-            deref ptr     = deref p
+            deref ptr = deref p
             .paths[i] = ptr
         }
 

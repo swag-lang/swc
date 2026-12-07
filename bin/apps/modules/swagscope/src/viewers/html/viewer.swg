@@ -268,11 +268,21 @@ func createViewer(host: Viewer.Host)
     host.setDetails(texts().ui_Details)
     host.setInformation(func|result|(sheet) { result.describeInformation(sheet) })
 
+    let fileName = host.fileName()
     with var search: Viewer.SearchApi
     {
-        .revealMatch = func|result|(match, text)->bool => result.view.revealFileOffset(match.offset, text)
-        .matchBounds = func|result|(_, bounds)->bool => result.view.searchMatchRect(bounds)
-        .clear       = func|result|() => result.view.clearSearch()
+        .revealMatch = func|result, fileName|(match, _)->bool
+        {
+            let text = catch Viewer.readMatchText(fileName, match) { return false }
+            return text.count == match.length and result.view.revealFileOffset(match.offset, text)
+        }
+
+        .matchBounds = func|result|(_, bounds)->bool
+        {
+            return result.view.searchMatchRect(bounds)
+        }
+
+        .clear = func|result|() => result.view.clearSearch()
     }
 
     host.setSearch(search)

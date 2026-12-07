@@ -65,15 +65,15 @@ struct Writer
 {
     internal
     {
-        sink:              ByteSink         // Bytes of the encoded stream.
-        info:              StreamInfo       // Geometry and rate the stream was opened with.
-        format:            StreamFormat     // Format claimed by the selected encoder.
-        encoder:           maybe IEncoder        // Encoder instance owned by this writer.
+        sink:              ByteSink           // Bytes of the encoded stream.
+        info:              StreamInfo         // Geometry and rate the stream was opened with.
+        format:            StreamFormat       // Format claimed by the selected encoder.
+        encoder:           maybe IEncoder     // Encoder instance owned by this writer.
         encoderType:       maybe *const Swag.TypeInfoStruct     // Concrete encoder type, used to release it.
-        frames:            u64              // Number of frames appended so far.
-        isEnded:           bool             // Whether finalization was attempted and frame writes stopped.
-        isFinalized:       bool             // Whether encoder finalization and sink close both succeeded.
-        finalizationError: Swag.Error       // Error from the failed finalization attempt, when present.
+        frames:            u64                // Number of frames appended so far.
+        isEnded:           bool               // Whether finalization was attempted and frame writes stopped.
+        isFinalized:       bool               // Whether encoder finalization and sink close both succeeded.
+        finalizationError: Swag.Error         // Error from the failed finalization attempt, when present.
     }
 }
 

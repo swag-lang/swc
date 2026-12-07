@@ -24,12 +24,12 @@ struct Dialog
         {
             late buttonBar: *StackLayoutCtrl        // Row of actions at the foot of the body, the primary one rightmost.
             buttons:        Array!{*PushButton}     // Buttons in insertion order.
-            parentSurface:  maybe *Surface               // Surface that owns the modal dialog.
+            parentSurface:  maybe *Surface          // Surface that owns the modal dialog.
             title:          RichString              // Title set as the first line of the body, or empty for none.
             failure:        bool                    // Whether the title reports a failure.
             titleMark:      ThemeIcons              // Status glyph before the title, when present.
             hasTitleMark:   bool                    // Whether the title has a status glyph.
-            leadingControl: maybe *Wnd                   // Quiet control holding the bottom-left slot of the actions.
+            leadingControl: maybe *Wnd              // Quiet control holding the bottom-left slot of the actions.
         }
     }
 

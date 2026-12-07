@@ -7630,8 +7630,8 @@ namespace
             if (frameDerived.contains(baseReg.packed))
                 continue;
 
-            const uint32_t cellBits = getNumBits(firstOps[2].opBits);
-            const uint64_t    cellBytes = cellBits / 8;
+            const uint32_t cellBits  = getNumBits(firstOps[2].opBits);
+            const uint64_t cellBytes = cellBits / 8;
             if (!cellBytes || cellBytes > 8 || cellBits % 8)
                 continue;
             const uint64_t firstOffset  = firstOps[3].valueU64;

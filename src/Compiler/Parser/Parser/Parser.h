@@ -108,10 +108,10 @@ private:
     TokenRef typeOperandEndRef_   = TokenRef::invalid(); // Last token of that operand.
     TokenRef parenTypeInnerRef_   = TokenRef::invalid(); // First token inside the parentheses of the type being parsed.
 
-    bool fwdDeclActive_         = false; // Inside a function declaring #fwd.
-    bool fwdSeenParam_          = false; // The current parameter list contains #fwd.
-    bool legacyGenericParams_   = false; // Reading a generic list written before the declared name.
-    bool fwdStmtTrigger_        = false; // This statement needs a second parse for its #fwd function.
+    bool fwdDeclActive_       = false; // Inside a function declaring #fwd.
+    bool fwdSeenParam_        = false; // The current parameter list contains #fwd.
+    bool legacyGenericParams_ = false; // Reading a generic list written before the declared name.
+    bool fwdStmtTrigger_      = false; // This statement needs a second parse for its #fwd function.
 
     uint32_t fwdReparseDepth_ = 0; // Move replay depth; suppresses duplicate diagnostics.
 

@@ -182,7 +182,7 @@ internal impl ScanScratch
             {
                 let count = deref offset
                 deref offset = total
-                total    += count
+                total        += count
             }
 
             for index in line.count

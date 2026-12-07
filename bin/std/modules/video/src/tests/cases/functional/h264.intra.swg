@@ -773,9 +773,9 @@ func initializeIntraBuffers(expected, actual: [*] u8)
         for direction in 4_u32
         {
             initializeIntraBuffers(expected.buffer, actual.buffer)
-            let dst = actual.buffer + 33
-            let src = expected.buffer + 33
-            let top = dst - IntraTestStride
+            let dst  = actual.buffer + 33
+            let src  = expected.buffer + 33
+            let top  = dst - IntraTestStride
             let left = dst - 1
             for position in 8_s32
             {

@@ -928,7 +928,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         let last   = 2 - first
         for index in 256 * 256
         {
-            let actual = output + index * 4
+            let actual        = output + index * 4
             let expectedPixel = expected.pixels.storage() + index * 4
             Swag.require(actual[0] == expectedPixel[first] and
                          actual[1] == expectedPixel[1] and

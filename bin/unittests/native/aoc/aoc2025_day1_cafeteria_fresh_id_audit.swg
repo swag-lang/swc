@@ -24,7 +24,7 @@ func parseNumber(bytes: [..] const u8, index: *u32)->u32
 
     while deref index < bytes.count and bytes[deref index] >= '0' and bytes[deref index] <= '9'
     {
-        result  = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
+        result      = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
         deref index += 1
     }
 

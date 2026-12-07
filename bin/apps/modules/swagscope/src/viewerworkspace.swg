@@ -562,9 +562,9 @@ impl ViewerWorkspace
             next.views.add({path: deref path})
         }
 
-        next.linked        = next.compared or paths.count > 1 and layout != .SideBySide and .allMedia(ref next)
+        next.linked = next.compared or paths.count > 1 and layout != .SideBySide and .allMedia(ref next)
         deref .scenes.addNew() = #move next
-        .active            = .scenes.count - 1
+        .active     = .scenes.count - 1
 
         if .active == 0 and
            .primary.currentFile.isEmpty() and

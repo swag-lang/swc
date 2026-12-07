@@ -1256,7 +1256,7 @@ namespace
         SmallVector<AstNodeRef> args;
         call.collectArguments(args, sema.ast());
 
-        const AstNodeRef ufcsArg             = resolveUfcsReceiverArg(sema, call.nodeExprRef);
+        const AstNodeRef ufcsArg            = resolveUfcsReceiverArg(sema, call.nodeExprRef);
         const bool       taggedCaseArgument = isTaggedCaseArgument(sema, childRef);
         for (Symbol* sym : symbols)
         {

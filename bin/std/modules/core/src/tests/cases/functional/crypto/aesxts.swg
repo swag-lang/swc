@@ -131,7 +131,7 @@ func aesXtsHexBytes(text: string)->Array!{u8}
     // Cover immediately before, at and after the 432-block wide-key cutoff.
     let key = #stringof("0123456789abcdefghijklmnopqrstuv", "vutsrqponmlkjihgfedcba9876543210")
     let expected6911: Hash.Sha256.Digest = [0x6776F6AB, 0x03DB0375, 0x1A1E73C7, 0x6421BFAC, 0x134A1655, 0x946E2E14, 0xF2CE93EA, 0x469DEE43]
-    var storage6911: [6913] u8
+    var storage6911:  [6913] u8
     storage6911[0]    = 0xA5
     storage6911[6912] = 0x5A
     let data6911 = storage6911[1 until 6912]
@@ -147,10 +147,11 @@ func aesXtsHexBytes(text: string)->Array!{u8}
     {
         Swag.require(data6911[index] == cast(u8, (index * 13 + 7) & 0xFF))
     }
+
     Swag.require(storage6911[0] == 0xA5 and storage6911[6912] == 0x5A)
 
     let expected6912: Hash.Sha256.Digest = [0x4EBBCD90, 0xBDDF2125, 0x5F7FAA30, 0xAD81E866, 0x2392324B, 0xF76A1AA8, 0x7C921F17, 0x0A0CB806]
-    var storage6912: [6914] u8
+    var storage6912:  [6914] u8
     storage6912[0]    = 0xA5
     storage6912[6913] = 0x5A
     let data6912 = storage6912[1 until 6913]
@@ -166,10 +167,11 @@ func aesXtsHexBytes(text: string)->Array!{u8}
     {
         Swag.require(data6912[index] == cast(u8, (index * 13 + 7) & 0xFF))
     }
+
     Swag.require(storage6912[0] == 0xA5 and storage6912[6913] == 0x5A)
 
     let expected6913: Hash.Sha256.Digest = [0xA09C321D, 0x56D5B82C, 0x3CAC4733, 0x943E086F, 0xEA7C6DFF, 0xA619AA23, 0x26559156, 0x5AFAA225]
-    var storage6913: [6915] u8
+    var storage6913:  [6915] u8
     storage6913[0]    = 0xA5
     storage6913[6914] = 0x5A
     let data6913 = storage6913[1 until 6914]
@@ -185,5 +187,6 @@ func aesXtsHexBytes(text: string)->Array!{u8}
     {
         Swag.require(data6913[index] == cast(u8, (index * 13 + 7) & 0xFF))
     }
+
     Swag.require(storage6913[0] == 0xA5 and storage6913[6914] == 0x5A)
 }

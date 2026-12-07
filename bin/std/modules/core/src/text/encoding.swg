@@ -503,16 +503,16 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
                 let supplementary = scalar - 0x10000
                 let high = cast(u16, 0xD800 + (supplementary >> 10))
                 deref target = Swapped ? Math.byteSwap(high) : high
-                target   += 1
-                scalar   = 0xDC00 + (supplementary & 0x3FF)
+                target       += 1
+                scalar       = 0xDC00 + (supplementary & 0x3FF)
             }
         }
 
         let value = cast(Unit, scalar)
         deref target = Swapped ? Math.byteSwap(value) : value
-        target   += 1
-        input    += decoded.eat
-        left     -= decoded.eat
+        target       += 1
+        input        += decoded.eat
+        left         -= decoded.eat
     }
 
     output.count += #sizeof(Unit) * cast(u64, target - start)

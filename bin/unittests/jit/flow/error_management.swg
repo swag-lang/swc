@@ -650,18 +650,18 @@ func notNullMaybePtr(p: *s32)->maybe *s32 => p
 
 func notNullPointerSuccess()->s32
 {
-    var storage: s32   = 91
-    let maybe:   maybe *s32 = notNullMaybePtr(ref storage)
-    let ptr = unwrap maybe
+    var storage:      s32        = 91
+    let maybePointer: maybe *s32 = notNullMaybePtr(ref storage)
+    let ptr = unwrap maybePointer
     #assert(#typeof(ptr) == *s32)
     return deref ptr
 }
 
 func notNullSliceSuccess()->s32
 {
-    var values: [3] s32   = [4, 5, 6]
-    let maybe:  maybe [..] s32 = values
-    let slice = unwrap maybe
+    var values:     [3] s32        = [4, 5, 6]
+    let maybeSlice: maybe [..] s32 = values
+    let slice = unwrap maybeSlice
     #assert(#typeof(slice) == [..] s32)
     return slice[1] + cast(s32, slice.count)
 }

@@ -1077,7 +1077,7 @@ impl OnlineMovie
         let details = try decoder.readAll!{TmdbMovieDetails}(response.body.toSlice())
         defer Memory.delete(details)
         for ref genre in details.genres where not genre.name.isEmpty() and
-                                           not Utf8.contains(.genre.toString(), genre.name.toString())
+                                              not Utf8.contains(.genre.toString(), genre.name.toString())
         {
             if not .genre.isEmpty()
             {

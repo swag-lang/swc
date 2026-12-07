@@ -83,14 +83,14 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
     if neg or forceSign
     {
         deref next = neg ? numberFormat.negativeSign : numberFormat.positiveSign
-        next   += 1
+        next       += 1
     }
 
     let exponent = d.dp - 1
     if exponent < -4 or exponent >= 6
     {
         deref next = d.nd ? d.d[0] : '0'_u8
-        next   += 1
+        next       += 1
         if d.nd > 1
         {
             deref next = numberFormat.decimalSeparator
@@ -105,7 +105,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
         if magnitude >= 100
         {
             deref next = '0'_u8 + cast(u8, magnitude / 100)
-            next   += 1
+            next       += 1
         }
 
         next[0] = '0'_u8 + cast(u8, (magnitude / 10) % 10)
@@ -132,7 +132,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
         if d.nd > point
         {
             deref next = numberFormat.decimalSeparator
-            next   += 1
+            next       += 1
             let leadingZeros = cast(u64, -Math.min(d.dp, 0))
             if leadingZeros
             {
@@ -568,7 +568,7 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
                 var start = StrConv.writeAsciiDecimal(end, integer, false)
                 if neg or forceSign
                 {
-                    start   -= 1
+                    start       -= 1
                     deref start = neg ? numberFormat.negativeSign : numberFormat.positiveSign
                 }
 

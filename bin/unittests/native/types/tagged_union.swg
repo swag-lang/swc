@@ -295,7 +295,7 @@ impl CaseArgumentAccumulator
 }
 
 func caseArgumentKind(_: Value)->s32 => 1
-func caseArgumentKind(_: s32)->s32 => 2
+func caseArgumentKind(_: s32)->s32   => 2
 
 #test
 {

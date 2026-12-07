@@ -36,9 +36,9 @@ struct RecordHud
     shownState:        RecorderState = .Stopped
     shownTargetPause:  bool
     hasShownState:     bool
-    hasCommands:       bool                    // The commands exist; the window is resized before they do.
+    hasCommands:       bool     // The commands exist; the window is resized before they do.
     prepOptions:       Array!{*IconButton}     // Choices shown only before a video starts.
-    qualityButton:     maybe *IconButton            // Video quality, chosen before a video starts.
+    qualityButton:     maybe *IconButton       // Video quality, chosen before a video starts.
 }
 
 impl IWnd for RecordHud

@@ -131,7 +131,7 @@ func parseU64(bytes: [..] const u8, pos: *u32)->u64
     var value: u64
     while deref pos < bytes.count and isDigit(bytes[deref pos])
     {
-        value = value * 10 + cast(u64, (bytes[deref pos] - '0'))
+        value     = value * 10 + cast(u64, (bytes[deref pos] - '0'))
         deref pos += 1
     }
 

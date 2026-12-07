@@ -55,10 +55,10 @@ impl AnnexBScanner
             fail InvalidFormatError{"Annex B stream has an empty network abstraction layer unit"}
         }
 
-        deref unit   = {.start, .payload, boundary.end - .payload}
-        .start   = boundary.end
-        .payload = source.position()
-        .hasNext = boundary.hasCode
+        deref unit = {.start, .payload, boundary.end - .payload}
+        .start     = boundary.end
+        .payload   = source.position()
+        .hasNext   = boundary.hasCode
         return true
     }
 

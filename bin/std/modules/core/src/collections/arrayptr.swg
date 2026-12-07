@@ -45,8 +45,8 @@ impl ArrayPtr
                 }
 
                 let newPtr = Memory.new!{T}(.allocator)
-                deref newPtr  = deref oldPtr
-                buffer[i] = newPtr
+                deref newPtr = deref oldPtr
+                buffer[i]    = newPtr
             }
         }
     }

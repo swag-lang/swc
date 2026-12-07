@@ -164,7 +164,7 @@
 <span class="SFct">#main</span>
 {
     <span class="SKwd">var</span> connection = <span class="SKwd">try</span> <span class="SCst"><a href="#Net_TcpStream">TcpStream</a></span>.<span class="SFct">connect</span>({address: [<span class="SNum">127</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">1</span>], port: <span class="SNum">8080</span>})
-    <span class="SKwd">let</span> request = <span class="SKwd">cast</span>(<span class="SKwd">const</span> [..] <span class="STpe">u8</span>, <span class="SStr">"hello"</span>)
+    <span class="SKwd">let</span> request = <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, <span class="SStr">"hello"</span>)
     <span class="SKwd">var</span> offset = <span class="SNum">0_</span><span class="STpe">u64</span>
     <span class="SLgc">while</span> offset &lt; request.count
     {
@@ -196,7 +196,7 @@
 <span class="SFct">#main</span>
 {
     <span class="SKwd">var</span> peer = <span class="SKwd">try</span> <span class="SCst"><a href="#Net_WebSocket">WebSocket</a></span>.<span class="SFct">connect</span>(<span class="SStr">"example.com"</span>, <span class="SNum">80</span>, <span class="SStr">"/events"</span>)
-    <span class="SKwd">try</span> peer.<span class="SFct">sendFrame</span>(.<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span>, <span class="SKwd">cast</span>(<span class="SKwd">const</span> [..] <span class="STpe">u8</span>, <span class="SStr">"hello"</span>))
+    <span class="SKwd">try</span> peer.<span class="SFct">sendFrame</span>(.<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span>, <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, <span class="SStr">"hello"</span>))
     <span class="SKwd">let</span> frame = <span class="SKwd">try</span> peer.<span class="SFct">receiveFrame</span>()
     <span class="SLgc">if</span> frame.opcode == .<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span> {
         <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(<span class="SKwd">cast</span>(<span class="STpe">string</span>, frame.payload.<span class="SFct">toSlice</span>()))
@@ -309,7 +309,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket_receiveFrom">DatagramSocket.receiveFrom</a></td><td><p>Receives one datagram; oversized messages are truncated to <span class="code-inline">buffer.count</span> bytes.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Net_DatagramSocket_sendTo">DatagramSocket.sendTo</a></td><td><p>Sends one complete datagram. A zero-byte payload is a valid datagram.</p>
+<tr><td class="code-type"><a href="#Net_DatagramSocket_sendTo">DatagramSocket.sendTo</a></td><td><p>Sends one complete datagram. A zero-byte payload is valid.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket_setBroadcast">DatagramSocket.setBroadcast</a></td><td><p>Enables or disables sending IPv4 broadcast datagrams on this socket.</p>
 </td></tr>
@@ -561,12 +561,12 @@
 <section class="api-symbol">
 <div class="api-item api-item-alias"><span id="Net_Http_BodyHandler" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.BodyHandler</span> <a class="api-item-permalink" href="#Net_Http_BodyHandler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/request.swg#L17">src</a></div>
 <p>Receives one response-body chunk and returns whether the transfer should continue.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">BodyHandler</span> = <span class="SKwd">func</span>(context: *<span class="STpe">void</span>?, bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">BodyHandler</span> = <span class="SKwd">func</span>(context: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-alias"><span id="Net_Http_BodyReader" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.BodyReader</span> <a class="api-item-permalink" href="#Net_Http_BodyReader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/request.swg#L20">src</a></div>
 <p>Fills part or all of a request-body chunk and returns its byte count; zero signals end of input.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">BodyReader</span> = <span class="SKwd">func</span>(context: *<span class="STpe">void</span>?, buffer: [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">BodyReader</span> = <span class="SKwd">func</span>(context: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, buffer: [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-alias"><span id="Net_Http_GetOptions" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.GetOptions</span> <a class="api-item-permalink" href="#Net_Http_GetOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/request.swg#L41">src</a></div>
@@ -602,11 +602,11 @@
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Net_Http_RequestOptions_bodyContext" class="code-type">bodyContext</td><td class="code-type">*void?</td><td><p>Borrowed state passed to <span class="code-inline">bodyHandler</span> for this call.</p>
+<tr><td id="Net_Http_RequestOptions_bodyContext" class="code-type">bodyContext</td><td class="code-type">maybe *void</td><td><p>Borrowed state passed to <span class="code-inline">bodyHandler</span> for this call.</p>
 </td></tr>
-<tr><td id="Net_Http_RequestOptions_bodyHandler" class="code-type">bodyHandler</td><td class="code-type">(func(context: *void?, bytes: const [..] u8)-&gt;bool)?</td><td><p>Receives chunks instead of storing the body when supplied.</p>
+<tr><td id="Net_Http_RequestOptions_bodyHandler" class="code-type">bodyHandler</td><td class="code-type">maybe func(context: maybe *void, bytes: [..] const u8)-&gt;bool</td><td><p>Receives chunks instead of storing the body when supplied.</p>
 </td></tr>
-<tr><td id="Net_Http_RequestOptions_bodyReader" class="code-type">bodyReader</td><td class="code-type">(func(context: *void?, buffer: [..] u8)-&gt;u64)?</td><td><p>Supplies request chunks when sending a streamed body.</p>
+<tr><td id="Net_Http_RequestOptions_bodyReader" class="code-type">bodyReader</td><td class="code-type">maybe func(context: maybe *void, buffer: [..] u8)-&gt;u64</td><td><p>Supplies request chunks when sending a streamed body.</p>
 </td></tr>
 <tr><td id="Net_Http_RequestOptions_headers" class="code-type">headers</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Net_Http_Header">Net.Http.Header</a>}</td><td><p>Request headers, whose strings are borrowed for the call.</p>
 </td></tr>
@@ -616,7 +616,7 @@
 </td></tr>
 <tr><td id="Net_Http_RequestOptions_requestBodyLength" class="code-type">requestBodyLength</td><td class="code-type">u64</td><td><p>Exact number of bytes the request body reader will produce.</p>
 </td></tr>
-<tr><td id="Net_Http_RequestOptions_requestContext" class="code-type">requestContext</td><td class="code-type">*void?</td><td><p>Borrowed state passed to <span class="code-inline">bodyReader</span> for this call.</p>
+<tr><td id="Net_Http_RequestOptions_requestContext" class="code-type">requestContext</td><td class="code-type">maybe *void</td><td><p>Borrowed state passed to <span class="code-inline">bodyReader</span> for this call.</p>
 </td></tr>
 <tr><td id="Net_Http_RequestOptions_timeoutMs" class="code-type">timeoutMs</td><td class="code-type">u32</td><td><p>Timeout in milliseconds: per phase on Windows, whole transfer on Linux.</p>
 </td></tr>
@@ -804,7 +804,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket_receiveFrom">receiveFrom</a></td><td><p>Receives one datagram; oversized messages are truncated to <span class="code-inline">buffer.count</span> bytes.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Net_DatagramSocket_sendTo">sendTo</a></td><td><p>Sends one complete datagram. A zero-byte payload is a valid datagram.</p>
+<tr><td class="code-type"><a href="#Net_DatagramSocket_sendTo">sendTo</a></td><td><p>Sends one complete datagram. A zero-byte payload is valid.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket_setBroadcast">setBroadcast</a></td><td><p>Enables or disables sending IPv4 broadcast datagrams on this socket.</p>
 </td></tr>
@@ -1123,7 +1123,7 @@
 </table>
 <h3 id="functions">Functions</h3>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_bind" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.bind</span> <a class="api-item-permalink" href="#Net_DatagramSocket_bind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/udp.win32.swg#L69">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_bind" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.bind</span> <a class="api-item-permalink" href="#Net_DatagramSocket_bind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/udp.win32.swg#L77">src</a></div>
 <p>Binds an IPv4 or IPv6 endpoint and returns an owned socket.</p>
 <p>A port of zero selects an available port, which <a href="#Net_DatagramSocket_localAddress">Net.DatagramSocket.localAddress</a> returns.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bind</span>(endpoint: <span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span>)-&gt;<span class="SCst"><a href="#Net_DatagramSocket">DatagramSocket</a></span> <span class="SKwd">fail</span></span></div>
@@ -1131,7 +1131,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bind</span>(endpoint: <span class="SCst"><a href="#Net_Endpoint">Endpoint</a></span>)-&gt;<span class="SCst"><a href="#Net_DatagramSocket">DatagramSocket</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.close</span> <a class="api-item-permalink" href="#Net_DatagramSocket_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L54">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.close</span> <a class="api-item-permalink" href="#Net_DatagramSocket_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L78">src</a></div>
 <p>Closes the socket; repeated calls do nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
@@ -1141,49 +1141,60 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isOpen</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_joinMulticast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.joinMulticast</span> <a class="api-item-permalink" href="#Net_DatagramSocket_joinMulticast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L46">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_joinMulticast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.joinMulticast</span> <a class="api-item-permalink" href="#Net_DatagramSocket_joinMulticast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L52">src</a></div>
 <p>Joins an IPv4 or IPv6 multicast group on the selected local interface. Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed or the group or interface is invalid, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system rejects the membership change.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">joinMulticast</span>(group: <span class="SCst"><a href="#Net_IpAddress">IpAddress</a></span>, options: <span class="SCst"><a href="#Net_MulticastOptions">MulticastOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 <p>Joins an IPv4 or IPv6 multicast group on the selected local interface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">joinMulticast</span>(group: <span class="SCst"><a href="#Net_IpAddress">IpAddress</a></span>, options: <span class="SCst"><a href="#Net_MulticastOptions">MulticastOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_leaveMulticast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.leaveMulticast</span> <a class="api-item-permalink" href="#Net_DatagramSocket_leaveMulticast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L51">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_leaveMulticast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.leaveMulticast</span> <a class="api-item-permalink" href="#Net_DatagramSocket_leaveMulticast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L57">src</a></div>
 <p>Leaves a multicast group previously joined with the same address and interface. Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed or the group or interface is invalid, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system rejects the membership change.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">leaveMulticast</span>(group: <span class="SCst"><a href="#Net_IpAddress">IpAddress</a></span>, options: <span class="SCst"><a href="#Net_MulticastOptions">MulticastOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 <p>Leaves a multicast group previously joined with the same address and interface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">leaveMulticast</span>(group: <span class="SCst"><a href="#Net_IpAddress">IpAddress</a></span>, options: <span class="SCst"><a href="#Net_MulticastOptions">MulticastOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_localAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.localAddress</span> <a class="api-item-permalink" href="#Net_DatagramSocket_localAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/udp.win32.swg#L97">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_localAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.localAddress</span> <a class="api-item-permalink" href="#Net_DatagramSocket_localAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L63">src</a></div>
+<p>Returns the bound IPv4 or IPv6 address and port.</p>
+<p>Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system cannot read the local address.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">localAddress</span>()-&gt;<span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span> <span class="SKwd">fail</span></span></div>
 <p>Returns the bound IPv4 or IPv6 address and port.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">localAddress</span>()-&gt;<span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.opDrop</span> <a class="api-item-permalink" href="#Net_DatagramSocket_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L64">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.opDrop</span> <a class="api-item-permalink" href="#Net_DatagramSocket_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L88">src</a></div>
 <p>Closes the socket when this owner is dropped.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_receiveFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.receiveFrom</span> <a class="api-item-permalink" href="#Net_DatagramSocket_receiveFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/udp.win32.swg#L141">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_receiveFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.receiveFrom</span> <a class="api-item-permalink" href="#Net_DatagramSocket_receiveFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L75">src</a></div>
+<p>Receives one datagram; oversized messages are truncated to <span class="code-inline">buffer.count</span> bytes.</p>
+<p>Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system cannot receive a datagram.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">receiveFrom</span>(buffer: [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Net_Datagram">Datagram</a></span> <span class="SKwd">fail</span></span></div>
 <p>Receives one datagram; oversized messages are truncated to <span class="code-inline">buffer.count</span> bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">receiveFrom</span>(buffer: [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Net_Datagram">Datagram</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_sendTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.sendTo</span> <a class="api-item-permalink" href="#Net_DatagramSocket_sendTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/udp.win32.swg#L111">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_sendTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.sendTo</span> <a class="api-item-permalink" href="#Net_DatagramSocket_sendTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L69">src</a></div>
+<p>Sends one complete datagram. A zero-byte payload is valid.</p>
+<p>Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed or the endpoint is invalid, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system cannot send the datagram.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">sendTo</span>(endpoint: <span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span>, bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 <p>Sends one complete datagram. A zero-byte payload is a valid datagram.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">sendTo</span>(endpoint: <span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span>, bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">sendTo</span>(endpoint: <span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span>, bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_setBroadcast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.setBroadcast</span> <a class="api-item-permalink" href="#Net_DatagramSocket_setBroadcast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L38">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_setBroadcast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.setBroadcast</span> <a class="api-item-permalink" href="#Net_DatagramSocket_setBroadcast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L41">src</a></div>
 <p>Enables or disables sending IPv4 broadcast datagrams on this socket.</p>
+<p>Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system rejects the setting.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setBroadcast</span>(enabled: <span class="STpe">bool</span>) <span class="SKwd">fail</span></span></div>
 <p>Enables or disables sending IPv4 broadcast datagrams on this socket.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setBroadcast</span>(enabled: <span class="STpe">bool</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_DatagramSocket_setReadTimeout" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.setReadTimeout</span> <a class="api-item-permalink" href="#Net_DatagramSocket_setReadTimeout" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L41">src</a></div>
+<div class="api-item api-item-func"><span id="Net_DatagramSocket_setReadTimeout" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.setReadTimeout</span> <a class="api-item-permalink" href="#Net_DatagramSocket_setReadTimeout" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/datagramsocket.swg#L47">src</a></div>
 <p>Sets the maximum blocking receive time in milliseconds; zero disables the timeout.</p>
+<p>Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the socket is closed, or <a href="#Net_NetworkError">Net.NetworkError</a> when the system rejects the setting.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setReadTimeout</span>(timeoutMs: <span class="STpe">u32</span>) <span class="SKwd">fail</span></span></div>
 <p>Sets the maximum blocking receive time in milliseconds; zero disables the timeout.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setReadTimeout</span>(timeoutMs: <span class="STpe">u32</span>) <span class="SKwd">fail</span></span></div>
@@ -1244,18 +1255,18 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isIPv6</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_Server_accept" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.accept</span> <a class="api-item-permalink" href="#Net_Http_Server_accept" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L165">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_Server_accept" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.accept</span> <a class="api-item-permalink" href="#Net_Http_Server_accept" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L166">src</a></div>
 <p>Blocks until a peer connects and returns an independently owned connection.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">accept</span>()-&gt;<span class="SCst"><a href="#Net_Http_ServerConnection">ServerConnection</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_Server_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.close</span> <a class="api-item-permalink" href="#Net_Http_Server_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L162">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_Server_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.close</span> <a class="api-item-permalink" href="#Net_Http_Server_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L163">src</a></div>
 <p>Closes the listener; connections already accepted remain owned by callers.</p>
 <p>A call to <span class="code-inline">accept</span> already blocked on another thread is not guaranteed to wake. Coordinate shutdown with accept callers before closing the server.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_Server_listen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.listen</span> <a class="api-item-permalink" href="#Net_Http_Server_listen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L138">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_Server_listen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.listen</span> <a class="api-item-permalink" href="#Net_Http_Server_listen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L139">src</a></div>
 <p>Binds a blocking HTTP listener for IPv4 or IPv6 requests.</p>
 <p>Connections serve one request by default. A larger request limit requires a nonzero <span class="code-inline">idleTimeoutMs</span>, which bounds each blocking read while parsing requests.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">listen</span>(endpoint: <span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span>, options: <span class="SCst"><a href="#Net_Http_ServerOptions">ServerOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Net_Http_Server">Server</a></span> <span class="SKwd">fail</span></span></div>
@@ -1263,49 +1274,51 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">listen</span>(endpoint: <span class="SCst"><a href="#Net_Endpoint">Endpoint</a></span>, options: <span class="SCst"><a href="#Net_Http_ServerOptions">ServerOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Net_Http_Server">Server</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_Server_localAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.localAddress</span> <a class="api-item-permalink" href="#Net_Http_Server_localAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L156">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_Server_localAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.localAddress</span> <a class="api-item-permalink" href="#Net_Http_Server_localAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L157">src</a></div>
 <p>Returns the bound local IPv4 or IPv6 address and port.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">localAddress</span>()-&gt;<span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_beginChunkedResponse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.beginChunkedResponse</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_beginChunkedResponse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L632">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_beginChunkedResponse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.beginChunkedResponse</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_beginChunkedResponse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L656">src</a></div>
 <p>Starts a chunked response for a body whose length is not known in advance.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginChunkedResponse</span>(status: <span class="STpe">u32</span>, headers: <span class="SKwd">const</span> [..] <span class="SCst"><a href="#Net_Http_Header">Header</a></span> = []) <span class="SKwd">fail</span></span></div>
+<p>Chunked responses are not available for HEAD requests or status 204, 205, or 304. These responses have no body on the wire; use <a href="#Net_Http_ServerConnection_respond">Net.Http.ServerConnection.respond</a> instead.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginChunkedResponse</span>(status: <span class="STpe">u32</span>, headers: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Net_Http_Header">Header</a></span> = []) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.close</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L180">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.close</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L181">src</a></div>
 <p>Closes the connection; repeated calls do nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_finishResponse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.finishResponse</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_finishResponse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L676">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_finishResponse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.finishResponse</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_finishResponse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L700">src</a></div>
 <p>Completes the chunked response and applies the connection policy.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finishResponse</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.opDrop</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L183">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.opDrop</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L184">src</a></div>
 <p>Closes the connection when this owner is dropped.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_readRequest" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.readRequest</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_readRequest" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L337">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_readRequest" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.readRequest</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_readRequest" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L338">src</a></div>
 <p>Reads and validates one bounded request, including Content-Length and chunked bodies.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">readRequest</span>()-&gt;<span class="SCst"><a href="#Net_Http_ServerRequest">ServerRequest</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_respond" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.respond</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_respond" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L624">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_respond" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.respond</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_respond" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L636">src</a></div>
 <p>Writes a complete response with a known body length and applies the connection policy.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">respond</span>(status: <span class="STpe">u32</span>, body: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, headers: <span class="SKwd">const</span> [..] <span class="SCst"><a href="#Net_Http_Header">Header</a></span> = []) <span class="SKwd">fail</span></span></div>
+<p>A HEAD response sends no body and reports the supplied body's length. Status 204 and 205 require an empty body; 204 omits Content-Length. A 304 response sends no body and may report the supplied representation's length. Non-empty bodies for status 204 or 205 fail with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">respond</span>(status: <span class="STpe">u32</span>, body: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, headers: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Net_Http_Header">Header</a></span> = []) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_upgradeWebSocket" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.upgradeWebSocket</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_upgradeWebSocket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L638">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_upgradeWebSocket" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.upgradeWebSocket</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_upgradeWebSocket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L662">src</a></div>
 <p>Completes an RFC 6455 upgrade and transfers this connection to a WebSocket owner.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">upgradeWebSocket</span>(request: <span class="SCst"><a href="#Net_Http_ServerRequest">ServerRequest</a></span>, options: <span class="SCst"><a href="#Net_WebSocketOptions">WebSocketOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Net_WebSocket">WebSocket</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_writeBody" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.writeBody</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_writeBody" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L657">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_ServerConnection_writeBody" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ServerConnection.writeBody</span> <a class="api-item-permalink" href="#Net_Http_ServerConnection_writeBody" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/http/server.swg#L681">src</a></div>
 <p>Writes one chunk of a response started by <a href="#Net_Http_ServerConnection_beginChunkedResponse">Net.Http.ServerConnection.beginChunkedResponse</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeBody</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>) <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeBody</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_TcpListener_accept" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TcpListener.accept</span> <a class="api-item-permalink" href="#Net_TcpListener_accept" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/tcp.win32.swg#L281">src</a></div>
@@ -1420,25 +1433,25 @@
 <div class="api-item api-item-func"><span id="Net_TcpStream_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TcpStream.write</span> <a class="api-item-permalink" href="#Net_TcpStream_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/tcp.win32.swg#L174">src</a></div>
 <p>Writes up to <span class="code-inline">buffer.count</span> bytes and returns the amount accepted by the host.</p>
 <p>Fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a> when the stream is not open.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">write</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">write</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_TcpStream_writeAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TcpStream.writeAll</span> <a class="api-item-permalink" href="#Net_TcpStream_writeAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/tcpstream.swg#L56">src</a></div>
 <p>Writes all bytes, retrying partial writes.</p>
 <p>Returns zero for an empty buffer; a write that makes no progress fails with <a href="#Net_NetworkError">Net.NetworkError</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeAll</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeAll</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Url_decodeComponent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.decodeComponent</span> <a class="api-item-permalink" href="#Net_Url_decodeComponent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/url.swg#L382">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Url_decodeComponent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.decodeComponent</span> <a class="api-item-permalink" href="#Net_Url_decodeComponent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/url.swg#L393">src</a></div>
 <p>Decodes percent escapes in one URL component into its original bytes.</p>
 <p><span class="code-inline">+</span> remains <span class="code-inline">+</span>. A truncated escape or a non-hexadecimal digit fails; unescaped bytes are copied without interpreting or validating UTF-8.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeComponent</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Url_encodeComponent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.encodeComponent</span> <a class="api-item-permalink" href="#Net_Url_encodeComponent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/url.swg#L351">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Url_encodeComponent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.encodeComponent</span> <a class="api-item-permalink" href="#Net_Url_encodeComponent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/url.swg#L362">src</a></div>
 <p>Percent-encodes bytes for one URL component using the RFC 3986 unreserved alphabet.</p>
 <p>UTF-8 text is encoded byte by byte. Spaces become <span class="code-inline">%20</span>, not <span class="code-inline">+</span>; separators such as <span class="code-inline">&amp;</span>, <span class="code-inline">=</span>, <span class="code-inline">/</span> and <span class="code-inline">%</span> are encoded so the result can be inserted as one query value or path segment.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeComponent</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeComponent</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_Url_parseHttp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.parseHttp</span> <a class="api-item-permalink" href="#Net_Url_parseHttp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/url.swg#L27">src</a></div>
@@ -1479,11 +1492,11 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_WebSocket_sendFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WebSocket.sendFrame</span> <a class="api-item-permalink" href="#Net_WebSocket_sendFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/net/src/websocket.swg#L323">src</a></div>
 <p>Sends one frame, applying the client mask required by RFC 6455.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">sendFrame</span>(opcode: <span class="SCst"><a href="#Net_WebSocketOpcode">WebSocketOpcode</a></span>, payload: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, final: <span class="STpe">bool</span> = <span class="SKwd">true</span>) <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">sendFrame</span>(opcode: <span class="SCst"><a href="#Net_WebSocketOpcode">WebSocketOpcode</a></span>, payload: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, final: <span class="STpe">bool</span> = <span class="SKwd">true</span>) <span class="SKwd">fail</span></span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
 </footer>
 </section>
 </main>
@@ -1846,7 +1859,7 @@
 "f|Net.DatagramSocket.localAddress|Net_DatagramSocket_localAddress|Returns the bound IPv4 or IPv6 address and port.",
 "f|Net.DatagramSocket.opDrop|Net_DatagramSocket_opDrop|Closes the socket when this owner is dropped.",
 "f|Net.DatagramSocket.receiveFrom|Net_DatagramSocket_receiveFrom|Receives one datagram; oversized messages are truncated to buffer.count bytes.",
-"f|Net.DatagramSocket.sendTo|Net_DatagramSocket_sendTo|Sends one complete datagram. A zero-byte payload is a valid datagram.",
+"f|Net.DatagramSocket.sendTo|Net_DatagramSocket_sendTo|Sends one complete datagram. A zero-byte payload is valid.",
 "f|Net.DatagramSocket.setBroadcast|Net_DatagramSocket_setBroadcast|Enables or disables sending IPv4 broadcast datagrams on this socket.",
 "f|Net.DatagramSocket.setReadTimeout|Net_DatagramSocket_setReadTimeout|Sets the maximum blocking receive time in milliseconds; zero disables the timeout.",
 "f|Net.Dns.resolve|Net_Dns_resolve|Resolves a host synchronously, preserving the operating-system address order.",

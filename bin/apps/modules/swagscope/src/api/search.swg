@@ -123,16 +123,16 @@ struct SearchApi
 {
     public
     {
-        revealMatch:        maybe RevealSearchMatch             // Makes one host-selected match visible.
-        matchBounds:        maybe SearchMatchBounds             // Reports the revealed match geometry.
-        clear:              maybe ClearSearch                   // Removes the current match presentation.
-        collectMatches:     maybe CollectSearchMatches          // Replaces host file scanning with viewer search.
-        filter:             maybe ApplySearchFilter             // Reuses the shared query as a viewer-owned visibility filter.
-        describe:           maybe DescribeSearch                // Supplies localized query presentation.
-        prepare:            maybe PrepareSearch                 // Validates a streamed-file query before scanning.
-        collectFileMatches: maybe CollectFileMatches            // Scans one host-owned streamed source window.
-        useMatches:         maybe UseSearchMatches              // Borrows the active host result index.
-        explainSearch:      maybe ExplainSearch                 // Says what a complete search could not read, when the viewer knows.
+        revealMatch:        maybe RevealSearchMatch           // Makes one host-selected match visible.
+        matchBounds:        maybe SearchMatchBounds           // Reports the revealed match geometry.
+        clear:              maybe ClearSearch                 // Removes the current match presentation.
+        collectMatches:     maybe CollectSearchMatches        // Replaces host file scanning with viewer search.
+        filter:             maybe ApplySearchFilter           // Reuses the shared query as a viewer-owned visibility filter.
+        describe:           maybe DescribeSearch              // Supplies localized query presentation.
+        prepare:            maybe PrepareSearch               // Validates a streamed-file query before scanning.
+        collectFileMatches: maybe CollectFileMatches          // Scans one host-owned streamed source window.
+        useMatches:         maybe UseSearchMatches            // Borrows the active host result index.
+        explainSearch:      maybe ExplainSearch               // Says what a complete search could not read, when the viewer knows.
         fileEncoding:       maybe func||()->Text.Encoding     // Active decoder when the host starts a text search; defaults to UTF-8.
     }
 }
@@ -179,23 +179,64 @@ func collectTextMatches(source: string, matcher: *Text.NameMatcher, major, minor
     }
 }
 
-// Finds matches in decoded text and maps their ordered spans back to the original file bytes.
-internal func collectEncodedMatches(bytes, query: string, encoding: Text.Encoding, options: SearchOptions, baseOffset: u64, result: *Array!{SearchMatch})
+// Finds stable matches in one text window, returning the first unsearched file offset.
+internal func collectFileTextMatches(bytes, query: string, encoding: Text.Encoding, options: SearchOptions, baseOffset, firstOffset, stableEnd: u64, result: *Array!{SearchMatch})->u64
 {
-    let text  = Text.decode(cast([..] const u8, bytes), encoding)
-    let first = result.count
-    collectTextMatches(text, query, options, 0, 0, 0, result)
-    var decoded, source: u64
-    for ref match in result.toSlice()[first to]
+    var decoded: String
+    var text = bytes
+    if encoding != .Utf8
     {
-        let begin = match.offset
-        let end   = begin + match.length
-        source       += sourceByteCount(text.toString()[decoded until begin], encoding)
-        match.offset = baseOffset + source
-        match.length = sourceByteCount(text.toString()[begin until end], encoding)
-        source       += match.length
-        decoded      = end
+        decoded = Text.decode(cast([..] const u8, bytes), encoding)
+        text    = decoded
     }
+
+    // Keep the carried prefix for boundary checks, but begin matching where the preceding
+    // read stopped so repeated literals keep the same phase across reads.
+    let start = decodedTextOffset(text, firstOffset - baseOffset, encoding)
+    var rules = options
+    rules.wholeWord = false
+    var matcher = catch createNameMatcher(query, rules)
+    {
+        return stableEnd
+    }
+
+    var decodedOffset = start
+    var sourceOffset  = firstOffset
+    for span in matcher.findAll(text[start to])
+    {
+        let begin = start + span.start
+        let end   = begin + span.length
+        let at    = sourceOffset + sourceByteCount(text[decodedOffset until begin], encoding)
+        if at >= stableEnd
+        {
+            break
+        }
+
+        let length = sourceByteCount(text[begin until end], encoding)
+        if not options.wholeWord or isWholeWordMatch(text, begin, span.length)
+        {
+            result.add({offset: at, length: length})
+        }
+
+        sourceOffset  = at + length
+        decodedOffset = end
+    }
+
+    return Math.max(stableEnd, sourceOffset)
+}
+
+// Reads the matched wording for a rendered view. The query may be a pattern rather than text.
+internal func readMatchText(fileName: string, match: SearchMatch)->String fail
+{
+    var stream = try File.openReadLive(fileName)
+    var bytes: Array!{u8}
+    bytes.resize(match.length)
+    if not try stream.readExactAt(match.offset, bytes.toSlice())
+    {
+        return {}
+    }
+
+    return String.from(cast(string, bytes.toSlice()))
 }
 
 // Reports whether a non-empty regular-expression query can be compiled.
@@ -241,20 +282,7 @@ func highlightRichEditMatch(editor: *RichEditCtrl, source: string, start, length
             }
 
             scan += eat
-            if c == '\r'
-            {
-                continue
-            }
-
-            if c == '\n'
-            {
-                result.lineIndex     += 1
-                result.charPosInLine = 0
-            }
-            else
-            {
-                result.charPosInLine += 1
-            }
+            advanceSourceCursor(ref result, c)
         }
 
         return result
@@ -265,6 +293,87 @@ func highlightRichEditMatch(editor: *RichEditCtrl, source: string, start, length
     editor.setSelection(editor.cursorFromLogicalPosition(first.lineIndex, first.charPosInLine), editor.cursorFromLogicalPosition(last.lineIndex, last.charPosInLine))
     editor.ensureCaretIsVisible(center: true)
     editor.invalidate()
+}
+
+private func advanceSourceCursor(cursor: *RichEditCursor, c: rune)
+{
+    if c == '\n'
+    {
+        cursor.lineIndex     += 1
+        cursor.charPosInLine = 0
+    }
+    else if c != '\r'
+    {
+        cursor.charPosInLine += 1
+    }
+}
+
+// Selects the first occurrence already on screen, without queuing a caret scroll.
+internal func selectVisibleSourceMatch(editor: *RichEditCtrl, text: string, encoding: Text.Encoding, residentStart, residentEnd: u64, matches: [..] const SearchMatch)->u64
+{
+    let scroll     = editor.scrollPosition()
+    let view       = editor.paddedClientRect()
+    let top        = editor.cursorAt(scroll)
+    var fileOffset = residentStart
+    var decoded: u64
+    var cursor:  RichEditCursor
+    for match, index in matches where match.offset >= residentStart
+    {
+        if match.offset >= residentEnd
+        {
+            break
+        }
+
+        while fileOffset < match.offset and decoded < text.count
+        {
+            let runeText = Utf8.decodeRune(text[decoded to])
+            if not runeText.eat
+            {
+                return Swag.U64.Max
+            }
+
+            decoded    += runeText.eat
+            fileOffset += sourceRuneWidth(runeText.c, runeText.eat, encoding)
+            advanceSourceCursor(ref cursor, runeText.c)
+        }
+
+        if fileOffset != match.offset or decoded >= text.count
+        {
+            break
+        }
+
+        let first = editor.cursorFromLogicalPosition(cursor.lineIndex, cursor.charPosInLine)
+        if first.lineIndex < top.lineIndex or (first.lineIndex == top.lineIndex and first.charPosInLine < top.charPosInLine)
+        {
+            continue
+        }
+
+        let point = editor.cursorDisplayPosition(first)
+        if point.y - editor.lineHeight() >= scroll.y + view.height
+        {
+            break
+        }
+
+        if point.y > scroll.y and
+           point.x >= scroll.x and
+           point.x < scroll.x + view.width and
+           match.length <= residentEnd - match.offset
+        {
+            let length  = decodedTextOffset(text[decoded to], match.length, encoding)
+            let matched = text[decoded until decoded + length]
+            var last    = cursor
+            Utf8.visitRunes(matched)
+            {
+                advanceSourceCursor(ref last, c)
+            }
+
+            editor.setSelection(first, editor.cursorFromLogicalPosition(last.lineIndex, last.charPosInLine))
+            editor.invalidate()
+            return index
+        }
+    }
+
+    return Swag.U64.Max
 }
 
 // Reports the visible selection of a rich editor in surface coordinates.
@@ -322,6 +431,21 @@ func listCellMatchBounds(list: *ListCtrl, index: u32, column: u32, text: string,
 
     deref result = list.listView.localToSurface(local)
     return not result.isEmpty()
+}
+
+// A row can already be visible while the column containing its match is scrolled out.
+internal func revealListSearchBounds(list: *ListCtrl, bounds: Math.Rectangle)
+{
+    let view   = list.listView.surfaceRect()
+    let scroll = list.scrollWnd.scrollPosition()
+    if bounds.x < view.x
+    {
+        list.scrollWnd.setScrollPos(scroll.x + bounds.x - view.x, scroll.y)
+    }
+    else if bounds.right() > view.right()
+    {
+        list.scrollWnd.setScrollPos(scroll.x + bounds.right() - view.right(), scroll.y)
+    }
 }
 
 // Returns the search hooks of a viewer that holds its whole text.

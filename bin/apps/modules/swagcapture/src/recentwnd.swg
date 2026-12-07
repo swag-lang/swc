@@ -297,7 +297,9 @@ impl IWnd for RecentView
                 let size = Math.min(.themeMetrics().spinner_Size, rect.height)
                 .loadingSpinner.setPosition(rect.horzCenter() - size * 0.5,
                                             rect.vertCenter() - size * 0.5,
-                                            size, size, computeLayout: false)
+                                            size,
+                                            size,
+                                            computeLayout: false)
                 loading = true
             }
 
@@ -828,7 +830,7 @@ impl RecentWnd
             with .recentView.loadingSpinner = Spinner.create(.recentView)
             {
                 .backgroundStyle = .Transparent
-                .enable(false) // Clicks belong to the thumbnail under the spinner.
+                .enable(false)     // Clicks belong to the thumbnail under the spinner.
                 .hide()
             }
         }

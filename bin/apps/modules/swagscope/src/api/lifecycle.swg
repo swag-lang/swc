@@ -61,9 +61,9 @@ func loadLifecycle!{T}(view: *T)->LifecycleApi
 // polls.
 struct BackgroundOperation
 {
-    task:    Swag.Task     // The scheduled work; borrowed by the runtime until it completes.
-    started: bool          // Whether the runtime owns this operation, or its result is not collected yet.
-    owner:   maybe *Wnd         // The window waiting for the end of the work; null when nobody waits for it.
+    task:    Swag.Task      // The scheduled work; borrowed by the runtime until it completes.
+    started: bool           // Whether the runtime owns this operation, or its result is not collected yet.
+    owner:   maybe *Wnd     // The window waiting for the end of the work; null when nobody waits for it.
 }
 
 impl BackgroundOperation
@@ -133,7 +133,7 @@ struct BackgroundLoad!{T}
 {
     task:      Swag.Task!{T}     // The scheduled work and its outcome.
     started:   bool              // Whether the runtime owns this load, or its result is not collected yet.
-    owner:     maybe *Wnd             // The window waiting for the end of the load; null when nobody waits for it.
+    owner:     maybe *Wnd        // The window waiting for the end of the load; null when nobody waits for it.
     retiring:  bool              // Whether the owner has requested cancellation and will discard the outcome.
     fileName:  String
     late load: func(string)->T fail

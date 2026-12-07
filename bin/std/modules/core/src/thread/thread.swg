@@ -39,7 +39,7 @@ struct Thread
         userLambda: maybe func||(*const Thread)     // Body the thread runs; it receives a pointer to this value.
 
         context:   Swag.Context     // Inherited settings with thread-owned temporary and error storage.
-        userParam: maybe *void           // Caller data the body can read back.
+        userParam: maybe *void      // Caller data the body can read back.
 
         priority = ThreadPriority.Normal     // Current scheduling priority.
         requestEnd: Swag.AtomicFlag          // Cooperative stop flag; the body polls it with [[Swag.AtomicFlag.isRaised]].

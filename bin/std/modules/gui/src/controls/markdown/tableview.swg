@@ -196,7 +196,7 @@ impl TableView
         for ref column in .columnWidths
         {
             deref column = Math.max(deref column, MinColumnWidth)
-            total    += deref column
+            total        += deref column
         }
 
         if total > width

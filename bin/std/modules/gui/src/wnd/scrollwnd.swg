@@ -80,10 +80,10 @@ public struct ScrollWnd
     grabbingPos: Math.Point     // Pointer position at the last step of a middle-button pan.
 
     // Hover follows each gutter independently. An explicit reveal can also raise both bars.
-    barPresence:   f32         // Presence requested by revealScrollBars.
+    barPresence:   f32     // Presence requested by revealScrollBars.
     restTimer:     maybe *Timer     // Pending fade after an explicit reveal.
-    barExpansionV: f32         // Animated extra thickness of the vertical bar.
-    barExpansionH: f32         // Animated extra thickness of the horizontal bar.
+    barExpansionV: f32     // Animated extra thickness of the vertical bar.
+    barExpansionH: f32     // Animated extra thickness of the horizontal bar.
 }
 
 public impl IWnd for ScrollWnd

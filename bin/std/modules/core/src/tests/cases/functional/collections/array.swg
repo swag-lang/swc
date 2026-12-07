@@ -153,7 +153,7 @@ func storedFwdArrayPlaneMatches(value: *const FwdArrayPlane, width, height: u32)
     var reserved: Array!{FwdArrayPlane}
     reserved.reserve(3)
 
-    var copied: Array!{FwdArrayPlane}
+    var copied:  Array!{FwdArrayPlane}
     var growing: Array!{FwdArrayPlane}
     for index in 3
     {

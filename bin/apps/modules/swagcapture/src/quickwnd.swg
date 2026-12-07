@@ -587,7 +587,7 @@ struct QuickWnd
     currentStyle: maybe *QuickStyle
     moreButton:   maybe *QuickButton     // The chip opening every preset, in the row of the tool.
     allPresets:   maybe *Wnd             // The cells of every preset, while the popover "•••" opens is up.
-    keyCell:      u64               // The chip of the row the keys stand on, among those shown; past the end while the row does not hold the keyboard.
+    keyCell:      u64                    // The chip of the row the keys stand on, among those shown; past the end while the row does not hold the keyboard.
 }
 
 impl IWnd for QuickWnd

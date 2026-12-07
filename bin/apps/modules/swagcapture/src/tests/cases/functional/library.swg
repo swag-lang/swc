@@ -68,7 +68,7 @@ impl IAllocator for LibraryRejectAllocator
     f.setup()
     defer f.shutdown()
     f.gui.surfaceWnd.view = f.main
-    f.main.libWnd = LibraryWnd.create(f.main)
+    f.main.libWnd         = LibraryWnd.create(f.main)
     let lib = f.main.libWnd
     lib.setPosition({0, 0, 520, 420})
     lib.applyLayout()
@@ -103,6 +103,7 @@ impl IAllocator for LibraryRejectAllocator
     {
         item.visible = false
     }
+
     view.position.height = 0
     expect view.startLoading()
     visible = 0
@@ -110,6 +111,7 @@ impl IAllocator for LibraryRejectAllocator
     {
         visible += 1
     }
+
     Swag.require(visible == LibraryInitialVisibleItems)
 }
 

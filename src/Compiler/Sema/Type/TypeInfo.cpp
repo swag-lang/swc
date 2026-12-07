@@ -947,7 +947,6 @@ namespace
             default:
                 SWC_UNREACHABLE();
         }
-
     }
 }
 

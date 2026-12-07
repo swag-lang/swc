@@ -8,9 +8,9 @@ func itoaCopy(result: [*] u8, value: s64)->[*] u8
     for
     {
         let tmpValue = orgValue
-        orgValue /= 10
-        deref ptr    = conv[35 + (tmpValue - (orgValue * 10))]
-        ptr      += 1
+        orgValue  /= 10
+        deref ptr = conv[35 + (tmpValue - (orgValue * 10))]
+        ptr       += 1
         if not orgValue
         {
             break
@@ -20,21 +20,21 @@ func itoaCopy(result: [*] u8, value: s64)->[*] u8
     if value < 0
     {
         deref ptr = '-'
-        ptr   += 1
+        ptr       += 1
     }
 
     let retVal = ptr
     deref ptr = 0
-    ptr   -= 1
+    ptr       -= 1
 
     var ptr1 = result
     while ptr1 < ptr
     {
         let tmpChar = deref ptr
         deref ptr  = deref ptr1
-        ptr    -= 1
+        ptr        -= 1
         deref ptr1 = tmpChar
-        ptr1   += 1
+        ptr1       += 1
     }
 
     return retVal

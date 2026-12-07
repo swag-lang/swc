@@ -62,7 +62,7 @@ func parseS32(bytes: [..] const u8, pos: *u32)->s32
     var neg = false
     if deref pos < bytes.count and bytes[deref pos] == '-'
     {
-        neg   = true
+        neg       = true
         deref pos += 1
     }
 
@@ -78,7 +78,7 @@ func parseS32(bytes: [..] const u8, pos: *u32)->s32
         {
             break
         }
-        val   = val * 10 + cast(s32, (ch - '0'))
+        val       = val * 10 + cast(s32, (ch - '0'))
         deref pos += 1
     }
 

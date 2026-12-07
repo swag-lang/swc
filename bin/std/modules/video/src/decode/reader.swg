@@ -161,9 +161,9 @@ struct Reader
 {
     internal
     {
-        source:            ByteSource                      // Bytes of the encoded stream.
-        info:              StreamInfo                      // What the decoder reported when opening.
-        format:            StreamFormat                    // Format claimed by the selected decoder.
+        source:            ByteSource                           // Bytes of the encoded stream.
+        info:              StreamInfo                           // What the decoder reported when opening.
+        format:            StreamFormat                         // Format claimed by the selected decoder.
         decoder:           maybe IDecoder                       // Decoder instance owned by this reader.
         audioDecoder:      maybe IAudioDecoder                  // Optional sound-track capability.
         subtitleDecoder:   maybe ISubtitleDecoder               // Optional timed-text capability.

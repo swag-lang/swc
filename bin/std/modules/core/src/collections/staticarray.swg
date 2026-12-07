@@ -487,7 +487,7 @@ impl StaticArray
             for index in sliceCount
             {
                 deref destPtr = #nodrop vals[index]
-                destPtr   += 1
+                destPtr       += 1
             }
         }
         else

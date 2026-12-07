@@ -43,8 +43,8 @@ struct InfoBar
     }
 
     timer:      maybe *Timer     // Active auto-dismiss timer.
-    ground:     Color       // Tinted ground of the current kind, painted on the control corner.
-    dismissing: bool        // Whether the bar is leaving: its words fade, then its height closes.
+    ground:     Color            // Tinted ground of the current kind, painted on the control corner.
+    dismissing: bool             // Whether the bar is leaving: its words fade, then its height closes.
 }
 
 impl IWnd for InfoBar

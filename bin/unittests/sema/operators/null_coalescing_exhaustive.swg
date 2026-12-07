@@ -25,7 +25,7 @@ const StrictHandleResolved = cast(OrelseStrictHandle, null) orelse StrictHandleF
 #assert(StrictHandleResolved == StrictHandleFallback)
 
 const NullableTypeInfo: maybe typeinfo = null
-const TypeInfoFallback: typeinfo  = s32
+const TypeInfoFallback: typeinfo       = s32
 const TypeInfoResolved = NullableTypeInfo orelse TypeInfoFallback
 #assert(#typeof(TypeInfoResolved) == typeinfo)
 #assert(TypeInfoResolved == s32)
@@ -43,9 +43,9 @@ const AnyFalseValue: any = false
 
 func semaTest001()
 {
-    var raw:     [2] u8         = ['x'_u8, 'y'_u8]
+    var raw:     [2] u8 = ['x'_u8, 'y'_u8]
     let primary: maybe [..] const u8 = null
-    let resolved                = primary orelse raw
+    let resolved        = primary orelse raw
     #assert(#typeof(resolved) == [..] const u8)
     Swag.assert(resolved.count == 2)
 }

@@ -176,9 +176,9 @@ using Swag
 func nextSeed(seed: *u32)->u32
 {
     var value = deref seed
-    value  ^= value << #wrap 13
-    value  ^= value >> 17
-    value  ^= value << #wrap 5
+    value      ^= value << #wrap 13
+    value      ^= value >> 17
+    value      ^= value << #wrap 5
     deref seed = value
     return value
 }

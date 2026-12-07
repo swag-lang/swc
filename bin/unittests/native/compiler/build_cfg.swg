@@ -71,7 +71,7 @@ else
     #test
     {
         var absent: maybe *s32 = null
-        let missing       = Swag.catchPanic(func|ref absent|() { discard unwrap absent })
+        let missing = Swag.catchPanic(func|ref absent|() { discard unwrap absent })
         Swag.require(missing.raised)
 
         let uninitialized = Swag.catchPanic(func() { discard readUninitializedSlot(false) })

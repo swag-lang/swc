@@ -2,11 +2,11 @@
 #include "Compiler/Sema/Helpers/SemaInitFlow.h"
 #include "Compiler/Parser/Ast/Ast.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
-#include "Compiler/Sema/Ast/Sema.Switch.h"
 #include "Compiler/Sema/Ast/Sema.Loop.h"
+#include "Compiler/Sema/Ast/Sema.Switch.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
-#include "Compiler/Sema/Core/NodePayload.h"
 #include "Compiler/Sema/Core/CodeGenLoweringPayload.h"
+#include "Compiler/Sema/Core/NodePayload.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
@@ -992,9 +992,9 @@ namespace
 
                 if (ref == loopLateReadCandidateRef_ && loopLateReadOwnerRef_.isValid())
                 {
-                    auto& loopPayload = sema_->ensureSemaPayload<LoopSemaPayload>(loopLateReadOwnerRef_);
-                    loopPayload.lateGuardSymbol  = identifierVariable(ref);
-                    loopPayload.lateGuardReadRef = ref;
+                    auto& loopPayload                                                           = sema_->ensureSemaPayload<LoopSemaPayload>(loopLateReadOwnerRef_);
+                    loopPayload.lateGuardSymbol                                                 = identifierVariable(ref);
+                    loopPayload.lateGuardReadRef                                                = ref;
                     SemaHelpers::ensureCodeGenLoweringPayload(*sema_, ref).lateReadGuardHoisted = true;
                 }
             }
@@ -1940,11 +1940,11 @@ namespace
             breakables_.push_back(&ctx);
             loopDepth_++;
 
-            FlowState bodyState = state;
+            FlowState        bodyState            = state;
             const AstNodeRef previousCandidateRef = loopLateReadCandidateRef_;
             const AstNodeRef previousOwnerRef     = loopLateReadOwnerRef_;
-            loopLateReadCandidateRef_ = firstLateReadRef;
-            loopLateReadOwnerRef_     = loopRef;
+            loopLateReadCandidateRef_             = firstLateReadRef;
+            loopLateReadOwnerRef_                 = loopRef;
             walk(bodyRef, bodyState);
             loopLateReadCandidateRef_ = previousCandidateRef;
             loopLateReadOwnerRef_     = previousOwnerRef;

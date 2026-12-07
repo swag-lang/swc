@@ -4,15 +4,15 @@ using Core, Gui
 struct MountedDrive
 {
     volume:         maybe *MountedVault     // Live mount, owned by this entry until it is unmounted.
-    path:           String             // Container file the drive reads and writes.
-    drive:          String             // Stable backend destination identifier persisted by Swag Vault.
-    mountLabel:     String             // Host-facing destination name shown on the vault's row.
-    needsPassword:  bool               // Whether a password was needed to open the container.
-    readOnly:       bool               // Whether the drive was mounted for reading alone.
-    atStartup:      bool               // Whether Swag Vault mounts this container again the next time it starts.
-    totalBytes:     u64                // Capacity exposed by the mounted filesystem.
-    availableBytes: u64                // Free capacity observed when the entry was last refreshed.
-    protectHidden:  bool               // Hidden access must be requested again on a writable startup mount.
+    path:           String     // Container file the drive reads and writes.
+    drive:          String     // Stable backend destination identifier persisted by Swag Vault.
+    mountLabel:     String     // Host-facing destination name shown on the vault's row.
+    needsPassword:  bool       // Whether a password was needed to open the container.
+    readOnly:       bool       // Whether the drive was mounted for reading alone.
+    atStartup:      bool       // Whether Swag Vault mounts this container again the next time it starts.
+    totalBytes:     u64        // Capacity exposed by the mounted filesystem.
+    availableBytes: u64        // Free capacity observed when the entry was last refreshed.
+    protectHidden:  bool       // Hidden access must be requested again on a writable startup mount.
 }
 
 // The drives Swag Vault currently exposes, in the order they came up.

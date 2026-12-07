@@ -898,7 +898,7 @@ impl PdfParser
                     deref position   = (cast(u64, quads[0]) * 10000 + cast(u64, quads[1])) * 100 + cast(u64, quads[2])
                     deref generation = cast(u64, pairs[5]) * 10000 + cast(u64, quads[3])
                     deref kind       = row[17]
-                    .pos         += 18
+                    .pos             += 18
                     return true
                 }
             }
@@ -916,7 +916,7 @@ impl PdfParser
         }
 
         deref kind = .bytes[.pos]
-        .pos   += 1
+        .pos       += 1
         return true
     }
 
@@ -1007,7 +1007,9 @@ impl PdfParser
         var result: #returntype
         .pos = offset
         var number, generation: u64
-        if not .parseUnsigned(ref number) or not .parseUnsigned(ref generation) or not .consumeWord("obj")
+        if not .parseUnsigned(ref number) or
+           not .parseUnsigned(ref generation) or
+           not .consumeWord("obj")
         {
             return result
         }
@@ -1448,7 +1450,9 @@ impl PdfParser
 
         .pos = offset
         var found, generation: u64
-        if not .parseUnsigned(ref found) or not .parseUnsigned(ref generation) or not .consumeWord("obj")
+        if not .parseUnsigned(ref found) or
+           not .parseUnsigned(ref generation) or
+           not .consumeWord("obj")
         {
             return InvalidNode
         }
@@ -1915,7 +1919,7 @@ impl PdfParser
 
             owned.free()
             deref owned = #move decoded
-            input   = owned.toSlice()
+            input       = owned.toSlice()
         }
 
         return input

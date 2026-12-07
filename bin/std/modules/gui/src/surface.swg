@@ -8,8 +8,8 @@ private const SurfaceRenderTargetStep = 256_s32
 private struct AccessKeyCandidate
 {
     wnd:  *Wnd
-    menu: maybe *MenuCtrl   = null
-    menuItemIndex: u64 = Swag.U64.Max
+    menu: maybe *MenuCtrl = null
+    menuItemIndex: u64    = Swag.U64.Max
 }
 
 // Serializable placement and display state of a surface.
@@ -43,7 +43,7 @@ struct Surface
     {
         late app:  *Application     // Application that owns the surface.
         late wnd:  *SurfaceWnd      // Root window containing the surface view.
-        userData:  maybe *void           // Optional caller-owned data.
+        userData:  maybe *void      // Optional caller-owned data.
         surfaceId: String           // Identifier used by cross-process custom messages.
 
         minSize: Math.Point     // Minimum allowed width and height in logical units; zero disables a dimension limit.
@@ -126,7 +126,7 @@ struct Surface
     paintedWnds: u32     // Windows the last pass painted.
     skippedWnds: u32     // Windows the last pass rejected as unable to reach the repainted region.
 
-    focusWnd:         maybe *Wnd           // Last window that held the keyboard on this surface.
+    focusWnd:         maybe *Wnd      // Last window that held the keyboard on this surface.
     savedFocusReason: FocusReason     // How the recipient was chosen before reactivation.
     focusAllowsNone:  bool            // Whether focus was set as a fallback keyboard receiver.
 
@@ -350,7 +350,7 @@ impl Surface
             if .trayIconScreenRect(ref rect)
             {
                 deref bounds = {cast(f32, rect.left), cast(f32, rect.top),
-                            cast(f32, rect.right - rect.left), cast(f32, rect.bottom - rect.top)}
+                                cast(f32, rect.right - rect.left), cast(f32, rect.bottom - rect.top)}
                 return true
             }
         }

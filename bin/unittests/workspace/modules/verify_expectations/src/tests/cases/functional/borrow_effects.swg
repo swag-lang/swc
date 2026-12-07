@@ -1,7 +1,57 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using StaticApi
+using Core, StaticApi
+
+struct RetainingText
+{
+    text: string = ""
+}
+
+impl RetainingText
+{
+    #[Swag.Implicit]
+    mtd opSet(text: string)
+    {
+        .text = text
+    }
+
+    mtd opPostMove() {}
+}
+
+func castRetainingViewIntoOwner()->RetainingText
+{
+    var bytes: [4] u8
+    bytes[0] = 'x'_u8
+    return cast(RetainingText, cast(string, bytes))     // swc-expected-error {{sanity_err_borrow_owning_cast}}
+}
+
+func initializeOwnerFromBorrow(text: string)->RetainingText
+{
+    var owned: RetainingText = text     // swc-expected-error {{sanity_err_borrow_owning_cast}}
+    return owned
+}
+
+func insertRetainingViewIntoArray()
+{
+    var bytes: Array!{u8}
+    bytes.add('x'_u8)
+    var owners: Array!{RetainingText}
+    owners.add(cast(string, bytes.toSlice()))     // swc-expected-error {{sanity_err_borrow_owning_cast}}
+    bytes.free()
+    Swag.require(owners[0].text == "x")
+}
+
+// The standard string setter copies the source even when the argument is a borrowed cast.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add('x'_u8)
+    var strings: Array!{String}
+    strings.add(cast(string, bytes.toSlice()))
+    bytes.free()
+    Swag.require(strings[0] == "x")
+}
 
 // Imported interface summaries must preserve the selected implementation's effects.
 func importedNonRetainingInterfaceKeepsInlineViewLocal()

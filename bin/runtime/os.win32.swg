@@ -137,10 +137,10 @@ namespace __Win32RT
         func QueryPerformanceFrequency(frequency: *s64)->s32
         func GetCurrentProcessId()->DWORD
         func GetLastError()->DWORD
-        func TryAcquireSRWLockExclusive(SRWLock: *SRWLOCK)->BOOL
+        func TryAcquireSRWLockExclusive(SRWLock: *SRWLOCK)->u8
         func AcquireSRWLockShared(SRWLock: *SRWLOCK)
         func ReleaseSRWLockShared(SRWLock: *SRWLOCK)
-        func TryAcquireSRWLockShared(SRWLock: *SRWLOCK)->BOOL
+        func TryAcquireSRWLockShared(SRWLock: *SRWLOCK)->u8
         func InitializeConditionVariable(conditionVariable: *CONDITION_VARIABLE)
         func SleepConditionVariableSRW(conditionVariable: *CONDITION_VARIABLE, SRWLock: *SRWLOCK, dwMilliseconds: DWORD, flags: ULONG)->BOOL
         func WakeConditionVariable(conditionVariable: *CONDITION_VARIABLE)
@@ -317,10 +317,10 @@ func __hostMonotonicFrequency()->u64
 
 func __hostLockExclusive(lock: *__Win32RT.SRWLOCK)          => __Win32RT.AcquireSRWLockExclusive(lock)
 func __hostUnlockExclusive(lock: *__Win32RT.SRWLOCK)        => __Win32RT.ReleaseSRWLockExclusive(lock)
-func __hostTryLockExclusive(lock: *__Win32RT.SRWLOCK)->bool => __Win32RT.TryAcquireSRWLockExclusive(lock) != __Win32RT.FALSE
+func __hostTryLockExclusive(lock: *__Win32RT.SRWLOCK)->bool => __Win32RT.TryAcquireSRWLockExclusive(lock) != 0
 func __hostLockShared(lock: *__Win32RT.SRWLOCK)             => __Win32RT.AcquireSRWLockShared(lock)
 func __hostUnlockShared(lock: *__Win32RT.SRWLOCK)           => __Win32RT.ReleaseSRWLockShared(lock)
-func __hostTryLockShared(lock: *__Win32RT.SRWLOCK)->bool    => __Win32RT.TryAcquireSRWLockShared(lock) != __Win32RT.FALSE
+func __hostTryLockShared(lock: *__Win32RT.SRWLOCK)->bool    => __Win32RT.TryAcquireSRWLockShared(lock) != 0
 
 func __hostConditionInit(condition: *__Win32RT.CONDITION_VARIABLE)    => __Win32RT.InitializeConditionVariable(condition)
 func __hostConditionWake(condition: *__Win32RT.CONDITION_VARIABLE)    => __Win32RT.WakeConditionVariable(condition)

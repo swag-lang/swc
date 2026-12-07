@@ -505,12 +505,12 @@ namespace
         if (!storageType.isStruct())
             return Result::Continue;
 
-        const CodeGenNodePayload* storedPayload = codeGen.safePayload(argRef);
-        SWC_ASSERT(storedPayload != nullptr && storedPayload->runtimeStorageSym != nullptr);
-        SWC_UNUSED(storedPayload);
-
         const uint64_t rawSize = storageType.sizeOf(ctx);
         SWC_ASSERT(rawSize > 0 && rawSize <= std::numeric_limits<uint32_t>::max());
+        const SymbolVariable* copyStorage = codeGen.runtimeStorageSymbol(argRef);
+        SWC_ASSERT(copyStorage != nullptr);
+        SWC_ASSERT(!copyStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) || copyStorage->codeGenLocalSize() >= rawSize);
+        SWC_UNUSED(copyStorage);
 
         // The cast that types a literal stands for it without changing the value's origin.
         const AstNodeRef sourceRef      = SemaHelpers::resolveTransparentExprSourceRef(codeGen.sema(), argRef);

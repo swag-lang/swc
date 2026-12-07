@@ -598,6 +598,9 @@ namespace
             SWC_RESULT(SemaSpecOp::addDefaultInitCallDependencies(sema, explicitTypeRef));
         }
 
+        if (payload && payload->calledFn)
+            SemaEscape::noteOwningSetConversion(sema, sema.curNodeRef(), explicitTypeRef, *payload->calledFn);
+
         nodeInitView.recompute(sema, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant);
         return Result::Continue;
     }

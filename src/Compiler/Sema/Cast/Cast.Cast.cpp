@@ -10,6 +10,7 @@
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaCheck.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
+#include "Compiler/Sema/Helpers/SemaEscape.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Helpers/SemaJIT.h"
@@ -871,6 +872,7 @@ namespace
         payload.kind               = CastSpecialOpPayloadKind::Set;
         payload.calledFn           = castData.calledFn;
         payload.receiverInitCstRef = castData.receiverInitCstRef;
+        SemaEscape::noteOwningSetConversion(sema, castNodeRef, dstTypeRef, *castData.calledFn);
 
         SWC_ASSERT(castData.calledFn != nullptr);
         SemaHelpers::addCurrentFunctionCallDependency(sema, castData.calledFn);

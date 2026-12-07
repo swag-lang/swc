@@ -683,8 +683,8 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func InitializeSRWLock(SRWLock: *SRWLOCK)
     func ReleaseSRWLockExclusive(SRWLock: *SRWLOCK)
     func ReleaseSRWLockShared(SRWLock: *SRWLOCK)
-    func TryAcquireSRWLockExclusive(SRWLock: *SRWLOCK)->BOOL
-    func TryAcquireSRWLockShared(SRWLock: *SRWLOCK)->BOOL
+    func TryAcquireSRWLockExclusive(SRWLock: *SRWLOCK)->BOOLEAN
+    func TryAcquireSRWLockShared(SRWLock: *SRWLOCK)->BOOLEAN
 
     func CreateWaitableTimerA(lpTimerAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, lpTimerName: LPCSTR)->HANDLE
     func CreateWaitableTimerW(lpTimerAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, lpTimerName: LPCWSTR)->HANDLE

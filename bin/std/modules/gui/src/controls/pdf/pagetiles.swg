@@ -80,7 +80,7 @@ impl PdfResidentPage
                         painter.pushClippingRect({box.x + x, box.y + y, bounds.width / density, bounds.height / density})
                         defer painter.popClippingRect()
                         let placement = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
-                        try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures)
+                        try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures, cacheTextBounds: true)
                         continue
                     }
 
@@ -98,7 +98,7 @@ impl PdfResidentPage
                     painter.pushClippingSurfaceRect({0, 0, PdfTileSide / density, PdfTileSide / density})
                     defer painter.popClippingRect()
                     let placement = Math.Transform2{scale, 0, 0, scale, -x, -y}
-                    try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures)
+                    try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures, cacheTextBounds: true)
                     texture = target.colorBuffer
                     var stored = PdfPageTile{renderer, target, texture}
                     if tile

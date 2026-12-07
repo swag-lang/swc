@@ -11,18 +11,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ## Entries
 
-### std.gui.pdf.046 — Rendering a new PDF tile replays the whole page's text
+### std.gui.pdf.046 — The first PDF tile at a new scale still records offscreen text
 
 - Evidence: on the [Wuppertal transport map](https://github.com/mozilla/pdf.js/issues/2541),
-  each new tile walks all 86,984 page items. Paths have a bounds check, while all 44,179 text
-  items reach the tile painter. A Windows OpenGL probe at 150% display scaling took 2.0 s
-  for the first 100% frame and 2.7 s for a move that exposed five new tiles. Suppressing text
-  in the probe took 0.6 s and 0.8 s respectively. Repainting the populated zoom tiles took 31 ms.
-- Next: compute conservative bounds for positioned text and use them before recording tile
-  commands. Measure the same zoom and move, then assess indexing the remaining marks in paint
-  order if the full item scan still dominates.
-- Done when: new tiles skip offscreen text, including glyphs with overhangs or transformed
-  fonts, and the same map moves faster with unchanged rendered pixels.
+  the first tile at a new scale passes about 44,000 text items to the painter to establish glyph
+  bounds. Subsequent tiles use those bounds but still walk all 86,984 page items. A Windows
+  OpenGL probe at 150% display scaling takes about 0.9 s for the first frame at 100% and about
+  1.1 s for a move exposing five new tiles.
+- Next: measure glyph placement before recording the first tile, accounting for device snapping
+  at its actual origin. Assess indexing marks in paint order if the remaining full scan matters.
+- Done when: the first tile also skips offscreen text without changing pixels, and the same
+  zoom and move show a further measurable reduction in frame time.
 
 ### std.gui.pdf.029 — A render cannot be cancelled or bounded in time
 

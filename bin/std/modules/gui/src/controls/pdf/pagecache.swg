@@ -272,7 +272,7 @@ impl PdfPageCache
         var result = 0_u64
         for page in .pages
         {
-            result += page!.bytes
+            result += page!.bytes + page.fonts.textBounds.capacity * #sizeof(Pdf.TextPaintBounds)
         }
 
         return result

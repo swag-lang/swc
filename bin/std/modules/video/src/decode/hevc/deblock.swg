@@ -249,9 +249,11 @@ impl Decoder
     }
 
     // Filters the leading edge of one four-sample block, when it carries one.
+    //
+    // Most blocks carry none, so the test for one is inlined in the loops that scan the picture.
+    #[Swag.Inline]
     private mtd filterBlockEdge(x, y: s32, vertical: bool)
     {
-        let sps = unwrap .activeSps
         if vertical and not x
         {
             return
@@ -270,8 +272,15 @@ impl Decoder
             return
         }
 
-        let xP = vertical ? x - 1 : x
-        let yP = vertical ? y : y - 1
+        .filterFlaggedEdge(x, y, vertical, index, flags)
+    }
+
+    // Filters an edge the block flags carry, when the filter may cross it and has a strength.
+    private mtd filterFlaggedEdge(x, y: s32, vertical: bool, index: u64, flags: u8)
+    {
+        let sps = unwrap .activeSps
+        let xP  = vertical ? x - 1 : x
+        let yP  = vertical ? y : y - 1
         if not .filterAcrossAllowed(x, y, xP, yP)
         {
             return

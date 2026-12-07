@@ -364,17 +364,17 @@ func resealed(document: [..] const u8)->Array!{u8}
 
 #test
 {
-    Serialization.TagBin2.setFastPathEnabled(true)
+    Serialization.TagBin.setFastPathEnabled(true)
     var source: FastOuter
-    fillOuter(&source, false)
-    let document = encodeWith(&source, true)
+    fillOuter(ref source, false)
+    let document = encodeWith(ref source, true)
 
     // The fast reader must reject incomplete envelopes before reading any header field.
     for length in 48
     {
         var decoded: FastOuter
         var error: Swag.Error
-        discard catch Serialization.TagBin2.decodeTyped(document.toSlice()[until length], &decoded, #typeof(FastOuter)) as error
+        discard catch Serialization.TagBin.decodeTyped(document.toSlice()[until length], ref decoded, #typeof(FastOuter)) into error
         Swag.require(error.value() != null, "a document shorter than the envelope must be rejected")
     }
 
@@ -387,7 +387,7 @@ func resealed(document: [..] const u8)->Array!{u8}
 
         var decoded: FastOuter
         var error: Swag.Error
-        discard catch Serialization.TagBin2.decodeTyped(damaged.toSlice(), &decoded, #typeof(FastOuter)) as error
+        discard catch Serialization.TagBin.decodeTyped(damaged.toSlice(), ref decoded, #typeof(FastOuter)) into error
         Swag.require(error.value() != null, "a malformed envelope must be rejected")
     }
 }

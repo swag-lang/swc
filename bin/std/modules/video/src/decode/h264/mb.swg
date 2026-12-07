@@ -2315,34 +2315,8 @@ impl Slice
         dec.dcFlags[mbIdx * 3 + 1] = mb.dcFlags[1]
         dec.dcFlags[mbIdx * 3 + 2] = mb.dcFlags[2]
 
-        // Intra macroblocks leave a clean motion grid behind them. Four blocks of a grid row are
-        // adjacent, so the whole row of records goes out in two stores.
-        if mb.class != MbClassInter
-        {
-            // Four records of a grid row are adjacent, so a whole row goes out in two stores.
-            let refs    = packedReferences(-1, NoReferenceIdentity)
-            let clean   = cast(Simd.S16x8, [0_s16, 0_s16, refs, 0_s16, 0_s16, 0_s16, refs, 0_s16])
-            let zeros16 = Simd.splat(0_s16)
-            let zeros8  = Simd.splat(0_u8)
-            let motion0 = dec.motionL0.storage()
-            let motion1 = dec.motionL1.storage()
-            let diffs0  = dec.mvdL0.storage()
-            let diffs1  = dec.mvdL1.storage()
-            let direct  = dec.directFlags.storage()
-            for row in 4_u64
-            {
-                let index = firstBlock + row * rowStep
-                let grid0 = cast([*] s16, (motion0 + index))
-                let grid1 = cast([*] s16, (motion1 + index))
-                Simd.store(grid0, clean)
-                Simd.store(grid0 + 8, clean)
-                Simd.store(grid1, clean)
-                Simd.store(grid1 + 8, clean)
-                Simd.store(diffs0 + index * 2, zeros16)
-                Simd.store(diffs1 + index * 2, zeros16)
-                Simd.storeLow4(direct + index, zeros8)
-            }
-        }
+        // Intra neighbors have no motion. The entropy contexts and deblocking filter
+        // resolve their macroblock class before reading an inter block's grids.
 
         // Export the motion the co-located prediction of later pictures reads. Only a reference
         // picture is ever read as a co-located one, so a picture nothing references — every

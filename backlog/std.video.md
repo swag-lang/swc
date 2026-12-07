@@ -774,6 +774,13 @@ ms with a maximum per-sample difference of one level.
   on 84 packed pictures with four workers in each decoder. The 4K camera
   takes 20.73 ms wall per picture for Swag and 6.84 ms for FFmpeg. The
   fractal takes 28.00 and 9.63 ms respectively.
+- Intra macroblocks no longer clear 400 bytes of motion, delta and direct flag grids per
+  macroblock. Motion prediction, CABAC neighbor contexts and deblocking check the macroblock
+  class before using those inter grids. Seven one-worker camera 4K brackets reduce paired
+  elapsed time by 8.99% with seven wins and 3.80% median absolute same-binary drift.
+  Swag and FFmpeg 9.1 take 37.56 and 22.14 ms per picture. With the frozen b56b3744ca
+  Release compiler and library sources from 1919e32b81, all 336 camera, fractal, High and
+  Baseline pictures match at both one and four workers, and 70 native Release tests pass.
 - Next: measure waiting time and cache misses across frame lanes. Publishing rows from a
   serial raster reconstruction reproduced all output but left the 4K median unchanged.
 - Done when: multi-slice pictures decode exactly with bounded queues and forward progress,

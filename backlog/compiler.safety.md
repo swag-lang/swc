@@ -329,6 +329,10 @@ is the current scorecard.
   Library loops rarely test their count first: `rsa.swg` indexes `[64]` limb tables by
   counters bounded by `limbCount`, which no function tests, so its 113 bound checks stay
   until the module states or tests that invariant.
+  `for i in count { dst[i] ^= src[i] }` after `if dst.count < count or src.count < count`
+  stays checked: each turn reads `dst.count` again from the slice argument while the loop
+  writes through `dst`, so the proof needs the argument storage to be stable, which is
+  compiler.safety.037.
 - Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,223 and `overflow`
   4,109 to 3,923 across the count, value and definition proofs (the end figure includes the
   master of 2026-12-08). A failed `Swag.assert` is not known to stop the program, so

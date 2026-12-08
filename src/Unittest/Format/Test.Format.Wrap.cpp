@@ -342,6 +342,28 @@ SWC_TEST_BEGIN(FormatWrap_LogicalChainsKeepParenthesizedOperands)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(FormatWrap_MultilineNestedLogicalChainStaysMultiline)
+{
+    static constexpr std::string_view SOURCE =
+        "func f()->bool\n"
+        "{\n"
+        "    return ready or (firstLongConditionInTheNestedBranch and secondLongConditionInTheNestedBranch and\n"
+        "                     thirdLongConditionInTheNestedBranch)\n"
+        "}\n";
+    static constexpr std::string_view EXPECTED =
+        "func f()->bool\n"
+        "{\n"
+        "    return ready or\n"
+        "           (firstLongConditionInTheNestedBranch and\n"
+        "            secondLongConditionInTheNestedBranch and\n"
+        "            thirdLongConditionInTheNestedBranch)\n"
+        "}\n";
+    FormatOptions options;
+    applyFormatStyle(options, FormatNamedStyle::Swag);
+    return FormatRewriteCheck::check(ctx, SOURCE, EXPECTED, options);
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(FormatWrap_LogicalChainsRespectFrozenSourceAndComments)
 {
     static constexpr std::string_view SOURCE =

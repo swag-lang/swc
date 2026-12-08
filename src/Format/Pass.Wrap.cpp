@@ -1152,13 +1152,22 @@ namespace
                 return left.firstPiece != right.firstPiece ? left.firstPiece < right.firstPiece : left.lastPiece > right.lastPiece;
             });
 
-            uint32_t protectedThrough = INVALID_PIECE;
+            uint32_t frozenThrough = INVALID_PIECE;
+            // A parenthesized chain has its own layout even when its outer
+            // expression contains a break or mixes operators.
+            std::vector<uint32_t> protectedThroughByDepth;
             for (const FormatBinaryExpression& expr : expressions)
             {
+                if (frozenThrough != INVALID_PIECE && expr.lastPiece <= frozenThrough)
+                    continue;
+
+                const FormatPiece& root = model_->piece(expr.rootOperatorPiece);
+                if (root.depth >= protectedThroughByDepth.size())
+                    protectedThroughByDepth.resize(root.depth + 1, INVALID_PIECE);
+                uint32_t& protectedThrough = protectedThroughByDepth[root.depth];
                 if (protectedThrough != INVALID_PIECE && expr.lastPiece <= protectedThrough)
                     continue;
 
-                const FormatPiece&    root = model_->piece(expr.rootOperatorPiece);
                 std::vector<uint32_t> operands;
                 bool                  editable  = true;
                 bool                  multiline = false;
@@ -1173,8 +1182,8 @@ namespace
 
                     if (!FormatPassUtil::canEditGap(*model_, i) || piece.isComment)
                     {
-                        editable         = false;
-                        protectedThrough = expr.lastPiece;
+                        editable      = false;
+                        frozenThrough = expr.lastPiece;
                         break;
                     }
 

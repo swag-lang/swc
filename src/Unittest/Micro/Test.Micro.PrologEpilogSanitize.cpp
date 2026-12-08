@@ -1407,6 +1407,67 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TailCallsOnlyDeallocateUnusedAlignmentS
 }
 SWC_TEST_END()
 
+// A closure adapter forwards its arguments and calls the target it loaded into a register. With
+// the alignment slot as its whole frame, the call jumps through that register. A target held in
+// a register the caller expects back, or a System V call whose prototype is unknown, keeps the
+// frame.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_IndirectTailCallJumpsThroughItsTarget)
+{
+    enum class Shape
+    {
+        Volatile,
+        Persistent,
+        SystemV,
+    };
+
+    for (auto shape : {Shape::Volatile, Shape::Persistent, Shape::SystemV})
+    {
+        using enum Shape;
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance         compiler(ctx.global(), command);
+        TaskContext              targetContext(compiler);
+        MicroBuilder             builder(targetContext);
+        Runtime::BuildCfgBackend backend{};
+        backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        constexpr MicroReg rsp    = MicroReg::intReg(4);
+        constexpr MicroReg rcx    = MicroReg::intReg(1);
+        constexpr MicroReg rdx    = MicroReg::intReg(2);
+        const MicroReg     target = shape == Persistent ? MicroReg::intReg(15) : MicroReg::intReg(6);
+        const CallConvKind conv   = shape == SystemV ? CallConvKind::SystemVAMD64 : CallConvKind::Swag;
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadRegMem(target, rcx, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(rcx, rdx, MicroOpBits::B64);
+        builder.emitCallReg(target, conv, 1, {});
+        const auto callRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              manager;
+        manager.addStartPass(pass);
+        MicroPassContext context;
+        context.callConvKind           = conv;
+        context.preservePersistentRegs = true;
+        SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+        const auto* call     = builder.instructions().ptr(callRef);
+        const auto  expected = shape == Volatile ? MicroInstrOpcode::TailCallIndirect : MicroInstrOpcode::CallIndirect;
+        if (!call || call->op != expected || call->ops(builder.operands())[0].reg != target)
+            return Result::Error;
+        if (shape == Volatile)
+        {
+            const auto& graph = builder.controlFlowGraph();
+            if (builder.instructions().count() != 3 || builder.instructions().lastInstructionRef() != callRef ||
+                !graph.supportsDeadCodeLiveness() || !graph.successors(graph.indexOf(callRef)).empty())
+                return Result::Error;
+        }
+    }
+}
+SWC_TEST_END()
+
 // A fast path that returns before the call keeps no frame either: the call that ends the slow
 // path jumps, and the other return leaves without a stack adjustment. A second call that is not
 // in tail position keeps the frame.

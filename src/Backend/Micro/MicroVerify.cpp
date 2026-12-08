@@ -224,6 +224,7 @@ namespace
                 return 1;
 
             case MicroInstrOpcode::CallIndirect:
+            case MicroInstrOpcode::TailCallIndirect:
             case MicroInstrOpcode::SetCondReg:
             case MicroInstrOpcode::ClearReg:
             case MicroInstrOpcode::SanityInvalidate:
@@ -393,6 +394,7 @@ namespace
             case MicroInstrOpcode::CallIndirect:
             case MicroInstrOpcode::CallAlignedIndirect:
             case MicroInstrOpcode::TailCall:
+            case MicroInstrOpcode::TailCallIndirect:
                 if (!isValidCallConvKind(ops[MicroInstr::info(inst.op).callConvIndex].callConv))
                     return reportError(context, phase, std::format("call instruction #{} uses unsupported calling convention {}", instructionIndex, static_cast<uint32_t>(ops[MicroInstr::info(inst.op).callConvIndex].callConv)));
                 break;

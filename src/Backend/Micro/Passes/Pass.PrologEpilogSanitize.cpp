@@ -1401,13 +1401,19 @@ namespace
         return true;
     }
 
+    // An indirect call keeps its target in a register that the removed frame does not restore,
+    // so it jumps as directly as a relocated call. Its masks follow the target register.
     bool isTailCallCandidate(const MicroPassContext& context, const CallConv& conv, const MicroInstr& call)
     {
-        if (call.op != MicroInstrOpcode::CallLocal && call.op != MicroInstrOpcode::CallExtern)
+        if (call.op != MicroInstrOpcode::CallLocal && call.op != MicroInstrOpcode::CallExtern && call.op != MicroInstrOpcode::CallIndirect)
             return false;
-        const auto* callOps = call.ops(*context.operands);
-        return call.numOperands == 4 && callOps[0].callConv == context.callConvKind &&
-               (!conv.isSystemVAMD64 || (callOps[2].valueU32 & MicroInstr::K_CALL_FIXED_SYSTEM_V_PROTOTYPE));
+        const uint32_t convIndex = MicroInstr::info(call.op).callConvIndex;
+        const auto*    callOps   = call.ops(*context.operands);
+        if (call.numOperands != 4 || callOps[convIndex].callConv != context.callConvKind)
+            return false;
+        if (call.op == MicroInstrOpcode::CallIndirect && microRegSpanContains(conv.intPersistentRegs, callOps[0].reg))
+            return false;
+        return !conv.isSystemVAMD64 || (callOps[convIndex + 2].valueU32 & MicroInstr::K_CALL_FIXED_SYSTEM_V_PROTOTYPE);
     }
 
     // A function whose whole frame is the one slot that aligns its calls, each of them made in
@@ -1494,7 +1500,8 @@ namespace
         {
             const MicroInstrRef releaseRef = storage.findNextInstructionRef(callRef);
             const MicroInstrRef retRef     = storage.findNextInstructionRef(releaseRef);
-            storage.ptr(callRef)->op       = MicroInstrOpcode::TailCall;
+            MicroInstr&         call       = *storage.ptr(callRef);
+            call.op                        = call.op == MicroInstrOpcode::CallIndirect ? MicroInstrOpcode::TailCallIndirect : MicroInstrOpcode::TailCall;
             storage.erase(retRef);
         }
 
@@ -1807,7 +1814,7 @@ namespace
         {
             const MicroInstrRef before = storage.findPreviousInstructionRef(targetRef);
             const MicroInstr*   prev   = before.isValid() ? storage.ptr(before) : nullptr;
-            if (!prev || !(prev->op == MicroInstrOpcode::Ret || prev->op == MicroInstrOpcode::TailCall ||
+            if (!prev || !(prev->op == MicroInstrOpcode::Ret || prev->op == MicroInstrOpcode::TailCall || prev->op == MicroInstrOpcode::TailCallIndirect ||
                            (prev->op == MicroInstrOpcode::JumpCond && prev->ops(operands)[0].cpuCond == MicroCond::Unconditional)))
                 return false;
         }

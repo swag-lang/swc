@@ -1867,6 +1867,8 @@ namespace
 
     // The copied value need not be a canonical boolean. Its zero test is
     // identical at this width, including the flags left on the taken edge.
+    // A wider copy carries the tested low bits too: a call's `bool` result is
+    // copied whole and tested as a byte.
     std::optional<CopiedZeroTest> matchCopiedZeroTest(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef jumpRef, MicroCond condition)
     {
         const bool nonzero = condition == MicroCond::NotEqual || condition == MicroCond::NotZero;
@@ -1884,7 +1886,7 @@ namespace
             return {};
         const auto* copied = copy->ops(operands);
         if (!copied || !copied[0].reg.isVirtualInt() || !copied[1].reg.isVirtualInt() ||
-            copied[1].reg != cmp[0].reg || copied[2].opBits != cmp[1].opBits)
+            copied[1].reg != cmp[0].reg || getNumBits(copied[2].opBits) < getNumBits(cmp[1].opBits))
             return {};
         return CopiedZeroTest{copied[0].reg, cmp[1].opBits, nonzero};
     }

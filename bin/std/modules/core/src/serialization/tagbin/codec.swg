@@ -1379,11 +1379,24 @@ namespace TagBin
             var result = Value.array()
             try chargeDecodedElements(state, count, #sizeof(Value))
             try result.reserveArrayItems(count)
+            var itemKind      = ValueKind.Null
+            var itemKindState = 0_u8
             var index = 0_u64
             while index < count
             {
                 var item = try decodeValue(ref input, state, depth + 1)
-                try result.appendMove(#move item)
+                let kind = item.valueKind()
+                if not itemKindState
+                {
+                    itemKind      = kind
+                    itemKindState = 1
+                }
+                else if itemKindState == 1 and itemKind != kind
+                {
+                    itemKindState = 0xFF
+                }
+
+                result.appendDecodedArrayItem(#move item)
                 index += 1
             }
 
@@ -1392,6 +1405,7 @@ namespace TagBin
                 fail SerializationError{"TagBin array payload has trailing bytes"}
             }
 
+            result.setDecodedArrayItemKind(itemKind, itemKindState)
             result.markLegacyArrayEncoding()
             return #move result
 

@@ -575,6 +575,20 @@ public impl Value
         .legacyArrayEncoding = false
     }
 
+    // Appends an item in the generic decoder after its array capacity is reserved.
+    internal mtd appendDecodedArrayItem(value: #move Value)
+    {
+        Swag.assert(.payload is .Array)
+        .payload.items.emplaceAddress()[0] = #nodrop #move value
+    }
+
+    internal mtd setDecodedArrayItemKind(kind: ValueKind, state: u8)
+    {
+        Swag.assert(.payload is .Array)
+        .arrayItemKind  = kind
+        .arrayKindState = state
+    }
+
     // Replaces an array item with an owned copy of `value`.
     mtd setItem(index: u64, value: Value) fail
     {

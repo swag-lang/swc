@@ -58,6 +58,21 @@ namespace PostRaPeephole
             return true;
         }
 
+        bool canMoveBinaryAcrossCopy(MicroOp op)
+        {
+            switch (op)
+            {
+                // An add or a subtract has a better rewrite: the copy turns into an address computation.
+                case MicroOp::And:
+                case MicroOp::Or:
+                case MicroOp::Xor:
+                case MicroOp::MultiplySigned:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         bool instructionMentionsAny(const Context& ctx, const MicroInstr& inst, std::initializer_list<MicroReg> regs)
         {
             const MicroInstrDef& info = MicroInstr::info(inst.op);
@@ -222,6 +237,8 @@ namespace PostRaPeephole
 
     // Coalesce mov D,S; op D; mov S,D without requiring D to be dead:
     // perform op S and finish with mov D,S, preserving both final values.
+    //
+    //     mov rdi, rax ; imul rdi, rcx ; mov rax, rdi   ->   imul rax, rcx ; mov rdi, rax
     bool tryFoldCopyRoundTrip(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
         if (ctx.isClaimed(copyRef))
@@ -233,12 +250,19 @@ namespace PostRaPeephole
             return false;
         const MicroInstrRef opRef = ctx.nextRef(copyRef);
         const MicroInstr*   op    = ctx.instruction(opRef);
-        if (!op || (op->op != MicroInstrOpcode::OpBinaryRegImm && op->op != MicroInstrOpcode::OpUnaryReg))
+        if (!op || (op->op != MicroInstrOpcode::OpBinaryRegImm && op->op != MicroInstrOpcode::OpUnaryReg && op->op != MicroInstrOpcode::OpBinaryRegReg))
             return false;
         const auto* ops = op->ops(*ctx.operands);
-        if (!ops || ops[0].reg != copy[0].reg || ops[1].opBits != copy[2].opBits)
+        if (!ops || ops[0].reg != copy[0].reg)
             return false;
-        if (!canMoveUnaryAcrossCopy(*op, ops))
+        if (op->op == MicroInstrOpcode::OpBinaryRegReg)
+        {
+            // A two-address operation with another source, such as a multiply by a constant kept
+            // in a register: S holds what D held, so the operation can run on S directly.
+            if (ops[1].reg == copy[0].reg || ops[2].opBits != copy[2].opBits || !canMoveBinaryAcrossCopy(ops[3].microOp))
+                return false;
+        }
+        else if (ops[1].opBits != copy[2].opBits || !canMoveUnaryAcrossCopy(*op, ops))
             return false;
         const MicroInstrRef backRef = ctx.nextRef(opRef);
         const MicroInstr*   back    = ctx.instruction(backRef);

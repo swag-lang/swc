@@ -1102,3 +1102,18 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
   Windows, and the native unwind and stack-trace tests pass there.
 - Related: compiler.optimization.085.
+
+### compiler.optimization.176 — Divide once for a quotient and a remainder of the same operands
+
+- Evidence: the digit loop of `StrConv.convertInt` computes `value64 % fmt.base` and then
+  `value64 /= fmt.base`, and each lowers to its own `div`, behind its own 32-bit bypass test.
+  Legalize also keeps rax live around each division with a save and a restore copy. In aoc2019
+  (release-debug, cachegrind per instruction) the loop runs 2.96M iterations at 29 instructions
+  each, with two divisions in each of them. One `div` gives both results in rax and rdx, as gcc
+  and clang use it.
+- Next: let Legalize lower a remainder as a division whose result is read from rdx, as it already
+  does for the high half of a multiplication, then reuse the quotient of a division whose
+  dividend and divisor values are unchanged. A reproducer is a `for` loop that stores
+  `Tbl[v % base]` and divides `v` by `base`.
+- Done when: that loop issues one `div` per iteration in Release on both targets, and the native
+  arithmetic tests pass with signed, unsigned, 32-bit and 64-bit operands.

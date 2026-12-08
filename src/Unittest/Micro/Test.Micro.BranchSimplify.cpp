@@ -430,6 +430,71 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsBoundNotImpliedThroughOffset)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `w = [base] ; i = 0 ; if w > 64 return ; if w == 0 return ; loop: if i >= 64 panic ;
+    // [base + 8] = i ; i += 1 ; if i < w goto loop`. With 'bypass', a jump taken when
+    // `w == 0x1000` enters the loop below its header, around the test of `w`.
+    MicroLabelRef emitCountedLoop(MicroBuilder& builder, const bool bypass)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vW         = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vI         = MicroReg::virtualIntReg(3);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelLoop  = builder.createLabel();
+        const MicroLabelRef labelNext  = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vW, vBase, 0, MicroOpBits::B64);
+        builder.emitLoadRegImm(vI, ApInt(0, 64), MicroOpBits::B64);
+        if (bypass)
+        {
+            builder.emitCmpRegImm(vW, ApInt(0x1000, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelNext);
+        }
+        builder.emitCmpRegImm(vW, ApInt(64, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, labelRet);
+        builder.emitCmpRegImm(vW, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, labelRet);
+        builder.placeLabel(labelLoop);
+        builder.emitCmpRegImm(vI, ApInt(64, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 8, vI, MicroOpBits::B64);
+        builder.placeLabel(labelNext);
+        builder.emitOpBinaryRegImm(vI, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(vI, vW, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelLoop);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vI, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+// The counter starts at 0 and only goes on while below `w`, which the tests before the loop
+// keep at most 64: the counter is below 64 on every turn.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBoundImpliedByLoopCount)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitCountedLoop(builder, false);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// A way into the loop around its header skips the test of `w`: the counter test stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBoundWhenLoopIsEnteredAroundHeader)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitCountedLoop(builder, true);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // load 0 ; cmp 0 ; je Then -> keep only taken path.
 SWC_TEST_BEGIN(BranchSimplify_FoldsKnownTrueBranch)
 {

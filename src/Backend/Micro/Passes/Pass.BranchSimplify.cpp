@@ -1216,6 +1216,155 @@ namespace
             return !MicroInstrInfo::isUnconditionalJumpInstruction(*prev, prevOps);
         };
 
+        // The largest value of 'valueId' the tests on the path into 'startOrdinal' allow, for a
+        // value that no instruction on that path redefines. The walk follows the one way in,
+        // like the main walk, and reads only compares of the value against a constant.
+        const auto boundBefore = [&](const uint32_t valueId, const MicroOpBits bits, const uint32_t startOrdinal) {
+            ValueIntervals           known{{0, upperBound(valueId, bits)}};
+            int64_t                  at = static_cast<int64_t>(startOrdinal);
+            SmallVector<uint32_t, 8> seenLabels;
+            for (uint32_t step = 0; at >= 0 && step < MicroOptimizationLimits::BranchSimplify::K_MAX_WALK && !known.empty(); ++step)
+            {
+                const uint32_t    current  = static_cast<uint32_t>(at);
+                const MicroInstr* inst     = storage.ptr(layout.order[current]);
+                MicroCond         factCond = MicroCond::Unconditional;
+                uint32_t          factJump = 0;
+                if (!inst)
+                    break;
+                if (inst->op == MicroInstrOpcode::Label)
+                {
+                    uint32_t labelId = 0;
+                    if (!tryGetLabelId(labelId, *inst, inst->ops(operands)) || computedReferences.find(labelId) || std::ranges::find(seenLabels, labelId) != seenLabels.end())
+                        break;
+                    seenLabels.push_back(labelId);
+                    const LabelUse* labelUse   = labelUses.find(labelId);
+                    const uint32_t  references = labelUse ? labelUse->references : 0;
+                    const bool      fallsInto  = fallsIntoLabel(current);
+                    if (!references)
+                    {
+                        if (!fallsInto)
+                            break;
+                        --at;
+                        continue;
+                    }
+                    if (references != 1 || fallsInto)
+                        break;
+                    factCond = labelUse->condition;
+                    factJump = labelUse->jumpOrdinal;
+                    at       = static_cast<int64_t>(factJump) - 1;
+                }
+                else if (inst->op == MicroInstrOpcode::JumpCond)
+                {
+                    const MicroInstrOperand* jumpOps = inst->ops(operands);
+                    if (jumpOps[0].cpuCond == MicroCond::Unconditional || !MicroPassHelpers::invertCondition(factCond, jumpOps[0].cpuCond))
+                        break;
+                    factJump = current;
+                    --at;
+                }
+                else
+                {
+                    if (inst->op == MicroInstrOpcode::Ret || inst->op == MicroInstrOpcode::Trap || inst->op == MicroInstrOpcode::JumpReg ||
+                        inst->op == MicroInstrOpcode::JumpTableData)
+                        break;
+                    --at;
+                    continue;
+                }
+
+                MicroReg       factReg     = MicroReg::invalid();
+                MicroReg       factOther   = MicroReg::invalid();
+                MicroOpBits    factBits    = MicroOpBits::Zero;
+                uint64_t       factImm     = 0;
+                uint32_t       factCompare = 0;
+                ValueIntervals values;
+                if (!compareBefore(factJump, factReg, factOther, factBits, factImm, factCompare, true) || factOther.isValid() || factBits != bits)
+                    continue;
+                if (rootValue(factReg, layout.order[factCompare], bits) != valueId || !tryGetTakenValues(values, factCond, factImm, factBits))
+                    continue;
+                known = intersectValues(known, values);
+            }
+
+            return known.empty() ? uint64_t{0} : known.back().second;
+        };
+
+        // A loop counter is a phi of the loop header: the value it enters with, and the value
+        // the back edge carries when its test `next < limit` jumps. The header must have one way
+        // in, falling through from above, and one back edge: then a limit defined above the loop
+        // keeps, on every turn, the bound the tests before the loop gave it. The counter is at
+        // most the larger of its entry bound and the limit's bound less one.
+        const auto loopBound = [&](const uint32_t valueId, const MicroOpBits bits, uint64_t& outBound) {
+            const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+            const MicroSsaState::PhiInfo*   phi  = info && info->isPhi() ? ssaState.phiInfo(info->phiIndex) : nullptr;
+            if (!phi || phi->incomingValueIds.size() != 2 || phi->predecessorBlocks.size() != 2)
+                return false;
+            const std::span<const MicroInstrRef> header = ssaState.blockInstructions(phi->blockIndex);
+            if (header.empty())
+                return false;
+            const MicroInstr* headerLabel = storage.ptr(header.front());
+            uint32_t          labelId     = 0;
+            if (!headerLabel || headerLabel->op != MicroInstrOpcode::Label || !tryGetLabelId(labelId, *headerLabel, headerLabel->ops(operands)) || computedReferences.find(labelId))
+                return false;
+            const uint32_t headerOrdinal = layout.ordinalOf(header.front());
+            if (headerOrdinal >= count || !headerOrdinal || !fallsIntoLabel(headerOrdinal))
+                return false;
+            const LabelUse* labelUse = labelUses.find(labelId);
+            if (!labelUse || labelUse->references != 1 || labelUse->jumpOrdinal <= headerOrdinal)
+                return false;
+            const uint32_t backOrdinal = labelUse->jumpOrdinal;
+            // The back edge leaves from inside the loop: no path reaches it around the header.
+            if (!ssaState.definitionDominates(valueId, layout.order[backOrdinal]))
+                return false;
+
+            uint32_t entryValueId = MicroSsaState::K_INVALID_VALUE;
+            uint32_t backValueId  = MicroSsaState::K_INVALID_VALUE;
+            for (size_t i = 0; i < 2; ++i)
+            {
+                const std::span<const MicroInstrRef> predecessor = ssaState.blockInstructions(phi->predecessorBlocks[i]);
+                if (predecessor.empty())
+                    return false;
+                const uint32_t lastOrdinal = layout.ordinalOf(predecessor.back());
+                if (lastOrdinal == backOrdinal)
+                    backValueId = phi->incomingValueIds[i];
+                else if (lastOrdinal == headerOrdinal - 1)
+                    entryValueId = phi->incomingValueIds[i];
+            }
+            if (entryValueId == MicroSsaState::K_INVALID_VALUE || backValueId == MicroSsaState::K_INVALID_VALUE)
+                return false;
+
+            const MicroInstr* backJump = storage.ptr(layout.order[backOrdinal]);
+            if (!backJump || backJump->op != MicroInstrOpcode::JumpCond)
+                return false;
+            const MicroCond backCond = backJump->ops(operands)[0].cpuCond;
+            if (backCond != MicroCond::Below && backCond != MicroCond::BelowOrEqual)
+                return false;
+            MicroReg    nextReg     = MicroReg::invalid();
+            MicroReg    limitReg    = MicroReg::invalid();
+            MicroOpBits compareBits = MicroOpBits::Zero;
+            uint64_t    limitImm    = 0;
+            uint32_t    compareAt   = 0;
+            if (!compareBefore(backOrdinal, nextReg, limitReg, compareBits, limitImm, compareAt, false) || compareBits != bits)
+                return false;
+            const MicroInstrRef compareRef = layout.order[compareAt];
+            if (ssaState.reachingValueId(nextReg, compareRef) != backValueId && rootValue(nextReg, compareRef, bits) != backValueId)
+                return false;
+
+            uint64_t limit = limitImm & getBitsMask(bits);
+            if (limitReg.isValid())
+            {
+                const uint32_t limitValueId = rootValue(limitReg, compareRef, bits);
+                if (limitValueId == MicroSsaState::K_INVALID_VALUE || !ssaState.definitionDominates(limitValueId, header.front()))
+                    return false;
+                const MicroSsaState::ValueInfo* limitInfo = ssaState.valueInfo(limitValueId);
+                if (!limitInfo || limitInfo->isPhi() || limitInfo->blockIndex == phi->blockIndex)
+                    return false;
+                limit = boundBefore(limitValueId, bits, headerOrdinal - 1);
+            }
+
+            const uint64_t backBound  = backCond == MicroCond::BelowOrEqual ? limit : (limit ? limit - 1 : 0);
+            const uint64_t entryBound = upperBound(entryValueId, bits);
+            outBound                  = std::max(entryBound, backBound);
+            return outBound < getBitsMask(bits);
+        };
+
         struct Decision
         {
             MicroInstrRef jumpRef;
@@ -1406,6 +1555,9 @@ namespace
                 const uint64_t bound = upperBound(view.valueId, view.bits);
                 if (!decided && bound < getBitsMask(view.bits))
                     learn(view, ValueIntervals{{0, bound}});
+                uint64_t loopLimit = 0;
+                if (!decided && loopBound(view.valueId, view.bits, loopLimit))
+                    learn(view, ValueIntervals{{0, loopLimit}});
             }
             for (uint32_t step = 0; at >= 0 && step < K_MAX_WALK && !decided; ++step)
             {

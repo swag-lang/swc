@@ -321,7 +321,15 @@ is the current scorecard.
   `Hex[byte >> 4]` needs no check. A dword value read as a qword has a zero upper half, so a
   dword test decides a qword check: `cast(u8, v)` after `v <= 0x7F`. A constant compared
   with a bounded value is ordered the same way, so `U64.Max - v` never borrows.
-- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,226 and `overflow`
+- Loop counters: a counter is the phi of its loop header, and it is bounded on every turn
+  when the header has one way in from above and one back edge, the back edge goes on only
+  while `next < limit`, and the limit is defined above the loop. The limit keeps the bound the
+  tests before the loop gave it, so `if count > 64 return` before `for i in count` proves
+  `values[i]` on a `[64]` table. A path into the loop around its header defeats the proof.
+  Library loops rarely test their count first: `rsa.swg` indexes `[64]` limb tables by
+  counters bounded by `limbCount`, which no function tests, so its 113 bound checks stay
+  until the module states or tests that invariant.
+- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,223 and `overflow`
   4,109 to 3,923 across the count, value and definition proofs (the end figure includes the
   master of 2026-12-08). A failed `Swag.assert` is not known to stop the program, so
   `Swag.assert(dest.count >= 4)` proves nothing of `dest[0]`; that is a language decision.

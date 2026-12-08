@@ -452,3 +452,73 @@ func unprovenRoomBelowConstant(value: u64)->u64
     Swag.require(provenRoomAboveByte(0xFF) == 1)
     Swag.require(unprovenRoomBelowConstant(10) == 990)
 }
+
+struct ProvenLimbs
+{
+    count: u32
+}
+
+// The count is tested against the table size before the loop: every turn's counter is
+// below it, so the index needs no check.
+#[Swag.Proven(.BoundCheck)]
+func provenLoopBelowCount(values: [64] u64, limbs: *ProvenLimbs)->u64
+{
+    let count = cast(u64, limbs.count)
+    if count > 64
+    {
+        return 0
+    }
+
+    var total: u64 = 0
+    for index in count
+    {
+        total ^= values[index]
+    }
+
+    return total
+}
+
+// The test admits a count of 65, one turn past the table.
+#[Swag.Proven(.BoundCheck)]
+func unprovenLoopPastCount(values: [64] u64, limbs: *ProvenLimbs)->u64
+{
+    let count = cast(u64, limbs.count)
+    if count > 65
+    {
+        return 0
+    }
+
+    var total: u64 = 0
+    for index in count
+    {
+        total ^= values[index]     // swc-expected-error {{sanity_err_unproven_guard}}
+    }
+
+    return total
+}
+
+// Without a test of the count, nothing bounds the counter.
+#[Swag.Proven(.BoundCheck)]
+func unprovenLoopUntestedCount(values: [64] u64, limbs: *ProvenLimbs)->u64
+{
+    var total: u64 = 0
+    for index in cast(u64, limbs.count)
+    {
+        total ^= values[index]     // swc-expected-error {{sanity_err_unproven_guard}}
+    }
+
+    return total
+}
+
+#test
+{
+    var values: [64] u64
+    values[2] = 5
+    var limbs: ProvenLimbs
+    limbs.count = 3
+    Swag.require(provenLoopBelowCount(values, ref limbs) == 5)
+    Swag.require(unprovenLoopPastCount(values, ref limbs) == 5)
+    Swag.require(unprovenLoopUntestedCount(values, ref limbs) == 5)
+    limbs.count = 70
+    Swag.require(provenLoopBelowCount(values, ref limbs) == 0)
+}

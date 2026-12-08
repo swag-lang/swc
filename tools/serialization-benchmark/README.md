@@ -227,7 +227,7 @@ taskset -c 2 "$bench/out/tagbin-packed-floats"
 
 Each document contains 10,000 homogeneous float values. The timed loop encodes 20 documents in
 each of seven rounds; the setup also decodes and re-encodes once to check byte identity. Ten
-alternating CPU-pinned Release process pairs on the same compiler measured:
+alternating CPU-pinned Release process pairs before the latest compiler sync measured:
 
 | Packed array | Bytes | Baseline median (range) | Direct-store median (range) | Faster pairs |
 | --- | ---: | ---: | ---: | ---: |
@@ -235,8 +235,12 @@ alternating CPU-pinned Release process pairs on the same compiler measured:
 | `f64`, 10,000 values | 80,060 | 73.5 µs (59–170) | 35 µs (27–42) | 10/10 |
 
 The writer reserves the final packed payload once and copies each native-converted little-endian
-word into place. This focused result is not a broad generic-corpus speed claim; the static and rich
-corpus A/B runs did not show a stable overall encode change.
+word into place. After rebuilding the compiler at `f214c1d7`, a fresh ten-pair comparison found that
+the previous ByteStream path had reached the same medians: `f32` was 23/23 µs baseline/candidate
+(ranges 22–28/22–30, candidate faster in three of ten), and `f64` was 29/28.5 µs (ranges 27–38
+for both, candidate faster in four of ten). The ranges overlap. The current compiler removes the
+measured difference, so retain the result as a compiler-sensitive focused profile, not a current
+speedup claim. Static and rich corpus A/B runs also showed no stable overall encode change.
 
 ### Generic maps with mixed key types
 

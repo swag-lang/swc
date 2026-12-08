@@ -387,12 +387,14 @@ outcomes owned by `core` together.
   long keys with shared prefixes. The post-sync codec suite passes.
 - Packed float writing now reserves the complete payload and stores each endian-converted word
   directly, avoiding a ByteStream write for every item. The checked-in `tagbin-packed-floats`
-  profile checks exact decode/re-encode bytes and times arrays of 10,000 floats. Ten alternating,
-  CPU-pinned same-compiler Release pairs measured `f32` at 61.5 → 27 µs for 40,060 bytes (56.1%
-  lower, candidate faster in all ten) and `f64` at 73.5 → 35 µs for 80,060 bytes (52.4% lower,
-  candidate faster in all ten; the baseline range includes a 170 µs outlier). Static/rich corpus
-  encoding has no stable broad gain; keep the claim scoped to large homogeneous packed float arrays.
-  The focused TagBin codec, fast-path, schema, interop, and interface-array test files pass.
+  profile checks exact decode/re-encode bytes and times arrays of 10,000 floats. On the compiler
+  before the latest sync, ten alternating CPU-pinned Release pairs measured `f32` at 61.5 → 27 µs
+  for 40,060 bytes and `f64` at 73.5 → 35 µs for 80,060 bytes, with all candidate pairs faster.
+  After rebuilding at `f214c1d7`, the baseline compiler output itself reached 23 µs for `f32` and
+  29 µs for `f64`; direct-store medians were 23 and 28.5 µs, with overlapping ranges and no
+  measurable improvement. Keep the profile to track this compiler-sensitive path, without claiming
+  a current end-to-end gain. The focused TagBin codec, fast-path, schema, interop, and interface-array
+  test files pass on the rebuilt compiler.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

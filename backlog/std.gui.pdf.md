@@ -54,6 +54,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   image at 1.245 s, down from 1.340 s, and the uncached zoom at 1.133 s, down from 1.216 s.
   The median longest window-thread turn went from 9.3 to 16.2 ms at startup and from 14.8 to
   7.9 ms at the uncached zoom. All four settled captures still matched byte for byte.
+- With progressive tiles and nonblocking fences on the receiving context, the first sharp tile
+  under the pointer appears in 387 ms and the complete uncached zoom in 982 ms, compared with
+  1.34 s and 1.35 s in five alternating Wuppertal runs. The median longest window-thread turn
+  rose from 9.6 to 29.8 ms during the partial updates.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
   waiting. The Windows worker already publishes individual visible tiles, starting under the

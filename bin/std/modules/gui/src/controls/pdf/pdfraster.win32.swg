@@ -5,11 +5,62 @@ using Core, Pixel
 
 impl PdfRasterJob
 {
+    private mtd pollSharedTiles(published: u64)->u64
+    {
+        if not .fences.count
+        {
+            return published
+        }
+
+        let renderer: IRenderer = unwrap .owner
+        renderer.setCurrentContext(.ownerContext)
+        var ready = .signalled
+        while ready < published
+        {
+            let fence = ref .fences[ready]
+            switch fence.poll()
+            {
+            case .Pending:
+                return ready
+            case .Failed:
+                .deliveryFailed = true
+                .cancel()
+                return ready
+            default:
+                fence.release()
+                ready += 1
+            }
+        }
+
+        return ready
+    }
+
+    private mtd clearSharedFences()
+    {
+        let published = .published.loadAcquire()
+        if .fences.count and .signalled < published
+        {
+            let renderer: IRenderer = unwrap .owner
+            renderer.setCurrentContext(.ownerContext)
+            for index in .signalled until published
+            {
+                .fences[index].release()
+            }
+        }
+
+        .fences.clear()
+    }
+
     private mtd rasterizeTiles(ogl: *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page,
                                fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
     {
         let request = ref .request
         var paintIndex: Pdf.TilePaintIndex
+        if .sharedContext
+        {
+            .fences.resize(.tiles.count)
+        }
+
         for ref tile, index in .tiles
         {
             if Swag.isCancelled()
@@ -41,14 +92,16 @@ impl PdfRasterJob
             try renderer.draw(painter)
             if .sharedContext
             {
-                if not ogl.waitForSharedDrawing()
+                var fence = #move try ogl.createSharedDrawingFence()
+                tile.texture = ogl.takeSharedColorTexture(target)
+                .failed = not tile.texture.isValid()
+                if .failed
                 {
-                    .failed = not Swag.isCancelled()
+                    fence.release()
                     return
                 }
 
-                tile.texture = ogl.takeSharedColorTexture(target)
-                .failed = not tile.texture.isValid()
+                .fences[index] = #move fence
             }
             else
             {

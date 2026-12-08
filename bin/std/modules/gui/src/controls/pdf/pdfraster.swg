@@ -59,7 +59,7 @@ struct PdfRasterJob
     page:    maybe *PdfResidentPage
     request: PdfRasterRequest
     tiles:   Array!{PdfRasterTile}
-    // The worker publishes an immutable prefix. Only the window consumes published slots.
+    // The worker publishes an immutable prefix. The window consumes it in order after the fences.
     published: Swag.AtomicValue!{u64}
     adopted: u64
     signalled: u64
@@ -76,9 +76,11 @@ struct PdfRasterJob
         workerContext: RenderContext
         workerEpoch, requestedEpoch: u32
         sharedContext: bool
+        fences: Array!{RenderOglSharedFence}
     }
 
     failed:  bool
+    deliveryFailed: bool
     bytes:   u64
     dispatched: bool
 }
@@ -262,9 +264,15 @@ impl PdfView
     mtd invalidateRasterTiles()
     {
         let published = .raster.published.loadAcquire()
-        if published == .raster.signalled
+        if published == .raster.signalled or .raster.deliveryFailed
         {
             return
+        }
+
+        var ready = published
+        #static if #os == Swag.TargetOs.Windows
+        {
+            ready = .raster.pollSharedTiles(published)
         }
 
         let density = .raster.request.density
@@ -272,7 +280,7 @@ impl PdfView
         let origin = .documentOrigin() + Math.Point{rect.x, rect.y}
         let size = .viewportSize()
         let viewport = Math.Rectangle{0, 0, size.x, size.y}
-        for index in .raster.signalled until published
+        for index in .raster.signalled until ready
         {
             let bounds = .raster.tiles[index].bounds
             let tile = Math.Rectangle{origin.x + bounds.x / density, origin.y + bounds.y / density,
@@ -284,7 +292,7 @@ impl PdfView
             }
         }
 
-        .raster.signalled = published
+        .raster.signalled = ready
     }
 
     private mtd adoptRasterTiles(entry: *PdfResidentPage, renderer: IRenderer, published: u64)
@@ -316,7 +324,7 @@ impl PdfView
 
     private mtd adoptRaster(entry: *PdfResidentPage, renderer: IRenderer)
     {
-        if .raster.failed
+        if .raster.failed or .raster.deliveryFailed
         {
             entry.rasterFailed = true
             return
@@ -385,7 +393,8 @@ impl PdfRasterJob
         }
     }
 
-    mtd const isDone()->bool => .dispatched and .task.isDone()
+    mtd const isDone()->bool =>
+        .dispatched and .task.isDone() and (.deliveryFailed or .signalled == .published.loadAcquire())
 
     mtd cancel()
     {
@@ -401,6 +410,11 @@ impl PdfRasterJob
 
     mtd clear()
     {
+        #static if #os == Swag.TargetOs.Windows
+        {
+            .clearSharedFences()
+        }
+
         if .owner
         {
             let renderer: IRenderer = .owner
@@ -419,6 +433,7 @@ impl PdfRasterJob
         .page       = null
         .dispatched = false
         .underPointer = false
+        .deliveryFailed = false
         .published.storeRelaxed(0)
         .adopted = 0
         .signalled = 0

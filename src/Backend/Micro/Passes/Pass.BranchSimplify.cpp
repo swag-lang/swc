@@ -8806,6 +8806,34 @@ namespace
         if (!hasCandidate)
             return false;
 
+        // The left test of an `and` leaves on a zero byte: `cmp S, 0 ; je`.
+        std::unordered_set<uint32_t> andLeftTests;
+        for (size_t i = 0; i + 1 < order.size(); ++i)
+        {
+            const MicroInstr&        cmp     = *storage.ptr(order[i]);
+            const MicroInstr&        jump    = *storage.ptr(order[i + 1]);
+            const MicroInstrOperand* cmpOps  = cmp.ops(operands);
+            const MicroInstrOperand* jumpOps = jump.ops(operands);
+            if (cmp.op == MicroInstrOpcode::CmpRegImm && jump.op == MicroInstrOpcode::JumpCond && cmpOps && jumpOps && cmpOps[0].reg.isVirtualInt() &&
+                cmpOps[1].opBits == MicroOpBits::B8 && !cmpOps[2].hasWideImmediateValue() && cmpOps[2].valueU64 == 0 && jumpOps[0].cpuCond == MicroCond::Equal)
+                andLeftTests.insert(cmpOps[0].reg.index());
+        }
+        // The merged result of an `and` is left to the forms that make the
+        // whole `and` branchless; this fold would keep the branch of its left test.
+        const auto isAndResult = [&](MicroReg reg) {
+            const auto defs = defsOf.find(reg.index());
+            if (defs == defsOf.end())
+                return false;
+            for (const uint32_t index : defs->second)
+            {
+                const MicroInstr&        def    = *storage.ptr(order[index]);
+                const MicroInstrOperand* defOps = def.ops(operands);
+                if (def.op == MicroInstrOpcode::LoadRegReg && defOps && defOps[1].reg.isVirtualInt() && andLeftTests.contains(defOps[1].reg.index()))
+                    return true;
+            }
+            return false;
+        };
+
         // 0: unknown, 1: in progress or proven, 2: refuted.
         std::unordered_map<uint32_t, uint8_t> booleanState;
         const auto isBoolean = [&](const auto& self, MicroReg reg) -> bool {
@@ -8892,7 +8920,7 @@ namespace
             if (lblOps[0].valueU64 != jumpOps[2].valueU64 || labelUses[jumpOps[2].valueU64] != 1)
                 return false;
             const MicroReg flag = cmpOps[0].reg;
-            if (flag == temp || flag == acc || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
+            if (flag == temp || flag == acc || isAndResult(flag) || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
                 return false;
 
             MicroInstrOperand extOps[4];
@@ -8955,7 +8983,7 @@ namespace
                 continue;
             // The fall-through holds the value for B != 0 after `je`, for B == 0 after `jne`.
             const uint64_t valueWhenSet = jumpOps[0].cpuCond == MicroCond::Equal ? firstValue : secondValue;
-            if (valueWhenSet != 1 || firstReg == cmpOps[0].reg || !isBoolean(isBoolean, cmpOps[0].reg))
+            if (valueWhenSet != 1 || firstReg == cmpOps[0].reg || isAndResult(cmpOps[0].reg) || !isBoolean(isBoolean, cmpOps[0].reg))
                 continue;
 
             if (!flagsDeadFrom(i + 7))

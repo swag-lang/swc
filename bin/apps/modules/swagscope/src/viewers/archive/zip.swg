@@ -837,11 +837,26 @@ private impl Zip
     // Validates one POSIX header checksum, treating its checksum field as eight spaces.
     func validTarChecksum(header: [..] const u8)->bool fail
     {
-        let expected = try tarOctal(header[148 until 156])
-        var actual   = 0_u64
-        for byte, index in header
+        let checksum = header[148 until 156]
+        let expected = try tarOctal(checksum)
+        const VectorSize = #sizeof(Math.Simd.U8x32)
+        let blocks = header.count / VectorSize
+        var actual: u64
+        for block in blocks
         {
-            actual += index >= 148 and index < 156 ? 32 : byte
+            actual += Math.Simd.sumWide(Math.Simd.loadWide(header.buffer + block * VectorSize))
+        }
+
+        for byte in header[blocks * VectorSize to]
+        {
+            actual += byte
+        }
+
+        // The stored digits contribute as eight spaces, regardless of their encoding.
+        actual += checksum.count * 32
+        for byte in checksum
+        {
+            actual -= byte
         }
 
         return expected == actual

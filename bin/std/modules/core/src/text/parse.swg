@@ -368,6 +368,14 @@ private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->{ v
         fail SyntaxError{}
     }
 
+    // Eighteen decimal digits always fit below either signed bound, so they need no overflow test.
+    let uncheckedBytes = byteCount - consumedBytes < 18 ? cast(u32, byteCount) : consumedBytes + 18
+    while consumedBytes < uncheckedBytes and Latin1.isDigit(deref buffer)
+    {
+        value = value * 10 + cast(u64, (deref buffer - '0'_u8))
+        buffer, consumedBytes += 1
+    }
+
     let maxQuotient  = maxValue / 10
     let maxRemainder = maxValue % 10
     while consumedBytes < byteCount and Latin1.isDigit(deref buffer)

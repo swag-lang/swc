@@ -1867,6 +1867,8 @@ namespace
 
     // The copied value need not be a canonical boolean. Its zero test is
     // identical at this width, including the flags left on the taken edge.
+    // A wider copy carries the tested low bits too: a call's `bool` result is
+    // copied whole and tested as a byte.
     std::optional<CopiedZeroTest> matchCopiedZeroTest(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef jumpRef, MicroCond condition)
     {
         const bool nonzero = condition == MicroCond::NotEqual || condition == MicroCond::NotZero;
@@ -1884,7 +1886,7 @@ namespace
             return {};
         const auto* copied = copy->ops(operands);
         if (!copied || !copied[0].reg.isVirtualInt() || !copied[1].reg.isVirtualInt() ||
-            copied[1].reg != cmp[0].reg || copied[2].opBits != cmp[1].opBits)
+            copied[1].reg != cmp[0].reg || getNumBits(copied[2].opBits) < getNumBits(cmp[1].opBits))
             return {};
         return CopiedZeroTest{copied[0].reg, cmp[1].opBits, nonzero};
     }
@@ -8754,6 +8756,224 @@ namespace
 
         return changed;
     }
+
+    // `b ? 1 : 0` on a boolean byte is the byte itself:
+    //
+    //     cmp  B, 0 ; je .L0
+    //     X = 1 ; jmp .J                      X = zext B
+    //   .L0:                          ->    .J:
+    //     X = 0
+    //   .J:
+    //
+    // B qualifies when each of its definitions is a setcc or a byte copy of
+    // a register that qualifies. Left as a branch, the test of the merged
+    // boolean of an `or` or an `and` is threaded back into every test that
+    // fed it: the setcc die, each test keeps a data-dependent branch, and
+    // the branchless and single-branch forms of the merge never see it.
+    bool foldBooleanSelectDiamonds(MicroStorage& storage, MicroOperandStorage& operands, const Encoder* encoder)
+    {
+        std::vector<MicroInstrRef>                         order;
+        std::unordered_map<uint64_t, uint32_t>             labelUses;
+        std::unordered_map<uint32_t, std::vector<uint32_t>> defsOf;
+        std::unordered_map<uint32_t, uint32_t>             usesOf;
+        bool                                               hasCandidate = false;
+        for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
+        {
+            const MicroInstr&        inst = *it;
+            const MicroInstrOperand* ops  = inst.ops(operands);
+            if (inst.op == MicroInstrOpcode::JumpReg)
+                return false;
+            if (inst.op == MicroInstrOpcode::JumpCond && ops)
+                ++labelUses[ops[2].valueU64];
+            if (inst.op == MicroInstrOpcode::CmpRegImm && ops && ops[1].opBits == MicroOpBits::B8 && !ops[2].hasWideImmediateValue() && ops[2].valueU64 == 0)
+                hasCandidate = true;
+            if (inst.op != MicroInstrOpcode::Label)
+            {
+                const MicroInstrUseDef useDef = inst.collectUseDef(operands, encoder);
+                for (const MicroReg reg : useDef.defs)
+                {
+                    if (reg.isVirtualInt())
+                        defsOf[reg.index()].push_back(static_cast<uint32_t>(order.size()));
+                }
+                for (const MicroReg reg : useDef.uses)
+                {
+                    if (reg.isVirtualInt())
+                        ++usesOf[reg.index()];
+                }
+            }
+            order.push_back(it.current);
+        }
+        if (!hasCandidate)
+            return false;
+
+        // 0: unknown, 1: in progress or proven, 2: refuted.
+        std::unordered_map<uint32_t, uint8_t> booleanState;
+        const auto isBoolean = [&](const auto& self, MicroReg reg) -> bool {
+            if (!reg.isVirtualInt())
+                return false;
+            uint8_t& state = booleanState[reg.index()];
+            if (state)
+                return state == 1;
+            state           = 1;
+            const auto* defs = defsOf.find(reg.index()) != defsOf.end() ? &defsOf[reg.index()] : nullptr;
+            bool        ok   = defs && !defs->empty();
+            for (size_t i = 0; ok && i < defs->size(); ++i)
+            {
+                const MicroInstr&        def    = *storage.ptr(order[(*defs)[i]]);
+                const MicroInstrOperand* defOps = def.ops(operands);
+                if (def.op == MicroInstrOpcode::SetCondReg && defOps && defOps[0].reg == reg)
+                    continue;
+                if (def.op == MicroInstrOpcode::LoadRegReg && defOps && defOps[0].reg == reg && defOps[2].opBits == MicroOpBits::B8 && self(self, defOps[1].reg))
+                    continue;
+                if (def.op == MicroInstrOpcode::LoadZeroExtRegReg && defOps && defOps[0].reg == reg && defOps[3].opBits == MicroOpBits::B8 && self(self, defOps[1].reg))
+                    continue;
+                if (def.op == MicroInstrOpcode::OpBinaryRegReg && defOps && defOps[0].reg == reg && defOps[2].opBits == MicroOpBits::B8 &&
+                    (defOps[3].microOp == MicroOp::And || defOps[3].microOp == MicroOp::Or || defOps[3].microOp == MicroOp::Xor) && self(self, defOps[1].reg))
+                    continue;
+                ok = false;
+            }
+            booleanState[reg.index()] = ok ? 1 : 2;
+            return ok;
+        };
+
+        const auto immediateLoad = [&](size_t index, MicroReg& outReg, uint64_t& outValue) {
+            const MicroInstr*        inst = index < order.size() ? storage.ptr(order[index]) : nullptr;
+            const MicroInstrOperand* ops  = inst ? inst->ops(operands) : nullptr;
+            if (!ops || inst->op != MicroInstrOpcode::LoadRegImm || !ops[0].reg.isVirtualInt() || (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64) ||
+                ops[2].hasWideImmediateValue() || ops[2].valueU64 > 1)
+                return false;
+            outReg   = ops[0].reg;
+            outValue = ops[2].valueU64;
+            return true;
+        };
+
+        // The compare's flags must not reach a reader past the join.
+        const auto flagsDeadFrom = [&](size_t from) {
+            for (size_t k = from; k < order.size(); ++k)
+            {
+                // A label on the way leaves the flags of this path as they are.
+                const MicroInstr&     next  = *storage.ptr(order[k]);
+                const MicroInstrFlags flags = MicroInstr::info(next.op).flags;
+                if (next.op == MicroInstrOpcode::Label)
+                    continue;
+                if (next.op == MicroInstrOpcode::Ret)
+                    return true;
+                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                    flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                    return false;
+                if (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionActuallyDefinesCpuFlags(next, next.ops(operands)))
+                    return true;
+            }
+            return false;
+        };
+
+        const auto tryFoldBooleanIncrement = [&](size_t i) {
+            const MicroInstrOperand* cmpOps  = storage.ptr(order[i])->ops(operands);
+            const MicroInstrOperand* jumpOps = storage.ptr(order[i + 1])->ops(operands);
+            const MicroInstr&        copy    = *storage.ptr(order[i + 2]);
+            const MicroInstr&        add     = *storage.ptr(order[i + 3]);
+            const MicroInstr&        back    = *storage.ptr(order[i + 4]);
+            const MicroInstr&        label   = *storage.ptr(order[i + 5]);
+            const MicroInstrOperand* copyOps = copy.ops(operands);
+            const MicroInstrOperand* addOps  = add.ops(operands);
+            const MicroInstrOperand* backOps = back.ops(operands);
+            const MicroInstrOperand* lblOps  = label.ops(operands);
+            if (copy.op != MicroInstrOpcode::LoadRegReg || add.op != MicroInstrOpcode::OpBinaryRegImm || back.op != MicroInstrOpcode::LoadRegReg ||
+                label.op != MicroInstrOpcode::Label || !copyOps || !addOps || !backOps || !lblOps)
+                return false;
+            const MicroReg    temp = copyOps[0].reg;
+            const MicroReg    acc  = copyOps[1].reg;
+            const MicroOpBits bits = copyOps[2].opBits;
+            if (bits != MicroOpBits::B64 && bits != MicroOpBits::B32)
+                return false;
+            if (!temp.isVirtualInt() || !acc.isVirtualInt() || temp == acc || addOps[0].reg != temp || addOps[1].opBits != bits || addOps[2].microOp != MicroOp::Add ||
+                addOps[3].hasWideImmediateValue() || addOps[3].valueU64 != 1 || backOps[0].reg != acc || backOps[1].reg != temp || backOps[2].opBits != bits)
+                return false;
+            if (lblOps[0].valueU64 != jumpOps[2].valueU64 || labelUses[jumpOps[2].valueU64] != 1)
+                return false;
+            const MicroReg flag = cmpOps[0].reg;
+            if (flag == temp || flag == acc || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
+                return false;
+
+            MicroInstrOperand extOps[4];
+            extOps[0].reg    = temp;
+            extOps[1].reg    = flag;
+            extOps[2].opBits = MicroOpBits::B32;
+            extOps[3].opBits = MicroOpBits::B8;
+            storage.insertDerivedBefore(operands, order[i], MicroInstrOpcode::LoadZeroExtRegReg, extOps);
+            MicroInstrOperand addRegOps[4];
+            addRegOps[0].reg     = acc;
+            addRegOps[1].reg     = temp;
+            addRegOps[2].opBits  = bits;
+            addRegOps[3].microOp = MicroOp::Add;
+            storage.insertDerivedBefore(operands, order[i], MicroInstrOpcode::OpBinaryRegReg, addRegOps);
+            for (size_t k = i; k < i + 6; ++k)
+                storage.erase(order[k]);
+            return true;
+        };
+
+        bool changed = false;
+        for (size_t i = 0; i + 5 < order.size(); ++i)
+        {
+            const MicroInstr*        cmp    = storage.ptr(order[i]);
+            const MicroInstrOperand* cmpOps = cmp->ops(operands);
+            if (cmp->op != MicroInstrOpcode::CmpRegImm || !cmpOps || cmpOps[1].opBits != MicroOpBits::B8 || cmpOps[2].hasWideImmediateValue() || cmpOps[2].valueU64 != 0)
+                continue;
+            const MicroInstr*        jump    = storage.ptr(order[i + 1]);
+            const MicroInstrOperand* jumpOps = jump->ops(operands);
+            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps || (jumpOps[0].cpuCond != MicroCond::Equal && jumpOps[0].cpuCond != MicroCond::NotEqual))
+                continue;
+            // The one-armed form, `if b { x += 1 }`, adds the byte:
+            //
+            //     cmp  B, 0 ; je .L
+            //     T = X ; T += 1 ; X = T              T = zext B ; X += T
+            //   .L:
+            if (jumpOps[0].cpuCond == MicroCond::Equal && tryFoldBooleanIncrement(i))
+            {
+                changed = true;
+                i += 5;
+                continue;
+            }
+            if (i + 7 >= order.size())
+                continue;
+            MicroReg firstReg, secondReg;
+            uint64_t firstValue = 0, secondValue = 0;
+            if (!immediateLoad(i + 2, firstReg, firstValue))
+                continue;
+            const MicroInstr*        skip    = storage.ptr(order[i + 3]);
+            const MicroInstrOperand* skipOps = skip->ops(operands);
+            const MicroInstr*        target  = storage.ptr(order[i + 4]);
+            const MicroInstrOperand* tgtOps  = target->ops(operands);
+            const MicroInstr*        join    = storage.ptr(order[i + 6]);
+            const MicroInstrOperand* joinOps = join->ops(operands);
+            if (skip->op != MicroInstrOpcode::JumpCond || !skipOps || skipOps[0].cpuCond != MicroCond::Unconditional ||
+                target->op != MicroInstrOpcode::Label || !tgtOps || tgtOps[0].valueU64 != jumpOps[2].valueU64 || labelUses[jumpOps[2].valueU64] != 1 ||
+                join->op != MicroInstrOpcode::Label || !joinOps || joinOps[0].valueU64 != skipOps[2].valueU64)
+                continue;
+            if (!immediateLoad(i + 5, secondReg, secondValue) || secondReg != firstReg || firstValue == secondValue)
+                continue;
+            // The fall-through holds the value for B != 0 after `je`, for B == 0 after `jne`.
+            const uint64_t valueWhenSet = jumpOps[0].cpuCond == MicroCond::Equal ? firstValue : secondValue;
+            if (valueWhenSet != 1 || firstReg == cmpOps[0].reg || !isBoolean(isBoolean, cmpOps[0].reg))
+                continue;
+
+            if (!flagsDeadFrom(i + 7))
+                continue;
+
+            MicroInstrOperand extOps[4];
+            extOps[0].reg    = firstReg;
+            extOps[1].reg    = cmpOps[0].reg;
+            extOps[2].opBits = MicroOpBits::B32;
+            extOps[3].opBits = MicroOpBits::B8;
+            storage.insertDerivedBefore(operands, order[i], MicroInstrOpcode::LoadZeroExtRegReg, extOps);
+            for (size_t k = i; k < i + 6; ++k)
+                storage.erase(order[k]);
+            changed = true;
+            i += 6;
+        }
+        return changed;
+    }
+
 }
 
 Result MicroBranchSimplifyPass::run(MicroPassContext& context)
@@ -8838,6 +9058,18 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
         return Result::Continue;
     }
 
+    bool foldedDiamonds = false;
+    if (hasConditionalJump && scanCache.scan.layout.hasSetCondition && foldBooleanSelectDiamonds(storage, operands, context.encoder))
+    {
+        foldedDiamonds = true;
+        scanCache.invalidate();
+        scanCache.ensureLayout(storage, operands);
+        if (context.builder)
+            context.builder->invalidateControlFlowGraph();
+        if (context.ssaState)
+            context.ssaState->invalidate();
+    }
+
     // The pre-RA loop provides shared SSA. Construct a fallback only when this
     // pass runs standalone, instead of initializing its many buffers every run.
     // Branch-value folds need SSA only when a conditional branch has a compare
@@ -8855,7 +9087,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
     if (ssaState && ssaState->isValid() && (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare))
         computeSsaKnownValues<tryInferInstructionConstant>(knownValues, knownFlags, *ssaState, storage, operands);
 
-    bool changed = false;
+    bool changed = foldedDiamonds;
 
     thread_local RelocationRefCache relocationCache;
     relocationCache.invalidate();

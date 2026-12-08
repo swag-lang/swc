@@ -1076,19 +1076,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `nbody` is within 5% of gcc -O2.
 - Related: compiler.optimization.165.
 
-### compiler.optimization.173 — Count a guarded `or` in branch form as the value form does
-
-- Evidence: `acc += (c == '\n' or (c == '\r' and text[i] == '\n')) ? 1 : 0` over 1 MB of random
-  `\n`, `\r` and letters (x100) runs 229 ms since the `or` keeps one branch
-  (`mergeExclusiveShortCircuitExits`), 417 ms before; the same test written
-  `if ... { acc += 1 }` still runs 416 ms with both branches, because the branch form lowers to
-  jumps that never materialize the boolean the accumulate fold
-  (`Pass.InstructionCombine.BooleanAccumulate`) and the exit merge need.
-- Next: lower an `if` whose body only adds a constant to a register, under a short-circuit
-  condition with a guarded right side, as the value form: materialize the condition byte, let the
-  exit merge take the left test, and add the byte.
-- Done when: both forms of the line-end count compile to the same loop and run within noise.
-
 ### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 
 - Evidence: on Linux the prologue now moves below an entry test whose early return needs neither
@@ -1105,3 +1092,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
   Windows, and the native unwind and stack-trace tests pass there.
 - Related: compiler.optimization.085.
+
+### compiler.optimization.177 — Count a compare with a carry instead of a conditional move
+
+- Evidence: the inner loop of aoc2023 `6B.swg` (`if travelDistance > recordDistance { winningCount
+  += 1 }` over unsigned values) compiles in Release to `cmp %r10,%r14; lea 0x1(%r9),%r14d; cmova
+  %r14d,%r9d`, 9 instructions per iteration. Cachegrind counts 47.7M iterations, 429M of the
+  program's 626M instructions. With the operands swapped, `cmp %r14,%r10; adc $0x0,%r9d` counts the
+  same in 8, as gcc emits it. `Pass.PostRAPeephole.Flags.cpp` already turns a `setcc` added to a
+  register into `adc` or `sbb`, but not a select of the register plus one.
+- Next: recognise an unsigned-condition select between `x` and `x + 1` (or `x - 1`) whose flags
+  come from a compare with a swappable operand order, and rewrite it as `adc` or `sbb` with a
+  zero immediate when the flags are dead afterwards.
+- Done when: that loop issues no `cmov` or `lea` for the count in Release, and the native
+  optimizer tests cover the above, below, and inverted forms.

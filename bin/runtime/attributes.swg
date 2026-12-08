@@ -369,7 +369,8 @@ namespace Swag
     // func sum(values: [4] s32)->s32
     // ```
     // The requirement covers the code generated for the function itself, inlined calls included;
-    // a function it calls without inlining states its own.
+    // a function it calls without inlining states its own. Turning one of those classes off
+    // with [[Safety]] inside the function, or after this attribute on it, is an error.
     #[AttrUsage(AttributeUsage.Function), AttrMulti]
     attr Proven(what: SafetyWhat)
 

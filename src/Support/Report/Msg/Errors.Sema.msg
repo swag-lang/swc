@@ -164,6 +164,7 @@ SWC_DIAG_DEF(sema_err_borrow_summary_invalid_fields, Error, "cannot parse 'Swag.
 SWC_DIAG_DEF(sema_err_attribute_inline_noinline_conflict, Error, "'Swag.Inline' and 'Swag.NoInline' cannot be used together")
 SWC_DIAG_DEF(sema_err_attribute_inline_macro_mixin_conflict, Error, "'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive")
 SWC_DIAG_DEF(sema_err_attribute_propagate_macro_mixin_conflict, Error, "'Swag.Propagate' conflicts with 'Swag.Macro' and 'Swag.Mixin'; [help] remove 'Swag.Propagate': a macro or mixin body follows the error handling of the code it expands into")
+SWC_DIAG_DEF(sema_err_proven_safety_disabled, Error, "turning off the '{what}' check conflicts with '#[Swag.Proven]', which needs that check proven; [help] remove '{what}' from 'Swag.Safety', or from 'Swag.Proven' if this operation stays unchecked")
 SWC_DIAG_DEF(sema_err_foreign_cannot_have_body, Error, "a function marked with '#[Swag.Foreign]' cannot have a body")
 SWC_DIAG_DEF(sema_err_foreign_invalid_callconv, Error, "'#[Swag.Foreign]' does not support this calling convention; [help] use 'Swag.CallConv.C', 'Swag.CallConv.WindowsX64', or 'Swag.CallConv.Swag'")
 SWC_DIAG_DEF(sema_err_calling_convention_invalid_callconv, Error, "'#[Swag.CallingConvention]' does not support this calling convention; [help] use 'Swag.CallConv.C', 'Swag.CallConv.WindowsX64', or 'Swag.CallConv.Swag'")

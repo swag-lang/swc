@@ -344,14 +344,16 @@ is the current scorecard.
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
   counted; a guard without a source location is skipped.
-- Limits of the contract: a `#[Swag.Safety(what, false)]` scope inside a proven function emits no
-  guard and so satisfies it vacuously; a callee that is not inlined is outside it; a bound tested
-  whose test and access are separated by a call or a store is not followed, since either may
-  rewrite the count; a by-value parameter cannot be rewritten by its callee's callees, and
-  saying so to the proof is the next step for this class.
-- Next: reject or count a safety opt-out inside a proven function. Keep the memory operand of a
-  compare visible to the implied-branch proof. Add a per-module budget in the build configuration
-  that a build may not exceed, and name the missing fact for the two largest classes.
+- Limits of the contract: turning a proven class off with `#[Swag.Safety(what, false)]`, on the
+  proven declaration or on a scope inside it, is rejected with `sema_err_proven_safety_disabled`
+  (`errors/sema/sema_err_proven_safety_disabled.swg`), so the contract has no opt-out; a callee
+  that is not inlined is outside it; a bound tested whose test and access are separated by a
+  call or a store is not followed, since either may rewrite the count; a by-value parameter
+  cannot be rewritten by its callee's callees, and saying so to the proof is the next step for
+  this class.
+- Next: keep the memory operand of a compare visible to the implied-branch proof. Add a
+  per-module budget in the build configuration that a build may not exceed, and name the missing
+  fact for the two largest classes.
 - Done when: a module can require zero residual guards of a class and be rejected otherwise, the
   function contract has no vacuous case, the report covers every class, and the reference states
   the three states. No instruction is added to a guard-free build.

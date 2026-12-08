@@ -204,7 +204,9 @@ func sanityProvenRead(values: [..] const s32, index: u64)->s32
 > The requirement covers the code generated for the function itself, inlined calls
 > included. A function it calls without inlining states its own requirement. To
 > make the verdict the same in every configuration, a proven function is always
-> compiled with full optimization.
+> compiled with full optimization. A '#[Swag.Safety(what, false)]' that turns a
+> proven class off inside the function, or on it, is an error: the check would
+> vanish without a proof.
 */
 
 /**

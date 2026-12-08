@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Backend/ABI/CallConv.h"
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Parser/Ast/AstPrinter.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
@@ -286,6 +287,23 @@ namespace
         bool     enabled   = false;
         SWC_RESULT(collectResolvedEnumMaskValue(sema, args[0], whatValue));
         SWC_RESULT(collectResolvedBoolValue(sema, args[1], enabled));
+
+        // Turning a class off where 'Swag.Proven' asks for it would satisfy the contract by
+        // emitting no guard at all.
+        if (!enabled && addOverride == &AttributeList::addRuntimeSafetyOverride)
+        {
+            const SymbolFunction* function   = sema.currentFunction();
+            const uint16_t        provenMask = outAttributes.provenMask() | (function ? function->attributes().provenMask() : 0);
+            const uint16_t        disabled   = provenMask & SemaSafety::mask(static_cast<Runtime::SafetyWhat>(whatValue));
+            if (disabled)
+            {
+                const AstNodeRef errorRef = args[0].argRef.isValid() ? args[0].argRef : sema.curNodeRef();
+                auto             diag     = SemaError::report(sema, DiagnosticId::sema_err_proven_safety_disabled, errorRef);
+                diag.addArgument(Diagnostic::ARG_WHAT, MicroGuardReport::className(static_cast<uint8_t>(std::countr_zero(disabled) + 1)));
+                diag.report(sema.ctx());
+                return Result::Error;
+            }
+        }
 
         (outAttributes.*addOverride)(static_cast<Runtime::SafetyWhat>(whatValue), enabled);
         return Result::Continue;

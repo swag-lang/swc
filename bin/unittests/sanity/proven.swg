@@ -522,3 +522,17 @@ func unprovenLoopUntestedCount(values: [64] u64, limbs: *ProvenLimbs)->u64
     limbs.count = 70
     Swag.require(provenLoopBelowCount(values, ref limbs) == 0)
 }
+
+// 'Swag.Proven' after a 'Swag.Safety' that turns its class off turns it back on, so the
+// operation still needs a proof.
+#[Swag.Safety(.BoundCheck, false), Swag.Proven(.BoundCheck)]
+func unprovenAfterSafetyOff(values: [..] const s32, index: u64)->s32
+{
+    return values[index]     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    let values = [1, 2, 3, 4]
+    Swag.require(unprovenAfterSafetyOff(values, 1) == 2)
+}

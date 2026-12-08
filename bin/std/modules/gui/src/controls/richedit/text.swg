@@ -160,8 +160,10 @@ impl RichEditCtrl
         }
     }
 
-    mtd wrap(lineIndex: u64)
+    mtd wrap(lineIndex: u64, searchSystemFallback: bool)
     {
+        let line = unwrap .lines[lineIndex]
+        line.provisionalWrap = false
         if not .flags.has(.WordWrap)
         {
             return
@@ -172,7 +174,6 @@ impl RichEditCtrl
             return
         }
 
-        let line  = unwrap .lines[lineIndex]
         let right = .scrollWnd.paddedClientRect().width - .rightMargin()
         var cuts: Array!{u64}
         var start, i, wordEnd: u64
@@ -182,12 +183,12 @@ impl RichEditCtrl
         // the viewport also needs a cut, including input interpreted with the wrong encoding.
         while i < line.length()
         {
-            var next = .advanceRuneX(line, i, x)
+            var next = .advanceRuneX(line, i, x, searchSystemFallback)
             if i == start and start and line.chars[i] != '\t'
             {
                 // A new display line has no preceding glyph to kern against.
                 let info  = .computeTextDrawInfo(line.styles[i])
-                let font  = info.drawFont.resolveRune(line.chars[i])
+                let font  = info.drawFont.resolveRune(line.chars[i], searchSystemFallback)
                 let glyph = font.getGlyphDescByIndex(font.glyphIndex(line.chars[i]))
                 next = Painter.advanceTextX(x, 0, glyph.advanceX, info).rightX
             }
@@ -242,6 +243,7 @@ impl RichEditCtrl
             with let nextLine = .newLine(lineIndex + 1)
             {
                 .wordWrap = true
+                .provisionalWrap = line.provisionalWrap
                 .chars.add(line.chars.toSlice()[cut until end])
                 .styles.add(line.styles.toSlice()[cut until end])
                 .dirtyStyle       = false

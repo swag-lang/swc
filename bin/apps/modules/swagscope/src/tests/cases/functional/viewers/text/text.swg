@@ -227,6 +227,8 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
     Swag.require(not Utf8.contains(view.detailsText().toSlice(), Format.toString(PlainText.texts().ui_CurrentLine, "").toSlice()))
 
     view.toggleLineNumbers()
+    view.windowLineCount.wait()
+    host.pump()
     Swag.require(view.currentLine() == 110_000)
 }
 

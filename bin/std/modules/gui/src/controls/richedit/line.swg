@@ -17,6 +17,7 @@ public struct RichEditLine
         lexerEndingState: s32                // Lexer state at the end of the line, seeding the next one.
         lexerCptCmt:      s32                // Depth of nested block comments at the end of the line.
         wordWrap:         bool               // Whether the line was wrapped by the layout.
+        provisionalWrap:  bool               // Whether wrapping used an unresolved fallback glyph.
     }
 }
 
@@ -63,9 +64,10 @@ impl RichEditLine
 
     mtd resetInternal()
     {
-        .dirtyStyle = true
-        .wordWrap   = false
-        .hidden     = 0
+        .dirtyStyle      = true
+        .wordWrap        = false
+        .provisionalWrap = false
+        .hidden          = 0
         .chars.clear()
         .styles.clear()
     }

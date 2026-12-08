@@ -1,0 +1,91 @@
+#global private
+
+// A signed loop counter bounded by its exit test indexes memory without a sign extension when
+// it starts non-negative. A counter that starts negative, or one that is not the counter of its
+// loop test, keeps the extension: the element read must still be the one below the base.
+
+const Side = 16
+
+#[Swag.NoInline]
+func dotRows(a, b: [*] const f32, rows: s32)->f32
+{
+    var total = 0.0_f32
+    for i in rows
+    {
+        for j in rows
+        {
+            var s = 0.0_f32
+            for k in Side
+            {
+                s += a[i * Side + k] * b[j * Side + k]
+            }
+
+            total += s
+        }
+    }
+
+    return total
+}
+
+#[Swag.NoInline]
+func sumAround(center: [*] const s64, reach: s32)->s64
+{
+    var total = 0_s64
+    var i     = -reach
+    while i < reach
+    {
+        total += center[i]
+        i += 1
+    }
+
+    return total
+}
+
+#[Swag.NoInline]
+func sumInclusive(values: [*] const u32, last: s32)->u64
+{
+    var total = 0_u64
+    var i     = 0_s32
+    while i <= last
+    {
+        total += cast(u64, values[i])
+        i += 2
+    }
+
+    return total
+}
+
+#test
+{
+    var a: [Side * Side] f32
+    var b: [Side * Side] f32
+    for i in Side * Side
+    {
+        a[i] = cast(f32, i % 3)
+        b[i] = cast(f32, i % 4)
+    }
+
+    var expected = 0.0_f32
+    for i in 4
+    {
+        for j in 4
+        {
+            for k in Side
+            {
+                expected += a[i * Side + k] * b[j * Side + k]
+            }
+        }
+    }
+
+    Swag.require(dotRows(ref a[0], ref b[0], 4) == expected)
+    Swag.require(dotRows(ref a[0], ref b[0], 0) == 0.0)
+
+    let around = [1_s64, 10, 100, 1000, 10000, 100000]
+    Swag.require(sumAround(ref around[3], 3) == 111111)
+    Swag.require(sumAround(ref around[3], 0) == 0)
+
+    let values = [1_u32, 2, 4, 8, 16, 32, 64, 0xFFFFFFFF]
+    Swag.require(sumInclusive(ref values[0], 6) == 85)
+    Swag.require(sumInclusive(ref values[0], 7) == 85)
+    Swag.require(sumInclusive(ref values[0], -1) == 0)
+}

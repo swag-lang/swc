@@ -433,6 +433,50 @@ namespace PreRaPeephole
                     }
                     return false;
 
+                // A test of an indexed byte or word, such as the `flags[i] == 0`
+                // of a sieve, reads memory once instead of after a separate lea.
+                // A 64-bit memory compare sign-extends a 32-bit immediate; a wider
+                // one keeps the plain form, which legalization splits.
+                case MicroInstrOpcode::CmpMemImm:
+                    if (ops[0].reg == addrReg)
+                    {
+                        if (!isEncodableAmcScale(scale) || ops[3].hasWideImmediateValue())
+                            return false;
+                        if (ops[1].opBits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(ops[3].valueU64))
+                            return false;
+                        out.newOp           = MicroInstrOpcode::CmpAmcImm;
+                        out.numOps          = 7;
+                        out.allocOps        = true;
+                        out.ops[0].reg      = baseReg;
+                        out.ops[1].reg      = indexReg;
+                        out.ops[2].opBits   = ops[1].opBits;
+                        out.ops[3].opBits   = addrBits;
+                        out.ops[4].valueU64 = scale;
+                        out.ops[5].valueU64 = add + ops[2].valueU64;
+                        out.ops[6]          = ops[3];
+                        return X64Immediate::canEncodeSigned32(out.ops[5].valueU64);
+                    }
+                    return false;
+
+                case MicroInstrOpcode::CmpMemReg:
+                    if (ops[0].reg == addrReg && ops[1].reg != addrReg && ops[1].reg.isAnyInt())
+                    {
+                        if (!isEncodableAmcScale(scale))
+                            return false;
+                        out.newOp           = MicroInstrOpcode::CmpAmcReg;
+                        out.numOps          = 7;
+                        out.allocOps        = true;
+                        out.ops[0].reg      = baseReg;
+                        out.ops[1].reg      = indexReg;
+                        out.ops[2].reg      = ops[1].reg;
+                        out.ops[3].opBits   = addrBits;
+                        out.ops[4].opBits   = ops[2].opBits;
+                        out.ops[5].valueU64 = scale;
+                        out.ops[6].valueU64 = add + ops[3].valueU64;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
+                    }
+                    return false;
+
                 default:
                     return false;
             }

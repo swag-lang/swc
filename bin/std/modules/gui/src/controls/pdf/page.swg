@@ -80,6 +80,7 @@ struct Page
         type3PathBytes:   u64
         axialShadings:    Array!{AxialShading}
         hasVerticalFonts: bool
+        decodedAllocator: maybe Swag.IAllocator     // Allocator of the caches on a freshly decoded page.
     }
 }
 
@@ -157,6 +158,7 @@ impl Page
             .strokeStyle = normalizedStrokeStyle(strokeStyle)
         }
 
+        .decodedAllocator = null
         .items.add(#move item)
     }
 
@@ -246,6 +248,7 @@ impl Page
     {
         Swag.assert(index < .items.count, "item index out of range")
         Swag.assert(isFiniteTransform(transform), "invalid item transform")
+        .decodedAllocator = null
         let item = ref .items[index]
 
         // Capture a decoded image's clip in its original image coordinates before moving it.
@@ -275,6 +278,7 @@ impl Page
     mtd setPathStrokeColor(index: u64, color: Color)
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
+        .decodedAllocator = null
         .items[index].materializeType3Path()
         .items[index].strokeColor = color
         .items[index].hasStroke   = true
@@ -288,6 +292,7 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(width >= 0 and Math.isFinite(width), "invalid stroke width")
+        .decodedAllocator = null
         .items[index].materializeType3Path()
         .items[index].strokeWidth = width
         .items[index].hasStroke   = true
@@ -301,6 +306,7 @@ impl Page
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
         Swag.assert(isValidStrokeStyle(ref style), "invalid path stroke style")
+        .decodedAllocator = null
         .items[index].materializeType3Path()
         .items[index].strokeStyle = normalizedStrokeStyle(style)
         .items[index].hasStroke   = true
@@ -310,6 +316,7 @@ impl Page
     // Removes every page item while preserving the page dimensions.
     mtd clear()
     {
+        .decodedAllocator = null
         .items.clear()
         .fonts.clear()
         .clipPaths.clear()
@@ -325,6 +332,7 @@ impl Page
     // again — another scale, another region — does not pay that preparation twice.
     mtd render(options: RenderOptions = {})->Image fail
     {
+        .decodedAllocator = null
         return try renderPage(me, options)
     }
 
@@ -350,21 +358,77 @@ impl Page
             return
         }
 
+        let workers = .parallelPrepareWorkers()
+        .decodedAllocator = null
         var preparer: Pixel.FillPreparer
         for index in .clipPaths.count
         {
             .prepareClipPath(index, scale, ref preparer)
         }
 
-        for index in .items.count
+        if workers > 1
         {
-            .prepareItem(index, scale, ref preparer)
+            .prepareItemsInParallel(scale, workers)
+        }
+        else
+        {
+            for index in .items.count
+            {
+                .prepareItem(index, scale, ref preparer)
+            }
         }
     }
 }
 
 internal impl Page
 {
+    mtd const parallelPrepareWorkers()->u64
+    {
+        const MinItems = 8_192
+        let allocator  = Swag.getContext().allocator
+        let standard: typeinfo = Swag.Allocator
+        if .items.count < MinItems or not allocator or .decodedAllocator != allocator or
+           Swag.kindOf(allocator) != standard
+        {
+            return 0
+        }
+
+        return Math.min(cast(u64, Swag.workerCount()), 8)
+    }
+
+    // Clip paths and their intersections have already been prepared. Each job only
+    // modifies the items it owns and uses its own tessellation scratch.
+    private mtd prepareItemsInParallel(scale: f32, workers: u64)
+    {
+        const Batch = 128_u64
+        let count   = .items.count
+        let batches = (count + Batch - 1) / Batch
+        let page    = me
+        var group: Swag.TaskGroup
+        for job in workers
+        {
+            let prepare = func|page, scale, workers, job, batches, count|()
+            {
+                var scratch: Pixel.FillPreparer
+                var batch = job
+                while batch < batches
+                {
+                    let first = batch * Batch
+                    for index in first until Math.min(first + Batch, count)
+                    {
+                        page.prepareItem(index, scale, ref scratch)
+                    }
+
+                    batch += workers
+                }
+            }
+
+            group.spawn(prepare)
+        }
+
+        group.wait()
+    }
+
     // Returns roughly what this page holds in memory, in bytes.
     //
     // The answer covers every item's rasters and geometry, the tessellation cached inside them,

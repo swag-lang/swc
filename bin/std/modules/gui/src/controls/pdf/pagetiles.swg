@@ -40,6 +40,25 @@ struct PdfFittedPage
     background: u32
 }
 
+#[Swag.NoCopy]
+struct PdfTileLayer
+{
+    using cache: ViewportTileCache!{PdfPageTile}
+    size:    Math.Point
+    scale:   f32
+    density: f32
+    flatten: f32
+    params:  PaintParams
+    quality: PaintQuality
+}
+
+impl PdfTileLayer
+{
+    mtd const matches(scale, density, flatten: f32, params: PaintParams, quality: PaintQuality)->bool =>
+        .scale == scale and .density == density and .flatten == flatten and
+        .params == params and .quality == quality
+}
+
 impl PdfResidentPage
 {
     // Repositions the last raster while zoom steps are arriving. The fitted snapshot covers
@@ -81,10 +100,10 @@ impl PdfResidentPage
         }
 
         let visible = Math.Rectangle.intersect(box, base.inverse().transformBounds(painter.clippingRect()))
-        let ratio   = .tileDensity / scale
+        let ratio   = .tiles.scale * .tiles.density / scale
         let pixels  = Math.Rectangle{(visible.x - box.x) * ratio, (visible.y - box.y) * ratio,
                                      visible.width * ratio, visible.height * ratio}
-        let grid = ViewportTileGrid.create(.tileSize, pixels, PdfTileSide)
+        let grid = ViewportTileGrid.create(.tiles.size, pixels, PdfTileSide)
         for row in grid.firstRow until grid.endRow
         {
             for column in grid.firstColumn until grid.endColumn
@@ -108,7 +127,11 @@ impl PdfResidentPage
     // and other overlays are painted by the caller after the snapshot.
     mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource) fail
     {
-        .tiles.clear()
+        if .tiles.count()
+        {
+            .previousTiles = #move .tiles
+        }
+
         let density = painter.contentScale()
         let base    = painter.transform()
         var paper   = box
@@ -181,11 +204,23 @@ impl PdfResidentPage
     {
         let density   = painter.contentScale()
         let pageScale = scale * density
-        if pageScale != .tileDensity or flatten != .tileFlatten
+        let params    = painter.params()
+        let quality   = painter.quality()
+        if not .tiles.matches(scale, density, flatten, params, quality)
         {
-            .tiles.clear()
-            .tileDensity = pageScale
-            .tileFlatten = flatten
+            if .previousTiles.matches(scale, density, flatten, params, quality)
+            {
+                swap(ref .tiles, ref .previousTiles)
+            }
+            else
+            {
+                if .tiles.count() and (.tiles.scale != scale or .tiles.density != density)
+                {
+                    .previousTiles = #move .tiles
+                }
+
+                .tiles = {scale: scale, density: density, flatten: flatten, params: params, quality: quality}
+            }
         }
 
         let base    = painter.transform()
@@ -196,7 +231,7 @@ impl PdfResidentPage
         }
 
         let size   = Math.Point{box.width * density, box.height * density}
-        .tileSize = size
+        .tiles.size = size
         let pixels = Math.Rectangle{(visible.x - box.x) * density, (visible.y - box.y) * density,
                                     visible.width * density, visible.height * density}
         let grid     = ViewportTileGrid.create(size, pixels, PdfTileSide)
@@ -284,6 +319,9 @@ impl PdfResidentPage
         }
 
         let extent = Math.Point{Math.min(size.x, viewport.width * density), Math.min(size.y, viewport.height * density)}
-        .tiles.trim(2 * ViewportTileGrid.capacity(extent, PdfTileSide))
+        // Share the existing cache budget between the new and previous zoom.
+        let capacity = ViewportTileGrid.capacity(extent, PdfTileSide)
+        .previousTiles.trim(capacity)
+        .tiles.trim(2 * capacity - .previousTiles.count())
     }
 }

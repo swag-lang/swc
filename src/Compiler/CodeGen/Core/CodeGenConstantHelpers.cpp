@@ -140,26 +140,33 @@ ConstantRef CodeGenConstantHelpers::materializeRuntimeBufferConstant(CodeGen& co
     if (targetPtr && targetRef.isInvalid())
         return ConstantRef::invalid();
 
-    const uint32_t shardIndex    = targetRef.isInvalid() ? 0 : targetRef.shardIndex;
-    DataSegment&   segment       = cstMgr.shardDataSegment(shardIndex);
-    const auto [offset, storage] = segment.reserveBytes(sizeof(Runtime::Slice<std::byte>), alignof(Runtime::Slice<std::byte>), true);
+    return cstMgr.findOrAddRuntimeBufferConstant(cacheShardIndex, typeRef, targetPtr, count, [&] {
+        const uint32_t shardIndex    = targetRef.isInvalid() ? 0 : targetRef.shardIndex;
+        DataSegment&   segment       = cstMgr.shardDataSegment(shardIndex);
+        const auto [offset, storage] = segment.reserveBytes(sizeof(Runtime::Slice<std::byte>), alignof(Runtime::Slice<std::byte>), true);
 
-    auto* runtimeValue  = reinterpret_cast<Runtime::Slice<std::byte>*>(storage);
-    runtimeValue->ptr   = const_cast<std::byte*>(static_cast<const std::byte*>(targetPtr));
-    runtimeValue->count = count;
+        auto* runtimeValue  = reinterpret_cast<Runtime::Slice<std::byte>*>(storage);
+        runtimeValue->ptr   = const_cast<std::byte*>(static_cast<const std::byte*>(targetPtr));
+        runtimeValue->count = count;
 
-    if (targetRef.isValid())
-        segment.addRelocation(offset + offsetof(Runtime::Slice<std::byte>, ptr), targetRef.offset);
+        if (targetRef.isValid())
+            segment.addRelocation(offset + offsetof(Runtime::Slice<std::byte>, ptr), targetRef.offset);
 
-    ConstantValue runtimeValueCst = ConstantValue::makeStructBorrowed(codeGen.ctx(), typeRef, std::span{storage, sizeof(Runtime::Slice<std::byte>)});
-    runtimeValueCst.setDataSegmentRef({.shardIndex = shardIndex, .offset = offset});
-
-    const ConstantRef cstRef = cstMgr.addUniqueMaterializedPayloadConstant(runtimeValueCst);
-    return cstMgr.publishRuntimeBufferConstant(cacheShardIndex, typeRef, targetPtr, count, cstRef);
+        ConstantValue runtimeValueCst = ConstantValue::makeStructBorrowed(codeGen.ctx(), typeRef, std::span{storage, sizeof(Runtime::Slice<std::byte>)});
+        runtimeValueCst.setDataSegmentRef({.shardIndex = shardIndex, .offset = offset});
+        return cstMgr.addUniqueMaterializedPayloadConstant(runtimeValueCst);
+    });
 }
 
+// Identical text can sit at several addresses, one per constant that holds it. The header is keyed
+// by the text, not by the address: otherwise the headers an artifact carries for the same text
+// depend on which copy each worker reached first.
 ConstantRef CodeGenConstantHelpers::materializeRuntimeStringConstant(CodeGen& codeGen, TypeRef typeRef, const std::string_view value)
 {
+    // An empty string keeps the address its constant gave it, as a buffer does.
+    if (value.empty())
+        return materializeRuntimeBufferConstant(codeGen, typeRef, value.data(), 0);
+
     ConstantManager&  cstMgr          = codeGen.cstMgr();
     const uint32_t    cacheShardIndex = ConstantManager::runtimeStringConstantCacheShard(typeRef, value);
     const ConstantRef cached          = cstMgr.findRuntimeStringConstant(cacheShardIndex, typeRef, value);

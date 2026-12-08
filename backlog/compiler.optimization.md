@@ -1034,13 +1034,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `collatz` is within 10% of clang -O2.
 - Related: compiler.optimization.164.
 
-### compiler.optimization.171 — Check 64-bit remainder in trial division
-
-- Evidence: `trialdiv` takes 441 ms against 266-274 ms for clang and rustc; gcc 427-432 ms and Go 446 ms match Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Hypothesis, not verified: clang and rustc test whether both operands fit in 32 bits and use the cheaper 32-bit division. Confirm in the assembly before acting.
-- Next: confirm the hypothesis, then add the operand-width check or a range-based narrowing of the division.
-- Done when: `trialdiv` is within 10% of clang -O2.
-
 ### compiler.optimization.172 — Trim the scalar floating-point loops that run 13-20% behind
 
 - Evidence: `nbody` takes 541 ms against 476 ms for rustc; `matmulT` takes 890 ms against 741-780 ms for gcc -O2, clang -O2 and rustc. Swag matches gcc -O2 on `spectral`, `mandel`, `sieve`, `qsort` and `fnv`. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.

@@ -3733,6 +3733,51 @@ void X64Encoder::encodeOpBinaryAmcMemImm(MicroReg regBase, MicroReg regMul, uint
     return encodeAmcOpImm(store_, regBase, regMul, mulValue, addValue, value, op, opBits);
 }
 
+// A 64-bit divide costs several times a 32-bit one on many x64 cores, and its latency grows
+// with the operand magnitude on others. When the dividend and the divisor both fit in 32 bits,
+// both are non-negative, so the unsigned 32-bit divide yields the same quotient and remainder
+// whatever the signedness. RDX is overwritten by the divide anyway, so it holds the width test,
+// and the test leaves it zero, as the 32-bit divide requires.
+void X64Encoder::encodeDivide64(MicroReg regSrc, MicroOp op)
+{
+    const auto rax      = x64RegToMicroReg(X64Reg::Rax);
+    const auto rdx      = x64RegToMicroReg(X64Reg::Rdx);
+    const bool isSigned = op == MicroOp::DivideSigned || op == MicroOp::ModuloSigned;
+    const bool isModulo = op == MicroOp::ModuloUnsigned || op == MicroOp::ModuloSigned;
+    SWC_ASSERT(regSrc != rax && regSrc != rdx);
+
+    encodeLoadRegReg(rdx, rax, MicroOpBits::B64);
+    encodeOpBinaryRegReg(rdx, regSrc, MicroOp::Or, MicroOpBits::B64);
+    encodeOpBinaryRegImm(rdx, ApInt(32, 64), MicroOp::ShiftRight, MicroOpBits::B64);
+    MicroJump wide{};
+    encodeJump(wide, MicroCond::NotZero, MicroOpBits::B8);
+
+    emitRex(store_, MicroOpBits::B32, rax, regSrc);
+    emitSpecCpuOp(store_, MicroOp::BitwiseNot, MicroOpBits::B32);
+    emitModRm(store_, MODRM_REG_6, regSrc);
+    MicroJump done{};
+    encodeJump(done, MicroCond::Unconditional, MicroOpBits::B8);
+
+    encodePatchJump(wide);
+    if (isSigned)
+    {
+        emitRex(store_, MicroOpBits::B64);
+        emitCpuOp(store_, 0x99); // cqo
+    }
+    else
+    {
+        encodeClearReg(rdx, MicroOpBits::B64);
+    }
+
+    emitRex(store_, MicroOpBits::B64, rax, regSrc);
+    emitSpecCpuOp(store_, MicroOp::BitwiseNot, MicroOpBits::B64);
+    emitModRm(store_, isSigned ? MODRM_REG_7 : MODRM_REG_6, regSrc);
+    encodePatchJump(done);
+
+    if (isModulo)
+        encodeLoadRegReg(rax, rdx, MicroOpBits::B64);
+}
+
 void X64Encoder::encodeOpBinaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp op, MicroOpBits opBits)
 {
     ///////////////////////////////////////////
@@ -3816,6 +3861,12 @@ void X64Encoder::encodeOpBinaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp 
              op == MicroOp::ModuloSigned)
     {
         const auto rax = x64RegToMicroReg(X64Reg::Rax);
+        if (opBits == MicroOpBits::B64)
+        {
+            encodeDivide64(regSrc, op);
+            return;
+        }
+
         if ((op == MicroOp::DivideSigned || op == MicroOp::ModuloSigned) && opBits == MicroOpBits::B8)
             encodeLoadSignedExtendRegReg(rax, rax, MicroOpBits::B32, MicroOpBits::B8);
         else if (opBits == MicroOpBits::B8)

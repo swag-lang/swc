@@ -139,6 +139,7 @@ protected:
     void encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, MicroOp op, MicroOpBits opBits, uint64_t value) override;
     void encodeVecUnaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp op, MicroOpBits opBits) override;
     void encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, MicroReg regSrc2, MicroOp op, MicroOpBits opBits, uint64_t value) override;
+    void encodeDivide64(MicroReg regSrc, MicroOp op);
 
     // AVX is the baseline for generated code, so the three-operand VEX forms are
     // always available.

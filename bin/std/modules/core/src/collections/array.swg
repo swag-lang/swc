@@ -375,6 +375,7 @@ impl Array
     //
     // The element count is unchanged. See also [[reserve]]. Internal: the codecs of this module
     // fill an array they grow themselves.
+    #[Swag.Inline]
     internal mtd grow(newCount: u64)
     {
         if newCount <= .capacity

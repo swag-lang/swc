@@ -40,9 +40,11 @@ public impl ByteStream
     mtd remainingString()->string => Swag.makeString(.data() + .seek, .length() - .seek)
 
     // Returns the total length of the underlying buffer, in bytes.
+    #[Swag.Inline]
     mtd const length()->u64 => .writeBuffer ? .writeBuffer.count : (.readBuffer).count
 
     // Returns the start of the underlying buffer.
+    #[Swag.Inline]
     internal mtd data()->[*] const u8
     {
         if .writeBuffer

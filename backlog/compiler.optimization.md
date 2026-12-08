@@ -1041,8 +1041,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   The post-RA rotation then repeats the `n < 2` test on the back edge, which takes it to
   630 ms against clang's 603 ms and gcc's 361 ms (best of 5, `taskset -c 2`): the loop now has
   clang's seven instructions and one taken branch per level.
-- Next: gcc inlines one level of the recursion into the loop (two calls per level, half the
-  frames); try the same partial unrolling on the accumulated loop.
+  Moving the `n < 2` return behind the rotated back edge (bbceca8a, reverted by 6e2f53a6)
+  cut `fib` from 9.00G to 8.77G instructions, wall time within noise. It broke the zstd
+  `FseTable.build` test because an exit run ending in `jmp outer` held the back edge of an
+  enclosing loop: the enclosing rotation made that jump conditional, and the moved run fell
+  into the code after the inner back edge. Keeping in place any exit run that holds the test
+  or the back edge of another rotation fixes it: std core devmode passes, and a unit test
+  with a nested loop catches the fault.
+- Next: bring the move back with that guard once std core passes in Release as well; gcc
+  inlines one level of the recursion into the loop (two calls per level, half the frames), so
+  try the same partial unrolling on the accumulated loop.
 - Done when: `fib` is within clang's time with the call made at run time.
 
 ### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`

@@ -1027,11 +1027,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   loop, which takes `fib(42)` called at run time from 1060 ms to 738 ms; clang -O2 takes
   650-660 ms and gcc -O2 470 ms on the same 4-vCPU Xeon @ 2.30 GHz (gcc 13.3, clang 18.1.3;
   `fib` with `n` read from a mutable global, since sema can fold `fib(42)`, compiler.frontend.014).
-  Each remaining call still saves and restores two callee-saved registers, one for `n` and one
-  for the accumulator; clang keeps the same loop with one call per level.
-- Next: compare the loop with clang's on cachegrind; try keeping the accumulator out of a
-  callee-saved register across the call (spill it around the call, or count the push and pop
-  against the loop), then look at gcc's partial unrolling of the recursion.
+  The post-RA rotation then repeats the `n < 2` test on the back edge, which takes it to
+  630 ms against clang's 603 ms and gcc's 361 ms (best of 5, `taskset -c 2`): the loop now has
+  clang's seven instructions and one taken branch per level.
+- Next: gcc inlines one level of the recursion into the loop (two calls per level, half the
+  frames); try the same partial unrolling on the accumulated loop.
 - Done when: `fib` is within clang's time with the call made at run time.
 
 ### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`

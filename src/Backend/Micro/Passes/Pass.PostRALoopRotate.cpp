@@ -1086,6 +1086,11 @@ namespace
         MicroInstrRef bodyFirstRef = MicroInstrRef::invalid();
         MicroInstrRef backRef      = MicroInstrRef::invalid();
         MicroCond     inverted     = MicroCond::Unconditional;
+        // The header test jumps into the body and falls through to the exit:
+        // the back edge takes the test's own condition to the body, then jumps
+        // to a fresh label at the exit.
+        bool          entersBody   = false;
+        uint32_t      bodyLabelId  = 0;
     };
 
     // Put a short loop step on the fall-through path of a two-way comparison:
@@ -1649,8 +1654,6 @@ namespace
             // Falling out of the rotated back edge must reach the same exit as the
             // header test. Adjacent labels may name that exit, or an unconditional
             // jump may forward to it without doing any work on the fallthrough.
-            if (backOrdinal + 1 >= order.size())
-                continue;
             bool exitsAfterBack = false;
             for (uint32_t after = backOrdinal + 1; after < order.size(); ++after)
             {
@@ -1672,7 +1675,31 @@ namespace
                 break;
             }
             if (!exitsAfterBack)
+            {
+                // `H: test; jcc B; exit...; B: body; jmp H`, the layout of a loop whose
+                // exit is the `then` branch of its test (`if n < 2 { return n }` in a
+                // recursion turned into a loop). The back edge repeats the test and
+                // takes the same jump to the body; only leaving the loop pays the
+                // added jump to the exit.
+                bool bodyInside = false;
+                for (uint32_t inside = testEnd + 2; inside < backOrdinal && !bodyInside; ++inside)
+                {
+                    const MicroInstr* insideInst = storage.ptr(order[inside]);
+                    uint32_t          insideId   = 0;
+                    bodyInside = insideInst && tryGetLabelId(insideId, *insideInst, insideInst->ops(operands)) && insideId == exitLabelId;
+                }
+                if (!bodyInside)
+                    continue;
+                rotations.push_back({.testBegin    = testBegin,
+                                     .testEnd      = testEnd,
+                                     .jccRef       = jccRef,
+                                     .bodyFirstRef = order[testEnd + 1],
+                                     .backRef      = backRef,
+                                     .inverted     = cond,
+                                     .entersBody   = true,
+                                     .bodyLabelId  = exitLabelId});
                 continue;
+            }
 
             MicroCond inverted = MicroCond::Unconditional;
             if (!MicroPassHelpers::invertLayoutBranchCondition(inverted, cond))
@@ -1720,10 +1747,11 @@ namespace
                 continue;
             const MicroInstrOperand jccOpBits = jccOps[1];
 
-            const uint64_t bodyLabelId = context.builder->createLabel().get();
+            const uint64_t freshLabelId = context.builder->createLabel().get();
+            const uint64_t bodyLabelId  = rotation.entersBody ? rotation.bodyLabelId : freshLabelId;
 
             MicroInstrOperand bodyLabelOps[1];
-            bodyLabelOps[0].valueU64 = bodyLabelId;
+            bodyLabelOps[0].valueU64 = freshLabelId;
             storage.insertDerivedBefore(operands, rotation.bodyFirstRef, MicroInstrOpcode::Label, bodyLabelOps);
 
             // The test run is copied in order; each instruction is captured
@@ -1758,6 +1786,18 @@ namespace
             backOps[0].cpuCond  = rotation.inverted;
             backOps[1]          = jccOpBits;
             backOps[2].valueU64 = bodyLabelId;
+
+            if (rotation.entersBody)
+            {
+                MicroInstrOperand leave[3] = {};
+                leave[0].cpuCond           = MicroCond::Unconditional;
+                leave[1].opBits            = MicroOpBits::B32;
+                leave[2].valueU64          = freshLabelId;
+                // The back edge can close the listing: the exit jump goes in front, then the
+                // back edge moves before it.
+                const MicroInstrRef leaveRef = storage.insertDerivedBefore(operands, rotation.backRef, MicroInstrOpcode::JumpCond, leave);
+                storage.moveBefore(rotation.backRef, leaveRef);
+            }
         }
 
         context.builder->invalidateControlFlowGraph();

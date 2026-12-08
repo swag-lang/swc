@@ -5,50 +5,34 @@ using Core, Pixel
 
 impl PdfRasterJob
 {
-    private mtd pollSharedTiles(published: u64)->u64
+    private mtd publishSharedTiles(fences: [..] RenderOglSharedFence)->bool
     {
-        if not .fences.count
+        let published = .published.loadRelaxed()
+        var ready = published
+        while ready < fences.count
         {
-            return published
-        }
-
-        let renderer: IRenderer = unwrap .owner
-        renderer.setCurrentContext(.ownerContext)
-        var ready = .signalled
-        while ready < published
-        {
-            let fence = ref .fences[ready]
-            switch fence.poll()
+            let fence = ref fences[ready]
+            let state = fence.poll()
+            if state == .Pending
             {
-            case .Pending:
-                return ready
-            case .Failed:
-                .deliveryFailed = true
-                .cancel()
-                return ready
-            default:
-                fence.release()
-                ready += 1
+                break
             }
-        }
 
-        return ready
-    }
-
-    private mtd clearSharedFences()
-    {
-        let published = .published.loadAcquire()
-        if .fences.count and .signalled < published
-        {
-            let renderer: IRenderer = unwrap .owner
-            renderer.setCurrentContext(.ownerContext)
-            for index in .signalled until published
+            if state == .Failed
             {
-                .fences[index].release()
+                return false
             }
+
+            fence.release()
+            ready += 1
         }
 
-        .fences.clear()
+        if ready > published
+        {
+            .published.storeRelease(ready)
+        }
+
+        return true
     }
 
     private mtd rasterizeTiles(ogl: *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page,
@@ -56,9 +40,13 @@ impl PdfRasterJob
     {
         let request = ref .request
         var paintIndex: Pdf.TilePaintIndex
-        if .sharedContext
+        var fences: Array!{RenderOglSharedFence}
+        defer
         {
-            .fences.resize(.tiles.count)
+            for ref fence in fences
+            {
+                fence.release()
+            }
         }
 
         for ref tile, index in .tiles
@@ -89,6 +77,14 @@ impl PdfRasterJob
                 return
             }
 
+            // The previous draw can finish while this tile is recorded. Query the fence
+            // here so the window timer only reads a count of completed tiles.
+            if not .publishSharedTiles(fences.toSlice())
+            {
+                .failed = true
+                return
+            }
+
             try renderer.draw(painter)
             if .sharedContext
             {
@@ -101,26 +97,50 @@ impl PdfRasterJob
                     return
                 }
 
-                .fences[index] = #move fence
+                if index == 0
+                {
+                    if not fence.wait()
+                    {
+                        fence.release()
+                        .failed = not Swag.isCancelled()
+                        return
+                    }
+
+                    fence.release()
+                    .published.storeRelease(1)
+                }
+
+                fences.add(#move fence)
             }
             else
             {
                 tile.image = renderer.readRenderTarget(target, 0, 0, request.width, request.height)
                 .failed = not tile.image.isValid()
-            }
+                if .failed
+                {
+                    return
+                }
 
-            if .failed
-            {
-                return
+                .published.storeRelease(index + 1)
             }
-
-            .published.storeRelease(index + 1)
 
             // Text bounds recorded by the first tile seed the spatial index. Build it
             // after publishing that tile so the window can present it during the build.
             if index == 0 and not Swag.isCancelled() and .tiles.count > 1
             {
                 paintIndex.build(page, fonts, request.gridSize, request.scale, request.density, PdfTileSide)
+            }
+        }
+
+        if .published.loadRelaxed() < fences.count
+        {
+            if fences[fences.count - 1].wait()
+            {
+                .published.storeRelease(fences.count)
+            }
+            else
+            {
+                .failed = not Swag.isCancelled()
             }
         }
     }

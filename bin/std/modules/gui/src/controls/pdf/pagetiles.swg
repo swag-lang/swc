@@ -121,8 +121,8 @@ impl PdfResidentPage
                 let tile   = layer.find(bounds)
                 if tile and tile.renderer == renderer and tile.texture.isValid()
                 {
-                    let rect = Math.Rectangle{box.x + bounds.x / ratio, box.y + bounds.y / ratio,
-                                              PdfTileSide / ratio, PdfTileSide / ratio}
+                    let rect = viewportTileDestination(painter, {bounds.x, bounds.y, PdfTileSide, PdfTileSide},
+                                                       {box.x, box.y}, {ratio, ratio})
                     painter.drawTexture(rect, tile.texture)
                     drawn = true
                 }
@@ -341,7 +341,9 @@ impl PdfResidentPage
                     adopted = true
                 }
 
-                painter.drawTexture({box.x + x, box.y + y, PdfTileSide / density, PdfTileSide / density}, texture)
+                let destination = viewportTileDestination(painter, {bounds.x, bounds.y, PdfTileSide, PdfTileSide},
+                                                          {box.x, box.y}, {density, density})
+                painter.drawTexture(destination, texture)
             }
         }
 

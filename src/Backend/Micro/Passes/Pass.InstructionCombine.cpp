@@ -41,6 +41,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldRedundantMaskBeforeShift);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDivideBoundedByConstant);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDropFloatOrderedGuard);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldSelfUnorderedTest);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryAccumulateFloatCompareMask);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryBypassShiftCountMask);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryBypassShiftCountMask);
@@ -117,6 +118,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryStoreLaneFromVectorRegister);
         r.add(MicroInstrOpcode::LoadAmcMemReg, tryStoreLaneFromVectorRegister);
         r.add(MicroInstrOpcode::LoadRegReg, tryReturnLaneWithoutGeneralRegister);
+        r.add(MicroInstrOpcode::LoadRegReg, tryForwardStoredFloatLane);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoExtend);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoRegCompare);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoSignExtend);
@@ -158,6 +160,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryFoldRelocatedAddressIntoAccess);
         r.add(MicroInstrOpcode::CmpRegReg, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegReg, tryReuseSubtractionFlags);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldThreeWaySignTest);
         r.add(MicroInstrOpcode::CmpRegReg, tryReuseSaturatingAddFlags);
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
@@ -165,6 +168,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryNormalizeSingleBitMaskCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
+        r.add(MicroInstrOpcode::CmpRegImm, tryFoldThreeWaySignTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardMergedBooleanRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);

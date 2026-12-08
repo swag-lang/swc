@@ -686,6 +686,106 @@ namespace InstructionCombine
         ctx.emitErase(storeRef);
         return true;
     }
+
+    // A 32-bit float lane read back from a 64-bit reload of the stores that
+    // built it, as a two-float struct passed by value is:
+    //
+    //     LoadMemReg  [b + o],     a, B32
+    //     LoadMemReg  [b + o + 4], c, B32
+    //     LoadRegMem  v, [b + o], B64
+    //     LoadRegReg  x, v, B32                  x = a
+    //     LoadRegReg  w, v, B64 ; shr w, 32
+    //     LoadRegReg  y, w, B32                  y = c
+    //
+    // reads the stored register instead. The reload waits for both stores to
+    // retire, since no store forwards half of a wider load, and the lanes then
+    // cross to the integer side and back. Once each lane is read this way the
+    // reload and its shift go dead. Nothing between the store and the reload
+    // may write those bytes, and the stored register must still hold the value
+    // it stored where the lane is read.
+    bool tryForwardStoredFloatLane(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa)
+            return false;
+        // LoadRegReg: [dst, src, opBits].
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops || ops[2].opBits != MicroOpBits::B32 || !ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt())
+            return false;
+        const MicroReg dst = ops[0].reg;
+
+        // The lane: the reload itself, or the reload's copy shifted down 32 bits.
+        uint64_t                   lane = 0;
+        MicroSsaState::ReachingDef load = ctx.ssa->reachingDef(ops[1].reg, ref);
+        if (!load.valid() || load.isPhi || !load.inst)
+            return false;
+        if (load.inst->op == MicroInstrOpcode::OpBinaryRegImm)
+        {
+            // OpBinaryRegImm: [dst, opBits, microOp, value].
+            const MicroInstrOperand* shiftOps = load.inst->ops(*ctx.operands);
+            if (!shiftOps || shiftOps[1].opBits != MicroOpBits::B64 || shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].valueU64 != 32)
+                return false;
+            const MicroSsaState::ReachingDef copy = ctx.ssa->reachingDef(shiftOps[0].reg, load.instRef);
+            if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+                return false;
+            const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
+            if (!copyOps || copyOps[2].opBits != MicroOpBits::B64 || !copyOps[1].reg.isVirtualInt())
+                return false;
+            load = ctx.ssa->reachingDef(copyOps[1].reg, copy.instRef);
+            if (!load.valid() || load.isPhi || !load.inst)
+                return false;
+            lane = 1;
+        }
+        if (load.inst->op != MicroInstrOpcode::LoadRegMem || ctx.isRelocated(load.instRef))
+            return false;
+        // LoadRegMem: [dst, base, opBits, offset].
+        const MicroInstrOperand* loadOps = load.inst->ops(*ctx.operands);
+        if (!loadOps || loadOps[2].opBits != MicroOpBits::B64)
+            return false;
+        const MicroReg base = loadOps[1].reg;
+        if (!base.isVirtualInt() || base == loadOps[0].reg)
+            return false;
+        const uint64_t laneOff = loadOps[3].valueU64 + lane * 4;
+
+        // The nearest store of the lane, above the reload in the same run.
+        using MicroOptimizationLimits::InstructionCombineStoreToLoad::K_MAX_WINDOW;
+        MicroStorage::Iterator it{ctx.storage, load.instRef};
+        --it;
+        for (uint32_t step = 0;; ++step, --it)
+        {
+            if (!it.current.isValid() || step >= K_MAX_WINDOW)
+                return false;
+            const MicroInstr& scan = *it;
+            if (isControlOrCall(scan))
+                return false;
+            if (!writesMemory(scan))
+                continue;
+            if (scan.op != MicroInstrOpcode::LoadMemReg)
+                return false;
+            // LoadMemReg: [base, src, opBits, offset].
+            const MicroInstrOperand* storeOps = scan.ops(*ctx.operands);
+            if (!storeOps || storeOps[0].reg != base || ctx.isRelocated(it.current))
+                return false;
+            const uint64_t storeOff  = storeOps[3].valueU64;
+            const uint64_t storeSize = getNumBytes(storeOps[2].opBits);
+            if (storeOff == laneOff && storeOps[2].opBits == MicroOpBits::B32)
+            {
+                const MicroReg value = storeOps[1].reg;
+                if (!value.isVirtualFloat() || !ctx.ssa->sameValueAt(base, it.current, load.instRef) || !ctx.ssa->sameValueAt(value, it.current, ref))
+                    return false;
+                if (!ctx.claimAll({ref}))
+                    return false;
+                MicroInstrOperand copyOps[3];
+                copyOps[0].reg    = dst;
+                copyOps[1].reg    = value;
+                copyOps[2].opBits = MicroOpBits::B32;
+                ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegReg, copyOps);
+                return true;
+            }
+            // A store beside the lane leaves it alone; one over it ends the search.
+            if (storeOff < laneOff + 4 && laneOff < storeOff + storeSize)
+                return false;
+        }
+    }
 }
 
 SWC_END_NAMESPACE();

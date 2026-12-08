@@ -137,7 +137,7 @@ impl TextPaintBounds
         .known           = Math.isFinite(rect.x) and Math.isFinite(rect.y) and Math.isFinite(rect.width) and Math.isFinite(rect.height)
     }
 
-    private mtd record(vertices: [..] const VertexLayout, transform: Transform2, horizontalScale: f32)
+    private mtd record(commands: [..] const Command, transform: Transform2, horizontalScale: f32)
     {
         // Translation-only text can snap differently when the origin moves.
         if transform.isTranslationOnly()
@@ -145,20 +145,16 @@ impl TextPaintBounds
             return
         }
 
-        var rect: Math.Rectangle
-        if vertices.count
+        // The text painter already bounds its triangle batches as it emits the glyph quads.
+        var low  = Math.Vector2.Max
+        var high = Math.Vector2.Min
+        for ref command in commands where command.op is .DrawTriangles
         {
-            var low  = vertices[0].pos
-            var high = low
-            for vertex in vertices[1 to]
-            {
-                low  = Math.Vector2.min(low, vertex.pos)
-                high = Math.Vector2.max(high, vertex.pos)
-            }
-
-            rect = {low.x, low.y, high.x - low.x, high.y - low.y}
+            low  = Math.Vector2.min(low, command.drawTriangles.bbMin)
+            high = Math.Vector2.max(high, command.drawTriangles.bbMax)
         }
 
+        let rect = low.x <= high.x ? Math.Rectangle{low.x, low.y, high.x - low.x, high.y - low.y} : Math.Rectangle{}
         .set(rect, transform, horizontalScale)
     }
 }
@@ -292,11 +288,11 @@ private func drawTextRun(painter: *Painter, item: *const Item, shaped: *ShapedRu
         return
     }
 
-    let first = painter.vertexBuffer.count
+    let first = painter.commandBuffer.count
     painter.drawShapedRun(0, top, shaped, font, Brush.createSolid(color))
     if let recorded = placement.recorded
     {
-        recorded.record(painter.vertexBuffer.toSlice()[first until painter.vertexBuffer.count], placement.transform, horizontalScale)
+        recorded.record(painter.commandBuffer.toSlice()[first until painter.commandBuffer.count], placement.transform, horizontalScale)
     }
 }
 
@@ -1214,7 +1210,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                     pen.brush = maskBrush
                 }
 
-                painter.drawPath(ref item.path, pen, .Separate)
+                painter.drawPath(ref item.path, pen, .Separate, clipSegments: cacheTextBounds)
             }
 
         case .Image:

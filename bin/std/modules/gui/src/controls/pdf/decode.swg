@@ -3425,12 +3425,15 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
         var contentBytes: [..] const u8
         if parser.nodes[contents].kind == .Array
         {
-            for value in parser.nodes[contents].values
+            if not parser.tryDecodePageFlateStreams(contents, ref owned)
             {
-                var decoded: Array!{u8}
-                let stream = try parser.decodeStreamView(value, ref decoded)
-                owned.add(stream)
-                owned.add('\n')
+                for value in parser.nodes[contents].values
+                {
+                    var decoded: Array!{u8}
+                    let stream = try parser.decodeStreamView(value, ref decoded)
+                    owned.add(stream)
+                    owned.add('\n')
+                }
             }
 
             contentBytes = owned.toSlice()

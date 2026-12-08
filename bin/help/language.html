@@ -857,7 +857,7 @@ indent-style = spaces</span></div>
 <span class="SNsp">Swag</span>.vecAesEncryptRound  <span class="SNsp">Swag</span>.vecAesInverseMixColumns
 <span class="SNsp">Swag</span>.vecAlign  <span class="SNsp">Swag</span>.vecAll  <span class="SNsp">Swag</span>.vecAny  <span class="SNsp">Swag</span>.vecAvgRound  <span class="SNsp">Swag</span>.vecCarrylessMul
 <span class="SNsp">Swag</span>.vecCarrylessMul2XorPair  <span class="SNsp">Swag</span>.vecCarrylessMul2XorQuad  <span class="SNsp">Swag</span>.vecCarrylessProductSum16  <span class="SNsp">Swag</span>.vecWeightedByteSums
-<span class="SNsp">Swag</span>.vecGather
+<span class="SNsp">Swag</span>.vecGather  <span class="SNsp">Swag</span>.vecHalfHi  <span class="SNsp">Swag</span>.vecHalfLo  <span class="SNsp">Swag</span>.vecJoin
 <span class="SNsp">Swag</span>.vecMultiplyAdd52High  <span class="SNsp">Swag</span>.vecMultiplyAdd52Low
 <span class="SNsp">Swag</span>.vecInterleaveHi  <span class="SNsp">Swag</span>.vecInterleaveLo  <span class="SNsp">Swag</span>.vecMask  <span class="SNsp">Swag</span>.vecMulAddPairs
 <span class="SNsp">Swag</span>.vecMulAddPairsSat  <span class="SNsp">Swag</span>.vecMulHigh  <span class="SNsp">Swag</span>.vecMulRoundQ15
@@ -866,7 +866,7 @@ indent-style = spaces</span></div>
 <span class="SNsp">Swag</span>.vecReduceXor  <span class="SNsp">Swag</span>.vecSatAdd  <span class="SNsp">Swag</span>.vecSatSub  <span class="SNsp">Swag</span>.vecSelect  <span class="SNsp">Swag</span>.vecShuffle  <span class="SNsp">Swag</span>.vecShuffle2
 <span class="SNsp">Swag</span>.vecSha1NextE  <span class="SNsp">Swag</span>.vecSha1Rounds4  <span class="SNsp">Swag</span>.vecSha1Schedule1  <span class="SNsp">Swag</span>.vecSha1Schedule2
 <span class="SNsp">Swag</span>.vecSha256Rounds2  <span class="SNsp">Swag</span>.vecSha256Schedule1  <span class="SNsp">Swag</span>.vecSha256Schedule2
-<span class="SNsp">Swag</span>.vecSplat  <span class="SNsp">Swag</span>.vecSumAbsDiff  <span class="SNsp">Swag</span>.vecTruncToS32  <span class="SNsp">Swag</span>.vecWidenHi  <span class="SNsp">Swag</span>.vecWidenLo</span></div>
+<span class="SNsp">Swag</span>.vecSplat  <span class="SNsp">Swag</span>.vecSplatWide  <span class="SNsp">Swag</span>.vecSumAbsDiff  <span class="SNsp">Swag</span>.vecTruncToS32  <span class="SNsp">Swag</span>.vecWidenHi  <span class="SNsp">Swag</span>.vecWidenLo</span></div>
 <p>An instruction family outside the target baseline needs a runtime guard. Use <a href="swag.runtime.html#Swag_hasCpuFeature">Swag.hasCpuFeature</a> before calling an operation that requires one of the optional features in <a href="swag.runtime.html#Swag_CpuFeature">Swag.CpuFeature</a>.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
@@ -4075,7 +4075,8 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SKwd">using</span> <span class="SCst">Swag</span></span></div>
 <h3 id="_004_009_simd_swg_Simd_Vectors">Simd Vectors</h3>
-<p>The <span class="code-inline">#simd</span> modifier turns a one-dimensional fixed-size array shape into a packed vector whose lanes compute element-wise. A 16-byte vector can use any of the sized native integer types or <span class="code-inline">f32</span> and <span class="code-inline">f64</span>. The '[32] u8', '[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64' shapes use 32 bytes and run on the x86-64-v3 baseline.</p>
+<p>The <span class="code-inline">#simd</span> modifier turns a one-dimensional fixed-size array shape into a packed vector whose lanes compute element-wise. A vector can use any of the sized native integer types or <span class="code-inline">f32</span> and <span class="code-inline">f64</span>, in 16 bytes, such as '[4] f32', or in 32 bytes, such as '[8] f32'. The 32-byte shapes run on the x86-64-v3 baseline and accept the same operators and intrinsics.</p>
+<p>An operation that moves lanes treats a 32-byte vector as two 16-byte vectors side by side: narrowing, interleaving, widening, aligning and byte permutes work within each half. Reductions, masks, lane shuffles and gathers cover the whole vector.</p>
 <p>Vectors have value semantics and align to 16 bytes. The Swag calling convention passes and returns a 16-byte vector in a register. A 32-byte vector uses indirect storage at function boundaries.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -4093,7 +4094,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_009_simd_swg_Construction">Construction</h3>
 <p>A vector builds from an array literal with one value per lane, or reinterprets the matching fixed-size array bit for bit; both fold at compile time when their operands are constant. <span class="code-inline">#bit</span> reinterprets a vector as another vector or a typed fixed-size array of the same size, and can reinterpret that array as a vector.</p>
-<p>Filling every lane with the same value is a broadcast, not a conversion, so it has its own operation: <span class="code-inline">Swag.vecSplat</span> takes a scalar and the lane type it carries names the vector, so a <span class="code-inline">u8</span> fills sixteen lanes and an <span class="code-inline">f64</span> fills two. It folds like the other forms, which is what lets a vector be declared <span class="code-inline">const</span>.</p>
+<p>Filling every lane with the same value is a broadcast, not a conversion, so it has its own operation: <span class="code-inline">Swag.vecSplat</span> takes a scalar and the lane type it carries names the vector, so a <span class="code-inline">u8</span> fills sixteen lanes and an <span class="code-inline">f64</span> fills two. <span class="code-inline">Swag.vecSplatWide</span> fills the 32-byte vector of the same lane type. Both fold like the other forms, which is what lets a vector be declared <span class="code-inline">const</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> lanes: <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
@@ -4106,6 +4107,11 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">const</span> <span class="SCst">OneLanes</span> = <span class="SKwd">cast</span>([<span class="SNum">16</span>] <span class="STpe">u8</span>, <span class="SCst">Ones</span>)
     <span class="SCmp">#assert</span>(<span class="SCst">OneLanes</span>[<span class="SNum">0</span>] == <span class="SNum">1</span> <span class="SLgc">and</span> <span class="SCst">OneLanes</span>[<span class="SNum">15</span>] == <span class="SNum">1</span>)
 
+    <span class="SCmt">// The wide broadcast fills twice as many lanes.</span>
+    <span class="SKwd">const</span> <span class="SCst">Halves</span>    = <span class="SNsp">Swag</span>.<span class="SFct">vecSplatWide</span>(<span class="SNum">0.5_</span><span class="STpe">f32</span>)
+    <span class="SKwd">const</span> <span class="SCst">HalfLanes</span> = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">f32</span>, <span class="SCst">Halves</span>)
+    <span class="SCmp">#assert</span>(<span class="SCst">HalfLanes</span>[<span class="SNum">0</span>] == <span class="SNum">0.5</span> <span class="SLgc">and</span> <span class="SCst">HalfLanes</span>[<span class="SNum">7</span>] == <span class="SNum">0.5</span>)
+
     <span class="SKwd">var</span> raw: [<span class="SNum">8</span>] <span class="STpe">u16</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>, <span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>]
     <span class="SKwd">let</span> packed       = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u16</span>, raw)
     <span class="SKwd">let</span> bytesView    = <span class="SKwd">cast</span> <span class="SItr">#bit</span>(<span class="SItr">#simd</span> [<span class="SNum">16</span>] <span class="STpe">u8</span>, packed)
@@ -4116,6 +4122,18 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> vector         = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u32</span>, words)
     <span class="SKwd">let</span> pairs          = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u64</span>, vector)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pairs[<span class="SNum">3</span>] == <span class="SNum">0x0000_0008_0000_0007</span>)
+}</span></div>
+<p><span class="code-inline">Swag.vecHalfLo</span> and <span class="code-inline">Swag.vecHalfHi</span> take the low or high sixteen bytes of a 32-byte vector, and <span class="code-inline">Swag.vecJoin</span> builds a 32-byte vector from two 16-byte halves. They connect the two widths without going through memory.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> low:  <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span> = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
+    <span class="SKwd">let</span> high: <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span> = [<span class="SNum">5</span>, <span class="SNum">6</span>, <span class="SNum">7</span>, <span class="SNum">8</span>]
+    <span class="SKwd">let</span> whole = <span class="SNsp">Swag</span>.<span class="SFct">vecJoin</span>(low, high)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">s32</span>, whole)[<span class="SNum">5</span>] == <span class="SNum">6</span>)
+
+    <span class="SKwd">let</span> upper = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecHalfHi</span>(whole + <span class="SNum">10</span>))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(upper[<span class="SNum">0</span>] == <span class="SNum">15</span> <span class="SLgc">and</span> upper[<span class="SNum">3</span>] == <span class="SNum">18</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecHalfLo</span>(whole))[<span class="SNum">2</span>] == <span class="SNum">3</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Element-Wise_Operators">Element-Wise Operators</h3>
 <p>The arithmetic, bitwise and shift operators compute per lane, and a scalar operand broadcasts over the other side's lanes. Lane arithmetic always wraps: a vector is machine data, and no overflow guard applies. The operators follow what the hardware provides on every target: packed integer divide and modulo remain unavailable. Integer multiply and shifts without a direct packed instruction use register-only portable lowerings. Unary <span class="code-inline">+</span> is the identity for every vector shape.</p>
@@ -4180,7 +4198,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_009_simd_swg_Packed_Intrinsics">Packed Intrinsics</h3>
 <p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums groups of eight absolute byte differences, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">_u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
-<p>The 256-bit forms of <span class="code-inline">Swag.vecMulAddPairsSat</span>, <span class="code-inline">Swag.vecMulAddPairs</span> and <span class="code-inline">Swag.vecSumAbsDiff</span> process both halves. <span class="code-inline">Swag.vecReduceAdd</span> also accepts eight signed 32-bit lanes or four unsigned 64-bit lanes.</p>
+<p>The 32-byte forms of the pairing, narrowing, widening and byte-sum intrinsics process each 16-byte half as the 16-byte form would. <span class="code-inline">Swag.vecGather</span> also loads eight values through eight indices.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> a = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">200_</span><span class="STpe">u8</span>)
@@ -4359,7 +4377,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_009_simd_swg_Lane_Permutation">Lane Permutation</h3>
 <p><span class="code-inline">Swag.vecShuffle</span> rearranges the lanes of a vector: result lane <span class="code-inline">i</span> takes the lane its pattern lane names, the index reduced modulo the lane count so no pattern is out of range. <span class="code-inline">Swag.vecShuffle2</span> does the same over two vectors, an index below the lane count reading the first and one above it reading the second at the index minus that count. <span class="code-inline">Swag.vecAlign</span> takes sixteen bytes of the concatenation of two vectors starting at a byte offset, and answers zero past the thirty-two.</p>
-<p>A pattern the compiler can see selects an immediate form where the target has one: a permutation of 32-bit lanes is one <span class="code-inline">pshufd</span>, a two-source pattern whose low half comes from one vector and whose high half comes from the other is one <span class="code-inline">shufps</span>, and a constant byte offset is one <span class="code-inline">palignr</span>. Everything else becomes a permute against a constant byte table. A pattern that only exists at run time keeps the same meaning through the dynamic byte permute, which is what <span class="code-inline">Swag.vecPermute</span> exposes on its own. The 32-byte '[8] u32' overloads use whole-vector dword permutations and can select across both halves. The 32-byte <span class="code-inline">Swag.vecPermute</span> overload selects within each sixteen-byte half independently. It preserves the rule that a control byte with the high bit set writes zero.</p>
+<p>A pattern the compiler can see selects an immediate form where the target has one: a permutation of 32-bit lanes is one <span class="code-inline">pshufd</span>, a two-source pattern whose low half comes from one vector and whose high half comes from the other is one <span class="code-inline">shufps</span>, and a constant byte offset is one <span class="code-inline">palignr</span>. Everything else becomes a permute against a constant byte table. A pattern that only exists at run time keeps the same meaning through the dynamic byte permute, which is what <span class="code-inline">Swag.vecPermute</span> exposes on its own. The 32-byte <span class="code-inline">Swag.vecShuffle</span> and <span class="code-inline">Swag.vecShuffle2</span> overloads with 32-bit or 64-bit lanes use whole-vector dword permutations and can select across both halves. The 32-byte <span class="code-inline">Swag.vecPermute</span> overload selects within each sixteen-byte half independently. It preserves the rule that a control byte with the high bit set writes zero.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> quads = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">10</span>, <span class="SNum">20</span>, <span class="SNum">30</span>, <span class="SNum">40</span>])
@@ -9246,6 +9264,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <tbody>
 <tr><td>'Operators(operators: string...)'</td><td>Generate selected structural operators</td></tr>
 <tr><td><span class="code-inline">OperatorIgnore()</span></td><td>Exclude one field from generated operators</td></tr>
+<tr><td><span class="code-inline">Owns()</span></td><td>State that a pointer field owns what it points to</td></tr>
 <tr><td>'Commutative(operators: Operator...)'</td><td>Allow selected binary overloads with the receiver on the right</td></tr>
 <tr><td><span class="code-inline">FullInit()</span></td><td>Assert complete initialization for an opaque <span class="code-inline">opSet</span> body the compiler cannot inspect</td></tr>
 <tr><td><span class="code-inline">Incomplete()</span></td><td>Document that an enum's declared values are not the full set</td></tr>
@@ -9324,6 +9343,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <tbody>
 <tr><td>'Safety(what: SafetyWhat, value: bool)'</td><td>Enable or disable runtime guards</td></tr>
 <tr><td>'Sanity(what: SafetyWhat, value: bool)'</td><td>Enable or disable static proven-fault checks</td></tr>
+<tr><td>'Proven(what: SafetyWhat)'</td><td>Require the named runtime checks to be proven away in a function</td></tr>
 <tr><td>'Warning(what: string, level: WarningLevel)'</td><td>Disable, restore, or promote named warnings</td></tr>
 <tr><td>'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)'</td><td>Describe pointer escape, payload borrowing, and invalidation behavior</td></tr>
 </tbody>
@@ -10772,6 +10792,44 @@ swc test -w path/to/workspace -m messages</span></div>
     a = <span class="SCst">Item</span>{x: <span class="SNum">2</span>}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a.x == <span class="SNum">2</span>)     <span class="SCmt">// Reassigning makes it readable again</span>
 }</span></div>
+<h3 id="_013_003_sanity_swg_Requiring_a_Proof">Requiring a Proof</h3>
+<p>A runtime guard that the compiler cannot prove away is checked in <span class="code-inline">devmode</span> and simply absent in <span class="code-inline">release</span>. <span class="code-inline">#[Swag.Proven]</span> removes that difference for one function: the named <span class="code-inline">SafetyWhat</span> checks are turned on for it in every build configuration, and the function is <b>rejected</b> when one of them is still in its generated code. A function that compiles carries no guard of those classes, and pays nothing for them.</p>
+<p>A check disappears when the program makes it unnecessary: a counter that stays inside a fixed array, or a test written before the operation.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Proven(.BoundCheck)]</span>
+<span class="SKwd">func</span> <span class="SFct">sanityProvenSum</span>(values: [<span class="SNum">4</span>] <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
+{
+    <span class="SKwd">var</span> total = <span class="SNum">0</span>
+    <span class="SLgc">for</span> i <span class="SLgc">in</span> <span class="SNum">4</span>
+    {
+        total += values[i]     <span class="SCmt">// 'i' is in range by construction</span>
+    }
+
+    <span class="SLgc">return</span> total
+}
+
+<span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Proven(.BoundCheck)]</span>
+<span class="SKwd">func</span> <span class="SFct">sanityProvenRead</span>(values: [..] <span class="SKwd">const</span> <span class="STpe">s32</span>, index: <span class="STpe">u64</span>)-&gt;<span class="STpe">s32</span>
+{
+    <span class="SLgc">if</span> index &gt;= values.count
+    {
+        <span class="SLgc">return</span> <span class="SNum">0</span>
+    }
+
+    <span class="SCmt">// return values[index + 1]  // Uncomment: error, cannot prove the 'bound-check' check</span>
+    <span class="SLgc">return</span> values[index]     <span class="SCmt">// The test above decides this one</span>
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">let</span> values = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sanityProvenSum</span>(values) == <span class="SNum">10</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sanityProvenRead</span>(values, <span class="SNum">1</span>) == <span class="SNum">2</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sanityProvenRead</span>(values, <span class="SNum">7</span>) == <span class="SNum">0</span>)
+}</span></div>
+<div class="blockquote blockquote-note">
+<div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
+<p>The requirement covers the code generated for the function itself, inlined calls included. A function it calls without inlining states its own requirement. To make the verdict the same in every configuration, a proven function is always compiled with full optimization. A '#[Swag.Safety(what, false)]' that turns a proven class off inside the function, or on it, is an error: the check would vanish without a proof.</p>
+</div>
 <h3 id="_013_003_sanity_swg_Opting_Out">Opting Out</h3>
 <p>Like safety, sanity can be disabled per scope with the attribute. Disabling <span class="code-inline">.Lifecycle</span> turns off the analyses above that prove a lifetime fault — the use-after-free, double-free and use-after-move proofs. It does <b>not</b> reach the borrow rules: those are language rules and stay on.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> sanityOptedOutValue: <span class="STpe">s32</span>
@@ -10897,6 +10955,33 @@ text.<span class="SFct">append</span>(<span class="SStr">" world"</span>)       
 <p>Two things are deliberately not affected. A view of the value ITSELF — a pointer to it, or an interface built from it — keeps addressing the same slot however much the payload is reallocated: it is the handle the change is made through, not something the change invalidates. And a value that merely <i>reaches</i> the container is not a view into it: a factory method handing back a fresh object that holds a back-reference to its receiver survives any reallocation of what that receiver owns. Only a result read OUT of the payload goes stale, and the summaries record that as a separate fact.</p>
 <p>Which paths reach the read is part of the question. A read standing in a sibling arm of the change — the other half of an <span class="code-inline">if</span>, another case of a <span class="code-inline">switch</span> — reads nothing the change moved, because no path leads from one arm to the other. Inside a loop those same two arms are not exclusive at all: one turn takes one and the next turn takes the other, so there the change is judged.</p>
 <p>Who owns the storage makes no difference here. A global outlives every frame, so a view of one can never dangle by outliving its owner — that is why the rules about ESCAPING leave globals alone — but growing a global container moves the very bytes a view was reading, exactly like growing a local one, and both are rejected. What is judged is one function body at a time: a global changed by some other function, while a view taken here is still live, is beyond what the compiler can see, and it stays silent rather than guess.</p>
+<h4 id="_013_004_borrowing_swg_Saying_Which_Pointer_Owns">Saying Which Pointer Owns</h4>
+<p>What a value owns is read from its fields. A '[<i>] T' buffer inside a type with a lifecycle of its own — an <span class="code-inline">opDrop</span>, say — is owned storage. A plain '</i>T' field is not: nothing tells a child node from a back-reference to a parent or a callback target, and treating every pointer as an owner would report borrows that do not exist.</p>
+<p><span class="code-inline">#[Swag.Owns]</span> on the field removes the doubt. The pointee then lives and dies with the struct exactly like a buffer does, and a pointer read out of the field is a view that a releasing or replacing method invalidates.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Tree</span>
+{
+    <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Owns]</span>
+    root:   *<span class="SCst">Node</span>      <span class="SCmt">// Released by the tree</span>
+    parent: *<span class="SCst">Tree</span>      <span class="SCmt">// A back-reference: not owned, never invalidated</span>
+}
+
+<span class="SKwd">let</span> node = tree.root
+tree.<span class="SFct">clear</span>()           <span class="SCmt">// Error: 'clear' releases what 'root' owns...</span>
+<span class="SCst">Console</span>.<span class="SFct">print</span>(node.value)   <span class="SCmt">// ...and this reads it</span></span></div>
+<p>The mark is held to its word at the declaration: it needs a pointer field, and a struct that declares an <span class="code-inline">opDrop</span>, the one place where what the field owns can be released.</p>
+<p>A pointer handed to the field joins what the struct owns. A method that allocates a node, stores it in the marked field and returns it therefore returns a view of its receiver, with nothing more to write, and that node is invalidated by the same calls.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> leaf = tree.<span class="SFct">plant</span>(<span class="SNum">7</span>)    <span class="SCmt">// 'plant' stores the new node in 'root' and returns it</span>
+tree.<span class="SFct">clear</span>()                <span class="SCmt">// Error: 'leaf' is part of what the tree owns</span>
+<span class="SCst">Console</span>.<span class="SFct">print</span>(leaf.value)</span></div>
+<p>A chain of nodes is owned as a whole through its head: the links between nodes are left unmarked. Emptying the owner invalidates every node, while removing one node releases the pointer handed to the removal and no other, so a pointer to a different node stays valid.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> first  = list.<span class="SFct">addBack</span>(<span class="SNum">1</span>)
+<span class="SKwd">let</span> second = list.<span class="SFct">addBack</span>(<span class="SNum">2</span>)
+list.<span class="SFct">remove</span>(first)          <span class="SCmt">// Releases 'first' only</span>
+<span class="SCst">Console</span>.<span class="SFct">print</span>(second.value) <span class="SCmt">// Fine: 'second' is still in the list</span>
+<span class="SCst">Console</span>.<span class="SFct">print</span>(first.value)  <span class="SCmt">// Error: 'first' was released by 'remove'</span></span></div>
+<p>The mark also makes a release final. A method that frees the pointee and leaves the pointer in the field has released that field for its callers: freeing it again, or reading through it, is an error. A method that clears or refills the field after releasing it leaves nothing behind, and the drop of the owner is never counted as a second release.</p>
+<div class="code-block"><span class="SCde">box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Frees 'item' and leaves the field as it was</span>
+box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Error: 'item' is already released</span></span></div>
 <h3 id="_013_004_borrowing_swg_Iterating_and_Mutating">Iterating and Mutating</h3>
 <p>The same rule inside a loop is what other languages call iterator invalidation. A loop reads a snapshot of the collection, so adding to it, removing from it or clearing it while it is being iterated is an error.</p>
 <p>Iteration is tracked at the storage level, so mutating a sibling field of a shared owner is fine. Mutating and then leaving the loop right away — the find-then-remove-then-return shape — is fine too: the snapshot is never read again.</p>
@@ -12002,7 +12087,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1187</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1188</div>
 </footer>
 </section>
 </main>
@@ -12933,6 +13018,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Use After Free and Double Free|_013_003_sanity_swg_Use_After_Free_and_Double_Free|",
 "h|Allocation Leaks|_013_003_sanity_swg_Allocation_Leaks|",
 "h|Use of Moved-From Values|_013_003_sanity_swg_Use_of_Moved-From_Values|",
+"h|Requiring a Proof|_013_003_sanity_swg_Requiring_a_Proof|",
 "h|Opting Out|_013_003_sanity_swg_Opting_Out|",
 "h|The #sanity Intrinsic|_013_003_sanity_swg_The___sanity__Intrinsic|",
 "h|Borrowing|_013_004_borrowing_swg|",
@@ -12941,6 +13027,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Across Calls|_013_004_borrowing_swg_Across_Calls|",
 "h|Arguments a Callee Keeps|_013_004_borrowing_swg_Arguments_a_Callee_Keeps|",
 "h|Storage That Moves Under a View|_013_004_borrowing_swg_Storage_That_Moves_Under_a_View|",
+"h|Saying Which Pointer Owns|_013_004_borrowing_swg_Saying_Which_Pointer_Owns|",
 "h|Iterating and Mutating|_013_004_borrowing_swg_Iterating_and_Mutating|",
 "h|What the Rule Does Not Do|_013_004_borrowing_swg_What_the_Rule_Does_Not_Do|",
 "h|Warnings|_013_005_warnings_swg|",

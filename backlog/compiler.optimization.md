@@ -1027,13 +1027,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Next: compare prologue, epilogue and spill traffic per call with gcc, which likely turns one recursive call into a loop; measure which part costs.
 - Done when: `fib` is within clang's time, or the remaining difference is explained by a named transform.
 
-### compiler.optimization.170 — Close the Collatz branch and select gap
-
-- Evidence: `collatz` (6M starts) takes 1827 ms against 1222 ms (clang -O2), 1311 ms (rustc) and 1793-1812 ms (gcc). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: compare the odd/even step as branch against conditional move or select, and check the loop-carried dependency chain in the Micro IR.
-- Done when: `collatz` is within 10% of clang -O2.
-- Related: compiler.optimization.164.
-
 ### compiler.optimization.172 — Trim the scalar floating-point loops that run 13-20% behind
 
 - Evidence: `nbody` takes 541 ms against 476 ms for rustc; `matmulT` takes 890 ms against 741-780 ms for gcc -O2, clang -O2 and rustc. Swag matches gcc -O2 on `spectral`, `mandel`, `sieve`, `qsort` and `fnv`. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.

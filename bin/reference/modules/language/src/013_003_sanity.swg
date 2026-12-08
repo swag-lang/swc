@@ -166,6 +166,11 @@ pays nothing for them.
 
 A check disappears when the program makes it unnecessary: a counter that stays
 inside a fixed array, or a test written before the operation.
+
+Written after '#global', or on a namespace, an 'impl' or a struct, the attribute
+applies to every function the file or the scope declares, so a file can require a
+class proven throughout. Turning that class off with '#[Swag.Safety]' inside the
+scope is an error, as it is inside one function.
 */
 #[Swag.Proven(.BoundCheck)]
 func sanityProvenSum(values: [4] s32)->s32

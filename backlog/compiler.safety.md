@@ -316,6 +316,12 @@ is the current scorecard.
   and an incoming argument copied in the entry block is no longer treated as frame-derived when
   value-borrow calls take its address. `std/core` built `release-safe` is at 14,796 sites
   (8,832 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
+- Scope contract: `#[Swag.Proven]` is also accepted after `#global` and on a namespace, an `impl`
+  or a struct, and then states the class for every function the file or the scope declares, with
+  the same rejection and the same refusal of `#[Swag.Safety]` turning it off.
+  [proven_file.swg](../bin/unittests/sanity/proven_file.swg) runs the sound side and
+  [proven_file_fault.swg](../bin/unittests/sanity/proven_file_fault.swg) the rejected one. Only a
+  function the program reaches is compiled, and so judged.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid
   that test. A chain `a and b and c` gave each link its own exit, so a false first link
   reached the test of the third through a join and the tested count was lost; every link of
@@ -393,8 +399,10 @@ is the current scorecard.
   call or a store is not followed, since either may rewrite the count; a by-value parameter
   cannot be rewritten by its callee's callees, and saying so to the proof is the next step for
   this class.
-- Next: add a per-module budget in the build configuration that a build may not exceed, and
-  name the missing fact for the two largest classes.
+- Next: a whole module still cannot require a class from its build configuration; give
+  `std/core` the file contract class by class where it already holds, and name the missing fact
+  for the two largest classes. In the `crc32` sliced loop the facts exist but the locals live in
+  frame slots the value-borrow write checks call around (compiler.safety.037).
 - Done when: a module can require zero residual guards of a class and be rejected otherwise, the
   function contract has no vacuous case, the report covers every class, and the reference states
   the three states. No instruction is added to a guard-free build.

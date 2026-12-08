@@ -360,6 +360,9 @@ namespace Swag
 
     // Requires every runtime check of the given classes to be proven at compile time in a function.
     //
+    // Written on a scope (a namespace, an impl, a struct) or after '#global', it applies to every
+    // function the scope or the file declares, so a module can require a class proven throughout.
+    //
     // The function is compiled with those [[SafetyWhat]] checks enabled, whatever the build
     // configuration says, and is rejected when one of them is still in its generated code:
     // each check must be removed by a proof. A function that compiles therefore carries no
@@ -371,7 +374,7 @@ namespace Swag
     // The requirement covers the code generated for the function itself, inlined calls included;
     // a function it calls without inlining states its own. Turning one of those classes off
     // with [[Safety]] inside the function, or after this attribute on it, is an error.
-    #[AttrUsage(AttributeUsage.Function), AttrMulti]
+    #[AttrUsage(AttributeUsage.Function | AttributeUsage.File | AttributeUsage.Scope), AttrMulti]
     attr Proven(what: SafetyWhat)
 
     // Computed borrow summary of a function, consumed by the static borrow analysis.

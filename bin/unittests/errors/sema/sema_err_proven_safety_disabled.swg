@@ -36,3 +36,13 @@ func firstChecked(values: [..] const u8)->u8
     #[Swag.Safety(.Overflow, false)]
     return values[0]
 }
+
+// A scope states the contract for every function it declares.
+#[Swag.Proven(.BoundCheck)]
+impl Scoped
+{
+    #[Swag.Safety(.BoundCheck, false)]     // swc-expected-error {{sema_err_proven_safety_disabled}}
+    func unchecked(values: [..] const u8)->u8 => values[0]
+}
+
+struct Scoped {}

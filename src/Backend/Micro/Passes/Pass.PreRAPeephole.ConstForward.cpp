@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PreRAPeephole.Internal.h"
 
@@ -128,8 +129,12 @@ namespace PreRaPeephole
                     }
                     return false;
 
+                // A qword constant no instruction takes as an immediate stays in
+                // its register: legalization would only load it again, in the
+                // loop the operation sits in rather than where it was hoisted.
                 case MicroInstrOpcode::OpBinaryRegReg:
-                    if (ops[1].reg == producer.reg && ops[3].microOp != MicroOp::Exchange)
+                    if (ops[1].reg == producer.reg && ops[3].microOp != MicroOp::Exchange &&
+                        (ops[2].opBits != MicroOpBits::B64 || X64Immediate::canEncodeSigned32(producer.value)))
                     {
                         out.newOp          = MicroInstrOpcode::OpBinaryRegImm;
                         out.numOps         = 4;

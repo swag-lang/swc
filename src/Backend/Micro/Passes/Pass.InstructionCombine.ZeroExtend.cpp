@@ -1219,10 +1219,10 @@ namespace InstructionCombine
         if (!reaching.valid())
             return false;
 
+        // The bound covers the whole register, so a value below 2^31 is
+        // non-negative and clear above its low dword whatever wrote it: a
+        // counter advanced in 64 bits and bounded by its exit test included.
         SmallVector<uint32_t> visited;
-        if (!valueIsZeroExtended32(ctx, reaching.valueId, visited, 0))
-            return false;
-        visited.clear();
         if (valueUpperBound(ctx, reaching.valueId, visited, 0) > 0x7FFFFFFFu)
             return false;
 

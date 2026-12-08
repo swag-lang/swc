@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/Passes/Pass.LoopInvariantCodeMotion.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
@@ -1132,7 +1133,14 @@ namespace
                         const bool nestedAddress = !loopHasCall && !loopHasReadOnlyCall &&
                                                    (inst->op == MicroInstrOpcode::LoadAddrRegMem || inst->op == MicroInstrOpcode::LoadAddrAmcRegMem) &&
                                                    nestedLoopUses.contains(ud->defs[0].packed);
-                        if (opcodeReadsMemory(inst->op) || ((multiplyUsed || nestedAddress) && runsEveryIteration) || isCostlyMaterialization(*inst, instOps))
+                        // A 64-bit constant no instruction takes as an immediate
+                        // costs a ten-byte move on every trip: an FNV multiply
+                        // by its prime reads it from a register, as gcc keeps it.
+                        const bool wideIntConstant = inst->op == MicroInstrOpcode::LoadRegImm && instOps && instOps[0].reg.isVirtualInt() &&
+                                                     instOps[1].opBits == MicroOpBits::B64 &&
+                                                     (instOps[2].hasWideImmediateValue() || !X64Immediate::canEncodeSigned32(instOps[2].valueU64));
+                        if (opcodeReadsMemory(inst->op) || ((multiplyUsed || nestedAddress) && runsEveryIteration) || isCostlyMaterialization(*inst, instOps) ||
+                            (wideIntConstant && runsEveryIteration && !loopHasCall))
                         {
                             if (keep.insert(i))
                                 worklist.push_back(i);

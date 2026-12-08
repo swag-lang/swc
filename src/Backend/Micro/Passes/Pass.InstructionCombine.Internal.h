@@ -319,6 +319,8 @@ namespace InstructionCombine
     bool tryFoldIndexedAddressIntoAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldMergedIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool trySplitBoundedIndexSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool isWideLoopImmediate(Context& ctx, MicroInstrRef ref, MicroOpBits opBits, uint64_t value);
+    bool trySplitWideLoopImmediate(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryNarrowCompareOfZeroExtension(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryThreeOperandShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldLeaConstIntoMemBase(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

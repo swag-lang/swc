@@ -108,6 +108,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryFoldMergedIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::LoadAmcRegMem, trySplitBoundedIndexSum);
         r.add(MicroInstrOpcode::OpBinaryRegAmcMem, trySplitBoundedIndexSum);
+        r.add(MicroInstrOpcode::OpBinaryRegImm, trySplitWideLoopImmediate);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryCommuteFloatConstantLhs);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryPackLaneTrees);
         r.add(MicroInstrOpcode::LoadRegMem, tryLoadDirectlyIntoFloat);

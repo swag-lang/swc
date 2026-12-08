@@ -46,7 +46,7 @@ func xorTailOnly(destination: [*] u8, source: [*] const u8, mask: *[16] u8, leng
     var mask: [64] u8
     for i in 64
     {
-        mask[i] = cast(u8, i * 7 + 3)
+        mask[i] = cast #wrap (u8, i * 7 + 3)
     }
 
     for length in 200
@@ -55,7 +55,7 @@ func xorTailOnly(destination: [*] u8, source: [*] const u8, mask: *[16] u8, leng
         var destination: [256] u8
         for i in 256
         {
-            source[i]      = cast(u8, i * 5 + 1)
+            source[i]      = cast #wrap (u8, i * 5 + 1)
             destination[i] = 0xAA
         }
 
@@ -82,7 +82,7 @@ func xorTailOnly(destination: [*] u8, source: [*] const u8, mask: *[16] u8, leng
     var mask: [16] u8
     for i in 16
     {
-        mask[i] = cast(u8, i * 11 + 5)
+        mask[i] = cast #wrap (u8, i * 11 + 5)
     }
 
     for length in 100
@@ -91,7 +91,7 @@ func xorTailOnly(destination: [*] u8, source: [*] const u8, mask: *[16] u8, leng
         var destination: [128] u8
         for i in 128
         {
-            source[i]      = cast(u8, i * 3 + 9)
+            source[i]      = cast #wrap (u8, i * 3 + 9)
             destination[i] = 0x55
         }
 

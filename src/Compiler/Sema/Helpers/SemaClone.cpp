@@ -217,7 +217,8 @@ namespace
         // Keep enum, nullable and aggregate fields on the existing path until
         // their contextual lookup, refinements and borrow state can be preserved.
         const TypeInfo& type = selected->sym->cast<SymbolVariable>().type(sema.ctx()).unwrapAliasTypeOrSelf(sema.ctx());
-        if (!type.isScalarNumeric() && !type.isBool())
+        const bool plainPointerLike = (type.isValuePointer() || type.isBlockPointer() || type.isSlice()) && !type.isNullable();
+        if (!type.isScalarNumeric() && !type.isBool() && !plainPointerLike)
             return AstNodeRef::invalid();
         return resolved;
     }

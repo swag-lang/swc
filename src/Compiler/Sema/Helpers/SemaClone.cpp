@@ -190,6 +190,14 @@ namespace
         if (resolved.isInvalid())
             return AstNodeRef::invalid();
 
+        // A field used as a condition ('.count ? a : b') is wrapped by its implicit
+        // conversion. Qualify the access below it: cloning that access carries the
+        // implicit cast again (copyImplicitCastSubstitute).
+        if (const auto* cast = sourceAst.node(resolved).safeCast<AstCastExpr>(); cast && !cast->hasFlag(AstCastExprFlagsE::Explicit))
+            resolved = cast->nodeExprRef;
+        if (resolved.isInvalid())
+            return AstNodeRef::invalid();
+
         const auto* access = sourceAst.node(resolved).safeCast<AstMemberAccessExpr>();
         if (!access || !sourceAst.node(access->nodeLeftRef).is(AstNodeId::Identifier) ||
             !sourceAst.node(access->nodeRightRef).is(AstNodeId::Identifier))

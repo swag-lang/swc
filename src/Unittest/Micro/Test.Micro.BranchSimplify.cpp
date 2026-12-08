@@ -1103,6 +1103,100 @@ SWC_TEST_BEGIN(BranchSimplify_ThreadsShortCircuitExit)
 }
 SWC_TEST_END()
 
+// A branch on a float `==` jumps on the compare's own flags: parity, then
+// inequality, both to the branch's target. Taken when equal, the parity jump
+// steps over the equality jump instead. The boolean chain goes only when
+// nothing else reads its registers.
+SWC_TEST_BEGIN(BranchSimplify_SplitsFloatEqualityBranch)
+{
+    for (const auto [boolReadLater, takenWhenEqual] : {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
+    {
+        const MicroReg vX = MicroReg::virtualFloatReg(10);
+        const MicroReg vY = MicroReg::virtualFloatReg(11);
+        const MicroReg vA = MicroReg::virtualIntReg(12);
+        const MicroReg vT = MicroReg::virtualIntReg(13);
+        const MicroReg vU = MicroReg::virtualIntReg(14);
+        MicroBuilder   builder(ctx);
+
+        const MicroLabelRef other = builder.createLabel();
+        builder.emitCmpRegReg(vX, vY, MicroOpBits::B32);
+        builder.emitSetCondReg(vT, MicroCond::Equal);
+        builder.emitLoadZeroExtendRegReg(vT, vT, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitSetCondReg(vU, MicroCond::NotParity);
+        builder.emitLoadZeroExtendRegReg(vU, vU, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(vT, vU, MicroOp::And, MicroOpBits::B32);
+        builder.emitCmpRegImm(vT, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitJumpToLabel(takenWhenEqual ? MicroCond::NotEqual : MicroCond::Equal, MicroOpBits::B32, other);
+        builder.emitOpBinaryRegImm(vA, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.placeLabel(other);
+        if (boolReadLater)
+            builder.emitOpBinaryRegReg(vA, vT, MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        bool parityJump  = false;
+        bool primaryJump = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::JumpCond || !ops)
+                continue;
+            const bool toOther = ops[2].valueU64 == other.get();
+            parityJump |= ops[0].cpuCond == MicroCond::Parity && toOther != takenWhenEqual;
+            primaryJump |= ops[0].cpuCond == (takenWhenEqual ? MicroCond::Equal : MicroCond::NotEqual) && toOther;
+        }
+
+        const bool split = parityJump && primaryJump && countConditionalJumps(builder) == 2 &&
+                           Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) == 0;
+        if (split == boolReadLater)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A boolean negated on its way to a branch, `setcc; cmp 0; sete; je`, reads
+// the compare that produced it: the test goes and both readers take the
+// predicate's condition.
+SWC_TEST_BEGIN(BranchSimplify_FusesNegatedBooleanBranch)
+{
+    const MicroReg vA = MicroReg::virtualIntReg(10);
+    const MicroReg vB = MicroReg::virtualIntReg(11);
+    const MicroReg vT = MicroReg::virtualIntReg(12);
+    MicroBuilder   builder(ctx);
+
+    const MicroLabelRef other = builder.createLabel();
+    builder.emitCmpRegImm(vA, ApInt(0x7F800000, 64), MicroOpBits::B32);
+    builder.emitSetCondReg(vT, MicroCond::NotEqual);
+    builder.emitCmpRegImm(vT, ApInt(0, 64), MicroOpBits::B8);
+    builder.emitSetCondReg(vT, MicroCond::Equal);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, other);
+    builder.emitOpBinaryRegImm(vB, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.placeLabel(other);
+    builder.emitOpBinaryRegReg(vB, vT, MicroOp::Add, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 1)
+        return Result::Error;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (!ops)
+            continue;
+        if (inst.op == MicroInstrOpcode::JumpCond && ops[0].cpuCond != MicroCond::Equal)
+            return Result::Error;
+        if (inst.op == MicroInstrOpcode::SetCondReg && ops[0].reg == vT && ops[1].cpuCond != MicroCond::Equal && ops[1].cpuCond != MicroCond::NotEqual)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(BranchSimplify_ThreadsConstantIncomingEdges)
 {
     for (const uint64_t highBits : {0ull, 0x100ull})

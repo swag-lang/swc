@@ -599,6 +599,59 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsBorrowOfShiftedTwo)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `v = [p + 8]; v >= 3` decides the later read `w = [p + 8]` against 2, with a store to
+    // the cell between the first read and its compare when `storeBetween` is set.
+    MicroLabelRef emitLoadedCellGuard(MicroBuilder& builder, const bool storeBetween)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vFirst     = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vSecond    = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  vOther     = MicroReg::virtualIntReg(4);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(vOther, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vFirst, vBase, 8, MicroOpBits::B64);
+        if (storeBetween)
+            builder.emitLoadMemReg(vBase, 8, vOther, MicroOpBits::B64);
+        builder.emitCmpRegImm(vFirst, ApInt(3, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelRet);
+        builder.emitLoadRegMem(vSecond, vBase, 8, MicroOpBits::B64);
+        builder.emitCmpRegImm(vSecond, ApInt(2, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vSecond, MicroOpBits::B64);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 24, vSecond, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+// Both reads of the cell see the same value: the test of the first decides the second.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBoundOfRereadCell)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitLoadedCellGuard(builder, false);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// A store to the cell after the first read: the second read may differ, the guard stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBoundOfCellStoredAfterRead)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitLoadedCellGuard(builder, true);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // Each way into the join of `min(x, 4096)` brings a bound of 4096: the dword guard goes.
 SWC_TEST_BEGIN(BranchSimplify_ErasesBoundImpliedByJoinedMin)
 {

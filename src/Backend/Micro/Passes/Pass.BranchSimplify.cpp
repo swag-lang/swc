@@ -1093,6 +1093,46 @@ namespace
             return getNumBits(outBits) != 0;
         };
 
+        // `r = [base + offset]` then `cmp r, imm` before the jump at `jumpOrdinal`, with nothing
+        // between the read and the jump that writes memory or joins another path: the compare
+        // speaks of the cell as a memory compare would. `outRef` is the read.
+        const auto loadedCompareBefore = [&](const uint32_t jumpOrdinal, MicroInstrRef& outRef, MicroReg& outBase, uint64_t& outOffset, MicroOpBits& outBits, uint64_t& outImm) {
+            MicroReg    tested      = MicroReg::invalid();
+            MicroReg    testedOther = MicroReg::invalid();
+            MicroOpBits testedBits  = MicroOpBits::Zero;
+            uint64_t    testedImm   = 0;
+            uint32_t    compareAt   = 0;
+            if (!compareBefore(jumpOrdinal, tested, testedOther, testedBits, testedImm, compareAt, true) || testedOther.isValid() || !tested.isVirtualInt())
+                return false;
+            const uint32_t                  valueId = ssaState.reachingValueId(tested, layout.order[compareAt]);
+            const MicroSsaState::ValueInfo* info    = ssaState.valueInfo(valueId);
+            const MicroInstr*               load    = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+            if (!load || load->op != MicroInstrOpcode::LoadRegMem)
+                return false;
+            const MicroInstrOperand* loadOps = load->ops(operands);
+            if (getNumBits(loadOps[2].opBits) < getNumBits(testedBits))
+                return false;
+            const uint32_t loadOrdinal = layout.ordinalOf(info->instRef);
+            if (loadOrdinal >= compareAt)
+                return false;
+            for (uint32_t at = loadOrdinal + 1; at < jumpOrdinal; ++at)
+            {
+                const MicroInstr* between = storage.ptr(layout.order[at]);
+                if (!between || between->op == MicroInstrOpcode::Label || between->op == MicroInstrOpcode::JumpCond)
+                    return false;
+                const MicroInstrFlags flags = MicroInstr::info(between->op).flags;
+                if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    return false;
+            }
+
+            outRef    = info->instRef;
+            outBase   = loadOps[1].reg;
+            outOffset = loadOps[3].valueU64;
+            outBits   = testedBits;
+            outImm    = testedImm;
+            return true;
+        };
+
         // Names the cell `[base + offset]` read at `atRef` so that two reads of it compare
         // equal. A frame slot is named by the stack pointer, which holds one value from the
         // prologue to the epilogue, whether it is addressed directly or through a register
@@ -1964,7 +2004,10 @@ namespace
                 {
                     MicroInstrRef factRef    = MicroInstrRef::invalid();
                     uint64_t      factOffset = 0;
-                    if (!memoryCompareBefore(factJump, factRef, factReg, factOther, factOffset, factBits, factImm) || factBits != bits || factOther.isValid() != other.isValid())
+                    if (!memoryCompareBefore(factJump, factRef, factReg, factOther, factOffset, factBits, factImm) &&
+                        !loadedCompareBefore(factJump, factRef, factReg, factOffset, factBits, factImm))
+                        continue;
+                    if (factBits != bits || factOther.isValid() != other.isValid())
                         continue;
                     MicroReg factBase       = MicroReg::invalid();
                     uint64_t factCellOffset = 0;
@@ -2415,7 +2458,7 @@ namespace
             // of its own: zero or not zero, which the erased compare answers
             // the same way the setcc's condition does, so it is rewritten with
             // the jump. Any other flag reader in between ends the fold.
-            MicroInstrRef                                cmpRef = previousFlagChainInstruction(storage, operands, jumpRef, MicroReg::invalid(), true);
+            MicroInstrRef                                  cmpRef = previousFlagChainInstruction(storage, operands, jumpRef, MicroReg::invalid(), true);
             SmallVector<std::pair<MicroInstrRef, bool>, 2> zeroReaders;
             while (cmpRef.isValid() && zeroReaders.size() < 2)
             {
@@ -2550,7 +2593,7 @@ namespace
             return false;
 
         std::optional<RetainedCountTable> mentions;
-        const auto countMentions = [&] {
+        const auto                        countMentions = [&] {
             mentions.emplace();
             for (const MicroInstr& inst : storage.view())
             {
@@ -2587,9 +2630,9 @@ namespace
                 continue;
 
             // The seven instructions in front of the jump, nearest first.
-            MicroInstrRef     refs[7];
-            const MicroInstr* insts[7];
-            bool              complete = true;
+            MicroInstrRef          refs[7];
+            const MicroInstr*      insts[7];
+            bool                   complete = true;
             MicroStorage::Iterator walker{&storage, jumpRef};
             for (uint32_t i = 0; i < 7; ++i)
             {

@@ -671,3 +671,59 @@ func unprovenTablePastEnd(sizes: [19] u8, i: u64)->u8
     Swag.require(provenTableIndex(sizes, 0) == 3)
     Swag.require(unprovenTablePastEnd(sizes, 0) == 3)
 }
+
+// A slice a call returns into the frame is read back for its test and again for each
+// access: with nothing written between them, both reads see the same count.
+struct ProvenStream
+{
+    data: [..] const u8
+}
+
+impl ProvenStream
+{
+    #[Swag.NoInline]
+    mtd remaining()->[..] const u8 => .data
+}
+
+#[Swag.Proven(.BoundCheck)]
+func provenFrameSliceTest(stream: *ProvenStream)->bool
+{
+    let bytes = stream.remaining()
+    return bytes.count >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF
+}
+
+#[Swag.Proven(.BoundCheck)]
+func provenFrameSliceLoop(stream: *ProvenStream)->u8
+{
+    var one = stream.remaining()
+    while one.count and one[0] != '#'
+    {
+        one = one[1 to]
+    }
+
+    return one.count ? one[0] : 0
+}
+
+// A call between the test and the access may rewrite the frame the slice lives in.
+#[Swag.Proven(.BoundCheck)]
+func unprovenFrameSliceAfterCall(stream: *ProvenStream)->u8
+{
+    var one = stream.remaining()
+    if one.count == 0
+    {
+        return 0
+    }
+
+    one = stream.remaining()
+    return one[0]     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    let bytes: [4] u8 = [0xEF, 0xBB, 0xBF, '#']
+    var stream: ProvenStream
+    stream.data = bytes
+    Swag.require(provenFrameSliceTest(ref stream))
+    Swag.require(provenFrameSliceLoop(ref stream) == '#')
+    Swag.require(unprovenFrameSliceAfterCall(ref stream) == 0xEF)
+}

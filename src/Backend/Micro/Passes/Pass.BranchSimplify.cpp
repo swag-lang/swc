@@ -2696,7 +2696,9 @@ namespace
         // Labels placed past a join's test, by the join's jump.
         std::optional<CountTable> fallThroughLabels;
 
-        bool changed = false;
+        // A retargeted jump changes the graph without a storage revision.
+        bool changed    = false;
+        bool retargeted = false;
         for (size_t ordinal = 0; ordinal < layout.order.size(); ++ordinal)
         {
             const MicroInstrRef jumpRef  = layout.order[ordinal];
@@ -2765,9 +2767,20 @@ namespace
             {
                 // The join falls through on this edge.
                 if (!builder || joinOrdinal + 2 >= layout.order.size() ||
-                    !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, joinJumpRef, builder) ||
                     fallsIntoBranchlessLink(layout, storage, operands, joinOrdinal + 2))
                     continue;
+                // A loop body usually ends at its back edge before its next
+                // compare: the graph then proves the flags dead past the jump.
+                if (!MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(storage, operands, joinJumpRef))
+                {
+                    if (retargeted)
+                    {
+                        builder->invalidateControlFlowGraph();
+                        retargeted = false;
+                    }
+                    if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*builder, joinJumpRef))
+                        continue;
+                }
                 if (!fallThroughLabels)
                     fallThroughLabels.emplace();
                 uint32_t    pastLabelId = 0;
@@ -2795,6 +2808,7 @@ namespace
                     continue;
                 storage.ptr(jumpRef)->ops(operands)[2].valueU64 = pastLabelId;
                 changed                                         = true;
+                retargeted                                      = true;
                 continue;
             }
 
@@ -2809,11 +2823,17 @@ namespace
                 if (!targetOrdinal)
                     continue;
                 const MicroInstrRef targetRef = layout.order[*targetOrdinal];
+                if (retargeted && builder)
+                {
+                    builder->invalidateControlFlowGraph();
+                    retargeted = false;
+                }
                 if (!storage.ptr(targetRef) || !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, targetRef, builder))
                     continue;
             }
             jumpOps[2].valueU64 = joinTargetId;
             changed             = true;
+            retargeted          = true;
         }
 
         return changed;

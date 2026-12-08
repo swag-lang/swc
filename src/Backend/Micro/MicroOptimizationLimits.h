@@ -203,6 +203,10 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the distance over which a subtraction can replace a later comparison.
         inline constexpr uint32_t K_MAX_WINDOW = 6;
 
+        // [analysis-budget] Bound the walk from a three-way sign's zero compare back to the
+        // compare it was built from: the two setcc, their widenings, the copy and the subtraction.
+        inline constexpr uint32_t K_MAX_THREE_WAY_WINDOW = 12;
+
         // [analysis-budget] Bound the backward search from a low-bit test for the right shift
         // by one whose carry answers it; a shift farther away keeps the test.
         inline constexpr uint32_t K_MAX_CARRY_SHIFT_SCAN = 8;

@@ -27,6 +27,23 @@ func dotRows(a, b: [*] const f32, rows: s32)->f32
     return total
 }
 
+// With constant bounds the row `i * Side` and the column `k` cannot wrap a dword, so each
+// access reads through a row address computed once per row.
+#[Swag.NoInline]
+func shiftedRowSums(a: [*] const s32, out: [*] s64)
+{
+    for i in 4
+    {
+        var s = 0_s64
+        for k in Side - 1
+        {
+            s += cast(s64, a[i * Side + k + 1]) * cast(s64, a[i * Side + k])
+        }
+
+        out[i] = s
+    }
+}
+
 #[Swag.NoInline]
 func sumAround(center: [*] const s64, reach: s32)->s64
 {
@@ -79,6 +96,25 @@ func sumInclusive(values: [*] const u32, last: s32)->u64
 
     Swag.require(dotRows(ref a[0], ref b[0], 4) == expected)
     Swag.require(dotRows(ref a[0], ref b[0], 0) == 0.0)
+
+    var cells: [Side * 4] s32
+    for i in Side * 4
+    {
+        cells[i] = cast(s32, i) - 30
+    }
+
+    var sums: [4] s64
+    shiftedRowSums(ref cells[0], ref sums[0])
+    for i in 4
+    {
+        var expectedRow = 0_s64
+        for k in Side - 1
+        {
+            expectedRow += cast(s64, cells[i * Side + k + 1]) * cast(s64, cells[i * Side + k])
+        }
+
+        Swag.require(sums[i] == expectedRow)
+    }
 
     let around = [1_s64, 10, 100, 1000, 10000, 100000]
     Swag.require(sumAround(ref around[3], 3) == 111111)

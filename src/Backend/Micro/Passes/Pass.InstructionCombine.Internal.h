@@ -318,6 +318,7 @@ namespace InstructionCombine
     bool tryFoldIndexedAddressIntoCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldIndexedAddressIntoAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldMergedIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool trySplitBoundedIndexSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryNarrowCompareOfZeroExtension(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryThreeOperandShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldLeaConstIntoMemBase(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
@@ -354,6 +355,8 @@ namespace InstructionCombine
     bool tryPackAdjacentByteLoads(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldComplementOfDecrement(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool isValueZeroExtended32(const Context& ctx, uint32_t valueId);
+    // An upper bound on the whole register a value leaves, or UINT64_MAX when none is known.
+    uint64_t valueUpperBoundOf(const Context& ctx, uint32_t valueId);
 
     // The number of low bits of `reg` provably zero where `atRef` reads it, 64 for zero.
     uint32_t knownTrailingZeros(const Context& ctx, MicroReg reg, MicroInstrRef atRef);

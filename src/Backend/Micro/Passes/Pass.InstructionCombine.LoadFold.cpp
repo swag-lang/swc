@@ -586,6 +586,85 @@ namespace InstructionCombine
         return true;
     }
 
+    // An indexed access in a loop whose index is a dword sum `Y + Z` that
+    // cannot wrap reads through the row `B + Y*S` instead:
+    //
+    //     X = Y ; X += Z (b32) ; mov T, [B + X*S + d]    ->    R = lea [B + Y*S] ; mov T, [R + Z*S + d]
+    //
+    // The two are the same address when both terms have a known bound
+    // whose sum stays below 2^32, so the dword sum equals the full one.
+    // With `Y` invariant - `i * N` around the `k` loop of a matrix product -
+    // the row moves out of the loop with its base, and the sum the access
+    // waited on every trip disappears.
+    bool trySplitBoundedIndexSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa || !ctx.isInsideLoop(ref))
+            return false;
+        // LoadAmcRegMem and OpBinaryRegAmcMem: [dst, base, index, bits, addrBits, scale, offset, ...].
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops || ops[4].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt() || !ops[2].reg.isVirtualInt())
+            return false;
+        const MicroReg base  = ops[1].reg;
+        const MicroReg index = ops[2].reg;
+        if (ops[0].reg == base || ops[0].reg == index || base == index)
+            return false;
+
+        const auto sum = ctx.ssa->reachingDef(index, ref);
+        if (!sum.valid() || sum.isPhi || !sum.inst || sum.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+            return false;
+        const MicroInstrOperand* sumOps = sum.inst->ops(*ctx.operands);
+        if (!sumOps || sumOps[0].reg != index || sumOps[2].opBits != MicroOpBits::B32 || sumOps[3].microOp != MicroOp::Add)
+            return false;
+        const MicroReg rhs = sumOps[1].reg;
+        if (!rhs.isVirtualInt() || rhs == index || rhs == base)
+            return false;
+
+        // The left term is a copy of the row term made for the two-address add.
+        const auto copy = ctx.ssa->reachingDef(index, sum.instRef);
+        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+            return false;
+        const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
+        if (!copyOps || copyOps[0].reg != index || copyOps[2].opBits != MicroOpBits::B64)
+            return false;
+        const MicroReg row = copyOps[1].reg;
+        if (!row.isVirtualInt() || row == index || row == base || row == rhs)
+            return false;
+        if (!ctx.ssa->sameValueAt(row, copy.instRef, ref) || !ctx.ssa->sameValueAt(rhs, sum.instRef, ref))
+            return false;
+
+        const uint32_t rowValue = ctx.ssa->reachingValueId(row, ref);
+        const uint32_t rhsValue = ctx.ssa->reachingValueId(rhs, ref);
+        if (rowValue == MicroSsaState::K_INVALID_VALUE || rhsValue == MicroSsaState::K_INVALID_VALUE)
+            return false;
+        const uint64_t rowBound = valueUpperBoundOf(ctx, rowValue);
+        const uint64_t rhsBound = valueUpperBoundOf(ctx, rhsValue);
+        constexpr uint64_t K_DWORD = 0xFFFFFFFFull;
+        if (rowBound > K_DWORD || rhsBound > K_DWORD || rowBound + rhsBound > K_DWORD)
+            return false;
+        if (!ctx.ensureAvailableVirtualIntReg() || !ctx.claimAll({ref}))
+            return false;
+
+        const MicroReg rowAddress = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        MicroInstrOperand lea[8]   = {};
+        lea[0].reg                 = rowAddress;
+        lea[1].reg                 = base;
+        lea[2].reg                 = row;
+        lea[3].opBits              = MicroOpBits::B64;
+        lea[4].opBits              = MicroOpBits::B64;
+        lea[5].valueU64            = ops[5].valueU64;
+        lea[6].valueU64            = 0;
+        const MicroInstrOpcode op  = inst.op;
+        const uint32_t         n   = op == MicroInstrOpcode::OpBinaryRegAmcMem ? 8 : 7;
+        MicroInstrOperand access[8] = {};
+        for (uint32_t i = 0; i < n; ++i)
+            access[i] = ops[i];
+        access[1].reg = rowAddress;
+        access[2].reg = rhs;
+        ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadAddrAmcRegMem, lea);
+        ctx.emitRewrite(ref, op, std::span{access, n}, true);
+        return true;
+    }
+
     // A comparison whose address is a single-use indexed `lea` compares the
     // indexed cell directly, at any width: `if flags[i]` over a byte array
     // reads `cmp [B + I], 0` rather than forming the address first.

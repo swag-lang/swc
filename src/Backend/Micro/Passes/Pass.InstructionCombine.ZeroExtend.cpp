@@ -659,6 +659,12 @@ namespace InstructionCombine
         return ctx.ssa && valueIsZeroExtended32(ctx, valueId, visited, 0);
     }
 
+    uint64_t valueUpperBoundOf(const Context& ctx, uint32_t valueId)
+    {
+        SmallVector<uint32_t> visited;
+        return ctx.ssa ? valueUpperBound(ctx, valueId, visited, 0) : K_UNBOUNDED;
+    }
+
     namespace
     {
         constexpr uint32_t K_ALL_ZERO_BITS = 64;

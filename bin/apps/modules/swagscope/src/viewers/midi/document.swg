@@ -612,7 +612,8 @@ func loadDocument(fileName: string)->Document fail
         result.title = Path.fileNameWithoutExtension(fileName) orelse ""
     }
 
-    result.notes.sort(func(a, b) => a.startTick <=> b.startTick)
+    // Draw simultaneous notes in file track order, including when pitches overlap.
+    result.notes.sort(func(a, b) => a.startTick == b.startTick ? a.track <=> b.track : a.startTick <=> b.startTick)
     for note in result.notes
     {
         result.longestNote = Math.max(result.longestNote, note.endTick - note.startTick)

@@ -117,6 +117,16 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(document.notes.count == 62 and document.minKey == 36 and document.maxKey == 72)
     Swag.require(document.tempos.count == 2 and document.timeSignatures.count == 1)
     Swag.require(document.keySignatures.count == 1 and document.keyText() == "C major")
+    for index in 1 until document.notes.count
+    {
+        let previous = document.notes[index - 1]
+        let current  = document.notes[index]
+        Swag.require(previous.startTick <= current.startTick)
+        if previous.startTick == current.startTick
+        {
+            Swag.require(previous.track <= current.track)
+        }
+    }
 }
 
 #test

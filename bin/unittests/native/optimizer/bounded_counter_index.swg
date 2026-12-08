@@ -72,6 +72,25 @@ func sumInclusive(values: [*] const u32, last: s32)->u64
     return total
 }
 
+// The counter plus a constant also stays below the dword limit, so `a[i - 1]` and `a[i]` both
+// index without an extension.
+#[Swag.NoInline]
+func isSorted(values: [*] const s32, count: s32)->bool
+{
+    var i = 1_s32
+    while i < count
+    {
+        if values[i - 1] > values[i]
+        {
+            return false
+        }
+
+        i += 1
+    }
+
+    return true
+}
+
 #test
 {
     var a: [Side * Side] f32
@@ -124,4 +143,11 @@ func sumInclusive(values: [*] const u32, last: s32)->u64
     Swag.require(sumInclusive(ref values[0], 6) == 85)
     Swag.require(sumInclusive(ref values[0], 7) == 85)
     Swag.require(sumInclusive(ref values[0], -1) == 0)
+
+    let sorted = [-5_s32, -1, 0, 3, 3, 9]
+    Swag.require(isSorted(ref sorted[0], 6))
+    Swag.require(isSorted(ref sorted[0], 0))
+    let unsorted = [1_s32, 2, 7, 4]
+    Swag.require(not isSorted(ref unsorted[0], 4))
+    Swag.require(isSorted(ref unsorted[0], 3))
 }

@@ -300,7 +300,10 @@ namespace InstructionCombine
 
         if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
             return false;
-        if (keepAccessScalar(ctx, ref, base))
+        // A load stays a load, which loop-invariant code motion hoists in its
+        // indexed form too; only a memory operand folded into an operation
+        // must stay scalar in a loop.
+        if (!isLoad && keepAccessScalar(ctx, ref, base))
             return false;
 
         const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);

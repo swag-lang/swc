@@ -471,6 +471,19 @@ namespace InstructionCombine
                 case MicroInstrOpcode::LoadRegMem:
                     return ops[2].opBits == MicroOpBits::B32 ? getBitsMask(MicroOpBits::B32) : K_UNBOUNDED;
 
+                // `lea d, [b + k]` adds a constant: `i + 1` as an index. Only
+                // a small positive displacement, which cannot wrap a bounded base.
+                case MicroInstrOpcode::LoadAddrRegMem:
+                {
+                    const MicroOpBits bits = ops[2].opBits;
+                    if ((bits != MicroOpBits::B32 && bits != MicroOpBits::B64) || ops[3].valueU64 > 0x7FFFFFFFu)
+                        return K_UNBOUNDED;
+                    const uint64_t mask  = getBitsMask(bits);
+                    const uint64_t input = std::min(regUpperBound(ctx, ops[1].reg, value->instRef, visited, depth), mask);
+                    const uint64_t bound = boundedAdd(input, ops[3].valueU64);
+                    return bound <= mask ? bound : K_UNBOUNDED;
+                }
+
                 case MicroInstrOpcode::LoadCondRegReg:
                 {
                     if (getNumBits(ops[3].opBits) < 32)

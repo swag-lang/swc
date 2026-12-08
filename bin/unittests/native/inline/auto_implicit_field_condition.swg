@@ -137,6 +137,60 @@ func maybeSumUnderWith(cursor: *MaybeCursor, other: *MaybeOther)->u64
     }
 }
 
+// A struct or array field is qualified when each use projects into it: reads, an indexed
+// read and a write through the projection must reach the receiver, not the caller's 'with'
+// subject. A method that copies the whole field keeps the call.
+struct ProjectPoint
+{
+    x: s32
+    y: s32
+}
+
+struct ProjectShape
+{
+    pos:   ProjectPoint
+    cells: [4] u32
+}
+
+struct ProjectOther
+{
+    pos:   ProjectPoint
+    cells: [4] u32
+}
+
+impl ProjectShape
+{
+    mtd const left()->s32 => .pos.x
+    mtd const cell(i: u64)->u32 => .cells[i]
+    mtd setLeft(value: s32) { .pos.x = value }
+    mtd const wholeY()->s32 { let point = .pos; return point.y }
+    mtd leftRef()->*s32 => ref .pos.x
+    mtd const cellsHead()->[..] const u32 => .cells[0 until 2]
+}
+
+#[Swag.NoInline]
+func projectUnderWith(shape: *ProjectShape, other: *ProjectOther)->s64
+{
+    with other
+    {
+        shape.setLeft(shape.left() + 1)
+        return shape.left() + shape.cell(2) + shape.wholeY()
+    }
+}
+
+#test
+{
+    var shape = ProjectShape{pos: {3, 4}, cells: [10, 20, 30, 40]}
+    var other = ProjectOther{pos: {100, 200}, cells: [1, 2, 3, 4]}
+    Swag.require(projectUnderWith(ref shape, ref other) == 4 + 30 + 4)
+    Swag.require(shape.pos.x == 4 and other.pos.x == 100)
+
+    deref shape.leftRef() = 7
+    Swag.require(shape.left() == 7)
+    let head = shape.cellsHead()
+    Swag.require(head.count == 2 and head[1] == 20)
+}
+
 #test
 {
     var stored: u64 = 5

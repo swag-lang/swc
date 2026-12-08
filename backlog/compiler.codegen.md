@@ -416,9 +416,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   Swag takes about 1.4 times FFmpeg's single-thread time on H.264 and 1.7 on HEVC. On the HEVC
   stream Swag runs 9.4 billion instructions against FFmpeg's 7.1 under callgrind (1.3 times), so
   roughly half of the time gap is lower throughput per instruction. Release builds carry no safety
-  checks. In the disassembly of the hot HEVC functions, 15 to 25% of the instructions touch the
-  frame: `applySaoBlock` 25%, `filterLumaEdge` 17%, `residualCoding` 17%, `combinePrediction`
-  15%. `residualCoding` is 17% of the instructions and calls 19 functions.
+  checks. Weighted by executed instructions, 7.6% of the HEVC decode touches the stack frame
+  (4.4% loads, 3.2% stores), so frame traffic alone does not explain the gap; it is highest in
+  `filterFlaggedEdge` (18%), `filterLumaEdge` (17%), `residualCoding` and `applySaoBlock` (11%).
+  `residualCoding` is 17% of the instructions and calls 19 functions.
 - Next: attribute the throughput loss with hardware counters on a machine that has them
   (cycles, store-forwarding blocks, branch mispredictions, instruction fetch). Then take the
   worst function first: remove its frame traffic through the entries above and

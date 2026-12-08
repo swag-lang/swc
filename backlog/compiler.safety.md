@@ -322,15 +322,19 @@ is the current scorecard.
   [proven_file.swg](../bin/unittests/sanity/proven_file.swg) runs the sound side and
   [proven_file_fault.swg](../bin/unittests/sanity/proven_file_fault.swg) the rejected one. Only a
   function the program reaches is compiled, and so judged.
-- Adoption: 99 files of `std/core` that already hold (no bound check left in `release-safe`, no
-  generic code that other modules instantiate) now carry `#global #[Swag.Proven(.BoundCheck)]`,
-  so a bound check cannot return there unnoticed. `system/system.swg` carries it too, after the context tests stopped comparing the address of
-  the pushed context: with `.BoundCheck` enabled on `System.pushContext` the by-value
+- Adoption: `std/core` uses `#global #[Swag.Proven(.BoundCheck)]` on files whose functions prove
+  their bounds in the workspace builds. `system/system.swg` carries it after the context tests
+  stopped comparing the address of the pushed context. With `.BoundCheck` enabled on
+  `System.pushContext` the by-value
   `cxt: Swag.Context` stops being the caller's own storage, so an address comparison depended on
   the configuration. That is what compiler.safety.037 removes by copying every unproven value
-  argument in every configuration.
-- Overflow: 65 more files of `std/core` also require `.Overflow` proven (no `overflow` site left in
-  `release-safe`), checked in `devmode`, `release` and `release-safe`. Putting a file attribute
+  argument in every configuration. `crypto/hmacsha3.swg` is left out because in `devmode` the
+  guards of the `sha3.swg` code it inlines count against it. The Windows keyboard and console
+  tables, remote path and mount checks, and sandbox argument parsing still need bound proofs.
+  The Windows watcher also inherits an allocator bound check through inlining in `devmode`.
+- Overflow: `std/core` requires `.Overflow` where the Release and DevMode builds can prove it.
+  The remaining Windows arithmetic includes virtual-key conversion, directory and file offsets,
+  gamepad motor scaling, console output, startup registration, and thread waits. Putting a file attribute
   before `#global export` used to crash the module API export (a symbol with no declaration was
   asked for its source file) and hid the whole-file export from the exporter; both are fixed and
   covered by `ModuleApi_InlineBodyExportContract`. A file inherits the guards of what it inlines,

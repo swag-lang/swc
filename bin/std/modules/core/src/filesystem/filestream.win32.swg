@@ -1,4 +1,4 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
+#global #[Swag.Proven(.BoundCheck)]
 #global if WINDOWS
 #global public
 #global namespace File

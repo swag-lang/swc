@@ -813,6 +813,47 @@ SWC_TEST_BEGIN(RegAlloc_ReleasesUnusedLocalStackBase)
 }
 SWC_TEST_END()
 
+// A float argument copied out of its register keeps that register when the copy is its last use
+// there, even across a path that writes the register for an early return: the copies vanish.
+SWC_TEST_BEGIN(RegAlloc_FloatArgumentsKeepTheirRegisters)
+{
+    const CallConv&    conv  = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg x     = MicroReg::virtualFloatReg(7710);
+    constexpr MicroReg y     = MicroReg::virtualFloatReg(7711);
+    constexpr MicroReg count = MicroReg::virtualIntReg(7712);
+
+    MicroBuilder builder(ctx);
+    builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+    const MicroLabelRef product = builder.createLabel();
+    builder.emitLoadRegReg(y, MicroReg::floatReg(1), MicroOpBits::B32);
+    builder.emitLoadRegReg(x, MicroReg::floatReg(0), MicroOpBits::B32);
+    builder.emitLoadRegReg(count, conv.intArgRegs[0], MicroOpBits::B64);
+    builder.emitCmpRegImm(count, ApInt(3, 64), MicroOpBits::B32);
+    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, product);
+    builder.emitLoadRegMem(MicroReg::floatReg(0), conv.stackPointer, 8, MicroOpBits::B32);
+    builder.emitRet();
+    builder.placeLabel(product);
+    builder.emitOpBinaryRegReg(x, y, MicroOp::FloatMultiply, MicroOpBits::B32);
+    builder.emitLoadRegReg(MicroReg::floatReg(0), x, MicroOpBits::B32);
+    builder.emitRet();
+
+    MicroRegisterAllocationPass regAllocPass;
+    MicroPassManager            passes;
+    passes.addStartPass(regAllocPass);
+    MicroPassContext passCtx;
+    passCtx.callConvKind = CallConvKind::Swag;
+    SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+    SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg.isFloat() && ops[0].reg != ops[1].reg)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_FoldedLocalStackBaseKeepsFloatCopies)
 {
     // The frame base sits away from the stack pointer and a copy carries it, as a

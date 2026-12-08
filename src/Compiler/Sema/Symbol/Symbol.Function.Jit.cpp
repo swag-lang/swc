@@ -234,6 +234,9 @@ namespace
 
         MicroBuilder& builder = adapter.microInstrBuilder(ctx);
         builder.setContext(ctx);
+        // The adapter is generated rather than lowered from source, so it takes the build's backend
+        // configuration directly. An optimized adapter forwards its arguments in place.
+        builder.setBackendBuildCfg(ctx.compiler().buildCfg().backend);
 
         SmallVector<ABICall::PreparedArg> preparedArgs;
         preparedArgs.reserve(adapter.parameters().size());

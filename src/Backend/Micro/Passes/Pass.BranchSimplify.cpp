@@ -8826,7 +8826,10 @@ namespace
                 return false;
             for (const uint32_t index : defs->second)
             {
-                const MicroInstr&        def    = *storage.ptr(order[index]);
+                const MicroInstr* defPtr = storage.ptr(order[index]);
+                if (!defPtr)
+                    return true;
+                const MicroInstr&        def    = *defPtr;
                 const MicroInstrOperand* defOps = def.ops(operands);
                 if (def.op == MicroInstrOpcode::LoadRegReg && defOps && defOps[1].reg.isVirtualInt() && andLeftTests.contains(defOps[1].reg.index()))
                     return true;
@@ -8847,7 +8850,14 @@ namespace
             bool        ok   = defs && !defs->empty();
             for (size_t i = 0; ok && i < defs->size(); ++i)
             {
-                const MicroInstr&        def    = *storage.ptr(order[(*defs)[i]]);
+                // A fold earlier in this walk may have erased the definition.
+                const MicroInstr* defPtr = storage.ptr(order[(*defs)[i]]);
+                if (!defPtr)
+                {
+                    ok = false;
+                    break;
+                }
+                const MicroInstr&        def    = *defPtr;
                 const MicroInstrOperand* defOps = def.ops(operands);
                 if (def.op == MicroInstrOpcode::SetCondReg && defOps && defOps[0].reg == reg)
                     continue;
@@ -8925,7 +8935,10 @@ namespace
             {
                 for (const uint32_t index : defsOf[acc.index()])
                 {
-                    const MicroInstr&        def    = *storage.ptr(order[index]);
+                    const MicroInstr* defPtr = storage.ptr(order[index]);
+                    if (!defPtr)
+                        return false;
+                    const MicroInstr&        def    = *defPtr;
                     const MicroInstrOperand* defOps = def.ops(operands);
                     const uint8_t            mask   = MicroInstr::info(def.op).opBitsMask;
                     if (def.op == MicroInstrOpcode::ClearReg && defOps && defOps[0].reg == acc)

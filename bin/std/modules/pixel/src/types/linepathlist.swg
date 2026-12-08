@@ -23,6 +23,7 @@ struct LinePathList
 
     internal
     {
+        #[Swag.Owns]
         fillCache:            maybe *LinePathList     // Owned normalized copy, when one was needed.
         fillCacheRevisions:   maybe [*] u64           // Revisions of two or more contours.
         fillCacheRevision:    u64     // A single revision, or the number allocated above.

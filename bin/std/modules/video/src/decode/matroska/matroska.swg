@@ -2406,6 +2406,7 @@ internal struct PublishedSound
 #[Swag.NoCopy]
 internal struct FileIndex
 {
+    #[Swag.Owns]
     progressive:      maybe *Layout
     region:           File.MappedRegion
     path:             String
@@ -2631,6 +2632,7 @@ struct Decoder
     {
         info:                        StreamInfo
         video:                       PictureStream
+        #[Swag.Owns]
         fileIndex:                   maybe *FileIndex
         presentationOrigin:          s64
         durationSeconds:             f64

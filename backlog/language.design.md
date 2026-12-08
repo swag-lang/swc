@@ -606,6 +606,37 @@ buys a proof nothing can infer.
   never counted as a second release, and a method that writes the field at all is trusted to
   have left it valid, since the summary keeps a release and a write without their order.
   `Swag.TaskGroup.blocks` is marked.
+- Wider marking: thirteen more owners carry the attribute, in `core` (`MountPrivacy.reader`),
+  `pixel` (`LinePathList.fillCache`, `Image.workingBuffer`, `ImageCanvas.renderer` and
+  `target`), `video` (`FileIndex.progressive`, `Decoder.fileIndex`), `gui` (tooltip
+  `State.pending`), Swag Capture and Swag Scope. Two rules came out of it. The declaration
+  checks judge a type where it is declared, not where an importing module sees it. A
+  reallocation summary that names no field, which is all a summary keeps across a module
+  boundary, no longer ends a view of an owning pointer unless the callee is recorded as
+  releasing, resetting or writing that very field: an owning pointer names one allocation that
+  is never regrown.
+- Gap, a parameter lent to owned state for one call: with `Deflate.state` marked, a store
+  through the state is a store in the encoder, and `flushBlock` parks a cursor into the
+  caller's destination array in `state.outputBufAddr` for the length of a block. The pointer is
+  stale after the call and never read again, yet the callers in `gzip` and `zlib` are reported
+  as `sanity_err_borrow_escape`. The scoped-store rule
+  ([borrow_escape_reentrant_store.swg](../bin/unittests/sanity/borrow_escape_reentrant_store.swg))
+  accepts a store cleared before return only when the slot is a field of the parameter itself
+  and nothing in between can observe it. It does not follow a local copy of the owning pointer
+  (`let d = unwrap .state`), and it rejects any call between the store and the clear, which is
+  the whole point of parking the cursor. A `defer` that clears the slot is not enough either:
+  a rule that accepted any store matched by a `defer ... = null` was tried and withdrawn,
+  because it also accepted a second deferred statement that reinstalls the borrow on exit.
+  `Deflate.state` stays unmarked until this is settled. What it needs: resolve the deferred
+  bodies before the store is judged, prove that the last write of the slot on every exit is
+  the clear, and accept the calls in between when they reach the slot only through the same
+  owner and are not recorded as copying it elsewhere. The encoder no longer keeps the
+  destination array itself, which was the other half of that report.
+- Gap, an owner released by hand: `Theme.ownedImages`, `TimelineBar.audioReader` and
+  `thumbReader`, `RecentWnd.readyCapture` and the Swag Scope `Panel.track` own their pointee
+  but release it from a method the application calls, not from an `opDrop`, so
+  `sema_err_owns_needs_drop` refuses the attribute. Either those types gain a drop, or the
+  attribute accepts a named release method.
 - Done when: a child reached only through a marked pointer is visible to use-after-free,
   double-release and escape analysis, the chain containers of `core` are marked, and the
   unmarked back-reference case stays silent.

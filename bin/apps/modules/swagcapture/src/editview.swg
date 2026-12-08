@@ -28,6 +28,7 @@ struct EditView
     using wnd:         Wnd
     late main:         *MainWnd
     late scroll:       *ScrollWnd
+    #[Swag.Owns]
     capture:           maybe *Capture
     inPlaceKindButton: maybe *IconButton
     zoom:              f32  = 1

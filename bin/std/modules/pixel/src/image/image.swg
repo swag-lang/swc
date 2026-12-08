@@ -62,6 +62,7 @@ struct Image
 
     // Reusable scratch image owned by this image, allocated on demand by the transforms.
     #[Core.Serialization.NoSerialize]
+    #[Swag.Owns]
     workingBuffer: maybe *Image
 }
 

@@ -74,6 +74,7 @@ private func addViewerOptions(grid: *PropertiesCtrl, section: string) => grid.ad
 #[Swag.NoCopy]
 struct LoadedSubtitle
 {
+    #[Swag.Owns]
     track: maybe *Subtitle.Track
 }
 

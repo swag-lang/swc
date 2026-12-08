@@ -18,6 +18,7 @@ struct MountPrivacy
         privateMode: bool       // Whether consumers must suppress persistent records.
     }
 
+    #[Swag.Owns]
     internal reader: maybe *MountPrivacyReader
 }
 

@@ -280,6 +280,12 @@ namespace
 
     Result checkOwningFields(Sema& sema, const SymbolStruct& sym)
     {
+        // The module that declares the type answered for it. An importer sees its fields
+        // through the exported API, where a drop that is not public does not appear.
+        const SourceFile* file = sema.file();
+        if (file && file->isImportedApi())
+            return Result::Continue;
+
         const bool hasDrop = declaresDrop(sym);
         for (const SymbolVariable* field : sym.fields())
         {

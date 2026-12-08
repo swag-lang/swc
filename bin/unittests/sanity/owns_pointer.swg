@@ -244,6 +244,50 @@ func callerReadsPushedLink(chain: *OwnsChain)->s32
     return value
 }
 
+// What an owning pointer reaches is the owner's own state: a method that stores a parameter
+// there stores it in the owner, so the caller's argument has to outlive the owner.
+struct OwnsWork
+{
+    target: maybe *OwnsNode
+}
+
+struct OwnsLender
+{
+    #[Swag.Owns]
+    work: maybe *OwnsWork
+}
+
+impl OwnsLender
+{
+    mtd opDrop()
+    {
+        if not .work
+        {
+            return
+        }
+
+        var req: AllocatorRequest
+        req.address = .work
+        req.size    = #sizeof(OwnsWork)
+
+        let alloc = unwrap Swag.getContext().allocator
+        alloc.free(ref req)
+        .work = null
+    }
+
+    mtd keep(node: *OwnsNode)
+    {
+        let work = unwrap .work
+        work.target = node
+    }
+}
+
+func lenderKeepsLocal(lender: *OwnsLender)
+{
+    var node: OwnsNode          // swc-expected-note {{sema_note_borrow_source_declared_here}}
+    lender.keep(ref node)       // swc-expected-error {{sanity_err_borrow_escape}}
+}
+
 var g_ownsChain:  OwnsChain
 var g_ownsTree:   OwnsTree
 var g_ownsParent: OwnsTree

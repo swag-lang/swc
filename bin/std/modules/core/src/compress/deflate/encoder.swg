@@ -152,7 +152,7 @@ internal
         savedMatchLen:  u32     // Length of the match deferred by lazy parsing, or zero.
         savedLit:       u32     // Literal to emit if the deferred match loses to the next one.
 
-        outBufOfs: u64     // Offset in 'result' where the next block is written.
+        outBufOfs: u64     // Offset in the destination where the next block is written.
 
         // Frequencies for the literal/length, distance, and code-length tables.
         huffCount:     [MaxHuffTables, MaxHuffSymbols] u16
@@ -161,8 +161,7 @@ internal
 
         lzCodeBuf: [LzCodeBufSize] u8     // Pending literal and match records of the current block.
 
-        outputBuf: [OutBufSize] u8       // Staging buffer used when 'result' lacks room for a whole block.
-        result:    maybe *Array!{u8}     // Destination of the compressed stream.
+        outputBuf: [OutBufSize] u8     // Staging buffer used when the destination lacks room for a whole block.
 
         // Inserted links are overwritten before each valid search. The bucket
         // heads and the final unindexed position are reset for every stream.
@@ -1089,12 +1088,11 @@ impl Deflate
         return .compressLzCodes()
     }
 
-    mtd flushBlock(source: [..] const u8, finish: bool, continued = false)
+    mtd flushBlock(result: *Array!{u8}, source: [..] const u8, finish: bool, continued = false)
     {
         let d = unwrap .state
 
         var outputBufStart: maybe [*] u8
-        let result = unwrap d.result
         if result.capacity - result.count >= OutBufSize
         {
             outputBufStart = result.buffer + d.outBufOfs
@@ -1378,7 +1376,7 @@ impl Deflate
         }
     }
 
-    mtd compressLiterals(source: [..] const u8)
+    mtd compressLiterals(result: *Array!{u8}, source: [..] const u8)
     {
         let d      = unwrap .state
         let input  = source.buffer
@@ -1421,7 +1419,7 @@ impl Deflate
                 let lookahead = Math.min(size - (origin - 1), MaxMatchLen)
                 d.lookaheadPos = origin
                 d.dictSize     = Math.min(origin - 1, LzDictSize - lookahead) + 1
-                .flushBlock(source, finish: false)
+                .flushBlock(result, source, finish: false)
             }
         }
 
@@ -1430,7 +1428,7 @@ impl Deflate
     }
 
     // Distance-one parsing needs no match index.
-    mtd compressRuns(source: [..] const u8)
+    mtd compressRuns(result: *Array!{u8}, source: [..] const u8)
     {
         let d      = unwrap .state
         let input  = source.buffer
@@ -1484,7 +1482,7 @@ impl Deflate
             {
                 d.lookaheadPos = origin
                 d.dictSize     = Math.min(origin - length, LzDictSize - lookahead) + length
-                .flushBlock(source, finish: false)
+                .flushBlock(result, source, finish: false)
             }
         }
 
@@ -1516,7 +1514,7 @@ impl Deflate
     }
 
     #[Swag.Safety(.All, false)]
-    mtd compressFastMatches!{Tagged: bool}(source: [..] const u8)
+    mtd compressFastMatches!{Tagged: bool}(result: *Array!{u8}, source: [..] const u8)
     {
         let d         = unwrap .state
         let input     = source.buffer
@@ -1625,7 +1623,7 @@ impl Deflate
             {
                 d.lookaheadPos = origin
                 d.dictSize     = history + length
-                .flushBlock(source, finish: false)
+                .flushBlock(result, source, finish: false)
             }
         }
 
@@ -1633,7 +1631,7 @@ impl Deflate
         d.dictSize     = Math.min(origin, LzDictSize)
     }
 
-    mtd compress!{DETECT_RUNS: bool}(source: [..] const u8)
+    mtd compress!{DETECT_RUNS: bool}(result: *Array!{u8}, source: [..] const u8)
     {
         let d         = unwrap .state
         let input     = source.buffer
@@ -1740,7 +1738,7 @@ impl Deflate
             {
                 d.lookaheadPos = origin
                 d.dictSize     = history + lenToMove
-                .flushBlock(source, finish: false)
+                .flushBlock(result, source, finish: false)
             }
         }
 
@@ -1853,15 +1851,14 @@ public impl Deflate
         else
         {
             let d = unwrap .state
-            d.result    = result
             d.outBufOfs = result.count
             if d.compressFlags & RleMatches
             {
-                .compressRuns(source)
+                .compressRuns(result, source)
             }
             else if not (d.compressFlags & MaxProbesMask)
             {
-                .compressLiterals(source)
+                .compressLiterals(result, source)
             }
             else
             {
@@ -1871,11 +1868,11 @@ public impl Deflate
                     // Clearing the tags costs more than it saves on small inputs.
                     if source.count >= 64 * 1024
                     {
-                        .compressFastMatches!{true}(source)
+                        .compressFastMatches!{true}(result, source)
                     }
                     else
                     {
-                        .compressFastMatches!{false}(source)
+                        .compressFastMatches!{false}(result, source)
                     }
                 }
                 else
@@ -1883,16 +1880,16 @@ public impl Deflate
                     .prepareMatchIndex(source)
                     if repeated
                     {
-                        .compress!{true}(source)
+                        .compress!{true}(result, source)
                     }
                     else
                     {
-                        .compress!{false}(source)
+                        .compress!{false}(result, source)
                     }
                 }
             }
 
-            .flushBlock(source, finish: true, continued: continued)
+            .flushBlock(result, source, finish: true, continued: continued)
             Swag.assert(d.lookaheadPos == source.count)
         }
 

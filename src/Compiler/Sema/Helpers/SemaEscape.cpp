@@ -7364,6 +7364,26 @@ namespace SemaEscape
                     affectedFieldsUnknown = affectedFields.empty();
                 }
 
+                // A reallocation the summary cannot place may be any buffer of the owner
+                // regrowing, which is why it reaches every buffer view. An owning pointer
+                // names one allocation that is never regrown: it ends only where the callee
+                // releases, clears or replaces that very field, and those effects carry the
+                // field's name even across a module boundary.
+                if (affectedFieldsUnknown && !borrowedFieldsUnknown)
+                {
+                    const bool touchesOwningPointer = std::ranges::any_of(borrowedFields, [&](const SymbolVariable* field) {
+                        if (!field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
+                            return true;
+
+                        const std::string_view name = field->name(ctx);
+                        return check.callee->hasFreedParamField(check.paramIndex, name) ||
+                               check.callee->hasResetParamField(check.paramIndex, name) ||
+                               check.callee->hasPossiblyWrittenParamField(check.paramIndex, name);
+                    });
+                    if (!touchesOwningPointer)
+                        continue;
+                }
+
                 if (!borrowedFieldsUnknown && !affectedFieldsUnknown)
                 {
                     const bool fieldHit = std::ranges::any_of(borrowedFields, [&affectedFields](const SymbolVariable* borrowedField) {

@@ -92,6 +92,7 @@ struct LibraryItem
 {
     fi:       File.FileInfo
     kind:     LibraryItemKind
+    #[Swag.Owns]
     capture:  maybe *Capture
     image:    Image
     width:    s32

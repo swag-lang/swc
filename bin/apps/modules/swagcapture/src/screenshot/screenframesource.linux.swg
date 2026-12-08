@@ -6,6 +6,7 @@ using Core, Core.Errors, Pixel
 #[Swag.NoCopy]
 struct ScreenFrameSource
 {
+    #[Swag.Owns]
     source:     maybe *Screen.Source
     x:          s32
     y:          s32

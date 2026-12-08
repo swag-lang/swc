@@ -1,6 +1,7 @@
 // A decoded picture is owned by the recent window while it is away from the editor.
 struct RecentCachedCapture
 {
+    #[Swag.Owns]
     capture:  maybe *Capture
     revision: File.FileInfo
     bytes:    u64

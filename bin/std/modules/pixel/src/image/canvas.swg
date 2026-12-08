@@ -52,7 +52,9 @@ struct ImageCanvas
 
     internal
     {
+        #[Swag.Owns]
         renderer:   maybe *RenderCpu        // Owns the target and executes painter commands.
+        #[Swag.Owns]
         target:     maybe *RenderTarget     // Color target the painter draws into.
         source:     Texture                 // Existing pixels drawn under every frame, if any.
         hasSource:  bool                    // Whether the canvas was opened over an image.

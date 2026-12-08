@@ -166,3 +166,16 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   a workspace or native case pins one deterministic outcome for `fib(42)`, a pure helper chain and
   two mutually recursive pure functions, and no valid program gains a wait-cycle error.
 - Related: compiler.optimization.108, compiler.optimization.110.
+
+### compiler.frontend.015 — A native suite run once ended on a Sema error without a diagnostic
+
+- Evidence: a Linux Release `swc` running `tools/linux-tests.py native --build-cfg devmode
+  --execution native` stopped once in semantic analysis with
+  `cmd_err_job_failed_silently` ("job 'Sema' returned an error without a diagnostic"), after
+  1227 files and no test. Four complete reruns of the stage and twelve direct reruns of its
+  command (`--num-cores 0`, 4 vCPU) passed, with that compiler and its predecessor.
+- Next: run the stage in a loop with the DevMode compiler, which checks more invariants, and
+  have the job report which node and function returned the error, so one failure names its
+  source.
+- Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
+  reports its origin and a long loop shows no failure.

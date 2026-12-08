@@ -37,6 +37,7 @@ namespace
     {
         PatternRegistry r;
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryDivideBoundedByConstant);
+        r.add(MicroInstrOpcode::OpBinaryRegImm, tryPairRemainderWithDivision);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryOpBinaryRegImm);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldRedundantMaskBeforeShift);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDivideBoundedByConstant);

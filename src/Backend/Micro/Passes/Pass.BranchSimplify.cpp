@@ -1805,6 +1805,85 @@ namespace
                 continue;
             }
 
+            // A conditional move that picks a constant once a value is above it yields at most
+            // that value: `size - Swag.min(size, 16)` never borrows.
+            if (other.isValid() && testedOrders.order != CompareOrder::Signed)
+            {
+                const auto isAtMost = [&](const uint32_t minId, const uint32_t baseId) {
+                    const MicroSsaState::ValueInfo* info = ssaState.valueInfo(minId);
+                    const MicroInstr*               move = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                    if (!move || move->op != MicroInstrOpcode::LoadCondRegReg)
+                        return false;
+                    const MicroInstrOperand* moveOps = move->ops(operands);
+                    if (moveOps[3].opBits != bits || !moveOps[0].reg.isVirtualInt() || !moveOps[1].reg.isVirtualInt())
+                        return false;
+                    if (rootValue(moveOps[0].reg, info->instRef, bits) != baseId)
+                        return false;
+
+                    const uint32_t                  constantId   = rootValue(moveOps[1].reg, info->instRef, bits);
+                    const MicroSsaState::ValueInfo* constantInfo = constantId == MicroSsaState::K_INVALID_VALUE ? nullptr : ssaState.valueInfo(constantId);
+                    const MicroInstr*               constantDef  = constantInfo && !constantInfo->isPhi() && constantInfo->instRef.isValid() ? storage.ptr(constantInfo->instRef) : nullptr;
+                    if (!constantDef || constantDef->op != MicroInstrOpcode::LoadRegImm)
+                        return false;
+                    const MicroInstrOperand* constantOps = constantDef->ops(operands);
+                    if (constantOps[1].opBits != bits || constantOps[2].hasWideImmediateValue())
+                        return false;
+                    const uint64_t constant = constantOps[2].valueU64 & getBitsMask(bits);
+
+                    // The flags the move reads come from the compare above it, past moves of
+                    // constants and copies that leave them alone.
+                    uint32_t at = layout.ordinalOf(info->instRef);
+                    if (at >= count || !at)
+                        return false;
+                    const MicroInstr* compare = nullptr;
+                    for (uint32_t steps = 0; steps < 4 && at; ++steps)
+                    {
+                        --at;
+                        compare = storage.ptr(layout.order[at]);
+                        if (!compare || (compare->op != MicroInstrOpcode::LoadRegImm && compare->op != MicroInstrOpcode::LoadRegReg))
+                            break;
+                        compare = nullptr;
+                    }
+
+                    if (!compare || compare->op != MicroInstrOpcode::CmpRegImm)
+                        return false;
+                    const MicroInstrOperand* compareOps = compare->ops(operands);
+                    if (!compareOps[0].reg.isVirtualInt() || compareOps[1].opBits != bits || compareOps[2].hasWideImmediateValue() || (compareOps[2].valueU64 & getBitsMask(bits)) != constant)
+                        return false;
+                    if (rootValue(compareOps[0].reg, layout.order[at], bits) != baseId)
+                        return false;
+
+                    // Moving the constant happens only for values at or above it.
+                    ValueIntervals moved;
+                    if (!tryGetTakenValues(moved, moveOps[2].cpuCond, constant, bits) || moved.empty())
+                        return false;
+                    switch (moveOps[2].cpuCond)
+                    {
+                        case MicroCond::Above:
+                        case MicroCond::AboveOrEqual:
+                            return moved.front().first >= constant;
+                        default:
+                            return false;
+                    }
+                };
+
+                uint8_t knownOrders = 0;
+                if (isAtMost(otherValueId, valueId))
+                    knownOrders = K_ORDER_GREATER | K_ORDER_EQUAL;
+                else if (isAtMost(valueId, otherValueId))
+                    knownOrders = K_ORDER_LESS | K_ORDER_EQUAL;
+                if (knownOrders && !(knownOrders & ~testedOrders.orders))
+                {
+                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = true});
+                    continue;
+                }
+                if (knownOrders && !(knownOrders & testedOrders.orders))
+                {
+                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = false});
+                    continue;
+                }
+            }
+
             // A constant against a bounded value is ordered without a test: `U64.Max - v`
             // never borrows, and `v >> 60` stays below 16.
             if (other.isValid() && testedOrders.order != CompareOrder::Signed)

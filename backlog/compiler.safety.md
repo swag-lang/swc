@@ -395,6 +395,10 @@ is the current scorecard.
   `if value >= 29 { return }` proves `table[value]`, which the proof lost wherever the index was
   widened from such a result and not from a load. A `lea` is read as the sum it computes.
   `std/core` built `release-safe`: `bound-check` 1,163 to 1,157, `overflow` 3,886 to 3,870.
+- Minimums: a conditional move that picks a constant once a value is above it yields at most that
+  value, so `size - Swag.min(size, 16)` and the `remaining -= amount` of a chunked loop do not
+  borrow. A maximum, or the minimum of another value, proves nothing. `std/core` built
+  `release-safe`: `overflow` 3,870 to 3,866.
 - Frame cells read twice: a slice a call returns into the frame is read back for its test
   and again for each access. A compare of a register read from a cell now speaks of the cell
   when nothing between the read and the jump writes memory, calls or joins another path, so

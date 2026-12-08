@@ -873,3 +873,52 @@ func unprovenRebasedIndex(raw: u32)->u16
     Swag.require(provenRebasedMutableIndex(257) == 3)
     Swag.require(unprovenRebasedIndex(257) == 3)
 }
+
+// A minimum never exceeds the value it bounds: subtracting it cannot borrow.
+#[Swag.Proven(.Overflow)]
+func provenMinSubtract(size: u64)->u64
+{
+    let amount = Swag.min(size, 16)
+    return size - amount
+}
+
+// A copy loop that takes at most a chunk of what remains.
+#[Swag.Proven(.Overflow)]
+func provenMinChunks(size: u64)->u64
+{
+    var remaining = size
+    var chunks    = 0_u32
+    while remaining and chunks < 1000
+    {
+        let amount = Swag.min(remaining, 16)
+        remaining -= amount
+        chunks    += 1
+    }
+
+    return remaining
+}
+
+// The minimum of another value says nothing about this one.
+#[Swag.Proven(.Overflow)]
+func unprovenMinOfOther(size, other: u64)->u64
+{
+    let amount = Swag.min(other, 16)
+    return size - amount     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+// A maximum is at least the value, not at most it.
+#[Swag.Proven(.Overflow)]
+func unprovenMaxSubtract(size: u64)->u64
+{
+    let amount = Swag.max(size, 16)
+    return size - amount     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(provenMinSubtract(40) == 24)
+    Swag.require(provenMinSubtract(3) == 0)
+    Swag.require(provenMinChunks(40) == 0)
+    Swag.require(unprovenMinOfOther(40, 10) == 30)
+    Swag.require(unprovenMaxSubtract(40) == 0)
+}

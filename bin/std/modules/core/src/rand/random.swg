@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global namespace Random
 
 tls private var g_SharedGenerator: Generator!{MultiplyWithCarry32}

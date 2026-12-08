@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 // @LICENCE: Unicode-3.0
 // @ORIGIN: Unicode 17.0.0 CaseFolding.txt
 // @MODIFIED: Generated from the UCD input for Swag.

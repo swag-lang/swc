@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global namespace Serialization
 
 using Swag, Core.Errors

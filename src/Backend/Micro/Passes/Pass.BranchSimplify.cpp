@@ -931,7 +931,7 @@ namespace
     // and likewise `cmp [s + 8], i` for a later `cmp i, n`.
     // Above the load the walk follows the cell instead of the register, and
     // ends at the first store or call, either of which may rewrite it.
-    bool foldImpliedBranches(MicroStorage& storage, MicroOperandStorage& operands, const MicroSsaState& ssaState, const ProgramLayout& layout, const MicroReg stackPointer)
+    bool foldImpliedBranches(MicroStorage& storage, MicroOperandStorage& operands, const MicroSsaState& ssaState, const ProgramLayout& layout, const MicroReg stackPointer, const MicroBuilder* builder)
     {
         const uint32_t count = static_cast<uint32_t>(layout.order.size());
 
@@ -1151,6 +1151,41 @@ namespace
             return valueId;
         };
 
+        // The largest value of `value << amount` at `shiftRef`, for a constant `value` and an
+        // amount bounded by a constant or a mask; the full mask of 'bits' when either is unknown
+        // or a bit could be shifted out.
+        const auto constantShiftBound = [&](const MicroInstrRef shiftRef, const MicroReg valueReg, const MicroReg amountReg, const MicroOpBits bits) {
+            const uint64_t mask      = getBitsMask(bits);
+            const auto     definedBy = [&](const uint32_t valueId) -> const MicroInstr* {
+                const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+                return info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+            };
+
+            const MicroInstr* valueDef = definedBy(rootValue(valueReg, shiftRef, bits));
+            if (!valueDef || valueDef->op != MicroInstrOpcode::LoadRegImm)
+                return mask;
+            const MicroInstrOperand* valueOps = valueDef->ops(operands);
+            if (getNumBits(valueOps[1].opBits) < getNumBits(bits) || valueOps[2].hasWideImmediateValue())
+                return mask;
+            const uint64_t value = valueOps[2].valueU64 & mask;
+
+            const MicroInstr* amountDef = definedBy(rootValue(amountReg, shiftRef, MicroOpBits::B8));
+            if (!amountDef)
+                return mask;
+            const MicroInstrOperand* amountOps = amountDef->ops(operands);
+            uint64_t                 amount    = mask;
+            if (amountDef->op == MicroInstrOpcode::LoadRegImm && !amountOps[2].hasWideImmediateValue())
+                amount = amountOps[2].valueU64 & getBitsMask(amountOps[1].opBits);
+            // An 'and' of 32 or 64 bits clears every bit above its mask; a narrower one keeps
+            // the bits it does not write.
+            else if (amountDef->op == MicroInstrOpcode::OpBinaryRegImm && amountOps[2].microOp == MicroOp::And && !amountOps[3].hasWideImmediateValue() &&
+                     getNumBits(amountOps[1].opBits) >= 32)
+                amount = amountOps[3].valueU64 & getBitsMask(amountOps[1].opBits);
+            if (amount >= getNumBits(bits) || value > (mask >> amount))
+                return mask;
+            return value << amount;
+        };
+
         // The largest unsigned value a definition can produce in 'bits': a constant, a mask,
         // a logical right shift, a zero extension or a condition flag bounds it without a test.
         const auto upperBound = [&](uint32_t valueId, const MicroOpBits bits) {
@@ -1179,6 +1214,19 @@ namespace
                 {
                     if (defOps[2].opBits == bits && getNumBits(defOps[3].opBits) < getNumBits(bits))
                         bound = std::min(bound, getBitsMask(defOps[3].opBits) >> shift);
+                    break;
+                }
+                if (def->op == MicroInstrOpcode::OpBinaryRegReg)
+                {
+                    // `c << k` with a constant `c` and a bounded `k` is at most `c << max(k)`
+                    // when that does not shift a bit out. A dword shift clears the upper half
+                    // that a qword read sees.
+                    const MicroOpBits shiftBits = defOps[2].opBits;
+                    if (defOps[3].microOp == MicroOp::ShiftLeft && (shiftBits == bits || (shiftBits == MicroOpBits::B32 && bits == MicroOpBits::B64)))
+                    {
+                        const uint64_t shifted = constantShiftBound(info->instRef, defOps[0].reg, defOps[1].reg, shiftBits);
+                        bound                  = std::min(bound, shifted >> shift);
+                    }
                     break;
                 }
                 if (def->op != MicroInstrOpcode::OpBinaryRegImm || defOps[1].opBits != bits || defOps[3].hasWideImmediateValue())
@@ -1362,6 +1410,250 @@ namespace
             const uint64_t backBound  = backCond == MicroCond::BelowOrEqual ? limit : (limit ? limit - 1 : 0);
             const uint64_t entryBound = upperBound(entryValueId, bits);
             outBound                  = std::max(entryBound, backBound);
+            return outBound < getBitsMask(bits);
+        };
+
+        // A join of edges that all come from above, such as the `min` of a value and a constant,
+        // is at most the largest bound an edge brings in: the constant on one, the test that
+        // chose the value on the other.
+        // An edge may bring another join, as `clamp` brings its `min` into its `max`.
+        const auto joinBoundAt = [&](const auto& self, const uint32_t valueId, const MicroOpBits bits, const uint32_t depth, uint64_t& outBound) -> bool {
+            const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+            const MicroSsaState::PhiInfo*   phi  = info && info->isPhi() ? ssaState.phiInfo(info->phiIndex) : nullptr;
+            if (!phi || phi->incomingValueIds.empty() || phi->incomingValueIds.size() != phi->predecessorBlocks.size() || phi->incomingValueIds.size() > 4)
+                return false;
+            const std::span<const MicroInstrRef> header = ssaState.blockInstructions(phi->blockIndex);
+            if (header.empty())
+                return false;
+            const MicroInstr* headerLabel = storage.ptr(header.front());
+            uint32_t          labelId     = 0;
+            if (!headerLabel || headerLabel->op != MicroInstrOpcode::Label || !tryGetLabelId(labelId, *headerLabel, headerLabel->ops(operands)) || computedReferences.find(labelId))
+                return false;
+            const uint32_t headerOrdinal = layout.ordinalOf(header.front());
+            if (headerOrdinal >= count || !headerOrdinal)
+                return false;
+
+            const uint64_t mask   = getBitsMask(bits);
+            uint64_t       joined = 0;
+            for (size_t i = 0; i < phi->incomingValueIds.size(); ++i)
+            {
+                const std::span<const MicroInstrRef> predecessor = ssaState.blockInstructions(phi->predecessorBlocks[i]);
+                if (predecessor.empty())
+                    return false;
+                const uint32_t lastOrdinal = layout.ordinalOf(predecessor.back());
+                if (lastOrdinal >= headerOrdinal || !lastOrdinal)
+                    return false;
+
+                // The value the edge carries, through the copies that named it.
+                uint32_t incoming = phi->incomingValueIds[i];
+                for (uint32_t depth = 0; depth < 8 && incoming != MicroSsaState::K_INVALID_VALUE; ++depth)
+                {
+                    const MicroSsaState::ValueInfo* incomingInfo = ssaState.valueInfo(incoming);
+                    const MicroInstr*               copy         = incomingInfo && !incomingInfo->isPhi() && incomingInfo->instRef.isValid() ? storage.ptr(incomingInfo->instRef) : nullptr;
+                    if (!copy || copy->op != MicroInstrOpcode::LoadRegReg)
+                        break;
+                    const MicroInstrOperand* copyOps = copy->ops(operands);
+                    if (!copyOps[1].reg.isVirtualInt() || getNumBits(copyOps[2].opBits) < getNumBits(bits))
+                        break;
+                    incoming = ssaState.reachingValueId(copyOps[1].reg, incomingInfo->instRef);
+                }
+                if (incoming == MicroSsaState::K_INVALID_VALUE)
+                    return false;
+
+                const MicroInstr*        last      = storage.ptr(predecessor.back());
+                const MicroInstrOperand* lastOps   = last && last->op == MicroInstrOpcode::JumpCond ? last->ops(operands) : nullptr;
+                uint32_t                 target    = 0;
+                const bool               jumpsHere = lastOps && tryGetJumpTargetLabelId(target, *last, lastOps) && target == labelId;
+                uint64_t                 edge      = mask;
+                if (jumpsHere)
+                {
+                    // An edge that is both the jump and the fall into the join says nothing.
+                    if (lastOrdinal + 1 == headerOrdinal)
+                        return false;
+                    edge                       = boundBefore(incoming, bits, lastOrdinal - 1);
+                    MicroReg       testedReg   = MicroReg::invalid();
+                    MicroReg       testedOther = MicroReg::invalid();
+                    MicroOpBits    testedBits  = MicroOpBits::Zero;
+                    uint64_t       testedImm   = 0;
+                    uint32_t       testedAt    = 0;
+                    ValueIntervals taken;
+                    if (lastOps[0].cpuCond != MicroCond::Unconditional && compareBefore(lastOrdinal, testedReg, testedOther, testedBits, testedImm, testedAt, false) && !testedOther.isValid() &&
+                        testedBits == bits && rootValue(testedReg, layout.order[testedAt], bits) == incoming && tryGetTakenValues(taken, lastOps[0].cpuCond, testedImm, bits) && !taken.empty())
+                        edge = std::min(edge, taken.back().second);
+                }
+                else if (lastOrdinal + 1 == headerOrdinal && fallsIntoLabel(headerOrdinal))
+                    edge = boundBefore(incoming, bits, lastOrdinal);
+                else
+                    return false;
+                uint64_t inner = 0;
+                if (depth && edge > 0 && self(self, incoming, bits, depth - 1, inner))
+                    edge = std::min(edge, inner);
+                joined = std::max(joined, edge);
+            }
+
+            outBound = joined;
+            return joined < mask;
+        };
+
+        const auto joinBound = [&](const uint32_t valueId, const MicroOpBits bits, uint64_t& outBound) {
+            return joinBoundAt(joinBoundAt, valueId, bits, 2, outBound);
+        };
+
+        // `c << k` is never zero when the lowest set bit of the constant `c` moved by the
+        // largest `k` stays inside the register: `(1 << width) - 1` does not borrow once the
+        // shift count is tested below the width. The count is bounded by what defines it or by
+        // the tests on the way to the shift.
+        const auto isNonZeroShift = [&](const uint32_t valueId, const MicroOpBits bits) {
+            const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+            const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+            if (!def || def->op != MicroInstrOpcode::OpBinaryRegReg)
+                return false;
+            const MicroInstrOperand* defOps    = def->ops(operands);
+            const MicroOpBits        shiftBits = defOps[2].opBits;
+            if (defOps[3].microOp != MicroOp::ShiftLeft || !defOps[0].reg.isVirtualInt() || !defOps[1].reg.isVirtualInt())
+                return false;
+            // A nonzero dword is a nonzero qword: the dword write clears the upper half.
+            if (shiftBits != bits && !(shiftBits == MicroOpBits::B32 && bits == MicroOpBits::B64))
+                return false;
+
+            const uint32_t                  constantId   = rootValue(defOps[0].reg, info->instRef, shiftBits);
+            const MicroSsaState::ValueInfo* constantInfo = ssaState.valueInfo(constantId);
+            const MicroInstr*               constantDef  = constantInfo && !constantInfo->isPhi() && constantInfo->instRef.isValid() ? storage.ptr(constantInfo->instRef) : nullptr;
+            if (!constantDef || constantDef->op != MicroInstrOpcode::LoadRegImm)
+                return false;
+            const MicroInstrOperand* constantOps = constantDef->ops(operands);
+            if (getNumBits(constantOps[1].opBits) < getNumBits(shiftBits) || constantOps[2].hasWideImmediateValue())
+                return false;
+            const uint64_t constant = constantOps[2].valueU64 & getBitsMask(shiftBits);
+            if (!constant)
+                return false;
+
+            const uint32_t shiftOrdinal = layout.ordinalOf(info->instRef);
+            if (shiftOrdinal >= count || !shiftOrdinal)
+                return false;
+            uint64_t amount = getBitsMask(MicroOpBits::B64);
+            for (const MicroOpBits amountBits : {MicroOpBits::B64, MicroOpBits::B32})
+            {
+                const uint32_t amountId = rootValue(defOps[1].reg, info->instRef, amountBits);
+                if (amountId == MicroSsaState::K_INVALID_VALUE)
+                    continue;
+                amount = std::min(amount, boundBefore(amountId, amountBits, shiftOrdinal - 1));
+            }
+            return std::countr_zero(constant) + amount < getNumBits(shiftBits);
+        };
+
+        // An entry read from a constant table is at most the largest entry the index can reach.
+        // Only the entries at the read's own stride are read, so a table of records bounds one
+        // field, and the bound is given up when the index can leave the table.
+        const auto tableBound = [&](const uint32_t valueId, const MicroOpBits bits, uint64_t& outBound) {
+            if (!builder)
+                return false;
+            const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+            const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+            if (!def)
+                return false;
+            // The read is either indexed itself, or reads an address an indexed `lea` computed.
+            const MicroInstrOperand* defOps     = def->ops(operands);
+            MicroReg                 baseReg    = MicroReg::invalid();
+            MicroReg                 indexReg   = MicroReg::invalid();
+            MicroInstrRef            addressRef = info->instRef;
+            uint64_t                 scale      = 0;
+            uint64_t                 offset     = 0;
+            MicroOpBits              entryBits  = MicroOpBits::Zero;
+            uint32_t                 written    = 0;
+            if (def->op == MicroInstrOpcode::LoadZeroExtAmcRegMem || def->op == MicroInstrOpcode::LoadAmcRegMem)
+            {
+                const bool zeroExtend = def->op == MicroInstrOpcode::LoadZeroExtAmcRegMem;
+                baseReg               = defOps[1].reg;
+                indexReg              = defOps[2].reg;
+                scale                 = defOps[5].valueU64;
+                offset                = defOps[6].valueU64;
+                entryBits             = zeroExtend ? defOps[4].opBits : defOps[3].opBits;
+                written               = getNumBits(zeroExtend ? defOps[3].opBits : entryBits);
+            }
+            else if (def->op == MicroInstrOpcode::LoadZeroExtRegMem || def->op == MicroInstrOpcode::LoadRegMem)
+            {
+                const bool zeroExtend = def->op == MicroInstrOpcode::LoadZeroExtRegMem;
+                entryBits             = zeroExtend ? defOps[3].opBits : defOps[2].opBits;
+                written               = getNumBits(defOps[2].opBits);
+                offset                = zeroExtend ? defOps[4].valueU64 : defOps[3].valueU64;
+                if (!defOps[1].reg.isVirtualInt())
+                    return false;
+                const uint32_t                  addressId   = rootValue(defOps[1].reg, info->instRef, MicroOpBits::B64);
+                const MicroSsaState::ValueInfo* addressInfo = ssaState.valueInfo(addressId);
+                const MicroInstr*               address     = addressInfo && !addressInfo->isPhi() && addressInfo->instRef.isValid() ? storage.ptr(addressInfo->instRef) : nullptr;
+                if (!address || address->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                    return false;
+                const MicroInstrOperand* addressOps = address->ops(operands);
+                baseReg                             = addressOps[1].reg;
+                indexReg                            = addressOps[2].reg;
+                scale                               = addressOps[5].valueU64;
+                offset += addressOps[6].valueU64;
+                addressRef = addressInfo->instRef;
+            }
+            else
+                return false;
+            const uint32_t entryBytes = getNumBits(entryBits) / 8;
+            if (!entryBytes || entryBytes > 4 || !baseReg.isVirtualInt() || !indexReg.isVirtualInt() || offset > 0xFFFFFFFF)
+                return false;
+            // The compared bits are bits the read defines, or the upper half a dword write clears;
+            // fewer bits of an entry are at most the entry.
+            if (getNumBits(bits) > written && written < 32)
+                return false;
+
+            const uint32_t                  baseId   = rootValue(baseReg, addressRef, MicroOpBits::B64);
+            const MicroSsaState::ValueInfo* baseInfo = ssaState.valueInfo(baseId);
+            if (!baseInfo || baseInfo->isPhi() || !baseInfo->instRef.isValid())
+                return false;
+            const MicroInstr* baseDef = storage.ptr(baseInfo->instRef);
+            if (!baseDef || baseDef->op != MicroInstrOpcode::LoadRegPtrReloc)
+                return false;
+            const MicroRelocation* table = nullptr;
+            for (const MicroRelocation& relocation : builder->codeRelocations())
+            {
+                if (relocation.instructionRef == baseInfo->instRef)
+                {
+                    table = &relocation;
+                    break;
+                }
+            }
+            if (!table || table->kind != MicroRelocation::Kind::ConstantAddress || !table->hasConstantSource() || table->constantShard >= ConstantStorageLayout::SHARD_COUNT)
+                return false;
+
+            const uint32_t indexId = rootValue(indexReg, addressRef, MicroOpBits::B64);
+            if (indexId == MicroSsaState::K_INVALID_VALUE)
+                return false;
+            const uint32_t loadOrdinal = layout.ordinalOf(info->instRef);
+            if (loadOrdinal >= count || !loadOrdinal)
+                return false;
+            const uint64_t lastIndex = boundBefore(indexId, MicroOpBits::B64, loadOrdinal - 1);
+            if (lastIndex >= MicroOptimizationLimits::BranchSimplify::K_MAX_TABLE_BOUND_ENTRIES)
+                return false;
+
+            const DataSegment&    segment = builder->ctx().cstMgr().shardDataSegment(table->constantShard);
+            DataSegmentAllocation allocation;
+            if (!segment.findAllocation(allocation, table->constantOffset))
+                return false;
+            const uint64_t first = static_cast<uint64_t>(table->constantOffset) + offset;
+            const uint64_t end   = static_cast<uint64_t>(allocation.offset) + allocation.size;
+            uint64_t       bound = 0;
+            for (uint64_t index = 0; index <= lastIndex; ++index)
+            {
+                const uint64_t at = first + index * scale;
+                if (at < allocation.offset || at + entryBytes > end)
+                    return false;
+                uint64_t entry = 0;
+                for (uint32_t byte = 0; byte < entryBytes; ++byte)
+                {
+                    const uint8_t* data = segment.ptr<uint8_t>(static_cast<uint32_t>(at + byte));
+                    if (!data)
+                        return false;
+                    entry |= static_cast<uint64_t>(*data) << (8 * byte);
+                }
+                bound = std::max(bound, entry);
+            }
+
+            outBound = std::min(bound, getBitsMask(bits));
             return outBound < getBitsMask(bits);
         };
 
@@ -1558,6 +1850,14 @@ namespace
                 uint64_t loopLimit = 0;
                 if (!decided && loopBound(view.valueId, view.bits, loopLimit))
                     learn(view, ValueIntervals{{0, loopLimit}});
+                uint64_t joinLimit = 0;
+                if (!decided && joinBound(view.valueId, view.bits, joinLimit))
+                    learn(view, ValueIntervals{{0, joinLimit}});
+                uint64_t tableLimit = 0;
+                if (!decided && tableBound(view.valueId, view.bits, tableLimit))
+                    learn(view, ValueIntervals{{0, tableLimit}});
+                if (!decided && isNonZeroShift(view.valueId, view.bits))
+                    learn(view, ValueIntervals{{1, getBitsMask(view.bits)}});
             }
             for (uint32_t step = 0; at >= 0 && step < K_MAX_WALK && !decided; ++step)
             {
@@ -9440,7 +9740,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
     // label maps for a branchy function without one.
     if (!changed && hasConditionalJump && (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare || scanCache.scan.layout.hasSubtract) &&
         ssaState && ssaState->isValid())
-        rewrote(foldImpliedBranches(storage, operands, *ssaState, scanCache.scan.layout, CallConv::get(context.callConvKind).stackPointer));
+        rewrote(foldImpliedBranches(storage, operands, *ssaState, scanCache.scan.layout, CallConv::get(context.callConvKind).stackPointer, context.builder));
 
     if (changed && context.builder)
         context.builder->invalidateControlFlowGraph();

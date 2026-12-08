@@ -66,6 +66,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound path exploration for a known comparison; exhaustion leaves the branch unchanged.
         inline constexpr uint32_t K_MAX_WALK = 256;
 
+        // [analysis-budget] Bound the entries of a constant table read to bound a value loaded from it.
+        inline constexpr uint64_t K_MAX_TABLE_BOUND_ENTRIES = 4096;
+
         // [analysis-budget] Bound the copy/extension chain searched before a short-circuit Boolean branch.
         inline constexpr uint32_t K_MAX_SHORT_CIRCUIT_BOOL_CHAIN = 6;
 

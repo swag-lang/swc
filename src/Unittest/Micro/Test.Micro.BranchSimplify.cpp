@@ -495,6 +495,150 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsBoundWhenLoopIsEnteredAroundHeader)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `m = min(x, minConstant)` joined from the test of `x` and the constant, then the guard
+    // `m > limit`. Returns the guard's panic label.
+    MicroLabelRef emitMinThenGuard(MicroBuilder& builder, const uint64_t minConstant, const uint64_t limit)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vX         = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vM         = MicroReg::virtualIntReg(3);
+        const MicroLabelRef labelJoin  = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vX, vBase, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(vM, vX, MicroOpBits::B64);
+        builder.emitCmpRegImm(vX, ApInt(minConstant, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, labelJoin);
+        builder.emitLoadRegImm(vM, ApInt(minConstant, 64), MicroOpBits::B64);
+        builder.placeLabel(labelJoin);
+        builder.emitCmpRegImm(vM, ApInt(limit, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 8, vM, MicroOpBits::B64);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vM, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+
+    // `v = 1 << (x & mask)` in 32 bits, read in 64 bits by the guard `v > 0xFF`.
+    MicroLabelRef emitShiftThenGuard(MicroBuilder& builder, const uint64_t mask)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vX         = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vOne       = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  vWide      = MicroReg::virtualIntReg(4);
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vX, vBase, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(vX, ApInt(mask, 64), MicroOp::And, MicroOpBits::B32);
+        builder.emitLoadRegImm(vOne, ApInt(1, 64), MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(vOne, vX, MicroOp::ShiftLeft, MicroOpBits::B32);
+        builder.emitLoadRegReg(vWide, vOne, MicroOpBits::B64);
+        builder.emitCmpRegImm(vWide, ApInt(0xFF, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 8, vWide, MicroOpBits::B64);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vWide, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+namespace
+{
+    // `m = (constant << x) - 1` after `x < 64`, with the borrow guard of the subtraction.
+    MicroLabelRef emitShiftedMaskGuard(MicroBuilder& builder, const uint64_t constant)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vX         = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vM         = MicroReg::virtualIntReg(3);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vX, vBase, 0, MicroOpBits::B64);
+        builder.emitCmpRegImm(vX, ApInt(64, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, labelRet);
+        builder.emitLoadRegImm(vM, ApInt(constant, 64), MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(vM, vX, MicroOp::ShiftLeft, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(vM, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 8, vM, MicroOpBits::B64);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vM, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+// `1 << x` with `x < 64` is never zero: the borrow guard of `- 1` goes.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBorrowOfShiftedOne)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitShiftedMaskGuard(builder, 1);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// `2 << 63` is zero: the borrow guard stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBorrowOfShiftedTwo)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitShiftedMaskGuard(builder, 2);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// Each way into the join of `min(x, 4096)` brings a bound of 4096: the dword guard goes.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBoundImpliedByJoinedMin)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitMinThenGuard(builder, 4096, 0xFFFFFFFF);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// The constant of the `min` is past the guard's limit: the guard stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBoundPastJoinedMin)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitMinThenGuard(builder, 4096, 0xFF);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// `1 << (x & 7)` is at most 128: the byte guard goes.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBoundOfMaskedShift)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitShiftThenGuard(builder, 7);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// `1 << (x & 15)` reaches 0x8000: the byte guard stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBoundOfWideShift)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitShiftThenGuard(builder, 15);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // load 0 ; cmp 0 ; je Then -> keep only taken path.
 SWC_TEST_BEGIN(BranchSimplify_FoldsKnownTrueBranch)
 {

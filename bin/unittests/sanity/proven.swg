@@ -536,3 +536,138 @@ func unprovenAfterSafetyOff(values: [..] const s32, index: u64)->s32
     let values = [1, 2, 3, 4]
     Swag.require(unprovenAfterSafetyOff(values, 1) == 2)
 }
+
+// The smaller of a value and a constant is at most that constant: each way into the join
+// brings its bound, the constant on one and the test that chose the value on the other.
+#[Swag.Proven(.Overflow)]
+func provenMinNarrow(size: u64)->u32
+{
+    return cast(u32, Swag.min(size, 4096_u64))
+}
+
+// A clamp joins its 'min' into its 'max', and keeps the upper bound of the first.
+#[Swag.Proven(.Overflow)]
+func provenClampNarrow(size: u64)->u32
+{
+    return cast(u32, Swag.max(Swag.min(size, 262144_u64), 256_u64))
+}
+
+// A constant shifted by a masked amount stays below the constant shifted by the mask.
+#[Swag.Proven(.Overflow)]
+func provenShiftNarrow(index: u64)->u8
+{
+    return cast(u8, 1_u32 << cast(u32, index % 8))
+}
+
+// The larger of a value and a constant has no upper bound.
+#[Swag.Proven(.Overflow)]
+func unprovenMaxNarrow(size: u64)->u32
+{
+    return cast(u32, Swag.max(size, 4096_u64))     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+// The constant of the 'min' is itself past the target type.
+#[Swag.Proven(.Overflow)]
+func unprovenMinPastTarget(size: u64)->u32
+{
+    return cast(u32, Swag.min(size, 0x1_0000_0000_u64))     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+// A wider mask lets the shifted bit leave the byte.
+#[Swag.Proven(.Overflow)]
+func unprovenShiftPastByte(index: u64)->u8
+{
+    return cast(u8, 1_u32 << cast(u32, index % 16))     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(provenMinNarrow(5) == 5)
+    Swag.require(provenMinNarrow(5000) == 4096)
+    Swag.require(provenClampNarrow(5) == 256)
+    Swag.require(provenClampNarrow(300000) == 262144)
+    Swag.require(provenShiftNarrow(9) == 2)
+    Swag.require(unprovenMaxNarrow(5) == 4096)
+    Swag.require(unprovenMinPastTarget(5) == 5)
+    Swag.require(unprovenShiftPastByte(3) == 8)
+}
+
+// One shifted by a count below the width is never zero, so the mask below it does not borrow.
+#[Swag.Proven(.Overflow)]
+func provenLowMask(width: u32)->u64
+{
+    if width >= 64
+    {
+        return 0
+    }
+
+    return (1_u64 << width) - 1
+}
+
+// Two shifted by 63 leaves the register: the result can be zero.
+#[Swag.Proven(.Overflow)]
+func unprovenEvenLowMask(width: u32)->u64
+{
+    if width >= 64
+    {
+        return 0
+    }
+
+    return (2_u64 << width) - 1     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+// A shifted one is at least one, which does not cover a subtraction of two.
+#[Swag.Proven(.Overflow)]
+func unprovenLowMaskMinusTwo(width: u32)->u64
+{
+    if width >= 64
+    {
+        return 0
+    }
+
+    return (1_u64 << width) - 2     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(provenLowMask(3) == 7)
+    Swag.require(provenLowMask(64) == 0)
+    Swag.require(unprovenEvenLowMask(3) == 15)
+    Swag.require(unprovenLowMaskMinusTwo(3) == 6)
+}
+
+// An entry of a constant table is at most its largest entry, here below the size of the
+// array it indexes.
+const ProvenOrder: [19] u8 = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+const ProvenOrderPastEnd: [19] u8 = [16, 17, 19, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+#[Swag.Proven(.BoundCheck)]
+func provenTableIndex(sizes: [19] u8, i: u64)->u8
+{
+    if i >= 19
+    {
+        return 0
+    }
+
+    return sizes[ProvenOrder[i]]
+}
+
+// One entry of the table is past the end of the array.
+#[Swag.Proven(.BoundCheck)]
+func unprovenTablePastEnd(sizes: [19] u8, i: u64)->u8
+{
+    if i >= 19
+    {
+        return 0
+    }
+
+    return sizes[ProvenOrderPastEnd[i]]     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    var sizes: [19] u8
+    sizes[16] = 3
+    Swag.require(provenTableIndex(sizes, 0) == 3)
+    Swag.require(unprovenTablePastEnd(sizes, 0) == 3)
+}

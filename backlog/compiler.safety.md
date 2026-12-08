@@ -333,13 +333,24 @@ is the current scorecard.
   stays checked: each turn reads `dst.count` again from the slice argument while the loop
   writes through `dst`, so the proof needs the argument storage to be stable, which is
   compiler.safety.037.
-- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,223 and `overflow`
-  4,109 to 3,923 across the count, value and definition proofs (the end figure includes the
-  master of 2026-12-08). A failed `Swag.assert` is not known to stop the program, so
-  `Swag.assert(dest.count >= 4)` proves nothing of `dest[0]`; that is a language decision.
-  The rest needs facts that survive a call: in a guarded build nearly every
-  statement between a test and an access calls the value-borrow runtime, and a field read
-  again after a call is a new value.
+- Joins and shifts: a join of edges from above is bounded by the largest bound an edge brings,
+  so `cast(u32, Swag.min(size, 4096))` and a clamp need no check; a constant shifted by a
+  masked amount is bounded by the constant shifted by the mask, so
+  `cast(u8, 1 << (index % 8))` needs none either. A constant whose lowest set bit stays inside
+  the register once shifted by the largest count is never zero, so the mask `(1 << width) - 1`
+  does not borrow after the shift count guard; deflate and zstd build such masks in their
+  decode loops. An entry read from a constant table is at most the largest entry its bounded
+  index reaches, so `codeLengthSizes[LengthDezigzag[i]]` needs no check.
+- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,218 and `overflow`
+  4,109 to 3,871 across the count, value, definition, join, shift and table proofs (the end figure
+  includes the master of 2026-12-08). Of the overflow guards that remain, about 45
+  instructions test a subtraction from memory, `Swag.U64.Max - .seek`, which the proof does
+  not read: six sites, not worth a matcher yet. Shift counts read from constant tables,
+  `1_u32 << LiteralExtra[code]`, are not yet given the table bound. A failed
+  `Swag.assert` is not known to stop the program, so `Swag.assert(dest.count >= 4)` proves
+  nothing of `dest[0]`; that is a language decision. The rest needs facts that survive a
+  call: in a guarded build nearly every statement between a test and an access calls the
+  value-borrow runtime, and a field read again after a call is a new value.
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
@@ -351,9 +362,8 @@ is the current scorecard.
   call or a store is not followed, since either may rewrite the count; a by-value parameter
   cannot be rewritten by its callee's callees, and saying so to the proof is the next step for
   this class.
-- Next: keep the memory operand of a compare visible to the implied-branch proof. Add a
-  per-module budget in the build configuration that a build may not exceed, and name the missing
-  fact for the two largest classes.
+- Next: add a per-module budget in the build configuration that a build may not exceed, and
+  name the missing fact for the two largest classes.
 - Done when: a module can require zero residual guards of a class and be rejected otherwise, the
   function contract has no vacuous case, the report covers every class, and the reference states
   the three states. No instruction is added to a guard-free build.

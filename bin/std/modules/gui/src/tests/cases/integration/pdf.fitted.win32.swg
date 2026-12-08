@@ -91,3 +91,86 @@ using Core, Pixel, Pdf
     Swag.require(surface.renderFailure.isEmpty() and direct.isValid())
     Swag.require(Slice.equals(settled.pixels.toSlice(), direct.pixels.toSlice()))
 }
+
+func finishRaster(app: *Application, view: *PdfView)
+{
+    var wait: Time.Stopwatch
+    wait.start()
+    while (view.raster.page or view.surface!.hasDeferredPresentation()) and wait.elapsedMilliseconds() < 5_000
+    {
+        app.runFrame()
+    }
+
+    Swag.require(not view.raster.page and not view.surface!.hasDeferredPresentation())
+}
+
+// Exercise the offscreen worker at the same density threshold as the view, then draw the
+// same fitted page and tiles synchronously to compare the complete native target.
+#[Swag.TestTag("integration.host.windows.stress")]
+#test
+{
+    let fileName = Testing.tempFilePath("gui-pdf-raster-worker-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Document.create()
+    var authored = Page.create(360, 300)
+    for row in 92
+    {
+        for column in 92
+        {
+            let x = 20 + cast(f32, column) * 3
+            let y = 16 + cast(f32, row) * 2.8
+            var shape: LinePathList
+            let line = shape.newPath()
+            line.start(x, y)
+            line.lineTo(x + 2.3, y + 1.7)
+            authored.addPath(shape, fill: false, stroke: true, strokeWidth: 0.6)
+        }
+    }
+
+    authored.addText("Offscreen", 24, 268, 14)
+    document.addPage(#move authored)
+    expect document.save(fileName)
+    var reader = #move expect Reader.open(fileName.toString())
+    var page   = #move expect reader.loadPage(0)
+
+    var app: Application
+    let surface = expect app.createSurface(40, 40, 640, 480)
+    let view    = PdfView.create(surface.wnd.view)
+    view.dockStyle = .Center
+    surface.show()
+    app.runFrame()
+    view.exchangeDocument(ref reader, ref page)
+
+    let entry = unwrap view.cache.resident(0)
+    for scale in [0.85_f32, 3.4_f32]
+    {
+        entry.rasterFailed = false
+        if scale > 1
+        {
+            // Supersede an active request before the final zoom receives its tiles.
+            view.setZoom(scale - 0.25)
+            surface.paint()
+            Swag.require(view.raster.page == entry)
+            view.raster.dispatch()
+        }
+
+        view.setZoom(scale)
+        view.showPosition(0, {32, 28})
+        surface.paint()
+        Swag.require(view.raster.page == entry)
+        finishRaster(ref app, view)
+        Swag.require(not entry.rasterFailed and surface.renderFailure.isEmpty())
+        let background = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)
+
+        entry.rasterFailed = true
+        entry.preparedScale = view.flattenScale()
+        entry.fitted       = {}
+        entry.tiles        = {}
+        entry.previousTiles = {}
+        surface.invalidate()
+        surface.paint()
+        let direct = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)
+        Swag.require(direct.isValid() and background.isValid())
+        Swag.require(Slice.equals(background.pixels.toSlice(), direct.pixels.toSlice()))
+    }
+}

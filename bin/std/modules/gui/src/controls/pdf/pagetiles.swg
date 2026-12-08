@@ -3,7 +3,7 @@
 using Core, Pixel
 
 // PDF pages can contain many small marks. A larger tile amortizes replay of their paint order.
-private const PdfTileSide = 1024
+const PdfTileSide = 1024
 
 #[Swag.NoCopy]
 struct PdfPageTile
@@ -19,7 +19,14 @@ impl PdfPageTile
     {
         if .renderer and .texture.isValid()
         {
-            .renderer.releaseRenderTarget(.target)
+            if .target
+            {
+                .renderer.releaseRenderTarget(.target)
+            }
+            else
+            {
+                .renderer.removeTexture(.texture)
+            }
         }
     }
 }
@@ -94,22 +101,23 @@ impl PdfResidentPage
             drawn = true
         }
 
-        if .tiles.count() == 0
+        let layer = .tiles.count() ? ref .tiles : ref .previousTiles
+        if layer.count() == 0
         {
             return drawn
         }
 
         let visible = Math.Rectangle.intersect(box, base.inverse().transformBounds(painter.clippingRect()))
-        let ratio   = .tiles.scale * .tiles.density / scale
+        let ratio   = layer.scale * layer.density / scale
         let pixels  = Math.Rectangle{(visible.x - box.x) * ratio, (visible.y - box.y) * ratio,
                                      visible.width * ratio, visible.height * ratio}
-        let grid = ViewportTileGrid.create(.tiles.size, pixels, PdfTileSide)
+        let grid = ViewportTileGrid.create(layer.size, pixels, PdfTileSide)
         for row in grid.firstRow until grid.endRow
         {
             for column in grid.firstColumn until grid.endColumn
             {
                 let bounds = grid.bounds(column, row)
-                let tile   = .tiles.find(bounds)
+                let tile   = layer.find(bounds)
                 if tile and tile.renderer == renderer and tile.texture.isValid()
                 {
                     let rect = Math.Rectangle{box.x + bounds.x / ratio, box.y + bounds.y / ratio,
@@ -125,7 +133,7 @@ impl PdfResidentPage
 
     // Uses the exact surface pixels from the last complete pass at this placement. Selection
     // and other overlays are painted by the caller after the snapshot.
-    mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource) fail
+    mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource, missing: maybe *PdfRasterRequest = null) fail
     {
         if .tiles.count()
         {
@@ -173,6 +181,29 @@ impl PdfResidentPage
             painter.setColorMaskColor()
             painter.setInterpolationMode(.Pixel)
             painter.drawTexture(rect, {0, 0, pixels.width, pixels.height}, .fitted.image.texture)
+            if missing
+            {
+                missing.width = -1
+            }
+
+            return
+        }
+
+        if missing
+        {
+            if canCache and painter.clippingRect().contains(paper) and
+               left >= 0 and top >= 0 and right <= targetSize.x and bottom <= targetSize.y
+            {
+                missing.width      = cast(s32, targetSize.x)
+                missing.height     = cast(s32, targetSize.y)
+                missing.pixels     = pixels
+                missing.placement  = placement
+                missing.base       = base
+                missing.paper      = box
+                missing.border     = border
+                missing.background = background
+            }
+
             return
         }
 
@@ -200,7 +231,7 @@ impl PdfResidentPage
     }
 
     // Renders the visible paper and its marks into tiles anchored to the page's device grid.
-    mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource) fail
+    mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource, missing: maybe *Array!{PdfRasterTile} = null) fail
     {
         let density   = painter.contentScale()
         let pageScale = scale * density
@@ -254,6 +285,12 @@ impl PdfResidentPage
                 let y       = bounds.y / density
                 if not texture.isValid()
                 {
+                    if missing
+                    {
+                        missing.add({bounds, column, row})
+                        continue
+                    }
+
                     let target = renderer.acquireRenderTarget(PdfTileSide, PdfTileSide)
                     if not target.colorBuffer.isValid()
                     {
@@ -276,29 +313,8 @@ impl PdfResidentPage
                         painter.releaseRenderTarget(target)
                     }
 
-                    painter.bindRenderTarget(target)
-                    defer painter.unbindRenderTarget()
-                    painter.setColorMaskFull()
-                    painter.clear(Color.fromArgb(Argb.White))
-                    painter.setColorMaskColor()
-                    painter.pushClippingSurfaceRect({0, 0, PdfTileSide / density, PdfTileSide / density})
-                    defer painter.popClippingRect()
-                    let placement = Math.Transform2{scale, 0, 0, scale, -x, -y}
-                    let indexed   = .paintIndex.matches(scale, density)
-                    var selection: Pdf.TilePaintSelection
-                    var selected:  maybe *const Pdf.TilePaintSelection
-                    if indexed and .paintIndex.isAvailable()
-                    {
-                        selection = .paintIndex.selection(column, row)
-                        selected  = ref selection
-                    }
-
-                    // This first tile also measures the text geometry used by later queries.
-                    try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures, textBoundsMode: .Measure, selection: selected)
-                    if not indexed
-                    {
-                        .paintIndex.build(ref .page, ref .fonts, size, scale, density, PdfTileSide)
-                    }
+                    try recordPdfTile(painter, target, ref .page, ref .fonts, ref .paintIndex, size,
+                                      bounds, column, row, scale, flatten, textures)
 
                     texture = target.colorBuffer
                     var stored = PdfPageTile{renderer, target, texture}
@@ -323,5 +339,36 @@ impl PdfResidentPage
         let capacity = ViewportTileGrid.capacity(extent, PdfTileSide)
         .previousTiles.trim(capacity)
         .tiles.trim(2 * capacity - .previousTiles.count())
+    }
+}
+
+func recordPdfTile(painter: *Painter, target: *RenderTarget, page: *Pdf.Page, fonts: *Pdf.RenderFontCache,
+                   paintIndex: *Pdf.TilePaintIndex, size: Math.Point, bounds: Math.Rectangle, column, row: s64,
+                   scale, flatten: f32, textures: Pdf.PageTextureSource, cancellable = false) fail
+{
+    let density = painter.contentScale()
+    painter.bindRenderTarget(target)
+    defer painter.unbindRenderTarget()
+    painter.setColorMaskFull()
+    painter.clear(Color.fromArgb(Argb.White))
+    painter.setColorMaskColor()
+    painter.pushClippingSurfaceRect({0, 0, PdfTileSide / density, PdfTileSide / density})
+    defer painter.popClippingRect()
+    let placement = Math.Transform2{scale, 0, 0, scale, -(bounds.x / density), -(bounds.y / density)}
+    let indexed   = paintIndex.matches(scale, density)
+    var selection: Pdf.TilePaintSelection
+    var selected:  maybe *const Pdf.TilePaintSelection
+    if indexed and paintIndex.isAvailable()
+    {
+        selection = paintIndex.selection(column, row)
+        selected  = ref selection
+    }
+
+    // This first tile also measures the text geometry used by later queries.
+    try Pdf.drawPageItems(painter, page, placement, scale * density, flatten, fonts, "", textures,
+                         textBoundsMode: .Measure, selection: selected, cancellable: cancellable)
+    if not indexed and (not cancellable or not Swag.isCancelled())
+    {
+        paintIndex.build(page, fonts, size, scale, density, PdfTileSide)
     }
 }

@@ -42,12 +42,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   paint. Wuppertal's fitted recording median fell from 799 to 676 ms across five alternating
   Windows runs. The tile cache keeps the previous zoom within its existing budget. Returning
   from fit to the same enlarged position dropped from 955 to 38 ms, with identical pixels.
+- Native Windows now records and rasterizes uncached tiles and complete fitted snapshots of
+  dense pages in a worker's offscreen OpenGL context. Across five alternating Wuppertal
+  runs at 3 894 × 2 142 device pixels, the median longest window-thread paint turn fell
+  from 928 to 14 ms for the first fitted image and from 648 to 15 ms at an uncached zoom.
+  Complete images took 1.65 s and 1.41 s respectively, up from 1.41 s and 1.00 s.
+  The fitted, enlarged, fitted-return, and enlarged-return captures matched byte for byte.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting. Prepare visible geometry in parallel with worker-owned scratch and publish it
-  once complete. Resolve shared clips before starting the item jobs and keep their mutable
-  caches separate from the active painter. Schedule visible tile rebuilds across frames,
-  keeping the previous tiles until replacements are ready.
+  waiting. Measure sharing completed textures across OpenGL contexts to remove the worker
+  readback and subsequent upload. Publish individual visible tile results as they become
+  available and keep the previous tiles until replacements are ready.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
   never waits for a page. A maximized view of a dense vector page keeps processing

@@ -21,6 +21,8 @@ struct PdfResidentPage
     fitted: PdfFittedPage
     tiles, previousTiles: PdfTileLayer
     paintIndex: Pdf.TilePaintIndex
+    rasterFailed:        bool
+    rasterNeedsFullPaint: bool
 
     textIndex:    Pdf.TextIndex     // The page's text, indexed when selection or search first asks for it.
     hasTextIndex: bool
@@ -288,7 +290,7 @@ impl PdfPageCache
     // too much of a scanned book. A page from `keepFrom` to `keepTo` is never evicted, whatever
     // the bounds: the frame about to run needs it. Among the others the least recently shown goes
     // first, which keeps the page a reader just left in memory for the step back.
-    mtd trim(renderer: Pixel.IRenderer, keepFrom, keepTo, limit, budget: u64)
+    mtd trim(renderer: Pixel.IRenderer, keepFrom, keepTo, limit, budget: u64, pinned: maybe *PdfResidentPage = null)
     {
         while .pages.count > limit or .memoryUsage() > budget
         {
@@ -296,14 +298,15 @@ impl PdfPageCache
             var oldest = Swag.U64.Max
             for page, index in .pages
             {
-                if page!.index >= keepFrom and page.index <= keepTo
+                let candidate = unwrap page
+                if candidate == pinned or (candidate.index >= keepFrom and candidate.index <= keepTo)
                 {
                     continue
                 }
 
-                if page.used < oldest
+                if candidate.used < oldest
                 {
-                    oldest = page.used
+                    oldest = candidate.used
                     victim = index
                 }
             }

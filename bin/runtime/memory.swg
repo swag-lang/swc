@@ -265,6 +265,15 @@ func __memoryEqualSmall(left, right: [*] const void, size: u64)->bool
             (leftBytes[last] ^ rightBytes[last])) == 0
 }
 
+// Returns whether two byte ranges hold the same bytes. A compare that answers its short cases
+// itself ends with this call, which can then leave as a tail call: the short cases keep no stack
+// frame of their own.
+#[Swag.NoInline, Swag.ReadOnly]
+func __memoryEqualLarge(left, right: [*] const void, size: u64)->bool
+{
+    return not Swag.memcmp(left, right, size)
+}
+
 #[Swag.ReadOnly]
 func memcmp(left, right: [*] const void, size: u64)->s32
 {

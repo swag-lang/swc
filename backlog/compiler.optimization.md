@@ -738,9 +738,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 ### compiler.optimization.085 — Reduce call overhead in short-key comparisons
 
 - Evidence: a `HashTable!{string, u32}` probe of 4 to 20 byte keys in separate buffers runs about
-  148 instructions per hit (callgrind), against about 90 for an equivalent C probe (gcc and clang
-  -O2, same hash and layout). Three calls remain on the hit path: `tryFind`, `hashBytes32`, and
-  `Swag.stringCmp`, whose size-class compare of 1 to 32 bytes is about 27 instructions.
+  133 instructions per hit (callgrind, 1024 keys, the probe loop included), against about 90 for an
+  equivalent C probe (gcc and clang -O2, same hash and layout). Reading the slots before the hash
+  call, hashing a string without its null fallback and leaving `Swag.stringCmp` frameless (its
+  long path now ends in a tail call) took it from 150. Three calls remain on the hit path:
+  `tryFind` (37 instructions), `hashBytes32` (40) and `Swag.stringCmp`, whose size-class compare
+  of 1 to 32 bytes is about 29.
   A hash hit compares equal lengths almost always, so lowering string `==` with the length and
   pointer-identity tests inline at the compare site only moved that work out of the callee and
   raised the hit path by 8 to 11 instructions; that lowering helps unequal lengths and shared

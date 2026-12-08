@@ -8806,6 +8806,37 @@ namespace
         if (!hasCandidate)
             return false;
 
+        // The left test of an `and` leaves on a zero byte: `cmp S, 0 ; je`.
+        std::unordered_set<uint32_t> andLeftTests;
+        for (size_t i = 0; i + 1 < order.size(); ++i)
+        {
+            const MicroInstr&        cmp     = *storage.ptr(order[i]);
+            const MicroInstr&        jump    = *storage.ptr(order[i + 1]);
+            const MicroInstrOperand* cmpOps  = cmp.ops(operands);
+            const MicroInstrOperand* jumpOps = jump.ops(operands);
+            if (cmp.op == MicroInstrOpcode::CmpRegImm && jump.op == MicroInstrOpcode::JumpCond && cmpOps && jumpOps && cmpOps[0].reg.isVirtualInt() &&
+                cmpOps[1].opBits == MicroOpBits::B8 && !cmpOps[2].hasWideImmediateValue() && cmpOps[2].valueU64 == 0 && jumpOps[0].cpuCond == MicroCond::Equal)
+                andLeftTests.insert(cmpOps[0].reg.index());
+        }
+        // The merged result of an `and` is left to the forms that make the
+        // whole `and` branchless; this fold would keep the branch of its left test.
+        const auto isAndResult = [&](MicroReg reg) {
+            const auto defs = defsOf.find(reg.index());
+            if (defs == defsOf.end())
+                return false;
+            for (const uint32_t index : defs->second)
+            {
+                const MicroInstr* defPtr = storage.ptr(order[index]);
+                if (!defPtr)
+                    return true;
+                const MicroInstr&        def    = *defPtr;
+                const MicroInstrOperand* defOps = def.ops(operands);
+                if (def.op == MicroInstrOpcode::LoadRegReg && defOps && defOps[1].reg.isVirtualInt() && andLeftTests.contains(defOps[1].reg.index()))
+                    return true;
+            }
+            return false;
+        };
+
         // 0: unknown, 1: in progress or proven, 2: refuted.
         std::unordered_map<uint32_t, uint8_t> booleanState;
         const auto isBoolean = [&](const auto& self, MicroReg reg) -> bool {
@@ -8819,7 +8850,14 @@ namespace
             bool        ok   = defs && !defs->empty();
             for (size_t i = 0; ok && i < defs->size(); ++i)
             {
-                const MicroInstr&        def    = *storage.ptr(order[(*defs)[i]]);
+                // A fold earlier in this walk may have erased the definition.
+                const MicroInstr* defPtr = storage.ptr(order[(*defs)[i]]);
+                if (!defPtr)
+                {
+                    ok = false;
+                    break;
+                }
+                const MicroInstr&        def    = *defPtr;
                 const MicroInstrOperand* defOps = def.ops(operands);
                 if (def.op == MicroInstrOpcode::SetCondReg && defOps && defOps[0].reg == reg)
                     continue;
@@ -8886,13 +8924,31 @@ namespace
             const MicroOpBits bits = copyOps[2].opBits;
             if (bits != MicroOpBits::B64 && bits != MicroOpBits::B32)
                 return false;
-            if (!temp.isVirtualInt() || !acc.isVirtualInt() || temp == acc || addOps[0].reg != temp || addOps[1].opBits != bits || addOps[2].microOp != MicroOp::Add ||
+            if (!temp.isVirtualInt() || !acc.isVirtualInt() || temp == acc || addOps[0].reg != temp || addOps[1].opBits != bits || (addOps[2].microOp != MicroOp::Add && addOps[2].microOp != MicroOp::Subtract) ||
                 addOps[3].hasWideImmediateValue() || addOps[3].valueU64 != 1 || backOps[0].reg != acc || backOps[1].reg != temp || backOps[2].opBits != bits)
                 return false;
             if (lblOps[0].valueU64 != jumpOps[2].valueU64 || labelUses[jumpOps[2].valueU64] != 1)
                 return false;
+            // A 32-bit add clears the upper half on the path that skipped
+            // the increment too: every other write of X must clear it already.
+            if (bits == MicroOpBits::B32)
+            {
+                for (const uint32_t index : defsOf[acc.index()])
+                {
+                    const MicroInstr* defPtr = storage.ptr(order[index]);
+                    if (!defPtr)
+                        return false;
+                    const MicroInstr&        def    = *defPtr;
+                    const MicroInstrOperand* defOps = def.ops(operands);
+                    const uint8_t            mask   = MicroInstr::info(def.op).opBitsMask;
+                    if (def.op == MicroInstrOpcode::ClearReg && defOps && defOps[0].reg == acc)
+                        continue;
+                    if (!defOps || defOps[0].reg != acc || !mask || defOps[std::countr_zero(mask)].opBits != MicroOpBits::B32)
+                        return false;
+                }
+            }
             const MicroReg flag = cmpOps[0].reg;
-            if (flag == temp || flag == acc || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
+            if (flag == temp || flag == acc || isAndResult(flag) || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
                 return false;
 
             MicroInstrOperand extOps[4];
@@ -8905,7 +8961,7 @@ namespace
             addRegOps[0].reg     = acc;
             addRegOps[1].reg     = temp;
             addRegOps[2].opBits  = bits;
-            addRegOps[3].microOp = MicroOp::Add;
+            addRegOps[3].microOp = addOps[2].microOp;
             storage.insertDerivedBefore(operands, order[i], MicroInstrOpcode::OpBinaryRegReg, addRegOps);
             for (size_t k = i; k < i + 6; ++k)
                 storage.erase(order[k]);
@@ -8923,7 +8979,8 @@ namespace
             const MicroInstrOperand* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps || (jumpOps[0].cpuCond != MicroCond::Equal && jumpOps[0].cpuCond != MicroCond::NotEqual))
                 continue;
-            // The one-armed form, `if b { x += 1 }`, adds the byte:
+            // The one-armed form, `if b { x += 1 }`, adds the byte, and
+            // `if b { x -= 1 }` subtracts it:
             //
             //     cmp  B, 0 ; je .L
             //     T = X ; T += 1 ; X = T              T = zext B ; X += T
@@ -8954,7 +9011,7 @@ namespace
                 continue;
             // The fall-through holds the value for B != 0 after `je`, for B == 0 after `jne`.
             const uint64_t valueWhenSet = jumpOps[0].cpuCond == MicroCond::Equal ? firstValue : secondValue;
-            if (valueWhenSet != 1 || firstReg == cmpOps[0].reg || !isBoolean(isBoolean, cmpOps[0].reg))
+            if (valueWhenSet != 1 || firstReg == cmpOps[0].reg || isAndResult(cmpOps[0].reg) || !isBoolean(isBoolean, cmpOps[0].reg))
                 continue;
 
             if (!flagsDeadFrom(i + 7))

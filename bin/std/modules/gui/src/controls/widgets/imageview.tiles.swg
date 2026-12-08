@@ -100,40 +100,47 @@ private func rasterizeTiles(rasterize: PaintImageRegion, requested: [..] const M
         return completed
     }
 
-    // At a new zoom the missing tiles cover one rectangle. Render it once and split the
-    // pixels for reuse when the viewport moves.
-    var region = requested[0]
-    var area   = 0.0_f64
-    for bounds in requested
-    {
-        region.expandToInclude(bounds)
-        area += cast(f64, bounds.width) * bounds.height
-    }
-
-    if requested.count > 1 and area == cast(f64, region.width) * region.height
-    {
-        let image = rasterize(region)
-        if image.isValid() and not Swag.isCancelled()
-        {
-            completed.reserve(requested.count)
-            for bounds in requested
-            {
-                let clip = Math.Rectangle{bounds.x - region.x, bounds.y - region.y, bounds.width, bounds.height}
-                completed.add({bounds, image.cropped(clip)})
-            }
-
-            return completed
-        }
-    }
-
-    for bounds in requested
+    completed.reserve(requested.count)
+    for block in viewportTileBlocks(requested)
     {
         if Swag.isCancelled()
         {
             break
         }
 
-        completed.add({bounds, rasterize(bounds)})
+        // A ready row can leave two rectangles at the new zoom. Rasterize each contiguous
+        // piece once and keep its tiles independently reusable when the viewport moves.
+        let tiles = requested[block.first until block.end]
+        if tiles.count > 1
+        {
+            let image = rasterize(block.bounds)
+            if image.isValid() and not Swag.isCancelled()
+            {
+                for bounds in tiles
+                {
+                    let clip = Math.Rectangle{bounds.x - block.bounds.x, bounds.y - block.bounds.y, bounds.width, bounds.height}
+                    completed.add({bounds, image.cropped(clip)})
+                }
+
+                continue
+            }
+        }
+
+        for bounds in tiles
+        {
+            if Swag.isCancelled()
+            {
+                break
+            }
+
+            var image = rasterize(bounds)
+            if Swag.isCancelled()
+            {
+                return completed
+            }
+
+            completed.add({bounds, #move image})
+        }
     }
 
     return completed
@@ -191,6 +198,19 @@ private func tilePixels(rect, source: Math.Rectangle, density: Math.Point)->Math
 {
     return {(rect.x - source.x) * density.x, (rect.y - source.y) * density.y,
             rect.width * density.x, rect.height * density.y}
+}
+
+private func visibleTileCoverage(layer: *const ImageViewTileLayer, viewport: Math.Rectangle, scale: f32)->f32
+{
+    let area = layer.coverage
+    if area.isEmpty()
+    {
+        return 0
+    }
+
+    let ratio   = scale / layer.scale
+    let covered = Math.Rectangle.intersect(viewport, {area.x * ratio, area.y * ratio, area.width * ratio, area.height * ratio})
+    return covered.width * covered.height
 }
 
 private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, bounds: Math.Rectangle, source: Math.Rectangle, density: Math.Point, ratio: f32, overview: Brush)
@@ -365,7 +385,11 @@ impl ImageView
             {
                 swap(ref render.current, ref render.previous)
             }
-            else if retainPrevious and not render.current.coverage.isEmpty()
+            // A new scale may have only its priority row. Keep the older layer if
+            // it offers more usable detail in the next viewport.
+            else if retainPrevious and
+                    not render.current.coverage.isEmpty() and
+                    visibleTileCoverage(ref render.current, viewport, scale) >= visibleTileCoverage(ref render.previous, viewport, scale)
             {
                 render.previous = #move render.current
             }
@@ -482,12 +506,48 @@ impl ImageView
         render.current.tiles.trim(2 * capacity - render.previous.tiles.count())
         if canSubmit and render.requested.count
         {
+            if retainPrevious and render.current.tiles.count() == 0
+            {
+                .prioritizeTileRow(painter, source, pixels, density)
+            }
+
             render.taskScale    = scale
             render.taskViewport = pixels
             render.rasterize    = rasterize
             render.task.submit(func|render|()->Array!{ImageViewTilePixels} =>
                                rasterizeTiles(render.rasterize, render.requested.toSlice()),
                                .taskNotifier(ref render.task))
+        }
+    }
+
+    // Let the first new tiles sharpen the area the user is looking at. The next
+    // paint after delivery collects the remaining rows from the current viewport.
+    private mtd prioritizeTileRow(painter: *Painter, source, pixels: Math.Rectangle, density: Math.Point)
+    {
+        let requested = ref .tileRender.requested
+        if requested.count < 2 or requested[0].y == requested.back().y
+        {
+            return
+        }
+
+        var focus = Math.Point{pixels.horzCenter(), pixels.vertCenter()}
+        if painter.renderer().needsNativeWindow()
+        {
+            var pointer = Input.mousePosition()
+            .surface!.screenToSurface(ref pointer)
+            let local = painter.transform().inverse().transformPoint({pointer.x, pointer.y})
+            let pixel = Math.Point{(local.x - source.x) * density.x, (local.y - source.y) * density.y}
+            if pixels.contains(pixel)
+            {
+                focus = pixel
+            }
+        }
+
+        let row = viewportPriorityRow(requested.toSlice(), focus)
+        requested.resize(row.end)
+        if row.first
+        {
+            requested.removeAtOrdered(0, row.first)
         }
     }
 }

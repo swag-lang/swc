@@ -286,19 +286,27 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(zoomInk.b > zoomInk.r)
     let stripe = zoomImage.pixelColor(600, 426)
     Swag.require(stripe.g > stripe.b)
+    Swag.require(view.tileRender.task.isPending() or view.tileRender.task.isDone())
+    view.tileRender.task.wait()
+    discard host.render(ref host.root)
 
     // Successive zooms borrow the last ready detail even while a newer job is pending.
     view.setZoom(1.25)
     let zooming = host.render(ref host.root)
     Swag.require(zooming.pixelColor(640, 426) == zoomInk)
     Swag.require(zooming.pixelColor(565, 426) == stripe)
+    view.tileRender.task.wait()
+    discard host.render(ref host.root)
     view.setZoom(0.4)
     let zoomingOut = host.render(ref host.root)
+    Swag.require(view.tileRender.previous.scale == 0.625)
     Swag.require(zoomingOut.pixelColor(640, 426) == zoomInk)
     Swag.require(zoomingOut.pixelColor(615, 426) == stripe)
     Swag.require(zoomingOut.pixelColor(1270, 426) == fittedInk)
 
     // Let a cancelled job retire before waiting for the current zoom's tiles.
+    view.tileRender.task.wait()
+    discard host.render(ref host.root)
     view.tileRender.task.wait()
     discard host.render(ref host.root)
     view.tileRender.task.wait()

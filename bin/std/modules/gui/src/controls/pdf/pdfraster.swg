@@ -4,36 +4,40 @@ using Core, Pixel
 
 struct PdfRasterTile
 {
-    bounds: Math.Rectangle
+    bounds:      Math.Rectangle
     column, row: s64
-    image: Image
-    texture: Texture
-    priority: f32
+    image:       Image
+    texture:     Texture
+    priority:    f32
 }
 
 // All coordinates and paint settings are captured on the window thread.
 struct PdfRasterRequest
 {
-    tiled:     bool
-    width, height: s32
-    scale, density, flatten: f32
-    params:    PaintParams
-    quality:   PaintQuality
-    gridSize:  Math.Point
-    placement: Math.Transform2
-    base:      Math.Transform2
-    paper:     Math.Rectangle
-    pixels:    Math.Rectangle
+    tiled:                      bool
+    width, height:              s32
+    scale, density, flatten:    f32
+    params:                     PaintParams
+    quality:                    PaintQuality
+    gridSize:                   Math.Point
+    placement:                  Math.Transform2
+    base:                       Math.Transform2
+    paper:                      Math.Rectangle
+    pixels:                     Math.Rectangle
     border, background, shadow: Color
-    shadowBlur, shadowOffset: f32
+    shadowBlur, shadowOffset:   f32
 }
 
 impl PdfRasterRequest
 {
     mtd const matches(other: *const PdfRasterRequest)->bool
     {
-        if .tiled != other.tiled or .scale != other.scale or .density != other.density or
-           .flatten != other.flatten or .params != other.params or .quality != other.quality
+        if .tiled != other.tiled or
+           .scale != other.scale or
+           .density != other.density or
+           .flatten != other.flatten or
+           .params != other.params or
+           .quality != other.quality
         {
             return false
         }
@@ -43,10 +47,15 @@ impl PdfRasterRequest
             return .gridSize == other.gridSize
         }
 
-        return .width == other.width and .height == other.height and
-               .placement == other.placement and .paper == other.paper and
-               .border == other.border and .background == other.background and .shadow == other.shadow and
-               .shadowBlur == other.shadowBlur and .shadowOffset == other.shadowOffset
+        return .width == other.width and
+               .height == other.height and
+               .placement == other.placement and
+               .paper == other.paper and
+               .border == other.border and
+               .background == other.background and
+               .shadow == other.shadow and
+               .shadowBlur == other.shadowBlur and
+               .shadowOffset == other.shadowOffset
     }
 }
 
@@ -59,41 +68,45 @@ struct PdfRasterJob
     page:    maybe *PdfResidentPage
     request: PdfRasterRequest
     tiles:   Array!{PdfRasterTile}
+
     // The worker publishes an immutable prefix once the GPU has finished drawing it.
-    published: Swag.AtomicValue!{u64}
-    adopted: u64
-    signalled: u64
-    underPointer: bool
-    fitted:  Image
+    published:     Swag.AtomicValue!{u64}
+    adopted:       u64
+    signalled:     u64
+    underPointer:  bool
+    fitted:        Image
     fittedTexture: Texture
-    owner:   maybe *RenderOgl
-    ownerContext: RenderContext
+    owner:         maybe *RenderOgl
+    ownerContext:  RenderContext
     #static if #os == Swag.TargetOs.Windows
     {
-        peer: RenderOglPeerContext
-        executor: Swag.Executor
+        peer:           RenderOglPeerContext
+        executor:       Swag.Executor
         workerRenderer: RenderOgl
-        workerContext: RenderContext
+        workerContext:  RenderContext
         workerEpoch, requestedEpoch: u32
-        sharedContext: bool
+        sharedContext:  bool
     }
 
-    failed:  bool
-    bytes:   u64
+    failed:     bool
+    bytes:      u64
     dispatched: bool
 }
 
 impl PdfView
 {
-    mtd paintOnWorker(painter: *Painter, surface: maybe *Surface, entry: *PdfResidentPage, box, viewport: Math.Rectangle,
-                      scale, flatten: f32, border, background: Color, tiled, singlePage: bool)->bool
+    mtd paintOnWorker(painter: *Painter, surface: maybe *Surface, entry: *PdfResidentPage, box, viewport: Math.Rectangle, scale, flatten: f32, border, background: Color, tiled, singlePage: bool)->bool
     {
         let renderer = painter.renderer()
         let base     = painter.transform()
         let density  = painter.contentScale()
         let theme    = .theme()
-        let eligible = surface and painter == ref surface.painter and renderer.needsNativeWindow() and renderer is RenderOgl and
-                       base.isTranslationOnly() and not entry.rasterFailed and
+        let eligible = surface and
+                       painter == ref surface.painter and
+                       renderer.needsNativeWindow() and
+                       renderer is RenderOgl and
+                       base.isTranslationOnly() and
+                       not entry.rasterFailed and
                        (tiled or (singlePage and background.a == 255 and viewport.contains(box)))
         var request = PdfRasterRequest{
             tiled: tiled, scale: scale, density: density, flatten: flatten,
@@ -103,8 +116,7 @@ impl PdfView
             gridSize: {box.width * density, box.height * density},
             placement: {scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}, base: base, paper: box,
             border: border, background: background, shadow: theme.colors.floating_Shadow,
-            shadowBlur: theme.metrics.floating_ShadowBlur, shadowOffset: theme.metrics.floating_ShadowOffsetY,
-        }
+            shadowBlur: theme.metrics.floating_ShadowBlur, shadowOffset: theme.metrics.floating_ShadowOffsetY}
 
         if .raster.page == entry
         {
@@ -147,8 +159,11 @@ impl PdfView
             .raster.clear()
         }
 
-        if not eligible or entry.rasterFailed or entry.page.items.count < 8192 or
-           (.preparing and .preparingPage == entry) or Swag.workerCount() == 0
+        if not eligible or
+           entry.rasterFailed or
+           entry.page.items.count < 8192 or
+           (.preparing and .preparingPage == entry) or
+           Swag.workerCount() == 0
         {
             return false
         }
@@ -159,9 +174,10 @@ impl PdfView
             return true
         }
 
-        let visible = Math.Rectangle.intersect(box, viewport)
+        let visible      = Math.Rectangle.intersect(box, viewport)
         var pointer: Math.Point
         let underPointer = tiled and surface and .tilePointer(surface, base, visible, ref pointer)
+
         // A page encountered earlier in paint order may have queued work for this frame.
         let canReplace = underPointer and not .raster.dispatched and not .raster.underPointer
         if .raster.page and not canReplace
@@ -197,8 +213,16 @@ impl PdfView
         else
         {
             request.width = 0
-            expect entry.paintFitted(painter, surface, box, request.placement, scale * density, flatten, border,
-                                     background, unusedTextures, ref request)
+            expect entry.paintFitted(painter,
+                                     surface,
+                                     box,
+                                     request.placement,
+                                     scale * density,
+                                     flatten,
+                                     border,
+                                     background,
+                                     unusedTextures,
+                                     ref request)
             if request.width <= 0
             {
                 if request.width < 0
@@ -251,8 +275,7 @@ impl PdfView
         return visible.contains(deref point)
     }
 
-    private mtd paintPendingTiles(painter: *Painter, surface: maybe *Surface, entry: *PdfResidentPage, box, viewport: Math.Rectangle,
-                                  scale, flatten: f32, border, background: Color)
+    private mtd paintPendingTiles(painter: *Painter, surface: maybe *Surface, entry: *PdfResidentPage, box, viewport: Math.Rectangle, scale, flatten: f32, border, background: Color)
     {
         discard entry.paintZoomPreview(painter, surface, box, scale, border, background, previousOnly: true)
         let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64)->Texture => Texture{}
@@ -267,24 +290,24 @@ impl PdfView
             return
         }
 
-        let density = .raster.request.density
-        let rect = .pageRect(.raster.page!.index)
-        let origin = .documentOrigin() + Math.Point{rect.x, rect.y}
-        let size = .viewportSize()
+        let density  = .raster.request.density
+        let rect     = .pageRect(.raster.page!.index)
+        let origin   = .documentOrigin() + Math.Point{rect.x, rect.y}
+        let size     = .viewportSize()
         let viewport = Math.Rectangle{0, 0, size.x, size.y}
         for index in .raster.signalled until published
         {
             let bounds = .raster.tiles[index].bounds
-            let tile = Math.Rectangle{origin.x + bounds.x / density, origin.y + bounds.y / density,
-                                      PdfTileSide / density, PdfTileSide / density}
+            let tile   = Math.Rectangle{origin.x + bounds.x / density, origin.y + bounds.y / density,
+                                        PdfTileSide / density, PdfTileSide / density}
             let visible = Math.Rectangle.intersect(viewport, tile)
             if not visible.isEmpty()
             {
                 // Surface paint rounds its logical damage. Enclose the tile before that
                 // rounding so the previous preview cannot survive along its last pixel.
                 let area = .canvas.localToSurface(visible)
-                let x = Math.floor(area.x)
-                let y = Math.floor(area.y)
+                let x    = Math.floor(area.x)
+                let y    = Math.floor(area.y)
                 .surface?.invalidateRect({x, y, Math.ceil(area.right()) - x, Math.ceil(area.bottom()) - y})
             }
         }
@@ -296,10 +319,10 @@ impl PdfView
     {
         for index in .raster.adopted until published
         {
-            let tile = ref .raster.tiles[index]
+            let tile    = ref .raster.tiles[index]
             let texture = tile.texture.isValid() ? tile.texture : renderer.addImage(tile.image)
-            tile.texture = {}
-            tile.image = {}
+            tile.texture    = {}
+            tile.image      = {}
             .raster.adopted = index + 1
             if not texture.isValid()
             {
@@ -358,10 +381,7 @@ impl PdfRasterJob
     {
         for ref tile in .tiles
         {
-            let bounds = tile.bounds
-            let dx = point.x - Math.clamp(point.x, bounds.x, bounds.right())
-            let dy = point.y - Math.clamp(point.y, bounds.y, bounds.bottom())
-            tile.priority = bounds.contains(point) ? -1 : dx * dx + dy * dy
+            tile.priority = viewportTilePriority(tile.bounds, point)
         }
 
         .tiles.sort(func(a, b) => a.priority <=> b.priority)
@@ -369,11 +389,11 @@ impl PdfRasterJob
 
     mtd queue(page: *PdfResidentPage, request: PdfRasterRequest, owner: *RenderOgl, ownerContext: RenderContext)
     {
-        .page    = page
-        .request = request
-        .failed  = false
-        .bytes   = page.bytes
-        .owner   = owner
+        .page         = page
+        .request      = request
+        .failed       = false
+        .bytes        = page.bytes
+        .owner        = owner
         .ownerContext = ownerContext
     }
 
@@ -420,15 +440,15 @@ impl PdfRasterJob
             }
         }
 
-        .owner      = null
-        .page       = null
-        .dispatched = false
+        .owner        = null
+        .page         = null
+        .dispatched   = false
         .underPointer = false
         .published.storeRelaxed(0)
-        .adopted = 0
+        .adopted   = 0
         .signalled = 0
         .tiles.clear()
-        .fitted = {}
+        .fitted        = {}
         .fittedTexture = {}
         #static if #os == Swag.TargetOs.Windows
         {

@@ -103,7 +103,8 @@ private func placeJbig2Region(target: [*] u8, stride: u64, source: [..] const u8
         for column in targetBytes
         {
             let current  = column < sourceBytes ? data[column] : 0_u8
-            let incoming = cast(u8, ((cast(u32, previous) << (8 - shift)) | (cast(u32, current) >> shift)))
+            let adjacent = Math.make16(previous, current)
+            let incoming = Math.byteAt(adjacent >> shift, 0)
             previous = current
             var mask = column == 0 ? firstMask : 0xFF_u8
             if column + 1 == targetBytes

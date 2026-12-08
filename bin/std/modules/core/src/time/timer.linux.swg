@@ -1,4 +1,4 @@
-#global #[Swag.Proven(.BoundCheck)]
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global if #os == Swag.TargetOs.Linux
 #global namespace Time
 

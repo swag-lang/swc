@@ -54,14 +54,22 @@ namespace
 
         SmallVector<AstNodeRef> globalRefs;
         file.ast().appendNodes(globalRefs, rootNode.cast<AstFile>().spanGlobalsRef);
-        if (globalRefs.empty() || globalRefs.front().isInvalid())
-            return false;
+        // The export directive leads the file's directives; a file attribute list is not one of them.
+        for (const AstNodeRef globalRef : globalRefs)
+        {
+            if (globalRef.isInvalid())
+                return false;
 
-        const AstNode& globalNode = file.ast().node(globalRefs.front());
-        if (globalNode.isNot(AstNodeId::CompilerGlobal))
-            return false;
+            const AstNode& globalNode = file.ast().node(globalRef);
+            if (globalNode.isNot(AstNodeId::CompilerGlobal))
+                return false;
 
-        return globalNode.cast<AstCompilerGlobal>().mode == AstCompilerGlobal::Mode::Export;
+            const auto& global = globalNode.cast<AstCompilerGlobal>();
+            if (global.mode != AstCompilerGlobal::Mode::AttributeList)
+                return global.mode == AstCompilerGlobal::Mode::Export;
+        }
+
+        return false;
     }
 
     ModuleApiFileInfo analyzeModuleApiFile(const SourceFile& file, std::string_view moduleNamespace)

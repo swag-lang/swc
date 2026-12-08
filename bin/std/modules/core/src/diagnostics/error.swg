@@ -1,4 +1,4 @@
-#global #[Swag.Proven(.BoundCheck)]
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global public
 
 namespace Console

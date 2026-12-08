@@ -329,6 +329,13 @@ is the current scorecard.
   `cxt: Swag.Context` stops being the caller's own storage, so an address comparison depended on
   the configuration. That is what compiler.safety.037 removes by copying every unproven value
   argument in every configuration.
+- Overflow: 65 more files of `std/core` also require `.Overflow` proven (no `overflow` site left in
+  `release-safe`), checked in `devmode`, `release` and `release-safe`. Putting a file attribute
+  before `#global export` used to crash the module API export (a symbol with no declaration was
+  asked for its source file) and hid the whole-file export from the exporter; both are fixed and
+  covered by `ModuleApi_InlineBodyExportContract`. A file inherits the guards of what it inlines,
+  so a file calling an unproven function of another file fails with an error located in that
+  other file; the adoption script maps the error back through the function name.
   `crypto/hmacsha3.swg` is left out too: in `devmode` the guards of the `sha3.swg` code it inlines
   count against it.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid

@@ -420,9 +420,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   (4.4% loads, 3.2% stores), so frame traffic alone does not explain the gap; it is highest in
   `filterFlaggedEdge` (18%), `filterLumaEdge` (17%), `residualCoding` and `applySaoBlock` (11%).
   `residualCoding` is 17% of the instructions and calls 19 functions.
-- Next: attribute the throughput loss with hardware counters on a machine that has them
-  (cycles, store-forwarding blocks, branch mispredictions, instruction fetch). Then take the
-  worst function first: remove its frame traffic through the entries above and
-  `compiler.codegen.005` to `009`, and measure instructions and time with alternating passes.
+- Evidence: callgrind's cache and branch simulation on the same HEVC stream gives similar branch
+  mispredictions (40.0 million against 36.4) and fewer data references than FFmpeg (2.41 billion
+  against 2.60), but twice the first-level write misses (46.6 million against 21.5) and 1.6 times
+  the total misses. The write misses sit in `combinePrediction` (6.8 million), `applySaoBlock`
+  (6.4), `memcpy` (4.5), `Frame.reducePlane` (4.4, plus 8.7 read misses), `fillBlocks`,
+  `storeMotion`, `startPicture` and `memset`: sixteen-bit working planes, their conversion to the
+  output planes, and whole-plane copies and clears. `inverseTransform` and `combinePrediction`
+  hold the most mispredictions (1.9 and 1.6 million).
+- Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
+  blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
+  directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
+  `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the
+  instruction-count gap function by function (`residualCoding` first). Measure instructions and
+  time with alternating passes after each change.
 - Done when: the Swag/FFmpeg single-thread ratio is repeatably below 1.2 on both streams with
   decoded planes unchanged, or the remaining gap is attributed to named causes with evidence.

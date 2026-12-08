@@ -552,6 +552,10 @@ namespace
 
     // On the taken edge, neither operand changes before the repeated comparison.
     // Keeping its ordered operands and width also keeps every arithmetic flag.
+    // The join may sit above the jump: a failed `if i <= j` at the end of a
+    // `while i <= j` body jumps back to the header, which repeats the compare
+    // only to leave. Threading it also leaves the header a single back edge,
+    // which lets the loop rotate.
     bool threadRepeatedCompareExits(MicroPassContext& context, const std::vector<MicroInstrRef>& order)
     {
         auto&                builder  = *context.builder;
@@ -584,7 +588,7 @@ namespace
             if (!tryGetJumpTargetLabelId(joinId, *jump, jumpOps))
                 continue;
             const auto* join = labelOrdinals.find(joinId);
-            if (!join || *join <= ordinal)
+            if (!join || *join == ordinal)
                 continue;
             size_t next = *join + 1;
             while (next < order.size() && storage.ptr(order[next])->op == MicroInstrOpcode::Label)

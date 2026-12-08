@@ -1469,6 +1469,42 @@ SWC_TEST_BEGIN(PostRALoopRotate_RotatesTestThatEntersBody)
 }
 SWC_TEST_END()
 
+// A failed `if i <= j` at the end of a `while i <= j` body jumps back to the
+// header, which repeats the compare only to leave. The jump goes straight to
+// the exit, which leaves the header one back edge, and the loop rotates.
+SWC_TEST_BEGIN(PostRALoopRotate_ThreadsBackwardRepeatedCompareToExit)
+{
+    constexpr MicroReg i = MicroReg::intReg(6);
+    constexpr MicroReg j = MicroReg::intReg(7);
+    MicroBuilder       builder(ctx);
+    const auto         top  = builder.createLabel();
+    const auto         done = builder.createLabel();
+    builder.placeLabel(top);
+    builder.emitCmpRegReg(i, j, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Greater, MicroOpBits::B32, done);
+    builder.emitOpBinaryRegImm(i, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(i, j, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Greater, MicroOpBits::B32, top);
+    const auto failRef = builder.instructions().lastInstructionRef();
+    builder.emitOpBinaryRegImm(j, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
+    const auto backRef = builder.instructions().lastInstructionRef();
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopRotatePass>(builder));
+    const auto* fail = builder.instructions().ptr(failRef);
+    const auto* back = builder.instructions().ptr(backRef);
+    if (!fail || !back || fail->ops(builder.operands())[2].valueU64 != done.get())
+        return Result::Error;
+    const auto* backOps = back->ops(builder.operands());
+    if (backOps[0].cpuCond != MicroCond::LessOrEqual || backOps[2].valueU64 == top.get() ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegReg) != 3)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

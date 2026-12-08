@@ -1041,16 +1041,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `--kernels nbody`, best of 5, checksums compared). `matmulT`, the other kernel of this entry,
   now runs its inner loop as load, fmul from memory, fadd, increment, and executes 28% fewer
   instructions than before (cachegrind).
-  Swag executes fewer instructions than gcc -O2 (5.41G against 6.00G, cachegrind); 421 ms is
-  about 9.7 cycles per pair of bodies, the length of the loop-carried chain through
-  `g_Bodies[i].vx/vy/vz`: each `j` iteration loads them, applies one fnma and stores them back,
-  and the next iteration reloads the stored value (store forwarding plus FMA latency). gcc keeps
-  the same chain but pairs `vx, vy` in one SLP vector, so it runs two chains instead of three.
-  The inner loop also recomputes `g_Bodies` (a relocated address LICM keeps in place by design)
-  and `i * 56 + base` on every `j`.
-- Next: promote `g_Bodies[i].vx/vy/vz` to registers across the `j` loop (load before, store
-  after), which needs proof that `[base + j * 56 + 0x18..0x30)` never overlaps `[base + i * 56 + 0x18..0x30)`:
-  `j` starts at `i + 1` and only increases. Then hoist the invariant row address.
+  Swag executes fewer instructions than gcc -O2 (5.41G against 6.00G, cachegrind). The
+  loop-carried store and reload of `g_Bodies[i].vx/vy/vz` is not the limit: keeping them in
+  locals across the `j` loop by hand leaves the time unchanged (best of 5: 413 ms against 400 ms,
+  same output). gcc pairs `x, y` and `vx, vy` in SLP vectors; the inner loop here also
+  recomputes `g_Bodies` (a relocated address LICM keeps in place by design) and `i * 56 + base`
+  on every `j`.
+- Next: count cycles per pair with `perf stat` where available, or compare the sqrt/div
+  dependency chain and port pressure with gcc's loop, before choosing a transformation.
 - Done when: `nbody` is within 5% of gcc -O2.
 - Related: compiler.optimization.165.
 

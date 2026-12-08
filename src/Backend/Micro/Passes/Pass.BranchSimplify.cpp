@@ -8919,6 +8919,21 @@ namespace
                 return false;
             if (lblOps[0].valueU64 != jumpOps[2].valueU64 || labelUses[jumpOps[2].valueU64] != 1)
                 return false;
+            // A 32-bit add clears the upper half on the path that skipped
+            // the increment too: every other write of X must clear it already.
+            if (bits == MicroOpBits::B32)
+            {
+                for (const uint32_t index : defsOf[acc.index()])
+                {
+                    const MicroInstr&        def    = *storage.ptr(order[index]);
+                    const MicroInstrOperand* defOps = def.ops(operands);
+                    const uint8_t            mask   = MicroInstr::info(def.op).opBitsMask;
+                    if (def.op == MicroInstrOpcode::ClearReg && defOps && defOps[0].reg == acc)
+                        continue;
+                    if (!defOps || defOps[0].reg != acc || !mask || defOps[std::countr_zero(mask)].opBits != MicroOpBits::B32)
+                        return false;
+                }
+            }
             const MicroReg flag = cmpOps[0].reg;
             if (flag == temp || flag == acc || isAndResult(flag) || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
                 return false;

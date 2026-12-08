@@ -579,7 +579,7 @@ public impl Value
     internal mtd appendDecodedArrayItem(value: #move Value)
     {
         Swag.assert(.payload is .Array)
-        .payload.items.add(#move value)
+        .payload.items.emplaceAddress()[0] = #nodrop #move value
     }
 
     internal mtd setDecodedArrayItemKind(kind: ValueKind, state: u8)

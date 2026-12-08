@@ -304,6 +304,132 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsBranchOnAnotherRegister)
 }
 SWC_TEST_END()
 
+// A copy carries the value it was made from: testing the copy repeats the test of `n`.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBranchImpliedThroughCopy)
+{
+    constexpr MicroReg  vBase = MicroReg::virtualIntReg(1);
+    constexpr MicroReg  vN    = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  vCopy = MicroReg::virtualIntReg(3);
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelRet  = builder.createLabel();
+    const MicroLabelRef labelSkip = builder.createLabel();
+
+    builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+    builder.emitLoadRegMem(vN, vBase, 0, MicroOpBits::B64);
+    builder.emitCmpRegImm(vN, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelRet);
+    builder.emitLoadRegReg(vCopy, vN, MicroOpBits::B64);
+    builder.emitCmpRegImm(vCopy, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelSkip);
+    builder.emitLoadMemReg(vBase, 8, vCopy, MicroOpBits::B64);
+    builder.placeLabel(labelSkip);
+    builder.placeLabel(labelRet);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 1)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // `cmp a, b ; j<cond> ret ; a -= b ; jb panic`: the borrow test of the subtraction.
+    void emitGuardedSubtraction(MicroBuilder& builder, const MicroCond earlier)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vA         = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vB         = MicroReg::virtualIntReg(3);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vA, vBase, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(vB, vBase, 8, MicroOpBits::B64);
+        builder.emitCmpRegReg(vA, vB, MicroOpBits::B64);
+        builder.emitJumpToLabel(earlier, MicroOpBits::B32, labelRet);
+        builder.emitOpBinaryRegReg(vA, vB, MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vA, MicroOpBits::B64);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 24, vA, MicroOpBits::B64);
+        builder.emitRet();
+    }
+
+    // `v >= 0x80 and v <= high ; i = v - 0x80 ; i >= 32 jumps to panic`.
+    MicroLabelRef emitOffsetIndex(MicroBuilder& builder, const uint64_t high)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vV         = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vI         = MicroReg::virtualIntReg(3);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vV, vBase, 0, MicroOpBits::B64);
+        builder.emitCmpRegImm(vV, ApInt(0x80, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelRet);
+        builder.emitCmpRegImm(vV, ApInt(high, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, labelRet);
+        builder.emitLoadRegReg(vI, vV, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(vI, ApInt(0x80, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitCmpRegImm(vI, ApInt(32, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vI, MicroOpBits::B64);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 24, vI, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+// Past `a < b` jumping away, `a - b` cannot borrow: its borrow test never jumps.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBorrowImpliedByEarlierCompare)
+{
+    MicroBuilder builder(ctx);
+    emitGuardedSubtraction(builder, MicroCond::Below);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return countConditionalJumps(builder) == 1 ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// Past `a > b` jumping away, `a - b` still borrows when `a < b`: the borrow test stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBorrowNotImplied)
+{
+    MicroBuilder builder(ctx);
+    emitGuardedSubtraction(builder, MicroCond::Above);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return countConditionalJumps(builder) == 2 ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// `v >= 0x80 and v <= 0x9F` keeps `v - 0x80` below 32: the index test never jumps.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBoundImpliedThroughOffset)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitOffsetIndex(builder, 0x9F);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// `v >= 0x80 and v <= 0xA0` lets `v - 0x80` reach 32: the index test stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBoundNotImpliedThroughOffset)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitOffsetIndex(builder, 0xA0);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // load 0 ; cmp 0 ; je Then -> keep only taken path.
 SWC_TEST_BEGIN(BranchSimplify_FoldsKnownTrueBranch)
 {

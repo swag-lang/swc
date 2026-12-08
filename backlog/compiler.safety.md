@@ -308,10 +308,19 @@ is the current scorecard.
   frame slot is one cell however its address was taken. This
   closes the `if values.count <= index` case the contract used to miss. Shapes covered by
   [proven.swg](../bin/unittests/sanity/proven.swg): an early return on a short count, a count
-  opening a chain of `and`, a count as the first link of a chain of `or`. Measured on
-  `std/core` built `release-safe`: `bound-check` 1,305 to 1,263. The gain is small because a
-  call ends the walk, and in a guarded build nearly every statement between a test and an
-  access calls the value-borrow runtime.
+  opening a chain of `and`, a count as the first link of a chain of `or`.
+- Value proofs: facts are matched by value, through the copies that carry it, so a test and
+  the operation it guards may read two copies. A subtraction is read as the compare whose
+  flags it sets, so the overflow guard of `a - b` is decided by an earlier `a < b`, including
+  the second link of `x > m or y > m - x`. Facts on one value from several links are
+  intersected (`v >= 0x80 and v <= 0x9F`), and a value tested against a constant is also
+  read through a constant offset and through a widening, so `table[v - 0x80]` is in range.
+  A slice to the end no longer checks the count against itself.
+- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,236 and `overflow`
+  4,109 to 3,972 across the count and value proofs (the end figure includes the master of
+  2026-12-08). The rest needs facts that survive a call: in a guarded build nearly every
+  statement between a test and an access calls the value-borrow runtime, and a field read
+  again after a call is a new value.
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not

@@ -780,6 +780,44 @@ namespace
         return false;
     }
 
+    // The values both sets hold.
+    ValueIntervals intersectValues(const ValueIntervals& lhs, const ValueIntervals& rhs)
+    {
+        ValueIntervals out;
+        for (const auto& [lhsLo, lhsHi] : lhs)
+        {
+            for (const auto& [rhsLo, rhsHi] : rhs)
+            {
+                const uint64_t lo = std::max(lhsLo, rhsLo);
+                const uint64_t hi = std::min(lhsHi, rhsHi);
+                if (lo <= hi)
+                    out.push_back({lo, hi});
+            }
+        }
+
+        return out;
+    }
+
+    // The set `{v + delta}` for every `v` of `values`, wrapping as the register does.
+    ValueIntervals shiftValues(const ValueIntervals& values, const uint64_t delta, const uint64_t mask)
+    {
+        ValueIntervals out;
+        for (const auto& [lo, hi] : values)
+        {
+            const uint64_t shiftedLo = (lo + delta) & mask;
+            const uint64_t shiftedHi = (hi + delta) & mask;
+            if (shiftedLo <= shiftedHi)
+                out.push_back({shiftedLo, shiftedHi});
+            else
+            {
+                out.push_back({shiftedLo, mask});
+                out.push_back({0, shiftedHi});
+            }
+        }
+
+        return out;
+    }
+
     // How 'a' can stand against 'b' when `cmp a, b ; j<cond>` jumps, as K_ORDER_* bits.
     // The strict orders of the unsigned conditions and of the signed ones are different
     // facts, so a set also says which order it speaks of; equality belongs to both.
@@ -933,15 +971,51 @@ namespace
         }
 
         // `cmp R, imm` or `cmp R, R2` right before the jump at `jumpOrdinal`; `outOther` is
-        // valid for the second form only.
-        const auto compareBefore = [&](const uint32_t jumpOrdinal, MicroReg& outReg, MicroReg& outOther, MicroOpBits& outBits, uint64_t& outImm) {
+        // valid for the second form only. A subtraction sets the flags its compare would, from
+        // the values its operands held before it: an overflow guard on `a - b` is the test
+        // `a < b`, and the values compared are the ones reaching the subtraction.
+        //
+        // `outCompareOrdinal` is where the compare is. With `allowKeptBoolean`, a boolean kept
+        // for later (`setcc`, then copies of it) may sit between the compare and the jump: it
+        // leaves the flags alone. A fact read that way is matched by value, at the compare.
+        const auto compareBefore = [&](const uint32_t jumpOrdinal, MicroReg& outReg, MicroReg& outOther, MicroOpBits& outBits, uint64_t& outImm, uint32_t& outCompareOrdinal, const bool allowKeptBoolean) {
             if (!jumpOrdinal)
                 return false;
-            const MicroInstr* cmp = storage.ptr(layout.order[jumpOrdinal - 1]);
+            uint32_t at = jumpOrdinal - 1;
+            while (allowKeptBoolean && at)
+            {
+                const MicroInstr* kept = storage.ptr(layout.order[at]);
+                if (!kept || (kept->op != MicroInstrOpcode::SetCondReg && kept->op != MicroInstrOpcode::LoadRegReg) || jumpOrdinal - at > 4)
+                    break;
+                --at;
+            }
+
+            outCompareOrdinal     = at;
+            const MicroInstr* cmp = storage.ptr(layout.order[at]);
             if (!cmp)
                 return false;
             const MicroInstrOperand* cmpOps = cmp->ops(operands);
             outOther                        = MicroReg::invalid();
+            if (cmp->op == MicroInstrOpcode::OpBinaryRegReg)
+            {
+                if (cmpOps[3].microOp != MicroOp::Subtract || !cmpOps[0].reg.isVirtualInt() || !cmpOps[1].reg.isVirtualInt())
+                    return false;
+                outReg   = cmpOps[0].reg;
+                outOther = cmpOps[1].reg;
+                outBits  = cmpOps[2].opBits;
+                return getNumBits(outBits) != 0;
+            }
+
+            if (cmp->op == MicroInstrOpcode::OpBinaryRegImm)
+            {
+                if (cmpOps[2].microOp != MicroOp::Subtract || !cmpOps[0].reg.isVirtualInt() || cmpOps[3].hasWideImmediateValue())
+                    return false;
+                outReg  = cmpOps[0].reg;
+                outBits = cmpOps[1].opBits;
+                outImm  = cmpOps[3].valueU64;
+                return getNumBits(outBits) != 0;
+            }
+
             if (cmp->op == MicroInstrOpcode::CmpRegReg)
             {
                 if (!cmpOps[0].reg.isVirtualInt() || !cmpOps[1].reg.isVirtualInt())
@@ -1050,6 +1124,25 @@ namespace
             return false;
         };
 
+        // The value `reg` holds before `atRef`, seen through the copies that carry it: a test
+        // and the operation it guards often read two copies of one value.
+        const auto rootValue = [&](const MicroReg reg, const MicroInstrRef atRef, const MicroOpBits bits) {
+            uint32_t valueId = ssaState.reachingValueId(reg, atRef);
+            for (uint32_t depth = 0; depth < 8 && valueId != MicroSsaState::K_INVALID_VALUE; ++depth)
+            {
+                const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+                const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                if (!def || def->op != MicroInstrOpcode::LoadRegReg)
+                    break;
+                const MicroInstrOperand* defOps = def->ops(operands);
+                if (!defOps[1].reg.isVirtualInt() || getNumBits(defOps[2].opBits) < getNumBits(bits))
+                    break;
+                valueId = ssaState.reachingValueId(defOps[1].reg, info->instRef);
+            }
+
+            return valueId;
+        };
+
         const auto fallsIntoLabel = [&](const uint32_t labelOrdinal) {
             if (!labelOrdinal)
                 return true;
@@ -1077,23 +1170,82 @@ namespace
         using MicroOptimizationLimits::BranchSimplify::K_MAX_WALK;
         for (const ConditionalJump& candidate : conditionalJumps)
         {
-            const uint32_t ordinal = candidate.ordinal;
-            MicroReg       reg     = MicroReg::invalid();
-            MicroReg       other   = MicroReg::invalid();
-            MicroOpBits    bits    = MicroOpBits::Zero;
-            uint64_t       imm     = 0;
-            if (!compareBefore(ordinal, reg, other, bits, imm))
+            const uint32_t ordinal        = candidate.ordinal;
+            MicroReg       reg            = MicroReg::invalid();
+            MicroReg       other          = MicroReg::invalid();
+            MicroOpBits    bits           = MicroOpBits::Zero;
+            uint64_t       imm            = 0;
+            uint32_t       compareOrdinal = 0;
+            if (!compareBefore(ordinal, reg, other, bits, imm, compareOrdinal, false))
                 continue;
             ValueIntervals tested;
             TakenOrders    testedOrders;
             if (other.isValid() ? !tryGetTakenOrders(testedOrders, candidate.condition) : !tryGetTakenValues(tested, candidate.condition, imm, bits))
                 continue;
-            const uint32_t valueId = ssaState.reachingValueId(reg, layout.order[ordinal - 1]);
+            const uint32_t valueId = rootValue(reg, layout.order[ordinal - 1], bits);
             if (valueId == MicroSsaState::K_INVALID_VALUE)
                 continue;
-            const uint32_t otherValueId = other.isValid() ? ssaState.reachingValueId(other, layout.order[ordinal - 1]) : MicroSsaState::K_INVALID_VALUE;
+            const uint32_t otherValueId = other.isValid() ? rootValue(other, layout.order[ordinal - 1], bits) : MicroSsaState::K_INVALID_VALUE;
             if (other.isValid() && otherValueId == MicroSsaState::K_INVALID_VALUE)
                 continue;
+
+            // A register compared with itself is equal to itself: a slice to the end checks
+            // its end against the count it was just given.
+            if (other.isValid() && otherValueId == valueId)
+            {
+                decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = (testedOrders.orders & K_ORDER_EQUAL) != 0});
+                continue;
+            }
+
+            // A test against a constant can also be read on the values the tested one was
+            // computed from: through a constant offset, `table[v - 0x80]` after
+            // `v >= 0x80 and v <= 0x9F`, and through a widening, an index extended from a narrow
+            // value. Each reading keeps its own facts; the first is the value itself.
+            struct ValueView
+            {
+                uint32_t       valueId = MicroSsaState::K_INVALID_VALUE;
+                MicroOpBits    bits    = MicroOpBits::Zero;
+                ValueIntervals tested;
+                ValueIntervals known;
+                bool           knownAny = false;
+            };
+            SmallVector<ValueView, 4> views;
+            if (!other.isValid())
+            {
+                views.push_back({.valueId = valueId, .bits = bits, .tested = tested});
+                for (uint32_t depth = 0; depth < 3; ++depth)
+                {
+                    const ValueView                 last = views.back();
+                    const MicroSsaState::ValueInfo* info = ssaState.valueInfo(last.valueId);
+                    const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                    if (def && def->op == MicroInstrOpcode::LoadZeroExtRegReg)
+                    {
+                        const MicroInstrOperand* extOps = def->ops(operands);
+                        if (extOps[2].opBits != last.bits || !extOps[1].reg.isVirtualInt() || getNumBits(extOps[3].opBits) >= getNumBits(last.bits))
+                            break;
+                        const MicroOpBits narrowBits    = extOps[3].opBits;
+                        const uint32_t    sourceValueId = rootValue(extOps[1].reg, info->instRef, narrowBits);
+                        if (sourceValueId == MicroSsaState::K_INVALID_VALUE)
+                            break;
+                        views.push_back({.valueId = sourceValueId, .bits = narrowBits, .tested = intersectValues(last.tested, ValueIntervals{{0, getBitsMask(narrowBits)}})});
+                        continue;
+                    }
+
+                    if (!def || def->op != MicroInstrOpcode::OpBinaryRegImm)
+                        break;
+                    const MicroInstrOperand* defOps = def->ops(operands);
+                    const MicroOp            op     = defOps[2].microOp;
+                    if ((op != MicroOp::Add && op != MicroOp::Subtract) || defOps[1].opBits != last.bits || defOps[3].hasWideImmediateValue() || !defOps[0].reg.isVirtualInt())
+                        break;
+                    const uint32_t sourceValueId = rootValue(defOps[0].reg, info->instRef, last.bits);
+                    if (sourceValueId == MicroSsaState::K_INVALID_VALUE)
+                        break;
+                    // `t = s + k` is in `tested` exactly when `s` is in `tested - k`.
+                    const uint64_t mask  = getBitsMask(last.bits);
+                    const uint64_t delta = op == MicroOp::Add ? (0 - defOps[3].valueU64) & mask : defOps[3].valueU64 & mask;
+                    views.push_back({.valueId = sourceValueId, .bits = last.bits, .tested = shiftValues(last.tested, delta, mask)});
+                }
+            }
 
             // Most backward walks remain in straight-line code. Clear the
             // retained cycle detector only when a label is encountered.
@@ -1101,13 +1253,34 @@ namespace
             int64_t at                 = static_cast<int64_t>(ordinal) - 2;
             bool    decided            = false;
             bool    taken              = false;
-            // Set once the walk has climbed above the load that defines the register:
-            // from there the tested value is the cell it was read from.
+            // What every fact met so far says of a value tested against a constant: facts
+            // from several links (`v >= lo and v <= hi`) decide together what none decides alone.
+            const auto learn = [&](ValueView& view, const ValueIntervals& known) {
+                view.known    = view.knownAny ? intersectValues(view.known, known) : known;
+                view.knownAny = true;
+                if (areValuesCovered(view.known, view.tested))
+                {
+                    decided = true;
+                    taken   = true;
+                }
+                else if (!doValuesMeet(view.known, view.tested))
+                {
+                    decided = true;
+                    taken   = false;
+                }
+            };
+            // Set once the walk has climbed above the load that defines a tested value:
+            // from there that value is the cell it was read from.
             MicroReg cellBase        = MicroReg::invalid();
             uint32_t cellBaseValueId = MicroSsaState::K_INVALID_VALUE;
-            // In a compare of two registers, the one the cell stands for.
-            MicroReg cellReg    = MicroReg::invalid();
-            uint64_t cellOffset = 0;
+            // In a compare of two registers, whether the cell stands for the first.
+            bool     cellIsFirst = true;
+            uint64_t cellOffset  = 0;
+            // The instructions that define the two tested values.
+            const MicroSsaState::ValueInfo* firstInfo  = ssaState.valueInfo(valueId);
+            const MicroSsaState::ValueInfo* secondInfo = other.isValid() ? ssaState.valueInfo(otherValueId) : nullptr;
+            const MicroInstrRef             firstDef   = firstInfo && !firstInfo->isPhi() ? firstInfo->instRef : MicroInstrRef::invalid();
+            const MicroInstrRef             secondDef  = secondInfo && !secondInfo->isPhi() ? secondInfo->instRef : MicroInstrRef::invalid();
             for (uint32_t step = 0; at >= 0 && step < K_MAX_WALK && !decided; ++step)
             {
                 const uint32_t    current  = static_cast<uint32_t>(at);
@@ -1160,41 +1333,40 @@ namespace
                     if (inst->op == MicroInstrOpcode::Ret || inst->op == MicroInstrOpcode::Trap || inst->op == MicroInstrOpcode::JumpReg ||
                         inst->op == MicroInstrOpcode::JumpTableData)
                         break;
-                    // Above a write of the register, the facts speak of an older value.
-                    const MicroInstrUseDef* useDef = ssaState.instrUseDef(layout.order[current]);
-                    if (!useDef)
-                        break;
+                    // Facts are matched by value, so a write of a register on the way only
+                    // matters where it defines a tested value: above it, that value is gone,
+                    // unless it was read from memory and the cell can stand for it.
+                    const MicroInstrRef currentRef = layout.order[current];
                     if (cellBase.isValid())
                     {
                         const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
                         if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
                             break;
-                        if (std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
+                        const MicroInstrUseDef* useDef = ssaState.instrUseDef(currentRef);
+                        if (!useDef || std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
                             break;
-                        // The register still compared by name must keep its value too.
-                        if (other.isValid() && std::ranges::find(useDef->defs, cellReg == reg ? other : reg) != useDef->defs.end())
+                        if (currentRef == (cellIsFirst ? secondDef : firstDef))
                             break;
                         --at;
                         continue;
                     }
 
-                    const bool definesReg   = std::ranges::find(useDef->defs, reg) != useDef->defs.end();
-                    const bool definesOther = other.isValid() && std::ranges::find(useDef->defs, other) != useDef->defs.end();
-                    if (definesReg || definesOther)
+                    const bool definesFirst  = currentRef == firstDef;
+                    const bool definesSecond = other.isValid() && currentRef == secondDef;
+                    // Above any other definition, facts can still speak of the values it was
+                    // computed from, which the views follow.
+                    if ((definesFirst || definesSecond) && definesFirst != definesSecond && inst->op == MicroInstrOpcode::LoadRegMem)
                     {
-                        if (definesReg == definesOther || inst->op != MicroInstrOpcode::LoadRegMem)
-                            break;
-                        const MicroReg           loaded  = definesReg ? reg : other;
                         const MicroInstrOperand* loadOps = inst->ops(operands);
-                        if (loadOps[0].reg != loaded || loadOps[1].reg == reg || loadOps[1].reg == other || loadOps[2].opBits != bits)
+                        if (getNumBits(loadOps[2].opBits) < getNumBits(bits))
                             break;
-                        if (!resolveCell(loadOps[1].reg, loadOps[3].valueU64, layout.order[current], cellBase, cellOffset, cellBaseValueId))
+                        if (!resolveCell(loadOps[1].reg, loadOps[3].valueU64, currentRef, cellBase, cellOffset, cellBaseValueId))
                         {
                             cellBase = MicroReg::invalid();
                             break;
                         }
 
-                        cellReg = loaded;
+                        cellIsFirst = definesFirst;
                         --at;
                         continue;
                     }
@@ -1227,15 +1399,14 @@ namespace
                     if (other.isValid())
                     {
                         // The fact reads `cell ? named`; the test reads `reg ? other`.
-                        const MicroReg named = cellReg == reg ? other : reg;
-                        if (factOther != named || ssaState.reachingValueId(named, factRef) != (cellReg == reg ? otherValueId : valueId))
+                        if (rootValue(factOther, factRef, bits) != (cellIsFirst ? otherValueId : valueId))
                             continue;
                         TakenOrders known;
                         if (!tryGetTakenOrders(known, factCond))
                             continue;
                         if (known.order != CompareOrder::Either && testedOrders.order != CompareOrder::Either && known.order != testedOrders.order)
                             continue;
-                        const uint8_t knownOrders = cellReg == reg ? known.orders : swappedOrders(known.orders);
+                        const uint8_t knownOrders = cellIsFirst ? known.orders : swappedOrders(known.orders);
                         if (!(knownOrders & ~testedOrders.orders))
                         {
                             decided = true;
@@ -1253,29 +1424,23 @@ namespace
                     if (!tryGetTakenValues(known, factCond, factImm, factBits) || known.empty())
                         continue;
 
-                    if (areValuesCovered(known, tested))
-                    {
-                        decided = true;
-                        taken   = true;
-                    }
-                    else if (!doValuesMeet(known, tested))
-                    {
-                        decided = true;
-                        taken   = false;
-                    }
+                    learn(views.front(), known);
                     continue;
                 }
 
-                if (!compareBefore(factJump, factReg, factOther, factBits, factImm) || factBits != bits || factOther.isValid() != other.isValid())
+                uint32_t factCompare = 0;
+                if (!compareBefore(factJump, factReg, factOther, factBits, factImm, factCompare, true) || factOther.isValid() != other.isValid())
+                    continue;
+                if (other.isValid() && factBits != bits)
                     continue;
 
                 if (other.isValid())
                 {
                     // The earlier compare may name the same two values the other way around.
-                    const bool swapped = factReg == other && factOther == reg;
-                    if (!swapped && (factReg != reg || factOther != other))
-                        continue;
-                    if (ssaState.reachingValueId(reg, layout.order[factJump - 1]) != valueId || ssaState.reachingValueId(other, layout.order[factJump - 1]) != otherValueId)
+                    const uint32_t factFirst  = rootValue(factReg, layout.order[factCompare], bits);
+                    const uint32_t factSecond = rootValue(factOther, layout.order[factCompare], bits);
+                    const bool     swapped    = factFirst == otherValueId && factSecond == valueId;
+                    if (!swapped && (factFirst != valueId || factSecond != otherValueId))
                         continue;
                     TakenOrders known;
                     if (!tryGetTakenOrders(known, factCond))
@@ -1296,24 +1461,15 @@ namespace
                     continue;
                 }
 
-                if (factReg != reg)
-                    continue;
-                const uint32_t factValueId = ssaState.reachingValueId(factReg, layout.order[factJump - 1]);
-                if (factValueId != valueId)
-                    continue;
-                ValueIntervals known;
-                if (!tryGetTakenValues(known, factCond, factImm, factBits) || known.empty())
-                    continue;
+                for (ValueView& view : views)
+                {
+                    if (decided || factBits != view.bits || rootValue(factReg, layout.order[factCompare], view.bits) != view.valueId)
+                        continue;
+                    ValueIntervals known;
+                    if (!tryGetTakenValues(known, factCond, factImm, factBits) || known.empty())
+                        continue;
 
-                if (areValuesCovered(known, tested))
-                {
-                    decided = true;
-                    taken   = true;
-                }
-                else if (!doValuesMeet(known, tested))
-                {
-                    decided = true;
-                    taken   = false;
+                    learn(view, known);
                 }
             }
 
@@ -1342,7 +1498,9 @@ namespace
                 jumpOps[0].cpuCond = MicroCond::Unconditional;
                 changed            = true;
             }
-            if (compareDies)
+            // A subtraction that stood for the compare still produces its difference.
+            const MicroInstr* compare = storage.ptr(decision.compareRef);
+            if (compareDies && compare && (compare->op == MicroInstrOpcode::CmpRegImm || compare->op == MicroInstrOpcode::CmpRegReg))
                 storage.erase(decision.compareRef);
         }
 

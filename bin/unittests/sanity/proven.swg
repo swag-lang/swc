@@ -229,3 +229,145 @@ impl ProvenReader
     reader.data = [0xEF_u8, 0xBB]
     Swag.require(not reader.startsWithMark())
 }
+
+// A slice to the end checks its end against the count it was given: the same value.
+#[Swag.Proven(.BoundCheck)]
+func provenSliceRest(values: [..] const u8, offset: u64)->u64
+{
+    if offset >= values.count
+    {
+        return 0
+    }
+
+    return values[offset to].count
+}
+
+// A subtraction guarded by a test of its two operands cannot wrap, whether the test returns
+// early, compares with a constant, or is the first link of a chain of 'or'.
+#[Swag.Proven(.Overflow)]
+func provenDifference(a, b: u64)->u64
+{
+    if a < b
+    {
+        return 0
+    }
+
+    return a - b
+}
+
+#[Swag.Proven(.Overflow)]
+func provenOffset(value: u32)->u32
+{
+    if value < 0x10000
+    {
+        return 0
+    }
+
+    return value - 0x10000
+}
+
+#[Swag.Proven(.Overflow)]
+func provenRoom(count, extra, limit: u64)->bool
+{
+    return count > limit or extra > limit - count
+}
+
+#test
+{
+    Swag.require(provenSliceRest([1_u8, 2, 3], 1) == 2)
+    Swag.require(provenSliceRest([1_u8, 2, 3], 3) == 0)
+    Swag.require(provenDifference(5, 3) == 2)
+    Swag.require(provenDifference(3, 5) == 0)
+    Swag.require(provenOffset(0x10001) == 1)
+    Swag.require(provenOffset(5) == 0)
+    Swag.require(not provenRoom(1, 2, 4))
+    Swag.require(provenRoom(1, 4, 4))
+    Swag.require(provenRoom(5, 0, 4))
+}
+
+// The test is on another pair than the one subtracted.
+#[Swag.Proven(.Overflow)]
+func unprovenDifference(a, b, c: u64)->u64
+{
+    if a < c
+    {
+        return 0
+    }
+
+    return a - b     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+// The test allows the subtraction to go one below zero.
+#[Swag.Proven(.Overflow)]
+func unprovenOffset(value: u32)->u32
+{
+    if value < 0xFFFF
+    {
+        return 0
+    }
+
+    return value - 0x10000     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(unprovenDifference(5, 3, 1) == 2)
+}
+
+#test
+{
+    Swag.require(unprovenOffset(0x10001) == 1)
+}
+
+// Two tests of one value bound it together, and an index offset from it, or widened from a
+// narrower type, is read through it.
+#[Swag.Proven(.BoundCheck | .Overflow)]
+func provenOffsetIndex(value: u64)->u8
+{
+    const Table: [4] u8 = [1, 2, 3, 4]
+    if value >= 0x80 and value <= 0x83
+    {
+        return Table[value - 0x80]
+    }
+
+    return 0
+}
+
+#[Swag.Proven(.BoundCheck | .Overflow)]
+func provenNarrowIndex(value: u8)->u8
+{
+    const Table: [4] u8 = [1, 2, 3, 4]
+    if value >= 0x80 and value <= 0x83
+    {
+        return Table[value - 0x80]
+    }
+
+    return 0
+}
+
+#test
+{
+    Swag.require(provenOffsetIndex(0x81) == 2)
+    Swag.require(provenOffsetIndex(0x84) == 0)
+    Swag.require(provenNarrowIndex(0x83) == 4)
+    Swag.require(provenNarrowIndex(0x7F) == 0)
+}
+
+// The range admits one value past the table.
+#[Swag.Proven(.BoundCheck)]
+func unprovenOffsetIndex(value: u64)->u8
+{
+    const Table: [4] u8 = [1, 2, 3, 4]
+    if value >= 0x80 and value <= 0x84
+    {
+        return Table[value - 0x80]     // swc-expected-error {{sanity_err_unproven_guard}}
+    }
+
+    return 0
+}
+
+#test
+{
+    Swag.require(unprovenOffsetIndex(0x81) == 2)
+}
+

@@ -1427,44 +1427,67 @@ SWC_TEST_END()
 
 // A header whose test jumps into the body and falls through to the exit, the
 // layout of `if n < 2 { return n }` once a recursion runs as a loop. The back
-// edge repeats the test and takes the same jump to the body; leaving the loop
-// jumps to the exit behind the original test.
+// edge repeats the test and takes the same jump to the body. An exit ending in
+// a return moves behind the back edge, where the inverted header test reaches
+// it; an exit that falls into the body stays, and the back edge jumps to it.
 SWC_TEST_BEGIN(PostRALoopRotate_RotatesTestThatEntersBody)
 {
     constexpr MicroReg n     = MicroReg::intReg(1);
     constexpr MicroReg saved = MicroReg::intReg(12);
-    MicroBuilder       builder(ctx);
-    const auto         top  = builder.createLabel();
-    const auto         body = builder.createLabel();
-    builder.placeLabel(top);
-    builder.emitLoadRegReg(saved, n, MicroOpBits::B64);
-    builder.emitCmpRegImm(n, ApInt(2, 64), MicroOpBits::B64);
-    builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, body);
-    const auto exitRef = builder.instructions().lastInstructionRef();
-    builder.emitRet();
-    builder.placeLabel(body);
-    builder.emitLoadAddressRegMem(n, saved, static_cast<uint64_t>(-1), MicroOpBits::B64);
-    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
-    const auto backRef = builder.instructions().lastInstructionRef();
+    for (const bool exitReturns : {true, false})
+    {
+        MicroBuilder builder(ctx);
+        const auto   top  = builder.createLabel();
+        const auto   body = builder.createLabel();
+        builder.placeLabel(top);
+        builder.emitLoadRegReg(saved, n, MicroOpBits::B64);
+        builder.emitCmpRegImm(n, ApInt(2, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, body);
+        const auto headerRef = builder.instructions().lastInstructionRef();
+        if (exitReturns)
+            builder.emitRet();
+        else
+            builder.emitLoadRegImm(saved, ApInt(7, 64), MicroOpBits::B64);
+        const auto exitRef = builder.instructions().lastInstructionRef();
+        builder.placeLabel(body);
+        builder.emitLoadAddressRegMem(n, saved, static_cast<uint64_t>(-1), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
+        const auto backRef = builder.instructions().lastInstructionRef();
 
-    SWC_RESULT(runSingleRound(builder));
-    const auto* back = builder.instructions().ptr(backRef);
-    if (!back || back->op != MicroInstrOpcode::JumpCond)
-        return Result::Error;
-    const auto* backOps = back->ops(builder.operands());
-    if (backOps[0].cpuCond != MicroCond::GreaterOrEqual || backOps[2].valueU64 != body.get() ||
-        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 2 ||
-        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 2)
-        return Result::Error;
+        SWC_RESULT(runSingleRound(builder));
+        const auto* back = builder.instructions().ptr(backRef);
+        if (!back || back->op != MicroInstrOpcode::JumpCond)
+            return Result::Error;
+        const auto* backOps = back->ops(builder.operands());
+        if (backOps[0].cpuCond != MicroCond::GreaterOrEqual || backOps[2].valueU64 != body.get() ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 2 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 2)
+            return Result::Error;
 
-    // The listing ends with a jump to a label opened right behind the header test.
-    const auto* leave = builder.instructions().ptr(builder.instructions().lastInstructionRef());
-    const auto* label = builder.instructions().ptr(builder.instructions().findNextInstructionRef(exitRef));
-    if (!leave || leave->op != MicroInstrOpcode::JumpCond || !label || label->op != MicroInstrOpcode::Label)
-        return Result::Error;
-    const auto* leaveOps = leave->ops(builder.operands());
-    if (leaveOps[0].cpuCond != MicroCond::Unconditional || leaveOps[2].valueU64 != label->ops(builder.operands())[0].valueU64)
-        return Result::Error;
+        // A fresh label opens the exit, right in front of it.
+        const auto* exitLabel = builder.instructions().ptr(builder.instructions().findPreviousInstructionRef(exitRef));
+        if (!exitLabel || exitLabel->op != MicroInstrOpcode::Label)
+            return Result::Error;
+        const uint64_t exitId    = exitLabel->ops(builder.operands())[0].valueU64;
+        const auto*    header    = builder.instructions().ptr(headerRef);
+        const auto*    headerOps = header->ops(builder.operands());
+        if (exitReturns)
+        {
+            // Back edge, exit label, return: the listing ends with the moved exit.
+            if (builder.instructions().lastInstructionRef() != exitRef ||
+                builder.instructions().findNextInstructionRef(backRef) != builder.instructions().findPreviousInstructionRef(exitRef) ||
+                headerOps[0].cpuCond != MicroCond::Less || headerOps[2].valueU64 != exitId)
+                return Result::Error;
+        }
+        else
+        {
+            const auto* leave = builder.instructions().ptr(builder.instructions().lastInstructionRef());
+            if (!leave || leave->op != MicroInstrOpcode::JumpCond || leave->ops(builder.operands())[0].cpuCond != MicroCond::Unconditional ||
+                leave->ops(builder.operands())[2].valueU64 != exitId || headerOps[0].cpuCond != MicroCond::GreaterOrEqual ||
+                headerOps[2].valueU64 != body.get())
+                return Result::Error;
+        }
+    }
     return Result::Continue;
 }
 SWC_TEST_END()

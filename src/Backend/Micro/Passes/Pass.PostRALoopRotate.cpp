@@ -3,6 +3,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -65,6 +66,13 @@ namespace
     {
         return isDuplicableConnector(inst) || inst.op == MicroInstrOpcode::LoadAmcRegMem ||
                inst.op == MicroInstrOpcode::LoadAddrRegMem || inst.op == MicroInstrOpcode::LoadAddrAmcRegMem;
+    }
+
+    // Nothing executes the bytes right after this instruction.
+    bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::Trap ||
+               MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
     }
 
     // A header carrying more than this around its compare is not worth
@@ -1095,6 +1103,11 @@ namespace
         // to a fresh label at the exit.
         bool          entersBody   = false;
         uint32_t      bodyLabelId  = 0;
+        // The exit run [bodyFirstRef, lastExitRef] ends in a return or a jump: it moves behind
+        // the back edge, the header test inverts to it, and no jump is added.
+        bool          movesExit    = false;
+        MicroInstrRef lastExitRef  = MicroInstrRef::invalid();
+        MicroCond     exitCond     = MicroCond::Unconditional;
     };
 
     // Put a short loop step on the fall-through path of a two-way comparison:
@@ -1683,17 +1696,26 @@ namespace
                 // `H: test; jcc B; exit...; B: body; jmp H`, the layout of a loop whose
                 // exit is the `then` branch of its test (`if n < 2 { return n }` in a
                 // recursion turned into a loop). The back edge repeats the test and
-                // takes the same jump to the body; only leaving the loop pays the
-                // added jump to the exit.
-                bool bodyInside = false;
-                for (uint32_t inside = testEnd + 2; inside < backOrdinal && !bodyInside; ++inside)
+                // takes the same jump to the body. An exit run ending in a return or a
+                // jump moves behind the back edge; any other exit costs one added jump
+                // on leaving the loop.
+                uint32_t bodyOrdinal = 0;
+                for (uint32_t inside = testEnd + 2; inside < backOrdinal && !bodyOrdinal; ++inside)
                 {
                     const MicroInstr* insideInst = storage.ptr(order[inside]);
                     uint32_t          insideId   = 0;
-                    bodyInside = insideInst && tryGetLabelId(insideId, *insideInst, insideInst->ops(operands)) && insideId == exitLabelId;
+                    if (insideInst && tryGetLabelId(insideId, *insideInst, insideInst->ops(operands)) && insideId == exitLabelId)
+                        bodyOrdinal = inside;
                 }
-                if (!bodyInside)
+                if (!bodyOrdinal)
                     continue;
+
+                // An exit run that nothing falls out of can sit behind the back edge
+                // instead: the header test then jumps to it and falls into the body.
+                const MicroInstr* lastExit  = storage.ptr(order[bodyOrdinal - 1]);
+                MicroCond         exitCond  = MicroCond::Unconditional;
+                const bool        movesExit = lastExit && endsFallThrough(*lastExit, lastExit->ops(operands)) &&
+                                       MicroPassHelpers::invertLayoutBranchCondition(exitCond, cond);
                 rotations.push_back({.testBegin    = testBegin,
                                      .testEnd      = testEnd,
                                      .jccRef       = jccRef,
@@ -1701,7 +1723,10 @@ namespace
                                      .backRef      = backRef,
                                      .inverted     = cond,
                                      .entersBody   = true,
-                                     .bodyLabelId  = exitLabelId});
+                                     .bodyLabelId  = exitLabelId,
+                                     .movesExit    = movesExit,
+                                     .lastExitRef  = order[bodyOrdinal - 1],
+                                     .exitCond     = exitCond});
                 continue;
             }
 
@@ -1791,7 +1816,32 @@ namespace
             backOps[1]          = jccOpBits;
             backOps[2].valueU64 = bodyLabelId;
 
-            if (rotation.entersBody)
+            if (rotation.movesExit)
+            {
+                // The exit run, from its fresh label, follows the back edge.
+                SmallVector<MicroInstrRef, 16> run;
+                for (MicroInstrRef ref = storage.findPreviousInstructionRef(rotation.bodyFirstRef);; ref = storage.findNextInstructionRef(ref))
+                {
+                    run.push_back(ref);
+                    if (ref == rotation.lastExitRef)
+                        break;
+                }
+                const MicroInstrRef afterBack = storage.findNextInstructionRef(rotation.backRef);
+                if (afterBack.isValid())
+                {
+                    for (const MicroInstrRef ref : run)
+                        storage.moveBefore(ref, afterBack);
+                }
+                else
+                {
+                    storage.moveRangeToEnd(run.front(), run.back());
+                }
+
+                MicroInstrOperand* headerOps = storage.ptr(rotation.jccRef)->ops(operands);
+                headerOps[0].cpuCond         = rotation.exitCond;
+                headerOps[2].valueU64        = freshLabelId;
+            }
+            else if (rotation.entersBody)
             {
                 MicroInstrOperand leave[3] = {};
                 leave[0].cpuCond           = MicroCond::Unconditional;

@@ -3,11 +3,17 @@
 
 using Core
 
-// One XML attribute, with its entity references resolved.
+// Ordinary names and values borrow the source. Only entity expansion owns text.
 struct Attribute
 {
-    name:  String
-    value: String
+    name:    string = ""
+    raw:     string = ""
+    decoded: String
+}
+
+impl Attribute
+{
+    mtd const value()->string => .raw.count ? .raw : .decoded.toString()
 }
 
 enum TokenKind
@@ -20,15 +26,25 @@ enum TokenKind
 // A bounded XML token. Empty elements have no separate end token.
 struct Token
 {
-    kind:       TokenKind
-    name:       String
+    kind:  TokenKind
+    name:  String
+    text:  String
+    empty: bool
+
     attributes: Array!{Attribute}
-    text:       String
-    empty:      bool
 }
 
 impl Token
 {
+    private mtd clear()
+    {
+        .kind = .Start
+        .name.clear()
+        .text.clear()
+        .empty = false
+        .attributes.clear()
+    }
+
     // Matches a qualified element name by its local part.
     mtd const isElement(name: string)->bool
     {
@@ -42,29 +58,30 @@ impl Token
         return cast(string, source[start to ]) == name
     }
 
-    // Returns one attribute by its qualified or local name.
+    // Returns one attribute by its qualified or local name. The view borrows the token or
+    // its scanner's source.
     mtd const attribute(name: string)->maybe string
     {
         for ref item in .attributes
         {
             if item.name == name
             {
-                return item.value
+                return item.value()
             }
         }
 
         for ref item in .attributes
         {
-            let source = item.name.toSlice()
+            let source = item.name
             var start  = 0_u64
             for value, index in source where value == ':'_u8
             {
                 start = index + 1
             }
 
-            if cast(string, source[start to ]) == name
+            if source[start to ] == name
             {
-                return item.value
+                return item.value()
             }
         }
 
@@ -121,17 +138,15 @@ private impl Scanner
 
     mtd decode(source: string)->String
     {
-        var result: #returntype
-        var at = 0_u64
+        var at = Slice.findLinear(cast([..] const u8, source), '&'_u8)
+        if at == Swag.U64.Max
+        {
+            return String.from(source)
+        }
+
+        var result: #returntype = source[until at]
         while at < source.count
         {
-            if source[at] != '&'_u8
-            {
-                result += source[at]
-                at     += 1
-                continue
-            }
-
             let start = at + 1
             var end   = start
             while end < source.count and end - start <= 12 and source[end] != ';'_u8
@@ -219,7 +234,10 @@ private impl Scanner
                 result += cast(rune, code)
             }
 
-            at = end + 1
+            let plain = end + 1
+            let next  = Slice.findLinear(cast([..] const u8, source[plain to]), '&'_u8)
+            at     = next == Swag.U64.Max ? source.count : plain + next
+            result += source[plain until at]
         }
 
         return result
@@ -263,7 +281,7 @@ impl Scanner
 
         while .offset < .source.count
         {
-            deref token = {}
+            token.clear()
             if .source[.offset] != '<'_u8
             {
                 let start = .offset
@@ -445,13 +463,23 @@ impl Scanner
                     break
                 }
 
-                let value = .decode(.source[valueStart until .offset])
-                if .damaged
+                let value = .source[valueStart until .offset]
+                var attribute: Attribute
+                attribute.name = .source[attrStart until attrEnd]
+                if Slice.findLinear(cast([..] const u8, value), '&'_u8) != Swag.U64.Max
                 {
-                    return false
+                    attribute.decoded = .decode(value)
+                    if .damaged
+                    {
+                        return false
+                    }
+                }
+                else
+                {
+                    attribute.raw = value
                 }
 
-                token.attributes.add(Attribute{.source[attrStart until attrEnd], value})
+                token.attributes.add(#move attribute)
                 .offset += 1
             }
 

@@ -579,11 +579,11 @@ private func readXmp(bytes: [..] const u8, fields: *Array!{XmpField}, problem: *
             {
                 if attribute.name == "xmlns"
                 {
-                    bindings.add(XmpBinding{{}, String.from(attribute.value), depth})
+                    bindings.add(XmpBinding{{}, String.from(attribute.value()), depth})
                 }
-                else if Utf8.startsWith(attribute.name.toString(), "xmlns:")
+                else if Utf8.startsWith(attribute.name, "xmlns:")
                 {
-                    bindings.add(XmpBinding{String.from(cast(string, attribute.name.toSlice()[6 to])), String.from(attribute.value), depth})
+                    bindings.add(XmpBinding{String.from(attribute.name[6 to]), String.from(attribute.value()), depth})
                 }
             }
 
@@ -599,10 +599,10 @@ private func readXmp(bytes: [..] const u8, fields: *Array!{XmpField}, problem: *
 
             for ref attribute in token.attributes
             {
-                let attributeName = xmpProperty(attribute.name.toString(), bindings.toSlice(), true)
+                let attributeName = xmpProperty(attribute.name, bindings.toSlice(), true)
                 if attributeName.count
                 {
-                    let value = Latin1.trim(attribute.value.toString())
+                    let value = Latin1.trim(attribute.value())
                     if value.count
                     {
                         fields.add(XmpField{attributeName, String.from(value)})

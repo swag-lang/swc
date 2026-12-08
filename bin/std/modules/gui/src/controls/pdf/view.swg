@@ -211,6 +211,7 @@ struct PdfView
     prepareReady:   u32     // Set by the worker when the page holds `preparingScale`; read atomically.
     prepareCancel:  u32     // Asks the worker to stop after the shape it is on; read atomically.
     preparing:      bool
+    raster:         PdfRasterJob
 
     // Publishes what the workers finish. It runs only while one of them owes the view a page.
     pollTimer: maybe *Timer
@@ -691,6 +692,18 @@ internal impl PdfView
         let count    = .pageSizes.count
         let keepFrom = range.first ? range.first - 1 : 0
         let keepTo   = Math.min(range.last + 1, count - 1)
+        if .raster.page and (.raster.page.index < range.first or .raster.page.index > range.last)
+        {
+            if .raster.isDone()
+            {
+                .raster.clear()
+            }
+            else
+            {
+                .raster.cancel()
+            }
+        }
+
         for page in .cache.pages where page!.index < range.first or page.index > range.last
         {
             page.tiles         = {}
@@ -709,7 +722,7 @@ internal impl PdfView
         while true
         {
             .adoptPage()
-            .cache.trim(.app().renderer, keepFrom, keepTo, ResidentPageLimit, ResidentPageBudget)
+            .cache.trim(.app().renderer, keepFrom, keepTo, ResidentPageLimit, ResidentPageBudget, .raster.page)
             if .cache.isLoading()
             {
                 break
@@ -978,6 +991,16 @@ internal impl PdfView
 
             let tiled = devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
 
+            #static if #os == Swag.TargetOs.Windows
+            {
+                if .paintOnWorker(painter, captureSurface, entry, box, visibleBox, scale, wantedFlatten,
+                                  colors.line, background, tiled, range.first == range.last)
+                {
+                    .paintSelection(painter, index, entry, box, scale)
+                    continue
+                }
+            }
+
             // The page's curves are flattened for the scale it is shown at. Raising that is the
             // whole page's work, so the frame asks for what the page holds and lets a worker
             // catch up; the timer publishes the result.
@@ -1218,6 +1241,7 @@ impl IWnd for PdfView
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .raster.stop()
         .stopPrepare()
         .stopZoomPreview()
         .documentText.stop()
@@ -1263,7 +1287,17 @@ impl IWnd for PdfView
 
         .adoptPage()
 
-        if not .preparing and not .cache.isLoading()
+        if .raster.page and .raster.isDone()
+        {
+            .invalidate()
+        }
+        else
+        {
+            .raster.dispatch()
+        }
+
+        if not .preparing and not .cache.isLoading() and
+           (not .raster.page or .raster.isDone())
         {
             .stopPollTimer()
         }
@@ -1624,6 +1658,7 @@ impl PdfView
     // typefaces remain owned by Pixel until module shutdown.
     mtd close()
     {
+        .raster.stop()
         .stopPrepare()
         .stopPollTimer()
         .stopZoomPreview()

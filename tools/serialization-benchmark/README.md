@@ -241,10 +241,12 @@ state seen by the unchanged decoder. This focused profile is separate from the r
 does not rank TagBin against another library.
 
 The long-prefix case isolates key comparison cost. Ten alternating, CPU 2-pinned processes using
-the same synchronized Release compiler measured the original byte loop at a 491 µs median and
-`Memory.compare` at 229 µs for 37,931-byte documents (53.4% faster). The candidate was faster in
-every pair and the document byte count matched. Ordinary 1,000-entry mixed maps remained within
-measurement noise, so the gain applies to long keys with common prefixes.
+the synchronized Release compiler measured the original byte loop at a 466 µs median and
+`Memory.compare` at 201.5 µs for 37,931-byte documents (56.8% faster). The candidate was faster in
+every pair and the document byte count matched. In the same run, ordinary 1,000-entry mixed-map
+encode moved from 251 to 221.5 µs (11.8% faster, candidate faster in eight of ten pairs). The
+text-only map path uses its own comparator. Decode timings are excluded because encoding runs
+first and affects the allocator state seen by the decoder.
 
 A same-compiler check at `a101e292` reserved the known map-entry and sort-index counts before
 filling the encoder's order arrays, and reserved the mixed-key buffer's two-byte-per-key minimum.

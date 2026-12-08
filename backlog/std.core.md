@@ -379,9 +379,11 @@ outcomes owned by `core` together.
   noise. The benchmark round-trips the document and focused TagBin tests pass.
 - Generic map key sorting now delegates the common prefix comparison to `Memory.compare`. The
   tracked long-prefix case uses 1,000 32-byte binary keys with a shared 30-byte prefix in reverse
-  order. Ten CPU-pinned same-compiler Release pairs measured 491 → 229 µs encode (53.4% faster,
-  candidate faster in all ten) for 37,931-byte documents. The ordinary mixed-key map showed no
-  stable change, so the gain is specific to longer keys with shared prefixes.
+  order. Ten CPU-pinned same-compiler Release pairs after the runtime sync measured 466 → 201.5 µs
+  encode (56.8% faster, candidate faster in all ten) for 37,931-byte documents. The standard
+  1,000-entry mixed-key map measured 251 → 221.5 µs (11.8% faster, candidate faster in eight of
+  ten); the largest gain remains on long keys with shared prefixes. The post-sync codec suite
+  passes.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

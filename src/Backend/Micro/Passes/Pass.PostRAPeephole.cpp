@@ -1477,6 +1477,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldUnsignedAverage);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCarryArithmetic);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCarryComparisonSum);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldWidenedCarryArithmetic);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldZeroTestBooleanSum);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryNarrowBitwiseZeroExtensions);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryUseTestForDeadMask);

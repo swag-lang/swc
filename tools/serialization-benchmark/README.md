@@ -219,7 +219,11 @@ reserved `Value` array with constructing and moving a temporary `Value`.
 Run:
 
 ```sh
-env SWAG_PATH="$PWD/bin" swc run --module tools/serialization-benchmark/modules/tagbin-maps --build-cfg release
+bench=$(mktemp -d /workspace/scratch/tagbin-maps.XXXXXX)
+env SWAG_PATH="$PWD/bin" swc build --module tools/serialization-benchmark/modules/tagbin-maps \
+  --build-cfg release --out-dir "$bench/out" --work-dir "$bench/work"
+taskset -c 2 "$bench/out/tagbin-maps" encode
+taskset -c 2 "$bench/out/tagbin-maps" decode
 ```
 
 This measures a 1,000-entry text-only map, a 1,000-entry mixed map with text, unsigned, byte
@@ -227,7 +231,8 @@ string, and array keys, and a long-prefix byte-key map. The last case has 1,000 
 with the same 30-byte prefix, inserted in descending order so canonical sorting compares the
 shared prefix. Each process takes the median of seven rounds of 20 operations. Ten
 alternating, CPU 2-pinned process pairs compared a temporary buffer per key with shared storage for
-the encoded keys:
+the encoded keys. Pass `encode` or `decode` to measure one operation family; the document is
+prepared once outside the timed loops:
 
 | Map encoder with mixed key types | Bytes | Encode median (range) |
 | --- | ---: | ---: |
@@ -235,18 +240,18 @@ the encoded keys:
 | Shared encoded-key buffer | 9,853 | 238 µs (233–256) |
 
 The candidate was faster in every pair, improving encoding 37.0% while keeping the encoded document
-byte-identical. The harness also reports decode timings, but they are excluded here: each process
-times encoding before decoding, so the encoder's temporary allocations can affect the allocator
-state seen by the unchanged decoder. This focused profile is separate from the rich corpus above and
-does not rank TagBin against another library.
+byte-identical. That earlier harness timed encoding before decoding, so decoder timing was excluded
+because encoder allocations could affect it. The current harness can run each operation family in a
+separate process. This focused profile is separate from the rich corpus above and does not rank TagBin
+against another library.
 
-The long-prefix case isolates key comparison cost. Ten alternating, CPU 2-pinned processes using
-the Release compiler and latest runtime measured the original byte loop at a 459 µs median and
-`Memory.compare` at 197.5 µs for 37,931-byte documents (57.0% faster). The candidate was faster in
-every pair and the document byte count matched. Ordinary 1,000-entry mixed-map encode moved from
-233 to 222 µs, with overlapping ranges and six of ten candidate wins, so keep the claim scoped to
-long keys with common prefixes. The text-only map path uses its own comparator. Decode timings are
-excluded because encoding runs first and affects the allocator state seen by the decoder.
+The long-prefix case isolates key comparison cost. Ten alternating, CPU 2-pinned Release processes
+using the latest compiler measured encode at 458.5 → 199 µs for 37,931-byte documents (56.6%
+faster, candidate faster in all ten). Separate decode processes measured 193.5 → 187 µs (3.4%
+faster, candidate faster in seven of ten; ranges overlap). Ordinary 1,000-entry mixed-map encode
+measured 237.5 → 224.5 µs (5.5% faster, candidate faster in seven of ten); mixed-map decode was
+unchanged within noise. The text-only map path uses its own comparator, so keep the strongest claim
+scoped to long keys with common prefixes.
 
 A same-compiler check at `a101e292` reserved the known map-entry and sort-index counts before
 filling the encoder's order arrays, and reserved the mixed-key buffer's two-byte-per-key minimum.

@@ -746,6 +746,34 @@ impl IRichEditLexer for CountingLexer
     Swag.require(moves == 4 and ed.cursorLogicalCharPos() == 4)
 }
 
+// A long highlighted line keeps its complete scroll extent and only paints the visible runs.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 120)
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 100})
+    var lexer: RichEditLexerSwag
+    ed.setLexer(ref lexer)
+    var source: String
+    for 500
+    {
+        source += "var value = 123 + process(456) "
+    }
+
+    source += "return invalid"
+    ed.setText(source)
+    let front = host.render(ed)
+    let width = ed.scrollWnd.scrollSize.x
+    Swag.require(width > 10_000)
+    Swag.require(host.surface.painter.vertexBuffer.count < 1500)
+
+    ed.scrollWnd.setScrollPos(width, 0)
+    let end = host.render(ed)
+    Swag.require(ed.scrollWnd.scrollSize.x == width and ed.scrollPosition().x > 0)
+    Swag.require(host.surface.painter.vertexBuffer.count < 1500)
+    Swag.require(not Slice.equals(front.pixels.toSlice(), end.pixels.toSlice()))
+}
+
 // The air kept past the caret widens a document whose lines overflow the view, and never makes a
 // document whose every line fits scroll for it.
 #test

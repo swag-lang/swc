@@ -1612,6 +1612,54 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_ShrinkWrapRenamesSavedRegistersOfTheEnt
 }
 SWC_TEST_END()
 
+// A loop that copies its running value each time round only for the code after it copies it
+// once after its back branch. A copy the loop reads keeps its place.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_SinksTheLoopExitCopyBelowTheBackBranch)
+{
+    for (const bool readInLoop : {false, true})
+    {
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance         compiler(ctx.global(), command);
+        TaskContext              targetContext(compiler);
+        MicroBuilder             builder(targetContext);
+        Runtime::BuildCfgBackend backend{};
+        backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        constexpr MicroReg rax = MicroReg::intReg(0);
+        constexpr MicroReg rdx = MicroReg::intReg(3);
+        constexpr MicroReg rsi = MicroReg::intReg(6);
+        constexpr MicroReg rdi = MicroReg::intReg(7);
+        constexpr MicroReg r10 = MicroReg::intReg(10);
+        const MicroLabelRef top = builder.createLabel();
+        builder.placeLabel(top);
+        builder.emitOpBinaryRegReg(rdx, rsi, MicroOp::Xor, MicroOpBits::B64);
+        if (readInLoop)
+            builder.emitOpBinaryRegReg(rdx, r10, MicroOp::Add, MicroOpBits::B64);
+        builder.emitLoadRegReg(r10, rdx, MicroOpBits::B64);
+        const auto copyRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsi, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(rsi, rdi, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+        const auto branchRef = builder.instructions().lastInstructionRef();
+        builder.emitLoadRegReg(rax, r10, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              manager;
+        manager.addStartPass(pass);
+        MicroPassContext context;
+        context.callConvKind = CallConvKind::SystemVAMD64;
+        SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+        const bool sunk = builder.instructions().findNextInstructionRef(branchRef) == copyRef;
+        if (sunk == readInLoop)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

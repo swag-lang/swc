@@ -1691,6 +1691,84 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     Swag.require(Memory.compare(parallelImage.pixels.storage(), serial.pixels.storage(), serial.byteCount) == 0)
 }
 
+// Replaying successive strokes across row bands preserves blending order and clip changes.
+#[Swag.TestTag("parallel")]
+#test
+{
+    let workers = Swag.workerCount()
+    defer Swag.setWorkerCount(workers)
+
+    let colors = [Color.fromArgb(0x26E3_3C34_u32), Color.fromArgb(0x300C_58C8_u32),
+                  Color.fromArgb(0x18B4_E66B_u32)]
+    var painter: Painter
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Color.fromArgb(Argb.Black))
+    painter.setColorMaskColor()
+    for layer in 2
+    {
+        if layer
+        {
+            painter.setClippingRect(28, 19, 83, 87)
+        }
+
+        for i in 72
+        {
+            let x = 8.0 + cast(f32, i % 13) * 0.375
+            var path: LinePath
+            path.start(x, 6.25)
+            for segment in 20
+            {
+                let y = 11.5 + cast(f32, segment) * 4.875
+                path.bezierTo(x + 2.5, y, 132.25, y - 6, 132.25, y + 6)
+            }
+
+            painter.drawPath(ref path, colors[(layer + i) % colors.count], 2.25)
+        }
+    }
+
+    painter.end()
+    let commands = painter.commandBuffer.toSlice()
+    var index, draws, vertices, qualifyingGroups: u64
+    while index + 2 < commands.count
+    {
+        let draw = ref commands[index + 1]
+        if commands[index].op is .StartNoOverlap and
+           draw.op is .DrawTriangles and
+           commands[index + 2].op is .StopNoOverlap
+        {
+            index    += 3
+            draws    += 1
+            vertices += draw.drawTriangles.count
+            continue
+        }
+
+        if draws >= 64 and vertices >= 24 * 1024
+        {
+            qualifyingGroups += 1
+        }
+
+        index    += 1
+        draws    = 0
+        vertices = 0
+    }
+
+    if draws >= 64 and vertices >= 24 * 1024
+    {
+        qualifyingGroups += 1
+    }
+
+    Swag.require(qualifyingGroups == 2)
+
+    Swag.setWorkerCount(1)
+    let serial = renderCpu(160, 128, ref painter)
+    Swag.setWorkerCount(4)
+    let parallelImage = renderCpu(160, 128, ref painter)
+    assertPixel(parallelImage, 150, 124, Argb.Black)
+    Swag.require(parallelImage.pixelColor(70, 53).argb != Argb.Black)
+    Swag.require(Memory.compare(parallelImage.pixels.storage(), serial.pixels.storage(), serial.byteCount) == 0)
+}
+
 // A zero scale collapses geometry instead of being treated as an identity transform.
 #test
 {

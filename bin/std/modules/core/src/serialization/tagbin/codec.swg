@@ -586,8 +586,8 @@ namespace TagBin
         return value | (cast(u64, last) << 63)
     }
 
-    // Reads a packed-array varint from one borrowed payload slice using a local cursor.
-    private func readPackedVarint(bytes: [..] const u8, cursor: *u64)->u64 fail
+    // Reads a canonical varint from a borrowed payload slice using a local cursor.
+    private func readSliceVarint(bytes: [..] const u8, cursor: *u64)->u64 fail
     {
         let start = deref cursor
         if start >= bytes.count
@@ -1165,7 +1165,7 @@ namespace TagBin
             var index = 0_u64
             while index < count
             {
-                let encoded = try readPackedVarint(packedBytes, ref packedCursor)
+                let encoded = try readSliceVarint(packedBytes, ref packedCursor)
                 let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
                 result.appendSignedItem(decoded)
                 index += 1
@@ -1178,7 +1178,7 @@ namespace TagBin
             var index = 0_u64
             while index < count
             {
-                result.appendUnsignedItem(try readPackedVarint(packedBytes, ref packedCursor))
+                result.appendUnsignedItem(try readSliceVarint(packedBytes, ref packedCursor))
                 index += 1
             }
             input.advance(packedCursor)
@@ -1270,6 +1270,24 @@ namespace TagBin
 
         let payload = stream.remainingBytes()[until length]
         stream.advance(length)
+        if kind == 3 or kind == 4
+        {
+            var cursor = 0_u64
+            let encoded = try readSliceVarint(payload, ref cursor)
+            if cursor != length
+            {
+                fail SerializationError{"TagBin integer payload has trailing bytes"}
+            }
+
+            if kind == 3
+            {
+                let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
+                return Value.fromS64(decoded)
+            }
+
+            return Value.fromU64(encoded)
+        }
+
         var input = ByteStream.openRead(payload)
         switch kind
         {
@@ -1289,27 +1307,6 @@ namespace TagBin
             }
 
             var node = Value.fromBool(kind == 2)
-            return #move node
-
-        case 3:
-            let encoded = try readVarint(ref input)
-            if input.position() != length
-            {
-                fail SerializationError{"TagBin integer payload has trailing bytes"}
-            }
-
-            let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
-            var node    = Value.fromS64(decoded)
-            return #move node
-
-        case 4:
-            let decoded = try readVarint(ref input)
-            if input.position() != length
-            {
-                fail SerializationError{"TagBin integer payload has trailing bytes"}
-            }
-
-            var node = Value.fromU64(decoded)
             return #move node
 
         case 5:

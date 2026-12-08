@@ -215,3 +215,149 @@ func logicalNullableMaybe(p: *LogicalNullableGuardItem)->maybe *LogicalNullableG
     Swag.require(not logicalNullableGuardAnd(empty))
     Swag.require(logicalNullableGuardAnd(ptr))
 }
+
+// A chain of the same operator leaves through one exit: every link sees the links before
+// it, a false link stops an 'and' chain, a true link stops an 'or' chain, and what follows
+// the chain reads one result whichever link ended it.
+#[Swag.NoInline]
+func chainAnd(a, b, c, d: bool)->bool
+{
+    return sideEffect(a, 1) and sideEffect(b, 10) and sideEffect(c, 100) and sideEffect(d, 1000)
+}
+
+#[Swag.NoInline]
+func chainOr(a, b, c, d: bool)->bool
+{
+    return sideEffect(a, 1) or sideEffect(b, 10) or sideEffect(c, 100) or sideEffect(d, 1000)
+}
+
+#test
+{
+    LogCounter = 0
+    Swag.require(chainAnd(true, true, true, true))
+    Swag.require(LogCounter == 1111)
+
+    LogCounter = 0
+    Swag.require(not chainAnd(false, true, true, true))
+    Swag.require(LogCounter == 1)
+
+    LogCounter = 0
+    Swag.require(not chainAnd(true, false, true, true))
+    Swag.require(LogCounter == 11)
+
+    LogCounter = 0
+    Swag.require(not chainAnd(true, true, false, true))
+    Swag.require(LogCounter == 111)
+
+    LogCounter = 0
+    Swag.require(not chainAnd(true, true, true, false))
+    Swag.require(LogCounter == 1111)
+
+    LogCounter = 0
+    Swag.require(not chainOr(false, false, false, false))
+    Swag.require(LogCounter == 1111)
+
+    LogCounter = 0
+    Swag.require(chainOr(true, false, false, false))
+    Swag.require(LogCounter == 1)
+
+    LogCounter = 0
+    Swag.require(chainOr(false, false, true, false))
+    Swag.require(LogCounter == 111)
+
+    LogCounter = 0
+    Swag.require(chainOr(false, false, false, true))
+    Swag.require(LogCounter == 1111)
+}
+
+// A link of the other operator, or a parenthesized group, is not part of the chain around it.
+#[Swag.NoInline]
+func chainMixed(a, b, c, d: bool)->bool
+{
+    return sideEffect(a, 1) and sideEffect(b, 10) or sideEffect(c, 100) and sideEffect(d, 1000)
+}
+
+#[Swag.NoInline]
+func chainGrouped(a, b, c, d: bool)->bool
+{
+    return sideEffect(a, 1) and (sideEffect(b, 10) and sideEffect(c, 100)) and sideEffect(d, 1000)
+}
+
+#test
+{
+    LogCounter = 0
+    Swag.require(chainMixed(true, true, false, false))
+    Swag.require(LogCounter == 11)
+
+    LogCounter = 0
+    Swag.require(chainMixed(false, true, true, true))
+    Swag.require(LogCounter == 1101)
+
+    LogCounter = 0
+    Swag.require(not chainMixed(true, false, true, false))
+    Swag.require(LogCounter == 1111)
+
+    LogCounter = 0
+    Swag.require(chainGrouped(true, true, true, true))
+    Swag.require(LogCounter == 1111)
+
+    LogCounter = 0
+    Swag.require(not chainGrouped(true, false, true, true))
+    Swag.require(LogCounter == 11)
+
+    LogCounter = 0
+    Swag.require(not chainGrouped(true, true, true, false))
+    Swag.require(LogCounter == 1111)
+}
+
+// A chain in a 'defer' is emitted once per exit of the scope, and each copy is whole.
+#[Swag.NoInline]
+func chainInDefer(early: bool, a, b, c: bool)->s32
+{
+    var result = 0
+    defer
+    {
+        if sideEffect(a, 1) and sideEffect(b, 10) and sideEffect(c, 100)
+        {
+            LogCounter += 5000
+        }
+    }
+
+    if early
+    {
+        return 1
+    }
+
+    result = 2
+    return result
+}
+
+#test
+{
+    LogCounter = 0
+    Swag.require(chainInDefer(true, true, true, true) == 1)
+    Swag.require(LogCounter == 5111)
+
+    LogCounter = 0
+    Swag.require(chainInDefer(false, true, true, true) == 2)
+    Swag.require(LogCounter == 5111)
+
+    LogCounter = 0
+    Swag.require(chainInDefer(false, true, false, true) == 2)
+    Swag.require(LogCounter == 11)
+
+    LogCounter = 0
+    Swag.require(chainInDefer(true, false, true, true) == 1)
+    Swag.require(LogCounter == 1)
+}
+
+// The value of a chain can be kept and tested later.
+#test
+{
+    LogCounter = 0
+    let kept = sideEffect(true, 1) and sideEffect(true, 10) and sideEffect(false, 100)
+    let other = sideEffect(false, 1000) or sideEffect(false, 10000) or kept
+    Swag.require(not kept)
+    Swag.require(not other)
+    Swag.require(LogCounter == 11111)
+}

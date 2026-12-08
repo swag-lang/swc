@@ -298,15 +298,29 @@ is the current scorecard.
   and an incoming argument copied in the entry block is no longer treated as frame-derived when
   value-borrow calls take its address. `std/core` built `release-safe` is at 14,796 sites
   (8,832 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
+- Count proofs: a count the program tested now decides the indexes below it. Two things hid
+  that test. A chain `a and b and c` gave each link its own exit, so a false first link
+  reached the test of the third through a join and the tested count was lost; every link of
+  a chain of one operator now leaves through one exit. And the combiner folds the load of a
+  count into the compare that tests it (`cmp [s + 8], 4`), where the later load of the same
+  cell was not recognized; the implied-branch proof now climbs above that load and follows
+  the cell, against a constant or against a register, up to the first store or call; a
+  frame slot is one cell however its address was taken. This
+  closes the `if values.count <= index` case the contract used to miss. Shapes covered by
+  [proven.swg](../bin/unittests/sanity/proven.swg): an early return on a short count, a count
+  opening a chain of `and`, a count as the first link of a chain of `or`. Measured on
+  `std/core` built `release-safe`: `bound-check` 1,305 to 1,263. The gain is small because a
+  call ends the walk, and in a guarded build nearly every statement between a test and an
+  access calls the value-borrow runtime.
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
   counted; a guard without a source location is skipped.
 - Limits of the contract: a `#[Swag.Safety(what, false)]` scope inside a proven function emits no
   guard and so satisfies it vacuously; a callee that is not inlined is outside it; a bound tested
-  as `if values.count <= index` is not followed, because the load of `count` is folded into a
-  memory compare before the later load can be recognized as the same value, while
-  `if index >= values.count` is.
+  whose test and access are separated by a call or a store is not followed, since either may
+  rewrite the count; a by-value parameter cannot be rewritten by its callee's callees, and
+  saying so to the proof is the next step for this class.
 - Next: reject or count a safety opt-out inside a proven function. Keep the memory operand of a
   compare visible to the implied-branch proof. Add a per-module budget in the build configuration
   that a build may not exceed, and name the missing fact for the two largest classes.

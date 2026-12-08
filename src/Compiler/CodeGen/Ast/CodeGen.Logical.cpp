@@ -34,11 +34,47 @@ namespace
         outReg = boolReg;
     }
 
+    // 'a and b and c' parses as '(a and b) and c'. Each link that is the left operand of a
+    // link with the same operator belongs to one chain: every link leaves through the same
+    // exit, with the same result register. Giving each link its own exit instead makes a
+    // false 'a' reach the test of 'c' through a join, and what 'a' established (a count
+    // tested before an index, say) is lost to everything after that join.
+    bool isLeftLinkOfSameChain(CodeGen& codeGen, AstNodeRef nodeRef)
+    {
+        const AstNodeRef parentRef = codeGen.visit().parentNodeRef();
+        if (parentRef.isInvalid() || codeGen.node(parentRef).isNot(AstNodeId::LogicalExpr))
+            return false;
+
+        const auto& parent = codeGen.node(parentRef).cast<AstLogicalExpr>();
+        if (parent.nodeLeftRef != nodeRef && codeGen.resolvedNodeRef(parent.nodeLeftRef) != nodeRef)
+            return false;
+
+        return codeGen.token(parent.codeRef()).id == codeGen.token(codeGen.node(nodeRef).codeRef()).id;
+    }
+
+    // The unplaced exit of the chain link that is the left operand of 'node', if any.
+    LogicalExprCodeGenPayload* pendingLeftLink(CodeGen& codeGen, const AstLogicalExpr& node)
+    {
+        for (const AstNodeRef leftRef : {node.nodeLeftRef, codeGen.resolvedNodeRef(node.nodeLeftRef)})
+        {
+            if (leftRef.isInvalid() || codeGen.node(leftRef).isNot(AstNodeId::LogicalExpr))
+                continue;
+
+            auto* link = codeGen.safeNodePayload<LogicalExprCodeGenPayload>(leftRef);
+            if (link && link->rightDone && link->doneLabel != MicroLabelRef::invalid())
+                return link;
+        }
+
+        return nullptr;
+    }
+
     bool emitLogicalRightOperandAndDone(CodeGen& codeGen, AstNodeRef nodeRef, AstNodeRef nodeRightRef)
     {
         LogicalExprCodeGenPayload* state = codeGen.safeNodePayload<LogicalExprCodeGenPayload>(nodeRef);
         if (state == nullptr || state->doneLabel == MicroLabelRef::invalid())
             return false;
+        if (state->rightDone)
+            return true;
 
         const CodeGenNodePayload& rightPayload = codeGen.payload(nodeRightRef);
         const TypeRef             rightType    = CodeGenExprView::payloadTypeRef(codeGen, rightPayload, nodeRightRef);
@@ -50,6 +86,10 @@ namespace
         const CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
         if (resultPayload.reg != rightReg)
             codeGen.builder().emitLoadRegReg(resultPayload.reg, rightReg, MicroOpBits::B8);
+
+        state->rightDone = true;
+        if (isLeftLinkOfSameChain(codeGen, nodeRef))
+            return true;
 
         codeGen.builder().placeLabel(state->doneLabel);
         state->doneLabel = MicroLabelRef::invalid();
@@ -75,9 +115,12 @@ Result AstLogicalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeRef& 
         LogicalExprCodeGenPayload& state   = codeGen.ensureNodePayload<LogicalExprCodeGenPayload>(codeGen.curNodeRef());
         MicroBuilder&              builder = codeGen.builder();
 
+        // A chain link on the left already owns a result register and an exit: keep both.
+        LogicalExprCodeGenPayload* const leftLink = leftReg == leftPayload.reg ? pendingLeftLink(codeGen, *this) : nullptr;
+
         // The rhs overwrites the result register. Copy a bool held in a parameter/local
         // register so short-circuit evaluation cannot clobber that variable.
-        if (leftReg == leftPayload.reg)
+        if (leftReg == leftPayload.reg && !leftLink)
         {
             const MicroReg resultReg = codeGen.nextVirtualIntRegister();
             builder.emitLoadRegReg(resultReg, leftReg, MicroOpBits::B8);
@@ -88,7 +131,18 @@ Result AstLogicalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeRef& 
         resultPayload.reg     = leftReg;
         resultPayload.typeRef = codeGen.curViewType().typeRef();
         resultPayload.setIsValue();
-        state.doneLabel = builder.createLabel();
+        // A body emitted more than once (a 'defer', say) comes back here with the state of
+        // its previous emission.
+        state.rightDone = false;
+        if (leftLink)
+        {
+            state.doneLabel     = leftLink->doneLabel;
+            leftLink->doneLabel = MicroLabelRef::invalid();
+        }
+        else
+        {
+            state.doneLabel = builder.createLabel();
+        }
 
         // Keep the lhs result and evaluate the rhs only when required.
         builder.emitCmpRegImm(resultPayload.reg, ApInt(0, 64), MicroOpBits::B8);

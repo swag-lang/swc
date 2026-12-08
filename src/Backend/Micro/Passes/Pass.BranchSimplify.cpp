@@ -873,7 +873,19 @@ namespace
     //
     // which is how a bound the program tested itself removes the guard on the
     // access that follows.
-    bool foldImpliedBranches(MicroStorage& storage, MicroOperandStorage& operands, const MicroSsaState& ssaState, const ProgramLayout& layout)
+    //
+    // A value loaded from memory is decided by an earlier compare of the same
+    // cell, which the combiner folds into the compare when nothing else reads it:
+    //
+    //     cmp [s + 8], 4 ; jb .Ret   cmp [s + 8], 4 ; jb .Ret
+    //     ...                  ->    ...
+    //     n = [s + 8]                (always taken: the cell held 4 or more)
+    //     cmp n, 3 ; ja .InRange
+    //
+    // and likewise `cmp [s + 8], i` for a later `cmp i, n`.
+    // Above the load the walk follows the cell instead of the register, and
+    // ends at the first store or call, either of which may rewrite it.
+    bool foldImpliedBranches(MicroStorage& storage, MicroOperandStorage& operands, const MicroSsaState& ssaState, const ProgramLayout& layout, const MicroReg stackPointer)
     {
         const uint32_t count = static_cast<uint32_t>(layout.order.size());
 
@@ -950,6 +962,94 @@ namespace
             return getNumBits(outBits) != 0;
         };
 
+        // `cmp [base + offset], imm` or `cmp [base + offset], R` feeding the jump at
+        // `jumpOrdinal`; `outOther` is valid for the second form only. A boolean kept for
+        // later (`setcc`, then copies of it) may sit between the two: it leaves the flags alone.
+        const auto memoryCompareBefore = [&](const uint32_t jumpOrdinal, MicroInstrRef& outRef, MicroReg& outBase, MicroReg& outOther, uint64_t& outOffset, MicroOpBits& outBits, uint64_t& outImm) {
+            SmallVector<MicroReg, 4> written;
+            uint32_t                 at  = jumpOrdinal;
+            const MicroInstr*        cmp = nullptr;
+            while (at)
+            {
+                --at;
+                outRef = layout.order[at];
+                cmp    = storage.ptr(outRef);
+                if (!cmp)
+                    return false;
+                if (cmp->op != MicroInstrOpcode::SetCondReg && cmp->op != MicroInstrOpcode::LoadRegReg)
+                    break;
+                if (written.size() == written.capacity())
+                    return false;
+                written.push_back(cmp->ops(operands)[0].reg);
+                cmp = nullptr;
+            }
+
+            if (!cmp || (cmp->op != MicroInstrOpcode::CmpMemImm && cmp->op != MicroInstrOpcode::CmpMemReg))
+                return false;
+            const MicroInstrOperand* cmpOps = cmp->ops(operands);
+            if (!cmpOps[0].reg.isVirtualInt() && cmpOps[0].reg != stackPointer)
+                return false;
+            if (std::ranges::find(written, cmpOps[0].reg) != written.end())
+                return false;
+            outBase  = cmpOps[0].reg;
+            outOther = MicroReg::invalid();
+            if (cmp->op == MicroInstrOpcode::CmpMemReg)
+            {
+                if (!cmpOps[1].reg.isVirtualInt() || std::ranges::find(written, cmpOps[1].reg) != written.end())
+                    return false;
+                outOther  = cmpOps[1].reg;
+                outBits   = cmpOps[2].opBits;
+                outOffset = cmpOps[3].valueU64;
+                return getNumBits(outBits) != 0;
+            }
+
+            if (cmpOps[3].hasWideImmediateValue())
+                return false;
+            outBits   = cmpOps[1].opBits;
+            outOffset = cmpOps[2].valueU64;
+            outImm    = cmpOps[3].valueU64;
+            return getNumBits(outBits) != 0;
+        };
+
+        // Names the cell `[base + offset]` read at `atRef` so that two reads of it compare
+        // equal. A frame slot is named by the stack pointer, which holds one value from the
+        // prologue to the epilogue, whether it is addressed directly or through a register
+        // that took its address; any other cell by the value its base register holds.
+        const auto resolveCell = [&](const MicroReg base, const uint64_t offset, const MicroInstrRef atRef, MicroReg& outBase, uint64_t& outOffset, uint32_t& outValueId) {
+            outBase          = base;
+            outOffset        = offset;
+            outValueId       = MicroSsaState::K_INVALID_VALUE;
+            MicroInstrRef at = atRef;
+            // An address is taken from another one a few times at most: a local, then a field of it.
+            for (uint32_t depth = 0; depth < 4; ++depth)
+            {
+                if (outBase == stackPointer)
+                {
+                    outValueId = MicroSsaState::K_INVALID_VALUE;
+                    return true;
+                }
+
+                if (!outBase.isVirtualInt())
+                    return false;
+                outValueId = ssaState.reachingValueId(outBase, at);
+                if (outValueId == MicroSsaState::K_INVALID_VALUE)
+                    return false;
+
+                const MicroSsaState::ValueInfo* info = ssaState.valueInfo(outValueId);
+                const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                if (!def || def->op != MicroInstrOpcode::LoadAddrRegMem)
+                    return true;
+                const MicroInstrOperand* defOps = def->ops(operands);
+                if (defOps[1].reg != stackPointer && !defOps[1].reg.isVirtualInt())
+                    return true;
+                outBase = defOps[1].reg;
+                outOffset += defOps[3].valueU64;
+                at = info->instRef;
+            }
+
+            return false;
+        };
+
         const auto fallsIntoLabel = [&](const uint32_t labelOrdinal) {
             if (!labelOrdinal)
                 return true;
@@ -1001,6 +1101,13 @@ namespace
             int64_t at                 = static_cast<int64_t>(ordinal) - 2;
             bool    decided            = false;
             bool    taken              = false;
+            // Set once the walk has climbed above the load that defines the register:
+            // from there the tested value is the cell it was read from.
+            MicroReg cellBase        = MicroReg::invalid();
+            uint32_t cellBaseValueId = MicroSsaState::K_INVALID_VALUE;
+            // In a compare of two registers, the one the cell stands for.
+            MicroReg cellReg    = MicroReg::invalid();
+            uint64_t cellOffset = 0;
             for (uint32_t step = 0; at >= 0 && step < K_MAX_WALK && !decided; ++step)
             {
                 const uint32_t    current  = static_cast<uint32_t>(at);
@@ -1057,10 +1164,41 @@ namespace
                     const MicroInstrUseDef* useDef = ssaState.instrUseDef(layout.order[current]);
                     if (!useDef)
                         break;
-                    if (std::ranges::find(useDef->defs, reg) != useDef->defs.end())
-                        break;
-                    if (other.isValid() && std::ranges::find(useDef->defs, other) != useDef->defs.end())
-                        break;
+                    if (cellBase.isValid())
+                    {
+                        const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
+                        if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                            break;
+                        if (std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
+                            break;
+                        // The register still compared by name must keep its value too.
+                        if (other.isValid() && std::ranges::find(useDef->defs, cellReg == reg ? other : reg) != useDef->defs.end())
+                            break;
+                        --at;
+                        continue;
+                    }
+
+                    const bool definesReg   = std::ranges::find(useDef->defs, reg) != useDef->defs.end();
+                    const bool definesOther = other.isValid() && std::ranges::find(useDef->defs, other) != useDef->defs.end();
+                    if (definesReg || definesOther)
+                    {
+                        if (definesReg == definesOther || inst->op != MicroInstrOpcode::LoadRegMem)
+                            break;
+                        const MicroReg           loaded  = definesReg ? reg : other;
+                        const MicroInstrOperand* loadOps = inst->ops(operands);
+                        if (loadOps[0].reg != loaded || loadOps[1].reg == reg || loadOps[1].reg == other || loadOps[2].opBits != bits)
+                            break;
+                        if (!resolveCell(loadOps[1].reg, loadOps[3].valueU64, layout.order[current], cellBase, cellOffset, cellBaseValueId))
+                        {
+                            cellBase = MicroReg::invalid();
+                            break;
+                        }
+
+                        cellReg = loaded;
+                        --at;
+                        continue;
+                    }
+
                     --at;
                     continue;
                 }
@@ -1072,6 +1210,62 @@ namespace
                 MicroReg    factOther = MicroReg::invalid();
                 MicroOpBits factBits  = MicroOpBits::Zero;
                 uint64_t    factImm   = 0;
+                if (cellBase.isValid())
+                {
+                    MicroInstrRef factRef    = MicroInstrRef::invalid();
+                    uint64_t      factOffset = 0;
+                    if (!memoryCompareBefore(factJump, factRef, factReg, factOther, factOffset, factBits, factImm) || factBits != bits || factOther.isValid() != other.isValid())
+                        continue;
+                    MicroReg factBase       = MicroReg::invalid();
+                    uint64_t factCellOffset = 0;
+                    uint32_t factValueId    = MicroSsaState::K_INVALID_VALUE;
+                    if (!resolveCell(factReg, factOffset, factRef, factBase, factCellOffset, factValueId))
+                        continue;
+                    if (factBase != cellBase || factCellOffset != cellOffset || factValueId != cellBaseValueId)
+                        continue;
+
+                    if (other.isValid())
+                    {
+                        // The fact reads `cell ? named`; the test reads `reg ? other`.
+                        const MicroReg named = cellReg == reg ? other : reg;
+                        if (factOther != named || ssaState.reachingValueId(named, factRef) != (cellReg == reg ? otherValueId : valueId))
+                            continue;
+                        TakenOrders known;
+                        if (!tryGetTakenOrders(known, factCond))
+                            continue;
+                        if (known.order != CompareOrder::Either && testedOrders.order != CompareOrder::Either && known.order != testedOrders.order)
+                            continue;
+                        const uint8_t knownOrders = cellReg == reg ? known.orders : swappedOrders(known.orders);
+                        if (!(knownOrders & ~testedOrders.orders))
+                        {
+                            decided = true;
+                            taken   = true;
+                        }
+                        else if (!(knownOrders & testedOrders.orders))
+                        {
+                            decided = true;
+                            taken   = false;
+                        }
+                        continue;
+                    }
+
+                    ValueIntervals known;
+                    if (!tryGetTakenValues(known, factCond, factImm, factBits) || known.empty())
+                        continue;
+
+                    if (areValuesCovered(known, tested))
+                    {
+                        decided = true;
+                        taken   = true;
+                    }
+                    else if (!doValuesMeet(known, tested))
+                    {
+                        decided = true;
+                        taken   = false;
+                    }
+                    continue;
+                }
+
                 if (!compareBefore(factJump, factReg, factOther, factBits, factImm) || factBits != bits || factOther.isValid() != other.isValid())
                     continue;
 
@@ -8798,7 +8992,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
     // immediate or another register. Avoid building its label maps for a
     // branchy function without one.
     if (!changed && hasConditionalJump && (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare) && ssaState && ssaState->isValid())
-        rewrote(foldImpliedBranches(storage, operands, *ssaState, scanCache.scan.layout));
+        rewrote(foldImpliedBranches(storage, operands, *ssaState, scanCache.scan.layout, CallConv::get(context.callConvKind).stackPointer));
 
     if (changed && context.builder)
         context.builder->invalidateControlFlowGraph();

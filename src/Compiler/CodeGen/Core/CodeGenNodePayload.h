@@ -103,6 +103,9 @@ struct NullCoalescingCodeGenPayload
 struct LogicalExprCodeGenPayload
 {
     MicroLabelRef doneLabel = MicroLabelRef::invalid();
+    // The right operand is in the result register. A link of a longer chain then leaves
+    // 'doneLabel' unplaced for the enclosing link to take over.
+    bool rightDone = false;
 };
 
 struct AssertCodeGenPayload

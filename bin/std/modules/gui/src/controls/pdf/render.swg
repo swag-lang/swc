@@ -1214,7 +1214,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                     pen.brush = maskBrush
                 }
 
-                painter.drawPath(ref item.path, pen, .Separate)
+                painter.drawPath(ref item.path, pen, .Separate, clipSegments: cacheTextBounds)
             }
 
         case .Image:

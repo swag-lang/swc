@@ -34,6 +34,7 @@ struct Context
     beginLine:       bool
     firstLine:       bool
     lastLineInvalid: bool
+    lastLineOmitted: bool
     dashEndRecorded: bool
     collectDash:     bool
     firstDashCap:    DashCapStyle
@@ -47,6 +48,7 @@ struct Context
     late path:       *const LinePath
     late pen:        *const Pen
     offsetPath:      f32
+    segmentClip:     Math.Rectangle
 
     // Squared distance below which a contour point is not worth a segment of its own,
     // because the one before it already covers the same place on the device grid. Zero
@@ -1023,6 +1025,28 @@ impl Painter
             return
         }
 
+        if cxt.segmentClip.width > 0
+        {
+            let clip = cxt.segmentClip
+            cxt.lastLineOmitted = (cxt.prev.x < clip.x and newPos.x < clip.x) or
+                                  (cxt.prev.y < clip.y and newPos.y < clip.y) or
+                                  (cxt.prev.x > clip.right() and newPos.x > clip.right()) or
+                                  (cxt.prev.y > clip.bottom() and newPos.y > clip.bottom())
+            if cxt.lastLineOmitted
+            {
+                // Keep the direction and endpoint for the join of the next visible segment.
+                if cxt.firstLine
+                {
+                    cxt.normalFirst = cxt.normal
+                }
+
+                cxt.normalPrev = cxt.normal
+                cxt.prev       = newPos
+                cxt.beginLine, cxt.firstLine = false
+                return
+            }
+        }
+
         // Long dashes keep the original geometry. A flushed prefix leaves its end
         // open so this segment can join it in the ordinary stroke walk.
         if cxt.collectDash and cxt.dashPieces.count == 4
@@ -1589,7 +1613,7 @@ impl Painter
             .drawOutlineButt(cxt, cxt.prev, cxt.dir)
         }
         // Handle AA and closing as before...
-        else if openEnd and not .scanStroke and (.curState.paintParams & .Antialiased)
+        else if openEnd and not cxt.lastLineOmitted and not .scanStroke and (.curState.paintParams & .Antialiased)
         {
             // Copy positions out before addEdgeAA: it appends geometry and may
             // reallocate the vertex buffer, invalidating pointers into it.
@@ -1703,6 +1727,11 @@ public impl Painter
 
     mtd drawPath(path: *LinePath, pen: Pen)
     {
+        .drawStrokeContour(path, pen, {})
+    }
+
+    private mtd drawStrokeContour(path: *LinePath, pen: Pen, segmentClip: Math.Rectangle)
+    {
         let deviceScale = .textTransformScale()
         if pen.size <= 0 or deviceScale <= 0
         {
@@ -1713,7 +1742,7 @@ public impl Painter
         {
             if not .recordScanLine(path, ref pen)
             {
-                .strokePath(path, pen)
+                .strokePath(path, pen, segmentClip)
             }
 
             return
@@ -1722,7 +1751,7 @@ public impl Painter
         let promoted = promoteHairline(pen, deviceScale)
         if not .recordScanLine(path, ref promoted)
         {
-            .strokePath(path, promoted)
+            .strokePath(path, promoted, segmentClip)
         }
     }
 
@@ -1804,7 +1833,7 @@ public impl Painter
 
     // Lays down one already-flattened path in one pass: the stroke itself when `outline` is zero,
     // the border outside it otherwise.
-    private mtd strokePathPass(path: *LinePath, pen: Pen, outline: f32)
+    private mtd strokePathPass(path: *LinePath, pen: Pen, outline: f32, segmentClip: Math.Rectangle = {})
     {
         var cxt: Context
         cxt.path    = path
@@ -1854,6 +1883,11 @@ public impl Painter
         .resetTextureFont()
 
         .startOverlapMode(pen)
+        if not segmentClip.isEmpty() and not (segmentClip.contains(path.minBounds) and segmentClip.contains(path.maxBounds))
+        {
+            cxt.segmentClip = segmentClip
+        }
+
         .drawPath(ref cxt)
         .stopOverlapMode()
     }
@@ -1915,7 +1949,7 @@ public impl Painter
         .strokePathPass(path, promoteHairline(pen, deviceScale), outline)
     }
 
-    private mtd strokePath(path: *LinePath, pen: Pen)
+    private mtd strokePath(path: *LinePath, pen: Pen, segmentClip: Math.Rectangle)
     {
         if not .prepareStrokePath(path, pen)
         {
@@ -1929,7 +1963,34 @@ public impl Painter
             .strokePathPass(path, strokeOutlinePen(pen), pen.outlineSize)
         }
 
-        .strokePathPass(path, pen, 0)
+        .strokePathPass(path, pen, 0, segmentClip)
+    }
+
+    // Converts the clip to path space and gives it room for the promoted stroke, its joints
+    // and coverage fringes. Keep the ordinary walk for transformed or unbounded geometry.
+    private mtd strokeSegmentClip(pen: Pen)->Math.Rectangle
+    {
+        let tr = .curState.transform
+        if not .hasClippingRect() or pen.dashStyle != .None or pen.plotOffset != 0 or
+           pen.joinStyle == .Miter or tr.m12 != 0 or tr.m21 != 0 or tr.m11 != tr.m22 or tr.m11 <= 0
+        {
+            return {}
+        }
+
+        let deviceScale = tr.m11 * .curContentScale
+        let inverse     = 1 / tr.m11
+        var clip        = .clippingRect()
+        clip = {(clip.x - tr.tx) * inverse, (clip.y - tr.ty) * inverse, clip.width * inverse, clip.height * inverse}
+        let reach = Math.max(pen.size, 1 / deviceScale) * Math.max(pen.joinMiterLimit, 2) + 4 / deviceScale
+        if not (deviceScale > 0.001 and Math.isFinite(reach) and
+                Math.abs(clip.x) <= 65_536 and Math.abs(clip.right()) <= 65_536 and
+                Math.abs(clip.y) <= 65_536 and Math.abs(clip.bottom()) <= 65_536)
+        {
+            return {}
+        }
+
+        clip.inflate(reach)
+        return clip
     }
 
     // Strokes every path of a list with a pen.
@@ -1937,7 +1998,9 @@ public impl Painter
     // `mode` selects whether each path is stroked on its own or the list is stroked as one
     // continuous stroke. With a pen outline, the whole list is bordered before any path is
     // stroked, so one path's border never covers another's stroke.
-    mtd drawPath(pathList: *LinePathList, pen: Pen, mode: DrawPathListMode = .Separate)
+    // `clipSegments` lets the standard paint shader skip parts of separate strokes wholly
+    // outside the current rectangular clip. Leave it disabled when a shader moves vertices.
+    mtd drawPath(pathList: *LinePathList, pen: Pen, mode: DrawPathListMode = .Separate, clipSegments = false)
     {
         if pathList.paths.isEmpty()
         {
@@ -1966,9 +2029,10 @@ public impl Painter
                 return
             }
 
+            let segmentClip = clipSegments ? .strokeSegmentClip(pen) : Math.Rectangle{}
             for p in pathList.paths
             {
-                .drawPath(p, pen)
+                .drawStrokeContour(p, pen, segmentClip)
             }
 
             return

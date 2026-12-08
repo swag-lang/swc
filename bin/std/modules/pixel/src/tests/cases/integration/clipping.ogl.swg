@@ -63,6 +63,27 @@ using Core, Ogl
     Swag.require(result.pixelColor(16, 16) == Color.fromArgb(Argb.Red))
     Swag.require(result.pixelColor(64, 48) == Color.fromArgb(Argb.Black))
 
+    // The mask must forget old coverage even where the new region's scissor cannot reach.
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Argb.Black)
+    painter.startClippingRegion()
+    painter.fillRect({0, 0, 16, 16}, Argb.White)
+    painter.endClippingRegion()
+    painter.resetClippingRegion()
+    painter.pushClippingSurfaceRect({64, 32, 24, 24})
+    painter.startClippingRegion()
+    painter.clear(Argb.White)
+    painter.endClippingRegion()
+    painter.popClippingRect()
+    painter.fillRect({0, 0, 96, 64}, Argb.Red)
+    painter.resetClippingRegion()
+    painter.end()
+    expect gpu.draw(ref painter)
+    let replaced = gpu.readRenderTarget(ref target, 0, 0, 96, 64)
+    Swag.require(replaced.pixelColor(8, 8) == Color.fromArgb(Argb.Black))
+    Swag.require(replaced.pixelColor(72, 40) == Color.fromArgb(Argb.Red))
+
     // A layer's own region must not replace or overwrite the region that clips the layer.
     painter.begin()
     painter.setColorMaskFull()

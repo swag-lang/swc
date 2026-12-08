@@ -606,7 +606,18 @@ buys a proof nothing can infer.
   never counted as a second release, and a method that writes the field at all is trusted to
   have left it valid, since the summary keeps a release and a write without their order.
   `Swag.TaskGroup.blocks` is marked.
-- Wider marking: thirteen more owners carry the attribute, in `core` (`MountPrivacy.reader`),
+- Reach, measured: of about 1,900 pointer fields under `bin/std`, `bin/apps` and
+  `bin/runtime`, some thirty are released by the type that holds them. Seventeen are marked.
+  The rest are the two gaps below, the buffers of `Array` and `String` that the older
+  dynamic-storage rules already cover, and work buffers that live for one call and are not
+  owned at all (the PNG scanline and pixel buffers). On a counted block (`[*]`) in a type with
+  a drop the mark documents the owner and changes no verdict
+  ([owns_pointer.swg](../bin/unittests/sanity/owns_pointer.swg), `OwnsWords`): the coarse
+  rule already ended such a view. The gain is on `*T` fields, which were silent before.
+  Marking `LinePathList.fillCache` rejected three tests of `pixel` that held the cached list
+  across a call able to rebuild it; they now keep its address.
+- Wider marking: fifteen more owners carry the attribute, among them `BitArray.buffer` and
+  `LinePathList.fillCacheRevisions`, in `core` (`MountPrivacy.reader`),
   `pixel` (`LinePathList.fillCache`, `Image.workingBuffer`, `ImageCanvas.renderer` and
   `target`), `video` (`FileIndex.progressive`, `Decoder.fileIndex`), `gui` (tooltip
   `State.pending`), Swag Capture and Swag Scope. Two rules came out of it. The declaration
@@ -635,8 +646,11 @@ buys a proof nothing can infer.
 - Gap, an owner released by hand: `Theme.ownedImages`, `TimelineBar.audioReader` and
   `thumbReader`, `RecentWnd.readyCapture` and the Swag Scope `Panel.track` own their pointee
   but release it from a method the application calls, not from an `opDrop`, so
-  `sema_err_owns_needs_drop` refuses the attribute. Either those types gain a drop, or the
-  attribute accepts a named release method.
+  `sema_err_owns_needs_drop` refuses the attribute. The svg `DeferredContours.paths` and
+  `ScanFillWork.paths` are the same case. Most are windows released from a destroy
+  handler, where a drop is not the natural place. The rule that fits is "a type with no drop
+  needs a function of its module that releases the field"; it has to be judged once every
+  function of the module is summarized, and no such pass exists yet.
 - Done when: a child reached only through a marked pointer is visible to use-after-free,
   double-release and escape analysis, the chain containers of `core` are marked, and the
   unmarked back-reference case stays silent.

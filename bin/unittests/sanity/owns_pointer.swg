@@ -292,6 +292,102 @@ var g_ownsChain:  OwnsChain
 var g_ownsTree:   OwnsTree
 var g_ownsParent: OwnsTree
 
+
+// An owned block of words: a pointer to it is a view of the owner. It survives a write of
+// one word and ends where the owner releases the block or moves it to grow.
+struct OwnsWords
+{
+    #[Swag.Owns]
+    words: maybe [*] u32
+    count: u64
+}
+
+impl OwnsWords
+{
+    mtd opDrop()
+    {
+        .release()
+    }
+
+    mtd release()
+    {
+        if not .words
+        {
+            return
+        }
+
+        var req: AllocatorRequest
+        req.address = .words
+        req.size    = .count * #sizeof(u32)
+
+        let alloc = unwrap Swag.getContext().allocator
+        alloc.free(ref req)
+        .words = null
+        .count = 0
+    }
+
+    mtd grow(count: u64)
+    {
+        var req: AllocatorRequest
+        req.size = count * #sizeof(u32)
+
+        let alloc = unwrap Swag.getContext().allocator
+        alloc.alloc(ref req)
+
+        let fresh = assume cast([*] u32, req.address)
+        for i in count
+        {
+            fresh[i] = 0
+        }
+
+        if let old = .words
+        {
+            for i in .count
+            {
+                fresh[i] = old[i]
+            }
+        }
+
+        .release()
+        .words = fresh
+        .count = count
+    }
+
+    mtd setWord(index: u64, value: u32)
+    {
+        let words = unwrap .words
+        words[index] = value
+    }
+}
+
+func wordsSurviveWrite(owner: *OwnsWords)->u32
+{
+    let words = unwrap owner.words
+    owner.setWord(0, 5)
+    return words[0]
+}
+
+func wordsReadAfterRelease(owner: *OwnsWords)->u32
+{
+    let words = unwrap owner.words     // swc-expected-note {{sema_note_borrow_taken_here}}
+    owner.release()                    // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return words[0]                    // swc-expected-note {{sema_note_borrow_read_here}}
+}
+
+func wordsReadAfterGrow(owner: *OwnsWords)->u32
+{
+    let words = unwrap owner.words     // swc-expected-note {{sema_note_borrow_taken_here}}
+    owner.grow(64)                     // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return words[0]                    // swc-expected-note {{sema_note_borrow_read_here}}
+}
+
+#test
+{
+    var owner: OwnsWords
+    owner.grow(4)
+    Swag.require(wordsSurviveWrite(ref owner) == 5)
+}
+
 #test
 {
     Swag.require(callerKeepsParentView(ref g_ownsTree, ref g_ownsParent))

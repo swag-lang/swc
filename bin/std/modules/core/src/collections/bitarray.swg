@@ -13,6 +13,7 @@ public struct BitArray
 
     private
     {
+        #[Swag.Owns]
         buffer:        maybe [*] u32
         capacityBytes: u64
     }

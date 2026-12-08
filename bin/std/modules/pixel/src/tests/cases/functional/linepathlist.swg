@@ -41,8 +41,10 @@ func nestedSquares()->LinePathList
     Swag.require(ring != ref list)
     Swag.require(ring.count() == 2)
 
-    // An unchanged list answers the exact cached storage.
-    Swag.require(list.normalizedFill(.EvenOdd, byDirection: false) == ring)
+    // An unchanged list answers the exact cached storage. The next request may rebuild the
+    // cache, so the first answer is kept as an address and not as a view.
+    let ringAddress = cast(u64, ring)
+    Swag.require(cast(u64, list.normalizedFill(.EvenOdd, byDirection: false)) == ringAddress)
 
     // Under the winding count the inner contour counts twice and the shape is solid.
     let solid = list.normalizedFill(.NonZero, byDirection: false)
@@ -94,7 +96,8 @@ func nestedSquares()->LinePathList
     bowtie.flatten(.Normal)
     let cleaned = bowtie.normalizedFill(.NonZero, byDirection: true)
     Swag.require(cleaned != ref bowtie)
-    Swag.require(bowtie.normalizedFill(.NonZero, byDirection: true) == cleaned)
+    let cleanedAddress = cast(u64, cleaned)
+    Swag.require(cast(u64, bowtie.normalizedFill(.NonZero, byDirection: true)) == cleanedAddress)
 }
 
 // Blocks of outer edges may skip a distant hole while retaining tolerant contacts.
@@ -139,14 +142,14 @@ func nestedSquares()->LinePathList
 {
     var list = nestedSquares()
     list.flatten(.Normal)
-    let ring = list.normalizedFill(.EvenOdd, byDirection: false)
+    let ringAddress = cast(u64, list.normalizedFill(.EvenOdd, byDirection: false))
 
     var copy = list
     copy.flatten(.Normal)
     let copyRing = copy.normalizedFill(.EvenOdd, byDirection: false)
-    Swag.require(copyRing != ring)
+    Swag.require(cast(u64, copyRing) != ringAddress)
     Swag.require(copyRing.count() == 2)
-    Swag.require(list.normalizedFill(.EvenOdd, byDirection: false) == ring)
+    Swag.require(cast(u64, list.normalizedFill(.EvenOdd, byDirection: false)) == ringAddress)
 }
 
 // Filling through the painter keeps the normalized copy's tessellation from one fill to the

@@ -360,6 +360,11 @@ outcomes owned by `core` together.
   876 µs (9.0% faster, candidate faster in four of five) and rich decode at 2,863 → 2,772 µs
   (3.2% faster, candidate faster in four of five). The focused Core TagBin suite passes with
   malformed truncated, noncanonical, and overflowing packed varints covered.
+- Reuse that slice-cursor varint path for standalone signed and unsigned generic values too, so the
+  decoder avoids opening a one-use `ByteStream` for each integer node. Ten alternating runs on a
+  record with 10,000 mixed signed/unsigned scalar pairs measured 3,341.5 → 2,798 µs decode (16.3%
+  faster, candidate faster in all ten pairs). Five full-corpus pairs showed overlapping static and
+  rich decode ranges; keep the claim scoped to scalar-heavy values.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

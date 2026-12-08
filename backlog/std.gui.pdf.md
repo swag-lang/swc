@@ -30,14 +30,29 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   30 steps fell from 1.19 s to 50 ms. The settled images after zooming in and out matched
   the preceding implementation byte for byte. The first exact frame at an uncached
   scale still took 1.18 s because it built all visible tiles in one paint call.
+- Evidence: a Release probe prepared Wuppertal at two device pixels per point without
+  an active painter. It resolved the shared clips first, then prepared disjoint items
+  with one `FillPreparer` per job. Across six passes per variant, median item preparation
+  took 388 ms with one job, 150 ms with four and 92 ms with eight. Including the serial
+  clip stage, the one- and eight-job medians were 455 and 162 ms. CPU output at
+  0.33 pixels per point matched byte for byte with one, four and eight jobs. This phase
+  prepares fills and flattens strokes. The viewport still expands the strokes into render
+  geometry while recording the tiles.
+- Dense decoded pages can now use that parallel preparation before their first fitted
+  paint. Wuppertal's fitted recording median fell from 799 to 676 ms across five alternating
+  Windows runs. The tile cache keeps the previous zoom within its existing budget. Returning
+  from fit to the same enlarged position dropped from 955 to 38 ms, with identical pixels.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting. Schedule visible tile rebuilds across frames, keeping the previous tiles until
-  replacements are ready.
+  waiting. Prepare visible geometry in parallel with worker-owned scratch and publish it
+  once complete. Resolve shared clips before starting the item jobs and keep their mutable
+  caches separate from the active painter. Schedule visible tile rebuilds across frames,
+  keeping the previous tiles until replacements are ready.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
   never waits for a page. A maximized view of a dense vector page keeps processing
   input while it refines the visible tiles.
+- Related: std.pixel.020, std.pixel.image.057
 
 ### std.gui.pdf.036 — One worker serializes visible-page decoding
 

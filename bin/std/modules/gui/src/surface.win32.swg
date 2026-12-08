@@ -87,6 +87,10 @@ internal struct NativeSurface
     presentationWidth:  s32
     presentationHeight: s32
     presentedTinted:    bool
+    presentationReadback: Pixel.RenderOglReadback
+    presentationDirty:    RECT
+    presentationSize:     SIZE
+    deferredPresentFailed: bool
 }
 
 // Fixed notification-area icon id. A surface owns at most one tray icon.
@@ -681,6 +685,12 @@ private impl Surface
 
     internal mtd destroyNative()
     {
+        if .rc.data and .presentationSize.cx > 0
+        {
+            .app.renderer.setCurrentContext(.rc)
+        }
+
+        .presentationReadback.release()
         .destroyRendering()
         .releasePresentationBitmap()
         if not .hWnd
@@ -877,7 +887,7 @@ impl Surface
         .presentationHeight = height
     }
 
-    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle, tinted: bool)->bool fail
+    private mtd presentationRect(paintedRect: Math.Rectangle, tinted: bool)->Math.Rectangle fail
     {
         let size   = SIZE{.rc.width, .rc.height}
         let bounds = Math.Rectangle{0, 0, cast(f32, size.cx), cast(f32, size.cy)}
@@ -894,6 +904,12 @@ impl Surface
             rect = bounds
         }
 
+        return rect
+    }
+
+    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle, tinted: bool)->bool fail
+    {
+        let rect = try .presentationRect(paintedRect, tinted)
         if rect.isEmpty()
         {
             return true
@@ -905,6 +921,95 @@ impl Surface
             return false
         }
 
+        return .updateNativeWindow(SIZE{.rc.width, .rc.height}, dirty, tinted)
+    }
+
+    internal mtd const hasDeferredPresentation()->bool => .presentationReadback.isPending()
+
+    internal mtd loseDeferredPresentation()
+    {
+        .presentationReadback.abandon()
+        .presentationSize = {}
+        .deferredPresentFailed = false
+    }
+
+    internal mtd queueNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle)->bool fail
+    {
+        if .deferredPresentFailed or not IsWindowVisible(.hWnd)
+        {
+            return false
+        }
+
+        let rect = try .presentationRect(paintedRect, false)
+        if rect.isEmpty() or cast(f64, rect.width) * rect.height * 4 > Swag.S32.Max
+        {
+            return false
+        }
+
+        let dirty = RECT{cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.right()), cast(s32, rect.bottom())}
+        if not .presentationReadback.submit(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top)
+        {
+            .presentationReadback.release()
+            .deferredPresentFailed = true
+            return false
+        }
+
+        .presentationDirty = dirty
+        .presentationSize  = {.rc.width, .rc.height}
+        return true
+    }
+
+    // Keep the source render target intact until the pending rectangle has landed. Input
+    // may invalidate more of the window while we wait; the next paint sees those dirty rects.
+    internal mtd finishDeferredPresentation(allowDeferred: bool)->bool
+    {
+        if not .hasDeferredPresentation()
+        {
+            return true
+        }
+
+        .app.renderer.setCurrentContext(.rc)
+        if not allowDeferred or .isSizing or .presentingPlacement or
+           .presentationSize.cx != .rc.width or .presentationSize.cy != .rc.height
+        {
+            .presentationReadback.cancel()
+            .invalidate()
+            return true
+        }
+
+        let tracing   = .app.frameTrace.enabled
+        let started   = tracing ? Time.monotonicMicroseconds() : 0
+        let dirty     = .presentationDirty
+        let rowStride = cast(u64, .presentationWidth) * 4
+        let bytes     = rowStride * cast(u64, .presentationHeight)
+        let offset    = .presentationOffset(dirty)
+        let pixels    = Swag.makeSlice(cast([*] u8, unwrap .presentationPixels) + offset, bytes - offset)
+        if .presentationReadback.tryCopyTo(pixels, rowStride)
+        {
+            if .updateNativeWindow(.presentationSize, dirty, false)
+            {
+                .presentedFrame = true
+                if tracing
+                {
+                    .app.frameTrace.presentUs += Time.monotonicMicroseconds() - started
+                }
+
+                return true
+            }
+        }
+        else if not .presentationReadback.hasFailed()
+        {
+            return false
+        }
+
+        .presentationReadback.release()
+        .deferredPresentFailed = true
+        .invalidate()
+        return true
+    }
+
+    private mtd updateNativeWindow(size: SIZE, dirty: RECT, tinted: bool)->bool
+    {
         let source = POINT{}
         let blend  = BLENDFUNCTION{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA}
         var update = UPDATELAYEREDWINDOWINFO{cbSize: cast(u32, #sizeof(UPDATELAYEREDWINDOWINFO)),
@@ -954,10 +1059,14 @@ impl Surface
 
         // Both the FBO and the DIB count rows from the bottom. Their visible client starts
         // at the top of the allocation, and each may have a different amount of spare space.
-        let offset = (cast(u64, .presentationHeight - dirty.bottom) * cast(u64, .presentationWidth) + cast(u64, dirty.left)) * 4
-        let pixels = cast([*] u8, unwrap .presentationPixels) + offset
+        let pixels = cast([*] u8, unwrap .presentationPixels) + .presentationOffset(dirty)
         glReadPixels(dirty.left, target.colorBuffer.height - dirty.bottom, dirty.right - dirty.left, dirty.bottom - dirty.top, GL_BGRA, GL_UNSIGNED_BYTE, pixels)
         return glGetError() == GL_NO_ERROR
+    }
+
+    private mtd const presentationOffset(dirty: RECT)->u64
+    {
+        return (cast(u64, .presentationHeight - dirty.bottom) * cast(u64, .presentationWidth) + cast(u64, dirty.left)) * 4
     }
 
     internal mtd frameOpacity()->f32 => .opacity

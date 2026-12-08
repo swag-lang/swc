@@ -1005,7 +1005,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the interval walk allocates a function whose computed jump needs edge moves, and
   is no slower than the local allocator on such a loop.
 
-### compiler.optimization.165 — Reuse the dying operand of a commutative operation instead of copying
+### compiler.optimization.165 — Bring `Md5.transform` to gcc's time
 
 - Evidence: `Md5.transform` (core `crypto/md5.swg`) still executes 5.5% more instructions than
   gcc -O2's `md5_block` (bench `md5`, cachegrind: 656M against 622M). The cited round-3 shape
@@ -1017,9 +1017,20 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   later steps (a live range rename, which belongs to the allocator), and the message words,
   loaded once and spilled to the frame or to xmm registers, where gcc reloads them from its own
   stack copy.
-- Next: recount the instructions against gcc on the current revision; if the gap remains,
-  attribute it to those two sources before changing a rule.
-- Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
+  Recount on ff8703e5 with the same 64 steps in C (10M one-block digests of 12-byte inputs,
+  checksum 2111412847 for all; gcc 13.3 and clang 18.1.3 at -O2): `transform` executes 597
+  instructions per block against gcc's 577, and the whole run takes 990 ms against 888 ms for
+  gcc and 1031 ms for clang (best of 5, taskset cpu 2). In the final code 41 `vmovq` move message
+  words to and from xmm registers and 14 more instructions touch the frame; before allocation each
+  word is one load whose value stays live across the four rounds. The same hot path is 55% of
+  `bin/examples` aoc2015 (day 4 mines MD5 digests).
+  Re-reading each word as the memory operand of its distant adds (an instcombine rule, not
+  kept) removed every `vmovq` and left the time within noise: best of 7, 956 ms against 942 ms,
+  gcc 876 ms, the same instruction count. The spills are not the cause.
+- Next: compare the dependency chain of one step with gcc's (`lea` of `a + x + K` ahead of the
+  boolean function, the order of the final `add b`) using the per-step latency, and look at the
+  copies the two-address forms leave on that chain.
+- Done when: `Md5.transform` runs within 3% of gcc -O2 on this harness.
 
 ### compiler.optimization.169 — Bring the accumulated recursion of `fib` to clang's time
 

@@ -849,15 +849,15 @@ impl HashTable
     // when the table grows, or when it is cleared or freed.
     mtd remove(key: K)
     {
-        if not .table
+        let table = .table
+        if not table
         {
             return
         }
 
-        let hashVal = hashKey(key)
         let mask    = .capacity - 1
+        let hashVal = hashKey(key)
         var index   = cast(u64, hashVal) & mask
-        let table   = .tablePtr()
 
         while table[index].hash
         {
@@ -876,15 +876,15 @@ impl HashTable
     // Returns whether the table contains `key`.
     mtd const contains(key: K)->bool
     {
-        if not .table
+        let table = .table
+        if not table
         {
             return false
         }
 
-        let hashVal = hashKey(key)
         let mask    = .capacity - 1
+        let hashVal = hashKey(key)
         var index   = cast(u64, hashVal) & mask
-        let table   = .constTablePtr()
 
         while table[index].hash
         {
@@ -902,15 +902,17 @@ impl HashTable
     // Returns the entry for `key`, or null when the key is absent.
     mtd tryFind(key: K)->maybe *HashTableEntry
     {
-        if not .table
+        // Read the slots and the capacity before hashing, which would otherwise make both reload
+        // after the call.
+        let table = .table
+        if not table
         {
             return null
         }
 
-        let hashVal = hashKey(key)
         let mask    = .capacity - 1
+        let hashVal = hashKey(key)
         var index   = cast(u64, hashVal) & mask
-        let table   = .tablePtr()
 
         // Read each slot hash once, and test the match before the end of chain: a lookup walks
         // occupied slots, so that is the compare worth putting first.
@@ -936,15 +938,15 @@ impl HashTable
     // Returns the entry for `key`, or null when the key is absent.
     mtd const tryFind(key: K)->maybe *const HashTableEntry
     {
-        if not .table
+        let table = .table
+        if not table
         {
             return null
         }
 
-        let hashVal = hashKey(key)
         let mask    = .capacity - 1
+        let hashVal = hashKey(key)
         var index   = cast(u64, hashVal) & mask
-        let table   = .constTablePtr()
 
         while table[index].hash
         {

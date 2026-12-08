@@ -127,6 +127,7 @@ impl Reader
 
         let source = .sources[index]
         var page   = #move try decodePage(ref .parser, source, .Complete)
+        page.decodedAllocator = Swag.getContext().allocator
         return #move page
     }
 

@@ -313,6 +313,14 @@ ships; history lives in Git, not here.
   resolves named and numeric character references in text and spans. The
   whitespace fixture agrees with resvg pixel for pixel. Each renderer gives
   identical output for the two equivalent spellings of the text fixture.
+- Evidence: a Windows Release probe compared one coalesced viewport render with four
+  independent quadrants, each with a private drawing, using the same four-worker pool.
+  On the 5184 × 3456 original rendered at 2048 × 1365, the three-pass medians were
+  135 ms coalesced, 207 ms for sequential quadrants and 84 ms for concurrent quadrants.
+  Adding the drawing copies brought the concurrent median to 170 ms. The quadrants
+  changed 438 pixels compared with the coalesced image. The 1280 × 853 original
+  changed 62 pixels. Share prepared geometry and keep sample coordinates fixed before
+  replacing the current viewport coalescing with independent jobs.
 - Next: reduce the remaining gradient, stroke, clip, and single-CPU full-size
   raster costs. Rerun the original Windows comparison at one worker and at
   the runtime default.

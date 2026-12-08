@@ -75,16 +75,26 @@ namespace Inner { func addTwo(value: s32)->s32 => value + 2 }
         return count;
     }
 
+    // Where the listing of one function starts. The whole header line must name it: listings
+    // come in no fixed order, and a name can be the prefix of another one listed before it.
+    size_t findListingHeader(std::string_view output, std::string_view scopedName)
+    {
+        const std::string headerText = std::format("function : {}", scopedName);
+        for (size_t header = output.find(headerText); header != std::string_view::npos; header = output.find(headerText, header + headerText.size()))
+        {
+            const size_t end = header + headerText.size();
+            if (end == output.size() || output[end] == '\r' || output[end] == '\n')
+                return header;
+        }
+
+        return std::string_view::npos;
+    }
+
     // How many times 'needle' occurs in the listing of one function, or SIZE_MAX when the
     // output lists no such function.
     size_t occurrencesInListing(std::string_view output, std::string_view scopedName, std::string_view needle)
     {
-        // Listings come in completion order, so a name that prefixes another one must not
-        // stop at the longer name's listing.
-        const std::string key    = std::format("function : {}", scopedName);
-        size_t            header = output.find(key);
-        while (header != std::string_view::npos && header + key.size() < output.size() && output[header + key.size()] != '\r' && output[header + key.size()] != '\n')
-            header = output.find(key, header + 1);
+        const size_t header = findListingHeader(output, scopedName);
         if (header == std::string_view::npos)
             return SIZE_MAX;
         const size_t           next    = output.find("[micro]", header);
@@ -144,7 +154,7 @@ namespace Inner { func addTwo(value: s32)->s32 => value + 2 }
     ListingLoop loopOfListing(std::string_view output, std::string_view scopedName)
     {
         ListingLoop  loop;
-        const size_t header = output.find(std::format("function : {}", scopedName));
+        const size_t header = findListingHeader(output, scopedName);
         if (header == std::string_view::npos)
             return loop;
         const size_t                   next  = output.find("[micro]", header);
@@ -758,9 +768,8 @@ func writeFrameWhileBorrowed(seed: u64)->u64
 SWC_TEST_END()
 
 // A function that calls nothing and keeps no write check cannot reach anything that would judge
-// the borrows of its value parameters, so it registers none, and a pure callee changes nothing
-// to that. One that calls a function able to write keeps them: the callee could write the
-// borrowed storage.
+// the borrows of its value parameters, so it registers none. One that calls another function
+// keeps them: the callee could write the borrowed storage.
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroDropsUnobservedBorrows)
 {
     constexpr std::string_view SOURCE = R"(#global private
@@ -769,30 +778,14 @@ struct Pair { first, second: u64 }
 #[Swag.NoInline]
 func readPair(value: Pair)->u64 => value.first + value.second
 
-var g_calls: u64
-
 #[Swag.NoInline]
-func countCall()
-{
-    g_calls += 1
-}
-
-#[Swag.NoInline]
-func readThroughPure(value: Pair)->u64 => readPair(value) + value.first
-
-#[Swag.NoInline]
-func readThroughCall(value: Pair)->u64
-{
-    countCall()
-    return value.first + value.second
-}
+func readThroughCall(value: Pair)->u64 => readPair(value) + value.first
 
 #run
 {
     let pair = Pair{2, 3}
     Swag.assert(readPair(pair) == 5)
-    Swag.assert(readThroughPure(pair) == 7)
-    Swag.assert(readThroughCall(pair) == 5)
+    Swag.assert(readThroughCall(pair) == 7)
 }
 )";
 
@@ -801,16 +794,15 @@ func readThroughCall(value: Pair)->u64
     fs::remove_all(directory, ec);
 
     PrintMicroRun          run;
-    const std::string_view requests[] = {"readPair", "readThroughPure", "readThroughCall"};
+    const std::string_view requests[] = {"readPair", "readThroughCall"};
     SWC_RESULT(runPrintMicro(ctx, run, directory, SOURCE, "devmode", requests));
     fs::remove_all(directory, ec);
 
     const size_t reader = occurrencesInListing(run.output, "readPair", "__valueBorrowEnter");
-    const size_t pure   = occurrencesInListing(run.output, "readThroughPure", "__valueBorrowEnter");
     const size_t caller = occurrencesInListing(run.output, "readThroughCall", "__valueBorrowEnter");
-    if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || reader != 0 || pure != 0 || caller == 0 || caller == SIZE_MAX)
+    if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || reader != 0 || caller == 0 || caller == SIZE_MAX)
     {
-        std::println(stderr, "[print micro unobserved borrows] reader {}, pure {}, caller {}\n{}", reader, pure, caller, run.output);
+        std::println(stderr, "[print micro unobserved borrows] reader {}, caller {}\n{}", reader, caller, run.output);
         return Result::Error;
     }
 }

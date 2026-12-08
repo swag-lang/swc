@@ -214,6 +214,34 @@ CPU 2-pinned process pairs reduced the median from 592 to 494 µs per document (
 in-place candidate run was faster. This compares direct placement of validated strings into the
 reserved `Value` array with constructing and moving a temporary `Value`.
 
+### Packed array encoding
+
+Run the focused packed-array encoder profile:
+
+```sh
+bench=$(mktemp -d /workspace/scratch/tagbin-packed-arrays.XXXXXX)
+env SWAG_PATH="$PWD/bin" swc build --module tools/serialization-benchmark/modules/tagbin-packed-arrays \
+  --build-cfg release --out-dir "$bench/out" --work-dir "$bench/work"
+taskset -c 2 "$bench/out/tagbin-packed-arrays"
+```
+
+Each document contains 10,000 homogeneous values. The timed loop encodes 20 documents in each of
+seven rounds; setup decodes and re-encodes once to check byte identity. Ten alternating
+CPU-pinned Release process pairs on the compiler rebuilt at `f214c1d7` measured:
+
+| Packed array | Bytes | Baseline median (range) | Direct-store median (range) | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| `bool`, 10,000 values | 1,308 | 32.5 µs (27–39) | 20 µs (16–26) | 10/10 |
+| `f32`, 10,000 values | 40,060 | 23 µs (22–28) | 23 µs (22–30) | 3/10 |
+| `f64`, 10,000 values | 80,060 | 29 µs (27–38) | 28.5 µs (27–38) | 4/10 |
+
+The writer reserves each final packed payload once. Bool encoding writes eight preclassified
+values per output byte and handles the final partial byte separately. That focused path improves
+38.5% at the median with all ten candidate pairs faster. For floats, direct little-endian stores
+were much faster with the previous compiler, but the latest compiler optimizes the old ByteStream
+path to the same range; keep the code without a current float speedup claim. Static and rich corpus
+A/B runs showed no stable overall encode change.
+
 ### Generic maps with mixed key types
 
 Run:

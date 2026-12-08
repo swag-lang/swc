@@ -385,6 +385,15 @@ outcomes owned by `core` together.
   1,000-entry mixed-key map measured 237.5 → 224.5 µs encode (5.5% faster, candidate faster in
   seven of ten); mixed-map decode was unchanged within noise. Keep the strongest claim scoped to
   long keys with shared prefixes. The post-sync codec suite passes.
+- Packed float and bool writers reserve the complete payload and store it directly. The checked-in
+  `tagbin-packed-arrays` profile checks exact decode/re-encode bytes and times arrays of 10,000
+  values. With the compiler at `f214c1d7`, ten alternating CPU-pinned Release pairs measured bool
+  encoding at 32.5 → 20 µs for 1,308 bytes (38.5% lower, candidate faster in all ten). Packed
+  floats showed 23 → 23 µs for `f32` and 29 → 28.5 µs for `f64`, with overlapping ranges; the
+  compiler now optimizes the earlier ByteStream path to the same level. On the previous compiler,
+  direct float stores had reduced `f32` and `f64` medians by 56% and 52%. Keep the measurable claim
+  scoped to large homogeneous bool arrays, and the float profile as a compiler-sensitive check.
+  The focused TagBin codec, fast-path, schema, interop, and interface-array test files pass.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

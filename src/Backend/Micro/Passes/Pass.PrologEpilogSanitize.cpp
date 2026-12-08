@@ -1846,6 +1846,108 @@ namespace
         return true;
     }
 
+    // A loop that copies a register each time round only for the code after it, as
+    // `hashBytes32` does with its running result, copies it once on the way out:
+    //
+    //     top: ... ; r10 = rdx ; add rsi, 8 ; cmp rsi, rdi ; jne top
+    //  -> top: ... ; add rsi, 8 ; cmp rsi, rdi ; jne top ; r10 = rdx
+    //
+    // The loop must leave only by falling out of its back branch, so every exit runs the
+    // copy last, with nothing between the copy and the branch writing either register and
+    // nothing in the loop reading the copy.
+    bool sinkLoopExitCopies(MicroPassContext& context, const CallConv& conv)
+    {
+        if (!context.builder || !context.builder->backendBuildCfg().optimizes())
+            return false;
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+
+        std::vector<MicroInstrRef>             order;
+        std::unordered_map<uint64_t, uint32_t> labelIndex;
+        for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
+        {
+            if (it->op == MicroInstrOpcode::JumpReg)
+                return false;
+            if (it->op == MicroInstrOpcode::Label)
+                labelIndex.emplace(it->ops(operands)[0].valueU64, static_cast<uint32_t>(order.size()));
+            order.push_back(it.current);
+        }
+
+        struct Sink
+        {
+            MicroInstrRef copyRef;
+            MicroInstrRef branchRef;
+        };
+        std::vector<Sink> sinks;
+        for (uint32_t branchIndex = 0; branchIndex < order.size(); ++branchIndex)
+        {
+            const MicroInstr& branch = *storage.ptr(order[branchIndex]);
+            if (branch.op != MicroInstrOpcode::JumpCond || branch.ops(operands)[0].cpuCond == MicroCond::Unconditional)
+                continue;
+            const auto header = labelIndex.find(branch.ops(operands)[2].valueU64);
+            if (header == labelIndex.end() || header->second >= branchIndex || branchIndex - header->second > 256)
+                continue;
+
+            // Only the back branch leaves the loop.
+            bool closed = true;
+            for (uint32_t index = header->second; index < branchIndex && closed; ++index)
+            {
+                const MicroInstr& inst = *storage.ptr(order[index]);
+                const auto&       info = MicroInstr::info(inst.op);
+                if (inst.op == MicroInstrOpcode::JumpCond)
+                {
+                    const auto target = labelIndex.find(inst.ops(operands)[2].valueU64);
+                    closed = target != labelIndex.end() && target->second >= header->second && target->second <= branchIndex;
+                }
+                else if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                         info.flags.has(MicroInstrFlagsE::JumpInstruction))
+                    closed = false;
+            }
+            if (!closed)
+                continue;
+
+            // The copy runs on every way to the branch: no label between them.
+            for (uint32_t copyIndex = branchIndex; copyIndex-- > header->second + 1;)
+            {
+                const MicroInstr& inst = *storage.ptr(order[copyIndex]);
+                if (inst.op == MicroInstrOpcode::Label)
+                    break;
+                const auto* ops = inst.ops(operands);
+                if (inst.op != MicroInstrOpcode::LoadRegReg || !ops[0].reg.isInt() || !ops[1].reg.isInt() || ops[0].reg == ops[1].reg ||
+                    (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B32) ||
+                    ops[0].reg == conv.stackPointer || ops[0].reg == conv.framePointer)
+                    continue;
+                const MicroReg dst = ops[0].reg;
+                const MicroReg src = ops[1].reg;
+                bool           sinkable = true;
+                for (uint32_t index = header->second; index <= branchIndex && sinkable; ++index)
+                {
+                    if (index == copyIndex)
+                        continue;
+                    const MicroInstrUseDef useDef = storage.ptr(order[index])->collectUseDef(operands, nullptr);
+                    if (std::ranges::find(useDef.uses, dst) != useDef.uses.end() || std::ranges::find(useDef.defs, dst) != useDef.defs.end())
+                        sinkable = false;
+                    else if (index > copyIndex && std::ranges::find(useDef.defs, src) != useDef.defs.end())
+                        sinkable = false;
+                }
+                if (sinkable)
+                    sinks.push_back({order[copyIndex], order[branchIndex]});
+            }
+        }
+        if (sinks.empty())
+            return false;
+
+        for (const Sink& sink : sinks)
+        {
+            const MicroInstrRef exitRef = storage.findNextInstructionRef(sink.branchRef);
+            if (!exitRef.isValid())
+                continue;
+            storage.moveBefore(sink.copyRef, exitRef);
+        }
+        context.builder->invalidateControlFlowGraph();
+        return true;
+    }
+
     bool shareIdenticalReturnTails(MicroPassContext& context, const CallConv& conv)
     {
         if (!context.builder)
@@ -1978,7 +2080,8 @@ Result MicroPrologEpilogSanitizePass::run(MicroPassContext& context)
     const bool      changedTailCall           = formStackFreeTailCall(context, conv);
     const bool      changedShrinkWrap         = sinkPrologueBelowEarlyExit(context, conv);
     const bool      changedReturnTails        = shareIdenticalReturnTails(context, conv);
-    const bool      changed                   = changedFramePointerProlog || changedStackProlog || changedStackProbeProlog || changedStackProbeBody || changedStackEpilogue || changedUnusedSaves || changedUnusedFrame || changedCompactFrame || changedReservedCallFrame || changedLoopCallFrame || changedTailCall || changedShrinkWrap || changedReturnTails;
+    const bool      changedLoopExitCopies     = sinkLoopExitCopies(context, conv);
+    const bool      changed                   = changedFramePointerProlog || changedStackProlog || changedStackProbeProlog || changedStackProbeBody || changedStackEpilogue || changedUnusedSaves || changedUnusedFrame || changedCompactFrame || changedReservedCallFrame || changedLoopCallFrame || changedTailCall || changedShrinkWrap || changedReturnTails || changedLoopExitCopies;
     context.passChanged                       = changed;
     return Result::Continue;
 }

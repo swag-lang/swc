@@ -95,10 +95,35 @@ impl TextStatisticsCounter
     // Counts `text`, the next chunk of the stream.
     mtd append(text: string, sourceBytes: u64 = 0)
     {
+        const VectorSize = #sizeof(Math.Simd.U8x16)
+        let space = Math.Simd.splat(0x20_u8)
+        let del   = Math.Simd.splat(0x7F_u8)
         .totals.bytes += sourceBytes
         var scan = 0_u64
         while scan < text.count
         {
+            // A run of printable non-space ASCII has one scalar per byte and stays in the
+            // current word and line. Keep controls, whitespace and UTF-8 in the ordinary path.
+            if text.count - scan >= VectorSize and text[scan] > 0x20 and text[scan] < 0x7F
+            {
+                let bytes   = Math.Simd.load(text.buffer + scan)
+                let special = Math.Simd.bitmask((bytes <= space) | (bytes >= del))
+                let length  = special ? cast(u64, Math.trailingZeros(special)) : VectorSize
+                if not .inWord
+                {
+                    .totals.words += 1
+                }
+
+                .inWord             = true
+                .sawRune            = true
+                .previousCr         = false
+                .endedWithLineBreak = false
+                .lineLength         += length
+                .totals.characters  += length
+                scan                += length
+                continue
+            }
+
             let {c, eat} = Utf8.decodeRune(text[scan to])
             scan += eat
             if not .sawRune and c == '\uFEFF'

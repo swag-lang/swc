@@ -557,13 +557,13 @@ impl RichEditView
         }
     }
 
-    mtd paintString(bc: *PaintContext, x, y: f32, str: String, strStyle: RichEditRuneStyle, visible: bool)->f32
+    mtd paintString(bc: *PaintContext, x, y: f32, str: string, strStyle: RichEditRuneStyle, shaped: *ShapedRun, visible: bool, clipLeft, clipRight: f32)->f32
     {
         let edn     = unwrap .ed
         let painter = bc.painter
 
         let fontR = edn.font().getFont(strStyle.fontMode)
-        if not fontR or str.isEmpty()
+        if not fontR or not str.count
         {
             return x
         }
@@ -572,7 +572,7 @@ impl RichEditView
 
         let info       = Painter.computeTextDrawInfo(font, 1.0, .deviceScale())
         let snapPixels = info.snapPixels
-        var shaped     = Painter.shapeRun(str, info.drawFont, searchSystemFallback: visible)
+        Painter.shapeRunInto(shaped, str, info.drawFont, searchSystemFallback: visible)
 
         var right = x
         for glyph in shaped.glyphs
@@ -580,9 +580,21 @@ impl RichEditView
             right = Painter.advanceTextX(right, glyph.offsetX, glyph.advanceX, info).rightX
         }
 
+        if not visible
+        {
+            return right
+        }
+
+        let first = shaped.hasInk ? Math.min(x, right, x + shaped.inkBounds.x) : Math.min(x, right)
+        let last  = shaped.hasInk ? Math.max(x, right, x + shaped.inkBounds.right()) : Math.max(x, right)
+        if first > clipRight or last < clipLeft
+        {
+            return right
+        }
+
         // Background rectangle. Its edges land on whole device pixels, so the backgrounds of two
         // adjacent runs meet without a seam; the run itself ends at its exact pen position.
-        if visible and strStyle.colBk.a
+        if strStyle.colBk.a
         {
             let left = snapPixels ? Math.round(x * info.deviceScale) / info.deviceScale : x
             let end  = snapPixels ? Math.round(right * info.deviceScale) / info.deviceScale : right
@@ -594,11 +606,7 @@ impl RichEditView
             painter.fillRect(rect, strStyle.colBk)
         }
 
-        if visible
-        {
-            painter.drawShapedRun(x, y, ref shaped, font, Brush.createSolid(strStyle.colFg), strStyle.underline)
-        }
-
+        painter.drawShapedRun(x, y, shaped, font, Brush.createSolid(strStyle.colFg), strStyle.underline)
         return right
     }
 
@@ -624,7 +632,20 @@ impl RichEditView
             count = 1
         }
 
-        var str: String
+        // Measure the whole line for scrolling, but submit glyphs only where the current
+        // scissor can show them. The margin covers device snapping and bitmap subpixel variants.
+        let painter   = bc.painter
+        let transform = painter.transform()
+        let clip      = painter.clippingRect()
+        let cull      = painter.hasClippingRect() and
+                        transform.isTranslationOnly() and
+                        painter.contentScale() == .deviceScale()
+        let margin    = Math.max(2.0, 2 / painter.contentScale())
+        let clipLeft  = cull ? clip.x - transform.tx - margin : Swag.F32.NegInf
+        let clipRight = cull ? clip.right() - transform.tx + margin : Swag.F32.Inf
+
+        var shaped: ShapedRun
+        var str:    String
         str.reserve(line.length())
 
         var oldStyle, newStyle: RichEditRuneStyle
@@ -702,7 +723,7 @@ impl RichEditView
             let styleChange = newStyle != oldStyle
             if styleChange or isTabulation or markBlank
             {
-                x        = .paintString(bc, x, y, str, oldStyle, visible)
+                x        = .paintString(bc, x, y, str, oldStyle, ref shaped, visible, clipLeft, clipRight)
                 oldStyle = newStyle
                 str.clear()
             }
@@ -736,7 +757,7 @@ impl RichEditView
             {
                 let x1 = x
                 str += cr
-                x   = .paintString(bc, x, y, str, newStyle, visible)
+                x   = .paintString(bc, x, y, str, newStyle, ref shaped, visible, clipLeft, clipRight)
                 str.clear()
                 if visible
                 {
@@ -752,7 +773,7 @@ impl RichEditView
         // Remaining string
         if not str.isEmpty()
         {
-            let x1 = .paintString(bc, x, y, str, oldStyle, visible)
+            let x1 = .paintString(bc, x, y, str, oldStyle, ref shaped, visible, clipLeft, clipRight)
             x = x1
         }
 

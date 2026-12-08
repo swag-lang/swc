@@ -50,6 +50,30 @@ func buildRoot(mixed: bool)->Serialization.Value fail
     return root
 }
 
+func buildLongPrefixRoot()->Serialization.Value fail
+{
+    let typeId = expect Guid128.parse(TypeIdText)
+    var map    = Serialization.Value.map()
+    for reverseIndex in EntryCount
+    {
+        let index = EntryCount - reverseIndex - 1
+        var keyBytes: Array!{u8}
+        for 30
+        {
+            keyBytes.add(0xAA)
+        }
+
+        keyBytes.add(cast(u8, index >> 8))
+        keyBytes.add(cast(u8, index & 0xFF))
+        try map.addEntry(Serialization.Value.fromBytes(keyBytes.toSlice()),
+                         Serialization.Value.fromU64(index))
+    }
+
+    var root = try Serialization.Value.record(typeId, 1)
+    try root.addField(1, map)
+    return root
+}
+
 func runOne(label: string, root: *Serialization.Value) fail
 {
     let bytes = try Serialization.TagBin.encode(root)
@@ -89,8 +113,10 @@ func runOne(label: string, root: *Serialization.Value) fail
 
 #main
 {
-    var text  = try buildRoot(false)
-    var mixed = try buildRoot(true)
+    var text       = try buildRoot(false)
+    var mixed      = try buildRoot(true)
+    var longPrefix = try buildLongPrefixRoot()
     try runOne("text-map", ref text)
     try runOne("mixed-map", ref mixed)
+    try runOne("long-prefix-byte-map", ref longPrefix)
 }

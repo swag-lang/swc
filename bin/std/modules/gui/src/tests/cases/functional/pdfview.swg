@@ -663,6 +663,26 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(index.text == "alpha beta")
 }
 
+// Labels with overlapping heights can form one long line. Equal columns keep the
+// order they had after sorting by vertical position, even on a line that needs partitioning.
+#test
+{
+    var page = Page.create(320, 220)
+    for i in 48
+    {
+        let x = cast(f32, 140 - 40 * (i % 3))
+        page.addText("label", x, 40 + cast(f32, i) * 0.125, 20)
+    }
+
+    let index = TextIndex.build(ref page)
+    Swag.require(index.runs.count == 48)
+    for run, i in index.runs
+    {
+        let expected = 2 - i / 16 + (i % 16) * 3
+        Swag.require(run.item == expected)
+    }
+}
+
 // Selection on the view: a drag over words takes them, a double click takes one word, and the
 // clipboard receives what the document shows.
 #test

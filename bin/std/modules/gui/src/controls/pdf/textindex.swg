@@ -53,6 +53,7 @@ private struct TextRunSeed
     yCenter:       f32
     height:        f32
     x:             f32
+    lineOrder:     u64
     vertical:      bool
     columnEnd, em: f32
 }
@@ -137,7 +138,7 @@ impl TextIndex
                 lineEnd    += 1
             }
 
-            sortLineByX(ref seeds, scan, lineEnd)
+            sortLineByX(seeds.toSlice()[scan until lineEnd])
             result.emitLine(ref seeds, scan, lineEnd, lineStart != 0, includeRuns)
             lineStart = 1
             scan      = lineEnd
@@ -191,21 +192,34 @@ impl TextIndex
         }
     }
 
-    private func sortLineByX(seeds: *Array!{TextRunSeed}, first, last: u64)
+    private func sortLineByX(line: [..] TextRunSeed)
     {
-        // Lines are short; a stable insertion keeps equal columns in paint order.
-        var i = first + 1
-        while i < last
+        if line.count < 2
         {
-            var j = i
-            while j > first and seeds[j].x < seeds[j - 1].x
+            return
+        }
+
+        // Vertically overlapping labels can join most of a map into one line. Sort the
+        // range in place, retaining its previous order when two labels share a column.
+        for ref seed, index in line
+        {
+            seed.lineOrder = index
+        }
+
+        Slice.sort(line, func(a, b: TextRunSeed)->s32
+        {
+            if a.x < b.x
             {
-                swap(ref seeds[j], ref seeds[j - 1])
-                j -= 1
+                return -1
             }
 
-            i += 1
-        }
+            if a.x > b.x
+            {
+                return 1
+            }
+
+            return a.lineOrder <=> b.lineOrder
+        })
     }
 
     // Builds the geometry of one text item.

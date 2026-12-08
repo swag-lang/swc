@@ -128,6 +128,10 @@ namespace InstructionCombine
         bool                           guardDominatorsValid = false;
         MicroPassHelpers::MicroDomTree guardDominatorTree;
 
+        // The definitions of vector registers that lane rewrites read, which no other rule
+        // of the sweep may drop; see claimLaneRewrite.
+        FlatKeySet laneSourcePins;
+
         bool       loopSlotsReady = false;
         bool       loopSlotsAll   = false;
         FlatKeySet loopSlots;
@@ -186,6 +190,14 @@ namespace InstructionCombine
         {
             return claimAll(std::span<const MicroInstrRef>(refs.begin(), refs.size()), allowRelocated);
         }
+
+        // Claim `rewrittenRef` and pin `sourceDef`, the definition of the vector register the
+        // rewrite reads in its place. A rewrite reads the definition and never changes it, so
+        // any number of rewrites share one pin: each claims its own instruction and the first
+        // one pins the definition against every other rule. Without the sharing, the readers
+        // of one lane copy would be rewritten one per sweep. Fails without side effects if
+        // `rewrittenRef` or an unpinned `sourceDef` is already claimed.
+        bool claimLaneRewrite(MicroInstrRef rewrittenRef, MicroInstrRef sourceDef);
     };
 
     using PatternFn = bool (*)(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

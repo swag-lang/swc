@@ -279,6 +279,7 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
     // Every fact below describes one function and is reset before scanning it.
     thread_local Context ctx;
     ctx.claimed.clear();
+    ctx.laneSourcePins.clear();
     ctx.actions.clear();
     ctx.relocated.clear();
     ctx.booleanMerges.clear();

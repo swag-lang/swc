@@ -1754,7 +1754,7 @@ namespace InstructionCombine
         MicroInstrRef sourceDef;
         if (!findLaneSource(ctx, storeRef, value, ops[bitsIndex].opBits, source, sourceDef))
             return false;
-        if (!(sourceDef.isValid() ? ctx.claimAll({storeRef, sourceDef}) : ctx.claimAll({storeRef})))
+        if (!ctx.claimLaneRewrite(storeRef, sourceDef))
             return false;
 
         MicroInstrOperand rewritten[Action::K_MAX_OPS];
@@ -1783,7 +1783,7 @@ namespace InstructionCombine
         MicroInstrRef sourceDef;
         if (!findLaneSource(ctx, copyRef, ops[1].reg, ops[2].opBits, source, sourceDef) || source == ops[0].reg)
             return false;
-        if (!(sourceDef.isValid() ? ctx.claimAll({copyRef, sourceDef}) : ctx.claimAll({copyRef})))
+        if (!ctx.claimLaneRewrite(copyRef, sourceDef))
             return false;
 
         const MicroOpBits bits = ops[2].opBits;

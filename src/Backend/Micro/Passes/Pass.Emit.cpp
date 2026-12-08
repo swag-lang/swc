@@ -399,6 +399,11 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
                 encoder.encodeVZeroUpper();
             encoder.encodeCallReg(ops[0].reg, ops[1].callConv);
             break;
+        case MicroInstrOpcode::TailCallIndirect:
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
+            encoder.encodeJumpReg(ops[0].reg);
+            break;
         case MicroInstrOpcode::CallAlignedIndirect:
             if (cleanUpperState_)
                 encoder.encodeVZeroUpper();
@@ -858,7 +863,7 @@ namespace
     // Nothing executes the bytes right after this instruction.
     bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
     {
-        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::Trap ||
+        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::TailCallIndirect || inst.op == MicroInstrOpcode::Trap ||
                MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
     }
 

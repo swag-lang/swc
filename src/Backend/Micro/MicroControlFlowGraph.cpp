@@ -11,7 +11,7 @@ namespace
 
     bool exitsFunction(MicroInstrOpcode op)
     {
-        return op == MicroInstrOpcode::Ret || op == MicroInstrOpcode::Trap || op == MicroInstrOpcode::TailCall;
+        return op == MicroInstrOpcode::Ret || op == MicroInstrOpcode::Trap || op == MicroInstrOpcode::TailCall || op == MicroInstrOpcode::TailCallIndirect;
     }
 }
 

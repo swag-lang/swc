@@ -370,6 +370,11 @@ outcomes owned by `core` together.
   text keys measured 176.5 → 102.5 µs encode (42% faster, candidate faster in all ten); mixed-map
   medians remained within measurement noise. Five full-corpus pairs measured rich generic encoding
   at 1,485 → 1,342 µs (9.6% faster, candidate faster in all five), with identical document bytes.
+- Legacy generic arrays now reserve their final item capacity, track homogeneous item kind in the
+  decoder, and append decoded items without repeating the public append checks. Ten CPU-pinned
+  same-compiler Release pairs measured static generic decode at 864.5 → 789.5 µs (8.7% faster,
+  candidate faster in eight of ten); static encode changed 4.1% faster with overlapping ranges.
+  Rich corpus medians did not show a stable change, so keep the claim scoped to static arrays.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

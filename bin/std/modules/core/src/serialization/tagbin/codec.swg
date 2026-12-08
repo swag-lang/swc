@@ -451,22 +451,22 @@ namespace TagBin
             let byteCount = count * 4
             try ensureOutputCapacity(output, byteCount)
             try ensurePayloadCapacity(output, payloadStart, byteCount)
-            var stream = ByteStream.openWrite(output)
-            stream.setPosition(output.count)
+            let destination = output.emplaceAddress(cast(u32, byteCount))
             for index in items.count
             {
-                stream.writeLittleEndian(items[index].scalarFloat32Bits())
+                var bits = Math.nativeToLittleEndian(items[index].scalarFloat32Bits())
+                Memory.copy(destination + index * 4, ref bits, 4)
             }
 
         case PackedFloat64:
             let byteCount = count * 8
             try ensureOutputCapacity(output, byteCount)
             try ensurePayloadCapacity(output, payloadStart, byteCount)
-            var stream = ByteStream.openWrite(output)
-            stream.setPosition(output.count)
+            let destination = output.emplaceAddress(cast(u32, byteCount))
             for index in items.count
             {
-                stream.writeLittleEndian(items[index].scalarFloat64Bits())
+                var bits = Math.nativeToLittleEndian(items[index].scalarFloat64Bits())
+                Memory.copy(destination + index * 8, ref bits, 8)
             }
 
         case PackedText:

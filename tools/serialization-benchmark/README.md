@@ -214,6 +214,30 @@ CPU 2-pinned process pairs reduced the median from 592 to 494 µs per document (
 in-place candidate run was faster. This compares direct placement of validated strings into the
 reserved `Value` array with constructing and moving a temporary `Value`.
 
+### Packed float encoding
+
+Run the focused float-array encoder profile:
+
+```sh
+bench=$(mktemp -d /workspace/scratch/tagbin-packed-floats.XXXXXX)
+env SWAG_PATH="$PWD/bin" swc build --module tools/serialization-benchmark/modules/tagbin-packed-floats \
+  --build-cfg release --out-dir "$bench/out" --work-dir "$bench/work"
+taskset -c 2 "$bench/out/tagbin-packed-floats"
+```
+
+Each document contains 10,000 homogeneous float values. The timed loop encodes 20 documents in
+each of seven rounds; the setup also decodes and re-encodes once to check byte identity. Ten
+alternating CPU-pinned Release process pairs on the same compiler measured:
+
+| Packed array | Bytes | Baseline median (range) | Direct-store median (range) | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| `f32`, 10,000 values | 40,060 | 61.5 µs (57–74) | 27 µs (24–40) | 10/10 |
+| `f64`, 10,000 values | 80,060 | 73.5 µs (59–170) | 35 µs (27–42) | 10/10 |
+
+The writer reserves the final packed payload once and copies each native-converted little-endian
+word into place. This focused result is not a broad generic-corpus speed claim; the static and rich
+corpus A/B runs did not show a stable overall encode change.
+
 ### Generic maps with mixed key types
 
 Run:

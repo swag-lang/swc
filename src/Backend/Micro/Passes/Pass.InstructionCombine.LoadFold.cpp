@@ -350,6 +350,136 @@ namespace InstructionCombine
         return true;
     }
 
+    namespace
+    {
+        // An address `[B + I*S + d]` held in one register, and where the
+        // instructions computing it read B and I.
+        struct IndexedAddressForm
+        {
+            MicroReg      address;
+            uint32_t      valueId;
+            MicroReg      base;
+            MicroReg      index;
+            uint64_t      scale;
+            uint64_t      disp;
+            MicroInstrRef baseAt;
+            MicroInstrRef indexAt;
+            uint32_t      blockIndex;
+        };
+
+        enum class SameBlockReaders : uint8_t
+        {
+            Refuse,
+            VectorOnly,
+        };
+
+        // Rewrites every reader of `form.address` - plain loads and stores,
+        // at most four - to address `[B + I*S + d]` itself, and erases the
+        // instructions in `defining` that computed it.
+        bool foldIndexedFormIntoReaders(Context& ctx, std::span<const MicroInstrRef> defining, const IndexedAddressForm& form, uint32_t minReaders, SameBlockReaders sameBlock)
+        {
+            constexpr uint32_t              K_MAX_READERS = 4;
+            const MicroSsaState::ValueInfo* info          = ctx.ssa->valueInfo(form.valueId);
+            if (!info || info->uses.size() < minReaders)
+                return false;
+
+            // Every rewrite is planned before the first one is emitted: emitting
+            // can move the operand storage the plan reads from.
+            struct Rewrite
+            {
+                MicroInstrRef ref;
+                bool          isLoad;
+                MicroReg      value;
+                MicroOpBits   bits;
+                uint64_t      offset;
+            };
+            SmallVector<Rewrite, K_MAX_READERS>           rewrites;
+            SmallVector<MicroInstrRef, K_MAX_READERS + 2> claimed;
+            for (const MicroInstrRef ref : defining)
+                claimed.push_back(ref);
+            // Scalar readers beside the address in its own block keep it: that
+            // shared address is the form the vectorizers match adjacent lanes
+            // through, the fields of one struct element read at `[A]`, `[A + 4]`,
+            // `[A + 8]`. A reader that already moves a whole vector has no lane
+            // left to match.
+            const std::span<const MicroInstrRef> defBlock = ctx.ssa->blockInstructions(form.blockIndex);
+            // A phi edge only a dead phi reads counts for nothing, as in the
+            // single-reader fold.
+            for (const MicroSsaState::UseSite& use : info->uses)
+            {
+                if (use.isPhi())
+                    continue;
+                if (rewrites.size() == K_MAX_READERS)
+                    return false;
+                const MicroInstr* reader = ctx.storage->ptr(use.instRef);
+                if (!reader || ctx.isClaimed(use.instRef) || std::ranges::find(claimed, use.instRef) != claimed.end())
+                    return false;
+                const MicroInstrOperand* ops = reader->ops(*ctx.operands);
+                if (!ops)
+                    return false;
+
+                // LoadRegMem: [dst, address, bits, offset]. LoadMemReg: [address, src, bits, offset].
+                const bool isLoad = reader->op == MicroInstrOpcode::LoadRegMem;
+                if (!isLoad && reader->op != MicroInstrOpcode::LoadMemReg)
+                    return false;
+                const MicroReg    addrOperand  = isLoad ? ops[1].reg : ops[0].reg;
+                const MicroReg    valueOperand = isLoad ? ops[0].reg : ops[1].reg;
+                const MicroOpBits bits         = ops[2].opBits;
+                if (addrOperand != form.address || valueOperand == form.address)
+                    return false;
+                if (std::ranges::find(defBlock, use.instRef) != defBlock.end())
+                {
+                    const bool wholeVector = (bits == MicroOpBits::B128 || bits == MicroOpBits::B256) && valueOperand.isVirtualFloat();
+                    if (sameBlock == SameBlockReaders::Refuse || !wholeVector)
+                        return false;
+                }
+
+                const int64_t offset = static_cast<int64_t>(form.disp + ops[3].valueU64);
+                if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+                    return false;
+                if (!ctx.ssa->sameValueAt(form.base, form.baseAt, use.instRef) || !ctx.ssa->sameValueAt(form.index, form.indexAt, use.instRef))
+                    return false;
+                claimed.push_back(use.instRef);
+                rewrites.push_back({use.instRef, isLoad, valueOperand, bits, static_cast<uint64_t>(offset)});
+            }
+
+            if (rewrites.size() < minReaders || ctx.ssa->transitiveInstructionUseCount(form.valueId, K_MAX_READERS + 1) != rewrites.size())
+                return false;
+            if (!ctx.claimAll(std::span<const MicroInstrRef>(claimed.data(), claimed.size())))
+                return false;
+
+            for (const Rewrite& rewrite : rewrites)
+            {
+                MicroInstrOperand access[7] = {};
+                access[5].valueU64          = form.scale;
+                access[6].valueU64          = rewrite.offset;
+                if (rewrite.isLoad)
+                {
+                    // LoadAmcRegMem: [dst, base, index, bits, addrBits, scale, offset].
+                    access[0].reg    = rewrite.value;
+                    access[1].reg    = form.base;
+                    access[2].reg    = form.index;
+                    access[3].opBits = rewrite.bits;
+                    access[4].opBits = MicroOpBits::B64;
+                    ctx.emitRewrite(rewrite.ref, MicroInstrOpcode::LoadAmcRegMem, std::span{access, 7}, true);
+                }
+                else
+                {
+                    // LoadAmcMemReg: [base, index, src, addrBits, bits, scale, offset].
+                    access[0].reg    = form.base;
+                    access[1].reg    = form.index;
+                    access[2].reg    = rewrite.value;
+                    access[3].opBits = MicroOpBits::B64;
+                    access[4].opBits = rewrite.bits;
+                    ctx.emitRewrite(rewrite.ref, MicroInstrOpcode::LoadAmcMemReg, std::span{access, 7}, true);
+                }
+            }
+            for (const MicroInstrRef ref : defining)
+                ctx.emitErase(ref);
+            return true;
+        }
+    }
+
     // An indexed `lea` whose readers are all plain loads and stores through
     // it disappears into them, however many there are: a scan loop that
     // keeps its cursor address for the swap after the loop
@@ -363,113 +493,79 @@ namespace InstructionCombine
     // hoists in their indexed form too, so a loop does not keep them scalar.
     bool tryFoldIndexedAddressIntoAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        constexpr uint32_t K_MAX_READERS = 4;
         if (ctx.isClaimed(ref) || !ctx.ssa)
             return false;
         const MicroInstrOperand* leaOps = inst.ops(*ctx.operands);
         if (!leaOps || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
             return false;
 
-        const MicroReg address = leaOps[0].reg;
-        const MicroReg base    = leaOps[1].reg;
-        const MicroReg index   = leaOps[2].reg;
-        const uint64_t scale   = leaOps[5].valueU64;
-        if (!address.isVirtualInt() || !base.isVirtualInt() || !index.isVirtualInt() || address == base || address == index)
+        IndexedAddressForm form{.address = leaOps[0].reg,
+                                .base    = leaOps[1].reg,
+                                .index   = leaOps[2].reg,
+                                .scale   = leaOps[5].valueU64,
+                                .disp    = leaOps[6].valueU64,
+                                .baseAt  = ref,
+                                .indexAt = ref};
+        if (!form.address.isVirtualInt() || !form.base.isVirtualInt() || !form.index.isVirtualInt() || form.address == form.base || form.address == form.index)
             return false;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+        if (form.scale != 1 && form.scale != 2 && form.scale != 4 && form.scale != 8)
             return false;
-
-        uint32_t valueId = 0;
-        if (!ctx.ssa->defValue(address, ref, valueId))
+        if (!ctx.ssa->defValue(form.address, ref, form.valueId))
             return false;
-        const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(valueId);
-        if (!info || info->uses.size() < 2)
+        const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(form.valueId);
+        if (!info)
             return false;
+        form.blockIndex = info->blockIndex;
 
-        // Every rewrite is planned before the first one is emitted: emitting
-        // can move the operand storage the plan reads from.
-        struct Rewrite
-        {
-            MicroInstrRef ref;
-            bool          isLoad;
-            MicroReg      value;
-            MicroOpBits   bits;
-            uint64_t      offset;
-        };
-        SmallVector<Rewrite, K_MAX_READERS>           rewrites;
-        SmallVector<MicroInstrRef, K_MAX_READERS + 1> claimed;
-        claimed.push_back(ref);
-        // Readers beside the `lea` in its own block keep it: that shared
-        // address is the form the vectorizers match adjacent lanes through,
-        // the fields of one struct element read at `[A]`, `[A + 4]`, `[A + 8]`.
-        const std::span<const MicroInstrRef> leaBlock = ctx.ssa->blockInstructions(info->blockIndex);
-        // A phi edge only a dead phi reads counts for nothing, as in the
-        // single-reader fold.
-        for (const MicroSsaState::UseSite& use : info->uses)
-        {
-            if (use.isPhi())
-                continue;
-            if (rewrites.size() == K_MAX_READERS)
-                return false;
-            const MicroInstr* reader = ctx.storage->ptr(use.instRef);
-            if (!reader || ctx.isClaimed(use.instRef) || std::ranges::find(claimed, use.instRef) != claimed.end() ||
-                std::ranges::find(leaBlock, use.instRef) != leaBlock.end())
-                return false;
-            const MicroInstrOperand* ops = reader->ops(*ctx.operands);
-            if (!ops)
-                return false;
+        const MicroInstrRef defining[] = {ref};
+        return foldIndexedFormIntoReaders(ctx, defining, form, 2, SameBlockReaders::Refuse);
+    }
 
-            // LoadRegMem: [dst, address, bits, offset]. LoadMemReg: [address, src, bits, offset].
-            const bool isLoad = reader->op == MicroInstrOpcode::LoadRegMem;
-            if (!isLoad && reader->op != MicroInstrOpcode::LoadMemReg)
-                return false;
-            const MicroReg addrOperand  = isLoad ? ops[1].reg : ops[0].reg;
-            const MicroReg valueOperand = isLoad ? ops[0].reg : ops[1].reg;
-            if (addrOperand != address || valueOperand == address)
-                return false;
-
-            const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + ops[3].valueU64);
-            if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
-                return false;
-            if (!ctx.ssa->sameValueAt(base, ref, use.instRef) || !ctx.ssa->sameValueAt(index, ref, use.instRef))
-                return false;
-            claimed.push_back(use.instRef);
-            rewrites.push_back({use.instRef, isLoad, valueOperand, ops[2].opBits, static_cast<uint64_t>(offset)});
-        }
-
-        if (rewrites.size() < 2 || ctx.ssa->transitiveInstructionUseCount(valueId, K_MAX_READERS + 1) != rewrites.size())
+    // A sum built in two-address form, `mov A, B ; add A, I`, that only
+    // addresses whole-vector loads and stores is read as `[B + I]` by each of
+    // them. A vector copy loop then runs its loads and stores through the
+    // pointer and the offset it already has:
+    //
+    //     mov S, src ; add S, off ; mov D, dst ; add D, off
+    //     movups x, [S] ; movups [D], x            ->    movups x, [src + off] ; movups [dst + off], x
+    //
+    // Every reader must see the values of B and I the copy and the add read.
+    bool tryFoldCopiedSumIntoVectorAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa)
             return false;
-        if (!ctx.claimAll(std::span<const MicroInstrRef>(claimed.data(), claimed.size())))
+        // OpBinaryRegReg: [dst, src, opBits, microOp].
+        const MicroInstrOperand* addOps = inst.ops(*ctx.operands);
+        if (!addOps || addOps[2].opBits != MicroOpBits::B64 || addOps[3].microOp != MicroOp::Add)
+            return false;
+        const MicroReg address = addOps[0].reg;
+        const MicroReg index   = addOps[1].reg;
+        if (!address.isVirtualInt() || !index.isVirtualInt() || address == index)
             return false;
 
-        for (const Rewrite& rewrite : rewrites)
-        {
-            MicroInstrOperand access[7] = {};
-            access[5].valueU64          = scale;
-            access[6].valueU64          = rewrite.offset;
-            if (rewrite.isLoad)
-            {
-                // LoadAmcRegMem: [dst, base, index, bits, addrBits, scale, offset].
-                access[0].reg    = rewrite.value;
-                access[1].reg    = base;
-                access[2].reg    = index;
-                access[3].opBits = rewrite.bits;
-                access[4].opBits = MicroOpBits::B64;
-                ctx.emitRewrite(rewrite.ref, MicroInstrOpcode::LoadAmcRegMem, std::span{access, 7}, true);
-            }
-            else
-            {
-                // LoadAmcMemReg: [base, index, src, addrBits, bits, scale, offset].
-                access[0].reg    = base;
-                access[1].reg    = index;
-                access[2].reg    = rewrite.value;
-                access[3].opBits = MicroOpBits::B64;
-                access[4].opBits = rewrite.bits;
-                ctx.emitRewrite(rewrite.ref, MicroInstrOpcode::LoadAmcMemReg, std::span{access, 7}, true);
-            }
-        }
-        ctx.emitErase(ref);
-        return true;
+        const auto copy = ctx.ssa->reachingDef(address, ref);
+        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(copy.instRef))
+            return false;
+        // LoadRegReg: [dst, src, opBits].
+        const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
+        if (!copyOps || copyOps[0].reg != address || copyOps[2].opBits != MicroOpBits::B64)
+            return false;
+        const MicroReg base = copyOps[1].reg;
+        if (!base.isVirtualInt() || base == address || base == index)
+            return false;
+        if (ctx.ssa->transitiveInstructionUseCount(copy.valueId, 2) != 1)
+            return false;
+
+        IndexedAddressForm form{.address = address, .base = base, .index = index, .scale = 1, .disp = 0, .baseAt = copy.instRef, .indexAt = ref};
+        if (!ctx.ssa->defValue(address, ref, form.valueId))
+            return false;
+        const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(form.valueId);
+        if (!info)
+            return false;
+        form.blockIndex = info->blockIndex;
+
+        const MicroInstrRef defining[] = {copy.instRef, ref};
+        return foldIndexedFormIntoReaders(ctx, defining, form, 1, SameBlockReaders::VectorOnly);
     }
 
     // An access through a merge of indexed addresses reads the indexed cell

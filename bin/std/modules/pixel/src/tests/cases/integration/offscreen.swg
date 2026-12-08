@@ -2,7 +2,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Core, Ogl
+using Core, Ogl, Win32
 
 // Invisible drawables share resources and survive deletion of the first context.
 #[Swag.TestTag("integration.renderer.opengl")]
@@ -75,8 +75,9 @@ using Core, Ogl
     var reservation = #move expect owner.reserveSharedOffscreenContext()
     Swag.require(wglGetCurrentContext() == ownerContext and wglGetCurrentDC() == ownerDrawable)
 
+    var fence: RenderOglSharedFence
     var work: Swag.Task!{Texture}
-    work.submit(func|ref reservation|()->Texture fail
+    work.submit(func|ref reservation, ref fence|()->Texture fail
     {
         var peer: RenderOgl
         let renderer: IRenderer = ref peer
@@ -97,7 +98,7 @@ using Core, Ogl
         painter.unbindRenderTarget()
         painter.end()
         try renderer.draw(ref painter)
-        Swag.require(peer.waitForSharedDrawing())
+        fence = #move try peer.createSharedDrawingFence()
         let color = peer.takeSharedColorTexture(ref target)
         Swag.require(color.isValid() and not target.colorBuffer.isValid())
         return color
@@ -108,6 +109,15 @@ using Core, Ogl
     gpu.begin(context)
     defer gpu.end()
     defer gpu.removeTexture(ref texture)
+    defer fence.release()
+    var watch: Time.Stopwatch
+    watch.start()
+    while fence.poll() == .Pending and watch.elapsedMilliseconds() < 5_000
+    {
+        Sleep(1)
+    }
+
+    Swag.require(fence.poll() == .Complete)
     var target = gpu.createRenderTarget(32, 24)
     defer gpu.deleteRenderTarget(ref target)
     var painter = Painter.create(gpu)

@@ -352,6 +352,8 @@ func completeTextReads(host: *Testing.HeadlessHost, view: *PlainText.Panel)
         view.updateEstimatedHeight()
         if not view.read.started and not view.pendingSeek and not view.needsMore()
         {
+            view.windowLineCount.wait()
+            host.pump()
             return
         }
     }

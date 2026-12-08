@@ -175,11 +175,34 @@ struct CodeLanguageSample
 
     let line30000 = source.indexOf("int value30000 ")
     Swag.require(view.revealOffset(line30000, "value30000"))
+    Swag.require(not view.editor.flags.has(.LineNumbers))
+    view.windowLineCount.wait()
+    host.pump()
+    Swag.require(view.editor.flags.has(.LineNumbers))
     Swag.require(view.residentStart > 0 and view.lines.numberedOffset <= view.residentStart)
     Swag.require(view.lines.numberedLine == view.lines.lineAt(fileName, view.residentStart))
     Swag.require(view.lines.lineAt(fileName, line30000) == 30_001)
     Swag.require(view.lines.lineAt(fileName, source.indexOf("int value12 ")) == 13)
     Swag.require(view.lines.lineAt(fileName, 0) == 1)
+
+    // A count from an earlier window must not move the gutter after a later jump.
+    Swag.require(view.revealOffset(line30000, ""))
+    Swag.require(view.revealOffset(0, ""))
+    view.windowLineCount.wait()
+    host.pump()
+    Swag.require(view.editor.flags.has(.LineNumbers) and view.lines.numberedLine == 1)
+
+    // Two distant reveals before event delivery leave the last window numbered.
+    let line20000 = source.indexOf("int value20000 ")
+    Swag.require(view.revealOffset(line30000, ""))
+    Swag.require(view.revealOffset(line20000, ""))
+    view.windowLineCount.wait()
+    host.pump()
+    view.windowLineCount.wait()
+    host.pump()
+    var expected: Viewer.LineCounter
+    Swag.require(view.editor.flags.has(.LineNumbers))
+    Swag.require(view.lines.numberedLine == expected.lineAt(fileName, view.residentStart))
 
     // A window too far from any counted line goes without numbers, and they come back with the
     // next window that can be counted.

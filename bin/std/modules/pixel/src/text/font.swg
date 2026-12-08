@@ -512,6 +512,11 @@ public impl Font
                 face = FontFamily.findSystemFallback(c, .cache.typeFace.isBold() or .cache.typeFace.forceBold or .forceBold, .cache.typeFace.isItalic() or .cache.typeFace.forceItalic or .forceItalic)
             }
         }
+        else
+        {
+            // Only the Windows backend has a system search to skip.
+            discard searchSystemFallback
+        }
 
         let resolved = face ? .withTypeFace(face) : me
         .fallbackFonts.add(c, resolved)

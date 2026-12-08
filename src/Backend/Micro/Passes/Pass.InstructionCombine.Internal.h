@@ -372,6 +372,7 @@ namespace InstructionCombine
     bool resolveIntConstant(uint64_t& outImm, const Context& ctx, MicroReg useReg, MicroInstrRef useRef, MicroOpBits readBits);
     bool tryFoldConstStore(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
     bool tryEraseStoreOfLoadedValue(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
+    bool tryForwardStoredFloatLane(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldConstCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryFoldKnownCompareIntoSetcc(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryFoldConstAmcCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
@@ -385,6 +386,7 @@ namespace InstructionCombine
     bool tryFoldBooleanSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryReuseCompareOperandForSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryDropFloatOrderedGuard(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldSelfUnorderedTest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryAddSelectedBoolean(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst);
     bool tryAccumulateFloatCompareMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool trySelectOnFloatCompareFlags(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst);

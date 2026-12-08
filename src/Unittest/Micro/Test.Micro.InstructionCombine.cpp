@@ -80,6 +80,35 @@ SWC_TEST_BEGIN(InstCombine_Identity_AddZero_Erased)
 }
 SWC_TEST_END()
 
+// A byte immediate defines the whole register with undefined upper bits, so
+// a 64-bit copy of it, such as a `u8` argument moved into its ABI register,
+// becomes the immediate load itself. The destination may be physical.
+SWC_TEST_BEGIN(InstCombine_NarrowImmediateCopy_LoadsTheImmediate)
+{
+    constexpr MicroReg source = MicroReg::virtualIntReg(1);
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    for (const MicroReg dst : {MicroReg::virtualIntReg(2), MicroReg::intReg(9)})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegImm(source, ApInt(0x2A, 8), MicroOpBits::B8);
+        builder.emitLoadRegReg(dst, source, MicroOpBits::B64);
+        const MicroInstrRef copyRef = builder.instructions().lastInstructionRef();
+        builder.emitLoadMemReg(base, 0, dst, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const MicroInstr* copy = builder.instructions().ptr(copyRef);
+        if (!copy || copy->op != MicroInstrOpcode::LoadRegImm)
+            return Result::Error;
+        const MicroInstrOperand* ops = copy->ops(builder.operands());
+        if (ops[0].reg != dst || ops[1].opBits != MicroOpBits::B64 || ops[2].valueU64 != 0x2A)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A constant index remains foldable after a scalar memory operation has
 // already absorbed its load/store pair. Dynamic and 32-bit addresses stay
 // indexed because their displacement cannot be derived the same way.

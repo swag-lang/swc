@@ -423,3 +423,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   time with alternating passes after each change.
 - Done when: the Swag/FFmpeg single-thread ratio is repeatably below 1.2 on both streams with
   decoded planes unchanged, or the remaining gap is attributed to named causes with evidence.
+
+### compiler.codegen.034 — Keep the DFA scan's invariants out of its hot back edge
+
+- Evidence: in `Parser.RegExp` the DFA forward scan (`dfa.swg`, the `while pos < limit` loop of
+  the forward search) has calls only on its cold arms (`computeTransition`, `resync`). The hot
+  path reads a byte, a class and a transition, yet each iteration also stores `pos` and the slot
+  to the frame and, on the back edge, reloads six loop invariants (`limit`, `data`, `classes`
+  and three others) from their spill slots, `r14` and `r15` included. The values sit in
+  registers the body reuses for temporaries, so the merge after the cold arms restores them. A
+  scan of `[a-z]+[0-9]+[a-z_0-9]*` over 470 KB runs about 20 instructions per byte, 8 of them
+  frame traffic.
+- Next: dump the allocation of that loop with `--print-micro` and find why the invariants are not
+  given registers the hot path leaves alone, with the cold calls saving them instead. Prefer a
+  general split around cold call arms over a change to the DFA source.
+- Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
+  drops without regressing the codec consumers of compiler.codegen.007.
+- Related: compiler.codegen.007.

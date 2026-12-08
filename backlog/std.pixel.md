@@ -110,10 +110,16 @@ ships; history lives in Git, not here.
   antialiasing band per edge through `drawJoin`/`drawJoinBevel`/`drawJoinRound`/`drawJoinMiter`,
   which is most of a stroke's cost once joins are not skipped. The flag is opt-in. Only
   `Svg.Drawing.paintImpl` enables it.
+- Evidence: on fitted Wuppertal at 3 894 × 2 142 device pixels, strokes account for
+  16.63 of the 18.68 million recorded vertices. The decoded page has 374,232 line
+  segments, 147,568 curves and zero raster image items. Enabling measured strokes drops
+  the frame to 11.96 million vertices, but changes 787,462 pixels. Turning off vector
+  antialiasing drops it to 6.36 million vertices and changes 1,160,757 pixels.
 - Next: give joins and caps the same signed distance. A join is a wedge whose distance runs
   from its pivot, and a cap is a half disc or a square around it, both affine per triangle.
   Then compare a widget's one-pixel rule at native size with and without the flag before
-  considering it as the default.
+  considering it as the default. Measure packing the existing quads with shared vertices and
+  unchanged triangle order and coverage for callers that require pixel-identical strokes.
 - Done when: a stroke emits a constant small number of vertices per segment and per join, the
   CPU and OpenGL backends still agree, and `DistanceStrokes` is either the default or has a
   written reason not to be.

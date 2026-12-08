@@ -3,6 +3,34 @@
 
 using Swag, Core
 
+// Subpaths of one stroke share its opacity. Separate elements blend in paint order.
+#test
+{
+    const Source = #raw """
+        <svg width="112" height="88">
+          <g stroke="black" stroke-width="6" stroke-opacity=".5" stroke-linecap="round" fill="none">
+            <path d="M24 24H72 M24 24H72"/>
+            <path d="M24 48H72"/>
+            <path d="M24 48H72"/>
+            <path d="M1.13 59.79 L94.125 71.2 M2.81 71.13 L96.62 58.7"/>
+          </g>
+        </svg>
+        """
+    let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
+    let whole   = drawing.rasterizeRegion(0, 0, 168, 132, 1.5)
+    let region  = drawing.rasterizeRegion(55, 30, 59, 80, 1.5)
+    Swag.require(whole.isValid() and region.isValid())
+    Swag.require(Math.abs(cast(s32, whole.pixelColor(60, 36).a) - 128) <= 1)
+    Swag.require(Math.abs(cast(s32, whole.pixelColor(60, 72).a) - 192) <= 1)
+    for y in region.height
+    {
+        for x in region.width
+        {
+            Swag.require(region.pixelColor(x, y) == whole.pixelColor(x + 55, y + 30))
+        }
+    }
+}
+
 // Tiled monochrome masks preserve CPU coverage at every supersampling factor.
 #test
 {

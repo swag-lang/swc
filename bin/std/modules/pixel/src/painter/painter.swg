@@ -253,7 +253,8 @@ struct ScanFillBatch
         rule:  PathFillRule     // Winding rule used to resolve the contours.
     }
 
-    internal stroke: bool     // Contours are stroke fragments with matching orientation.
+    internal stroke:     bool     // Contours are stroke fragments with matching orientation.
+    internal snapToGrid: bool     // Keeps combined coverage unchanged by integer tile translations.
 }
 
 // Describes the paint source bound by a `BindTexture0` command.
@@ -1260,16 +1261,11 @@ impl Painter
         }
     }
 
-    // Starts a fresh recording scope and resets drawing state.
-    //
-    // A previous scope must have ended. Existing commands and vertices are discarded.
-    // Set `layoutOnly` to compute layout without emitting text geometry.
-    mtd begin(layoutOnly = false)
+    // Returns the temporary resources of an ended recording without executing its commands.
+    internal mtd discardPendingSubmission()
     {
         Swag.assert(not .drawingBegin)
 
-        // A new recording discards an ended stream. Return any resources that stream had queued
-        // for release instead of losing them with the commands.
         if .submissionPending and .rendererItf
         {
             let renderer = .renderer()
@@ -1287,6 +1283,17 @@ impl Painter
             }
         }
 
+        .submissionPending = false
+    }
+
+    // Starts a fresh recording scope and resets drawing state.
+    //
+    // A previous scope must have ended. Existing commands and vertices are discarded.
+    // Set `layoutOnly` to compute layout without emitting text geometry.
+    mtd begin(layoutOnly = false)
+    {
+        .discardPendingSubmission()
+
         .commandBuffer.clear()
         .vertexBuffer.clear()
         .gradientStops.clear()
@@ -1298,7 +1305,6 @@ impl Painter
         .updatedFontCaches.clear()
 
         .drawingBegin       = true
-        .submissionPending  = false
         .lastTransformValid = false
         .layoutOnly         = layoutOnly
         .canSetTexture0     = true
@@ -1372,7 +1378,9 @@ impl Painter
         let previousColorMask = .curState.colorMask
         .curState = state
         let clippingChanged = hadClippingRect != .curState.clippingRectOn or
-                              (hadClippingRect and .curState.clippingRectOn and previousClipRect != .curState.clippingRect)
+                              (hadClippingRect and
+                               .curState.clippingRectOn and
+                               previousClipRect != .curState.clippingRect)
         if hadClippingRect and not .curState.clippingRectOn
         {
             .putCommand(.ResetClippingRect, true)
@@ -1969,10 +1977,13 @@ impl Painter
         var aligned = sourcePixels
         aligned.round()
         let {width, height} = .recordingTargetSize()
-        if sourcePixels.isEmpty() or sourcePixels != aligned or
+        if sourcePixels.isEmpty() or
+           sourcePixels != aligned or
            not Math.Rectangle{0, 0, width, height}.contains(sourcePixels) or
-           not target.colorBuffer.isValid() or (.curRT and target.handle == .curRT.handle) or
-           sourcePixels.width > target.colorBuffer.width or sourcePixels.height > target.colorBuffer.height
+           not target.colorBuffer.isValid() or
+           (.curRT and target.handle == .curRT.handle) or
+           sourcePixels.width > target.colorBuffer.width or
+           sourcePixels.height > target.colorBuffer.height
         {
             return false
         }

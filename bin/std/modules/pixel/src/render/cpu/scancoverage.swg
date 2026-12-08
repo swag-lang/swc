@@ -416,14 +416,35 @@ internal func roundScanAlpha4(scaled: Math.Simd.F32x4)->Math.Simd.U32x4
     return biased - 0x4B00_0000_u32 + roundUp
 }
 
-internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32)
+// Whole-pixel translations preserve this subpixel grid, including at a half step.
+#[Swag.Inline]
+internal func snapScanCoordinate(value: f64)->f32
+{
+    const Subdivisions = 256
+    return cast(f32, Math.floor(value * Subdivisions + 0.5) / Subdivisions)
+}
+
+#[Swag.Inline]
+internal func snapScanPoint(point: Vector2, transform: *const Transform2, density = 1.0_f32)->Vector2
+{
+    let x = cast(f64, point.x) * transform.m11 + cast(f64, point.y) * transform.m21 + transform.tx
+    let y = cast(f64, point.x) * transform.m12 + cast(f64, point.y) * transform.m22 + transform.ty
+    return {snapScanCoordinate(x * density), snapScanCoordinate(y * density)}
+}
+
+internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32, snapToGrid = false)
 {
     #[Swag.Inline]
-    func project(point: Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform: bool)->Vector2
+    func project(point: Vector2, transform: *const Transform2, density: f32, origin: Vector2, uniform, snapToGrid: bool)->Vector2
     {
         if uniform
         {
             return point * transform.m11 - origin
+        }
+
+        if snapToGrid
+        {
+            return snapScanPoint(point, transform, density) - origin
         }
 
         return transform.transformPoint(point) * density - origin
@@ -446,7 +467,7 @@ internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vect
         return rowIndex(point.y, first, limit)
     }
 
-    func addEdge(rows: [..] ScanSample, a, b: Vector2, aRow, bRow: s64, minimumX, width: f32)
+    func addEdge(rows: [..] ScanSample, a, b: Vector2, aRow, bRow: s64, minimumX, width: f32, snapToGrid: bool)
     {
         let forward   = aRow < bRow
         let top       = forward ? a : b
@@ -488,7 +509,8 @@ internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vect
         {
             let sample  = ref rows[row]
             let portion = (sample.y - topY) / dy
-            let x       = cast(f32, topX + dx * portion)
+            let cross   = topX + dx * portion
+            let x       = snapToGrid ? snapScanCoordinate(cross) : cast(f32, cross)
 
             // Crossings outside the tile can share its boundary: between them
             // there is no span of visible pixels, only a change of winding.
@@ -503,7 +525,7 @@ internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vect
         return
     }
 
-    if not uniform and transform.m12 == 0 and transform.m21 == 0
+    if not uniform and not snapToGrid and transform.m12 == 0 and transform.m21 == 0
     {
         let scaleX       = transform.m11
         let scaleY       = transform.m22
@@ -533,7 +555,7 @@ internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vect
                 x = Math.mulAdd(x, scaleX, translationX) * density - origin.x
                 if Math.isFinite(previousX) and Math.isFinite(x)
                 {
-                    addEdge(crossings, {previousX, previousY}, {x, y}, previousRow, row, minimumX, width)
+                    addEdge(crossings, {previousX, previousY}, {x, y}, previousRow, row, minimumX, width, false)
                 }
             }
 
@@ -547,15 +569,15 @@ internal func addScanContour(crossings: [..] ScanSample, points: [..] const Vect
     }
 
     // Adjacent edges share the projected vertex and its sample row.
-    var previous    = project(points[points.count - 1], transform, density, origin, uniform)
+    var previous    = project(points[points.count - 1], transform, density, origin, uniform, snapToGrid)
     var previousRow = sampleRow(previous, first, limit)
     for point in points
     {
-        let next = project(point, transform, density, origin, uniform)
+        let next = project(point, transform, density, origin, uniform, snapToGrid)
         let row  = sampleRow(next, first, limit)
         if previousRow >= 0 and row >= 0 and previousRow != row
         {
-            addEdge(crossings, previous, next, previousRow, row, minimumX, width)
+            addEdge(crossings, previous, next, previousRow, row, minimumX, width, snapToGrid)
         }
 
         previous    = next

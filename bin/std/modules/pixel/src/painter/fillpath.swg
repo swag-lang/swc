@@ -681,12 +681,13 @@ public impl Painter
                not mask.a
     }
 
-    private mtd emitScanFill(start: u64, lowest, highest: Vector2, color: Color, rule: PathFillRule, stroke = false)
+    private mtd emitScanFill(start: u64, lowest, highest: Vector2, color: Color, rule: PathFillRule, stroke = false, snapToGrid = false)
     {
         let end = .scanContourEnds.count
         if start < end
         {
-            .putCommand(.DrawScanFill{first: start, end: end, low: lowest, high: highest, color: color, rule: rule, stroke: stroke})
+            .putCommand(.DrawScanFill{first: start, end: end, low: lowest, high: highest, color: color, rule: rule,
+                                      stroke: stroke, snapToGrid: snapToGrid})
         }
     }
 

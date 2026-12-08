@@ -972,18 +972,18 @@ impl Painter
         }
     }
 
-    // A round dash contained in one segment is a convex capsule.
-    private mtd recordRoundDash(first, last, normal: Math.Vector2)->bool
+    // A round stroke contained in one segment is a convex capsule.
+    private mtd recordRoundStroke(first, last, normal: Math.Vector2, minSegments = 1_u64)->bool
     {
         const Error = [1.0, 0.2928932188134524, 0.0761204674887133]
         let radius    = cast(f64, normal.length())
         let tolerance = cast(f64, LinePath.getFlattenDistance(.curState.paintQuality) / .curFlattenScale)
         for error, depth in Error
         {
-            if radius * error < tolerance
+            let steps = 1_u64 << depth
+            if steps >= minSegments and radius * error < tolerance
             {
                 let outward = Math.Vector2{normal.y, -normal.x}
-                let steps   = 1_u64 << depth
                 let stride  = 4 / steps
                 var contour: [10] Math.Vector2
                 for i in steps + 1
@@ -1082,7 +1082,7 @@ impl Painter
         let roundDash  = fullDash and
                          cxt.pen.dashBegCapStyle == .Round and
                          cxt.pen.dashEndCapStyle == .Round and
-                         .recordRoundDash(cxt.prev, newPos, cxt.normal)
+                         .recordRoundStroke(cxt.prev, newPos, cxt.normal)
         cxt.dashEndRecorded = false
 
         // First line cap
@@ -1613,7 +1613,10 @@ impl Painter
             .drawOutlineButt(cxt, cxt.prev, cxt.dir)
         }
         // Handle AA and closing as before...
-        else if openEnd and not cxt.lastLineOmitted and not .scanStroke and (.curState.paintParams & .Antialiased)
+        else if openEnd and
+                not cxt.lastLineOmitted and
+                not .scanStroke and
+                (.curState.paintParams & .Antialiased)
         {
             // Copy positions out before addEdgeAA: it appends geometry and may
             // reallocate the vertex buffer, invalidating pointers into it.
@@ -1865,7 +1868,9 @@ public impl Painter
                               not pen.dashFitPerimeter and
                               pen.dashStyle != .None and
                               not cxt.joinSkipSpanSquared and
-                              (pen.joinStyle == .Bevel or pen.joinStyle == .MiterBevel or pen.joinStyle == .Round) and
+                              (pen.joinStyle == .Bevel or
+                               pen.joinStyle == .MiterBevel or
+                               pen.joinStyle == .Round) and
                               pen.dashBegCapStyle != .Triangle and
                               pen.dashEndCapStyle != .Triangle and
                               .curState.transform.m12 == 0 and
@@ -1909,14 +1914,8 @@ public impl Painter
                 return false
             }
 
-            // Measure short two-point contours the same way as Polygon.recompute.
-            if points.count == 2 and points[0].distanceSquaredTo(points[1]) < 0.5 * 0.5
-            {
-                return false
-            }
-
             // One nonzero segment is enough when the caller only needs to reject empty ink.
-            if not Math.isZeroEpsilon(points[0].distanceTo(points[1]))
+            if not (points[1] - points[0]).isZeroEpsilon()
             {
                 return true
             }
@@ -1968,11 +1967,16 @@ public impl Painter
 
     // Converts the clip to path space and gives it room for the promoted stroke, its joints
     // and coverage fringes. Keep the ordinary walk for transformed or unbounded geometry.
-    private mtd strokeSegmentClip(pen: Pen)->Math.Rectangle
+    private mtd strokeClip(pen: Pen)->Math.Rectangle
     {
         let tr = .curState.transform
-        if not .hasClippingRect() or pen.dashStyle != .None or pen.plotOffset != 0 or
-           pen.joinStyle == .Miter or tr.m12 != 0 or tr.m21 != 0 or tr.m11 != tr.m22 or tr.m11 <= 0
+        if not .hasClippingRect() or
+           pen.dashStyle != .None or
+           pen.plotOffset != 0 or
+           tr.m12 != 0 or
+           tr.m21 != 0 or
+           tr.m11 != tr.m22 or
+           tr.m11 <= 0
         {
             return {}
         }
@@ -1982,15 +1986,155 @@ public impl Painter
         var clip        = .clippingRect()
         clip = {(clip.x - tr.tx) * inverse, (clip.y - tr.ty) * inverse, clip.width * inverse, clip.height * inverse}
         let reach = Math.max(pen.size, 1 / deviceScale) * Math.max(pen.joinMiterLimit, 2) + 4 / deviceScale
-        if not (deviceScale > 0.001 and Math.isFinite(reach) and
-                Math.abs(clip.x) <= 65_536 and Math.abs(clip.right()) <= 65_536 and
-                Math.abs(clip.y) <= 65_536 and Math.abs(clip.bottom()) <= 65_536)
+        if not (deviceScale > 0.001 and
+                Math.isFinite(reach) and
+                Math.abs(clip.x) <= 65_536 and
+                Math.abs(clip.right()) <= 65_536 and
+                Math.abs(clip.y) <= 65_536 and
+                Math.abs(clip.bottom()) <= 65_536)
         {
             return {}
         }
 
         clip.inflate(reach)
         return clip
+    }
+
+    private func hasSimpleStrokeCap(cap: LineCapStyle)->bool
+    {
+        return cap == .None or cap == .Round or cap == .Square or cap == .Triangle
+    }
+
+    // Scanline strokes can always skip contours that cannot reach the viewport. For
+    // triangle strokes, require the caller's clipping opt-in and the standard RGB pass.
+    private mtd canClipStrokeContour(pen: Pen, clipSegments = false)->bool
+    {
+        let canClipTriangles = clipSegments and
+                               .usesDefaultShader and
+                               not .overlapMode and
+                               not .curPaintAlpha and
+                               not .curState.colorMask.a and
+                               .curState.blendingMode == .Alpha
+        return pen.brush.type == .SolidColor and
+               pen.joinMiterLimit >= 0 and
+               hasSimpleStrokeCap(pen.begCapStyle) and
+               hasSimpleStrokeCap(pen.endCapStyle) and
+               (.canRecordScanPath() or canClipTriangles)
+    }
+
+    private func missesStrokeClip(path: *const LinePath, clip: Math.Rectangle)->bool
+    {
+        var low, high: Math.Vector2
+        if path.isFlatten and not path.isDirty and (path.isPolyOnly or path.flattenTolerance == 0)
+        {
+            low  = path.minBounds
+            high = path.maxBounds
+        }
+        else if not path.isPolyOnly and path.elements.count == 1 and path.elements[0].type == .Line
+        {
+            low  = Math.Vector2.min(path.startPoint, path.endPoint)
+            high = Math.Vector2.max(path.startPoint, path.endPoint)
+        }
+        else
+        {
+            return false
+        }
+
+        return high.x < clip.x or low.x > clip.right() or high.y < clip.y or low.y > clip.bottom()
+    }
+
+    private mtd recordRoundSegment(path: *const LinePath, halfWidth: f32)->bool
+    {
+        if path.isClosed
+        {
+            return false
+        }
+
+        var first, last: Math.Vector2
+        if path.isPolyOnly and path.polygon.points.count == 2
+        {
+            first = path.polygon.points[0]
+            last  = path.polygon.points[1]
+        }
+        else if path.elements.count == 1 and path.elements[0].type == .Line
+        {
+            first = path.startPoint
+            last  = path.endPoint
+        }
+        else
+        {
+            return false
+        }
+
+        let delta = last - first
+        if delta.isZeroEpsilon()
+        {
+            return false
+        }
+
+        let normal = strokeUnitVector(delta).cross(1) * halfWidth
+        return .recordRoundStroke(first, last, normal, minSegments: 2)
+    }
+
+    // A compound stroke paints its combined coverage once. Keep the ordinary path
+    // for hairlines, which promote the pen width and compensate with opacity.
+    internal mtd tryRecordMergedStroke(paths: *LinePathList, pen: Pen, cancellable = false)->bool
+    {
+        if paths.paths.count < 2 or
+           pen.dashStyle != .None or
+           pen.plotOffset != 0 or
+           strokeHasOutline(pen) or
+           not .canClipStrokeContour(pen) or
+           not (pen.size * .textTransformScale() >= 1)
+        {
+            return false
+        }
+
+        if not pen.brush.color.a or .isEmptyClippingRect()
+        {
+            return true
+        }
+
+        let clip         = .strokeClip(pen)
+        let clipContours = not clip.isEmpty()
+        let roundCaps    = pen.begCapStyle == .Round and pen.endCapStyle == .Round
+        let halfWidth    = pen.size * 0.5
+        let first        = .scanContourEnds.count
+        .scanStroke     = true
+        .scanStrokeLow  = Math.Vector2.Max
+        .scanStrokeHigh = Math.Vector2.Min
+        defer .scanStroke = false
+        for path, index in paths.paths
+        {
+            if (index & 127) == 127 and cancellable and Swag.isCancelled()
+            {
+                return true
+            }
+
+            if clipContours and missesStrokeClip(path, clip)
+            {
+                continue
+            }
+
+            if roundCaps and .recordRoundSegment(path, halfWidth)
+            {
+                continue
+            }
+
+            if not .prepareStrokePath(path, pen)
+            {
+                continue
+            }
+
+            var cxt: Context
+            cxt.path = path
+            cxt.pen  = ref pen
+            .setMinifiedStrokeLimits(ref cxt, pen)
+            .drawPath(ref cxt)
+        }
+
+        .emitScanFill(first, .scanStrokeLow, .scanStrokeHigh, pen.brush.color, .NonZero, stroke: true, snapToGrid: true)
+        return true
     }
 
     // Strokes every path of a list with a pen.
@@ -2001,6 +2145,11 @@ public impl Painter
     // `clipSegments` lets the standard paint shader skip parts of separate strokes wholly
     // outside the current rectangular clip. Leave it disabled when a shader moves vertices.
     mtd drawPath(pathList: *LinePathList, pen: Pen, mode: DrawPathListMode = .Separate, clipSegments = false)
+    {
+        .drawPathList(pathList, pen, mode, clipSegments)
+    }
+
+    internal mtd drawPathList(pathList: *LinePathList, pen: Pen, mode: DrawPathListMode, clipSegments = false, cancellable = false)
     {
         if pathList.paths.isEmpty()
         {
@@ -2029,9 +2178,25 @@ public impl Painter
                 return
             }
 
-            let segmentClip = clipSegments ? .strokeSegmentClip(pen) : Math.Rectangle{}
-            for p in pathList.paths
+            let canClipContours = pathList.paths.count > 1 and
+                                  .hasClippingRect() and
+                                  .canClipStrokeContour(pen, clipSegments)
+            let canClipSegments = clipSegments and pen.joinStyle != .Miter
+            let clip            = canClipContours or canClipSegments ? .strokeClip(pen) : Math.Rectangle{}
+            let segmentClip     = canClipSegments ? clip : Math.Rectangle{}
+            let clipContours    = canClipContours and not clip.isEmpty()
+            for p, index in pathList.paths
             {
+                if (index & 127) == 127 and cancellable and Swag.isCancelled()
+                {
+                    return
+                }
+
+                if clipContours and missesStrokeClip(p, clip)
+                {
+                    continue
+                }
+
                 .drawStrokeContour(p, pen, segmentClip)
             }
 
@@ -2046,7 +2211,11 @@ public impl Painter
 
         if pen.size * deviceScale >= 1
         {
-            .strokePathList(pathList, pen)
+            if not .tryRecordMergedStroke(pathList, pen)
+            {
+                .strokePathList(pathList, pen)
+            }
+
             return
         }
 

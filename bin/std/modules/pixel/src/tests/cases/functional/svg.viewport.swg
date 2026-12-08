@@ -2,6 +2,24 @@
 
 using Swag, Core
 
+// Subpaths can be almost points in the source and still have visible round caps.
+#test
+{
+    const Source = #raw """
+        <svg width="32" height="32">
+          <g transform="scale(72)" fill="none" stroke="black" stroke-width="0.01" stroke-linecap="round">
+            <path d="M0.1 0.1 L0.100272 0.1"/>
+            <path d="M0.2 0.1 L0.200272 0.1 M0.2 0.2 L0.200272 0.2"/>
+          </g>
+        </svg>
+        """
+    let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
+    let image   = drawing.rasterizeRegion(0, 0, 192, 192, 6)
+    Swag.require(image.pixelColor(43, 43).a == 255)
+    Swag.require(image.pixelColor(86, 43).a == 255)
+    Swag.require(image.pixelColor(86, 86).a == 255)
+}
+
 // Regions use the same device-pixel grid as the complete drawing.
 #test
 {
@@ -29,6 +47,46 @@ using Swag, Core
     let detail = drawing.rasterizeRegion(3776, 480, 128, 48, 64)
     Swag.require(detail.isValid() and detail.pixelColor(64, 24).a == 255)
     Swag.require(not drawing.rasterizeRegion(0, 0, 0, 48, 64).isValid())
+}
+
+// A cancelled regional render returns no pixels and the drawing remains reusable.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    const Source = #raw """
+        <svg viewBox="0 0 32 32">
+          <path d="M4 16h24" fill="none" stroke="black" stroke-width="4"/>
+        </svg>
+        """
+    var drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
+    var started: Swag.AtomicFlag
+    var task:    Swag.Task!{bool}
+    task.submit(func|ref drawing, ref started|()->bool
+    {
+        discard started.raise()
+        while not Swag.isCancelled()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        let scaled = drawing.rasterizeRegion(0, 0, 32, 32, 1)
+        let fitted = drawing.rasterizeRegion(0, 0, 32, 32, Math.Vector2{32, 32})
+        return not scaled.isValid() and not fitted.isValid()
+    })
+
+    while not started.isRaised()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    task.cancel()
+    Swag.require(expect task.take())
+    let restored = drawing.rasterizeRegion(0, 0, 32, 32, 1)
+    Swag.require(restored.pixelColor(16, 16).a == 255)
 }
 
 // A document holding one of everything the painter treats differently: filled and stroked

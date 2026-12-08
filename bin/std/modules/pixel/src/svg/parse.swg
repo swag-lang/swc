@@ -2409,11 +2409,6 @@ private func readStraightStroke(data: string, state: *GroupState)->DeferredGeome
             endY += startY
         }
 
-        if Math.abs(endX - startX) <= 0.0005 and Math.abs(endY - startY) <= 0.0005
-        {
-            return {}
-        }
-
     default:
         return {}
     }
@@ -2638,10 +2633,8 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
                 y += curY
             }
 
-            // A zero-length segment adds a duplicate point, which degenerates the
-            // fill tessellation; authored paths hit this when a radius equals half
-            // the shape size.
-            if Math.abs(x - curX) > 0.0005 or Math.abs(y - curY) > 0.0005
+            // Only coincident authored points can be discarded before the transform.
+            if x != curX or y != curY
             {
                 let target = mapPoint(state, x, y)
                 appendPathLine(unwrap path, target, linear, segments)
@@ -6842,7 +6835,7 @@ impl Drawing
         return ref entry.brush
     }
 
-    private mtd const paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true)
+    private mtd const paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true, cancellable = false)
     {
         let paths = .materializeShape(shape)
         if paintFill and shape.hasFill
@@ -6895,7 +6888,10 @@ impl Drawing
                 pen.dashStyle = .Pattern
             }
 
-            painter.drawPath(paths, pen, .Separate)
+            if not painter.tryRecordMergedStroke(paths, pen, cancellable)
+            {
+                painter.drawPathList(paths, pen, .Separate, cancellable: cancellable)
+            }
         }
     }
 
@@ -7268,7 +7264,7 @@ impl Drawing
         painter.setTransform(drawingTransform)
     }
 
-    internal mtd const paintImpl(painter: *Painter, x, y: f32, scale: f32)
+    internal mtd const paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false)
     {
         #[Swag.Inline]
         func transformAxisAlignedBounds(transform: Transform2, rect: Rectangle)->Rectangle
@@ -7308,6 +7304,7 @@ impl Drawing
 
         painter.pushState()
         defer painter.popState()
+        defer painter.resetClippingRegion()
 
         // Local drawing space: scale then translate, applied before the current transform.
         let outerTransform = painter.transform()
@@ -7333,6 +7330,21 @@ impl Drawing
         var textScratch:   SvgTextScratch
         var patternRaster: PatternRaster
         var measuredText = false
+
+        // A cancelled paint can still complete text measurements before it stops.
+        defer if measuredText
+        {
+            for ref block, index in .paintBlocks where not block.bounded
+            {
+                deref block = .measurePaintBlock(index * PaintBlockSize)
+            }
+
+            if .paintIndex.count and .paintIndex[0].bins.isEmpty()
+            {
+                .measurePaintBins(ref .paintIndex[0].bins, measuredText: true)
+            }
+        }
+
         for blockIndex in (useRuns ? .paintBlocks.count : 1_u64)
         {
             var first = 0_u64
@@ -7350,6 +7362,11 @@ impl Drawing
 
             for i in first until end
             {
+                if cancellable and (i & 63) == 0 and Swag.isCancelled()
+                {
+                    return
+                }
+
                 let itemIndex = useBins ? cast(u64, candidates[i]) : i
                 let item      = ref .items[itemIndex]
                 if item.hasBounds
@@ -7398,11 +7415,11 @@ impl Drawing
                     if pattern
                     {
                         .paintPattern(painter, shape, ref pattern.value, ref patternRaster)
-                        .paintShapeCore(painter, shape, false)
+                        .paintShapeCore(painter, shape, false, cancellable)
                     }
                     else
                     {
-                        .paintShapeCore(painter, shape)
+                        .paintShapeCore(painter, shape, cancellable: cancellable)
                     }
 
                 case .Text:
@@ -7425,22 +7442,6 @@ impl Drawing
                 case .Image:
                     .paintImage(painter, ref .images[item.index])
                 }
-            }
-        }
-
-        painter.resetClippingRegion()
-
-        // Use the new text bounds to cull both authored runs and spatial bins.
-        if measuredText
-        {
-            for ref block, index in .paintBlocks where not block.bounded
-            {
-                deref block = .measurePaintBlock(index * PaintBlockSize)
-            }
-
-            if .paintIndex.count and .paintIndex[0].bins.isEmpty()
-            {
-                .measurePaintBins(ref .paintIndex[0].bins, measuredText: true)
             }
         }
     }
@@ -7516,7 +7517,8 @@ impl Drawing
     // `x` and `y` are pixel offsets from the top left of the scaled view box.
     // `scale` is the number of pixels per view-box unit.
     // Adjacent regions at the same scale share a pixel grid when their offsets differ
-    // by whole pixels. Returns an invalid image for invalid dimensions or on allocation failure.
+    // by whole pixels. Returns an invalid image for invalid dimensions, allocation failure,
+    // or when it observes task cancellation through [[Swag.isCancelled]].
     mtd const rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
     {
         return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
@@ -7525,8 +7527,8 @@ impl Drawing
     // Rasterizes a region of the image that [[Pixel.Svg.Drawing.rasterize]] would produce
     // at `viewport` dimensions, in pixels, including the root SVG aspect rule.
     //
-    // `x` and `y` locate the region within the full image. Returns an invalid image for
-    // invalid dimensions or on allocation failure.
+    // `x` and `y` locate the region within the full image. Returns an invalid image for invalid
+    // dimensions, allocation failure, or when it observes task cancellation.
     mtd const rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
     {
         if viewport.x <= 0 or
@@ -7547,6 +7549,7 @@ impl Drawing
     {
         if width <= 0 or
            height <= 0 or
+           Swag.isCancelled() or
            transform.m11 <= 0 or
            transform.m22 <= 0 or
            not Math.isFinite(transform.tx) or
@@ -7561,7 +7564,7 @@ impl Drawing
         {
             // A scanline uses rows of scratch, independent of the width of the whole view box.
             // Scan the requested region together so a contour is collected only once.
-            return .rasterizeScanFills(width, height, Math.max(width, height), transform)
+            return .rasterizeScanFills(width, height, Math.max(width, height), transform, cancellable: true)
         }
 
         var cpu:      RenderCpu
@@ -7715,14 +7718,14 @@ impl Drawing
                     let y = transform.ty - cast(f32, tileY * ss)
                     if transform.m11 == transform.m22
                     {
-                        .paintImpl(ref painter, x, y, transform.m11)
+                        .paintImpl(ref painter, x, y, transform.m11, cancellable: viewport)
                     }
                     else
                     {
                         // `paintImpl` uses one scale for its vector and filter layers. Apply
                         // the remaining vertical scale and tile offset when composing them.
                         painter.setTransform(Transform2{1, 0, 0, transform.m22 / transform.m11, x, y})
-                        .paintImpl(ref painter, 0, 0, transform.m11)
+                        .paintImpl(ref painter, 0, 0, transform.m11, cancellable: viewport)
                         painter.setTransform(Transform2.Identity)
                     }
 
@@ -7756,6 +7759,12 @@ impl Drawing
                     }
 
                     painter.end()
+                    if viewport and Swag.isCancelled()
+                    {
+                        painter.discardPendingSubmission()
+                        return {}
+                    }
+
                     if paired
                     {
                         cpu!.beginSvgMattes(whiteMatte.colorBuffer)
@@ -7767,6 +7776,10 @@ impl Drawing
                     }
 
                     catch renderer.draw(ref painter) { return {} }
+                    if viewport and Swag.isCancelled()
+                    {
+                        return {}
+                    }
 
                     // Preserve a snapshot when the next draw will overwrite this target.
                     if not cpu or matte + 1 < matteCount
@@ -8146,7 +8159,7 @@ impl Drawing
         return true
     }
 
-    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2)->Image
+    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2, cancellable = false)->Image
     {
         var result = Image.create(width, height, .BGRA8)
         if not result.isValid()
@@ -8174,17 +8187,27 @@ impl Drawing
         var scratch: ScanScratch
         if items.count < 512 or Swag.workerCount() <= 1
         {
-            for item in items
+            for item, index in items
             {
+                if cancellable and (index & 127) == 0 and Swag.isCancelled()
+                {
+                    return {}
+                }
+
                 .blendScanShape(ref result, ref scratch, transform, sampleTileSide, item.index)
             }
 
-            return result
+            return cancellable and Swag.isCancelled() ? Image{} : #move result
         }
 
         var first = 0_u64
         while first < items.count
         {
+            if cancellable and Swag.isCancelled()
+            {
+                return {}
+            }
+
             let shape = ref .shapes[items[first].index]
             if .pathsFor(shape).paths.count >= 1024
             {
@@ -8203,8 +8226,13 @@ impl Drawing
             let span = items[first until end]
             if not .blendScanShapesInRows(ref result, transform, sampleTileSide, span)
             {
-                for item in span
+                for item, index in span
                 {
+                    if cancellable and (index & 127) == 0 and Swag.isCancelled()
+                    {
+                        return {}
+                    }
+
                     .blendScanShape(ref result, ref scratch, transform, sampleTileSide, item.index)
                 }
             }
@@ -8212,7 +8240,7 @@ impl Drawing
             first = end
         }
 
-        return result
+        return cancellable and Swag.isCancelled() ? Image{} : #move result
     }
 
     private mtd const blendScanShape(result: *Image, scratch: *ScanScratch, transform: Transform2, tileSide: s32, index: u64)

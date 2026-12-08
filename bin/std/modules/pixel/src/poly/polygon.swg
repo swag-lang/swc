@@ -112,7 +112,7 @@ impl Polygon
         }
 
         var count = .points.count
-        if count > 1 and points[0].distanceSquaredTo(points[count - 1]) < 0.5 * 0.5
+        if count > 2 and points[0].distanceSquaredTo(points[count - 1]) < 0.5 * 0.5
         {
             count -= 1
         }
@@ -737,7 +737,10 @@ impl Polygon
         }
 
         var count = .points.count
-        if count > 1 and .points[0].distanceSquaredTo(.points[count - 1]) < 0.5 * 0.5
+
+        // A two-point contour can be a visible stroke at any zoom. Only a longer
+        // contour can have a redundant closing vertex.
+        if count > 2 and .points[0].distanceSquaredTo(.points[count - 1]) < 0.5 * 0.5
         {
             count -= 1
         }

@@ -2981,7 +2981,11 @@ private impl RenderCpu
            paint.uvMode == .FillSubRect and
            paint.interpolationMode == .Pixel and
            .contentScale == 1 and
-           (.program == CpuProgram_Simple or (.program == CpuProgram_Default and v0.cov == v1.cov and v1.cov == v2.cov and v0.cov > 0.51))
+           (.program == CpuProgram_Simple or
+            (.program == CpuProgram_Default and
+             v0.cov == v1.cov and
+             v1.cov == v2.cov and
+             v0.cov > 0.51))
         {
             let source       = batch.paintImage
             let directFormat = source.pixelFormat == .BGR8 or
@@ -3241,7 +3245,9 @@ private impl RenderCpu
            not stencilTest and
            not .stencilWrite and
            constantColor and
-           (paint.type == .LinearGradient or paint.type == .RadialGradient or paint.type == .SweepGradient) and
+           (paint.type == .LinearGradient or
+            paint.type == .RadialGradient or
+            paint.type == .SweepGradient) and
            (.program == CpuProgram_Simple or .program == CpuProgram_Default) and
            maxX - minX >= 8 and
            Math.isFinite(invArea) and
@@ -4070,7 +4076,18 @@ private impl RenderCpu
         // Stenciled and advanced blending paths keep the general sampler's barycentric rounding.
         if not PointSample and
            (Geometry == .Rectangle or
-            (Geometry != .Fringe and not Advanced and not Stenciled and batch.painter!.useScanlineFills and t.m12 == 0 and t.m21 == 0 and paintMin.isFinite() and Math.isFinite(deviceW) and Math.isFinite(deviceH) and deviceW != 0 and deviceH != 0 and width * height >= (width <= localColumns.count ? 64 : 4096)))
+            (Geometry != .Fringe and
+             not Advanced and
+             not Stenciled and
+             batch.painter!.useScanlineFills and
+             t.m12 == 0 and
+             t.m21 == 0 and
+             paintMin.isFinite() and
+             Math.isFinite(deviceW) and
+             Math.isFinite(deviceH) and
+             deviceW != 0 and
+             deviceH != 0 and
+             width * height >= (width <= localColumns.count ? 64 : 4096)))
         {
             if width <= localColumns.count
             {
@@ -4461,7 +4478,15 @@ private impl RenderCpu
             // The same barycentric mapping supplies four adjacent interior or fringe samples.
             // Some packed samplers use signed texel indices and exact half-pixel centers.
             #static if not Core.BIG_ENDIAN and
-                       (Geometry == .Fringe or (Geometry == .Triangle and not Stenciled and not Advanced and (Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .BGRA8 or Format == .RGBA8)))
+                       (Geometry == .Fringe or
+                        (Geometry == .Triangle and
+                         not Stenciled and
+                         not Advanced and
+                         (Format == .Gray8 or
+                          Format == .BGR8 or
+                          Format == .RGB8 or
+                          Format == .BGRA8 or
+                          Format == .RGBA8)))
             {
                 if x1 < 8_388_608 and cast(u64, source.width) * cast(u64, source.height) <= Swag.S32.Max
                 {
@@ -5093,7 +5118,11 @@ private impl RenderCpu
         let image       = batch.paintImage
         let textureRect = image and
                           image.alphaMode == .Straight and
-                          (image.pixelFormat == .BGR8 or image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8 or image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8) and
+                          (image.pixelFormat == .BGR8 or
+                           image.pixelFormat == .RGB8 or
+                           image.pixelFormat == .Gray8 or
+                           image.pixelFormat == .BGRA8 or
+                           image.pixelFormat == .RGBA8) and
                           batch.image!.pixelFormat == .BGRA8 and
                           batch.painter.useScanlineFills and
                           not batch.paintPlanar and
@@ -5201,7 +5230,9 @@ private impl RenderCpu
                        not .stencilWrite and
                        not .overlapMode and
                        not .alphaResolve and
-                       (.paint.type == .LinearGradient or .paint.type == .RadialGradient or .paint.type == .SweepGradient) and
+                       (.paint.type == .LinearGradient or
+                        .paint.type == .RadialGradient or
+                        .paint.type == .SweepGradient) and
                        (.program == CpuProgram_Simple or .program == CpuProgram_Default) and
                        .blendingMode == .Alpha and
                        .colorMask.r and
@@ -6383,7 +6414,7 @@ private impl RenderCpu
             var highX  = -Swag.F32.Max
             for index in point until end
             {
-                let value = transform.transformPoint(points[index])
+                let value = fill.snapToGrid ? snapScanPoint(points[index], transform) : transform.transformPoint(points[index])
                 bounds.finite         = bounds.finite and value.isFinite()
                 bounds.low            = Math.min(bounds.low, value.y)
                 bounds.high           = Math.max(bounds.high, value.y)
@@ -6464,7 +6495,7 @@ private impl RenderCpu
             {
                 let start = contour ? ends[contour - 1] - first : 0_u64
                 let end   = ends[contour] - first
-                addScanContour(crossings, points[start until end], ref identity, 1, origin, true, maxX, minX, firstRow)
+                addScanContour(crossings, points[start until end], ref identity, 1, origin, true, maxX, minX, firstRow, fill.snapToGrid)
             }
 
             return crossings
@@ -6481,7 +6512,7 @@ private impl RenderCpu
                (not bounds.finite or
                 (bounds.high - origin.y >= cast(f32, firstRow) and bounds.low - origin.y <= cast(f32, height)))
             {
-                addScanContour(crossings, points[point until end], ref identity, 1, origin, true, maxX, minX, firstRow)
+                addScanContour(crossings, points[point until end], ref identity, 1, origin, true, maxX, minX, firstRow, fill.snapToGrid)
             }
 
             point = end
@@ -6498,7 +6529,7 @@ private impl RenderCpu
         var point     = firstScanPoint(painter, fill)
         for end in ends[fill.first until fill.end]
         {
-            addScanContour(crossings, points[point until end], transform, 1, origin, false, maxX, minX, firstRow)
+            addScanContour(crossings, points[point until end], transform, 1, origin, false, maxX, minX, firstRow, fill.snapToGrid)
             point = end
         }
 
@@ -6809,7 +6840,8 @@ private impl RenderCpu
             return
         }
 
-        if fill.end == fill.first + 1 and
+        if not fill.snapToGrid and
+           fill.end == fill.first + 1 and
            pointCount >= 3 and
            pointCount <= 32 and
            (cast(u64, width) + cast(u64, bottom - top)) * pointCount <= ScanBandCrossingBudget and
@@ -6901,6 +6933,7 @@ private impl RenderCpu
             let firstRow = Math.max(0, visibleTop - y)
             let origin   = Vector2{cast(f32, left), cast(f32, y)}
             if fill.stroke and
+               not fill.snapToGrid and
                fill.end - fill.first >= 8 and
                not projected.bounds.count and
                not .stencilWrite and

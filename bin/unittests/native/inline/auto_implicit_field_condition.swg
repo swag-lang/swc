@@ -48,6 +48,69 @@ func conditionSumUnderWith(cursor: *ConditionCursor, other: *ConditionOther)->u6
     }
 }
 
+// Pointer and slice fields are qualified the same way: reads, writes through the field and a
+// reassignment of the field must all reach the receiver.
+struct ViewCursor
+{
+    data:  [..] u8
+    raw:   [*] u8
+    first: *u8
+    seek:  u64
+}
+
+struct ViewOther
+{
+    data:  [..] u8
+    raw:   [*] u8
+    first: *u8
+    seek:  u64
+}
+
+impl ViewCursor
+{
+    mtd const at(i: u64)->u8 => .data[i]
+    mtd const rawAt(i: u64)->u8 => .raw[i]
+    mtd const head()->u8 => deref .first
+    mtd const count()->u64 => .data.count
+    mtd put(i: u64, value: u8) { .raw[i] = value }
+    mtd drop() { .data = .data[1 until .data.count] }
+}
+
+#[Swag.NoInline]
+func viewSum(cursor: *ViewCursor)->u64
+{
+    var result = 0_u64
+    for i in cursor.count()
+    {
+        result += cursor.at(i) + cursor.rawAt(i)
+    }
+    return result + cursor.head()
+}
+
+#[Swag.NoInline]
+func viewUpdateUnderWith(cursor: *ViewCursor, other: *ViewOther)->u64
+{
+    with other
+    {
+        cursor.put(0, 9)
+        cursor.drop()
+        return cursor.count() + cursor.at(0) + cursor.head()
+    }
+}
+
+#test
+{
+    var bytes: [4] u8 = [1, 2, 3, 4]
+    var view = ViewCursor{data: bytes[0 until 4], raw: cast([*] u8, ref bytes[0]), first: ref bytes[0], seek: 0}
+    Swag.require(viewSum(ref view) == 2 * (1 + 2 + 3 + 4) + 1)
+
+    var otherBytes: [2] u8 = [7, 8]
+    var otherView = ViewOther{data: otherBytes[0 until 2], raw: cast([*] u8, ref otherBytes[0]), first: ref otherBytes[1], seek: 5}
+    Swag.require(viewUpdateUnderWith(ref view, ref otherView) == 3 + 2 + 9)
+    Swag.require(bytes[0] == 9 and otherBytes[0] == 7)
+    Swag.require(view.data.count == 3 and otherView.data.count == 2)
+}
+
 #test
 {
     var cursor: ConditionCursor

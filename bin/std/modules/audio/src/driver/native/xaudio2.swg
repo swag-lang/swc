@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global internal
 #global if #os == Swag.TargetOs.Windows
 #global #[Swag.CallingConvention(.C)]

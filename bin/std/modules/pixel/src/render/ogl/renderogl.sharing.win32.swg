@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global if #os == Swag.TargetOs.Windows
 #global public
 

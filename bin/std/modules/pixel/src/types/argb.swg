@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 // Provides named opaque colors packed as `0xAARRGGBB`.
 //
 // Names and component values follow the standard CSS named-color palette.

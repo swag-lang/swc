@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: DTS Coherent Acoustics Core normative reconstruction tables.
 //! Supported: 32-band perfect and non-perfect synthesis plus 64x and 128x LFE interpolation.
 //! Not supported: DTS extension-substream reconstruction tables.

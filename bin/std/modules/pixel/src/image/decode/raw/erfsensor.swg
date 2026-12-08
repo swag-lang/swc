@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: Epson ERF sensor mosaics.
 //! Supported: CFA SubIFDs with twelve-bit samples in sixteen-byte groups.
 //! Role: Unpacks the native sample values and preserves their spatial layout.

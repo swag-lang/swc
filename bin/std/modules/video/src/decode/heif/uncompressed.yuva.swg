@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: YCbCr 4:4:4 with an embedded opacity plane.
 //
 #global namespace Heif

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core
 
 public impl Image

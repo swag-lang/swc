@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: Brother PEC thread colors.
 //! Role: Maps stitch color indices to opaque RGBA values.
 //

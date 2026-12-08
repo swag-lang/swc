@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Swag, Core
 
 // Identifies which representation is active in a [[TrueType.GlyphSlot]].

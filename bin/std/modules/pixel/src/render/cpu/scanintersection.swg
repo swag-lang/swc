@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core, Core.Math
 
 // Each sample line holds sorted pairs of crossings for its surviving intervals.

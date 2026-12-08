@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: capture-device loss and retry policy.
 //! Supported: fixed retry intervals on a caller-supplied monotonic clock.
 //! Role: This file keeps a recording timeline alive while its input device is unavailable.

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: Portable FloatMap (PFM).
 //! Supported: GrayF32 and RGBF32 in either byte order.
 //! Role: Writes binary32 samples in bottom-up order and declares their byte order.

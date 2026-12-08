@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global public
 
 // One received datagram, with its sender and truncation status.

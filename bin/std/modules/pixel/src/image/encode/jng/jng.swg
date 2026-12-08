@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: JPEG Network Graphics (JNG) encoder component.
 //! Supported: Eight-bit grayscale and color JPEG, sequential or progressive, with optional exact Deflate alpha.
 //! Role: This file owns the JNG stream and delegates image compression to the native JPEG and PNG encoders.

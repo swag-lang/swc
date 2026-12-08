@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core, Pixel
 
 // Placeholder shown by the editor of one component of a field — too narrow for words — when the

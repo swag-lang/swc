@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 // Assigns syntax styles to rich-editor lines and optionally handles inserted runes.
 public interface IRichEditLexer
 {

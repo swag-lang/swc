@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: SILK normative tables.
 //! Supported: Every probability, codebook, filter, and pitch table the SILK decoder reads.
 //! Not supported: Nothing else of the format lives here.

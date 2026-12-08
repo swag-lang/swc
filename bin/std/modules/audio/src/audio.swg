@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Core, Core.Errors
 
 var g_Driver: Driver

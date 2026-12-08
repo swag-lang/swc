@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core
 
 private func allPackedAlphaOpaque(pixels: [*] const u32, count: u64)->bool

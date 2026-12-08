@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 // Identifies the window and command currently evaluated by an action.
 public struct ActionContext
 {

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: MPEG-4 AAC Low Complexity silent access units.
 //! Supported: Mono and stereo, 1024 samples per packet, indexed sample rates.
 //! Role: This file supplies encoded silence while an input device is unavailable.

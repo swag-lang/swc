@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core, Swag
 
 private struct CMapCacheEntry

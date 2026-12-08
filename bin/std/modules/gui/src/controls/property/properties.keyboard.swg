@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core, Pixel
 
 // Keyboard navigation and edition for the property grid.

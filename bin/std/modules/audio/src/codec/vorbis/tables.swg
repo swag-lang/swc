@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: Vorbis I normative floor table.
 //! Supported: The 256-entry inverse decibel table floor type 1 renders its curve through.
 //! Not supported: Nothing else of the format lives here.

@@ -19277,7 +19277,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Core_Latin1_CharAttribute" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Latin1.CharAttribute</span> <a class="api-item-permalink" href="#Core_Latin1_CharAttribute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/latin1tables.swg#L12">src</a></div>
+<div class="api-item api-item-enum"><span id="Core_Latin1_CharAttribute" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Latin1.CharAttribute</span> <a class="api-item-permalink" href="#Core_Latin1_CharAttribute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/latin1tables.swg#L13">src</a></div>
 <p>Classifies a Latin-1 byte.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_EnumFlags">EnumFlags</a>]</span>
 <span class="SKwd">enum</span> <span class="SCst">CharAttribute</span></span></div>
@@ -19705,13 +19705,13 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">WindowSize</span> = <span class="SNum">64</span> * <span class="SNum">1024_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Core_ASSERT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Core.ASSERT</span> <a class="api-item-permalink" href="#Core_ASSERT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/config.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Core_ASSERT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Core.ASSERT</span> <a class="api-item-permalink" href="#Core_ASSERT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/config.swg#L12">src</a></div>
 <p>True when the build configuration enables assertions.</p>
 <p>Deprecated: write <span class="code-inline">#safety(Swag.SafetyWhat.Assert)</span> instead, which also honors local safety overrides.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ASSERT</span> = <span class="SItr">#safety</span>(<span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_SafetyWhat">SafetyWhat</a></span>.<span class="SCst">Assert</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Core_BIG_ENDIAN" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Core.BIG_ENDIAN</span> <a class="api-item-permalink" href="#Core_BIG_ENDIAN" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/config.swg#L3">src</a></div>
+<div class="api-item api-item-const"><span id="Core_BIG_ENDIAN" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Core.BIG_ENDIAN</span> <a class="api-item-permalink" href="#Core_BIG_ENDIAN" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/config.swg#L4">src</a></div>
 <p>True when the target is big-endian, as selected by the <span class="code-inline">Swag.Endian</span> build tag.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">BIG_ENDIAN</span> = <span class="SItr">#gettag</span>(<span class="SStr">"Swag.Endian"</span>, <span class="STpe">string</span>, <span class="SStr">"little"</span>) == <span class="SStr">"big"</span></span></div>
 </section>
@@ -19721,7 +19721,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">StringSmallSize</span> = <span class="SNum">16_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Core_WINDOWS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Core.WINDOWS</span> <a class="api-item-permalink" href="#Core_WINDOWS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/config.swg#L6">src</a></div>
+<div class="api-item api-item-const"><span id="Core_WINDOWS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Core.WINDOWS</span> <a class="api-item-permalink" href="#Core_WINDOWS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/config.swg#L7">src</a></div>
 <p>True when the target operating system is Windows.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">WINDOWS</span> = <span class="SCmp">#os</span> == <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TargetOs">TargetOs</a></span>.<span class="SCst">Windows</span></span></div>
 </section>
@@ -20022,7 +20022,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MaxDistance</span> = <span class="SNum">32768_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Core_Latin1_CharProperties" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Latin1.CharProperties</span> <a class="api-item-permalink" href="#Core_Latin1_CharProperties" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/latin1tables.swg#L32">src</a></div>
+<div class="api-item api-item-const"><span id="Core_Latin1_CharProperties" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Latin1.CharProperties</span> <a class="api-item-permalink" href="#Core_Latin1_CharProperties" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/latin1tables.swg#L33">src</a></div>
 <p>The <a href="#Core_Latin1_CharAttribute">Core.Latin1.CharAttribute</a> flags of each Latin-1 byte.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CharProperties</span>: [<span class="SNum">256</span>] <span class="SCst"><a href="#Core_Latin1_CharAttribute">CharAttribute</a></span> = [
     <span class="SCst"><a href="#Core_Latin1_CharAttribute_Control">Control</a></span>,

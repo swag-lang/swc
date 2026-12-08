@@ -753,6 +753,32 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     Swag.require(Serialization.TagBin.encodeValueBytes(ref cacheProbe)[0] == Serialization.TagBin.PackedArrayKind)
 }
 
+// Packed booleans emit each complete byte and the final partial byte independently.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    for count in [1_u64, 7, 8, 9, 15, 16, 17]
+    {
+        var values = Serialization.Value.array()
+        for index in count
+        {
+            expect values.append(Serialization.Value.fromBool(index % 3 == 0))
+        }
+
+        var root = expect Serialization.Value.record(typeId, 1)
+        expect root.addField(1, values)
+        let encoded = expect Serialization.TagBin.encode(ref root)
+        let decoded = expect Serialization.TagBin.decode(encoded.toSlice())
+        let field = expect decoded.field(0)
+        for index in count
+        {
+            let item = expect field.value.item(index)
+            Swag.require(expect item.asBool() == (index % 3 == 0),
+                         "packed boolean byte boundaries must preserve each value")
+        }
+    }
+}
+
 // Text-only map keys are ordered by their canonical encoded nodes, independent of
 // insertion order. This covers empty, equal-byte-length, and multibyte UTF-8 keys.
 #test

@@ -75,11 +75,26 @@ namespace Inner { func addTwo(value: s32)->s32 => value + 2 }
         return count;
     }
 
+    // Where the listing of one function starts. The whole header line must name it: listings
+    // come in no fixed order, and a name can be the prefix of another one listed before it.
+    size_t findListingHeader(std::string_view output, std::string_view scopedName)
+    {
+        const std::string headerText = std::format("function : {}", scopedName);
+        for (size_t header = output.find(headerText); header != std::string_view::npos; header = output.find(headerText, header + headerText.size()))
+        {
+            const size_t end = header + headerText.size();
+            if (end == output.size() || output[end] == '\r' || output[end] == '\n')
+                return header;
+        }
+
+        return std::string_view::npos;
+    }
+
     // How many times 'needle' occurs in the listing of one function, or SIZE_MAX when the
     // output lists no such function.
     size_t occurrencesInListing(std::string_view output, std::string_view scopedName, std::string_view needle)
     {
-        const size_t header = output.find(std::format("function : {}", scopedName));
+        const size_t header = findListingHeader(output, scopedName);
         if (header == std::string_view::npos)
             return SIZE_MAX;
         const size_t           next    = output.find("[micro]", header);
@@ -139,7 +154,7 @@ namespace Inner { func addTwo(value: s32)->s32 => value + 2 }
     ListingLoop loopOfListing(std::string_view output, std::string_view scopedName)
     {
         ListingLoop  loop;
-        const size_t header = output.find(std::format("function : {}", scopedName));
+        const size_t header = findListingHeader(output, scopedName);
         if (header == std::string_view::npos)
             return loop;
         const size_t                   next  = output.find("[micro]", header);

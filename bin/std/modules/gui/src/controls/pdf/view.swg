@@ -693,8 +693,9 @@ internal impl PdfView
         let keepTo   = Math.min(range.last + 1, count - 1)
         for page in .cache.pages where page!.index < range.first or page.index > range.last
         {
-            page.tiles.clear()
-            page.fitted = {}
+            page.tiles         = {}
+            page.previousTiles = {}
+            page.fitted        = {}
         }
 
         // The page about to be evicted must not be the one the flattening worker is on.
@@ -934,6 +935,7 @@ internal impl PdfView
         let wantedFlatten  = Painter.quantizeFlattenScale(devicePerPoint)
         let base           = painter.transform()
         let viewport       = .viewportSize()
+        let visibleBox     = Math.Rectangle{0, 0, viewport.x, viewport.y}
         let background     = .canvas.themeColors().wnd_Bk
 
         // A fading or scaled ancestor composites through a transparent layer. Its pixels
@@ -974,12 +976,20 @@ internal impl PdfView
                 continue
             }
 
+            let tiled = devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
+
             // The page's curves are flattened for the scale it is shown at. Raising that is the
             // whole page's work, so the frame asks for what the page holds and lets a worker
             // catch up; the timer publishes the result.
             var flatten = wantedFlatten
             if entry.preparedScale <= 0
             {
+                if visibleBox.contains(box) and entry.page.parallelPrepareWorkers() > 1
+                {
+                    entry.page.prepare(wantedFlatten)
+                    entry.measure()
+                }
+
                 entry.preparedScale = wantedFlatten
             }
             else if entry.preparedScale < wantedFlatten
@@ -1009,9 +1019,9 @@ internal impl PdfView
             var pageErrorOutcome: Swag.Error
             catch
             {
-                if devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
+                if tiled
                 {
-                    try entry.paintTiles(painter, box, {0, 0, viewport.x, viewport.y}, scale, flatten, textures)
+                    try entry.paintTiles(painter, box, visibleBox, scale, flatten, textures)
                 }
                 else
                 {

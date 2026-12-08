@@ -6082,6 +6082,88 @@ SWC_TEST_END()
 
 namespace
 {
+    // r = x % divisor ; q = x / divisor, both copies of one loaded value, then
+    // both stored.
+    void emitRemainderThenQuotient(MicroBuilder& builder, uint64_t divisor, bool isSigned)
+    {
+        constexpr MicroReg base      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg value     = MicroReg::virtualIntReg(2);
+        constexpr MicroReg remainder = MicroReg::virtualIntReg(3);
+        constexpr MicroReg quotient  = MicroReg::virtualIntReg(4);
+
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(remainder, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(remainder, ApInt(divisor, 64), isSigned ? MicroOp::ModuloSigned : MicroOp::ModuloUnsigned, MicroOpBits::B64);
+        builder.emitLoadRegReg(quotient, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(quotient, ApInt(divisor, 64), isSigned ? MicroOp::DivideSigned : MicroOp::DivideUnsigned, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 8, remainder, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 16, quotient, MicroOpBits::B64);
+        builder.emitRet();
+    }
+
+    struct DivisionCounts
+    {
+        uint32_t divides    = 0;
+        uint32_t remainders = 0;
+        uint32_t products   = 0;
+    };
+
+    DivisionCounts countDivisions(const MicroBuilder& builder, uint64_t divisor)
+    {
+        DivisionCounts counts;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::OpBinaryRegImm || ops[3].valueU64 != divisor)
+                continue;
+            counts.divides += ops[2].microOp == MicroOp::DivideSigned || ops[2].microOp == MicroOp::DivideUnsigned;
+            counts.remainders += ops[2].microOp == MicroOp::ModuloSigned || ops[2].microOp == MicroOp::ModuloUnsigned;
+            counts.products += ops[2].microOp == MicroOp::MultiplySigned;
+        }
+        return counts;
+    }
+}
+
+// A remainder and a quotient by the same constant keep one division: the
+// remainder becomes the value less the quotient multiplied back, in both
+// signednesses.
+SWC_TEST_BEGIN(InstCombine_RemainderAndQuotientByConstant_ShareDivision)
+{
+    for (const bool isSigned : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        emitRemainderThenQuotient(builder, 1000, isSigned);
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const DivisionCounts counts = countDivisions(builder, 1000);
+        if (counts.divides != 1 || counts.remainders != 0 || counts.products != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A power of two keeps its remainder, which is a mask, and a divisor of 2^31
+// or more has no dword immediate to multiply the quotient back with.
+SWC_TEST_BEGIN(InstCombine_RemainderByMaskOrHugeConstant_Kept)
+{
+    for (const uint64_t divisor : {uint64_t{1024}, uint64_t{0x80000001}})
+    {
+        MicroBuilder builder(ctx);
+        emitRemainderThenQuotient(builder, divisor, false);
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        if (countDivisions(builder, divisor).products != 0)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
     // T = x ; T op= x, the copy and the operation at the given widths; x is
     // stored again afterwards when `readAgain`.
     void emitSquare(MicroBuilder& builder, MicroOpBits copyBits, bool readAgain)

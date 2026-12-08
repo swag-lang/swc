@@ -1033,12 +1033,16 @@ namespace
             auto value = ssa_->reachingDef(reg, at);
             for (uint32_t depth = 0; depth < MicroOptimizationLimits::StrengthReduction::K_MAX_VALUE_COPY_DEPTH && value.valid(); ++depth)
             {
-                if (const auto* range = ranges_.find(value.valueId); range && range->bits == bits)
+                // A 64-bit counter whose bound fits a non-negative 32-bit value
+                // bounds the low half a 32-bit copy of it reads.
+                if (const auto* range = ranges_.find(value.valueId);
+                    range && (range->bits == bits || (bits == MicroOpBits::B32 && range->bits == MicroOpBits::B64 && range->upper <= (getBitsMask(MicroOpBits::B32) >> 1))))
                     return range->upper;
                 if (value.isPhi || !value.inst || value.inst->op != MicroInstrOpcode::LoadRegReg)
                     break;
+                // A copy at least as wide as the read forwards the bits read.
                 const auto* copy = value.inst->ops(*context_->operands);
-                if (!copy || copy[2].opBits != bits || !copy[1].reg.isVirtualInt())
+                if (!copy || getNumBits(copy[2].opBits) < getNumBits(bits) || !copy[1].reg.isVirtualInt())
                     break;
                 value = ssa_->reachingDef(copy[1].reg, value.instRef);
             }

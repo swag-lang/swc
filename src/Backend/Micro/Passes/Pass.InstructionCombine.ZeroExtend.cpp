@@ -1447,7 +1447,11 @@ namespace InstructionCombine
     // signednesses, and the division that remains traps where the remainder
     // did on a zero divisor. A signed operation carries its own guard against
     // `MIN / -1`, which ends the block, so a signed pair meets here only once
-    // range facts have dropped both guards.
+    // range facts have dropped both guards. A constant divisor pairs the same
+    // way once it is an immediate: each operation would otherwise become its
+    // own multiply by the reciprocal, and a positive constant needs no guard,
+    // so `i % W` and `i / W` meet in one block in both signednesses. A power
+    // of two is left alone, as its remainder is a mask.
     bool tryPairRemainderWithDivision(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref) || !ctx.ssa)
@@ -1456,18 +1460,31 @@ namespace InstructionCombine
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
         if (!ops)
             return false;
-        const MicroOp     op   = ops[3].microOp;
-        const MicroOpBits bits = ops[2].opBits;
+        const bool        byImmediate = inst.op == MicroInstrOpcode::OpBinaryRegImm;
+        const MicroOp     op          = ops[byImmediate ? 2 : 3].microOp;
+        const MicroOpBits bits        = ops[byImmediate ? 1 : 2].opBits;
         if ((op != MicroOp::ModuloUnsigned && op != MicroOp::ModuloSigned) || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
             return false;
         const MicroReg dividend = ops[0].reg;
-        const MicroReg divisor  = ops[1].reg;
-        if (!dividend.isVirtualInt() || !divisor.isVirtualInt() || dividend == divisor)
-            return false;
-        // A constant divisor is a multiply by its reciprocal, which a rule of its own takes.
-        uint64_t constant = 0;
-        if (regConstant(ctx, divisor, ref, constant))
-            return false;
+        const MicroReg divisor  = byImmediate ? MicroReg::invalid() : ops[1].reg;
+        uint64_t       constant = 0;
+        if (byImmediate)
+        {
+            if (!dividend.isVirtualInt() || ops[3].hasWideImmediateValue())
+                return false;
+            constant = ops[3].valueU64 & getBitsMask(bits);
+            // The product back is a sign-extended dword immediate.
+            if (constant <= 1 || constant > 0x7FFFFFFF || std::has_single_bit(constant))
+                return false;
+        }
+        else
+        {
+            if (!dividend.isVirtualInt() || !divisor.isVirtualInt() || dividend == divisor)
+                return false;
+            // A constant register is folded into the immediate form first.
+            if (regConstant(ctx, divisor, ref, constant))
+                return false;
+        }
 
         // The value a register holds at `at`, through the copies the lowering
         // puts in front of each operation: every operand is copied anew, and a
@@ -1500,20 +1517,28 @@ namespace InstructionCombine
         };
 
         const uint64_t dividendValue = rootValue(dividend, ref);
-        const uint64_t divisorValue  = rootValue(divisor, ref);
+        const uint64_t divisorValue  = byImmediate ? 0 : rootValue(divisor, ref);
         if (dividendValue == K_NO_VALUE || divisorValue == K_NO_VALUE)
             return false;
         const MicroOp divideOp = op == MicroOp::ModuloUnsigned ? MicroOp::DivideUnsigned : MicroOp::DivideSigned;
 
         // Whether a division at `at` divides the same values in the same width.
         const auto dividesSameValues = [&](const MicroInstrRef at, const MicroInstr& candidate) -> const MicroInstrOperand* {
-            if (candidate.op != MicroInstrOpcode::OpBinaryRegReg)
+            if (candidate.op != inst.op)
                 return nullptr;
             const MicroInstrOperand* candidateOps = candidate.ops(*ctx.operands);
-            if (!candidateOps || candidateOps[3].microOp != divideOp || candidateOps[2].opBits != bits ||
-                !candidateOps[0].reg.isVirtualInt() || candidateOps[0].reg == candidateOps[1].reg)
+            if (!candidateOps || !candidateOps[0].reg.isVirtualInt())
                 return nullptr;
-            if (rootValue(candidateOps[0].reg, at) != dividendValue || rootValue(candidateOps[1].reg, at) != divisorValue)
+            if (byImmediate)
+            {
+                if (candidateOps[2].microOp != divideOp || candidateOps[1].opBits != bits || candidateOps[3].hasWideImmediateValue() ||
+                    (candidateOps[3].valueU64 & getBitsMask(bits)) != constant)
+                    return nullptr;
+            }
+            else if (candidateOps[3].microOp != divideOp || candidateOps[2].opBits != bits || candidateOps[0].reg == candidateOps[1].reg ||
+                     rootValue(candidateOps[1].reg, at) != divisorValue)
+                return nullptr;
+            if (rootValue(candidateOps[0].reg, at) != dividendValue)
                 return nullptr;
             return candidateOps;
         };
@@ -1578,11 +1603,20 @@ namespace InstructionCombine
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copyOps);
 
             MicroInstrOperand divideOps[4];
-            divideOps[0].reg     = quotient;
-            divideOps[1].reg     = divisor;
-            divideOps[2].opBits  = bits;
-            divideOps[3].microOp = divideOp;
-            ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegReg, divideOps);
+            divideOps[0].reg = quotient;
+            if (byImmediate)
+            {
+                divideOps[1].opBits  = bits;
+                divideOps[2].microOp = divideOp;
+                divideOps[3].setImmediateValue(ApInt(constant, getNumBits(bits)));
+            }
+            else
+            {
+                divideOps[1].reg     = divisor;
+                divideOps[2].opBits  = bits;
+                divideOps[3].microOp = divideOp;
+            }
+            ctx.emitInsertBefore(ref, inst.op, divideOps);
 
             MicroInstrOperand takeOps[3];
             takeOps[0].reg    = laterDst;
@@ -1599,11 +1633,20 @@ namespace InstructionCombine
         ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, productCopyOps);
 
         MicroInstrOperand mulOps[4];
-        mulOps[0].reg     = product;
-        mulOps[1].reg     = divisor;
-        mulOps[2].opBits  = bits;
-        mulOps[3].microOp = MicroOp::MultiplySigned;
-        ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegReg, mulOps);
+        mulOps[0].reg = product;
+        if (byImmediate)
+        {
+            mulOps[1].opBits  = bits;
+            mulOps[2].microOp = MicroOp::MultiplySigned;
+            mulOps[3].setImmediateValue(ApInt(constant, getNumBits(bits)));
+        }
+        else
+        {
+            mulOps[1].reg     = divisor;
+            mulOps[2].opBits  = bits;
+            mulOps[3].microOp = MicroOp::MultiplySigned;
+        }
+        ctx.emitInsertBefore(ref, inst.op, mulOps);
 
         MicroInstrOperand subOps[4];
         subOps[0].reg     = dividend;

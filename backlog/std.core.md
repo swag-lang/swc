@@ -378,3 +378,15 @@ outcomes owned by `core` together.
 - Done when: keyed BLAKE3 leaves no key or key-derived state outside proven wipes, exact known-vector
   and keyed streaming tests pass in JIT and native modes, and the keyed bulk path has no material
   performance regression.
+
+### std.core.058 — Let the zero-timeout `waitFor` test wait on time, not on a yield count
+
+- Evidence: the third test of `tests/cases/functional/thread/thread.waitfor.swg` polls
+  `thread.waitFor` with a zero timeout at most 10,000 times, with a `Thread.yield` between polls,
+  and requires the empty thread to have finished by then. On a 4 vCPU Linux host busy with two
+  compiler builds, one `tools/linux-tests.py std --build-cfg release` run failed there
+  ("finished", line 75); the next run of the same compiler passed 11/11 stages.
+- Next: bound the polling loop by elapsed time (a few seconds) instead of a yield count, keeping the
+  zero-timeout call as the one under test.
+- Done when: the test keeps checking that a zero-timeout `waitFor` reports a finished thread, and
+  it no longer depends on how many yields the scheduler grants under load.

@@ -3,7 +3,7 @@
 // A remainder and a quotient of the same operands share one division: the
 // remainder becomes the dividend less the quotient multiplied back. Every
 // order, width and signedness must answer as the unoptimized code does,
-// negative operands included.
+// negative operands included, with a divisor in a register or a constant.
 
 const Digits = "0123456789ABCDEF"
 
@@ -139,6 +139,82 @@ func referenceSplitUnsigned(a, b: u32)->u64
     return (cast(u64, q) << 32) | r
 }
 
+// A constant divisor: both operations would otherwise multiply by the same
+// reciprocal. The grid walk splits a counter into a column and a row.
+const GridWidth = 700
+
+#[Swag.NoInline]
+func gridDistances(cx, cy: s32, count: s32)->s64
+{
+    var total = 0_s64
+    for i in count
+    {
+        let x = i % GridWidth
+        let y = i / GridWidth
+        total += (cx - x) * 3 + (cy - y)
+    }
+    return total
+}
+
+#[Swag.NoInline, Swag.Optimize(false)]
+func referenceGridDistances(cx, cy: s32, count: s32)->s64
+{
+    var total = 0_s64
+    for i in count
+    {
+        let x = i % GridWidth
+        let y = i / GridWidth
+        total += (cx - x) * 3 + (cy - y)
+    }
+    return total
+}
+
+#[Swag.NoInline]
+func digitSum(value: u64)->u64
+{
+    var rest = value
+    var sum  = 0_u64
+    while rest
+    {
+        sum  = sum * 3 + rest % 10
+        rest = rest / 10
+    }
+    return sum
+}
+
+#[Swag.NoInline, Swag.Optimize(false)]
+func referenceDigitSum(value: u64)->u64
+{
+    var rest = value
+    var sum  = 0_u64
+    while rest
+    {
+        sum  = sum * 3 + rest % 10
+        rest = rest / 10
+    }
+    return sum
+}
+
+#[Swag.NoInline]
+func splitSignedByConstant(a: s64, b: s32)->s64
+{
+    let r64 = a % 1000
+    let q64 = a / 1000
+    let q32 = b / 7
+    let r32 = b % 7
+    return (q64 ^ (r64 * 7)) + cast(s64, q32) * 13 + r32
+}
+
+#[Swag.NoInline, Swag.Optimize(false)]
+func referenceSplitSignedByConstant(a: s64, b: s32)->s64
+{
+    let r64 = a % 1000
+    let q64 = a / 1000
+    let q32 = b / 7
+    let r32 = b % 7
+    return (q64 ^ (r64 * 7)) + cast(s64, q32) * 13 + r32
+}
+
 #test
 {
     var buffer:    [65] u8
@@ -210,4 +286,22 @@ func referenceSplitUnsigned(a, b: u32)->u64
         }
     }
     Swag.require(splitUnsigned(0xFFFFFFFF, 7) == (cast(u64, 613566756) << 32) | 3)
+    Swag.require(gridDistances(350, 350, 700 * 700) == referenceGridDistances(350, 350, 700 * 700))
+    Swag.require(gridDistances(-5, 12, 1401) == referenceGridDistances(-5, 12, 1401))
+    for value in values
+    {
+        Swag.require(digitSum(value) == referenceDigitSum(value))
+    }
+    Swag.require(digitSum(1234567890) == referenceDigitSum(1234567890))
+
+    let mixed64: [6] s64 = [0, 999, -999, -1001, 9223372036854775807, -9223372036854775807 - 1]
+    let mixed32: [5] s32 = [0, 6, -6, -7, -2147483647 - 1]
+    for a in mixed64
+    {
+        for b in mixed32
+        {
+            Swag.require(splitSignedByConstant(a, b) == referenceSplitSignedByConstant(a, b))
+        }
+    }
+    Swag.require(splitSignedByConstant(-1001, -8) == -8)
 }

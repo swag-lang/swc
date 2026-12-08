@@ -361,12 +361,17 @@ impl Page
         let workers = .parallelPrepareWorkers()
         .decodedAllocator = null
         var preparer: Pixel.FillPreparer
-        for index in .clipPaths.count
+        if workers <= 1 or
+           .clipPaths.count < ParallelClipThreshold or
+           not .prepareClipsInParallel(scale, workers)
         {
-            .prepareClipPath(index, scale, ref preparer)
+            for index in .clipPaths.count
+            {
+                .prepareClipPath(index, scale, ref preparer)
+            }
         }
 
-        if workers > 1
+        if workers > 1 and .items.count >= ParallelItemThreshold
         {
             .prepareItemsInParallel(scale, workers)
         }
@@ -382,18 +387,86 @@ impl Page
 
 internal impl Page
 {
+    const ParallelItemThreshold = 8_192_u64
+    const ParallelClipThreshold = 96_u64
+
     mtd const parallelPrepareWorkers()->u64
     {
-        const MinItems = 8_192
-        let allocator  = Swag.getContext().allocator
+        let allocator = Swag.getContext().allocator
         let standard: typeinfo = Swag.Allocator
-        if .items.count < MinItems or not allocator or .decodedAllocator != allocator or
+        if (.items.count < ParallelItemThreshold and .clipPaths.count < ParallelClipThreshold) or
+           not allocator or
+           .decodedAllocator != allocator or
            Swag.kindOf(allocator) != standard
         {
             return 0
         }
 
-        return Math.min(cast(u64, Swag.workerCount()), 8)
+        let workers = Math.min(cast(u64, Swag.workerCount()), 8)
+        if workers <= 1 or .items.count >= ParallelItemThreshold
+        {
+            return workers
+        }
+
+        var roots: u64
+        for clip in .clipPaths where (unwrap clip).parent == InvalidClipPath
+        {
+            roots += 1
+            if roots == 2
+            {
+                return workers
+            }
+        }
+
+        return 0
+    }
+
+    // A clip inherits from an earlier shape. Independent roots can be prepared together,
+    // while each root and its descendants keep their original order and share no cache.
+    private mtd prepareClipsInParallel(scale: f32, workers: u64)->bool
+    {
+        var groups:  Array!{Array!{u64}}
+        var groupOf: Array!{u64}
+        groupOf.resize(.clipPaths.count)
+        for clip, index in .clipPaths
+        {
+            let parent = (unwrap clip).parent
+            var group: u64
+            if parent == InvalidClipPath
+            {
+                group = groups.count
+                groups.add({})
+            }
+            else
+            {
+                group = groupOf[parent]
+            }
+
+            groupOf[index] = group
+            groups[group].add(index)
+        }
+
+        if groups.count < 2
+        {
+            return false
+        }
+
+        let page    = me
+        let ordered = groups.toSlice()
+        let jobs    = Math.min(workers, groups.count)
+        parallel for |page, ordered, scale, jobs| job in jobs
+        {
+            var scratch: Pixel.FillPreparer
+            for var index = job; index < ordered.count; index += jobs
+            {
+                for clip in ordered[index]
+                {
+                    page.prepareClipPath(clip, scale, ref scratch)
+                }
+            }
+        }
+
+        return true
     }
 
     // Clip paths and their intersections have already been prepared. Each job only

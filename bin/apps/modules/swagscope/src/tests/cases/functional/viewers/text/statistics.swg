@@ -86,3 +86,32 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.encoding == .Utf8 and view.contentStart == 3)
     Swag.require(view.statistics.bytes == bytes.count and view.statistics.extent == .Exact)
 }
+
+// Packed ASCII spans retain the same stream boundaries as individually decoded scalars.
+#test
+{
+    const First = "abcdefghijklmnopqrstuvwxyz first\u00A0é\uFFFD\r"
+    const Last  = "\nsecondlineABCDEFGHIJKLMNOPQRSTUVWXYZ\u007F\tfinal"
+    var packed, scalar: TextStatisticsCounter
+    for text in [First, Last]
+    {
+        packed.append(text, text.count)
+        var at: u64
+        while at < text.count
+        {
+            let {c: _, eat} = Utf8.decodeRune(text[at to])
+            scalar.append(text[at until at + eat], eat)
+            at += eat
+        }
+    }
+
+    let actual   = packed.finish(.Exact)
+    let expected = scalar.finish(.Exact)
+    Swag.require(actual.bytes == expected.bytes and actual.characters == expected.characters)
+    Swag.require(actual.words == expected.words and actual.lines == expected.lines)
+    Swag.require(actual.lf == expected.lf and actual.cr == expected.cr and actual.crlf == expected.crlf)
+    Swag.require(actual.unended == expected.unended and
+                 actual.controls == expected.controls and
+                 actual.replaced == expected.replaced)
+    Swag.require(actual.longest == expected.longest and actual.longestLine == expected.longestLine)
+}

@@ -26,6 +26,64 @@ private impl RenderOglPeerContext
     }
 }
 
+// Result of polling a fence in a Windows OpenGL share group.
+enum RenderOglSharedFenceStatus
+{
+    Pending  // The GPU has more work before the fence.
+    Complete // The drawing before the fence is visible in the share group.
+    Failed   // The share group was reset or OpenGL could not query the fence.
+}
+
+// Owns a fence submitted by an OpenGL peer on Windows.
+//
+// Move the fence to the receiving thread with the textures it guards. Call
+// [[Pixel.RenderOglSharedFence.release]] with a context of the share group current before
+// dropping the value. After a device reset, releasing it only clears the stored handle.
+#[Swag.Opaque, Swag.NoCopy]
+struct RenderOglSharedFence
+{
+    handle: GLsync
+    generation: TextureGeneration
+}
+
+impl RenderOglSharedFence
+{
+    // Checks whether the guarded textures are ready without waiting for the GPU.
+    //
+    // Keep a context of the share group current. An empty or released fence returns `.Failed`.
+    mtd const poll()->RenderOglSharedFenceStatus
+    {
+        if not .handle or not .generation.isCurrent()
+        {
+            return .Failed
+        }
+
+        switch glClientWaitSync(.handle, 0, 0)
+        {
+        case GL_ALREADY_SIGNALED, GL_CONDITION_SATISFIED:
+            return .Complete
+        case GL_TIMEOUT_EXPIRED:
+            return .Pending
+        default:
+            return .Failed
+        }
+    }
+
+    // Discards the fence without waiting. An empty or released fence is harmless.
+    //
+    // Keep a context of the share group current while its generation is live.
+    mtd release()
+    {
+        if .handle and .generation.isCurrent()
+        {
+            glDeleteSync(.handle)
+        }
+
+        .handle = null
+        .generation = {}
+    }
+}
+
 impl RenderOgl
 {
     // Reserves a new context in this renderer's OpenGL share group on Windows.
@@ -109,11 +167,36 @@ impl RenderOgl
         return false
     }
 
+    // Enqueues and flushes a fence after the peer's drawing.
+    //
+    // Keep this renderer's shared offscreen context current. The returned fence can travel
+    // to the owner with textures transferred by [[Pixel.RenderOgl.takeSharedColorTexture]].
+    // The owner polls it before sampling those textures. Fails if the share group is gone
+    // or OpenGL cannot allocate a fence.
+    mtd createSharedDrawingFence()->RenderOglSharedFence fail
+    {
+        Swag.assert(.exportGeneration.tag)
+        if .deviceLost or not .exportGeneration.isCurrent()
+        {
+            fail RenderResourceError{"OpenGL shared drawing cannot be synchronized after a reset"}
+        }
+
+        let fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        if not fence
+        {
+            fail RenderResourceError{"OpenGL could not create a shared drawing fence"}
+        }
+
+        glFlush()
+        return {fence, .exportGeneration}
+    }
+
     // Transfers a render target's color texture to the owner of the share group.
     //
     // Keep the peer context current. The target must belong to it, be unbound and
-    // have no pending recording. Wait for the draw with [[Pixel.RenderOgl.waitForSharedDrawing]]
-    // before publishing the texture. A successful transfer releases the peer's framebuffer
+    // have no pending recording. Wait with [[Pixel.RenderOgl.waitForSharedDrawing]] or send
+    // a [[Pixel.RenderOglSharedFence]] with the texture and check it before sampling.
+    // A successful transfer releases the peer's framebuffer
     // and clears `target`. The owner releases the texture with [[Pixel.IRenderer.removeTexture]].
     // Returns an invalid texture and leaves the target with the peer if either device was reset.
     mtd takeSharedColorTexture(target: *RenderTarget)->Texture

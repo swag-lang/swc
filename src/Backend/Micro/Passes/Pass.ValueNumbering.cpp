@@ -906,8 +906,33 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         const MicroOpBits useBits = shape.readsMemory ? MicroOpBits::B64 : movBits;
         const MicroOpBits srcBits = shape.readsMemory ? ops[shape.srcBitsSlot].opBits : movBits;
 
+        // `[r + d]` through `r = &[b + i * s + k]` reads the cell `[b + i * s + k + d]` names:
+        // the check loop of `qsort` loads `g_A[i]` once directly and once through the
+        // address it kept for the branch behind `i > 0`. Keyed as the indexed load, the
+        // second read becomes a copy of the first.
+        MicroInstrOpcode  keyOp   = inst->op;
+        const MicroInstr* viaLea  = nullptr;
+        MicroInstrRef     leaRef  = MicroInstrRef::invalid();
+        if (inst->op == MicroInstrOpcode::LoadRegMem && !ripLoad && !instReloc)
+        {
+            const MicroSsaState::ReachingDef baseDef = ssaState->reachingDef(ops[1].reg, instRef);
+            if (baseDef.valid() && !baseDef.isPhi && baseDef.inst && baseDef.inst->op == MicroInstrOpcode::LoadAddrAmcRegMem &&
+                !relocationByInstruction.find(baseDef.instRef))
+            {
+                const MicroInstrOperand* leaOps = baseDef.inst->ops(operands);
+                if (leaOps && leaOps[0].reg == ops[1].reg && leaOps[3].opBits == MicroOpBits::B64 && leaOps[4].opBits == MicroOpBits::B64 &&
+                    isNumberableReg(leaOps[1].reg) && isNumberableReg(leaOps[2].reg) &&
+                    !frameDerivedRegs.contains(leaOps[1].reg.packed) && !frameDerivedRegs.contains(leaOps[2].reg.packed))
+                {
+                    viaLea = baseDef.inst;
+                    leaRef = baseDef.instRef;
+                    keyOp  = MicroInstrOpcode::LoadAmcRegMem;
+                }
+            }
+        }
+
         SmallVector<uint64_t, 8> key;
-        key.push_back(shape.readsMemory ? K_MEMORY_KEY_BASE + shape.memoryFamily : static_cast<uint64_t>(inst->op));
+        key.push_back(shape.readsMemory ? K_MEMORY_KEY_BASE + (viaLea ? 1 : shape.memoryFamily) : static_cast<uint64_t>(inst->op));
 
         // The same bits in an integer register and in a vector register are
         // two values: the move between the files is what the peephole folds
@@ -915,7 +940,26 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         key.push_back(dstReg.isVirtualFloat() ? 1 : 0);
 
         bool usable = true;
-        if (shape.dstIsAlsoUse)
+        if (viaLea)
+        {
+            const MicroInstrOperand* leaOps = viaLea->ops(operands);
+            for (const uint8_t slot : {static_cast<uint8_t>(1), static_cast<uint8_t>(2)})
+            {
+                const uint32_t valueId = canonicalUseValue(*ssaState, operands, valueAliases, leaOps[slot].reg, leaRef, MicroOpBits::B64);
+                if (valueId == MicroSsaState::K_INVALID_VALUE)
+                {
+                    usable = false;
+                    break;
+                }
+                key.push_back(valueId);
+            }
+            if (!usable)
+                continue;
+            key.push_back(leaOps[5].valueU64);
+            key.push_back(leaOps[6].valueU64 + ops[3].valueU64);
+            key.push_back(static_cast<uint64_t>(srcBits));
+        }
+        else if (shape.dstIsAlsoUse)
         {
             const uint32_t valueId = canonicalUseValue(*ssaState, operands, valueAliases, dstReg, instRef, movBits);
             usable                 = valueId != MicroSsaState::K_INVALID_VALUE;
@@ -923,6 +967,8 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         }
         for (const uint8_t slot : shape.useSlots)
         {
+            if (viaLea)
+                break;
             if (ripLoad && slot == shape.useSlots[0])
                 continue;
             const MicroReg useReg = ops[slot].reg;
@@ -952,10 +998,13 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         if (!usable)
             continue;
 
-        for (const uint8_t slot : shape.rawSlots)
-            key.push_back(ops[slot].valueU64);
-        if (shape.readsMemory)
-            key.push_back(static_cast<uint64_t>(srcBits));
+        if (!viaLea)
+        {
+            for (const uint8_t slot : shape.rawSlots)
+                key.push_back(ops[slot].valueU64);
+            if (shape.readsMemory)
+                key.push_back(static_cast<uint64_t>(srcBits));
+        }
         if (ripLoad)
         {
             key.push_back(K_RELOCATED_MEMORY_KEY);
@@ -1038,7 +1087,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
             // Two loads of one cell are the same value only when they widen it
             // the same way; otherwise the earlier result still holds the bytes
             // in its low bits, and the later load becomes the extension it was.
-            const bool sameResult = !shape.readsMemory || (cand.op == inst->op && cand.movBits == movBits);
+            const bool sameResult = !shape.readsMemory || (cand.op == keyOp && cand.movBits == movBits);
 
             // The two results are the same value from here on, whether or not
             // the rewrite below is possible; later keys resolve through this.
@@ -1114,7 +1163,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
             numbered.defValueId = myValueId;
             numbered.epoch      = memoryEpoch;
             numbered.callCount  = callCount;
-            numbered.op         = inst->op;
+            numbered.op         = keyOp;
             numbered.movBits    = movBits;
             numbered.key        = std::move(key);
             table.append(bucket, std::move(numbered));

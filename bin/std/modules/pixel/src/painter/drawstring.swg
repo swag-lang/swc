@@ -301,9 +301,9 @@ private func appendShapedGlyph(run: *ShapedRun, font: *Font, glyphIndex: u32, cl
     run.glyphs.add(glyph)
 }
 
-private func appendShapedTab(run: *ShapedRun, font: *Font, cluster: u64, tabSize: u32)
+private func appendShapedTab(run: *ShapedRun, font: *Font, cluster: u64, tabSize: u32, searchSystemFallback = true)
 {
-    let spaceFont        = font.resolveRune(' ')
+    let spaceFont        = font.resolveRune(' ', searchSystemFallback)
     let spaceGlyphIndex  = spaceFont.glyphIndex(' ')
     let spaceDesc        = spaceFont.getGlyphDescByIndex(spaceGlyphIndex)
     var effectiveTabSize = tabSize
@@ -421,7 +421,10 @@ impl Painter
     // The glyph buffer is cleared while retaining its capacity, so per-frame shaping
     // can avoid allocation. The current implementation preserves one rune per glyph
     // and records glyph indices, advances, and cluster positions.
-    func shapeRunInto(result: *ShapedRun, text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32)
+    //
+    // With `searchSystemFallback: false`, shaping uses configured and cached faces.
+    // Glyphs that would require a system search use the primary font's missing-glyph advance.
+    func shapeRunInto(result: *ShapedRun, text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32, searchSystemFallback = true)
     {
         Swag.assert(font != null, "invalid font")
 
@@ -452,12 +455,12 @@ impl Painter
 
             if c == '\t'
             {
-                appendShapedTab(result, font, byteIdx, tabSize)
+                appendShapedTab(result, font, byteIdx, tabSize, searchSystemFallback)
                 previousGlyphIndex = 0
             }
             else
             {
-                let glyphFont  = font.resolveRune(c)
+                let glyphFont  = font.resolveRune(c, searchSystemFallback)
                 let glyphIndex = glyphFont.glyphIndex(c)
                 appendShapedGlyph(result, glyphFont, glyphIndex, byteIdx, previousGlyphIndex, 0.0, false, letterSpacingRef, c == ' ' ? wordSpacingRef : 0.0)
                 previousGlyphIndex = glyphIndex
@@ -473,11 +476,11 @@ impl Painter
 
     // Shapes text into a new run.
     //
-    // See [[Pixel.Painter.shapeRunInto]] to reuse the glyph storage of an existing run.
-    func shapeRun(text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32)->ShapedRun
+    // See [[Pixel.Painter.shapeRunInto]] for the fallback policy and reusable glyph storage.
+    func shapeRun(text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32, searchSystemFallback = true)->ShapedRun
     {
         var result: #returntype
-        shapeRunInto(ref result, text, font, tabSize, letterSpacing, wordSpacing)
+        shapeRunInto(ref result, text, font, tabSize, letterSpacing, wordSpacing, searchSystemFallback)
         return result
     }
 

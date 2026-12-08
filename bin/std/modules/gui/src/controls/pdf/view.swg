@@ -1287,6 +1287,11 @@ impl IWnd for PdfView
 
         .adoptPage()
 
+        if .raster.page and .raster.request.tiled
+        {
+            .invalidateRasterTiles()
+        }
+
         if .raster.page and .raster.isDone()
         {
             .invalidate()

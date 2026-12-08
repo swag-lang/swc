@@ -258,6 +258,7 @@ struct Panel
     blanks:            bool
     tabWidth:          s32
     lines:             Viewer.LineCounter
+    windowLineCount:   Viewer.WindowLineCount
     services:          Viewer.HostServices
     failureReason:     String
 
@@ -501,7 +502,21 @@ impl Panel
     // Uses whole-file numbering when the start can be counted within the scan budget.
     mtd numberWindow()
     {
-        let line = .lineNumbers ? .lines.lineAt(.fileName, .residentStart, .encoding, .contentStart) : 0
+        var line = 0_u64
+        if .lineNumbers
+        {
+            line = .windowLineCount.count(me, .fileName, ref .lines, .residentStart, .encoding, .contentStart, Viewer.LineCountScanLimit)
+        }
+        else
+        {
+            discard .windowLineCount.retire()
+        }
+
+        .setWindowLine(line)
+    }
+
+    private mtd setWindowLine(line: u64)
+    {
         if line
         {
             .editor.setFirstLineNumber(line)
@@ -524,7 +539,10 @@ impl Panel
         }
 
         .editor.tabSize = .tabWidth
-        .editor.setFlags(flags)
+        if flags != .editor.flags
+        {
+            .editor.setFlags(flags)
+        }
     }
 
     mtd setZoom(percent: u32, remember = true)
@@ -650,7 +668,8 @@ impl Panel
         .retiring = true
         .stopLoading()
         .statisticsTask.cancel()
-        return not .statisticsTask.isPending()
+        let lineCountStopped = .windowLineCount.retire()
+        return lineCountStopped and not .statisticsTask.isPending()
     }
 
     // Returns where the delimiter at the caret stands — the one after it, or else the one before
@@ -1178,6 +1197,17 @@ impl IWnd for Panel
     // The count of the whole file arrives: the sheet can give its lines and how they end.
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .windowLineCount.handles(evt)
+        {
+            var line: u64
+            if .windowLineCount.collect(me, .fileName, ref .lines, ref line) and line
+            {
+                .setWindowLine(line)
+            }
+
+            return
+        }
+
         if evt.task != ref .statisticsTask or not .statisticsTask.isDone()
         {
             return
@@ -1236,6 +1266,7 @@ impl IWnd for Panel
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         discard .retire()
+        .windowLineCount.wait()
         .statisticsTask.wait()
     }
 

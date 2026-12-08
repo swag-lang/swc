@@ -8,6 +8,7 @@ struct PdfRasterTile
     column, row: s64
     image: Image
     texture: Texture
+    priority: f32
 }
 
 // All coordinates and paint settings are captured on the window thread.
@@ -58,6 +59,11 @@ struct PdfRasterJob
     page:    maybe *PdfResidentPage
     request: PdfRasterRequest
     tiles:   Array!{PdfRasterTile}
+    // The worker publishes an immutable prefix. The window consumes it in order after the fences.
+    published: Swag.AtomicValue!{u64}
+    adopted: u64
+    signalled: u64
+    underPointer: bool
     fitted:  Image
     fittedTexture: Texture
     owner:   maybe *RenderOgl
@@ -70,9 +76,11 @@ struct PdfRasterJob
         workerContext: RenderContext
         workerEpoch, requestedEpoch: u32
         sharedContext: bool
+        fences: Array!{RenderOglSharedFence}
     }
 
     failed:  bool
+    deliveryFailed: bool
     bytes:   u64
     dispatched: bool
 }
@@ -119,7 +127,16 @@ impl PdfView
                     surface.deferFramePresentation = true
                 }
 
-                discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
+                if current and tiled
+                {
+                    .adoptRasterTiles(entry, renderer, .raster.signalled)
+                    .paintPendingTiles(painter, surface, entry, box, viewport, scale, flatten, border, background)
+                }
+                else
+                {
+                    discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
+                }
+
                 return true
             }
 
@@ -144,7 +161,12 @@ impl PdfView
             return true
         }
 
-        if .raster.page
+        let visible = Math.Rectangle.intersect(box, viewport)
+        var pointer: Math.Point
+        let underPointer = tiled and surface and .tilePointer(surface, base, visible, ref pointer)
+        // A page encountered earlier in paint order may have queued work for this frame.
+        let canReplace = underPointer and not .raster.dispatched and not .raster.underPointer
+        if .raster.page and not canReplace
         {
             surface!.deferFramePresentation = true
             discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
@@ -154,11 +176,25 @@ impl PdfView
         let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64)->Texture => Texture{}
         if tiled
         {
-            expect entry.paintTiles(painter, box, viewport, scale, flatten, unusedTextures, ref .raster.tiles)
-            if not .raster.tiles.count
+            var missing: Array!{PdfRasterTile}
+            expect entry.paintTiles(painter, box, viewport, scale, flatten, unusedTextures, ref missing)
+            if not missing.count
             {
                 return true
             }
+
+            if .raster.page
+            {
+                .raster.clear()
+            }
+
+            .raster.tiles = #move missing
+            if not underPointer
+            {
+                pointer = {visible.x + visible.width * 0.5, visible.y + visible.height * 0.5}
+            }
+
+            .raster.orderTiles({(pointer.x - box.x) * density, (pointer.y - box.y) * density})
         }
         else
         {
@@ -192,17 +228,103 @@ impl PdfView
         if renderer is RenderOgl as owner
         {
             .raster.queue(entry, request, owner, surface!.renderingContext())
+            .raster.underPointer = underPointer
         }
 
         .ensurePollTimer()
         surface!.deferFramePresentation = true
-        discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
+        if tiled
+        {
+            .paintPendingTiles(painter, surface, entry, box, viewport, scale, flatten, border, background)
+        }
+        else
+        {
+            discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
+        }
+
         return true
+    }
+
+    private mtd tilePointer(surface: *Surface, base: Math.Transform2, visible: Math.Rectangle, point: *Math.Point)->bool
+    {
+        var pos = Input.mousePosition()
+        surface.screenToSurface(ref pos)
+        deref point = {pos.x - base.tx, pos.y - base.ty}
+        return visible.contains(deref point)
+    }
+
+    private mtd paintPendingTiles(painter: *Painter, surface: maybe *Surface, entry: *PdfResidentPage, box, viewport: Math.Rectangle,
+                                  scale, flatten: f32, border, background: Color)
+    {
+        discard entry.paintZoomPreview(painter, surface, box, scale, border, background, previousOnly: true)
+        let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64)->Texture => Texture{}
+        expect entry.paintTiles(painter, box, viewport, scale, flatten, unusedTextures, cachedOnly: true)
+    }
+
+    mtd invalidateRasterTiles()
+    {
+        let published = .raster.published.loadAcquire()
+        if published == .raster.signalled or .raster.deliveryFailed
+        {
+            return
+        }
+
+        var ready = published
+        #static if #os == Swag.TargetOs.Windows
+        {
+            ready = .raster.pollSharedTiles(published)
+        }
+
+        let density = .raster.request.density
+        let rect = .pageRect(.raster.page!.index)
+        let origin = .documentOrigin() + Math.Point{rect.x, rect.y}
+        let size = .viewportSize()
+        let viewport = Math.Rectangle{0, 0, size.x, size.y}
+        for index in .raster.signalled until ready
+        {
+            let bounds = .raster.tiles[index].bounds
+            let tile = Math.Rectangle{origin.x + bounds.x / density, origin.y + bounds.y / density,
+                                      PdfTileSide / density, PdfTileSide / density}
+            let visible = Math.Rectangle.intersect(viewport, tile)
+            if not visible.isEmpty()
+            {
+                .canvas.invalidateRect(visible)
+            }
+        }
+
+        .raster.signalled = ready
+    }
+
+    private mtd adoptRasterTiles(entry: *PdfResidentPage, renderer: IRenderer, published: u64)
+    {
+        for index in .raster.adopted until published
+        {
+            let tile = ref .raster.tiles[index]
+            let texture = tile.texture.isValid() ? tile.texture : renderer.addImage(tile.image)
+            tile.texture = {}
+            tile.image = {}
+            .raster.adopted = index + 1
+            if not texture.isValid()
+            {
+                entry.rasterFailed = true
+                return
+            }
+
+            var stored = PdfPageTile{renderer, null, texture}
+            if let previous = entry.tiles.find(tile.bounds)
+            {
+                deref previous = #move stored
+            }
+            else
+            {
+                discard entry.tiles.add(tile.bounds, #move stored)
+            }
+        }
     }
 
     private mtd adoptRaster(entry: *PdfResidentPage, renderer: IRenderer)
     {
-        if .raster.failed
+        if .raster.failed or .raster.deliveryFailed
         {
             entry.rasterFailed = true
             return
@@ -211,26 +333,7 @@ impl PdfView
         let request = ref .raster.request
         if request.tiled
         {
-            for ref tile in .raster.tiles where tile.texture.isValid() or tile.image.isValid()
-            {
-                let texture = tile.texture.isValid() ? tile.texture : renderer.addImage(tile.image)
-                tile.texture = {}
-                if not texture.isValid()
-                {
-                    entry.rasterFailed = true
-                    return
-                }
-
-                var stored = PdfPageTile{renderer, null, texture}
-                if let previous = entry.tiles.find(tile.bounds)
-                {
-                    deref previous = #move stored
-                }
-                else
-                {
-                    discard entry.tiles.add(tile.bounds, #move stored)
-                }
-            }
+            .adoptRasterTiles(entry, renderer, .raster.published.loadAcquire())
         }
         else if .raster.fittedTexture.isValid() or .raster.fitted.isValid()
         {
@@ -254,6 +357,19 @@ impl PdfView
 
 impl PdfRasterJob
 {
+    mtd orderTiles(point: Math.Point)
+    {
+        for ref tile in .tiles
+        {
+            let bounds = tile.bounds
+            let dx = point.x - Math.clamp(point.x, bounds.x, bounds.right())
+            let dy = point.y - Math.clamp(point.y, bounds.y, bounds.bottom())
+            tile.priority = bounds.contains(point) ? -1 : dx * dx + dy * dy
+        }
+
+        .tiles.sort(func(a, b) => a.priority <=> b.priority)
+    }
+
     mtd queue(page: *PdfResidentPage, request: PdfRasterRequest, owner: *RenderOgl, ownerContext: RenderContext)
     {
         .page    = page
@@ -277,7 +393,8 @@ impl PdfRasterJob
         }
     }
 
-    mtd const isDone()->bool => .dispatched and .task.isDone()
+    mtd const isDone()->bool =>
+        .dispatched and .task.isDone() and (.deliveryFailed or .signalled == .published.loadAcquire())
 
     mtd cancel()
     {
@@ -293,6 +410,11 @@ impl PdfRasterJob
 
     mtd clear()
     {
+        #static if #os == Swag.TargetOs.Windows
+        {
+            .clearSharedFences()
+        }
+
         if .owner
         {
             let renderer: IRenderer = .owner
@@ -310,6 +432,11 @@ impl PdfRasterJob
         .owner      = null
         .page       = null
         .dispatched = false
+        .underPointer = false
+        .deliveryFailed = false
+        .published.storeRelaxed(0)
+        .adopted = 0
+        .signalled = 0
         .tiles.clear()
         .fitted = {}
         .fittedTexture = {}

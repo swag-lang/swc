@@ -1098,16 +1098,3 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
   Windows, and the native unwind and stack-trace tests pass there.
 - Related: compiler.optimization.085.
-
-### compiler.optimization.175 — Reuse a load reached through an address computed for it
-
-- Evidence: the check loop of `qsort` (`c += g_A[i] * (i + 1)`, then
-  `if i > 0 and g_A[i - 1] > g_A[i]`) loads `g_A[i]` twice: once as `[%18 + %39 * 0x4]`, then
-  behind the `i > 0` branch as `[%45]`, where `%45 = &[%18 + %39 * 0x4]` was kept for it. Value
-  numbering compares address forms, so the two loads differ, and the reload and its `lea` cost
-  two of the 15 instructions per element (gcc runs 8; 2.333G instructions against gcc's 2.147G,
-  cachegrind, before any store between them).
-- Next: let value numbering, or a load-forwarding rule, see a register address through the
-  `load_addr_amc_reg_mem` that defines it, and reuse the dominating load when no store or call
-  runs between them.
-- Done when: the `qsort` check loop loads each element once.

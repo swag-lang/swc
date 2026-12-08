@@ -469,9 +469,11 @@ public impl Font
     //
     // The returned view belongs to the same cache and has the same size, reference units,
     // and rendering mode. If no face covers `c`, returns this font for its missing glyph.
-    // Successful and unsuccessful searches are cached. System lookup can load font data.
+    // System lookup can load font data. With `searchSystemFallback: false`, only configured
+    // faces and the font's cached resolutions are used. A skipped search leaves no cached miss.
+    //
     // This resolves individual scalars; it does not perform cluster shaping or bidi layout.
-    mtd resolveRune(c: rune)->*Font
+    mtd resolveRune(c: rune, searchSystemFallback = true)->*Font
     {
         if .glyphIndex(c)
         {
@@ -502,8 +504,18 @@ public impl Font
         {
             if not face and .owner.useSystemFallback
             {
+                if not searchSystemFallback
+                {
+                    return me
+                }
+
                 face = FontFamily.findSystemFallback(c, .cache.typeFace.isBold() or .cache.typeFace.forceBold or .forceBold, .cache.typeFace.isItalic() or .cache.typeFace.forceItalic or .forceItalic)
             }
+        }
+        else
+        {
+            // Only the Windows backend has a system search to skip.
+            discard searchSystemFallback
         }
 
         let resolved = face ? .withTypeFace(face) : me

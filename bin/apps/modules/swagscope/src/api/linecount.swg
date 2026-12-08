@@ -27,6 +27,16 @@ impl LineCounter
         .numberedLine   = 1
     }
 
+    internal mtd const anchorAt(offset, contentStart: u64)->{start: u64, line: u64}
+    {
+        if offset >= .numberedOffset and .numberedOffset >= contentStart
+        {
+            return {.numberedOffset, .numberedLine}
+        }
+
+        return {contentStart, 1}
+    }
+
     // Returns the number of the line holding byte `offset` of `fileName`, whose text is encoded as
     // `encoding` from byte `contentStart` on, or zero when the file cannot be read there or the
     // answer would read more than `scanLimit` bytes.
@@ -36,14 +46,7 @@ impl LineCounter
     // a text reader decodes from does.
     mtd lineAt(fileName: string, offset: u64, encoding = Text.Encoding.Utf8, contentStart = 0_u64, scanLimit = LineCountScanLimit)->u64
     {
-        var start = contentStart
-        var line  = 1_u64
-        if offset >= .numberedOffset and .numberedOffset >= contentStart
-        {
-            start = .numberedOffset
-            line  = .numberedLine
-        }
-
+        let {start, line} = .anchorAt(offset, contentStart)
         if offset < start
         {
             return offset == 0 ? 1 : 0
@@ -251,6 +254,12 @@ impl LineCounter
         var pendingCrEnd = start
         while position < limit and result.line < target
         {
+            if Swag.isCancelled()
+            {
+                result.failed = true
+                return result
+            }
+
             let wanted = Math.min(limit - position, chunkSize)
             let count  = catch file.read(buffer.toSlice()[until wanted])
             {

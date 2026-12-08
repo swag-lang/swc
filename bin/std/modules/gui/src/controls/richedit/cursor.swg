@@ -71,7 +71,7 @@ impl RichEditCtrl
     }
 
     // Advances the cached horizontal position by one rune.
-    mtd advanceRuneX(line: maybe *RichEditLine, i: u64, x: f32)->f32
+    mtd advanceRuneX(line: maybe *RichEditLine, i: u64, x: f32, searchSystemFallback = true)->f32
     {
         if not line
         {
@@ -80,19 +80,24 @@ impl RichEditCtrl
 
         if line.chars[i] == '\t'
         {
-            return x + .tabAdvance(cast(s32, x))
+            let provisional = searchSystemFallback ? null : ref line.provisionalWrap
+            return x + .tabAdvance(cast(s32, x), searchSystemFallback: searchSystemFallback, provisional: provisional)
         }
 
         let styleIdx   = line.styles[i]
         let info       = .computeTextDrawInfo(styleIdx)
-        let drawFont   = info.drawFont.resolveRune(line.chars[i])
+        let drawFont   = info.drawFont.resolveRune(line.chars[i], searchSystemFallback)
         let glyphIndex = drawFont.glyphIndex(line.chars[i])
         let desc       = drawFont.getGlyphDescByIndex(glyphIndex)
+        if not searchSystemFallback and not glyphIndex
+        {
+            line.provisionalWrap = true
+        }
 
         let hasPrevRune = i and line.chars[i - 1] != '\t' and line.styles[i - 1] == styleIdx
 
         var offsetX = 0_f32
-        if hasPrevRune and info.drawFont.resolveRune(line.chars[i - 1]) == drawFont
+        if hasPrevRune and info.drawFont.resolveRune(line.chars[i - 1], searchSystemFallback) == drawFont
         {
             let prevGlyphIndex = drawFont.glyphIndex(line.chars[i - 1])
             offsetX = drawFont.kerning(prevGlyphIndex, glyphIndex)
@@ -191,19 +196,27 @@ impl RichEditCtrl
     // Returns the distance from `x` to the next tab stop, in logical pixels.
     //
     // When `numBlanks` is not null, it receives how many space advances `x` lies past the previous stop.
-    mtd tabAdvance(x: s32, numBlanks: maybe *s32 = null)->s32
+    mtd tabAdvance(x: s32, numBlanks: maybe *s32 = null, searchSystemFallback = true, provisional: maybe *bool = null)->s32
     {
-        let of        = cast(s32, (x - .leftMargin()))
-        let fontR     = .font().getFont(.styles[0].fontMode)
-        let font      = nnFont(fontR)
-        let sizeBlank = Painter.measureRune(' ', font)
-        let sx        = cast(s32, (sizeBlank.x * .effectiveTabSize()))
+        let of         = cast(s32, (x - .leftMargin()))
+        let font       = nnFont(.font().getFont(.styles[0].fontMode))
+        let spaceFont  = font.resolveRune(' ', searchSystemFallback)
+        let spaceIndex = spaceFont.glyphIndex(' ')
+        if provisional and not spaceIndex
+        {
+            deref provisional = true
+        }
+
+        let space      = spaceFont.getGlyphDescByIndex(spaceIndex)
+        let advance    = space.advanceX * font.scale()
+        let spaceWidth = advance > 0 ? advance : Math.max(cast(f32, font.size) * 0.25, 1)
+        let sx         = Math.max(cast(s32, (spaceWidth * .effectiveTabSize())), 1)
 
         var tab = (of / sx) * sx
         tab = of - tab
         if numBlanks
         {
-            deref numBlanks = cast(s32, (tab / sizeBlank.x))
+            deref numBlanks = cast(s32, (tab / spaceWidth))
         }
 
         tab = sx - tab
@@ -330,16 +343,18 @@ impl RichEditCtrl
         }
         else
         {
-            var i  = 0_u64
-            var pi = Swag.U64.Max
-            while i != pi and i != .lines.count
+            for entry, i in .lines
             {
-                let line  = unwrap .lines[i]
-                let count = line.length()
-                var rect  = line.drawingRect
+                let line = unwrap entry
+                var rect = line.drawingRect
+                if pt.y < rect.y or pt.y >= rect.bottom()
+                {
+                    continue
+                }
 
                 // Before the first character
-                if pt.y >= rect.y and pt.y < rect.bottom() and (pt.x < rect.x or not count)
+                let count = line.length()
+                if pt.x < rect.x or not count
                 {
                     found            = true
                     cp.lineIndex     = i
@@ -376,7 +391,7 @@ impl RichEditCtrl
                 }
 
                 // At the end of line
-                if pt.y >= rect.y and pt.y < rect.bottom() and pt.x >= rect.x
+                if pt.x >= rect.x
                 {
                     cp.lineIndex     = i
                     cp.charPosInLine = count
@@ -384,8 +399,6 @@ impl RichEditCtrl
                     break
                 }
 
-                pi = i
-                i  += 1
             }
         }
 

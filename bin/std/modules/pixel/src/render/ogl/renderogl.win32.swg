@@ -3,7 +3,7 @@
 using Swag, Core, Win32, Win32.Gdi32, Ogl
 
 private const ResetNotificationAttributes: [5] s32 = [WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_ROBUST_ACCESS_BIT_ARB,
-                                                       WGL_CONTEXT_RESET_NOTIFICATION_STRATEGY_ARB, WGL_LOSE_CONTEXT_ON_RESET_ARB, 0]
+                                                      WGL_CONTEXT_RESET_NOTIFICATION_STRATEGY_ARB, WGL_LOSE_CONTEXT_ON_RESET_ARB, 0]
 
 internal impl NativeRenderOgl
 {

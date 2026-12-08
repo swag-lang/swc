@@ -408,26 +408,58 @@ namespace TagBin
             try ensureOutputCapacity(output, byteCount)
             try ensurePayloadCapacity(output, payloadStart, byteCount)
             let destination = output.emplaceAddress(cast(u32, byteCount))
-            let fullBytes = count / 8
+            let fullBytes   = count / 8
             for byteIndex in fullBytes
             {
-                let base = byteIndex * 8
+                let base   = byteIndex * 8
                 var packed = 0_u8
-                if items[base].scalarBooleanValue()     { packed |= 1 }
-                if items[base + 1].scalarBooleanValue() { packed |= 2 }
-                if items[base + 2].scalarBooleanValue() { packed |= 4 }
-                if items[base + 3].scalarBooleanValue() { packed |= 8 }
-                if items[base + 4].scalarBooleanValue() { packed |= 16 }
-                if items[base + 5].scalarBooleanValue() { packed |= 32 }
-                if items[base + 6].scalarBooleanValue() { packed |= 64 }
-                if items[base + 7].scalarBooleanValue() { packed |= 128 }
+                if items[base].scalarBooleanValue()
+                {
+                    packed |= 1
+                }
+
+                if items[base + 1].scalarBooleanValue()
+                {
+                    packed |= 2
+                }
+
+                if items[base + 2].scalarBooleanValue()
+                {
+                    packed |= 4
+                }
+
+                if items[base + 3].scalarBooleanValue()
+                {
+                    packed |= 8
+                }
+
+                if items[base + 4].scalarBooleanValue()
+                {
+                    packed |= 16
+                }
+
+                if items[base + 5].scalarBooleanValue()
+                {
+                    packed |= 32
+                }
+
+                if items[base + 6].scalarBooleanValue()
+                {
+                    packed |= 64
+                }
+
+                if items[base + 7].scalarBooleanValue()
+                {
+                    packed |= 128
+                }
+
                 destination[byteIndex] = packed
             }
 
             let tailCount = count - fullBytes * 8
             if tailCount
             {
-                let base = fullBytes * 8
+                let base   = fullBytes * 8
                 var packed = 0_u8
                 for bit in tailCount
                 {
@@ -436,6 +468,7 @@ namespace TagBin
                         packed |= cast(u8, 1_u32 << cast(u32, bit))
                     }
                 }
+
                 destination[fullBytes] = packed
             }
 
@@ -889,9 +922,9 @@ namespace TagBin
                 fail SerializationError{"TagBin map exceeds the item limit"}
             }
 
-            let mapEntries = try value.mapEntries()
-            var textOnly   = true
-            var textSorted = true
+            let mapEntries         = try value.mapEntries()
+            var textOnly           = true
+            var textSorted         = true
             var previousTextKey: TextKeyRef = {bytes: cast([..] const u8, ""), index: 0_u64}
             var hasPreviousTextKey = false
             for index in mapEntries.count
@@ -909,7 +942,7 @@ namespace TagBin
                     textSorted = false
                 }
 
-                previousTextKey = keyRef
+                previousTextKey    = keyRef
                 hasPreviousTextKey = true
             }
 
@@ -1150,19 +1183,14 @@ namespace TagBin
         var itemKind: ValueKind
         switch subtype
         {
-        case PackedBool:
-            itemKind = .Boolean
-        case PackedSigned:
-            itemKind = .Signed
-        case PackedUnsigned:
-            itemKind = .Unsigned
-        case PackedFloat32:
-            itemKind = .Float32
-        case PackedFloat64:
-            itemKind = .Float64
-        case PackedText:
-            itemKind = .Text
+        case PackedBool:     itemKind = .Boolean
+        case PackedSigned:   itemKind = .Signed
+        case PackedUnsigned: itemKind = .Unsigned
+        case PackedFloat32:  itemKind = .Float32
+        case PackedFloat64:  itemKind = .Float64
+        case PackedText:     itemKind = .Text
         }
+
         try result.reservePackedArrayItems(count, itemKind)
         switch subtype
         {
@@ -1196,9 +1224,9 @@ namespace TagBin
             input.advance(byteCount)
 
         case PackedSigned:
-            let packedBytes = input.remainingBytes()
+            let packedBytes  = input.remainingBytes()
             var packedCursor = 0_u64
-            var index = 0_u64
+            var index        = 0_u64
             while index < count
             {
                 let encoded = try readSliceVarint(packedBytes, ref packedCursor)
@@ -1206,17 +1234,19 @@ namespace TagBin
                 result.appendSignedItem(decoded)
                 index += 1
             }
+
             input.advance(packedCursor)
 
         case PackedUnsigned:
-            let packedBytes = input.remainingBytes()
+            let packedBytes  = input.remainingBytes()
             var packedCursor = 0_u64
-            var index = 0_u64
+            var index        = 0_u64
             while index < count
             {
                 result.appendUnsignedItem(try readSliceVarint(packedBytes, ref packedCursor))
                 index += 1
             }
+
             input.advance(packedCursor)
 
         case PackedFloat32:
@@ -1308,7 +1338,7 @@ namespace TagBin
         stream.advance(length)
         if kind == 3 or kind == 4
         {
-            var cursor = 0_u64
+            var cursor  = 0_u64
             let encoded = try readSliceVarint(payload, ref cursor)
             if cursor != length
             {
@@ -1392,7 +1422,7 @@ namespace TagBin
             try result.reserveArrayItems(count)
             var itemKind      = ValueKind.Null
             var itemKindState = 0_u8
-            var index = 0_u64
+            var index         = 0_u64
             while index < count
             {
                 var item = try decodeValue(ref input, state, depth + 1)

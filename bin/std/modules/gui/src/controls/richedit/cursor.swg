@@ -398,7 +398,6 @@ impl RichEditCtrl
                     found            = true
                     break
                 }
-
             }
         }
 

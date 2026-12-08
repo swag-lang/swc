@@ -278,10 +278,10 @@ namespace InstructionCombine
         // cannot wrap.
         struct GuardedEdge
         {
-            uint64_t limit  = 0;
-            uint64_t step   = 0;
+            uint64_t limit   = 0;
+            uint64_t step    = 0;
             bool     signed_ = false;
-            uint32_t width  = 0;
+            uint32_t width   = 0;
         };
 
         bool guardedCounterEdge(const Context& ctx, const MicroSsaState::PhiInfo& phi, size_t k, uint32_t phiValueId, GuardedEdge& out)
@@ -293,8 +293,8 @@ namespace InstructionCombine
             // edge; the phi must sit on the taken one.
             if (pred + 1 == phi.blockIndex)
                 return false;
-            const std::span<const MicroInstrRef> predRefs  = ctx.ssa->blockInstructions(pred);
-            const std::span<const MicroInstrRef> phiRefs   = ctx.ssa->blockInstructions(phi.blockIndex);
+            const std::span<const MicroInstrRef> predRefs = ctx.ssa->blockInstructions(pred);
+            const std::span<const MicroInstrRef> phiRefs  = ctx.ssa->blockInstructions(phi.blockIndex);
             if (predRefs.size() < 2 || phiRefs.empty())
                 return false;
             const MicroInstr* jump  = ctx.storage->ptr(predRefs.back());
@@ -402,10 +402,10 @@ namespace InstructionCombine
                     return K_UNBOUNDED;
                 // A loop counter is bounded by its exit test on the edge that
                 // carries it back, and by its other inputs on entry.
-                uint64_t    bound        = 0;
-                uint64_t    guardedBound = 0;
-                uint64_t    signedStep   = 0;
-                uint32_t    signedWidth  = 0;
+                uint64_t bound        = 0;
+                uint64_t guardedBound = 0;
+                uint64_t signedStep   = 0;
+                uint32_t signedWidth  = 0;
                 for (size_t k = 0; k < phi->incomingValueIds.size(); ++k)
                 {
                     GuardedEdge edge;
@@ -1654,7 +1654,7 @@ namespace InstructionCombine
             ctx.emitRewrite(laterRef, MicroInstrOpcode::LoadRegReg, takeOps);
         }
 
-        const MicroReg product = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        const MicroReg    product = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
         MicroInstrOperand productCopyOps[3];
         productCopyOps[0].reg    = product;
         productCopyOps[1].reg    = quotient;

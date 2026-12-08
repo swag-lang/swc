@@ -109,7 +109,9 @@ impl IActionUI for ActionEdit
             evt.updatedFields |= .Disabled | .Name | .Hidden
             evt.disabled      = not hasSel or
                                 not lastSelType or
-                                (lastSelType != FormText and lastSelType != FormCallout and lastSelType != FormStep)
+                                (lastSelType != FormText and
+                                 lastSelType != FormCallout and
+                                 lastSelType != FormStep)
             evt.hidden = evt.disabled
             evt.name   = appStrings().ui_MenuEdit
 

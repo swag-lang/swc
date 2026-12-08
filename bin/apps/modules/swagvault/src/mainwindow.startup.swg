@@ -86,7 +86,9 @@ impl MainWindow
                .pendingMountPath.isEmpty() and
                not .resident.batch and
                .startupQueue.count and
-               (.startupWaiting.isEmpty() or .startupWaiting != .chosenPath or .isMounted(.startupWaiting))
+               (.startupWaiting.isEmpty() or
+                .startupWaiting != .chosenPath or
+                .isMounted(.startupWaiting))
             {
                 .pumpStartupQueue()
             }

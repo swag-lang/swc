@@ -706,7 +706,7 @@ MicroReg CodeGenVectorHelpers::emitConstantShift(CodeGen& codeGen, TokenId tokId
         if (signedRight && laneBits == 64)
             return MicroReg::invalid();
 
-        MicroOp    op;
+        MicroOp op;
         switch (laneBits)
         {
             case 16:

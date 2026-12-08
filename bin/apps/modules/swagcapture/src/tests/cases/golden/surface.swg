@@ -1136,23 +1136,25 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     host.finishAnimations()
-    var image = host.render(panel)
+    var image  = host.render(panel)
     var golden = String.from("presets")
     #static if #os == Swag.TargetOs.Linux
     {
         golden += ".linux"
     }
+
     Pixel.Testing.assertImageGolden(ref image, golden)
 
     let cell = unwrap hoverCell
     host.moveMouse(cell.surfaceRect().center())
     host.finishAnimations()
-    image = host.render(panel)
+    image  = host.render(panel)
     golden = String.from("presets.hover")
     #static if #os == Swag.TargetOs.Linux
     {
         golden += ".linux"
     }
+
     Pixel.Testing.assertImageGolden(ref image, golden)
 }
 

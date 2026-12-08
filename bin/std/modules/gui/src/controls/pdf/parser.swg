@@ -1838,11 +1838,14 @@ impl PdfParser
     mtd tryDecodePageFlateStreams(contents: u32, owned: *Array!{u8})->bool
     {
         const MaxStreams = 8
-        let count         = .nodes[contents].values.count
-        let allocator     = Swag.getContext().allocator
+        let count     = .nodes[contents].values.count
+        let allocator = Swag.getContext().allocator
         let allocatorType: typeinfo = Swag.Allocator
-        if count < 2 or count > MaxStreams or Swag.workerCount() < 2 or
-           not allocator or Swag.kindOf(allocator) != allocatorType
+        if count < 2 or
+           count > MaxStreams or
+           Swag.workerCount() < 2 or
+           not allocator or
+           Swag.kindOf(allocator) != allocatorType
         {
             return false
         }
@@ -1851,13 +1854,16 @@ impl PdfParser
         for index in count
         {
             let id = .resolve(.nodes[contents].values[index])
-            if id == InvalidNode or .nodes[id].kind != .Dictionary or .nodes[id].stream.count < 64 * 1024
+            if id == InvalidNode or
+               .nodes[id].kind != .Dictionary or
+               .nodes[id].stream.count < 64 * 1024
             {
                 return false
             }
 
             let chain = .readStreamFilters(id)
-            if chain.count != 1 or chain.first != .Flate or
+            if chain.count != 1 or
+               chain.first != .Flate or
                .integer(.dict(.filterParameters(id, 0), "Predictor"), 1) > 1
             {
                 return false

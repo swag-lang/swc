@@ -1267,28 +1267,28 @@ namespace PostRaPeephole
 
     namespace
     {
-    bool reuseFlagsForZeroTest(Context& ctx, MicroInstrRef cmpRef, MicroReg cmpReg, MicroOpBits cmpBits)
-    {
-        if (!cmpReg.isAnyInt())
-            return false;
+        bool reuseFlagsForZeroTest(Context& ctx, MicroInstrRef cmpRef, MicroReg cmpReg, MicroOpBits cmpBits)
+        {
+            if (!cmpReg.isAnyInt())
+                return false;
 
-        MicroInstrRef     prevRef = MicroInstrRef::invalid();
-        const MicroInstr* prev    = previousMeaningfulInstr(ctx, cmpRef, prevRef);
-        if (!prev)
-            return false;
+            MicroInstrRef     prevRef = MicroInstrRef::invalid();
+            const MicroInstr* prev    = previousMeaningfulInstr(ctx, cmpRef, prevRef);
+            if (!prev)
+                return false;
 
-        MicroReg    prodReg;
-        MicroOpBits prodBits;
-        if (!flagSettingResultDef(*prev, prev->ops(*ctx.operands), prodReg, prodBits))
-            return false;
-        // A dword result is its own zero extension: a qword compare of it
-        // with zero sets the same ZF and PF, though not the same SF.
-        const bool widened = prodBits == MicroOpBits::B32 && cmpBits == MicroOpBits::B64 && prodReg.isInt();
-        if (prodReg != cmpReg || (prodBits != cmpBits && !widened))
-            return false;
+            MicroReg    prodReg;
+            MicroOpBits prodBits;
+            if (!flagSettingResultDef(*prev, prev->ops(*ctx.operands), prodReg, prodBits))
+                return false;
+            // A dword result is its own zero extension: a qword compare of it
+            // with zero sets the same ZF and PF, though not the same SF.
+            const bool widened = prodBits == MicroOpBits::B32 && cmpBits == MicroOpBits::B64 && prodReg.isInt();
+            if (prodReg != cmpReg || (prodBits != cmpBits && !widened))
+                return false;
 
-        return eraseCompareReusingFlags(ctx, cmpRef, prevRef, widened);
-    }
+            return eraseCompareReusingFlags(ctx, cmpRef, prevRef, widened);
+        }
     }
 
     // The same with the result in memory: a read-modify-write of a slot sets ZF/SF/PF
@@ -1629,13 +1629,13 @@ namespace PostRaPeephole
             return false;
 
         // The byte is widened either after the setcc or by a clear before the comparison.
-        MicroInstrRef     widenRef = ctx.previousRef(ref);
-        const MicroInstr* widen    = ctx.instruction(widenRef);
-        const bool        extended = widen && widen->op == MicroInstrOpcode::LoadZeroExtRegReg;
-        const MicroInstrRef setRef  = extended ? ctx.previousRef(widenRef) : widenRef;
-        const MicroInstr*   set     = ctx.instruction(setRef);
-        const MicroInstrRef cmpRef  = ctx.previousRef(setRef);
-        const MicroInstr*   compare = ctx.instruction(cmpRef);
+        MicroInstrRef       widenRef = ctx.previousRef(ref);
+        const MicroInstr*   widen    = ctx.instruction(widenRef);
+        const bool          extended = widen && widen->op == MicroInstrOpcode::LoadZeroExtRegReg;
+        const MicroInstrRef setRef   = extended ? ctx.previousRef(widenRef) : widenRef;
+        const MicroInstr*   set      = ctx.instruction(setRef);
+        const MicroInstrRef cmpRef   = ctx.previousRef(setRef);
+        const MicroInstr*   compare  = ctx.instruction(cmpRef);
         if (!extended)
         {
             widenRef = ctx.previousRef(cmpRef);

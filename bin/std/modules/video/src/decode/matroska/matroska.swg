@@ -305,7 +305,9 @@ private impl Track
     mtd const isPlayableSubtitle()->bool => .isEnabled and
                                             not .hasEncodings and
                                             .kind == SubtitleTrackType and
-                                            (.codecId == Utf8SubtitleCodecId or .codecId == AssSubtitleCodecId or .codecId == SsaSubtitleCodecId)
+                                            (.codecId == Utf8SubtitleCodecId or
+                                             .codecId == AssSubtitleCodecId or
+                                             .codecId == SsaSubtitleCodecId)
 
     mtd const subtitleFormat()->Subtitle.Format => .codecId == AssSubtitleCodecId or .codecId == SsaSubtitleCodecId ? .SubStationAlpha : .MatroskaText
 
@@ -2630,8 +2632,8 @@ struct Decoder
 {
     internal
     {
-        info:                        StreamInfo
-        video:                       PictureStream
+        info:  StreamInfo
+        video: PictureStream
         #[Swag.Owns]
         fileIndex:                   maybe *FileIndex
         presentationOrigin:          s64

@@ -31,7 +31,7 @@ func paintResidentText(evt: *PaintEvent, repositioning: *bool)
 private struct WindowLineRequest
 {
     offset, contentStart, scanLimit: u64
-    encoding:                       Text.Encoding
+    encoding: Text.Encoding
 }
 
 private struct WindowLineResult
@@ -96,7 +96,7 @@ internal impl WindowLineCount
             deref counter = result.counter
         }
 
-        deref line    = result.line
+        deref line = result.line
         return true
     }
 
@@ -126,8 +126,9 @@ internal impl WindowLineCount
         {
             var result: WindowLineResult
             result.counter = snapshot
-            result.line = result.counter.lineAt(fileName, request.offset, request.encoding, request.contentStart, request.scanLimit)
+            result.line    = result.counter.lineAt(fileName, request.offset, request.encoding, request.contentStart, request.scanLimit)
             return result
-        }, owner.taskNotifier(ref .task))
+        },
+                     owner.taskNotifier(ref .task))
     }
 }

@@ -900,7 +900,13 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
        placed.height <= 0 or
        placedExtent.width <= 0 or
        placedExtent.height <= 0 or
-       (cell.rectCount == 2 and (not Math.isFinite(placedSecond.x) or not Math.isFinite(placedSecond.y) or not Math.isFinite(placedSecond.right()) or not Math.isFinite(placedSecond.bottom()) or placedSecond.width <= 0 or placedSecond.height <= 0))
+       (cell.rectCount == 2 and
+        (not Math.isFinite(placedSecond.x) or
+         not Math.isFinite(placedSecond.y) or
+         not Math.isFinite(placedSecond.right()) or
+         not Math.isFinite(placedSecond.bottom()) or
+         placedSecond.width <= 0 or
+         placedSecond.height <= 0))
     {
         return {}
     }
@@ -958,7 +964,12 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: *co
     let bottom = Math.ceil((cast(f64, clip.bottom()) - mark.y) / pattern.yStep)
     const MaxTileIndex = 1_000_000_000.0
     const MaxFillTiles = 512_u64
-    if not (left >= -MaxTileIndex and top >= -MaxTileIndex and right <= MaxTileIndex and bottom <= MaxTileIndex and left < right and top < bottom) or
+    if not (left >= -MaxTileIndex and
+            top >= -MaxTileIndex and
+            right <= MaxTileIndex and
+            bottom <= MaxTileIndex and
+            left < right and
+            top < bottom) or
        (right - left) * (bottom - top) > Math.min(MaxFillTiles, deref remaining)
     {
         return

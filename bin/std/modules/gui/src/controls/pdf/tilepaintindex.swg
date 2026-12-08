@@ -85,7 +85,10 @@ impl TilePaintIndex
 
         // Keep device coordinates small enough for a conservative floating-point margin.
         // Larger pages still use the renderer's ordinary walk.
-        if not (pixelSize.x > 0 and pixelSize.x <= MaxIndexedCoordinate and pixelSize.y > 0 and pixelSize.y <= MaxIndexedCoordinate) or
+        if not (pixelSize.x > 0 and
+                pixelSize.x <= MaxIndexedCoordinate and
+                pixelSize.y > 0 and
+                pixelSize.y <= MaxIndexedCoordinate) or
            page.items.count > Swag.U32.Max
         {
             return
@@ -106,8 +109,10 @@ impl TilePaintIndex
         .buckets.resize(.columns * .rows)
         let pageScale      = scale * density
         let pageToSurface  = Transform2{scale, 0, 0, scale, 0, 0}
-        let haveTextBounds = fonts.textBoundsScale == scale and fonts.textBoundsDensity == density and fonts.textBounds.count == page.items.count
-        var textureSlot    = 0_u32
+        let haveTextBounds = fonts.textBoundsScale == scale and
+                             fonts.textBoundsDensity == density and
+                             fonts.textBounds.count == page.items.count
+        var textureSlot = 0_u32
         for ref item, index in page.items
         {
             let mark = TilePaintItem{cast(u32, index), textureSlot}
@@ -206,9 +211,12 @@ private struct IndexedBounds
 private func indexedDeviceBounds(rect: Rectangle, pixelsPerUnit, density: f32)->IndexedBounds
 {
     var pixels = Rectangle{rect.x * pixelsPerUnit, rect.y * pixelsPerUnit, rect.width * pixelsPerUnit, rect.height * pixelsPerUnit}
-    if not (pixels.x >= -MaxIndexedCoordinate and pixels.right() <= MaxIndexedCoordinate and
-            pixels.y >= -MaxIndexedCoordinate and pixels.bottom() <= MaxIndexedCoordinate and
-            pixels.width >= 0 and pixels.height >= 0)
+    if not (pixels.x >= -MaxIndexedCoordinate and
+            pixels.right() <= MaxIndexedCoordinate and
+            pixels.y >= -MaxIndexedCoordinate and
+            pixels.bottom() <= MaxIndexedCoordinate and
+            pixels.width >= 0 and
+            pixels.height >= 0)
     {
         return {}
     }

@@ -964,7 +964,9 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
     }
 
     if (result.sycc and result.waveletOverrides) or
-       (result.coding.multipleComponent and (result.waveletOverrides & 7) != 0 and (result.waveletOverrides & 7) != 7)
+       (result.coding.multipleComponent and
+        (result.waveletOverrides & 7) != 0 and
+        (result.waveletOverrides & 7) != 7)
     {
         fail UnsupportedFormatError{"JPEG 2000 color transform needs compatible wavelets"}
     }
@@ -1048,7 +1050,11 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
     }
 
     if result.coding.multipleComponent and
-       (colors != 3 or result.sycc or result.channels[0] != 0 or result.channels[1] != 1 or result.channels[2] != 2)
+       (colors != 3 or
+        result.sycc or
+        result.channels[0] != 0 or
+        result.channels[1] != 1 or
+        result.channels[2] != 2)
     {
         fail UnsupportedFormatError{"JPEG 2000 component transform needs the original first three channels"}
     }

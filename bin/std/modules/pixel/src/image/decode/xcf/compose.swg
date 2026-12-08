@@ -341,7 +341,11 @@ private func clipsToBackdrop(mode: u32, compositing: s32)->bool
 {
     return compositing == 2 or
            compositing == -2 or
-           (not compositing and (isModernBlend(mode) or mode == BlendColorErase or mode == BlendErase or mode == BlendSplit))
+           (not compositing and
+            (isModernBlend(mode) or
+             mode == BlendColorErase or
+             mode == BlendErase or
+             mode == BlendSplit))
 }
 
 private func isLabBlend(mode: u32)->bool => mode >= BlendLchHue and mode <= BlendLchLightness
@@ -2314,7 +2318,13 @@ private func paintGroup(bytes: [..] const u8, layout: *const Layout, layers: [..
     let sourceClip       = sourceClipFor(layer.compMode, first)
     let maxMode          = modern or alpha or dissolve or mode == 28 ? 4 : 2
     let legacy           = isLegacyBlend(mode)
-    if (mode != 0 and mode != 28 and not passThrough and not modern and not legacy and not alpha and not dissolve) or
+    if (mode != 0 and
+        mode != 28 and
+        not passThrough and
+        not modern and
+        not legacy and
+        not alpha and
+        not dissolve) or
        layer.showMask or
        not isRgbSpace(layer.compSpace) or
        layer.compMode < -maxMode or

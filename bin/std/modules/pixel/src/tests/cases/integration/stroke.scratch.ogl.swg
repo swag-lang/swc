@@ -10,7 +10,7 @@ func renderStrokeScratch(renderer: *RenderOgl, target: *RenderTarget, splitSubmi
 {
     renderer.resetScratchCounters()
     let gpu: IRenderer = renderer
-    var painter = Painter.create(gpu)
+    var painter        = Painter.create(gpu)
     painter.begin()
     painter.bindRenderTarget(target)
     painter.setColorMaskFull()
@@ -51,7 +51,7 @@ func renderStrokeScratch(renderer: *RenderOgl, target: *RenderTarget, splitSubmi
     var renderer: RenderOgl
     renderer.setOffscreen()
     let gpu: IRenderer = ref renderer
-    var context = expect gpu.createContext(null, StrokeScratchWidth, StrokeScratchHeight)
+    var context        = expect gpu.createContext(null, StrokeScratchWidth, StrokeScratchHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

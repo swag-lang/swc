@@ -144,7 +144,9 @@ private impl DngSensorPreview
         let blackRepeat = try sensor.field(50713)
         if (blackLevels.count and blackLevels.count != 1 and blackLevels.count != 4) or
            (blackLevels.count == 4 and
-            (blackRepeat.count != 2 or try blackRepeat.readInteger(0) != 2 or try blackRepeat.readInteger(1) != 2))
+            (blackRepeat.count != 2 or
+             try blackRepeat.readInteger(0) != 2 or
+             try blackRepeat.readInteger(1) != 2))
         {
             fail UnsupportedFormatError{"DNG sensor preview needs shared or 2×2 black levels"}
         }

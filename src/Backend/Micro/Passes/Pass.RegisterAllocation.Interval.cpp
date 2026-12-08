@@ -1447,9 +1447,9 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
         MicroReg            src;             // invalid => load from home
         uint32_t            denseIndex = 0;
         uint32_t            trampJump  = std::numeric_limits<uint32_t>::max();
-        bool                exchange   = false;   // swap dst and src: the head of a copy cycle
+        bool                exchange   = false;            // swap dst and src: the head of a copy cycle
         MicroOpBits         swapBits   = MicroOpBits::B64; // widest value an exchange moves
-        const LiveInterval* from       = nullptr; // the register node a register move reads
+        const LiveInterval* from       = nullptr;          // the register node a register move reads
         // Two kinds of connector meet at one point. A split connector (and a
         // spill store placed after a definition) realizes the location the
         // value takes at the instruction's input; an edge connector then

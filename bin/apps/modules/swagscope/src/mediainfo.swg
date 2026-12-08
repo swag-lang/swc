@@ -506,7 +506,11 @@ private func xmpProperty(name: string, bindings: [..] const XmpBinding, attribut
     }
 
     if uri == "http://purl.org/dc/elements/1.1/" and
-       (local == "title" or local == "creator" or local == "description" or local == "rights" or local == "subject")
+       (local == "title" or
+        local == "creator" or
+        local == "description" or
+        local == "rights" or
+        local == "subject")
     {
         return Format.toString("XMP %", name)
     }

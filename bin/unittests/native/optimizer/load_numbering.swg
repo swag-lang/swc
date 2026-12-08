@@ -88,7 +88,7 @@ func weightedAfterStore(other: [*] u32)->u64
     var c = 0_u64
     for i in Count
     {
-        c += cast(u64, g_Cells[i])
+        c        += cast(u64, g_Cells[i])
         other[i] = 7
         if i > 0 and g_Cells[i - 1] > g_Cells[i]
         {

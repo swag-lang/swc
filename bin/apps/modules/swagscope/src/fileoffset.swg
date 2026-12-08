@@ -305,7 +305,10 @@ private impl FileOffsetParser
         var radix = 16_u64
         if not (.index + 1 < .source.count and
                 .source[.index] == '0'_u8 and
-                (.source[.index + 1] == 'x'_u8 or .source[.index + 1] == 'X'_u8 or .source[.index + 1] == 'd'_u8 or .source[.index + 1] == 'D'_u8))
+                (.source[.index + 1] == 'x'_u8 or
+                 .source[.index + 1] == 'X'_u8 or
+                 .source[.index + 1] == 'd'_u8 or
+                 .source[.index + 1] == 'D'_u8))
         {
             var preview = .index
             while preview < .source.count and

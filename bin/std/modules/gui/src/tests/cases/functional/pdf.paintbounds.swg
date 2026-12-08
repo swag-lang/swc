@@ -44,16 +44,16 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     cached.prepare(0)
     uncached.prepare(0)
 
-    let first          = Math.Transform2{2, 0, 0, 2, 0, 0}
-    let expectedFirst  = paintTextTile(ref renderer, ref page, ref uncached, first, 1, false)
-    let paintedFirst   = paintTextTile(ref renderer, ref page, ref cached, first, 1, true)
+    let first         = Math.Transform2{2, 0, 0, 2, 0, 0}
+    let expectedFirst = paintTextTile(ref renderer, ref page, ref uncached, first, 1, false)
+    let paintedFirst  = paintTextTile(ref renderer, ref page, ref cached, first, 1, true)
     Swag.require(Slice.equals(paintedFirst.image.pixels.toSlice(), expectedFirst.image.pixels.toSlice()))
     Swag.require(paintedFirst.vertices > 0 and paintedFirst.vertices < expectedFirst.vertices)
     Swag.require(cached.textBounds[0].known and cached.textBounds[1].known and cached.textBounds[2].known)
 
     for density in [1.0_f32, 1.5_f32]
     {
-        let next = Math.Transform2{2, 0, 0, 2, -128 / density, 0}
+        let next     = Math.Transform2{2, 0, 0, 2, -128 / density, 0}
         let expected = paintTextTile(ref renderer, ref page, ref uncached, next, density, false)
         let painted  = paintTextTile(ref renderer, ref page, ref cached, next, density, true)
         let warm     = paintTextTile(ref renderer, ref page, ref cached, next, density, true)

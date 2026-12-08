@@ -9996,11 +9996,11 @@ namespace
     // the branchless and single-branch forms of the merge never see it.
     bool foldBooleanSelectDiamonds(MicroStorage& storage, MicroOperandStorage& operands, const Encoder* encoder)
     {
-        std::vector<MicroInstrRef>                         order;
-        std::unordered_map<uint64_t, uint32_t>             labelUses;
+        std::vector<MicroInstrRef>                          order;
+        std::unordered_map<uint64_t, uint32_t>              labelUses;
         std::unordered_map<uint32_t, std::vector<uint32_t>> defsOf;
-        std::unordered_map<uint32_t, uint32_t>             usesOf;
-        bool                                               hasCandidate = false;
+        std::unordered_map<uint32_t, uint32_t>              usesOf;
+        bool                                                hasCandidate = false;
         for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
         {
             const MicroInstr&        inst = *it;
@@ -10063,13 +10063,13 @@ namespace
 
         // 0: unknown, 1: in progress or proven, 2: refuted.
         std::unordered_map<uint32_t, uint8_t> booleanState;
-        const auto isBoolean = [&](const auto& self, MicroReg reg) -> bool {
+        const auto                            isBoolean = [&](const auto& self, MicroReg reg) -> bool {
             if (!reg.isVirtualInt())
                 return false;
             uint8_t& state = booleanState[reg.index()];
             if (state)
                 return state == 1;
-            state           = 1;
+            state            = 1;
             const auto* defs = defsOf.find(reg.index()) != defsOf.end() ? &defsOf[reg.index()] : nullptr;
             bool        ok   = defs && !defs->empty();
             for (size_t i = 0; ok && i < defs->size(); ++i)

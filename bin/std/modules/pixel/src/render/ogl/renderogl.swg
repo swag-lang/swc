@@ -160,11 +160,11 @@ struct RenderOgl
         deviceTransform: Transform2
         scissorBox:      Math.Rectangle
         scissorOn:       bool
-        zeroStrokeAlpha: Math.Rectangle     // Known zero destination alpha in the current target.
-        orthoMatrix:     Matrix4x4     // Current surface projection matrix.
-        modelMatrix:     Matrix4x4     // Current model matrix.
-        whiteTexture:    GLuint        // Built-in one-pixel white texture.
-        clearTexture:    GLuint        // Built-in one-pixel transparent texture, drawn for a lost texture.
+        zeroStrokeAlpha: Math.Rectangle          // Known zero destination alpha in the current target.
+        orthoMatrix:     Matrix4x4               // Current surface projection matrix.
+        modelMatrix:     Matrix4x4               // Current model matrix.
+        whiteTexture:    GLuint                  // Built-in one-pixel white texture.
+        clearTexture:    GLuint                  // Built-in one-pixel transparent texture, drawn for a lost texture.
         hatchTextures:   [HatchStyle] GLuint     // Built-in hatch texture handles.
         // The two chroma planes of every planar texture, keyed by the luma handle the caller
         // holds. A texture is one handle everywhere else in this module, and a planar picture is
@@ -1304,13 +1304,20 @@ impl RenderOgl
         let tr  = .deviceTransform
         const CoordinateLimit = 65_536.0_f32
         let limit = CoordinateLimit / Math.max(1, Math.max(Math.abs(tr.m11) + Math.abs(tr.m21), Math.abs(tr.m12) + Math.abs(tr.m22)))
-        if not (min.x >= -limit and min.y >= -limit and max.x <= limit and max.y <= limit and
-                min.x <= max.x and min.y <= max.y and Math.abs(tr.tx) <= CoordinateLimit and Math.abs(tr.ty) <= CoordinateLimit)
+        if not (min.x >= -limit and
+                min.y >= -limit and
+                max.x <= limit and
+                max.y <= limit and
+                min.x <= max.x and
+                min.y <= max.y and
+                Math.abs(tr.tx) <= CoordinateLimit and
+                Math.abs(tr.ty) <= CoordinateLimit)
         {
             return clip
         }
 
         let box = tr.transformBounds({min.x, min.y, max.x - min.x, max.y - min.y})
+
         // Leave room for the GPU's projection and edge rounding.
         let x = Math.floor(box.x) - 1
         let y = Math.floor(box.y) - 1
@@ -2377,6 +2384,7 @@ impl RenderOgl
 
         case .StartClippingRegion:
             .zeroStrokeAlpha = {}
+
             // A region is coverage, so it is drawn into a mask the size of the target rather than
             // into the one-bit stencil, and it starts empty: what the previous start/end pair
             // wrote must not leak into it. The mask shares the target's projection and scissor,
@@ -2546,8 +2554,10 @@ impl RenderOgl
                 let unbounded = savedOn ? savedBox : .targetRect()
                 let narrowed  = .narrowScissorToBatch(params.bbMin, params.bbMax)
                 let bounded   = .scissorOn ? .scissorBox : unbounded
-                let canReuse  = .curShader == ref .shaderAA and .paintType0 == .SolidColor and
-                                not .clipMaskWriting and not .alphaReplay
+                let canReuse  = .curShader == ref .shaderAA and
+                                .paintType0 == .SolidColor and
+                                not .clipMaskWriting and
+                                not .alphaReplay
                 let needsClear = not canReuse or not .zeroStrokeAlpha.contains(bounded)
 
                 .blendStateValid = false
@@ -3301,14 +3311,10 @@ impl RenderOgl
         {
             switch commands[index].op
             {
-            case .Transform, .SetClippingRect, .ResetClippingRect, .ColorMask:
-                continue
-            case .StartFont:
-                return .curShader == ref .shaderFont
-            case .StartMsdfFont:
-                return .curShader == ref .shaderFontMsdf
-            default:
-                return false
+            case .Transform, .SetClippingRect, .ResetClippingRect, .ColorMask: continue
+            case .StartFont:     return .curShader == ref .shaderFont
+            case .StartMsdfFont: return .curShader == ref .shaderFontMsdf
+            default:             return false
             }
         }
 

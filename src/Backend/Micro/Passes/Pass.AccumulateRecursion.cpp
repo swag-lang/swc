@@ -116,8 +116,8 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
     MicroInstrRef                 previous = MicroInstrRef::invalid();
     for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
     {
-        const MicroInstrRef ref  = it.current;
-        const MicroInstr&   inst = *it;
+        const MicroInstrRef  ref  = it.current;
+        const MicroInstr&    inst = *it;
         const MicroInstrDef& info = MicroInstr::info(inst.op);
         if (inst.op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction))
             inEntry = false;
@@ -159,7 +159,7 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
                 continue;
             }
 
-            const MicroInstr* prev = previous.isValid() ? storage.ptr(previous) : nullptr;
+            const MicroInstr* prev       = previous.isValid() ? storage.ptr(previous) : nullptr;
             const bool        callResult = use == ret && inst.op == MicroInstrOpcode::LoadRegReg && prev && MicroInstr::info(prev->op).flags.has(MicroInstrFlagsE::IsCallInstruction);
             if (!callResult)
                 return Result::Continue;
@@ -212,14 +212,14 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
                 break;
             resRef = storage.findPreviousInstructionRef(resRef);
         }
-        const MicroInstr*   res    = resRef.isValid() ? storage.ptr(resRef) : nullptr;
-        const auto*         resOps = res ? res->ops(operands) : nullptr;
+        const MicroInstr*   res     = resRef.isValid() ? storage.ptr(resRef) : nullptr;
+        const auto*         resOps  = res ? res->ops(operands) : nullptr;
         const MicroInstrRef callRef = resRef.isValid() ? storage.findPreviousInstructionRef(resRef) : MicroInstrRef::invalid();
 
         uint64_t   identity   = 0;
         const bool selfCalled = callRef.isValid() && std::ranges::find(selfCalls, callRef) != selfCalls.end() &&
                                 storage.ptr(callRef)->op == MicroInstrOpcode::CallLocal;
-        const bool shaped     = op && opOps && res && resOps && selfCalled && op->op == MicroInstrOpcode::OpBinaryRegReg &&
+        const bool shaped = op && opOps && res && resOps && selfCalled && op->op == MicroInstrOpcode::OpBinaryRegReg &&
                             res->op == MicroInstrOpcode::LoadRegReg && resOps[1].reg == ret && resOps[0].reg.isVirtualInt() &&
                             opOps[0].reg == source && opOps[2].opBits == bits && identityOf(opOps[3].microOp, bits, identity);
         if (shaped && (bits == MicroOpBits::B32 || bits == MicroOpBits::B64))
@@ -316,8 +316,8 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
     // A plain return yields its value combined with the accumulator.
     for (const PlainReturn& p : plain)
     {
-        const MicroInstrOperand* ops   = storage.ptr(p.defRef)->ops(operands);
-        const MicroReg           value = MicroReg::virtualIntReg(nextInt++);
+        const MicroInstrOperand* ops    = storage.ptr(p.defRef)->ops(operands);
+        const MicroReg           value  = MicroReg::virtualIntReg(nextInt++);
         MicroInstrOperand        def[3] = {};
         def[0].reg                      = value;
         if (p.immediate)

@@ -519,7 +519,9 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     let media  = mp4FindTag(bytes.toSlice(), "mdat")
     var header = media
     while header + 1 < bytes.count and
-          (bytes[header] != 0xFF or (bytes[header + 1] & 0xE0) != 0xE0 or (bytes[header + 1] & 0x06) != 0x02)
+          (bytes[header] != 0xFF or
+           (bytes[header + 1] & 0xE0) != 0xE0 or
+           (bytes[header + 1] & 0x06) != 0x02)
     {
         header += 1
     }

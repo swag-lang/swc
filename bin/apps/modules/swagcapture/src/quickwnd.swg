@@ -1409,7 +1409,11 @@ impl QuickWnd
         painter.pushTransform()
         painter.translateTransform(cell.x, cell.y)
         if preview.subKind == .None and
-           (preview is FormShape or preview is FormLine or preview is FormArrow or preview is FormPolygon or preview is FormDraw) and
+           (preview is FormShape or
+            preview is FormLine or
+            preview is FormArrow or
+            preview is FormPolygon or
+            preview is FormDraw) and
            needsContrast(preview.borderColor, groundLum)
         {
             let ink   = preview.borderColor

@@ -52,7 +52,7 @@ func sumAround(center: [*] const s64, reach: s32)->s64
     while i < reach
     {
         total += center[i]
-        i += 1
+        i     += 1
     }
 
     return total
@@ -66,7 +66,7 @@ func sumInclusive(values: [*] const u32, last: s32)->u64
     while i <= last
     {
         total += cast(u64, values[i])
-        i += 2
+        i     += 2
     }
 
     return total

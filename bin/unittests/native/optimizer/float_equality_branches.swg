@@ -131,9 +131,9 @@ func referenceSumUnequal(values: [*] const f32, x: f32, count: u64)->u64
 
 #test
 {
-    let nan32             = cast #bit (f32, 0x7FC00000_u32)
-    let negZero32         = cast #bit (f32, 0x80000000_u32)
-    let floats:  [6] f32  = [0.0, negZero32, 1.0, -1.0, nan32, 2.5]
+    let nan32           = cast #bit (f32, 0x7FC00000_u32)
+    let negZero32       = cast #bit (f32, 0x80000000_u32)
+    let floats: [6] f32 = [0.0, negZero32, 1.0, -1.0, nan32, 2.5]
     for a in floats
     {
         for b in floats

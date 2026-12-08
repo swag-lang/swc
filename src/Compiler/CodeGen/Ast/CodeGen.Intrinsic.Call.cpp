@@ -2616,12 +2616,12 @@ namespace
             case TokenId::IntrinsicVecAny:
             case TokenId::IntrinsicVecAll:
             {
-                MicroReg       srcReg       = loadArg(0);
-                MicroOp        maskOp       = MicroOp::VecMoveMaskB;
-                const bool     wideMask     = vectorBits == MicroOpBits::B256;
-                uint32_t       fullMask     = wideMask ? 0xFFFFFFFF : 0xFFFF;
-                uint32_t       laneBitsMask = 0;
-                MicroOpBits    maskBits     = vectorBits;
+                MicroReg    srcReg       = loadArg(0);
+                MicroOp     maskOp       = MicroOp::VecMoveMaskB;
+                const bool  wideMask     = vectorBits == MicroOpBits::B256;
+                uint32_t    fullMask     = wideMask ? 0xFFFFFFFF : 0xFFFF;
+                uint32_t    laneBitsMask = 0;
+                MicroOpBits maskBits     = vectorBits;
                 if (laneBits == 16 && tokId != TokenId::IntrinsicVecMask)
                 {
                     // A word lane's sign is the sign of its high byte: the byte
@@ -3326,11 +3326,11 @@ namespace
                 // A 32-byte vector widens the low or high half of each of its 16-byte halves,
                 // as the 16-byte form would on each: the lanes interleave with zero, or with
                 // their own sign.
-                const MicroOp unpackOp = isWidenHi ? (laneBits == 8 ? MicroOp::VecUnpackHi8 : laneBits == 16 ? MicroOp::VecUnpackHi16
-                                                                                                             : MicroOp::VecUnpackHi32)
-                                                   : (laneBits == 8 ? MicroOp::VecUnpackLo8 : laneBits == 16 ? MicroOp::VecUnpackLo16
-                                                                                                             : MicroOp::VecUnpackLo32);
-                MicroReg extensionReg = codeGen.vectorZeroRegister();
+                const MicroOp unpackOp     = isWidenHi ? (laneBits == 8 ? MicroOp::VecUnpackHi8 : laneBits == 16 ? MicroOp::VecUnpackHi16
+                                                                                                                 : MicroOp::VecUnpackHi32)
+                                                       : (laneBits == 8 ? MicroOp::VecUnpackLo8 : laneBits == 16 ? MicroOp::VecUnpackLo16
+                                                                                                                 : MicroOp::VecUnpackLo32);
+                MicroReg      extensionReg = codeGen.vectorZeroRegister();
                 if (signedLanes)
                     extensionReg = CodeGenVectorHelpers::emitCompare(codeGen, TokenId::SymGreater, codeGen.vectorZeroRegister(), srcReg, laneType, vectorBits);
                 builder.emitOpBinaryRegRegReg(resultPayload.reg, srcReg, extensionReg, unpackOp, vectorBits);

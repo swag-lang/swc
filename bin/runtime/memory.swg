@@ -8,7 +8,7 @@ const MemoryVectorSize = #sizeof(MemoryVector)
 
 // The bulk loops move 32 bytes per access: the x86-64-v3 baseline has 256-bit registers, and a
 // copy is bound by its stores.
-alias MemoryWideVector     = #simd [32] u8
+alias MemoryWideVector = #simd [32] u8
 const MemoryWideVectorSize = #sizeof(MemoryWideVector)
 
 // Copies up to 31 bytes with two moves of the widest size that fits, the second one ending at

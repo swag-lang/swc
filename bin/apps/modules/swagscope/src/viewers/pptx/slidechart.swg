@@ -311,9 +311,18 @@ private impl SlideChart
         }
 
         let supportedType = (sawBarChart and not sawLineChart and not sawAreaChart and not sawPieChart) or
-                            (sawLineChart and not sawBarChart and not sawAreaChart and not sawPieChart) or
-                            (sawAreaChart and not sawBarChart and not sawLineChart and not sawPieChart) or
-                            (sawPieChart and not sawBarChart and not sawLineChart and not sawAreaChart)
+                            (sawLineChart and
+                             not sawBarChart and
+                             not sawAreaChart and
+                             not sawPieChart) or
+                            (sawAreaChart and
+                             not sawBarChart and
+                             not sawLineChart and
+                             not sawPieChart) or
+                            (sawPieChart and
+                             not sawBarChart and
+                             not sawLineChart and
+                             not sawAreaChart)
         if unsupportedChartType or
            unsupportedLine or
            not supportedType or

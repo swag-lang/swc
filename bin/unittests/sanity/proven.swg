@@ -638,7 +638,7 @@ func unprovenLowMaskMinusTwo(width: u32)->u64
 
 // An entry of a constant table is at most its largest entry, here below the size of the
 // array it indexes.
-const ProvenOrder: [19] u8 = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+const ProvenOrder:        [19] u8 = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 const ProvenOrderPastEnd: [19] u8 = [16, 17, 19, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
 #[Swag.Proven(.BoundCheck)]
@@ -720,7 +720,7 @@ func unprovenFrameSliceAfterCall(stream: *ProvenStream)->u8
 
 #test
 {
-    let bytes: [4] u8 = [0xEF, 0xBB, 0xBF, '#']
+    let bytes:  [4] u8 = [0xEF, 0xBB, 0xBF, '#']
     var stream: ProvenStream
     stream.data = bytes
     Swag.require(provenFrameSliceTest(ref stream))

@@ -1135,20 +1135,20 @@ namespace
         // The header test jumps into the body and falls through to the exit:
         // the back edge takes the test's own condition to the body, then jumps
         // to a fresh label at the exit.
-        bool          entersBody   = false;
-        uint32_t      bodyLabelId  = 0;
+        bool     entersBody  = false;
+        uint32_t bodyLabelId = 0;
         // The exit run [bodyFirstRef, lastExitRef] ends in a return or a jump: it moves behind
         // the back edge, the header test inverts to it, and no jump is added.
-        bool          movesExit    = false;
-        MicroInstrRef lastExitRef  = MicroInstrRef::invalid();
-        MicroCond     exitCond     = MicroCond::Unconditional;
-        uint32_t      exitEnd      = 0;
-        uint32_t      backOrdinal  = 0;
+        bool          movesExit   = false;
+        MicroInstrRef lastExitRef = MicroInstrRef::invalid();
+        MicroCond     exitCond    = MicroCond::Unconditional;
+        uint32_t      exitEnd     = 0;
+        uint32_t      backOrdinal = 0;
         // The exit lies neither behind the back edge nor inside the loop: the
         // back edge repeats the test, inverted, to the body, and a jump to the
         // exit follows it.
-        bool          leavesToExit = false;
-        uint32_t      exitLabelId  = 0;
+        bool     leavesToExit = false;
+        uint32_t exitLabelId  = 0;
     };
 
     // Put a short loop step on the fall-through path of a two-way comparison:
@@ -1939,10 +1939,10 @@ namespace
             }
             else if (rotation.leavesToExit)
             {
-                MicroInstrOperand leave[3] = {};
-                leave[0].cpuCond           = MicroCond::Unconditional;
-                leave[1].opBits            = MicroOpBits::B32;
-                leave[2].valueU64          = rotation.exitLabelId;
+                MicroInstrOperand leave[3]   = {};
+                leave[0].cpuCond             = MicroCond::Unconditional;
+                leave[1].opBits              = MicroOpBits::B32;
+                leave[2].valueU64            = rotation.exitLabelId;
                 const MicroInstrRef leaveRef = storage.insertDerivedBefore(operands, rotation.backRef, MicroInstrOpcode::JumpCond, leave);
                 storage.moveBefore(rotation.backRef, leaveRef);
             }

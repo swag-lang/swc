@@ -396,7 +396,10 @@ impl FragmentedWriter
         try validateAvcPacket(packet.bytes)
 
         if .pendingPackets.count and
-           (packet.isKeyFrame or packet.decodeTime != .nextDecodeTime or .pendingPackets.count >= .options.maxPacketsPerFragment or packet.bytes.count > .options.maxBufferedBytes - .pendingData.count)
+           (packet.isKeyFrame or
+            packet.decodeTime != .nextDecodeTime or
+            .pendingPackets.count >= .options.maxPacketsPerFragment or
+            packet.bytes.count > .options.maxBufferedBytes - .pendingData.count)
         {
             try .flushVideo()
         }
@@ -615,7 +618,11 @@ impl FragmentedWriter
             if range.firstSample > cast(u64, Swag.S64.Max) or
                range.sampleCount > Swag.U64.Max / .movieTimescale or
                (not range.sampleCount and track.hasPackets) or
-               (range.sampleCount and (not track.hasPackets or range.firstSample >= track.nextTime or range.sampleCount > track.nextTime - range.firstSample or track.nextTime - range.firstSample - range.sampleCount >= 1_024))
+               (range.sampleCount and
+                (not track.hasPackets or
+                 range.firstSample >= track.nextTime or
+                 range.sampleCount > track.nextTime - range.firstSample or
+                 track.nextTime - range.firstSample - range.sampleCount >= 1_024))
             {
                 fail BadParameterError{"fragmented MP4 audio presentation range exceeds its decoded packets"}
             }

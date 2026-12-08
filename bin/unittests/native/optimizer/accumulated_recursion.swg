@@ -138,9 +138,9 @@ func weighted(n, a, b, c, d, e: s64)->s64
     Swag.require(alternate(5) == 3)
     Swag.require(halves(8.0) == 15.5)
 
-    var w = [1_s64, 2, 3, 4, 5]
+    var w        = [1_s64, 2, 3, 4, 5]
     var expected = 0_s64
-    var n = 7_s64
+    var n        = 7_s64
     while n > 0
     {
         expected += n * w[4]
@@ -150,7 +150,7 @@ func weighted(n, a, b, c, d, e: s64)->s64
         w[2] = w[3]
         w[3] = w[4]
         w[4] = first
-        n -= 1
+        n    -= 1
     }
 
     expected += w[0] + w[1] + w[2] + w[3] + w[4]

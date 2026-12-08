@@ -1364,7 +1364,10 @@ impl OnlineMovie
         }
         else if not target.secure or
                 target.port != 443 or
-                (target.host != "image.tmdb.org" and target.host != "upload.wikimedia.org" and target.host != "thumb.wikimedia.org" and not Utf8.endsWith(target.host, ".mzstatic.com"))
+                (target.host != "image.tmdb.org" and
+                 target.host != "upload.wikimedia.org" and
+                 target.host != "thumb.wikimedia.org" and
+                 not Utf8.endsWith(target.host, ".mzstatic.com"))
         {
             fail Errors.InvalidFormatError{}
         }

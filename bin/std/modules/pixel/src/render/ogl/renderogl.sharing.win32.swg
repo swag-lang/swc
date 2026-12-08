@@ -10,8 +10,8 @@ using Core, Ogl, Win32
 #[Swag.Opaque, Swag.NoCopy]
 struct RenderOglPeerContext
 {
-    context:     HGLRC
-    generation:  TextureGeneration
+    context:      HGLRC
+    generation:   TextureGeneration
     reportsReset: bool
 }
 
@@ -29,9 +29,9 @@ private impl RenderOglPeerContext
 // Result of polling a fence in a Windows OpenGL share group.
 enum RenderOglSharedFenceStatus
 {
-    Pending  // The GPU has more work before the fence.
-    Complete // The drawing before the fence is visible in the share group.
-    Failed   // The share group was reset or OpenGL could not query the fence.
+    Pending      // The GPU has more work before the fence.
+    Complete     // The drawing before the fence is visible in the share group.
+    Failed       // The share group was reset or OpenGL could not query the fence.
 }
 
 // Owns a fence submitted by an OpenGL peer on Windows.
@@ -42,7 +42,7 @@ enum RenderOglSharedFenceStatus
 #[Swag.Opaque, Swag.NoCopy]
 struct RenderOglSharedFence
 {
-    handle: GLsync
+    handle:     GLsync
     generation: TextureGeneration
 }
 
@@ -60,12 +60,9 @@ impl RenderOglSharedFence
 
         switch glClientWaitSync(.handle, 0, 0)
         {
-        case GL_ALREADY_SIGNALED, GL_CONDITION_SATISFIED:
-            return .Complete
-        case GL_TIMEOUT_EXPIRED:
-            return .Pending
-        default:
-            return .Failed
+        case GL_ALREADY_SIGNALED, GL_CONDITION_SATISFIED: return .Complete
+        case GL_TIMEOUT_EXPIRED: return .Pending
+        default: return .Failed
         }
     }
 
@@ -97,7 +94,7 @@ impl RenderOglSharedFence
             glDeleteSync(.handle)
         }
 
-        .handle = null
+        .handle     = null
         .generation = {}
     }
 }
@@ -143,12 +140,12 @@ impl RenderOgl
         let ogl = try .native.createWindowContext(null, width, height, cast(maybe *const void, peer.context))
         defer #fail .native.dropContext(ogl)
         try .native.makeCurrent(ogl)
-        .offscreen        = true
-        .nativeContext    = ogl.hRC
-        .generation       = generation
-        .exportGeneration = peer.generation
+        .offscreen            = true
+        .nativeContext        = ogl.hRC
+        .generation           = generation
+        .exportGeneration     = peer.generation
         .native.notifiesReset = peer.reportsReset
-        peer.context = null
+        peer.context          = null
         return .registerContext(ogl, null)
     }
 
@@ -204,7 +201,9 @@ impl RenderOgl
     mtd takeSharedColorTexture(target: *RenderTarget)->Texture
     {
         Swag.assert(.exportGeneration.tag and not .curRT)
-        if .deviceLost or not .exportGeneration.isCurrent() or not target.colorBuffer.isValid() or
+        if .deviceLost or
+           not .exportGeneration.isCurrent() or
+           not target.colorBuffer.isValid() or
            target.colorBuffer.generation.tag != .generation.tag
         {
             return {}

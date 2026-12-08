@@ -666,7 +666,9 @@ internal func renderBytes(container: *const Container, stream: *const StreamHead
        not container.orientation and
        not container.hasAlpha and
        (directGray or directRgb) and
-       (bilevel or container.depth == .Byte or (container.depth == .Word and not stream.primary.sampleShift))
+       (bilevel or
+        container.depth == .Byte or
+        (container.depth == .Word and not stream.primary.sampleShift))
     {
         try projectSpatialFrame(stream, output, container.channels, bottomUp)
         return

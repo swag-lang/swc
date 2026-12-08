@@ -688,7 +688,9 @@ impl X11Capture
            not visual.red_mask or
            not visual.green_mask or
            not visual.blue_mask or
-           (format.bits_per_pixel != 16 and format.bits_per_pixel != 24 and format.bits_per_pixel != 32) or
+           (format.bits_per_pixel != 16 and
+            format.bits_per_pixel != 24 and
+            format.bits_per_pixel != 32) or
            (format.scanline_pad != 8 and format.scanline_pad != 16 and format.scanline_pad != 32)
         {
             fail Errors.UnsupportedFormatError{"desktop capture needs a 16-, 24- or 32-bit X11 TrueColor visual"}

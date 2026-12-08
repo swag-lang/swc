@@ -740,7 +740,11 @@ impl ViewerInformation
 
     // Films and recordings keep the same two pages even while online enrichment is off or pending.
     mtd hasMediaSelection()->bool => .hasSubject and
-                                     (.kind == "video" or .kind == "sound" or not .entry.movie.title.isEmpty() or not .entry.music.title.isEmpty() or not .entry.music.track.isEmpty())
+                                     (.kind == "video" or
+                                      .kind == "sound" or
+                                      not .entry.movie.title.isEmpty() or
+                                      not .entry.music.title.isEmpty() or
+                                      not .entry.music.track.isEmpty())
 
     // Adds the technical page of the chosen item: what its thumbnail measured, then its file.
     //

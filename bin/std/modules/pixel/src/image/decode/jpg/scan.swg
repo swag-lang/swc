@@ -470,7 +470,11 @@ impl Decoder
         else if .compsInFrame == 3
         {
             let directRgb = (.hasAdobeMarker and .adobeTransform == 0) or
-                            (not .hasAdobeMarker and not .hasJfifMarker and .compIdent[0] == 'R' and .compIdent[1] == 'G' and .compIdent[2] == 'B')
+                            (not .hasAdobeMarker and
+                             not .hasJfifMarker and
+                             .compIdent[0] == 'R' and
+                             .compIdent[1] == 'G' and
+                             .compIdent[2] == 'B')
             if .decOptions.keepJpegRgbSamples and not .hasAdobeMarker
             {
                 try .initThreeComponentGrid()

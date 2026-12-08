@@ -81,15 +81,15 @@ internal struct NativeSurface
     presentingPlacement: bool
     placementOrigin:     POINT
 
-    presentationDC:     HDC
-    presentationBitmap: HBITMAP
-    presentationPixels: maybe *u8
-    presentationWidth:  s32
-    presentationHeight: s32
-    presentedTinted:    bool
-    presentationReadback: Pixel.RenderOglReadback
-    presentationDirty:    RECT
-    presentationSize:     SIZE
+    presentationDC:        HDC
+    presentationBitmap:    HBITMAP
+    presentationPixels:    maybe *u8
+    presentationWidth:     s32
+    presentationHeight:    s32
+    presentedTinted:       bool
+    presentationReadback:  Pixel.RenderOglReadback
+    presentationDirty:     RECT
+    presentationSize:      SIZE
     deferredPresentFailed: bool
 }
 
@@ -929,7 +929,7 @@ impl Surface
     internal mtd loseDeferredPresentation()
     {
         .presentationReadback.abandon()
-        .presentationSize = {}
+        .presentationSize      = {}
         .deferredPresentFailed = false
     }
 
@@ -969,8 +969,11 @@ impl Surface
         }
 
         .app.renderer.setCurrentContext(.rc)
-        if not allowDeferred or .isSizing or .presentingPlacement or
-           .presentationSize.cx != .rc.width or .presentationSize.cy != .rc.height
+        if not allowDeferred or
+           .isSizing or
+           .presentingPlacement or
+           .presentationSize.cx != .rc.width or
+           .presentationSize.cy != .rc.height
         {
             .presentationReadback.cancel()
             .invalidate()

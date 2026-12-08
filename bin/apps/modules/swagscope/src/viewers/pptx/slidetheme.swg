@@ -74,7 +74,9 @@ impl SlideTheme
         while scan.next(ref token)
         {
             if token.kind == .Start and
-               (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))
+               (token.isElement("srgbClr") or
+                token.isElement("schemeClr") or
+                token.isElement("sysClr"))
             {
                 inColor = not token.empty
                 if token.isElement("schemeClr")

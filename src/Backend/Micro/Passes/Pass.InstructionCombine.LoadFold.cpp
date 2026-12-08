@@ -601,10 +601,10 @@ namespace InstructionCombine
         if (!phi || phi->incomingValueIds.size() < 2)
             return false;
 
-        MicroReg base  = MicroReg::invalid();
-        MicroReg index = MicroReg::invalid();
-        uint64_t scale = 0;
-        uint64_t disp  = 0;
+        MicroReg                      base  = MicroReg::invalid();
+        MicroReg                      index = MicroReg::invalid();
+        uint64_t                      scale = 0;
+        uint64_t                      disp  = 0;
         SmallVector<MicroInstrRef, 4> leaRefs;
         for (const uint32_t incoming : phi->incomingValueIds)
         {
@@ -642,7 +642,7 @@ namespace InstructionCombine
                 return false;
             const MicroSsaState::PhiInfo* inputPhi = ctx.ssa->phiInfoForValue(atAccess);
             const bool                    joined   = inputPhi && inputPhi->blockIndex == phi->blockIndex &&
-                                    inputPhi->incomingValueIds.size() == phi->incomingValueIds.size();
+                                inputPhi->incomingValueIds.size() == phi->incomingValueIds.size();
             for (size_t k = 0; k < leaRefs.size(); ++k)
             {
                 const uint32_t atLea = ctx.ssa->reachingValueId(reg, leaRefs[k]);
@@ -738,26 +738,26 @@ namespace InstructionCombine
         const uint32_t rhsValue = ctx.ssa->reachingValueId(rhs, ref);
         if (rowValue == MicroSsaState::K_INVALID_VALUE || rhsValue == MicroSsaState::K_INVALID_VALUE)
             return false;
-        const uint64_t rowBound = valueUpperBoundOf(ctx, rowValue);
-        const uint64_t rhsBound = valueUpperBoundOf(ctx, rhsValue);
-        constexpr uint64_t K_DWORD = 0xFFFFFFFFull;
+        const uint64_t     rowBound = valueUpperBoundOf(ctx, rowValue);
+        const uint64_t     rhsBound = valueUpperBoundOf(ctx, rhsValue);
+        constexpr uint64_t K_DWORD  = 0xFFFFFFFFull;
         if (rowBound > K_DWORD || rhsBound > K_DWORD || rowBound + rhsBound > K_DWORD)
             return false;
         if (!ctx.ensureAvailableVirtualIntReg() || !ctx.claimAll({ref}))
             return false;
 
-        const MicroReg rowAddress = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
-        MicroInstrOperand lea[8]   = {};
-        lea[0].reg                 = rowAddress;
-        lea[1].reg                 = base;
-        lea[2].reg                 = row;
-        lea[3].opBits              = MicroOpBits::B64;
-        lea[4].opBits              = MicroOpBits::B64;
-        lea[5].valueU64            = ops[5].valueU64;
-        lea[6].valueU64            = 0;
-        const MicroInstrOpcode op  = inst.op;
-        const uint32_t         n   = op == MicroInstrOpcode::OpBinaryRegAmcMem ? 8 : 7;
-        MicroInstrOperand access[8] = {};
+        const MicroReg    rowAddress     = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        MicroInstrOperand lea[8]         = {};
+        lea[0].reg                       = rowAddress;
+        lea[1].reg                       = base;
+        lea[2].reg                       = row;
+        lea[3].opBits                    = MicroOpBits::B64;
+        lea[4].opBits                    = MicroOpBits::B64;
+        lea[5].valueU64                  = ops[5].valueU64;
+        lea[6].valueU64                  = 0;
+        const MicroInstrOpcode op        = inst.op;
+        const uint32_t         n         = op == MicroInstrOpcode::OpBinaryRegAmcMem ? 8 : 7;
+        MicroInstrOperand      access[8] = {};
         for (uint32_t i = 0; i < n; ++i)
             access[i] = ops[i];
         access[1].reg = rowAddress;

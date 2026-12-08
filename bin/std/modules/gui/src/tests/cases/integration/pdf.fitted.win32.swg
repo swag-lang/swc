@@ -133,8 +133,8 @@ func finishRaster(app: *Application, view: *PdfView)
     {
         for column in 92
         {
-            let x = 20 + cast(f32, column) * 3
-            let y = 16 + cast(f32, row) * 2.8
+            let x    = 20 + cast(f32, column) * 3
+            let y    = 16 + cast(f32, row) * 2.8
             var shape: LinePathList
             let line = shape.newPath()
             line.start(x, y)
@@ -178,10 +178,10 @@ func finishRaster(app: *Application, view: *PdfView)
         Swag.require(not entry.rasterFailed and surface.renderFailure.isEmpty())
         let background = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)
 
-        entry.rasterFailed = true
+        entry.rasterFailed  = true
         entry.preparedScale = view.flattenScale()
-        entry.fitted       = {}
-        entry.tiles        = {}
+        entry.fitted        = {}
+        entry.tiles         = {}
         entry.previousTiles = {}
         surface.invalidate()
         surface.paint()

@@ -154,7 +154,14 @@ impl CommentCatalog
                     reader.paragraph += "<br>"
                 }
                 else if reader.inComment and
-                        (token.isElement("tbl") or token.isElement("drawing") or token.isElement("pict") or token.isElement("fldChar") or token.isElement("instrText") or token.isElement("commentReference") or token.isElement("commentRangeStart") or token.isElement("commentRangeEnd"))
+                        (token.isElement("tbl") or
+                         token.isElement("drawing") or
+                         token.isElement("pict") or
+                         token.isElement("fldChar") or
+                         token.isElement("instrText") or
+                         token.isElement("commentReference") or
+                         token.isElement("commentRangeStart") or
+                         token.isElement("commentRangeEnd"))
                 {
                     reader.limited = true
                 }

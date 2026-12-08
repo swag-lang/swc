@@ -28,7 +28,7 @@ using Core, Pixel
         var host: Testing.HeadlessHost
         host.setup(320, 220)
         let editor = RichEditCtrl.create(ref host.root, {0, 0, 300, 180})
-        let cache = host.app.renderer.fontCache()
+        let cache  = host.app.renderer.fontCache()
         cache.setFallbackTypeFaces([], true)
         let font = cache.createFont(primary, 18, .Bitmap)
         editor.style.setFont(font, .Regular)

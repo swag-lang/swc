@@ -24,7 +24,7 @@ func countSkipped(values: [..] const s64, low, high: s64)->u64
     while i < values.count and (values[i] < low or values[i] > high)
     {
         count += cast(u64, values[i] & 1) + 1
-        i += 1
+        i     += 1
     }
 
     return count

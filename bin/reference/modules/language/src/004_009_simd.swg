@@ -85,9 +85,9 @@ connect the two widths without going through memory.
 */
 #test
 {
-    let low: #simd [4] s32  = [1, 2, 3, 4]
+    let low:  #simd [4] s32 = [1, 2, 3, 4]
     let high: #simd [4] s32 = [5, 6, 7, 8]
-    let whole               = Swag.vecJoin(low, high)
+    let whole = Swag.vecJoin(low, high)
     Swag.require(cast([8] s32, whole)[5] == 6)
 
     let upper = cast([4] s32, Swag.vecHalfHi(whole + 10))

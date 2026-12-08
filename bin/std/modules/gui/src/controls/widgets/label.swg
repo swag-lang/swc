@@ -249,7 +249,9 @@ impl IWnd for Label
                 for ref chunk in .name.chunks where chunk.isUrl
                 {
                     chunk.isHotUrl = (.hotChunk and chunk.urlStart == .hotChunk.urlStart) or
-                                     (.activeLink < .name.chunks.count and chunk.urlStart == .name.chunks[.activeLink].urlStart and .hasVisibleFocus())
+                                     (.activeLink < .name.chunks.count and
+                                      chunk.urlStart == .name.chunks[.activeLink].urlStart and
+                                      .hasVisibleFocus())
                 }
             }
 

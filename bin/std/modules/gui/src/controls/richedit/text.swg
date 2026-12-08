@@ -242,7 +242,7 @@ impl RichEditCtrl
 
             with let nextLine = .newLine(lineIndex + 1)
             {
-                .wordWrap = true
+                .wordWrap        = true
                 .provisionalWrap = line.provisionalWrap
                 .chars.add(line.chars.toSlice()[cut until end])
                 .styles.add(line.styles.toSlice()[cut until end])

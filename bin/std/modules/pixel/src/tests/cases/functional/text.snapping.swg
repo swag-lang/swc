@@ -53,7 +53,7 @@ func assertSnappedGlyphPhase(left, origin: f32, phase: u32)
 #test
 {
     var cache: FontCache
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let face       = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
     let placements = [Math.Transform2.createTranslation(67.125, -20.375), Math.Transform2{2, 0.25, -0.5, 1.5, 0, 0}]
     for mode in [FontRenderMode.Bitmap, .Msdf]
     {

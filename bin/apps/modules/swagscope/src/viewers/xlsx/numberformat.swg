@@ -466,7 +466,11 @@ impl NumberFormat
         let items = decoded.items.toSlice()
         var date  = false
         for token in items where not token.literal and
-                                 (token.value == 'y'_u8 or token.value == 'm'_u8 or token.value == 'd'_u8 or token.value == 'h'_u8 or token.value == 's'_u8)
+                                 (token.value == 'y'_u8 or
+                                  token.value == 'm'_u8 or
+                                  token.value == 'd'_u8 or
+                                  token.value == 'h'_u8 or
+                                  token.value == 's'_u8)
         {
             date = true
         }

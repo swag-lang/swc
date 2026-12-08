@@ -19,9 +19,9 @@ struct ConditionOther
 
 impl ConditionCursor
 {
-    mtd const pick()->u64 => .seek ? 10 : 20
+    mtd const pick()->u64       => .seek ? 10 : 20
     mtd const narrowPick()->u32 => .flags ? 3 : 4
-    mtd const floatPick()->u32 => .scale ? 5 : 6
+    mtd const floatPick()->u32  => .scale ? 5 : 6
 
     mtd const branch()->u64
     {
@@ -68,10 +68,10 @@ struct ViewOther
 
 impl ViewCursor
 {
-    mtd const at(i: u64)->u8 => .data[i]
+    mtd const at(i: u64)->u8    => .data[i]
     mtd const rawAt(i: u64)->u8 => .raw[i]
-    mtd const head()->u8 => deref .first
-    mtd const count()->u64 => .data.count
+    mtd const head()->u8        => deref .first
+    mtd const count()->u64      => .data.count
     mtd put(i: u64, value: u8) { .raw[i] = value }
     mtd drop() { .data = .data[1 until .data.count] }
 }
@@ -115,7 +115,7 @@ struct MaybeOther
 
 impl MaybeCursor
 {
-    mtd const value()->u64 => .ptr ? deref .ptr : 100
+    mtd const value()->u64  => .ptr ? deref .ptr : 100
     mtd const length()->u64 => .ptr ? deref .ptr : (.slice).count
 
     mtd const first()->u8
@@ -160,7 +160,7 @@ struct ProjectOther
 
 impl ProjectShape
 {
-    mtd const left()->s32 => .pos.x
+    mtd const left()->s32       => .pos.x
     mtd const cell(i: u64)->u32 => .cells[i]
     mtd setLeft(value: s32) { .pos.x = value }
     mtd const wholeY()->s32 { let point = .pos; return point.y }
@@ -193,10 +193,10 @@ func projectUnderWith(shape: *ProjectShape, other: *ProjectOther)->s64
 
 #test
 {
-    var stored: u64 = 5
-    var bytes: [3] u8 = [4, 6, 8]
+    var stored: u64    = 5
+    var bytes:  [3] u8 = [4, 6, 8]
     var cursor: MaybeCursor
-    var other = MaybeOther{ptr: ref stored, slice: bytes[0 until 3]}
+    var other          = MaybeOther{ptr: ref stored, slice: bytes[0 until 3]}
     Swag.require(maybeSumUnderWith(ref cursor, ref other) == 100 + 0 + 0)
 
     cursor.slice = bytes[1 until 3]

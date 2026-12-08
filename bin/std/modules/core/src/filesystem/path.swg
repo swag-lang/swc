@@ -168,7 +168,14 @@ func isValidFileName(path: string)->bool
         }
 
         if TargetHasWindowsPathSyntax and
-           (c < 32 or c == '"' or c == '<' or c == '>' or c == '|' or c == ':' or c == '*' or c == '?')
+           (c < 32 or
+            c == '"' or
+            c == '<' or
+            c == '>' or
+            c == '|' or
+            c == ':' or
+            c == '*' or
+            c == '?')
         {
             return false
         }

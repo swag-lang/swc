@@ -1254,7 +1254,9 @@ impl Wnd
         if not .parent and
            surface and
            (surface.app.options.showFocusRings or
-            (surface.app.focusVisible and surface.app.keyboardFocusWnd and surface.app.keyboardFocusWnd.surface == surface))
+            (surface.app.focusVisible and
+             surface.app.keyboardFocusWnd and
+             surface.app.keyboardFocusWnd.surface == surface))
         {
             painter.setTransform(curTrs)
             .paintFocusOverlays(painter, .surfaceRect())

@@ -32,8 +32,8 @@ func partitionSort(values: [*] s32, lo0, hi0: s64)
                 let t = values[i]
                 values[i] = values[j]
                 values[j] = t
-                i += 1
-                j -= 1
+                i         += 1
+                j         -= 1
             }
         }
 

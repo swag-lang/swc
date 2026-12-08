@@ -15,8 +15,8 @@ func writeDigits(value: u64, base: u32, buffer: [*] u8)->u32
     for 65
     {
         buffer[at] = Digits[rest % base]
-        at -= 1
-        rest /= cast(u64, base)
+        at         -= 1
+        rest       /= cast(u64, base)
         if not rest
         {
             break
@@ -33,8 +33,8 @@ func referenceWriteDigits(value: u64, base: u32, buffer: [*] u8)->u32
     for 65
     {
         buffer[at] = Digits[rest % base]
-        at -= 1
-        rest /= cast(u64, base)
+        at         -= 1
+        rest       /= cast(u64, base)
         if not rest
         {
             break
@@ -60,8 +60,8 @@ func writeFieldDigits(value: u64, format: DigitFormat, buffer: [*] u8)->u32
     {
         let c = Digits[rest % format.base]
         buffer[at] = c
-        at -= 1
-        rest /= cast(u64, format.base)
+        at         -= 1
+        rest       /= cast(u64, format.base)
         if not rest
         {
             break
@@ -79,8 +79,8 @@ func referenceWriteFieldDigits(value: u64, format: DigitFormat, buffer: [*] u8)-
     {
         let c = Digits[rest % format.base]
         buffer[at] = c
-        at -= 1
-        rest /= cast(u64, format.base)
+        at         -= 1
+        rest       /= cast(u64, format.base)
         if not rest
         {
             break
@@ -219,8 +219,8 @@ func referenceSplitSignedByConstant(a: s64, b: s32)->s64
 {
     var buffer:    [65] u8
     var reference: [65] u8
-    let values: [6] u64 = [0, 7, 1234567890, 0xFFFFFFFF, 0x1_0000_0000, 0xFFFFFFFF_FFFFFFFF]
-    let bases:  [4] u32 = [2, 10, 16, 7]
+    let values:    [6] u64 = [0, 7, 1234567890, 0xFFFFFFFF, 0x1_0000_0000, 0xFFFFFFFF_FFFFFFFF]
+    let bases:     [4] u32 = [2, 10, 16, 7]
     for value in values
     {
         for base in bases
@@ -265,7 +265,7 @@ func referenceSplitSignedByConstant(a: s64, b: s32)->s64
     }
     Swag.require(quotientThenRemainder(-17, 5) == 15)
 
-    let signed32: [5] s32  = [0, 17, -17, 2147483647, -2147483647]
+    let signed32:   [5] s32 = [0, 17, -17, 2147483647, -2147483647]
     let divisors32: [4] s32 = [1, 3, -7, 1000]
     for a in signed32
     {

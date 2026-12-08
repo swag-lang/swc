@@ -953,7 +953,7 @@ internal impl PdfView
 
         // A fading or scaled ancestor composites through a transparent layer. Its pixels
         // belong to that temporary layer rather than to the opaque fitted-page snapshot.
-        var captureSurface = .surface
+        var captureSurface       = .surface
         var ancestor: maybe *Wnd = .canvas
         while ancestor
         {
@@ -993,8 +993,17 @@ internal impl PdfView
 
             #static if #os == Swag.TargetOs.Windows
             {
-                if .paintOnWorker(painter, captureSurface, entry, box, visibleBox, scale, wantedFlatten,
-                                  colors.line, background, tiled, range.first == range.last)
+                if .paintOnWorker(painter,
+                                  captureSurface,
+                                  entry,
+                                  box,
+                                  visibleBox,
+                                  scale,
+                                  wantedFlatten,
+                                  colors.line,
+                                  background,
+                                  tiled,
+                                  range.first == range.last)
                 {
                     .paintSelection(painter, index, entry, box, scale)
                     continue
@@ -1048,8 +1057,15 @@ internal impl PdfView
                 }
                 else
                 {
-                    try entry.paintFitted(painter, captureSurface, box, pageToSurface, devicePerPoint, flatten,
-                                          colors.line, background, textures)
+                    try entry.paintFitted(painter,
+                                          captureSurface,
+                                          box,
+                                          pageToSurface,
+                                          devicePerPoint,
+                                          flatten,
+                                          colors.line,
+                                          background,
+                                          textures)
                 }
             } into pageErrorOutcome
             let pageError = pageErrorOutcome.value()
@@ -1301,7 +1317,8 @@ impl IWnd for PdfView
             .raster.dispatch()
         }
 
-        if not .preparing and not .cache.isLoading() and
+        if not .preparing and
+           not .cache.isLoading() and
            (not .raster.page or .raster.isDone())
         {
             .stopPollTimer()

@@ -117,7 +117,7 @@ namespace
         if (!resultType.isSimd())
             return Result::Continue;
 
-        const TypeInfo& laneType  = sema.typeMgr().get(resultType.payloadSimdLaneTypeRef());
+        const TypeInfo& laneType    = sema.typeMgr().get(resultType.payloadSimdLaneTypeRef());
         const uint32_t  laneCount   = resultType.payloadSimdLaneCount();
         const size_t    vectorBytes = resultType.sizeOf(sema.ctx());
         const size_t    laneBytes   = vectorBytes / laneCount;

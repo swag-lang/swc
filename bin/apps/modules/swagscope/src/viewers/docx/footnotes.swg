@@ -234,7 +234,10 @@ impl FootnoteCatalog
                 }
                 else if reader.inFootnote and
                         reader.inRunProperties and
-                        (token.isElement("b") or token.isElement("i") or token.isElement("u") or token.isElement("strike"))
+                        (token.isElement("b") or
+                         token.isElement("i") or
+                         token.isElement("u") or
+                         token.isElement("strike"))
                 {
                     let value   = token.attribute("val") orelse ""
                     let enabled = value != "0" and value != "false" and value != "off" and value != "none"
@@ -281,7 +284,13 @@ impl FootnoteCatalog
                     reader.appendInline("<br>")
                 }
                 else if reader.inFootnote and
-                        (token.isElement("tbl") or token.isElement("drawing") or token.isElement("pict") or token.isElement("fldChar") or token.isElement("instrText") or token.isElement("commentReference") or token.isElement("pPr"))
+                        (token.isElement("tbl") or
+                         token.isElement("drawing") or
+                         token.isElement("pict") or
+                         token.isElement("fldChar") or
+                         token.isElement("instrText") or
+                         token.isElement("commentReference") or
+                         token.isElement("pPr"))
                 {
                     reader.limited = true
                 }

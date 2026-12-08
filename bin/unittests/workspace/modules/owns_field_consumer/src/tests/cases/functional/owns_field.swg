@@ -18,8 +18,8 @@ func headerSurvivesGrowth(document: *Document)->s32
 func headerReadAfterDrop(document: *Document)->s32
 {
     let header = unwrap document.header     // swc-expected-note {{sema_note_borrow_taken_here}}
-    document.dropHeader()                   // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return header.value                     // swc-expected-note {{sema_note_borrow_read_here}}
+    document.dropHeader()     // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return header.value       // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 // Replacing the payload ends it as well.
@@ -27,8 +27,8 @@ func headerReadAfterDrop(document: *Document)->s32
 func headerReadAfterSetup(document: *Document)->s32
 {
     let header = unwrap document.header     // swc-expected-note {{sema_note_borrow_taken_here}}
-    document.setup(9)                       // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return header.value                     // swc-expected-note {{sema_note_borrow_read_here}}
+    document.setup(9)       // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return header.value     // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 #test

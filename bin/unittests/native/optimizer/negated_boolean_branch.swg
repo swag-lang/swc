@@ -34,9 +34,9 @@ func referenceShiftedProduct(x, y: f32)->f32 => guardedProduct(x - y, y + x)
 
 #test
 {
-    let nan     = cast #bit (f32, 0x7FC00000_u32)
-    let inf     = cast #bit (f32, 0x7F800000_u32)
-    let negInf  = cast #bit (f32, 0xFF800000_u32)
+    let nan    = cast #bit (f32, 0x7FC00000_u32)
+    let inf    = cast #bit (f32, 0x7F800000_u32)
+    let negInf = cast #bit (f32, 0xFF800000_u32)
     let values: [7] f32 = [0.0, 1.0, -2.5, 3.0e38, inf, negInf, nan]
     for a in values
     {

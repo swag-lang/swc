@@ -9,7 +9,9 @@
 #import("screen", location: "swag@std")
 
 #static if not #hastag("Swag.AllocatorDiagnostics") and
-           (#hastag("capture.track-memory") or #hastag("capture.electric-memory") or #hastag("capture.fill-memory"))
+           (#hastag("capture.track-memory") or
+            #hastag("capture.electric-memory") or
+            #hastag("capture.fill-memory"))
 {
     #error("Swag Capture memory diagnostics need '--tag Swag.AllocatorDiagnostics'")
 }

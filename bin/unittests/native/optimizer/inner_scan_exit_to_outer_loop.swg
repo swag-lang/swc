@@ -38,8 +38,8 @@ func compact(spans: [*] Span, count: u64, files: s64)->u64
 
         spans[i].what    = spans[last].what
         spans[last].what = -1
-        spans[i].num -= spans[last].num
-        moved += i * 31 + last
+        spans[i].num     -= spans[last].num
+        moved            += i * 31 + last
     }
 
     return moved
@@ -72,8 +72,8 @@ func referenceCompact(spans: [*] Span, count: u64, files: s64)->u64
 
         spans[i].what    = spans[last].what
         spans[last].what = -1
-        spans[i].num -= spans[last].num
-        moved += i * 31 + last
+        spans[i].num     -= spans[last].num
+        moved            += i * 31 + last
     }
 
     return moved
@@ -94,7 +94,7 @@ func fill(spans: [*] Span, count: u64)->s64
         {
             spans[i].what = file
             spans[i].num  = cast(s64, (i * 3) % 4 + 1)
-            file += 1
+            file          += 1
         }
     }
 

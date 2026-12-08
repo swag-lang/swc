@@ -45,7 +45,9 @@ func halveOrTriple(x: u64)->u64 => (x & 1) == 1 ? 3 * x + 1 : x >> 1
     Swag.require(countOdd(values) == 4)
 
     Swag.require(hasFour(4) and hasFour(0xFFFFFFFF) and not hasFour(3) and not hasFour(0))
-    Swag.require(lacksHigh(0x7FFFFFFFFFFFFFFF) and not lacksHigh(0x8000000000000000) and not lacksHigh(0xFFFFFFFFFFFFFFFF))
+    Swag.require(lacksHigh(0x7FFFFFFFFFFFFFFF) and
+                 not lacksHigh(0x8000000000000000) and
+                 not lacksHigh(0xFFFFFFFFFFFFFFFF))
     Swag.require(byteFlag(0x80) and byteFlag(0xFF) and not byteFlag(0x7F))
     Swag.require(bothLow(3) and bothLow(7) and not bothLow(1) and not bothLow(2))
     Swag.require(aboveBit(8) and aboveBit(15) and not aboveBit(7) and not aboveBit(0x10))

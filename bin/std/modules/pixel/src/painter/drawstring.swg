@@ -804,7 +804,7 @@ impl Painter
             return {}
         }
 
-        let info = .shapedDrawInfo(font, zoom, transform)
+        let info      = .shapedDrawInfo(font, zoom, transform)
         var drawShape: ShapedRun
         var runToDraw = shaped
         if shaped.font != info.drawFont
@@ -849,10 +849,10 @@ impl Painter
 
             .setTextureFont(glyph.font orelse drawFont, refr.atlasIndex)
             let corners = shapedGlyphCorners(placed, glyph.offsetY, baselineY, info)
-            let x1 = corners.first.x + dx
-            let y1 = corners.first.y + dy
-            let x2 = corners.last.x + dx
-            let y2 = corners.last.y + dy
+            let x1      = corners.first.x + dx
+            let y1      = corners.first.y + dy
+            let x2      = corners.last.x + dx
+            let y2      = corners.last.y + dy
 
             let p1 = Math.Vector2{x1, y1}
             let p2 = Math.Vector2{x2, y1}

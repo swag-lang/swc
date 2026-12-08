@@ -1407,7 +1407,14 @@ private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..
     let bits = parser.integer(parser.dict(id, "BitsPerSample"))
     if size < 1 or
        size > 4096 or
-       (bits != 1 and bits != 2 and bits != 4 and bits != 8 and bits != 12 and bits != 16 and bits != 24 and bits != 32)
+       (bits != 1 and
+        bits != 2 and
+        bits != 4 and
+        bits != 8 and
+        bits != 12 and
+        bits != 16 and
+        bits != 24 and
+        bits != 32)
     {
         return false
     }
@@ -3792,7 +3799,9 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, deviceOnly: bool, image: #move Image, encoded: #move EncodedImageStream)->ImageReference
 {
     let opaque = image.byteCount <= 256 * 1024 and
-                 (image.pixelFormat == .RGB8 or image.pixelFormat == .BGR8 or image.pixelFormat == .Gray8)
+                 (image.pixelFormat == .RGB8 or
+                  image.pixelFormat == .BGR8 or
+                  image.pixelFormat == .Gray8)
     var source      = #move encoded
     let record      = parser.retainEncodedStreams and not source.interpolatePresent
     let hint        = opaque or record ? parser.dict(nodeId, "Interpolate") : InvalidNode

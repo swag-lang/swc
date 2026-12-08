@@ -173,7 +173,7 @@ func sanityProvenSum(values: [4] s32)->s32
     var total = 0
     for i in 4
     {
-        total += values[i]      // 'i' is in range by construction
+        total += values[i]     // 'i' is in range by construction
     }
 
     return total
@@ -188,7 +188,7 @@ func sanityProvenRead(values: [..] const s32, index: u64)->s32
     }
 
     // return values[index + 1]  // Uncomment: error, cannot prove the 'bound-check' check
-    return values[index]         // The test above decides this one
+    return values[index]     // The test above decides this one
 }
 
 #test

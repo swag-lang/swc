@@ -66,11 +66,12 @@ using Core
         Swag.require(hint.text != appStrings().hint_Duplicate)
     }
 
-    var image = host.renderSettled(main)
+    var image  = host.renderSettled(main)
     var golden = String.from("commands.pixels.ink")
     #static if #os == Swag.TargetOs.Linux
     {
         golden += ".linux"
     }
+
     Pixel.Testing.assertImageGolden(ref image, golden)
 }

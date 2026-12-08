@@ -769,7 +769,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
         expect root.addField(1, values)
         let encoded = expect Serialization.TagBin.encode(ref root)
         let decoded = expect Serialization.TagBin.decode(encoded.toSlice())
-        let field = expect decoded.field(0)
+        let field   = expect decoded.field(0)
         for index in count
         {
             let item = expect field.value.item(index)

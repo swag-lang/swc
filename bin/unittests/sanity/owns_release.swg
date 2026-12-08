@@ -81,9 +81,9 @@ impl OwnsBox
 {
     var box: OwnsBox
     box.fill(1)
-    box.giveUp()                       // swc-expected-note {{sanity_note_pointer_released_here}}
+    box.giveUp()     // swc-expected-note {{sanity_note_pointer_released_here}}
     let item = unwrap box.item
-    Swag.require(item.value == 1)      // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(item.value == 1)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 // Released once, then dropped: the drop is not a second release.

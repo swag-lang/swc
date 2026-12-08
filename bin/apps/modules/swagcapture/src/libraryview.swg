@@ -90,8 +90,8 @@ struct LibrarySelection
 // One library entry: its file, what it holds once loaded, and where it sits in the grid.
 struct LibraryItem
 {
-    fi:       File.FileInfo
-    kind:     LibraryItemKind
+    fi:   File.FileInfo
+    kind: LibraryItemKind
     #[Swag.Owns]
     capture:  maybe *Capture
     image:    Image

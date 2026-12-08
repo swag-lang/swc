@@ -65,21 +65,21 @@ using Core, Ogl, Win32
     var owner: RenderOgl
     owner.setOffscreen()
     let gpu: IRenderer = ref owner
-    var context = expect gpu.createContext(null, 32, 24)
+    var context        = expect gpu.createContext(null, 32, 24)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)
     gpu.init()
 
     let ownerContext  = wglGetCurrentContext()
     let ownerDrawable = wglGetCurrentDC()
-    var reservation = #move expect owner.reserveSharedOffscreenContext()
+    var reservation   = #move expect owner.reserveSharedOffscreenContext()
     Swag.require(wglGetCurrentContext() == ownerContext and wglGetCurrentDC() == ownerDrawable)
 
     var fence: RenderOglSharedFence
-    var work: Swag.Task!{Texture}
+    var work:  Swag.Task!{Texture}
     work.submit(func|ref reservation, ref fence|()->Texture fail
     {
-        var peer: RenderOgl
+        var peer:     RenderOgl
         let renderer: IRenderer = ref peer
         var source = try peer.openSharedOffscreenContext(ref reservation, 32, 24)
         defer renderer.deleteContext(ref source)

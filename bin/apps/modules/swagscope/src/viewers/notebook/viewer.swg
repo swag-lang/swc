@@ -385,7 +385,10 @@ func renderMarkdown(document: *const Document)->String
 
                 if output.outputType == "display_data" or
                    output.outputType == "execute_result" or
-                   (not plain.count and not trace.count and not output.errorName.count and not output.errorValue.count)
+                   (not plain.count and
+                    not trace.count and
+                    not output.errorName.count and
+                    not output.errorValue.count)
                 {
                     result += Format.toString("**%** · %\n\n", labels.ui_RichOmitted, labels.ui_RichOmittedDetail)
                 }

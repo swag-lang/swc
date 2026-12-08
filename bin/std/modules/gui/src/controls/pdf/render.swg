@@ -115,9 +115,9 @@ internal struct TextPaintBounds
 
 internal enum TextBoundsMode
 {
-    Uncached // One raster pass has no later draw to reuse the geometry.
-    Record   // Keep the vector frame's normal submission order while learning its glyph bounds.
-    Measure  // Reject offscreen runs before recording the first tile at a new scale.
+    Uncached     // One raster pass has no later draw to reuse the geometry.
+    Record       // Keep the vector frame's normal submission order while learning its glyph bounds.
+    Measure      // Reject offscreen runs before recording the first tile at a new scale.
 }
 
 impl TextPaintBounds
@@ -134,7 +134,10 @@ impl TextPaintBounds
         .rect            = rect
         .snapOrigin      = {transform.tx, transform.ty}
         .horizontalScale = horizontalScale
-        .known           = Math.isFinite(rect.x) and Math.isFinite(rect.y) and Math.isFinite(rect.width) and Math.isFinite(rect.height)
+        .known           = Math.isFinite(rect.x) and
+                           Math.isFinite(rect.y) and
+                           Math.isFinite(rect.width) and
+                           Math.isFinite(rect.height)
     }
 
     private mtd record(commands: [..] const Command, transform: Transform2, horizontalScale: f32)
@@ -166,7 +169,7 @@ internal struct RenderFontCache
 {
     embedded:              Array!{maybe *TypeFace}     // Per page font index, once resolution was attempted.
     embeddedResolved:      Array!{bool}
-    simpleGlyphs:          Array!{Array!{u32}}        // Per-font glyph indices for single-byte codes.
+    simpleGlyphs:          Array!{Array!{u32}}         // Per-font glyph indices for single-byte codes.
     substitute:            Array!{maybe *TypeFace}     // Page fonts, followed by the standard faces for authored text.
     substituteResolved:    Array!{bool}
     rasterizeAtDeviceSize: bool
@@ -250,7 +253,7 @@ internal impl RenderFontCache
         if glyph == 0
         {
             let mapped = resource.glyphFor(font, code)
-            glyph = mapped.found ? mapped.index : MissingGlyph
+            glyph        = mapped.found ? mapped.index : MissingGlyph
             glyphs[code] = glyph
         }
 
@@ -1103,7 +1106,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         }
         else
         {
-            let local = item.paintBounds()
+            let local  = item.paintBounds()
             let mapped = Math.Rectangle{local.x * pageToSurface.m11 + pageToSurface.tx,
                                         local.y * pageToSurface.m22 + pageToSurface.ty,
                                         local.width * pageToSurface.m11, local.height * pageToSurface.m22}

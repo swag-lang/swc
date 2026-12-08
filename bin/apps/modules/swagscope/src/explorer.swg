@@ -2827,7 +2827,9 @@ impl Explorer
                 {
                     let index = .shown[row]
                     if index < .entries.count and
-                       (not .entries[index].directory or not .entries[index].albumTrack.isEmpty() or (.grid.board == .Covers and .entries[index].children == Swag.U64.Max)) and
+                       (not .entries[index].directory or
+                        not .entries[index].albumTrack.isEmpty() or
+                        (.grid.board == .Covers and .entries[index].children == Swag.U64.Max)) and
                        not .entries[index].attempted and
                        .previewSlot(index) == Swag.U64.Max
                     {
@@ -3605,7 +3607,10 @@ impl ExplorerGrid
             let entry = ref grid.explorer.entries[index]
             let glyph = grid.theme().fileGlyph(entry.name, entry.directory, 16)
             if entry.texture.isValid() and
-               (entry.texture.width > 1 or entry.texture.height > 1 or glyph.index == cast(s32, ThemeIcons.FileImage) or glyph.index == cast(s32, ThemeIcons.FileVideo))
+               (entry.texture.width > 1 or
+                entry.texture.height > 1 or
+                glyph.index == cast(s32, ThemeIcons.FileImage) or
+                glyph.index == cast(s32, ThemeIcons.FileVideo))
             {
                 let mode = grid.explorer.thumbnailCrop
                 let relativeAspect = cast(f32, entry.texture.width) * tile.height /
@@ -3662,7 +3667,9 @@ impl ExplorerGrid
         // Keep the generic tile under the spinner until a local image or online artwork is ready.
         // A queued online music pass has no worker slot yet, but is still busy.
         let eligible = not entry.path.isEmpty() and
-                       (not entry.directory or not entry.albumTrack.isEmpty() or (.board == .Covers and entry.children == Swag.U64.Max))
+                       (not entry.directory or
+                        not entry.albumTrack.isEmpty() or
+                        (.board == .Covers and entry.children == Swag.U64.Max))
         if not entry.texture.isValid() and
            (slot != Swag.U64.Max or entry.onlinePending or (eligible and not entry.attempted))
         {

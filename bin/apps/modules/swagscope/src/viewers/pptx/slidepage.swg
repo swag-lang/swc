@@ -56,7 +56,10 @@ impl SlidePage
 
                 if groupStart == Swag.U64.Max and
                    shapeStart == Swag.U64.Max and
-                   (token.isElement("sp") or token.isElement("pic") or token.isElement("cxnSp") or token.isElement("graphicFrame"))
+                   (token.isElement("sp") or
+                    token.isElement("pic") or
+                    token.isElement("cxnSp") or
+                    token.isElement("graphicFrame"))
                 {
                     shapeStart = at
                     shapeName  = token.name

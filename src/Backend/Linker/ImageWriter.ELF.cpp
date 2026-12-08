@@ -1054,10 +1054,10 @@ namespace
                 if (source.name == ".eh_frame" || source.name == SymbolTable::IMAGE_SECTION || source.name == SymbolTable::OBJECT_SECTION || source.name.starts_with(".debug"))
                     continue;
                 // A call or a tail-call jump only transfers control: neither observes the address.
-                const bool      directBranch = source.name == ".text" && (relocation.type == ELF::R_PC32 || relocation.type == ELF::R_PLT32) &&
+                const bool directBranch = source.name == ".text" && (relocation.type == ELF::R_PC32 || relocation.type == ELF::R_PLT32) &&
                                           relocation.offset > 0 && relocation.offset <= source.size;
-                const std::byte opcode       = directBranch ? file->bytes.span()[source.offset + relocation.offset - 1] : std::byte{0};
-                const bool      directCall   = directBranch && (opcode == std::byte{0xe8} || opcode == std::byte{0xe9});
+                const std::byte opcode     = directBranch ? file->bytes.span()[source.offset + relocation.offset - 1] : std::byte{0};
+                const bool      directCall = directBranch && (opcode == std::byte{0xe8} || opcode == std::byte{0xe9});
                 if (!directCall)
                     observed[target->second] = true;
             }

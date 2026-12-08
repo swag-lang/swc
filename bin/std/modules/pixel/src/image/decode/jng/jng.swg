@@ -124,7 +124,11 @@ func readHeader(data: [..] const u8)->Header fail
         }
 
         if (compression == 8 and alphaDepth != 8) or
-           (alphaDepth != 1 and alphaDepth != 2 and alphaDepth != 4 and alphaDepth != 8 and alphaDepth != 16)
+           (alphaDepth != 1 and
+            alphaDepth != 2 and
+            alphaDepth != 4 and
+            alphaDepth != 8 and
+            alphaDepth != 16)
         {
             fail InvalidFormatError{"JNG alpha sample depth is invalid"}
         }

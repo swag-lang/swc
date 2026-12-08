@@ -37,7 +37,7 @@ using Swag
     defer FontFamily.setSystemFontAccess(false)
 
     var cache: FontCache
-    let font = cache.createFont(expect fallbackTestFace(false), 19, .Bitmap)
+    let font     = cache.createFont(expect fallbackTestFace(false), 19, .Bitmap)
     let estimate = Painter.shapeRun("\u2192", font, searchSystemFallback: false)
     Swag.require(estimate.glyphs[0].glyphIndex == 0 and font.fallbackFonts.isEmpty())
 

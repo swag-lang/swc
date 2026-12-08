@@ -237,8 +237,8 @@ namespace InstructionCombine
         const bool lateIsParity  = lateCond == MicroCond::Parity && earlyCond == MicroCond::NotEqual;
         if (!earlyIsParity && !lateIsParity)
             return false;
-        const MicroReg      parityReg    = earlyIsParity ? earlyReg : lateReg;
-        const MicroInstrRef notEqualRef  = earlyIsParity ? lateSetRef : earlySetRef;
+        const MicroReg      parityReg   = earlyIsParity ? earlyReg : lateReg;
+        const MicroInstrRef notEqualRef = earlyIsParity ? lateSetRef : earlySetRef;
 
         // ... cmp x, x
         MicroInstrRef     cmpRef  = MicroInstrRef::invalid();

@@ -51,27 +51,29 @@ struct PdfFittedPage
 struct PdfTileLayer
 {
     using cache: ViewportTileCache!{PdfPageTile}
-    size:    Math.Point
-    scale:   f32
-    density: f32
-    flatten: f32
-    params:  PaintParams
-    quality: PaintQuality
+    size:        Math.Point
+    scale:       f32
+    density:     f32
+    flatten:     f32
+    params:      PaintParams
+    quality:     PaintQuality
 }
 
 impl PdfTileLayer
 {
     mtd const matches(scale, density, flatten: f32, params: PaintParams, quality: PaintQuality)->bool =>
-        .scale == scale and .density == density and .flatten == flatten and
-        .params == params and .quality == quality
+        .scale == scale and
+        .density == density and
+        .flatten == flatten and
+        .params == params and
+        .quality == quality
 }
 
 impl PdfResidentPage
 {
     // Repositions the last raster while zoom steps are arriving. The fitted snapshot covers
     // newly exposed paper when zooming out, and any visible tiles supply their finer detail.
-    mtd paintZoomPreview(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, scale: f32, border, background: Color,
-                         previousOnly = false)->bool
+    mtd paintZoomPreview(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, scale: f32, border, background: Color, previousOnly = false)->bool
     {
         let renderer = painter.renderer()
         let base     = painter.transform()
@@ -88,9 +90,12 @@ impl PdfResidentPage
         painter.setAntialiased(false)
 
         var drawn = false
-        if surface and painter == ref surface.painter and
-           .fitted.image.renderer == renderer and .fitted.image.texture.isValid() and
-           .fitted.border == border.argb and .fitted.background == background.argb
+        if surface and
+           painter == ref surface.painter and
+           .fitted.image.renderer == renderer and
+           .fitted.image.texture.isValid() and
+           .fitted.border == border.argb and
+           .fitted.background == background.argb
         {
             let pixels    = .fitted.pixels
             let placement = .fitted.transform
@@ -121,8 +126,10 @@ impl PdfResidentPage
                 let tile   = layer.find(bounds)
                 if tile and tile.renderer == renderer and tile.texture.isValid()
                 {
-                    let rect = viewportTileDestination(painter, {bounds.x, bounds.y, PdfTileSide, PdfTileSide},
-                                                       {box.x, box.y}, {ratio, ratio})
+                    let rect = viewportTileDestination(painter,
+                                                       {bounds.x, bounds.y, PdfTileSide, PdfTileSide},
+                                                       {box.x, box.y},
+                                                       {ratio, ratio})
                     painter.drawTexture(rect, tile.texture)
                     drawn = true
                 }
@@ -192,8 +199,12 @@ impl PdfResidentPage
 
         if missing
         {
-            if canCache and painter.clippingRect().contains(paper) and
-               left >= 0 and top >= 0 and right <= targetSize.x and bottom <= targetSize.y
+            if canCache and
+               painter.clippingRect().contains(paper) and
+               left >= 0 and
+               top >= 0 and
+               right <= targetSize.x and
+               bottom <= targetSize.y
             {
                 missing.width      = cast(s32, targetSize.x)
                 missing.height     = cast(s32, targetSize.y)
@@ -232,8 +243,7 @@ impl PdfResidentPage
     }
 
     // Renders the visible paper and its marks into tiles anchored to the page's device grid.
-    mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource,
-                   missing: maybe *Array!{PdfRasterTile} = null, cachedOnly = false) fail
+    mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource, missing: maybe *Array!{PdfRasterTile} = null, cachedOnly = false) fail
     {
         let density   = painter.contentScale()
         let pageScale = scale * density
@@ -263,7 +273,7 @@ impl PdfResidentPage
             return
         }
 
-        let size   = Math.Point{box.width * density, box.height * density}
+        let size = Math.Point{box.width * density, box.height * density}
         .tiles.size = size
         let pixels = Math.Rectangle{(visible.x - box.x) * density, (visible.y - box.y) * density,
                                     visible.width * density, visible.height * density}
@@ -320,8 +330,7 @@ impl PdfResidentPage
                         painter.releaseRenderTarget(target)
                     }
 
-                    try recordPdfTile(painter, target, ref .page, ref .fonts, ref .paintIndex,
-                                      bounds, column, row, scale, flatten, textures)
+                    try recordPdfTile(painter, target, ref .page, ref .fonts, ref .paintIndex, bounds, column, row, scale, flatten, textures)
                     if not .paintIndex.matches(scale, density)
                     {
                         .paintIndex.build(ref .page, ref .fonts, size, scale, density, PdfTileSide)
@@ -341,13 +350,16 @@ impl PdfResidentPage
                     adopted = true
                 }
 
-                let destination = viewportTileDestination(painter, {bounds.x, bounds.y, PdfTileSide, PdfTileSide},
-                                                          {box.x, box.y}, {density, density})
+                let destination = viewportTileDestination(painter,
+                                                          {bounds.x, bounds.y, PdfTileSide, PdfTileSide},
+                                                          {box.x, box.y},
+                                                          {density, density})
                 painter.drawTexture(destination, texture)
             }
         }
 
         let extent = Math.Point{Math.min(size.x, viewport.width * density), Math.min(size.y, viewport.height * density)}
+
         // Share the existing cache budget between the new and previous zoom.
         let capacity = ViewportTileGrid.capacity(extent, PdfTileSide)
         .previousTiles.trim(capacity)
@@ -355,9 +367,7 @@ impl PdfResidentPage
     }
 }
 
-func recordPdfTile(painter: *Painter, target: *RenderTarget, page: *Pdf.Page, fonts: *Pdf.RenderFontCache,
-                   paintIndex: *Pdf.TilePaintIndex, bounds: Math.Rectangle, column, row: s64,
-                   scale, flatten: f32, textures: Pdf.PageTextureSource, cancellable = false) fail
+func recordPdfTile(painter: *Painter, target: *RenderTarget, page: *Pdf.Page, fonts: *Pdf.RenderFontCache, paintIndex: *Pdf.TilePaintIndex, bounds: Math.Rectangle, column, row: s64, scale, flatten: f32, textures: Pdf.PageTextureSource, cancellable = false) fail
 {
     let density = painter.contentScale()
     painter.bindRenderTarget(target)
@@ -377,6 +387,5 @@ func recordPdfTile(painter: *Painter, target: *RenderTarget, page: *Pdf.Page, fo
     }
 
     // This first tile also measures the text geometry used by later queries.
-    try Pdf.drawPageItems(painter, page, placement, scale * density, flatten, fonts, "", textures,
-                         textBoundsMode: .Measure, selection: selected, cancellable: cancellable)
+    try Pdf.drawPageItems(painter, page, placement, scale * density, flatten, fonts, "", textures, textBoundsMode: .Measure, selection: selected, cancellable: cancellable)
 }

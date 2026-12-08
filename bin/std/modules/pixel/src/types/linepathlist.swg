@@ -24,9 +24,9 @@ struct LinePathList
     internal
     {
         #[Swag.Owns]
-        fillCache:            maybe *LinePathList     // Owned normalized copy, when one was needed.
+        fillCache: maybe *LinePathList     // Owned normalized copy, when one was needed.
         #[Swag.Owns]
-        fillCacheRevisions:   maybe [*] u64           // Revisions of two or more contours.
+        fillCacheRevisions:   maybe [*] u64     // Revisions of two or more contours.
         fillCacheRevision:    u64     // A single revision, or the number allocated above.
         fillCacheRule:        Clipper.PolyFillType = NonZero
         fillCacheEmpty:       bool     // The cache describes an empty list.
@@ -134,7 +134,10 @@ private func contoursIntersect(a, b: *const Polygon, blocks: *Array!{ContourEdge
             let bounds = ref blocks[block]
             if bounds.bounded and
                probe.bounded and
-               (bounds.max.x < probe.min.x or probe.max.x < bounds.min.x or bounds.max.y < probe.min.y or probe.max.y < bounds.min.y)
+               (bounds.max.x < probe.min.x or
+                probe.max.x < bounds.min.x or
+                bounds.max.y < probe.min.y or
+                probe.max.y < bounds.min.y)
             {
                 continue
             }

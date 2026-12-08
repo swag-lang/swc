@@ -212,7 +212,14 @@ impl NumberingCatalog
                     currentLevel.text = token.attribute("val") orelse ""
                 }
                 else if inOverrideLevel and
-                        (token.isElement("pPr") or token.isElement("rPr") or token.isElement("lvlJc") or token.isElement("suff") or token.isElement("lvlRestart") or token.isElement("isLgl") or token.isElement("legacy") or token.isElement("lvlPicBulletId"))
+                        (token.isElement("pPr") or
+                         token.isElement("rPr") or
+                         token.isElement("lvlJc") or
+                         token.isElement("suff") or
+                         token.isElement("lvlRestart") or
+                         token.isElement("isLgl") or
+                         token.isElement("legacy") or
+                         token.isElement("lvlPicBulletId"))
                 {
                     result.limited = true
                 }

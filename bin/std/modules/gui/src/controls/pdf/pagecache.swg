@@ -17,11 +17,11 @@ struct PdfResidentPage
     textures:    Array!{Texture}
     hasTextures: bool
 
-    fonts: Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
-    fitted: PdfFittedPage
+    fonts:                Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
+    fitted:               PdfFittedPage
     tiles, previousTiles: PdfTileLayer
-    paintIndex: Pdf.TilePaintIndex
-    rasterFailed:        bool
+    paintIndex:           Pdf.TilePaintIndex
+    rasterFailed:         bool
     rasterNeedsFullPaint: bool
 
     textIndex:    Pdf.TextIndex     // The page's text, indexed when selection or search first asks for it.

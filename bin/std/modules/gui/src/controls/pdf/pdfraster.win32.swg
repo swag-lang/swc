@@ -8,7 +8,7 @@ impl PdfRasterJob
     private mtd publishSharedTiles(fences: [..] RenderOglSharedFence)->bool
     {
         let published = .published.loadRelaxed()
-        var ready = published
+        var ready     = published
         while ready < fences.count
         {
             let fence = ref fences[ready]
@@ -35,12 +35,11 @@ impl PdfRasterJob
         return true
     }
 
-    private mtd rasterizeTiles(ogl: *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page,
-                               fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
+    private mtd rasterizeTiles(ogl: *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page, fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
     {
         let request = ref .request
         var paintIndex: Pdf.TilePaintIndex
-        var fences: Array!{RenderOglSharedFence}
+        var fences:     Array!{RenderOglSharedFence}
         defer
         {
             for ref fence in fences
@@ -68,8 +67,7 @@ impl PdfRasterJob
             {
                 painter.begin()
                 defer painter.end()
-                try recordPdfTile(painter, target, page, fonts, ref paintIndex, tile.bounds,
-                                  tile.column, tile.row, request.scale, request.flatten, textures, cancellable: true)
+                try recordPdfTile(painter, target, page, fonts, ref paintIndex, tile.bounds, tile.column, tile.row, request.scale, request.flatten, textures, cancellable: true)
             }
 
             if Swag.isCancelled()
@@ -90,7 +88,7 @@ impl PdfRasterJob
             {
                 var fence = #move try ogl.createSharedDrawingFence()
                 tile.texture = ogl.takeSharedColorTexture(target)
-                .failed = not tile.texture.isValid()
+                .failed      = not tile.texture.isValid()
                 if .failed
                 {
                     fence.release()
@@ -115,7 +113,7 @@ impl PdfRasterJob
             else
             {
                 tile.image = renderer.readRenderTarget(target, 0, 0, request.width, request.height)
-                .failed = not tile.image.isValid()
+                .failed    = not tile.image.isValid()
                 if .failed
                 {
                     return
@@ -215,8 +213,12 @@ impl PdfRasterJob
         if not request.tiled and page.parallelPrepareWorkers() > 1
         {
             let flatten = request.flatten
-            preparation.spawn(func|page, flatten|() {
-                if not Swag.isCancelled() { page.prepare(flatten) }
+            preparation.spawn(func|page, flatten|()
+            {
+                if not Swag.isCancelled()
+                {
+                    page.prepare(flatten)
+                }
             })
         }
 
@@ -278,7 +280,7 @@ impl PdfRasterJob
             }
         }
 
-        let slots = textures.toSlice()
+        let slots         = textures.toSlice()
         let textureSource = func|renderer, slots|(item: *const Pdf.Item, index: u64)->Texture
         {
             let texture = ref slots[index]
@@ -330,15 +332,23 @@ impl PdfRasterJob
             painter.setQuality(request.quality)
             painter.setTransform(request.base)
             var theme: Theme
-            theme.colors.floating_Shadow          = request.shadow
-            theme.metrics.floating_ShadowBlur     = request.shadowBlur
-            theme.metrics.floating_ShadowOffsetY  = request.shadowOffset
+            theme.colors.floating_Shadow         = request.shadow
+            theme.metrics.floating_ShadowBlur    = request.shadowBlur
+            theme.metrics.floating_ShadowOffsetY = request.shadowOffset
             theme.drawFloatingShadow(ref painter, request.paper, 0)
             painter.fillRect(request.paper, Color.fromArgb(Argb.White))
             painter.drawRect(request.paper, request.border, 1)
             painter.pushClippingRect(request.paper)
-            try Pdf.drawPageItems(ref painter, page, request.placement, request.scale * request.density,
-                                  request.flatten, ref fonts, "", textureSource, textBoundsMode: .Record, cancellable: true)
+            try Pdf.drawPageItems(ref painter,
+                                  page,
+                                  request.placement,
+                                  request.scale * request.density,
+                                  request.flatten,
+                                  ref fonts,
+                                  "",
+                                  textureSource,
+                                  textBoundsMode: .Record,
+                                  cancellable: true)
             painter.popClippingRect()
             if shared and not painter.tryCopyTargetRegion(ref cropped, pixels)
             {
@@ -365,8 +375,11 @@ impl PdfRasterJob
             }
             else
             {
-                .fitted = renderer.readRenderTarget(ref target, cast(s32, pixels.x), cast(s32, pixels.y),
-                                                    cast(s32, pixels.width), cast(s32, pixels.height))
+                .fitted = renderer.readRenderTarget(ref target,
+                                                    cast(s32, pixels.x),
+                                                    cast(s32, pixels.y),
+                                                    cast(s32, pixels.width),
+                                                    cast(s32, pixels.height))
                 .failed = not .fitted.isValid()
             }
         }

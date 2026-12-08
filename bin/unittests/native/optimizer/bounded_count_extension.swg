@@ -42,7 +42,7 @@ func wideCounts(values: [..] const u32)->u64
         Swag.require(buckets[i] == binomial[i])
     }
 
-    let values = [0xFFFF_0001_u32, 0x0000_FFFF, 0x0001_0000, 0x8000_0000, 0x1234_5678]
+    let values   = [0xFFFF_0001_u32, 0x0000_FFFF, 0x0001_0000, 0x8000_0000, 0x1234_5678]
     var expected = 0_u64
     expected += 1 + (0 << 8) + (0 << 16)
     expected += 16 + (16 << 8) + (0 << 16)

@@ -233,7 +233,9 @@ impl IWnd for RichEditView
             edn.ensureCaretIsVisibleInternal(edn.forceCaretVisibleCenter)
         }
 
-        if wrapping and not edn.recomputeScroll and size.y > 0 and
+        if wrapping and
+           not edn.recomputeScroll and
+           size.y > 0 and
            .visibleWrapIsProvisional(edn, y, size.y, clientRect.bottom())
         {
             edn.recomputeScroll = true
@@ -340,8 +342,12 @@ impl IWnd for RichEditView
             }
 
             // A wrapped line may enter the viewport through one of its continuation rows.
-            let wrapVisible = bvis or (wrapping and not l.wordWrap and l.provisionalWrap and
-                                       y < .scrollPos.y and .wrapReachesViewport(edn, i, y, size.y))
+            let wrapVisible = bvis or
+                              (wrapping and
+                               not l.wordWrap and
+                               l.provisionalWrap and
+                               y < .scrollPos.y and
+                               .wrapReachesViewport(edn, i, y, size.y))
             if not l.wordWrap and (l.dirtyStyle or edn.recomputeWrap or (l.provisionalWrap and wrapVisible))
             {
                 edn.joinWrappedLines(i)
@@ -360,8 +366,11 @@ impl IWnd for RichEditView
                 }
 
                 edn.wrap(i, wrapVisible)
-                if wrapping and not wrapVisible and l.provisionalWrap and
-                   y < .scrollPos.y and .wrapReachesViewport(edn, i, y, size.y)
+                if wrapping and
+                   not wrapVisible and
+                   l.provisionalWrap and
+                   y < .scrollPos.y and
+                   .wrapReachesViewport(edn, i, y, size.y)
                 {
                     edn.joinWrappedLines(i)
                     edn.wrap(i, true)
@@ -463,11 +472,11 @@ impl RichEditView
     // Display rows have a fixed pitch. Check only the viewport before requesting a fresh layout.
     private mtd visibleWrapIsProvisional(editor: *RichEditCtrl, originY, lineHeight, viewportBottom: f32)->bool
     {
-        let top     = Math.ceil((.scrollPos.y - originY) / lineHeight) - 1
-        let bottom  = Math.floor((.scrollPos.y + viewportBottom - originY) / lineHeight) + 1
-        let count   = cast(f32, editor.lines.count)
-        let first   = cast(u64, Math.clamp(top, 0, count))
-        let end     = cast(u64, Math.clamp(bottom, 0, count))
+        let top    = Math.ceil((.scrollPos.y - originY) / lineHeight) - 1
+        let bottom = Math.floor((.scrollPos.y + viewportBottom - originY) / lineHeight) + 1
+        let count  = cast(f32, editor.lines.count)
+        let first  = cast(u64, Math.clamp(top, 0, count))
+        let end    = cast(u64, Math.clamp(bottom, 0, count))
         for i in first until end where editor.lines[i]!.provisionalWrap
         {
             return true
@@ -687,9 +696,16 @@ impl RichEditView
             else if visible
             {
                 if (lineIndex > sel0.lineIndex and lineIndex < sel1.lineIndex) or
-                   (lineIndex != sel1.lineIndex and lineIndex == sel0.lineIndex and i >= sel0.charPosInLine) or
-                   (lineIndex != sel0.lineIndex and lineIndex == sel1.lineIndex and i < sel1.charPosInLine) or
-                   (lineIndex == sel0.lineIndex and sel0.lineIndex == sel1.lineIndex and i >= sel0.charPosInLine and i < sel1.charPosInLine)
+                   (lineIndex != sel1.lineIndex and
+                    lineIndex == sel0.lineIndex and
+                    i >= sel0.charPosInLine) or
+                   (lineIndex != sel0.lineIndex and
+                    lineIndex == sel1.lineIndex and
+                    i < sel1.charPosInLine) or
+                   (lineIndex == sel0.lineIndex and
+                    sel0.lineIndex == sel1.lineIndex and
+                    i >= sel0.charPosInLine and
+                    i < sel1.charPosInLine)
                 {
                     selected = true
                 }

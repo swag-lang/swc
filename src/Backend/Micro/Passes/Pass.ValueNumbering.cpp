@@ -910,9 +910,9 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         // the check loop of `qsort` loads `g_A[i]` once directly and once through the
         // address it kept for the branch behind `i > 0`. Keyed as the indexed load, the
         // second read becomes a copy of the first.
-        MicroInstrOpcode  keyOp   = inst->op;
-        const MicroInstr* viaLea  = nullptr;
-        MicroInstrRef     leaRef  = MicroInstrRef::invalid();
+        MicroInstrOpcode  keyOp  = inst->op;
+        const MicroInstr* viaLea = nullptr;
+        MicroInstrRef     leaRef = MicroInstrRef::invalid();
         if (inst->op == MicroInstrOpcode::LoadRegMem && !ripLoad && !instReloc)
         {
             const MicroSsaState::ReachingDef baseDef = ssaState->reachingDef(ops[1].reg, instRef);

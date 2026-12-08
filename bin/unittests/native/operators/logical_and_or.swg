@@ -355,7 +355,7 @@ func chainInDefer(early: bool, a, b, c: bool)->s32
 #test
 {
     LogCounter = 0
-    let kept = sideEffect(true, 1) and sideEffect(true, 10) and sideEffect(false, 100)
+    let kept  = sideEffect(true, 1) and sideEffect(true, 10) and sideEffect(false, 100)
     let other = sideEffect(false, 1000) or sideEffect(false, 10000) or kept
     Swag.require(not kept)
     Swag.require(not other)

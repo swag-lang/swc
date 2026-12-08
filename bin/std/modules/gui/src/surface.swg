@@ -932,16 +932,24 @@ impl Surface
                 // Read back a complex frame through a GPU fence so USER32 presentation
                 // does not hold up the next turn of native input.
                 const HeavyVertexCount = 1_000_000
-                if deferHeavyPresentation and not dimmed and opacity >= 1 and
-                   not .isSizing and not .presentingPlacement and
+                if deferHeavyPresentation and
+                   not dimmed and
+                   opacity >= 1 and
+                   not .isSizing and
+                   not .presentingPlacement and
                    .app.renderer is Pixel.RenderOgl and
                    (.deferFramePresentation or .painter.vertexBuffer.count >= HeavyVertexCount) and
                    (catch .queueNativeTarget(target, paintedRect) orelse false)
                 {
                     if tracing
                     {
-                        .app.frameTrace.addSurface(.paintRecordUs, .paintTargetUs, traceWatch.elapsedMicroseconds(),
-                                                   0, .paintArea, .paintVertices, .paintBatches)
+                        .app.frameTrace.addSurface(.paintRecordUs,
+                                                   .paintTargetUs,
+                                                   traceWatch.elapsedMicroseconds(),
+                                                   0,
+                                                   .paintArea,
+                                                   .paintVertices,
+                                                   .paintBatches)
                         .app.frameTrace.addSavings(.app.rendererOgl.scratchClearedPixels, .app.rendererOgl.scratchFullPixels)
                     }
 

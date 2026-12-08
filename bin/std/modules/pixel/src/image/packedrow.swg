@@ -105,7 +105,9 @@ public func swapRedBlue24Row(source: [..] const u8, destination: [..] u8)->bool
 {
     if source.count != destination.count or
        source.count % 3 or
-       (source.count and source.buffer < destination.buffer + destination.count and destination.buffer < source.buffer + source.count)
+       (source.count and
+        source.buffer < destination.buffer + destination.count and
+        destination.buffer < source.buffer + source.count)
     {
         return false
     }

@@ -170,12 +170,20 @@ private impl GenericLexer
             let command = runeAt(line, first) == '@' ? first + 1 : first
             return at == command and
                    (matches(line, at, "::") or
-                    (Unicode.toLower(runeAt(line, at)) == 'r' and Unicode.toLower(runeAt(line, at + 1)) == 'e' and Unicode.toLower(runeAt(line, at + 2)) == 'm' and (at + 3 == line.length() or Unicode.isSpace(runeAt(line, at + 3)))))
+                    (Unicode.toLower(runeAt(line, at)) == 'r' and
+                     Unicode.toLower(runeAt(line, at + 1)) == 'e' and
+                     Unicode.toLower(runeAt(line, at + 2)) == 'm' and
+                     (at + 3 == line.length() or Unicode.isSpace(runeAt(line, at + 3)))))
         }
 
         return (value == '/' and .slashComment() and matches(line, at, "//")) or
-               (value == '-' and (.language == .Sql or .language == .Lua or .language == .Haskell) and matches(line, at, "--")) or
-               (value == ';' and (.language == .Assembly or .language == .Clojure or (.language == .Config and at == first))) or
+               (value == '-' and
+                (.language == .Sql or .language == .Lua or .language == .Haskell) and
+                matches(line, at, "--")) or
+               (value == ';' and
+                (.language == .Assembly or
+                 .language == .Clojure or
+                 (.language == .Config and at == first))) or
                (value == '%' and (.language == .Erlang or .language == .Matlab or .language == .Latex)) or
                (value == '!' and .language == .Fortran) or
                (value == '\'' and .language == .VisualBasic) or
@@ -715,7 +723,11 @@ private impl GenericLexer
             }
             else if value == '#' and
                     seek == firstCode and
-                    (.language == .C or .language == .Cpp or .language == .CSharp or .language == .Shader or .language == .ObjectiveC)
+                    (.language == .C or
+                     .language == .Cpp or
+                     .language == .CSharp or
+                     .language == .Shader or
+                     .language == .ObjectiveC)
             {
                 paint(line, seek, length, .Preprocessor)
                 break

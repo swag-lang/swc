@@ -245,13 +245,13 @@ SWC_TEST_END()
 // the branch of its left test, where those forms leave none.
 SWC_TEST_BEGIN(BranchSimplify_LeavesAndResultToItsOwnForms)
 {
-    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
-    constexpr MicroReg value = MicroReg::virtualIntReg(2);
-    constexpr MicroReg left  = MicroReg::virtualIntReg(3);
-    constexpr MicroReg right = MicroReg::virtualIntReg(4);
-    constexpr MicroReg flag  = MicroReg::virtualIntReg(5);
-    constexpr MicroReg acc   = MicroReg::virtualIntReg(6);
-    constexpr MicroReg temp  = MicroReg::virtualIntReg(7);
+    constexpr MicroReg  base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg  value = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  left  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg  right = MicroReg::virtualIntReg(4);
+    constexpr MicroReg  flag  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg  acc   = MicroReg::virtualIntReg(6);
+    constexpr MicroReg  temp  = MicroReg::virtualIntReg(7);
     MicroBuilder        builder(ctx);
     const MicroLabelRef join = builder.createLabel();
     const MicroLabelRef skip = builder.createLabel();
@@ -3961,10 +3961,10 @@ SWC_TEST_BEGIN(BranchSimplify_ThreadsCopiedZeroTestsAtTheirExactWidth)
                 builder.emitRet();
 
                 SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
-                const auto* jump     = builder.instructions().ptr(firstJump);
-                const auto* ops      = jump && jump->op == MicroInstrOpcode::JumpCond ? jump->ops(builder.operands()) : nullptr;
-                const bool  threaded = ops && ops[2].valueU64 == exit.get();
-                const bool widerCopy = mode == 1 && getNumBits(otherWidth) > getNumBits(width);
+                const auto* jump      = builder.instructions().ptr(firstJump);
+                const auto* ops       = jump && jump->op == MicroInstrOpcode::JumpCond ? jump->ops(builder.operands()) : nullptr;
+                const bool  threaded  = ops && ops[2].valueU64 == exit.get();
+                const bool  widerCopy = mode == 1 && getNumBits(otherWidth) > getNumBits(width);
                 if (threaded != (mode == 0 || mode == 8 || widerCopy))
                     return Result::Error;
             }

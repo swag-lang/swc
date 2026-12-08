@@ -75,7 +75,9 @@ private func cidFontSlot(page: *const Page, item: *const Item, fonts: *Array!{Ci
     let font = ref page.fonts[item.fontIndex]
     if not font.hasWritableCidProgram() or
        (not font.cidMap.isActive() and
-        (not font.identityHorizontal or font.unicode.isEmpty() or not needsCompositeEncoding(item.text.toString())))
+        (not font.identityHorizontal or
+         font.unicode.isEmpty() or
+         not needsCompositeEncoding(item.text.toString())))
     {
         return InvalidCidFont
     }

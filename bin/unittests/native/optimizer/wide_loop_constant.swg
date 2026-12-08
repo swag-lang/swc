@@ -27,10 +27,10 @@ func mixWide(values: [*] const u64, count: u64)->u64
     for i in count
     {
         var v = values[i]
-        v = v & 0xF0F0F0F0F0F0F0F0
-        v = v ^ 0x123456789ABCDEF0
-        v = v + #wrap 0x7FFFFFFF00000001
-        v = v | 0x8000000000000000
+        v   = v & 0xF0F0F0F0F0F0F0F0
+        v   = v ^ 0x123456789ABCDEF0
+        v   = v + #wrap 0x7FFFFFFF00000001
+        v   = v | 0x8000000000000000
         acc = acc + #wrap v
     }
 
@@ -49,7 +49,7 @@ func mixOnce(value: u64)->u64
 
 #test
 {
-    let text = [0x61_u8, 0x62, 0x63, 0xFF, 0x00, 0x80]
+    let text     = [0x61_u8, 0x62, 0x63, 0xFF, 0x00, 0x80]
     var expected = Offset
     expected = (expected ^ 0x61) * #wrap Prime
     expected = (expected ^ 0x62) * #wrap Prime
@@ -66,7 +66,7 @@ func mixOnce(value: u64)->u64
     Swag.require(fnv1a(ref text[0], 6) == all)
 
     let values = [0_u64, 0xFFFFFFFFFFFFFFFF, 0x0123456789ABCDEF, 1, 0x8000000000000000]
-    var sum = 0_u64
+    var sum    = 0_u64
     for i in values.count
     {
         sum = sum + #wrap mixOnce(values[i])

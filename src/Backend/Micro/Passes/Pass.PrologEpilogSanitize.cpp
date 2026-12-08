@@ -1432,10 +1432,10 @@ namespace
         if (storage.count() < 4)
             return false;
 
-        const MicroReg stackPointer = conv.stackPointer;
-        const uint64_t slotSize     = conv.stackSlotSize();
-        auto           body         = storage.view().begin();
-        const auto     bodyEnd      = storage.view().end();
+        const MicroReg      stackPointer = conv.stackPointer;
+        const uint64_t      slotSize     = conv.stackSlotSize();
+        auto                body         = storage.view().begin();
+        const auto          bodyEnd      = storage.view().end();
         const MicroInstrRef reserveRef   = body.current;
         uint64_t            reserveBytes = 0;
         if (!isStackAdjustWithOp(*body, body->ops(operands), stackPointer, MicroOp::Subtract, reserveBytes) || reserveBytes != slotSize)
@@ -1479,7 +1479,7 @@ namespace
 
             if (info.flags.has(MicroInstrFlagsE::IsCallInstruction))
             {
-                const MicroInstrRef releaseRef = storage.findNextInstructionRef(body.current);
+                const MicroInstrRef releaseRef  = storage.findNextInstructionRef(body.current);
                 uint64_t            callRelease = 0;
                 if (!isTailCallCandidate(context, conv, inst) || !releaseRef.isValid() ||
                     !isStackAdjustWithOp(*storage.ptr(releaseRef), storage.ptr(releaseRef)->ops(operands), stackPointer, MicroOp::Add, callRelease))
@@ -1536,12 +1536,11 @@ namespace
 
     // Reads the early exit that starts at `startRef`: work that needs neither the saved
     // registers nor the stack, then the exact epilogue of the entry prologue, then the return.
-    bool matchEarlyExit(const MicroPassContext& context, const CallConv& conv, MicroInstrRef startRef, std::span<const MicroInstrRef> pushes,
-                        const MicroInstrRef reserveRef, std::span<const MicroReg> saved, std::vector<MicroInstrRef>& outEpilogue)
+    bool matchEarlyExit(const MicroPassContext& context, const CallConv& conv, MicroInstrRef startRef, std::span<const MicroInstrRef> pushes, const MicroInstrRef reserveRef, std::span<const MicroReg> saved, std::vector<MicroInstrRef>& outEpilogue)
     {
-        auto&       storage  = *context.instructions;
-        auto&       operands = *context.operands;
-        MicroInstrRef ref    = startRef;
+        auto&         storage  = *context.instructions;
+        auto&         operands = *context.operands;
+        MicroInstrRef ref      = startRef;
         if (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Label)
             ref = storage.findNextInstructionRef(ref);
 
@@ -1552,8 +1551,8 @@ namespace
         outEpilogue.clear();
         for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
         {
-            const MicroInstr& inst = *storage.ptr(ref);
-            const auto*       ops  = inst.ops(operands);
+            const MicroInstr& inst         = *storage.ptr(ref);
+            const auto*       ops          = inst.ops(operands);
             uint64_t          releaseBytes = 0;
             if (reserveRef.isValid() && isStackAdjustWithOp(inst, ops, conv.stackPointer, MicroOp::Add, releaseBytes))
             {
@@ -1643,8 +1642,7 @@ namespace
     // writes: a plain copy that nothing after it in the test needs moves to that path, and any
     // other write goes to a scratch register the function never names, copied back after the
     // pushes. A call only clobbers the scratch register, which is dead by then.
-    bool planSavedRegisterWrites(const MicroPassContext& context, const CallConv& conv, std::span<const MicroInstrRef> testRefs, MicroInstrRef branchRef,
-                                 std::span<const MicroReg> written, std::vector<MicroInstrRef>& outSunkCopies, std::vector<SavedRegRename>& outRenames)
+    bool planSavedRegisterWrites(const MicroPassContext& context, const CallConv& conv, std::span<const MicroInstrRef> testRefs, MicroInstrRef branchRef, std::span<const MicroReg> written, std::vector<MicroInstrRef>& outSunkCopies, std::vector<SavedRegRename>& outRenames)
     {
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;
@@ -1904,7 +1902,7 @@ namespace
                 if (inst.op == MicroInstrOpcode::JumpCond)
                 {
                     const auto target = labelIndex.find(inst.ops(operands)[2].valueU64);
-                    closed = target != labelIndex.end() && target->second >= header->second && target->second <= branchIndex;
+                    closed            = target != labelIndex.end() && target->second >= header->second && target->second <= branchIndex;
                 }
                 else if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
                          info.flags.has(MicroInstrFlagsE::JumpInstruction))
@@ -1924,8 +1922,8 @@ namespace
                     (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B32) ||
                     ops[0].reg == conv.stackPointer || ops[0].reg == conv.framePointer)
                     continue;
-                const MicroReg dst = ops[0].reg;
-                const MicroReg src = ops[1].reg;
+                const MicroReg dst      = ops[0].reg;
+                const MicroReg src      = ops[1].reg;
                 bool           sinkable = true;
                 for (uint32_t index = header->second; index <= branchIndex && sinkable; ++index)
                 {

@@ -92,15 +92,15 @@ impl OwnsTree
 func callerReleasesView(tree: *OwnsTree)->s32
 {
     let view = unwrap tree.root     // swc-expected-note {{sema_note_borrow_taken_here}}
-    tree.release()                  // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return view.value               // swc-expected-note {{sema_note_borrow_read_here}}
+    tree.release()        // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return view.value     // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 func callerReleasesPlantedNode(tree: *OwnsTree)->s32
 {
-    let node = tree.plant(7)        // swc-expected-note {{sema_note_borrow_taken_here}}
-    tree.release()                  // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return node.value               // swc-expected-note {{sema_note_borrow_read_here}}
+    let node = tree.plant(7)     // swc-expected-note {{sema_note_borrow_taken_here}}
+    tree.release()               // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return node.value            // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 func callerReadsPlantedNode(tree: *OwnsTree)->s32
@@ -231,9 +231,9 @@ impl OwnsChain
 
 func callerClearsPushedLink(chain: *OwnsChain)->s32
 {
-    let link = chain.push(3)        // swc-expected-note {{sema_note_borrow_taken_here}}
-    chain.clear()                   // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return link.value               // swc-expected-note {{sema_note_borrow_read_here}}
+    let link = chain.push(3)     // swc-expected-note {{sema_note_borrow_taken_here}}
+    chain.clear()                // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return link.value            // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 func callerReadsPushedLink(chain: *OwnsChain)->s32
@@ -284,14 +284,13 @@ impl OwnsLender
 
 func lenderKeepsLocal(lender: *OwnsLender)
 {
-    var node: OwnsNode          // swc-expected-note {{sema_note_borrow_source_declared_here}}
-    lender.keep(ref node)       // swc-expected-error {{sanity_err_borrow_escape}}
+    var node: OwnsNode        // swc-expected-note {{sema_note_borrow_source_declared_here}}
+    lender.keep(ref node)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 var g_ownsChain:  OwnsChain
 var g_ownsTree:   OwnsTree
 var g_ownsParent: OwnsTree
-
 
 // An owned block of words: a pointer to it is a view of the owner. It survives a write of
 // one word and ends where the owner releases the block or moves it to grow.
@@ -370,15 +369,15 @@ func wordsSurviveWrite(owner: *OwnsWords)->u32
 func wordsReadAfterRelease(owner: *OwnsWords)->u32
 {
     let words = unwrap owner.words     // swc-expected-note {{sema_note_borrow_taken_here}}
-    owner.release()                    // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return words[0]                    // swc-expected-note {{sema_note_borrow_read_here}}
+    owner.release()     // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return words[0]     // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 func wordsReadAfterGrow(owner: *OwnsWords)->u32
 {
     let words = unwrap owner.words     // swc-expected-note {{sema_note_borrow_taken_here}}
-    owner.grow(64)                     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return words[0]                    // swc-expected-note {{sema_note_borrow_read_here}}
+    owner.grow(64)      // swc-expected-error {{sanity_err_borrow_invalidated}}
+    return words[0]     // swc-expected-note {{sema_note_borrow_read_here}}
 }
 
 #test

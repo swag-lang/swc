@@ -1259,6 +1259,50 @@ bool MicroEmitPass::usesUpperVectorState(const MicroPassContext& context)
     return false;
 }
 
+namespace
+{
+    // A jump to a bare return returns instead: `sete al ; jmp L ... L: ret` becomes
+    // `sete al ; ret`, one instruction less on that path and a byte shorter. The return runs in
+    // the frame state the jump had, so the unwind description of the path is the same.
+    bool returnInsteadOfJumpingToReturn(const MicroPassContext& context)
+    {
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+
+        std::unordered_map<uint64_t, MicroInstrRef> labels;
+        for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
+        {
+            if (it->op == MicroInstrOpcode::Label)
+                labels.emplace(it->ops(operands)[0].valueU64, it.current);
+        }
+
+        std::vector<MicroInstrRef> jumps;
+        for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
+        {
+            if (it->op != MicroInstrOpcode::JumpCond || it->ops(operands)[0].cpuCond != MicroCond::Unconditional)
+                continue;
+            const auto label = labels.find(it->ops(operands)[2].valueU64);
+            if (label == labels.end())
+                continue;
+            MicroInstrRef ref = storage.findNextInstructionRef(label->second);
+            while (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Label)
+                ref = storage.findNextInstructionRef(ref);
+            if (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Ret)
+                jumps.push_back(it.current);
+        }
+        if (jumps.empty())
+            return false;
+
+        for (const MicroInstrRef jumpRef : jumps)
+        {
+            storage.insertDerivedBefore(operands, jumpRef, MicroInstrOpcode::Ret, std::span<const MicroInstrOperand>{});
+            storage.erase(jumpRef);
+        }
+        context.builder->invalidateControlFlowGraph();
+        return true;
+    }
+}
+
 Result MicroEmitPass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.encoder);
@@ -1271,6 +1315,8 @@ Result MicroEmitPass::run(MicroPassContext& context)
     nextShortJumpEpoch();
     pinnedAlignment_ = 0;
     (context.builder)->pruneDeadRelocations();
+    if (context.builder->backendBuildCfg().optimizes() && returnInsteadOfJumpingToReturn(context))
+        context.passChanged = true;
 
     if (slots_.size() < context.instructions->slotCount())
         slots_.resize(context.instructions->slotCount());

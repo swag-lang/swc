@@ -274,6 +274,46 @@ SWC_TEST_BEGIN(MicroEmit_CompilerSegmentRelocationDropsRuntimeSymbol)
 }
 SWC_TEST_END()
 
+// A jump to a bare return becomes the return itself: the optimized emission of
+// `cmp ; jb other ; nop ; jmp done ; other: nop ; done: ret` holds two returns and no jump.
+SWC_TEST_BEGIN(MicroEmit_JumpToBareReturnReturns)
+{
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend backend{};
+    backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+    builder.setBackendBuildCfg(backend);
+    const MicroLabelRef other = builder.createLabel();
+    const MicroLabelRef done  = builder.createLabel();
+    builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, other);
+    builder.emitNop();
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+    builder.placeLabel(other);
+    builder.emitNop();
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    MicroEmitPass    emitPass;
+    MicroPassManager passes;
+    passes.addStartPass(emitPass);
+    X64Encoder       encoder(ctx);
+    MicroPassContext passContext;
+    SWC_RESULT(builder.runPasses(passes, &encoder, passContext));
+
+    uint32_t returns = 0;
+    for (uint32_t index = 0; index < encoder.size(); ++index)
+    {
+        const uint8_t byte = encoder.byteAt(index);
+        if (byte == 0xEB || byte == 0xE9)
+            return Result::Error;
+        returns += byte == K_RET;
+    }
+    if (returns != 2)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroEmit_LoopBranchGroupAvoidsBoundary)
 {
     EmittedLoop loop;

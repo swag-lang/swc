@@ -416,6 +416,13 @@ impl Decoder
     private mtd collocatedMotion(collocated: *Frame, x, y: s32, list: u32, refIdx: s32)->TemporalMotion
     {
         var result: #returntype
+
+        // The collocated picture stores the motion of a row before it publishes that row.
+        if .rowFiltering
+        {
+            collocated.waitLines(Math.min(y, cast(s32, collocated.height) - 1))
+        }
+
         let column = collocated.colMotionAt(x, y)
         if not column.predFlags
         {

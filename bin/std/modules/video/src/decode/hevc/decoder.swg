@@ -104,9 +104,20 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
-    monochromeStillOnly: bool     // HEIF items accept monochrome as an independently coded still.
-    lumaOnly: bool     // An independently coded opacity item only needs its luma samples.
-    allowIdentityMatrix: bool     // The HEIF output can interpret GBR planes without YCbCr conversion.
+
+    // Set by a stream that decodes several pictures at once. A picture then filters and
+    // publishes its rows as it decodes them, and the pictures that predict from it wait for
+    // the rows they read rather than for the whole picture.
+    publishRowProgress:  bool
+    rowFiltering:        bool         // The open picture is being filtered row by row.
+    filteredRows:        u32          // Coding tree block rows deblocked so far.
+    offsetRows:          u32          // Coding tree block rows whose sample offsets are applied.
+    extendedLines:       u32          // Luma lines whose side padding is written.
+    collocatedRows:      u32          // Rows of the collocated motion grid stored so far.
+    offsetRowActive:     [3] bool     // Whether the last row applied offsets to each component.
+    monochromeStillOnly: bool         // HEIF items accept monochrome as an independently coded still.
+    lumaOnly:            bool         // An independently coded opacity item only needs its luma samples.
+    allowIdentityMatrix: bool         // The HEIF output can interpret GBR planes without YCbCr conversion.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  maybe [*] Decoder
@@ -493,21 +504,34 @@ impl Decoder
             return false
         }
 
-        let currentZ   = .zScan[.blockIndex(xCurr, yCurr)]
-        let neighbourZ = .zScan[.blockIndex(xNb, yNb)]
-        if neighbourZ > currentZ
+        // The z-order grows with each coordinate, so a neighbour above or to the left, or both,
+        // always comes first: only one above and to the right, or below and to the left, asks.
+        if xNb > xCurr or yNb > yCurr
+        {
+            let currentZ   = .zScan[.blockIndex(xCurr, yCurr)]
+            let neighbourZ = .zScan[.blockIndex(xNb, yNb)]
+            if neighbourZ > currentZ
+            {
+                return false
+            }
+        }
+
+        // Most neighbours lie in the coding tree block of the current position, which is in one
+        // tile and one slice.
+        if (cast(u32, (xCurr ^ xNb) | (yCurr ^ yNb)) >> sps.ctbLog2Size) == 0
+        {
+            return true
+        }
+
+        let currentRs   = .ctbAddressRs(xCurr, yCurr)
+        let neighbourRs = .ctbAddressRs(xNb, yNb)
+
+        if .tileId[.ctbRsToTs[currentRs]] != .tileId[.ctbRsToTs[neighbourRs]]
         {
             return false
         }
 
-        let currentCtb   = .ctbRsToTs[.ctbAddressRs(xCurr, yCurr)]
-        let neighbourCtb = .ctbRsToTs[.ctbAddressRs(xNb, yNb)]
-        if .tileId[currentCtb] != .tileId[neighbourCtb]
-        {
-            return false
-        }
-
-        return .ctbSliceAddr[.ctbAddressRs(xCurr, yCurr)] == .ctbSliceAddr[.ctbAddressRs(xNb, yNb)]
+        return .ctbSliceAddr[currentRs] == .ctbSliceAddr[neighbourRs]
     }
 
     // Reports whether the block covering `(xNb, yNb)` may be predicted from and is not intra,

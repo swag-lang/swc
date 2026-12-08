@@ -319,6 +319,35 @@ ms with a maximum per-sample difference of one level.
   The current integration uses 1.44% less CPU in seven High brackets,
   with six wins and 3.86% A/A drift. Swag and FFmpeg 9.1 take
   6.637 and 4.674 ms CPU per picture on this run.
+- Landed: the CAVLC residual reader keeps its bit position in a local and writes it back once
+  per block, reads the trailing-one signs from one lookahead, and `BitReader.ue` decodes a
+  code of up to 49 bits from one word. On a 60-picture 1080p Baseline clip under callgrind
+  with Release 1186 on Linux, instructions fall from 8.781 to 8.442 billion (3.9%) with the
+  same planes; High CABAC is unchanged. One-core time is about 16 ms per picture against
+  10.4 ms for FFmpeg 6.1, and the remaining profile is flat: CAVLC residuals 12%, edge
+  strengths 5%, deblocking 4%, chroma interpolation 4%.
+- Landed: a single-slice picture decoded beside other pictures publishes its metadata row
+  by row and a B slice waits for the co-located row it reads, as multi-slice pictures did;
+  the stream runs two frame lanes more than the job workers. Before, three lanes on four
+  cores were busy half the time on a stream with three B pictures between P pictures,
+  because each B picture waited for the whole P picture after it. On four cores with
+  Release 1186 on Linux, 1080p High goes from 15.6 to about 6.0 ms per picture, Main CAVLC
+  with B pictures from 12.5 to 5.5, Baseline from 8.3 to 4.6 and High without B pictures
+  from 12.1 to 7.9, with the same planes. FFmpeg 6.1 with its default threads takes about
+  5.3, 4.4, 3.7 and 6.6 ms on the same clips.
+- Landed: a two-processor host, whose pool holds one job worker, runs four frame lanes for
+  H.264 and H.265 instead of one. On two processors with Release 1186 on Linux, 1080p High
+  goes from 16.4 to 8.8 ms per picture, Baseline from 14.9 to 8.3 and H.265 Main from 34.8
+  to 20.0, with the same planes. A larger host capped to one job worker keeps one lane.
+- Landed: a macroblock publishes how finely its motion regions cut it, and an inner edge
+  whose two sides lie in one region takes its strengths from the coded flags alone; a
+  partition four or two blocks wide stores its grid rows with packed writes. With Release
+  1186 on Linux, one-lane instructions fall 5.6% on 1080p Baseline and 1.8% on High with
+  the same planes; the strength pass falls from 715 to 306 million instructions.
+- Measurement: this host has no hardware counters and its timings drift by 5 to 10%, so
+  compare `valgrind --tool=callgrind --dump-instr=yes` instruction counts per function, and
+  confirm with the minimum of five interleaved runs. The decoder runs near 10 instructions
+  per nanosecond there, so a count that falls shows on the clock, except in CABAC.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -526,6 +555,47 @@ ms with a maximum per-sample difference of one level.
   CPU respectively. All 78 pictures match FFmpeg 9.1 in native 10-bit and packed 8-bit
   output. On the full 4K camera decode, five one-worker brackets show +2.51% elapsed,
   with one win and 2.15% same-binary drift. The candidate stays experimental.
+- Landed: `isAvailable` answers a neighbour in the current coding tree block without the
+  tile and slice lookups. Its share of a 1080p Main profile falls from 4.3% to 3.1%, and
+  with the one-word `BitReader.ue` callgrind counts 17.135 instead of 17.495 billion
+  instructions for 60 pictures (2.1%), with the same Main and Main10 planes.
+- Experiment: keeping the CABAC offset and range in locals across the significance and
+  greater-than-one bins of a sub-block, inline or in a separate function, lowers the
+  instruction count but raises the sampled share of residual parsing from 14.8% to 16.4%.
+  Reject it. Interpolation is about 24% of that profile and works on 16-bit samples even
+  for 8-bit streams, which halves the samples per 128-bit vector against a byte-lane filter.
+- Landed: a stream with several frame lanes decodes each picture on its lane, deblocks a
+  coding tree block row once the row below is decoded, applies its sample offsets one row
+  later from retained deblocked lines, and publishes the rows as they become final. Inter
+  prediction and collocated motion wait for the rows they read, where every picture used
+  to wait for its whole references, filters included. Wavefront pictures decode the same
+  way in such a stream, and the stream runs two lanes more than the job workers. On four
+  cores with Release 1186 on Linux, 1080p Main without wavefront rows goes from 9.0 to
+  4.8 ms per picture and three wavefront clips from 5.9, 12.1 and 11.9 to 4.7, 10.3 and
+  9.9 ms, with the same planes on these and on thirteen encoder variants. FFmpeg 6.1 takes
+  3.3, 3.2, 7.0 and 7.7 ms; serial time is 1.3 times FFmpeg's and unchanged.
+- Experiment: letting the frame thread decode wavefront rows beside the scheduler's
+  workers, taking queued rows back from the scheduler, and waking a waiting row every four
+  blocks instead of every block changes 1080p wavefront time by -5% on one clip and by
+  nothing on another, within run noise. Reject it.
+- Landed: interpolation and prediction rounding walk rows with pointers and handle the
+  columns past the packed groups in one call per block; the deblocking scan tests edge
+  flags inline; the coefficient walk derives its escape positions before it starts; block
+  grids fill with one store per row; `isAvailable` reads the z-scan only for a neighbour
+  below-left or above-right. A scalar tail or a call inside a row loop, even one never
+  taken, costs every row its address arithmetic and saved registers: rows there are one or
+  two packed groups long. With Release 1186 on Linux, one-lane instructions fall 10.8% on
+  1080p Main with the same planes, and time falls 5 to 12% on one lane and 7 to 12% on four
+  cores. The out-of-line significance run was measured again: 0.6% fewer instructions and
+  1 to 3% more time, so it stays rejected.
+- Landed: 8-bit rows filter horizontally in byte lanes, and luma columns filter vertically
+  one row parity at a time so three of the four interleaved row pairs stay in registers;
+  8-bit reference rows are narrowed two at a time into byte pairs. A strip that keeps both
+  parities at once needs more than sixteen vector registers and gains nothing. One-lane
+  instructions on 1080p Main are now 13.7% below the starting point, and the vertical change
+  alone takes 2 to 5% off one-lane time. FFmpeg runs the same clip in 8.7 billion
+  instructions against 14.0: what remains is sixteen-bit planes and 128-bit vectors
+  (compiler.codegen.019), and per-block entry cost on streams of 8×8 blocks.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -1178,6 +1248,12 @@ ms with a maximum per-sample difference of one level.
   of -1.2% and the dense two- and four-worker changes are within same-binary variation.
   All five fixtures match FFmpeg and libvpx byte for byte with unchanged padded planes.
   Native Release validation passes at one, two and four verified workers.
+- Landed: the key-picture coefficient reader keeps the range decoder state in locals for a
+  whole transform block, addresses the probabilities of a band and context by one pointer,
+  decodes magnitudes 2 to 4 inline and leaves larger categories to one function. On twelve
+  1080p key pictures callgrind counts 7.127 instead of 7.484 billion instructions (4.8%)
+  with the same planes; one-core time is 100 to 105 ms per picture against 92 to 95 ms for
+  FFmpeg 6.1. Coefficient reading remains 52% of the profile.
 - Next: adapt coefficients in nonparallel refreshing lossless inter pictures,
   retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane

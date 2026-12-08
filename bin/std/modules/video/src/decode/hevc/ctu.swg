@@ -925,16 +925,43 @@ impl Decoder
     }
 
     // Writes one value over every four-sample block a square region covers.
+    //
+    // A region is a power of two blocks wide, so a row is one store of that width up to eight
+    // blocks and whole words past it.
     private mtd fillBlocks(grid: [*] u8, x0, y0, size: s32, value: u8)
     {
-        let blocks = cast(u32, size) >> MinBlockLog2
-        let origin = .blockIndex(x0, y0)
-        for row in blocks
+        let blocks  = cast(u32, size) >> MinBlockLog2
+        let stride  = cast(u64, .gridWidth)
+        let pattern = cast(u64, value) * 0x0101010101010101
+        var line    = grid + .blockIndex(x0, y0)
+        switch blocks
         {
-            let line = origin + cast(u64, row) * cast(u64, .gridWidth)
-            for column in blocks
+        case 1:
+            line[0] = value
+
+        case 2:
+            for 2
             {
-                grid[line + cast(u64, column)] = value
+                cast([*] u16, line)[0] = cast #wrap(u16, pattern)
+                line += stride
+            }
+
+        case 4:
+            for 4
+            {
+                cast([*] u32, line)[0] = cast #wrap(u32, pattern)
+                line += stride
+            }
+
+        default:
+            for blocks
+            {
+                for word in cast(u64, blocks >> 3)
+                {
+                    cast([*] u64, line)[word] = pattern
+                }
+
+                line += stride
             }
         }
     }

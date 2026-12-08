@@ -195,7 +195,12 @@ impl Decoder
         var reader: BitReader
         reader.bitPos    = .preparedHeaderBit
         .preparedPicture = false
-        try .awaitReferencePictures()
+        .rowFiltering    = .publishRowProgress and not .activePps!.tilesEnabled
+        if not .rowFiltering
+        {
+            try .awaitReferencePictures()
+        }
+
         try .decodeSliceData(ref reader, .preparedBody.toSlice(), unwrap .activeSps, unwrap .activePps)
         return try .finishPicture()
     }
@@ -277,6 +282,13 @@ impl Decoder
         try .holdReference(frame, .ShortTerm)
         .current = frame
 
+        .rowFiltering    = false
+        .filteredRows    = 0
+        .offsetRows      = 0
+        .extendedLines   = 0
+        .collocatedRows  = 0
+        .offsetRowActive = [false, false, false]
+
         .sliceParams.clear()
         .sliceIndex   = 0
         .sliceAddrRs  = 0
@@ -321,15 +333,79 @@ impl Decoder
             return null
         }
 
-        .deblockPicture()
-        .applySampleAdaptiveOffset()
-        .storeCollocatedMotion()
+        if .rowFiltering
+        {
+            // The rows were predicted from reference rows as those became final. What became of
+            // each reference as a whole is checked here, before this picture says it is complete.
+            defer .rowFiltering = false
+            try .awaitReferencePictures()
+            .storeCollocatedMotion()
+            .advanceRowFilters(.activeSps!.heightInCtbs, final: true)
+            frame.extendRows(.extendedLines, frame.height)
+        }
+        else
+        {
+            .deblockPicture()
+            .applySampleAdaptiveOffset()
+            .storeCollocatedMotion()
+            frame.extendRows(0, frame.height)
+        }
 
-        frame.extendRows(0, frame.height)
         frame.extendBorders()
         frame.publishProgress(frame.progressComplete())
         .current = null
         return frame
+    }
+
+    // Takes note that the first `decodedRows` coding tree block rows are decoded: stores their
+    // collocated motion, filters the rows that no later block predicts from, and publishes them.
+    private mtd completeDecodedRows(decodedRows: u32)
+    {
+        let sps   = unwrap .activeSps
+        let frame = unwrap .current
+        let lines = Math.min(decodedRows << sps.ctbLog2Size, sps.height)
+        .storeCollocatedMotion(Math.min((lines + (1 << ColMotionLog2) - 1) >> ColMotionLog2, frame.colHeight))
+        .advanceRowFilters(decodedRows, final: false)
+    }
+
+    // Filters every row that `decodedRows` decoded rows make final, clauses 8.7.2 and 8.7.3.
+    //
+    // Intra prediction reads the unfiltered row above, so a row is deblocked once the row below
+    // it is decoded. The offset pass reads one deblocked line of the row below, whose top edge is
+    // filtered with that row, so it runs one row further behind. The order every sample sees is
+    // the order of the whole picture: vertical edges, horizontal edges, offsets.
+    private mtd advanceRowFilters(decodedRows: u32, final: bool)
+    {
+        let sps        = unwrap .activeSps
+        let frame      = unwrap .current
+        let deblockEnd = final ? decodedRows : Math.max(decodedRows, 1) - 1
+        while .filteredRows < deblockEnd
+        {
+            .deblockCtbRow(.filteredRows)
+            .filteredRows += 1
+        }
+
+        let offsetEnd = final ? decodedRows : Math.max(.filteredRows, 1) - 1
+        while .offsetRows < offsetEnd
+        {
+            .applySaoCtbRow(.offsetRows)
+            .offsetRows += 1
+        }
+
+        let lines = Math.min(.offsetRows << sps.ctbLog2Size, sps.height)
+        if final or Frame.progressOfLines(lines) <= Frame.progressOfLines(.extendedLines)
+        {
+            return
+        }
+
+        frame.extendRows(.extendedLines, lines)
+        if not .extendedLines
+        {
+            frame.extendTopBorder()
+        }
+
+        .extendedLines = lines
+        frame.publishProgress(Frame.progressOfLines(lines))
     }
 
     // Finishes a still that neither publishes reference padding nor exports collocated motion.
@@ -353,12 +429,16 @@ impl Decoder
     }
 
     // Copies the motion of the finished picture into the grid later pictures read, clause 8.5.3.2.8.
-    private mtd storeCollocatedMotion()
+    //
+    // Rows up to `endRow` of that grid are stored, starting after the ones already there.
+    private mtd storeCollocatedMotion(endRow: u32 = Swag.U32.Max)
     {
         let frame = unwrap .current
         let step  = 1_u32 << (ColMotionLog2 - MinBlockLog2)
+        let first = .collocatedRows
+        .collocatedRows = Math.max(first, Math.min(endRow, frame.colHeight))
 
-        for row in frame.colHeight
+        for row in first until .collocatedRows
         {
             for column in frame.colWidth
             {
@@ -434,6 +514,7 @@ impl Decoder
            sps.widthInCtbs >= 2 and
            bounds.count == cast(u64, sps.heightInCtbs) + 1 and
            .allowWavefrontWorkers and
+           not .rowFiltering and
            Swag.workerCount() > 1
         {
             try .decodeWavefrontRows(ref bounds, sps)
@@ -500,6 +581,11 @@ impl Decoder
             }
 
             .ctbAddrTs += 1
+            if .rowFiltering and .ctbAddrTs % sps.widthInCtbs == 0
+            {
+                .completeDecodedRows(.ctbAddrTs / sps.widthInCtbs)
+            }
+
             if .ctbAddrTs < sps.sizeInCtbs
             {
                 .claimCodingTreeBlock()

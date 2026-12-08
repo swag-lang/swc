@@ -137,7 +137,9 @@ impl Decoder
         let lastScanPos  = cast(u32, ScanIndex[2, scanIdx, (lastY & 3) * 4 + (lastX & 3)])
 
         var codedSubBlock: [64] bool
-        var maxX, maxY = 0_u32
+
+        // Which columns and which rows hold a coefficient, for the extent the transform reads.
+        var columns, rows = 0_u32
 
         // The greater-than-one context set carries over between the sub-blocks of one block,
         // clause 9.3.4.2.6.
@@ -279,12 +281,32 @@ impl Decoder
             var signIndex  = significantCount - (signHidden ? 1_u32 : 0_u32)
             let signs      = .cabac.bypassBits(signIndex)
 
+            // Only a coefficient whose flags reach their ceiling carries a remaining magnitude:
+            // one past the eighth, one greater than one, or the first of those when it is also
+            // greater than two. Knowing them up front leaves the walk below two bit tests.
+            let greater2Bit = greater2 ? firstGreater1 : 0_u32
+            var flagged     = significant
+            if significantCount > 8
+            {
+                flagged = 0
+                var rest = significant
+                for 8
+                {
+                    let bit = 1_u32 << (31 - Swag.leadingZeros(rest))
+                    rest    ^= bit
+                    flagged |= bit
+                }
+            }
+
+            let escapes = (significant & ~flagged) | (greater1 & ~firstGreater1) | greater2Bit
+
             // Decode the remaining magnitudes and write only the significant positions.
-            var numSigCoeff    = 0_u32
-            var sumAbsLevel    = 0_u32
+            var sumAbsLevel    = significantCount + Swag.countOnes(greater1) + (greater2 ? 1_u32 : 0_u32)
             var riceParam      = 0_u32
             var lastAbsLevel   = 0_u32
             var firstRemaining = true
+            let positionsX     = cast([*] const u8, ref ScanX[2, scanIdx, 0])
+            let positionsY     = cast([*] const u8, ref ScanY[2, scanIdx, 0])
 
             pending = significant
             while pending
@@ -293,30 +315,8 @@ impl Decoder
                 let bit     = 1_u32 << scanPos
                 pending ^= bit
 
-                let isFirstGreater1 = bit == firstGreater1
-                var baseLevel       = 1_u32
-                if greater1 & bit
-                {
-                    baseLevel += 1
-                }
-
-                if isFirstGreater1 and greater2
-                {
-                    baseLevel += 1
-                }
-
-                var threshold = 1_u32
-                if numSigCoeff < 8
-                {
-                    threshold = 2
-                    if isFirstGreater1
-                    {
-                        threshold = 3
-                    }
-                }
-
-                var level = baseLevel
-                if baseLevel == threshold
+                var level = 1 + ((greater1 >> scanPos) & 1) + ((greater2Bit >> scanPos) & 1)
+                if escapes & bit
                 {
                     if not firstRemaining
                     {
@@ -324,14 +324,10 @@ impl Decoder
                     }
 
                     let remaining = .readCoeffAbsLevelRemaining(riceParam)
-                    level          = baseLevel + remaining
+                    level          += remaining
+                    sumAbsLevel    += remaining
                     lastAbsLevel   = level
                     firstRemaining = false
-                }
-
-                if signHidden
-                {
-                    sumAbsLevel += level
                 }
 
                 var sign = false
@@ -345,15 +341,14 @@ impl Decoder
                     sign      = ((signs >> signIndex) & 1) != 0
                 }
 
-                let xC    = (xS << 2) + cast(u32, ScanX[2, scanIdx, scanPos])
-                let yC    = (yS << 2) + cast(u32, ScanY[2, scanIdx, scanPos])
-                let value = cast(s32, Math.min(level, 32767_u32))
+                let xC      = (xS << 2) + cast(u32, positionsX[scanPos])
+                let yC      = (yS << 2) + cast(u32, positionsY[scanPos])
+                let value   = cast(s32, Math.min(level, 32767_u32))
+                let rowBits = 1_u32 << yC
                 .coefficients[yC * size + xC] = cast(s16, (sign ? -value : value))
-                .coefficientRows[xC] |= 1_u32 << yC
-                .coefficientColumns  |= 1_u32 << xC
-                maxX                 = Math.max(maxX, xC)
-                maxY                 = Math.max(maxY, yC)
-                numSigCoeff          += 1
+                .coefficientRows[xC] |= rowBits
+                rows    |= rowBits
+                columns |= 1_u32 << xC
             }
 
             subBlock -= 1
@@ -364,8 +359,9 @@ impl Decoder
             fail InvalidFormatError{"HEVC residual data runs past the end of its slice segment"}
         }
 
-        result.lastX = maxX
-        result.lastY = maxY
+        .coefficientColumns = columns
+        result.lastX        = columns ? 31 - Swag.leadingZeros(columns) : 0
+        result.lastY        = rows ? 31 - Swag.leadingZeros(rows) : 0
         return result
     }
 

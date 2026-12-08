@@ -493,28 +493,48 @@ impl Slice
         let flags = dec.directFlags.storage()
         let width = cast(u64, w4)
         var index = cast(u64, ((mb.mbY * 4 + y4) * cast(s32, gw) + mb.mbX * 4 + x4))
-        for cast(u64, h4)
+        if width == 4
         {
-            let context = index & dec.motionContextMask
-            for column in width
+            // A full row is two stores of a record pair and one of four difference pairs.
+            let pair = Simd.splat(entry)
+            let quad = Simd.splat(diff)
+            for cast(u64, h4)
             {
-                grid[context + column]  = entry
-                diffs[context + column] = diff
-            }
-
-            if width == 4
-            {
+                let context = index & dec.motionContextMask
+                Simd.store(grid + context, pair)
+                Simd.store(grid + context + 2, pair)
+                Simd.store(diffs + context, quad)
                 cast([*] u32, (flags + context))[0] = cast(u32, flag) * 0x01010101
+                index += gw
             }
-            else
+        }
+        else if width == 2
+        {
+            let pair  = Simd.splat(entry)
+            let twice = cast(u64, diff) | (cast(u64, diff) << 32)
+            for cast(u64, h4)
             {
+                let context = index & dec.motionContextMask
+                Simd.store(grid + context, pair)
+                cast([*] u64, (diffs + context))[0] = twice
+                cast([*] u16, (flags + context))[0] = cast(u16, flag) * 0x0101
+                index += gw
+            }
+        }
+        else
+        {
+            for cast(u64, h4)
+            {
+                let context = index & dec.motionContextMask
                 for column in width
                 {
+                    grid[context + column]  = entry
+                    diffs[context + column] = diff
                     flags[context + column] = flag
                 }
-            }
 
-            index += gw
+                index += gw
+            }
         }
 
         let rowMask = ((1_u32 << cast(u32, w4)) - 1) << cast(u32, x4)
@@ -2232,6 +2252,34 @@ impl Slice
     mtd const bSubIndex(mb: *Mb, quad: s32)->u64 => cast(u64, mb.subType[quad])
 
     // Writes the completed macroblock's summary for its neighbors and the filter.
+    // Classifies how finely the motion regions cut an inter macroblock.
+    //
+    // The regions tile the macroblock, so none narrower or shorter than eight samples means
+    // every quadrant lies inside one of them.
+    mtd innerMotionOf(mb: *Mb)->u8
+    {
+        if mb.class != MbClassInter
+        {
+            return InnerMotionBlock
+        }
+
+        if mb.jobCount == 1
+        {
+            return InnerMotionWhole
+        }
+
+        for index in mb.jobCount
+        {
+            let job = .jobAt(mb, index)
+            if job.width < 8 or job.height < 8
+            {
+                return InnerMotionBlock
+            }
+        }
+
+        return InnerMotionQuadrant
+    }
+
     mtd bookkeepMb(mb: *Mb)
     {
         let dec  = unwrap .dec
@@ -2249,6 +2297,7 @@ impl Slice
         info.alphaOffset  = cast(s8, .header.alphaOffset)
         info.betaOffset   = cast(s8, .header.betaOffset)
         info.uniform      = mb.class == MbClassInter and mb.jobCount == 1 and mb.cbpLuma == 0
+        info.innerMotion  = .innerMotionOf(mb)
 
         if mb.skipped and .header.type == SliceTypeP
         {

@@ -14,6 +14,16 @@ const PictureMpeg4     = 2_u32
 const PictureRealVideo = 3_u32
 const PictureVp8       = 4_u32
 
+// Returns how many processors frame threads may keep busy.
+//
+// Frame threads run outside the job pool, so the count follows the job workers, except on a
+// two-processor host: its pool holds one worker, and two frame threads still run side by side.
+func frameThreadProcessors()->u32
+{
+    let workers = Swag.workerCount()
+    return workers == 1 and Hardware.processorCount() == 2 ? 2 : workers
+}
+
 // Converts a codec pixel aspect ratio to display dimensions, returning zero dimensions for
 // square pixels so callers can preserve the StreamInfo convention.
 func pictureDisplaySize(width, height: s32, aspectWidth, aspectHeight: u32)->{ width, height: s32 }

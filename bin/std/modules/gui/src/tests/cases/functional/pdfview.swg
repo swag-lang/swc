@@ -194,6 +194,48 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(width >= view.effectiveZoom())
 }
 
+// Page marks that cross the paper edge stay inside it when drawn as vectors at low zoom.
+#test
+{
+    let fileName = Testing.tempFilePath("gui-pdfview-page-clip-", ".pdf")
+    defer discard catch File.delete(fileName)
+
+    var path: LinePathList
+    with let outline = path.newPath()
+    {
+        .start(1000, 640)
+        .lineTo(1400, 640)
+        .lineTo(1400, 1040)
+        .lineTo(1000, 1040)
+        .close()
+    }
+
+    var document = Document.create()
+    var page     = Page.create(1200, 840)
+    page.addPath(path, fillColor: Color.fromArgb(Argb.Red))
+    document.addPage(#move page)
+    expect document.save(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 480)
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 480)
+    view.applyLayout()
+    expect view.open(fileName)
+    view.setZoom(PdfView.ActualSizeZoom * 0.32)
+    settlePdfView(ref host, view)
+
+    let frame  = host.render()
+    let paper  = view.pageRect(0)
+    let origin = view.documentOrigin()
+    let corner = view.canvas.localToSurface(Math.Point{origin.x + paper.x + paper.width, origin.y + paper.y + paper.height})
+    let x      = cast(s32, corner.x)
+    let y      = cast(s32, corner.y)
+    Swag.require(frame.pixelColor(x - 8, y - 8).argb == Argb.Red)
+    Swag.require(frame.pixelColor(x + 8, y - 8).argb != Argb.Red)
+    Swag.require(frame.pixelColor(x - 8, y + 8).argb != Argb.Red)
+}
+
 // Magnified pages keep their visible tiles across a scroll, including a tile boundary at HiDPI.
 #test
 {
@@ -226,6 +268,12 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     let handle = tile.texture.handle
     Swag.require(entry.tiles.count() >= 2)
     Swag.require(entry.textures[0].isValid() and not entry.textures[1].isValid())
+    Swag.require(entry.paintIndex.isAvailable())
+    var leftTile = entry.paintIndex.selection(0, 0)
+    Swag.require(leftTile.count() == 1 and leftTile.take().textureSlot == 0)
+    var rightTile = entry.paintIndex.selection(3, 1)
+    Swag.require(rightTile.count() == 2)
+    Swag.require(rightTile.take().textureSlot == 0 and rightTile.take().textureSlot == 1)
     for x in 140_s32 until 800_s32
     {
         Swag.require(frame.pixelColor(x, 160).argb == Argb.Red)

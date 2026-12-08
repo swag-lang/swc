@@ -15,6 +15,9 @@ using Core, Core.Errors, Core.Math, Pixel
 // replicated. Longer excursions clamp through the bounded fallback of the interpolator.
 const FramePadding = 80_u32
 
+// Samples kept after the last row of a plane for loads that run past it.
+const PlaneSlack = 16_u64
+
 // The granularity the standard stores collocated motion at, clause 8.5.3.2.8.
 //
 // Temporal prediction rounds the collocated position down to a sixteen-sample grid, so a picture
@@ -92,6 +95,9 @@ struct Frame
     colHeight: u32
 }
 
+// Reference progress is counted in rows of this many luma lines, whatever the coding tree block.
+const ProgressRowLog2 = 6_u32
+
 impl Frame
 {
     // Allocates or reuses storage for a picture of the sequence `sps` describes.
@@ -120,20 +126,25 @@ impl Frame
         .strideLuma   = cast(u64, (.width + FramePadding * 2))
         .strideChroma = cast(u64, (.chromaWidth + FramePadding * 2))
 
+        // The packed interpolation loads read a few samples past the window they filter, which
+        // at the last padded row is past the plane: the storage keeps a slack the count excludes.
         let lumaSize   = .strideLuma * cast(u64, (.height + FramePadding * 2))
         let chromaSize = monochrome ? 0 : .strideChroma * cast(u64, (.chromaHeight + FramePadding * 2))
         if .luma.count != lumaSize
         {
+            .luma.reserve(lumaSize + PlaneSlack)
             .luma.resize(lumaSize)
         }
 
         if .chromaB.count != chromaSize
         {
+            .chromaB.reserve(chromaSize + PlaneSlack)
             .chromaB.resize(chromaSize)
         }
 
         if .chromaR.count != chromaSize
         {
+            .chromaR.reserve(chromaSize + PlaneSlack)
             .chromaR.resize(chromaSize)
         }
 
@@ -183,6 +194,10 @@ impl Frame
     #[Swag.Inline]
     mtd const progressComplete()->s32 => cast(s32, ((.height + 63) / 64)) + 1
 
+    // Returns the progress value that says the first `lines` luma lines are final.
+    #[Swag.Inline]
+    func progressOfLines(lines: u32)->s32 => cast(s32, (lines >> ProgressRowLog2))
+
     // Publishes reconstruction progress and releases everything waiting for less than it.
     mtd publishProgress(rows: s32)
     {
@@ -230,6 +245,27 @@ impl Frame
         return observed
     }
 
+    // Waits until luma line `lastLine` and every line above it are final, padding included.
+    //
+    // A line past the bottom is the bottom padding, which only a complete picture has; a line
+    // above the top is the top padding, which the first published rows carry. A picture that
+    // failed releases the wait as well: whoever predicted from it checks its outcome once, at
+    // the end of its own picture.
+    #[Swag.Inline]
+    mtd waitLines(lastLine: s32)
+    {
+        var rows = .progressComplete()
+        if lastLine < cast(s32, .height)
+        {
+            rows = (Math.max(lastLine, 0) >> ProgressRowLog2) + 1
+        }
+
+        if Atomic.get(ref .progressRows) < rows
+        {
+            discard .waitProgress(rows)
+        }
+    }
+
     // Replicates the picture edges into the padding of the rows that are final.
     //
     // Motion compensation reads the padding directly, so it has to hold the edge samples of every
@@ -247,6 +283,26 @@ impl Frame
         let chromaLast  = fullHeight ? lastRow : (lastRow + 1) / 2
         .extendPlaneRows(.chromaB.storage(), .strideChroma, .chromaWidth, .chromaHeight, chromaFirst, chromaLast)
         .extendPlaneRows(.chromaR.storage(), .strideChroma, .chromaWidth, .chromaHeight, chromaFirst, chromaLast)
+    }
+
+    // Replicates the top edge of every plane into its padding, once the first row is extended.
+    mtd extendTopBorder()
+    {
+        .extendPlaneTop(.luma.storage(), .strideLuma)
+        if .chromaWidth
+        {
+            .extendPlaneTop(.chromaB.storage(), .strideChroma)
+            .extendPlaneTop(.chromaR.storage(), .strideChroma)
+        }
+    }
+
+    private mtd const extendPlaneTop(plane: [*] u16, stride: u64)
+    {
+        let top = plane + cast(u64, FramePadding) * stride
+        for offset in FramePadding
+        {
+            Memory.copy(plane + cast(u64, offset) * stride, top, stride * #sizeof(u16))
+        }
     }
 
     // Replicates the top and bottom edges of a plane into its padding.

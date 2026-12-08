@@ -39,7 +39,16 @@ struct MbInfo
     // coefficients and one motion over its whole grid has strength zero on every inner edge,
     // and one strength for a whole edge against another uniform macroblock.
     uniform: bool
+
+    // How finely the motion of an inter macroblock is cut, for the strengths of its inner edges:
+    // two sides of an edge that share one motion region differ only by their coefficients.
+    innerMotion: u8
 }
+
+// The values of `MbInfo.innerMotion`.
+const InnerMotionWhole    = 0_u8     // One motion over the macroblock.
+const InnerMotionQuadrant = 1_u8     // One motion over each 8x8 quadrant.
+const InnerMotionBlock    = 2_u8     // Finer than a quadrant, or not an inter macroblock.
 
 // The most pictures one picture can reference, which is what the frame pool holds.
 const MaxReferenceIdentities = 64
@@ -455,9 +464,12 @@ impl Decoder
                 return try .decodeSeparatePlanes()
             }
 
-            let parallelOrdered = .inlineRecon and .pictureSlices.count > 1 and Swag.workerCount() > 1
+            // With other pictures in flight, every row publishes its metadata as it is parsed
+            // and a B slice waits for the co-located row it reads rather than for the whole
+            // reference, so a B picture runs a few rows behind the P picture after it.
+            let parallelOrdered = .inlineRecon and frameThreadProcessors() > 1
             var needsParseWait  = false
-            if .inlineRecon and .pictureSlices.count == 1
+            if .inlineRecon and not parallelOrdered and .pictureSlices.count == 1
             {
                 let slice = ref .pictureSlices[0]
                 if slice.header.type == SliceTypeB

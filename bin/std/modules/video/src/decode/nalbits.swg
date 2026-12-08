@@ -124,6 +124,18 @@ impl BitReader
         return (result >> cast(u32, (8 - (.bitPos & 7)))) & 0xFFFF
     }
 
+    // Moves the read position to `position`, which a caller advanced on its own copy of it.
+    #[Swag.Inline]
+    mtd commit(position: u64)
+    {
+        .bitPos = position
+        if position > .size * 8
+        {
+            .bitPos  = .size * 8
+            .overran = true
+        }
+    }
+
     // Advances the read position by `count` bits.
     mtd skip(count: u32)
     {
@@ -138,6 +150,20 @@ impl BitReader
     // Reads one unsigned Exp-Golomb value.
     mtd ue()->u32
     {
+        // A code of up to 49 bits lies whole in one word loaded well inside the payload.
+        let startByte = .bitPos >> 3
+        if .size >= 8 and startByte <= .size - 8
+        {
+            let packed = Math.bigEndianToNative(cast([*] const u64, unwrap .data + startByte)[0]) << cast(u32, (.bitPos & 7))
+            let zeros  = Swag.leadingZeros(packed)
+            if zeros <= 24
+            {
+                let width = 2 * zeros + 1
+                .bitPos += cast(u64, width)
+                return cast(u32, (packed >> (64 - width))) - 1
+            }
+        }
+
         if .bit()
         {
             return 0

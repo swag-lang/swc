@@ -176,6 +176,7 @@ struct PdfView
 
     isPanning:   bool
     lastPointer: Math.Point
+    zoomTimer:   maybe *Timer
 
     // The reader's selection, as positions in the document's text. The anchor is where the press
     // landed and the caret follows the pointer, so either end may come first.
@@ -381,8 +382,21 @@ internal impl PdfView
     // Returns the flattening the pages shown at the current scale are built for.
     mtd const flattenScale()->f32 => Painter.quantizeFlattenScale(.effectiveZoom() * .deviceScale())
 
-    mtd applyZoom(value: f32, anchor: maybe *const Math.Point = null)
+    mtd applyZoom(value: f32, anchor: maybe *const Math.Point = null, interactive = false)
     {
+        if not interactive
+        {
+            .stopZoomPreview()
+        }
+        else if .zoomTimer
+        {
+            .zoomTimer.restart()
+        }
+        else
+        {
+            .zoomTimer = .addTimer(ZoomSettleInterval)
+        }
+
         // The document point under the pointer is what the reader is zooming around, and the
         // laid-out column is not a uniform scaling of itself — its gaps and margins do not grow —
         // so the anchor is kept as a place on a page rather than as a content coordinate.
@@ -418,7 +432,7 @@ internal impl PdfView
     {
         if target > .effectiveZoom() ? .canZoomIn() : .canZoomOut()
         {
-            .applyZoom(target, anchor)
+            .applyZoom(target, anchor, interactive: true)
         }
     }
 
@@ -602,6 +616,9 @@ internal impl PdfView
 {
     // How often the view asks whether a worker has finished the page it owes it.
     const PollInterval: Time.Duration = 16_ms
+
+    // Quiet time after the last interactive step before replaying the page at its new scale.
+    const ZoomSettleInterval: Time.Duration = 100_ms
 
     // Logical units between two pages of the column, and between the column and the viewport.
     const PageGap    = 12.0_f32
@@ -892,6 +909,15 @@ internal impl PdfView
         }
     }
 
+    mtd stopZoomPreview()
+    {
+        if .zoomTimer
+        {
+            .removeTimer(.zoomTimer)
+            .zoomTimer = null
+        }
+    }
+
     // Draws the pages the viewport reaches, and the paper of those still being decoded.
     mtd paintDocument(painter: *Painter)
     {
@@ -908,6 +934,7 @@ internal impl PdfView
         let wantedFlatten  = Painter.quantizeFlattenScale(devicePerPoint)
         let base           = painter.transform()
         let viewport       = .viewportSize()
+        let background     = .canvas.themeColors().wnd_Bk
 
         // A fading or scaled ancestor composites through a transparent layer. Its pixels
         // belong to that temporary layer rather than to the opaque fitted-page snapshot.
@@ -947,8 +974,6 @@ internal impl PdfView
                 continue
             }
 
-            entry.prepareTextures()
-
             // The page's curves are flattened for the scale it is shown at. Raising that is the
             // whole page's work, so the frame asks for what the page holds and lets a worker
             // catch up; the timer publishes the result.
@@ -963,28 +988,35 @@ internal impl PdfView
                 flatten = entry.preparedScale
             }
 
+            // The page can contain marks outside its crop box, independently of the viewport.
+            painter.pushClippingRect(box)
+            defer painter.popClippingRect()
+            if .zoomTimer and entry.paintZoomPreview(painter, captureSurface, box, scale, colors.line, background)
+            {
+                .paintSelection(painter, index, entry, box, scale)
+                continue
+            }
+
+            entry.prepareTextures()
+
             // The widget's base transform only translates, so composing the page scale under it
             // keeps item clips axis-aligned.
             let pageToSurface = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
             let renderer      = painter.renderer()
             let textures      = func|entry, renderer|(item: *const Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
 
-            // The page can contain marks outside its crop box, independently of the viewport.
-            painter.pushClippingRect(box)
-            defer painter.popClippingRect()
             .pageLock.lock()
             var pageErrorOutcome: Swag.Error
             catch
             {
                 if devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
                 {
-                    entry.fitted = {}
                     try entry.paintTiles(painter, box, {0, 0, viewport.x, viewport.y}, scale, flatten, textures)
                 }
                 else
                 {
                     try entry.paintFitted(painter, captureSurface, box, pageToSurface, devicePerPoint, flatten,
-                                          colors.line, .canvas.themeColors().wnd_Bk, textures)
+                                          colors.line, background, textures)
                 }
             } into pageErrorOutcome
             let pageError = pageErrorOutcome.value()
@@ -1177,6 +1209,7 @@ impl IWnd for PdfView
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopPrepare()
+        .stopZoomPreview()
         .documentText.stop()
         .cache.close(.app().renderer)
     }
@@ -1198,6 +1231,13 @@ impl IWnd for PdfView
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if evt.timer == .zoomTimer
+        {
+            .stopZoomPreview()
+            .invalidate()
+            return
+        }
+
         if evt.timer != .pollTimer
         {
             evt.accepted = false
@@ -1576,6 +1616,7 @@ impl PdfView
     {
         .stopPrepare()
         .stopPollTimer()
+        .stopZoomPreview()
         .documentText.stop()
         .cache.close(.app().renderer)
         Swag.drop(ref .reader, 1)
@@ -1929,6 +1970,7 @@ impl PdfView
             return
         }
 
+        .stopZoomPreview()
         let current = .pageIndex
         .zoomMode = value
         .placeDocument()

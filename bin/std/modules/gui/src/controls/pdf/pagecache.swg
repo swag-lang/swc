@@ -21,6 +21,7 @@ struct PdfResidentPage
     fitted:      PdfFittedPage
     tiles:       ViewportTileCache!{PdfPageTile}
     paintIndex:  Pdf.TilePaintIndex
+    tileSize:    Math.Point
     tileDensity: f32
     tileFlatten: f32
 

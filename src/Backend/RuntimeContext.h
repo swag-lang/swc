@@ -43,6 +43,7 @@ namespace Runtime
         uint64_t           size;
         uint64_t           threadId;
         uint64_t           sequence;
+        const void*        location; // the borrower and where it starts, for the safety report
     };
 
     // The runtime's private 'ValueBorrowExtent': the conservative range covering all open borrows.

@@ -23,10 +23,31 @@ func writeDuringBorrow(value: Value, target: *u64)->u64
     {
         let caught = Swag.catchPanic(func|ref value|() { discard writeDuringBorrow(value, ref value.value) })
         Swag.require(caught.raised)
-        Swag.require(caught.message() == "write overlaps storage borrowed by a value argument")
+        Swag.require(isBorrowReport(caught.message()))
         Swag.require(value.value == 31)
         writeScalar(ref value.value, 47)
         Swag.require(value.value == 47)
         writeScalar(ref value.value, 31)
     }
+}
+
+// The report starts with the write and the borrow: 'catchPanic' keeps 256 bytes of it.
+func isBorrowReport(message: string)->bool
+{
+    const Prefix = "write of "
+    const Middle = " bytes borrowed by "
+    if message.count < Prefix.count or Swag.memcmp(message.buffer, Prefix.buffer, Prefix.count) != 0
+    {
+        return false
+    }
+
+    for i in message.count - Middle.count + 1
+    {
+        if Swag.memcmp(message.buffer + i, Middle.buffer, Middle.count) == 0
+        {
+            return true
+        }
+    }
+
+    return false
 }

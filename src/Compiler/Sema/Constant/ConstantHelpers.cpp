@@ -758,6 +758,23 @@ ConstantRef ConstantHelpers::materializeStaticPayloadConstant(Sema& sema, TypeRe
 
 Result ConstantHelpers::makeSourceCodeLocation(Sema& sema, ConstantRef& outCstRef, const SourceCodeRange& codeRange, const SymbolFunction* function)
 {
+    std::string_view    funcName{""};
+    FunctionNameScratch functionNameScratch;
+    if (function)
+    {
+        thread_local Utf8 funcNameStorage;
+        funcNameStorage.clear();
+        functionNameScratch.value = &funcNameStorage;
+        function->appendFullScopedName(sema.ctx(), funcNameStorage);
+        funcName = funcNameStorage;
+    }
+
+    return makeSourceCodeLocation(sema, outCstRef, codeRange, funcName);
+}
+
+// 'label' fills the location's function name: a runtime report can name what sits at the location.
+Result ConstantHelpers::makeSourceCodeLocation(Sema& sema, ConstantRef& outCstRef, const SourceCodeRange& codeRange, std::string_view label)
+{
     outCstRef = ConstantRef::invalid();
 
     const TaskContext& ctx     = sema.ctx();
@@ -767,17 +784,7 @@ Result ConstantHelpers::makeSourceCodeLocation(Sema& sema, ConstantRef& outCstRe
     const SourceView*      srcView  = codeRange.srcView;
     const SourceFile*      file     = srcView ? srcView->file() : nullptr;
     const std::string_view fileName = file ? std::string_view{file->publishedPathString()} : std::string_view{""};
-
-    std::string_view    funcName{""};
-    FunctionNameScratch functionNameScratch;
-    if (function)
-    {
-        thread_local Utf8 funcNameStorage;
-        funcNameStorage.clear();
-        functionNameScratch.value = &funcNameStorage;
-        function->appendFullScopedName(ctx, funcNameStorage);
-        funcName = funcNameStorage;
-    }
+    const std::string_view funcName = label;
 
     const Runtime::SourceCodeLocation location{
         .fileName  = {.ptr = fileName.data(), .length = fileName.size()},

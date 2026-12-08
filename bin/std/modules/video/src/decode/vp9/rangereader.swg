@@ -92,7 +92,7 @@ impl RangeReader
 
         // The two halves of a normalized range fit in [64, 128].
         let shift = 1 - (range >> 7)
-        let mask  = 0_u64 - cast(u64, bit)
+        let mask  = 0_u64 - #wrap cast(u64, bit)
         .range     = range << shift
         .code      = (.code - (pivot & mask)) << shift
         .extraBits -= cast(s32, shift)

@@ -21,7 +21,7 @@ struct Stream
 
 impl Stream
 {
-    mtd open(frames: Array!{SampleEntry}, prefix: [..] const u8, width, height: s32, undisplayed: [..] const SampleEntry) fail
+    mtd open(frames: #move Array!{SampleEntry}, prefix: [..] const u8, width, height: s32, undisplayed: [..] const SampleEntry) fail
     {
         .width  = width
         .height = height

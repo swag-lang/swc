@@ -16,6 +16,8 @@ impl Owner
     }
 }
 
+func hasPrefix(text, prefix: string)->bool => text.count >= prefix.count and Swag.memcmp(text.buffer, prefix.buffer, prefix.count) == 0
+
 #[Swag.NoInline]
 func consume(value: #move Owner)->u64
 {
@@ -37,7 +39,7 @@ func inlineOwnedForward(value: #move Owner)->u64 => consume(#move value)
     var value: Owner = Owner{value: 353}
     let caught       = Swag.catchPanic(func|ref value|() { discard borrowedForward(value) })
     Swag.require(caught.raised)
-    Swag.require(caught.message() == "write overlaps storage borrowed by a value argument")
+    Swag.require(hasPrefix(caught.message(), "write of 24 bytes conflicts with the 24 bytes borrowed by parameter 'value' of '"))
     Swag.require(value.value == 353)
 }
 

@@ -1050,7 +1050,23 @@ namespace TagBin
 
         try chargeDecodedElements(state, count, #sizeof(Value))
         var result = Value.array()
-        try result.reserveArrayItems(count)
+        var itemKind: ValueKind
+        switch subtype
+        {
+        case PackedBool:
+            itemKind = .Boolean
+        case PackedSigned:
+            itemKind = .Signed
+        case PackedUnsigned:
+            itemKind = .Unsigned
+        case PackedFloat32:
+            itemKind = .Float32
+        case PackedFloat64:
+            itemKind = .Float64
+        case PackedText:
+            itemKind = .Text
+        }
+        try result.reservePackedArrayItems(count, itemKind)
         switch subtype
         {
         case PackedBool:

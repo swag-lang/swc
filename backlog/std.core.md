@@ -345,6 +345,14 @@ outcomes owned by `core` together.
   (7.1% faster, candidate faster in all pairs); the output size remained 154,226 bytes. The typed
   static path's encode/decode medians moved from 97/155 to 94/150 µs and were faster in four of five
   pairs. This suggests the reserve also helps real nested maps without harming the typed path.
+- After syncing and rebuilding Release at `e62eb1ad`, packed-array decode seeds the known homogeneous
+  item kind once before filling its reserved `Value` array. Ten CPU-pinned alternating runs decoding
+  a record with 10,000 packed signed values measured a 358.5 µs baseline median (321–389) and a
+  333.5 µs candidate median (305–397); the candidate was faster in eight of ten pairs. Five earlier
+  full-corpus pairs were inconclusive. Ten fresh alternating corpus runs then measured generic
+  static decode at 994 → 936 µs (5.8% faster, candidate faster in eight of ten pairs); rich decode
+  measured 2,694 → 2,753.5 µs with overlapping ranges. Treat the gain as concentrated on packed
+  arrays, not a broad improvement to every generic decode workload.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

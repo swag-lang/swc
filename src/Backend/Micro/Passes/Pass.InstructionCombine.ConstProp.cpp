@@ -635,6 +635,32 @@ namespace InstructionCombine
         return true;
     }
 
+    // A byte or word immediate load defines the whole register and leaves its
+    // upper bits undefined, so a wider copy of it may read them as zero. This
+    // is how a `u8` or `bool` constant reaches a 64-bit argument register.
+    bool resolveNarrowImmediateCopy(uint64_t& outImm, const Context& ctx, MicroReg src, MicroInstrRef copyRef, MicroOpBits readBits)
+    {
+        if (!src.isVirtualInt())
+            return false;
+        const auto rd = ctx.ssa->reachingDef(src, copyRef);
+        if (!rd.valid())
+            return false;
+        const auto* info = ctx.ssa->valueInfo(rd.valueId);
+        if (!info || info->isPhi() || !info->instRef.isValid())
+            return false;
+        const MicroInstr* inst = ctx.storage->ptr(info->instRef);
+        if (!inst || inst->op != MicroInstrOpcode::LoadRegImm)
+            return false;
+        const MicroInstrOperand* immOps = inst->ops(*ctx.operands);
+        if (!immOps || immOps[0].reg != src || immOps[2].hasWideImmediateValue())
+            return false;
+        const MicroOpBits writeBits = immOps[1].opBits;
+        if (getNumBits(writeBits) >= 32 || getNumBits(readBits) <= getNumBits(writeBits))
+            return false;
+        outImm = immOps[2].valueU64 & getBitsMask(writeBits);
+        return true;
+    }
+
     // LoadRegReg dst, src, bits where src = LoadRegImm imm  -> LoadRegImm dst, bits, imm.
     // Breaks constant-carrying copies (e.g. from narrowing reg-reg moves
     // that CopyElimination skips when the source/destination widths differ).
@@ -651,11 +677,17 @@ namespace InstructionCombine
         const MicroReg    src    = copyOps[1].reg;
         const MicroOpBits opBits = copyOps[2].opBits;
 
-        if (!dst.isVirtual())
-            return false;
-
+        // A physical destination keeps its copy of a full-width constant:
+        // later passes match the argument setup of runtime guard calls in
+        // that form. A byte or word constant widened into an argument
+        // register is loaded directly, which saves its staging register.
         uint64_t rawImm = 0;
-        if (!resolveIntConstant(rawImm, ctx, src, copyRef, opBits))
+        if (dst.isVirtual())
+        {
+            if (!resolveIntConstant(rawImm, ctx, src, copyRef, opBits) && !resolveNarrowImmediateCopy(rawImm, ctx, src, copyRef, opBits))
+                return false;
+        }
+        else if (!dst.isInt() || !resolveNarrowImmediateCopy(rawImm, ctx, src, copyRef, opBits))
             return false;
 
         const uint64_t imm = rawImm & getBitsMask(opBits);

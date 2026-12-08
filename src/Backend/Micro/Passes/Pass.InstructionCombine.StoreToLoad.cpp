@@ -139,6 +139,69 @@ namespace InstructionCombine
             cache.resize(static_cast<size_t>(end - cache.begin()));
         }
 
+        // A narrow read of bytes a wider integer store wrote:
+        //
+        //     LoadMemReg  [b + o], v, B16
+        //     LoadRegMem  d, [b + o + 1], B8         reads the high byte of `v`
+        //
+        // becomes a copy of `v` shifted down to the bytes read. A small struct copied
+        // into a local by one wide move, and then read field by field, takes this shape;
+        // the reload of a byte that was just stored as part of a word has to wait for the
+        // store to retire. A byte or word result leaves its upper bits unspecified, so the
+        // copy and the shift run on the whole register. A 32-bit result clears its upper
+        // half, which the shift gives only for the upper half of a 64-bit store.
+        Forward forwardNarrowLoad(Context& ctx, const Cache& cache, MicroInstrRef loadRef, const MemoryAccess& load, const MicroRelocation* relocation)
+        {
+            const MicroReg    dst  = load.reg;
+            const MicroOpBits bits = load.bits;
+            if (relocation || !dst.isVirtualInt() || (bits != MicroOpBits::B8 && bits != MicroOpBits::B16 && bits != MicroOpBits::B32))
+                return Forward::None;
+
+            for (const CacheEntry& e : cache)
+            {
+                if (e.base != load.base || e.index != load.index || e.scale != load.scale || e.relocation || !e.src.isVirtualInt())
+                    continue;
+                if (e.bits != MicroOpBits::B16 && e.bits != MicroOpBits::B32 && e.bits != MicroOpBits::B64)
+                    continue;
+                if (getNumBytes(e.bits) <= getNumBytes(bits))
+                    continue;
+                const int64_t start = static_cast<int64_t>(e.off);
+                const int64_t first = static_cast<int64_t>(load.off);
+                if (first < start || first + static_cast<int64_t>(getNumBytes(bits)) > start + static_cast<int64_t>(getNumBytes(e.bits)))
+                    continue;
+
+                const uint64_t    shift    = static_cast<uint64_t>(first - start) * 8;
+                const MicroOpBits copyBits = e.bits == MicroOpBits::B64 ? MicroOpBits::B64 : MicroOpBits::B32;
+                if (bits == MicroOpBits::B32 && shift && (e.bits != MicroOpBits::B64 || shift != 32))
+                    return Forward::None;
+                if (shift && !ctx.areCpuFlagsDeadAfter(loadRef))
+                    return Forward::None;
+                if (!ctx.claimAll({loadRef}))
+                    return Forward::None;
+
+                MicroInstrOperand moveOps[3];
+                moveOps[0].reg    = dst;
+                moveOps[1].reg    = e.src;
+                moveOps[2].opBits = shift ? copyBits : (bits == MicroOpBits::B32 ? MicroOpBits::B32 : copyBits);
+                if (!shift)
+                {
+                    ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, moveOps);
+                    return Forward::Copied;
+                }
+
+                if (dst != e.src)
+                    ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegReg, moveOps);
+                MicroInstrOperand shiftOps[4];
+                shiftOps[0].reg      = dst;
+                shiftOps[1].opBits   = copyBits;
+                shiftOps[2].microOp  = MicroOp::ShiftRight;
+                shiftOps[3].valueU64 = shift;
+                ctx.emitRewrite(loadRef, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
+                return Forward::Copied;
+            }
+            return Forward::None;
+        }
+
         Forward forwardLoad(Context& ctx, const Cache& cache, MicroInstrRef loadRef, const MemoryAccess& load, const MicroRelocation* relocation = nullptr)
         {
             const MicroReg    dst  = load.reg;
@@ -178,7 +241,8 @@ namespace InstructionCombine
                 ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, moveOps);
                 return Forward::Copied;
             }
-            return Forward::None;
+
+            return forwardNarrowLoad(ctx, cache, loadRef, load, relocation);
         }
 
         // A wide copy of a slot that narrower stores just built:

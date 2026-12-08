@@ -250,6 +250,29 @@ SWC_TEST_BEGIN(PostRAPeephole_ReusesFlagsOfMemorySourceBinary)
 }
 SWC_TEST_END()
 
+// `test r, r` after an operation that wrote r and set the flags from it is redundant.
+SWC_TEST_BEGIN(PostRAPeephole_ReusesFlagsForSelfTest)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(2);
+    constexpr MicroReg rdx = MicroReg::intReg(3);
+    for (const bool sameRegister : {true, false})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegReg(rcx, rdx, MicroOp::Or, MicroOpBits::B32);
+        builder.emitCmpRegReg(sameRegister ? rcx : rdx, sameRegister ? rcx : rdx, MicroOpBits::B32);
+        builder.instructions().ptr(builder.instructions().lastInstructionRef())->op = MicroInstrOpcode::TestRegReg;
+        builder.emitSetCondReg(rax, MicroCond::Equal);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegReg) != (sameRegister ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_CompareFlagsAcrossJump_Preserved)
 {
     constexpr MicroReg value = MicroReg::intReg(0);

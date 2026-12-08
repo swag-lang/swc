@@ -1449,6 +1449,7 @@ namespace
         r.add(MicroInstrOpcode::TestMemReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestMemImm, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegReg, tryFoldSignedAddOverflow);
+        r.add(MicroInstrOpcode::TestRegReg, tryReuseFlagsForSelfTest);
         r.add(MicroInstrOpcode::TestRegReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryFoldCanonicalMaskTest);

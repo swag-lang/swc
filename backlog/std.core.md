@@ -365,6 +365,11 @@ outcomes owned by `core` together.
   record with 10,000 mixed signed/unsigned scalar pairs measured 3,341.5 → 2,798 µs decode (16.3%
   faster, candidate faster in all ten pairs). Five full-corpus pairs showed overlapping static and
   rich decode ranges; keep the claim scoped to scalar-heavy values.
+- Text-only map encoding now detects keys that are already in canonical wire order and writes them
+  directly, avoiding the temporary order array and sort. Ten CPU-pinned map runs with 1,000 sorted
+  text keys measured 176.5 → 102.5 µs encode (42% faster, candidate faster in all ten); mixed-map
+  medians remained within measurement noise. Five full-corpus pairs measured rich generic encoding
+  at 1,485 → 1,342 µs (9.6% faster, candidate faster in all five), with identical document bytes.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate
@@ -390,3 +395,15 @@ outcomes owned by `core` together.
 - Done when: keyed BLAKE3 leaves no key or key-derived state outside proven wipes, exact known-vector
   and keyed streaming tests pass in JIT and native modes, and the keyed bulk path has no material
   performance regression.
+
+### std.core.058 — Let the zero-timeout `waitFor` test wait on time, not on a yield count
+
+- Evidence: the third test of `tests/cases/functional/thread/thread.waitfor.swg` polls
+  `thread.waitFor` with a zero timeout at most 10,000 times, with a `Thread.yield` between polls,
+  and requires the empty thread to have finished by then. On a 4 vCPU Linux host busy with two
+  compiler builds, one `tools/linux-tests.py std --build-cfg release` run failed there
+  ("finished", line 75); the next run of the same compiler passed 11/11 stages.
+- Next: bound the polling loop by elapsed time (a few seconds) instead of a yield count, keeping the
+  zero-timeout call as the one under test.
+- Done when: the test keeps checking that a zero-timeout `waitFor` reports a finished thread, and
+  it no longer depends on how many yields the scheduler grants under load.

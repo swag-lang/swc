@@ -115,6 +115,31 @@ func countedSortCompares(values: [..] s32)->u64
     Swag.require(countedSortCompares(equal.toSlice()) < MaxCompares)
 }
 
+// A rotated ordered range can skew successive partitions. An organ pipe exercises the heap
+// fallback and checks that equal keys survive the move.
+#test
+{
+    const Count       = 4096_u64
+    const MaxCompares = 48 * Count
+
+    for rotated in [true, false]
+    {
+        var values: Core.Array!{s32}
+        for index in Count
+        {
+            let value = rotated ? (index + Count / 2) % Count : Core.Math.min(index, Count - index)
+            values.add(cast(s32, value))
+        }
+
+        Swag.require(countedSortCompares(values.toSlice()) < MaxCompares)
+        for value, index in values
+        {
+            let expected = rotated ? index : (index + 1) / 2
+            Swag.require(value == cast(s32, expected))
+        }
+    }
+}
+
 // Random inputs with many equal keys, at lengths around the insertion-run cut and across
 // several partition rounds, must come out ordered with every value kept. Owning strings check
 // that the values the sort moves are relocated, never copied or lost.

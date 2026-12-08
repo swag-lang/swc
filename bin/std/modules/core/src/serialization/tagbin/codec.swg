@@ -880,16 +880,41 @@ namespace TagBin
 
             let mapEntries = try value.mapEntries()
             var textOnly   = true
+            var textSorted = true
+            var previousTextKey: TextKeyRef = {bytes: cast([..] const u8, ""), index: 0_u64}
+            var hasPreviousTextKey = false
             for index in mapEntries.count
             {
-                if mapEntries[index].key.valueKind() != .Text
+                let key = ref mapEntries[index].key
+                if key.valueKind() != .Text
                 {
                     textOnly = false
                     break
                 }
+
+                let keyRef = TextKeyRef{bytes: expect key.textBytes(), index: index}
+                if hasPreviousTextKey and compareTextKeyRefs(previousTextKey, keyRef) >= 0
+                {
+                    textSorted = false
+                }
+
+                previousTextKey = keyRef
+                hasPreviousTextKey = true
             }
 
-            if textOnly
+            if textOnly and textSorted
+            {
+                try appendBoundedVarint(output, mapEntries.count)
+                for index in mapEntries.count
+                {
+                    let entry = ref mapEntries[index]
+                    try writeValue(output, ref entry.key, state, depth + 1)
+                    try ensurePayloadCapacity(output, payloadStart, 0)
+                    try writeValue(output, ref entry.value, state, depth + 1)
+                    try ensurePayloadCapacity(output, payloadStart, 0)
+                }
+            }
+            else if textOnly
             {
                 var order: Array!{TextKeyRef}
                 order.reserve(mapEntries.count)

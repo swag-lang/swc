@@ -1105,3 +1105,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
   Windows, and the native unwind and stack-trace tests pass there.
 - Related: compiler.optimization.085.
+
+### compiler.optimization.177 — Count a compare with a carry instead of a conditional move
+
+- Evidence: the inner loop of aoc2023 `6B.swg` (`if travelDistance > recordDistance { winningCount
+  += 1 }` over unsigned values) compiles in Release to `cmp %r10,%r14; lea 0x1(%r9),%r14d; cmova
+  %r14d,%r9d`, 9 instructions per iteration. Cachegrind counts 47.7M iterations, 429M of the
+  program's 626M instructions. With the operands swapped, `cmp %r14,%r10; adc $0x0,%r9d` counts the
+  same in 8, as gcc emits it. `Pass.PostRAPeephole.Flags.cpp` already turns a `setcc` added to a
+  register into `adc` or `sbb`, but not a select of the register plus one.
+- Next: recognise an unsigned-condition select between `x` and `x + 1` (or `x - 1`) whose flags
+  come from a compare with a swappable operand order, and rewrite it as `adc` or `sbb` with a
+  zero immediate when the flags are dead afterwards.
+- Done when: that loop issues no `cmov` or `lea` for the count in Release, and the native
+  optimizer tests cover the above, below, and inverted forms.

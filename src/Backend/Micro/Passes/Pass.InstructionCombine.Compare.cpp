@@ -1156,6 +1156,288 @@ namespace InstructionCombine
         }
     }
 
+    namespace
+    {
+        // The condition that tests `R op 0`, where R is the sign `(x > y) - (x < y)` built from
+        // the flags of `cmp x, y`, directly on those flags. `less` and `greater` name the
+        // order the sign was built from.
+        MicroCond threeWaySignConditionInOrder(MicroCond tested, bool isUnsigned)
+        {
+            switch (tested)
+            {
+                case MicroCond::Less:
+                case MicroCond::Sign:
+                    return isUnsigned ? MicroCond::Below : MicroCond::Less;
+                case MicroCond::GreaterOrEqual:
+                case MicroCond::NotSign:
+                    return isUnsigned ? MicroCond::AboveOrEqual : MicroCond::GreaterOrEqual;
+                case MicroCond::Greater:
+                    return isUnsigned ? MicroCond::Above : MicroCond::Greater;
+                case MicroCond::LessOrEqual:
+                    return isUnsigned ? MicroCond::BelowOrEqual : MicroCond::LessOrEqual;
+                case MicroCond::Equal:
+                case MicroCond::Zero:
+                    return MicroCond::Equal;
+                case MicroCond::NotEqual:
+                case MicroCond::NotZero:
+                    return MicroCond::NotEqual;
+                default:
+                    return MicroCond::Unconditional;
+            }
+        }
+
+        MicroCond mirroredCondition(MicroCond cond)
+        {
+            switch (cond)
+            {
+                case MicroCond::Below:
+                    return MicroCond::Above;
+                case MicroCond::Above:
+                    return MicroCond::Below;
+                case MicroCond::BelowOrEqual:
+                    return MicroCond::AboveOrEqual;
+                case MicroCond::AboveOrEqual:
+                    return MicroCond::BelowOrEqual;
+                case MicroCond::Less:
+                    return MicroCond::Greater;
+                case MicroCond::Greater:
+                    return MicroCond::Less;
+                case MicroCond::LessOrEqual:
+                    return MicroCond::GreaterOrEqual;
+                case MicroCond::GreaterOrEqual:
+                    return MicroCond::LessOrEqual;
+                default:
+                    return cond;
+            }
+        }
+
+        MicroCond threeWaySignCondition(MicroCond tested, bool isUnsigned, bool mirrored)
+        {
+            const MicroCond cond = threeWaySignConditionInOrder(tested, isUnsigned);
+            return mirrored ? mirroredCondition(cond) : cond;
+        }
+
+        bool isIntegerCompareOpcode(MicroInstrOpcode op)
+        {
+            switch (op)
+            {
+                case MicroInstrOpcode::CmpRegReg:
+                case MicroInstrOpcode::CmpRegImm:
+                case MicroInstrOpcode::CmpMemReg:
+                case MicroInstrOpcode::CmpMemImm:
+                case MicroInstrOpcode::CmpAmcReg:
+                case MicroInstrOpcode::CmpAmcImm:
+                case MicroInstrOpcode::CmpRegAmc:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // The byte a setcc wrote, widened to 32 bits: returns the setcc and its condition.
+        bool widenedSetcc(const Context& ctx, MicroReg reg, MicroInstrRef atRef, MicroInstrRef& outZext, MicroInstrRef& outSet, MicroCond& outCond)
+        {
+            const MicroSsaState::ReachingDef zext = ctx.ssa->reachingDef(reg, atRef);
+            if (!zext.valid() || zext.isPhi || !zext.inst || zext.inst->op != MicroInstrOpcode::LoadZeroExtRegReg)
+                return false;
+            const MicroInstrOperand* zextOps = zext.inst->ops(*ctx.operands);
+            if (!zextOps || zextOps[0].reg != reg || !zextOps[1].reg.isVirtualInt() || getNumBits(zextOps[2].opBits) < 32 || zextOps[3].opBits != MicroOpBits::B8)
+                return false;
+            const MicroSsaState::ReachingDef set = ctx.ssa->reachingDef(zextOps[1].reg, zext.instRef);
+            if (!set.valid() || set.isPhi || !set.inst || set.inst->op != MicroInstrOpcode::SetCondReg)
+                return false;
+            const MicroInstrOperand* setOps = set.inst->ops(*ctx.operands);
+            if (!setOps || setOps[0].reg != zextOps[1].reg)
+                return false;
+            outZext = zext.instRef;
+            outSet  = set.instRef;
+            outCond = setOps[1].cpuCond;
+            return true;
+        }
+    }
+
+    // A three-way integer compare whose sign is only tested against zero is the compare itself.
+    // `(x <=> y) < 0` reaches the backend this way whenever the three-way result crosses an
+    // inlined call, as an `opCompare` or a sort's comparison function does:
+    //
+    //     cmp   x, y                          cmp   x, y
+    //     setb  l; movzx l, l                 jb    L
+    //     seta  g; movzx g, g       ->
+    //     r = g; r -= l
+    //     cmp   r, 0
+    //     jl    L
+    //
+    // The sign and its zero compare go, and the reader takes the condition the sign encodes
+    // on the flags of the original compare. Each value of the chain must have its one reader
+    // in it, and only the subtraction may change the flags between the two compares. When an
+    // earlier rule already let the reader test the subtraction's own flags, as a `cmovs` of
+    // a counted `if` does, the subtraction is the zero compare.
+    // A float compare is left alone: an unordered pair gives the sign -1, which no single
+    // condition of the flags reproduces for equality.
+    bool tryFoldThreeWaySignTest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
+    {
+        using MicroOptimizationLimits::InstructionCombineCompare::K_MAX_THREE_WAY_WINDOW;
+
+        if (!ctx.ssa || ctx.isClaimed(cmpRef))
+            return false;
+        const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
+        if (!cmp)
+            return false;
+
+        // The flags are tested by a zero compare of the sign or, once a rule reused them, by the
+        // subtraction itself, whose result then has no reader.
+        const bool                 anchoredOnSub = cmpInst.op == MicroInstrOpcode::OpBinaryRegReg;
+        MicroSsaState::ReachingDef subDef;
+        if (anchoredOnSub)
+        {
+            uint32_t valueId = 0;
+            if (cmp[3].microOp != MicroOp::Subtract || !cmp[0].reg.isVirtualInt() || !ctx.ssa->defValue(cmp[0].reg, cmpRef, valueId) ||
+                ctx.ssa->transitiveInstructionUseCount(valueId, 1) != 0)
+                return false;
+            subDef.valueId = valueId;
+            subDef.instRef = cmpRef;
+            subDef.inst    = const_cast<MicroInstr*>(&cmpInst);
+        }
+        else
+        {
+            if (!cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
+                return false;
+            subDef = ctx.ssa->reachingDef(cmp[0].reg, cmpRef);
+        }
+
+        // r = g; r -= l, at a width the zero compare does not exceed.
+        const MicroReg sign = cmp[0].reg;
+        if (!subDef.valid() || subDef.isPhi || !subDef.inst || subDef.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+            return false;
+        const MicroInstrOperand* subOps = subDef.inst->ops(*ctx.operands);
+        if (!subOps || subOps[3].microOp != MicroOp::Subtract || subOps[0].reg != sign || !subOps[1].reg.isVirtualInt() || subOps[1].reg == sign)
+            return false;
+        if (getNumBits(subOps[2].opBits) < 8)
+            return false;
+        if (!anchoredOnSub && (getNumBits(cmp[1].opBits) > getNumBits(subOps[2].opBits) || !valueHasSingleUse(*ctx.ssa, sign, subDef.instRef)))
+            return false;
+
+        const MicroSsaState::ReachingDef copyDef = ctx.ssa->reachingDef(sign, subDef.instRef);
+        if (!copyDef.valid() || copyDef.isPhi || !copyDef.inst || copyDef.inst->op != MicroInstrOpcode::LoadRegReg)
+            return false;
+        const MicroInstrOperand* copyOps = copyDef.inst->ops(*ctx.operands);
+        if (!copyOps || copyOps[0].reg != sign || !copyOps[1].reg.isVirtualInt() || getNumBits(copyOps[2].opBits) < getNumBits(subOps[2].opBits))
+            return false;
+
+        MicroInstrRef greaterZext, greaterSet, lessZext, lessSet;
+        MicroCond     greaterCond, lessCond;
+        if (!widenedSetcc(ctx, copyOps[1].reg, copyDef.instRef, greaterZext, greaterSet, greaterCond))
+            return false;
+        if (!widenedSetcc(ctx, subOps[1].reg, subDef.instRef, lessZext, lessSet, lessCond))
+            return false;
+
+        // A compare whose operands were exchanged builds the sign from the mirrored pair.
+        bool isUnsigned = false;
+        bool mirrored   = false;
+        if (greaterCond == MicroCond::Above && lessCond == MicroCond::Below)
+            isUnsigned = true;
+        else if (greaterCond == MicroCond::Below && lessCond == MicroCond::Above)
+            isUnsigned = mirrored = true;
+        else if (greaterCond == MicroCond::Less && lessCond == MicroCond::Greater)
+            mirrored = true;
+        else if (greaterCond != MicroCond::Greater || lessCond != MicroCond::Less)
+            return false;
+
+        // The single reader of the tested flags: the next instruction that reads flags, with
+        // nothing before it that changes them or transfers control.
+        MicroStorage::Iterator readerIt{ctx.storage, cmpRef};
+        ++readerIt;
+        for (uint32_t step = 0; step < K_MAX_THREE_WAY_WINDOW && readerIt.current.isValid(); ++step, ++readerIt)
+        {
+            const MicroInstr&        inst = *readerIt;
+            const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
+            if (MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
+                break;
+            if (isControlOrCall(inst) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops))
+                return false;
+        }
+        const MicroInstrRef readerRef = readerIt.current;
+        if (!readerRef.isValid() || ctx.isClaimed(readerRef) || ctx.isRelocated(readerRef))
+            return false;
+        const MicroInstr* reader = &*readerIt;
+        if (!MicroPassHelpers::instructionActuallyUsesCpuFlags(*reader, reader->ops(*ctx.operands)))
+            return false;
+        const MicroInstrOperand* readerOps = nullptr;
+        uint32_t                 condIndex = 0;
+        if (reader->op == MicroInstrOpcode::JumpCond)
+            condIndex = 0;
+        else if (reader->op == MicroInstrOpcode::SetCondReg)
+            condIndex = 1;
+        else if (reader->op == MicroInstrOpcode::LoadCondRegReg)
+            condIndex = 2;
+        else
+            return false;
+        readerOps = reader->ops(*ctx.operands);
+        if (!readerOps)
+            return false;
+        const MicroCond folded = threeWaySignCondition(readerOps[condIndex].cpuCond, isUnsigned, mirrored);
+        if (folded == MicroCond::Unconditional || !ctx.areCpuFlagsDeadAfter(readerRef))
+            return false;
+
+        // Every value of the sign has its one reader in the chain, so the chain goes with the
+        // zero compare.
+        const MicroInstrRef chain[] = {lessSet, lessZext, greaterSet, greaterZext, copyDef.instRef, subDef.instRef};
+        for (const MicroInstrRef ref : chain)
+        {
+            const MicroInstrOperand* ops = ctx.operandsFor(ref);
+            if (!ops || ctx.isRelocated(ref) || (ref != subDef.instRef && !valueHasSingleUse(*ctx.ssa, ops[0].reg, ref)))
+                return false;
+        }
+
+        // Walk back from the zero compare to the compare whose flags both setcc read. Nothing
+        // in between transfers control, and the subtraction is the only instruction there that
+        // changes the flags: once the chain is gone, the reader sees that compare's flags.
+        MicroInstrRef origin     = MicroInstrRef::invalid();
+        bool          sawLess    = false;
+        bool          sawGreater = false;
+        auto          walkIt     = MicroStorage::Iterator{ctx.storage, cmpRef};
+        --walkIt;
+        for (uint32_t step = 0; step < K_MAX_THREE_WAY_WINDOW && walkIt.current.isValid(); ++step, --walkIt)
+        {
+            const MicroInstr&        inst = *walkIt;
+            const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
+            if (sawLess && sawGreater)
+            {
+                origin = walkIt.current;
+                break;
+            }
+            if (isControlOrCall(inst))
+                return false;
+            if (walkIt.current == lessSet)
+                sawLess = true;
+            else if (walkIt.current == greaterSet)
+                sawGreater = true;
+            else if (walkIt.current != subDef.instRef && MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops))
+                return false;
+        }
+        if (!origin.isValid())
+            return false;
+        const MicroInstr* originInst = ctx.storage->ptr(origin);
+        if (!originInst || !isIntegerCompareOpcode(originInst->op))
+            return false;
+
+        if (anchoredOnSub ? !ctx.claimAll({readerRef, lessSet, lessZext, greaterSet, greaterZext, copyDef.instRef, subDef.instRef})
+                          : !ctx.claimAll({cmpRef, readerRef, lessSet, lessZext, greaterSet, greaterZext, copyDef.instRef, subDef.instRef}))
+            return false;
+
+        for (const MicroInstrRef ref : chain)
+            ctx.emitErase(ref);
+        if (!anchoredOnSub)
+            ctx.emitErase(cmpRef);
+
+        MicroInstrOperand newReaderOps[Action::K_MAX_OPS];
+        for (uint32_t idx = 0; idx < reader->numOperands; ++idx)
+            newReaderOps[idx] = readerOps[idx];
+        newReaderOps[condIndex].cpuCond = folded;
+        ctx.emitRewrite(readerRef, reader->op, std::span(newReaderOps, reader->numOperands));
+        return true;
+    }
+
     // `t = x & m; t == m` for a single-bit m is `t != 0`: the masked value is either zero or m.
     // `(x & 1) == 1` is written that way, and the zero compare then becomes a test of x:
     //

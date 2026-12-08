@@ -576,8 +576,14 @@ namespace
                                       (frameSlot(*leftVar) && returnSlot(*rightVar)) ||
                                       (returnSlot(*leftVar) && frameSlot(*rightVar)));
 
+        // Only a lifecycle call, a source reset or a runtime invalidation can damage a value
+        // assigned to itself. Static sanity markers alone emit no code, so the plain copy of a
+        // value onto itself is harmless and needs no guard.
+        const bool invalidateAtRuntime = wantInvalidateSource && (CodeGenSafety::hasLifecycleRuntimeSafety(codeGen) || CodeGenSafety::hasValueBorrowSafety(codeGen));
+        const bool selfAssignHarmful   = hasTargetDrop || hasPostLifecycle || shouldResetSource || invalidateAtRuntime;
+
         MicroLabelRef doneLabel = MicroLabelRef::invalid();
-        if (stableRight.isAddress() && lifecycleCtx.target.payload.isAddress() && !distinctStorage)
+        if (selfAssignHarmful && stableRight.isAddress() && lifecycleCtx.target.payload.isAddress() && !distinctStorage)
         {
             doneLabel = builder.createLabel();
             builder.emitCmpRegReg(lifecycleCtx.target.payload.reg, stableRight.reg, MicroOpBits::B64);

@@ -13,6 +13,21 @@ private func imageCodecForFilter(filter: string)->string
     }
 }
 
+private struct PageFlateChunk
+{
+    input:  [..] const u8 = []
+    output: Array!{u8}
+}
+
+private impl PageFlateChunk
+{
+    mtd inflate() fail
+    {
+        var zlib: Compress.ZLib
+        .output = #move try zlib.decompress(.input, maxOutputSize: 4 * 1024 * 1024)
+    }
+}
+
 private enum StreamFilter
 {
     Unknown
@@ -1816,6 +1831,81 @@ impl PdfParser
         }
 
         return result
+    }
+
+    // Inflates independent, plain Flate streams before interpreting their joined program.
+    // Small or unusually large chunks use the serial path to bound transient output storage.
+    mtd tryDecodePageFlateStreams(contents: u32, owned: *Array!{u8})->bool
+    {
+        const MaxStreams = 8
+        let count         = .nodes[contents].values.count
+        let allocator     = Swag.getContext().allocator
+        let allocatorType: typeinfo = Swag.Allocator
+        if count < 2 or count > MaxStreams or Swag.workerCount() < 2 or
+           not allocator or Swag.kindOf(allocator) != allocatorType
+        {
+            return false
+        }
+
+        var chunks: [MaxStreams] PageFlateChunk
+        for index in count
+        {
+            let id = .resolve(.nodes[contents].values[index])
+            if id == InvalidNode or .nodes[id].kind != .Dictionary or .nodes[id].stream.count < 64 * 1024
+            {
+                return false
+            }
+
+            let chain = .readStreamFilters(id)
+            if chain.count != 1 or chain.first != .Flate or
+               .integer(.dict(.filterParameters(id, 0), "Predictor"), 1) > 1
+            {
+                return false
+            }
+
+            chunks[index].input = .nodes[id].stream
+        }
+
+        var outcome: Swag.Error
+        catch
+        {
+            var tasks: Swag.TaskGroup
+            for index in 1 until count
+            {
+                let chunk = ref chunks[index]
+                tasks.spawn(func|chunk, allocator|() fail
+                {
+                    Memory.withAllocator(allocator)
+                    {
+                        try chunk.inflate()
+                    }
+                })
+            }
+
+            try chunks[0].inflate()
+            try tasks.join()
+        } into outcome
+
+        if outcome.value()
+        {
+            // The serial reader retains its normal limits and reports the first bad stream.
+            return false
+        }
+
+        var size = count
+        for ref chunk in chunks[0 until count]
+        {
+            size += chunk.output.count
+        }
+
+        owned.reserve(size)
+        for index in count
+        {
+            owned.add(chunks[index].output.toSlice())
+            owned.add('\n')
+        }
+
+        return true
     }
 
     // Returns a slice of the input or the caller's decoded buffer. The buffer stays

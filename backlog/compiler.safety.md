@@ -355,9 +355,12 @@ is the current scorecard.
   not read: six sites, not worth a matcher yet. Shift counts read from constant tables,
   `1_u32 << LiteralExtra[code]`, are not yet given the table bound. A failed
   `Swag.assert` is not known to stop the program, so `Swag.assert(dest.count >= 4)` proves
-  nothing of `dest[0]`; that is a language decision. The rest needs facts that survive a
-  call: in a guarded build nearly every statement between a test and an access calls the
-  value-borrow runtime, and a field read again after a call is a new value.
+  nothing of `dest[0]`; that is a language decision. Letting cell facts cross the calls to
+  the value-borrow runtime was measured and frees only 7 overflow guards, so those calls are
+  not the obstacle. Most of what remains needs facts the function cannot see: a loop counter
+  bounded by another variable's trip count (`width += 1` while `current >>= 7`), an index
+  that a caller keeps below a capacity, or a pointer a callee returns into a buffer
+  (`cast(u64, next - bytes.buffer)`).
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not

@@ -2161,12 +2161,18 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsMaskedIndexIncrementOnlyWhenAddressIsIndepend
     constexpr MicroReg index = MicroReg::intReg(13);
     constexpr MicroReg temp  = MicroReg::intReg(10);
     constexpr MicroReg base  = MicroReg::intReg(7);
-    for (const uint32_t mode : {0u, 1u, 2u, 3u})
+    // Modes 4 and 5 mask on 32 bits with a register, as `(idx + 1) & (count - 1)` does;
+    // the mask may not be the index itself.
+    for (const uint32_t mode : {0u, 1u, 2u, 3u, 4u, 5u})
     {
-        MicroBuilder builder(ctx);
-        builder.emitLoadAddressRegMem(temp, index, mode == 3 ? 2 : 1, MicroOpBits::B64);
-        builder.emitOpBinaryRegMem(temp, mode == 1 ? index : base, 0x28, MicroOp::And, MicroOpBits::B64);
-        builder.emitLoadRegReg(index, temp, MicroOpBits::B64);
+        MicroBuilder      builder(ctx);
+        const MicroOpBits bits = mode >= 4 ? MicroOpBits::B32 : MicroOpBits::B64;
+        builder.emitLoadAddressRegMem(temp, index, mode == 3 ? 2 : 1, bits);
+        if (mode >= 4)
+            builder.emitOpBinaryRegReg(temp, mode == 5 ? index : base, MicroOp::And, bits);
+        else
+            builder.emitOpBinaryRegMem(temp, mode == 1 ? index : base, 0x28, MicroOp::And, bits);
+        builder.emitLoadRegReg(index, temp, bits);
         if (mode == 2)
             builder.emitLoadMemReg(MicroReg::intReg(4), 40, temp, MicroOpBits::B64);
         builder.emitLoadMemReg(MicroReg::intReg(4), 32, index, MicroOpBits::B64);
@@ -2180,9 +2186,9 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsMaskedIndexIncrementOnlyWhenAddressIsIndepend
             if (inst.op != MicroInstrOpcode::OpUnaryReg)
                 continue;
             const MicroInstrOperand* ops = inst.ops(builder.operands());
-            folded |= ops && ops[0].reg == index && ops[1].opBits == MicroOpBits::B64 && ops[2].microOp == MicroOp::Add;
+            folded |= ops && ops[0].reg == index && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add;
         }
-        if (folded != (mode == 0))
+        if (folded != (mode == 0 || mode == 4))
             return Result::Error;
     }
     return Result::Continue;

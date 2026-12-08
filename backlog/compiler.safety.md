@@ -345,8 +345,11 @@ is the current scorecard.
   and again for each access. A compare of a register read from a cell now speaks of the cell
   when nothing between the read and the jump writes memory, calls or joins another path, so
   `bytes.count >= 3 and bytes[2] == 0xBF` after `let bytes = stream.remainingBytes()` needs no
-  check.- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,162 and `overflow`
-  4,109 to 3,826 across the count, value, definition, join, shift, table and frame-cell proofs
+  check. A string the function returns lives behind the result pointer, spilled to a frame
+  slot: two reads of that untouched slot give one pointer, so the cell behind it keeps its
+  tested count and `if not one.count or one[0] != '{'` in `parseValue` needs no check.
+- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,150 and `overflow`
+  4,109 to 3,825 across the count, value, definition, join, shift, table and frame-cell proofs
   (the end figure includes the master of 2026-12-08). Of the overflow guards that remain, about 45
   instructions test a subtraction from memory, `Swag.U64.Max - .seek`, which the proof does
   not read: six sites, not worth a matcher yet. Shift counts read from constant tables,

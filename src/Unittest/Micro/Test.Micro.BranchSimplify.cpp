@@ -652,6 +652,64 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsBoundOfCellStoredAfterRead)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `p = [sp + 0x40]; [p + 8] >= 3` decides `q = [sp + 0x40]; [q + 8]` against 2: both
+    // pointers come from one frame slot. `storeBetween` writes memory between the first read
+    // of the slot and the test of the cell.
+    MicroLabelRef emitSlotCellGuard(MicroBuilder& builder, const bool storeBetween)
+    {
+        const MicroReg      sp         = CallConv::get(CallConvKind::Swag).stackPointer;
+        constexpr MicroReg  vFirstPtr  = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vFirst     = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vSecondPtr = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  vSecond    = MicroReg::virtualIntReg(4);
+        constexpr MicroReg  vOther     = MicroReg::virtualIntReg(5);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vOther, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vFirstPtr, sp, 0x40, MicroOpBits::B64);
+        if (storeBetween)
+            builder.emitLoadMemReg(sp, 0x48, vOther, MicroOpBits::B64);
+        builder.emitLoadRegMem(vFirst, vFirstPtr, 8, MicroOpBits::B64);
+        builder.emitCmpRegImm(vFirst, ApInt(3, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelRet);
+        builder.emitLoadRegMem(vSecondPtr, sp, 0x40, MicroOpBits::B64);
+        builder.emitLoadRegMem(vSecond, vSecondPtr, 8, MicroOpBits::B64);
+        builder.emitCmpRegImm(vSecond, ApInt(2, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vSecondPtr, 16, vSecond, MicroOpBits::B64);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vSecondPtr, 24, vSecond, MicroOpBits::B64);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+// Both pointers come from the same untouched frame slot: the test through the first decides
+// the access through the second.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBoundOfCellBehindFrameSlot)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitSlotCellGuard(builder, false);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// A store after the first read of the slot: the pointer or its cell may change, the guard stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBoundOfCellBehindStoredFrameSlot)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitSlotCellGuard(builder, true);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // Each way into the join of `min(x, 4096)` brings a bound of 4096: the dword guard goes.
 SWC_TEST_BEGIN(BranchSimplify_ErasesBoundImpliedByJoinedMin)
 {

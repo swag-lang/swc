@@ -1172,6 +1172,35 @@ namespace
             return false;
         };
 
+        // Whether the pointer `valueId` is read from the frame slot at `slotOffset` with nothing
+        // between that read and the jump at `jumpOrdinal` that writes memory, calls or joins
+        // another path: it is then the pointer the slot still holds at the jump.
+        const auto readsFrameSlotBefore = [&](const uint32_t valueId, const uint64_t slotOffset, const uint32_t jumpOrdinal) {
+            const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+            const MicroInstr*               load = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+            if (!load || load->op != MicroInstrOpcode::LoadRegMem)
+                return false;
+            const MicroInstrOperand* loadOps = load->ops(operands);
+            MicroReg                 slotBase;
+            uint64_t                 offset = 0;
+            uint32_t                 slot   = MicroSsaState::K_INVALID_VALUE;
+            if (loadOps[2].opBits != MicroOpBits::B64 || !resolveCell(loadOps[1].reg, loadOps[3].valueU64, info->instRef, slotBase, offset, slot) || slotBase != stackPointer || offset != slotOffset)
+                return false;
+            const uint32_t loadOrdinal = layout.ordinalOf(info->instRef);
+            if (loadOrdinal >= jumpOrdinal)
+                return false;
+            for (uint32_t at = loadOrdinal + 1; at < jumpOrdinal; ++at)
+            {
+                const MicroInstr* between = storage.ptr(layout.order[at]);
+                if (!between || between->op == MicroInstrOpcode::Label || between->op == MicroInstrOpcode::JumpCond)
+                    return false;
+                const MicroInstrFlags flags = MicroInstr::info(between->op).flags;
+                if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    return false;
+            }
+            return true;
+        };
+
         // The value `reg` holds before `atRef`, seen through the copies that carry it: a test
         // and the operation it guards often read two copies of one value.
         const auto rootValue = [&](const MicroReg reg, const MicroInstrRef atRef, const MicroOpBits bits) {
@@ -1874,6 +1903,10 @@ namespace
             // from there that value is the cell it was read from.
             MicroReg cellBase        = MicroReg::invalid();
             uint32_t cellBaseValueId = MicroSsaState::K_INVALID_VALUE;
+            // Set once the walk has climbed above a read of the cell's base pointer from a frame
+            // slot: from there the cell is the field of whatever pointer that slot holds.
+            bool     cellViaSlot    = false;
+            uint64_t cellSlotOffset = 0;
             // In a compare of two registers, whether the cell stands for the first.
             bool     cellIsFirst = true;
             uint64_t cellOffset  = 0;
@@ -1961,8 +1994,24 @@ namespace
                         if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
                             break;
                         const MicroInstrUseDef* useDef = ssaState.instrUseDef(currentRef);
-                        if (!useDef || std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
+                        if (!useDef)
                             break;
+                        if (!cellViaSlot && std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
+                        {
+                            // The base pointer is read from a frame slot nothing below writes:
+                            // another read of that slot gives the same pointer.
+                            const MicroSsaState::ValueInfo* baseInfo = ssaState.valueInfo(cellBaseValueId);
+                            if (inst->op != MicroInstrOpcode::LoadRegMem || !baseInfo || baseInfo->isPhi() || baseInfo->instRef != currentRef)
+                                break;
+                            const MicroInstrOperand* slotOps = inst->ops(operands);
+                            MicroReg                 slotBase;
+                            uint64_t                 slotOffset = 0;
+                            uint32_t                 slotValue  = MicroSsaState::K_INVALID_VALUE;
+                            if (slotOps[2].opBits != MicroOpBits::B64 || !resolveCell(slotOps[1].reg, slotOps[3].valueU64, currentRef, slotBase, slotOffset, slotValue) || slotBase != stackPointer)
+                                break;
+                            cellViaSlot    = true;
+                            cellSlotOffset = slotOffset;
+                        }
                         if (currentRef == (cellIsFirst ? secondDef : firstDef))
                             break;
                         --at;
@@ -2014,7 +2063,14 @@ namespace
                     uint32_t factValueId    = MicroSsaState::K_INVALID_VALUE;
                     if (!resolveCell(factReg, factOffset, factRef, factBase, factCellOffset, factValueId))
                         continue;
-                    if (factBase != cellBase || factCellOffset != cellOffset || factValueId != cellBaseValueId)
+                    if (factCellOffset != cellOffset)
+                        continue;
+                    if (cellViaSlot)
+                    {
+                        if (!readsFrameSlotBefore(factValueId, cellSlotOffset, factJump))
+                            continue;
+                    }
+                    else if (factBase != cellBase || factValueId != cellBaseValueId)
                         continue;
 
                     if (other.isValid())

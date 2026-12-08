@@ -727,3 +727,55 @@ func unprovenFrameSliceAfterCall(stream: *ProvenStream)->u8
     Swag.require(provenFrameSliceLoop(ref stream) == '#')
     Swag.require(unprovenFrameSliceAfterCall(ref stream) == 0xEF)
 }
+
+// A string the function returns lives behind the result pointer, spilled to a frame slot:
+// each access reloads that pointer, and the slice it reaches still holds the tested count.
+#[Swag.NoInline]
+func provenEat(text: string)->string => text
+
+#[Swag.NoInline]
+func provenSkip(text: string)->string => text[1 to]
+
+#[Swag.Proven(.BoundCheck)]
+func provenResultSliceTest(text: string, again: bool)->string
+{
+    var one = provenEat(text)
+    if again
+    {
+        one = provenEat(one)
+    }
+
+    if not one.count or one[0] != '{'
+    {
+        return ""
+    }
+
+    one = provenSkip(one)
+    return one
+}
+
+// A call between the test and the access may rewrite the result the slice lives in.
+#[Swag.Proven(.BoundCheck)]
+func unprovenResultSliceAfterCall(text: string)->string
+{
+    var one = provenEat(text)
+    if not one.count
+    {
+        return ""
+    }
+
+    one = provenSkip(one)
+    if one[0] != '{'     // swc-expected-error {{sanity_err_unproven_guard}}
+    {
+        return ""
+    }
+
+    return one
+}
+
+#test
+{
+    Swag.require(provenResultSliceTest("{a", false) == "a")
+    Swag.require(provenResultSliceTest("a", true) == "")
+    Swag.require(unprovenResultSliceAfterCall("a{b") == "{b")
+}

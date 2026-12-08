@@ -1082,29 +1082,19 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   exit merge take the left test, and add the byte.
 - Done when: both forms of the line-end count compile to the same loop and run within noise.
 
-### compiler.optimization.174 — Save registers only on the paths that need them
+### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 
-- Evidence: the prologue always opens the whole frame at entry. `Core.Memory.free` pushes two
-  registers, reserves 0xD8 bytes and loads two vectors before its `if not ptr` return, which then
-  undoes all of it; `HashTable.tryFind` pushes four registers before `if not table return null`.
-  Only a frame that is just the call alignment slot, with every call in tail position, is dropped
-  today (`formStackFreeTailCall`, Linux), which left `Swag.stringCmp` frameless.
-- Next: place the saves and the frame allocation after an entry test whose early exit needs
-  neither (shrink-wrapping), with unwind data that describes the shorter entry on Linux and the
-  prologue rules of Windows x64 (chained unwind information, or a split entry).
-- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic and the
-  native unwind and stack-trace tests still pass on both targets.
+- Evidence: on Linux the prologue now moves below an entry test whose early return needs neither
+  the saved registers nor the frame (`sinkPrologueBelowEarlyExit`). A saved register the test
+  writes is set again after the pushes, from a scratch register the function never names, or by
+  moving the copy itself. The null fast paths of `Core.Memory.free` and `HashTable.tryFind` run
+  without stack traffic. Probing sixteen tables of which fifteen are empty costs 1.390G
+  instructions instead of 1.800G, and the median time falls from 188 ms to 151 ms. The
+  always-present `hprobe` table pays one register copy per lookup: 2.674G instead of 2.654G
+  instructions, at the same speed. Windows x64 keeps the whole prologue at the entry, because its
+  unwind rules describe the saves there.
+- Next: give Windows x64 the same entry, with chained unwind information or a split entry whose
+  first part saves nothing.
+- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
+  Windows, and the native unwind and stack-trace tests pass there.
 - Related: compiler.optimization.085.
-
-### compiler.optimization.175 — Reuse a load reached through an address computed for it
-
-- Evidence: the check loop of `qsort` (`c += g_A[i] * (i + 1)`, then
-  `if i > 0 and g_A[i - 1] > g_A[i]`) loads `g_A[i]` twice: once as `[%18 + %39 * 0x4]`, then
-  behind the `i > 0` branch as `[%45]`, where `%45 = &[%18 + %39 * 0x4]` was kept for it. Value
-  numbering compares address forms, so the two loads differ, and the reload and its `lea` cost
-  two of the 15 instructions per element (gcc runs 8; 2.333G instructions against gcc's 2.147G,
-  cachegrind, before any store between them).
-- Next: let value numbering, or a load-forwarding rule, see a register address through the
-  `load_addr_amc_reg_mem` that defines it, and reuse the dominating load when no store or call
-  runs between them.
-- Done when: the `qsort` check loop loads each element once.

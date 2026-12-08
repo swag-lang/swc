@@ -170,18 +170,18 @@ SWC_TEST_BEGIN(PostRALoopRotate_ClonesRelocatedAddressTest)
         builder.placeLabel(done);
         builder.emitRet();
 
+        // Both connectors are copied with the test: the address, and the add that feeds the
+        // compare ahead of it.
         SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopRotatePass>(builder));
         const MicroInstr* back = builder.instructions().ptr(backRef);
-        if (!back || back->op != MicroInstrOpcode::JumpCond ||
-            back->ops(builder.operands())[0].cpuCond != (addressConnector ? MicroCond::Below : MicroCond::Unconditional))
+        if (!back || back->op != MicroInstrOpcode::JumpCond || back->ops(builder.operands())[0].cpuCond != MicroCond::Below)
             return Result::Error;
         const auto& relocations = builder.codeRelocations();
-        if (relocations.size() != (addressConnector ? 2u : 1u))
+        if (relocations.size() != 2u || relocations[0].instructionRef == relocations[1].instructionRef ||
+            !relocations[0].hasSameTarget(relocations[1]))
             return Result::Error;
-        if (addressConnector &&
-            (relocations[0].instructionRef == relocations[1].instructionRef ||
-             !relocations[0].hasSameTarget(relocations[1]) ||
-             Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != 2))
+        const MicroInstrOpcode connector = addressConnector ? MicroInstrOpcode::LoadAddrAmcRegMem : MicroInstrOpcode::OpBinaryRegImm;
+        if (Backend::Unittest::countOpcode(builder, connector) != 2)
             return Result::Error;
     }
     return Result::Continue;

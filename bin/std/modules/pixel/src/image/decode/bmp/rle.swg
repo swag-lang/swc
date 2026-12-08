@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: Windows Bitmap (BMP/DIB) decoder component.
 //! Supported: Windows and OS/2 headers; 1-, 4-, 8-, 16-, 24-, and 32-bit pixels; palettes, RGB, bitfields, RLE4, RLE8, and either row direction.
 //! Not supported: JPEG/PNG-compressed BMP payloads and other compression modes.

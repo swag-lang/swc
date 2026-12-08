@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: Sun Rasterfile encoder.
 //! Supported: Uncompressed Gray8 and RGB8/BGR8 images without a color map.
 //! Not supported: Alpha, indexed data, and RLE output.

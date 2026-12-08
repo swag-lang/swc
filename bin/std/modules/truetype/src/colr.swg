@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Swag, Core
 
 // Two full validation vectors plus the leading glyph.

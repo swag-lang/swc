@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Core, Pixel
 
 // Supplies the painter, renderer, and inherited disabled state for one paint event.

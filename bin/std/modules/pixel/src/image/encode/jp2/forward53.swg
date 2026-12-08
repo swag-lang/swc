@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Role: Forms reversible JPEG 2000 5/3 subbands from centered integer samples.
 
 #global namespace Jp2

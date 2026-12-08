@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: Multiple-image Network Graphics (MNG) encoder component.
 //! Supported: MNG-LC with full-canvas native PNG images, exact alpha, durations, and looping.
 //! Role: This file owns the MNG envelope and its still and animation entry points.

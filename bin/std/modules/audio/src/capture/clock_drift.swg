@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: capture-source clock drift estimator.
 //! Supported: monotonic first-sample ticks and raw frame positions at 8-192 kHz.
 //! Role: This file measures source-clock rate before a recorder places or resamples PCM.

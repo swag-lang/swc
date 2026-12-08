@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global public
 
 // Owns a blocking TCP listener; it cannot be copied.

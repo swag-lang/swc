@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Core, Core.Math
 
 // Identifies the segment encoded by one [[Pixel.Element]].

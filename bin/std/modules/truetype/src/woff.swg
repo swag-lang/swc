@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Swag, Core
 
 private const LargeWoffTableBytes = 1024 * 1024

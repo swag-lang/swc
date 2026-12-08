@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Swag, Core
 
 // Stores an axis-aligned font-space bounding box.

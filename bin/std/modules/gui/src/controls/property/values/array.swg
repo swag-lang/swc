@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 internal impl Properties
 {
     func setDescEditBox(item: *PropertiesItem)

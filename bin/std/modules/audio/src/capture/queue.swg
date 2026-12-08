@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: timestamped PCM16 capture blocks.
 //! Supported: bounded, thread-safe queues for one to eight interleaved channels.
 //! Role: This file joins an OS capture callback to a recorder without retaining unbounded audio.

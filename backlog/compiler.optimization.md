@@ -738,9 +738,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 ### compiler.optimization.085 — Reduce call overhead in short-key comparisons
 
 - Evidence: a `HashTable!{string, u32}` probe of 4 to 20 byte keys in separate buffers runs about
-  148 instructions per hit (callgrind), against about 90 for an equivalent C probe (gcc and clang
-  -O2, same hash and layout). Three calls remain on the hit path: `tryFind`, `hashBytes32`, and
-  `Swag.stringCmp`, whose size-class compare of 1 to 32 bytes is about 27 instructions.
+  133 instructions per hit (callgrind, 1024 keys, the probe loop included), against about 90 for an
+  equivalent C probe (gcc and clang -O2, same hash and layout). Reading the slots before the hash
+  call, hashing a string without its null fallback and leaving `Swag.stringCmp` frameless (its
+  long path now ends in a tail call) took it from 150. Three calls remain on the hit path:
+  `tryFind` (37 instructions), `hashBytes32` (40) and `Swag.stringCmp`, whose size-class compare
+  of 1 to 32 bytes is about 29.
   A hash hit compares equal lengths almost always, so lowering string `==` with the length and
   pointer-identity tests inline at the compare site only moved that work out of the callee and
   raised the hit path by 8 to 11 instructions; that lowering helps unequal lengths and shared
@@ -1041,8 +1044,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   The post-RA rotation then repeats the `n < 2` test on the back edge, which takes it to
   630 ms against clang's 603 ms and gcc's 361 ms (best of 5, `taskset -c 2`): the loop now has
   clang's seven instructions and one taken branch per level.
-- Next: gcc inlines one level of the recursion into the loop (two calls per level, half the
-  frames); try the same partial unrolling on the accumulated loop.
+  Moving the `n < 2` return behind the rotated back edge (bbceca8a, reverted by 6e2f53a6)
+  cut `fib` from 9.00G to 8.77G instructions, wall time within noise. It broke the zstd
+  `FseTable.build` test because an exit run ending in `jmp outer` held the back edge of an
+  enclosing loop: the enclosing rotation made that jump conditional, and the moved run fell
+  into the code after the inner back edge. Keeping in place any exit run that holds the test
+  or the back edge of another rotation fixes it: std core devmode passes, and a unit test
+  with a nested loop catches the fault.
+- Next: bring the move back with that guard once std core passes in Release as well; gcc
+  inlines one level of the recursion into the loop (two calls per level, half the frames), so
+  try the same partial unrolling on the accumulated loop.
 - Done when: `fib` is within clang's time with the call made at run time.
 
 ### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`
@@ -1075,3 +1086,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   condition with a guarded right side, as the value form: materialize the condition byte, let the
   exit merge take the left test, and add the byte.
 - Done when: both forms of the line-end count compile to the same loop and run within noise.
+
+### compiler.optimization.174 — Save registers only on the paths that need them
+
+- Evidence: the prologue always opens the whole frame at entry. `Core.Memory.free` pushes two
+  registers, reserves 0xD8 bytes and loads two vectors before its `if not ptr` return, which then
+  undoes all of it; `HashTable.tryFind` pushes four registers before `if not table return null`.
+  Only a frame that is just the call alignment slot, with every call in tail position, is dropped
+  today (`formStackFreeTailCall`, Linux), which left `Swag.stringCmp` frameless.
+- Next: place the saves and the frame allocation after an entry test whose early exit needs
+  neither (shrink-wrapping), with unwind data that describes the shorter entry on Linux and the
+  prologue rules of Windows x64 (chained unwind information, or a split entry).
+- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic and the
+  native unwind and stack-trace tests still pass on both targets.
+- Related: compiler.optimization.085.

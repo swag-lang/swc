@@ -1401,9 +1401,19 @@ namespace
         return true;
     }
 
-    // A thin wrapper with register arguments allocates one slot only to align
-    // the nested call. The original caller's return address gives a jump target
-    // the same incoming stack shape as the call, without consuming another slot.
+    bool isTailCallCandidate(const MicroPassContext& context, const CallConv& conv, const MicroInstr& call)
+    {
+        if (call.op != MicroInstrOpcode::CallLocal && call.op != MicroInstrOpcode::CallExtern)
+            return false;
+        const auto* callOps = call.ops(*context.operands);
+        return call.numOperands == 4 && callOps[0].callConv == context.callConvKind &&
+               (!conv.isSystemVAMD64 || (callOps[2].valueU32 & MicroInstr::K_CALL_FIXED_SYSTEM_V_PROTOTYPE));
+    }
+
+    // A function whose whole frame is the one slot that aligns its calls, each of them made in
+    // tail position, needs no frame at all: every call then jumps with the incoming stack shape
+    // of the function, and every other return leaves without touching the stack. This covers a
+    // thin wrapper and a function whose fast paths return before a call ends its slow path.
     bool formStackFreeTailCall(MicroPassContext& context, const CallConv& conv)
     {
         if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
@@ -1415,46 +1425,82 @@ namespace
         auto& operands = *context.operands;
         if (storage.count() < 4)
             return false;
-        const MicroInstrRef retRef = storage.lastInstructionRef();
-        if (storage.ptr(retRef)->op != MicroInstrOpcode::Ret)
-            return false;
-        const MicroInstrRef releaseRef = storage.findPreviousInstructionRef(retRef);
-        const MicroInstrRef callRef    = storage.findPreviousInstructionRef(releaseRef);
-        MicroInstr*         call       = storage.ptr(callRef);
-        if (call->op != MicroInstrOpcode::CallLocal && call->op != MicroInstrOpcode::CallExtern)
-            return false;
-        const auto* callOps = call->ops(operands);
-        if (call->numOperands != 4 || callOps[0].callConv != context.callConvKind ||
-            (conv.isSystemVAMD64 && !(callOps[2].valueU32 & MicroInstr::K_CALL_FIXED_SYSTEM_V_PROTOTYPE)))
-            return false;
 
-        auto                body         = storage.view().begin();
+        const MicroReg stackPointer = conv.stackPointer;
+        const uint64_t slotSize     = conv.stackSlotSize();
+        auto           body         = storage.view().begin();
+        const auto     bodyEnd      = storage.view().end();
         const MicroInstrRef reserveRef   = body.current;
-        const MicroInstr&   release      = *storage.ptr(releaseRef);
-        const MicroReg      stackPointer = conv.stackPointer;
         uint64_t            reserveBytes = 0;
-        uint64_t            releaseBytes = 0;
-        if (!isStackAdjustWithOp(*body, body->ops(operands), stackPointer, MicroOp::Subtract, reserveBytes) ||
-            !isStackAdjustWithOp(release, release.ops(operands), stackPointer, MicroOp::Add, releaseBytes) ||
-            reserveBytes != conv.stackSlotSize() || releaseBytes != reserveBytes)
+        if (!isStackAdjustWithOp(*body, body->ops(operands), stackPointer, MicroOp::Subtract, reserveBytes) || reserveBytes != slotSize)
             return false;
 
-        for (++body; body.current != callRef; ++body)
+        // Every release must end a return, and every call must be followed by one. Until the body
+        // sets the flags itself, the flags it could read are the reserve's, so the entry runs
+        // straight to that first definition.
+        std::vector<MicroInstrRef> releases;
+        std::vector<MicroInstrRef> tailCalls;
+        bool                       entryFlags = true;
+        for (++body; body != bodyEnd; ++body)
         {
-            const auto& inst = *body;
-            const auto& info = MicroInstr::info(inst.op);
-            const auto* ops  = inst.ops(operands);
-            if (inst.op == MicroInstrOpcode::Label || inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops) ||
+            const MicroInstr& inst         = *body;
+            const auto&       info         = MicroInstr::info(inst.op);
+            const auto*       ops          = inst.ops(operands);
+            uint64_t          releaseBytes = 0;
+            if (entryFlags)
+            {
+                if (MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops) || inst.op == MicroInstrOpcode::Label ||
+                    info.flags.has(MicroInstrFlagsE::JumpInstruction))
+                    return false;
+                entryFlags = !MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops);
+            }
+
+            if (isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Add, releaseBytes))
+            {
+                const MicroInstrRef retRef = storage.findNextInstructionRef(body.current);
+                if (releaseBytes != slotSize || !retRef.isValid() || storage.ptr(retRef)->op != MicroInstrOpcode::Ret)
+                    return false;
+                releases.push_back(body.current);
+                continue;
+            }
+
+            if (inst.op == MicroInstrOpcode::Ret)
+            {
+                if (releases.empty() || storage.findPreviousInstructionRef(body.current) != releases.back())
+                    return false;
+                continue;
+            }
+
+            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            {
+                const MicroInstrRef releaseRef = storage.findNextInstructionRef(body.current);
+                uint64_t            callRelease = 0;
+                if (!isTailCallCandidate(context, conv, inst) || !releaseRef.isValid() ||
+                    !isStackAdjustWithOp(*storage.ptr(releaseRef), storage.ptr(releaseRef)->ops(operands), stackPointer, MicroOp::Add, callRelease))
+                    return false;
+                tailCalls.push_back(body.current);
+                continue;
+            }
+
+            if (inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop ||
                 hasStackPointerOperand(info, ops, stackPointer, false) || hasStackPointerOperand(info, ops, conv.framePointer, false))
                 return false;
         }
 
-        call->op = MicroInstrOpcode::TailCall;
+        if (tailCalls.empty())
+            return false;
+
+        for (const MicroInstrRef callRef : tailCalls)
+        {
+            const MicroInstrRef releaseRef = storage.findNextInstructionRef(callRef);
+            const MicroInstrRef retRef     = storage.findNextInstructionRef(releaseRef);
+            storage.ptr(callRef)->op       = MicroInstrOpcode::TailCall;
+            storage.erase(retRef);
+        }
+
         storage.erase(reserveRef);
-        storage.erase(releaseRef);
-        storage.erase(retRef);
+        for (const MicroInstrRef releaseRef : releases)
+            storage.erase(releaseRef);
         context.builder->invalidateControlFlowGraph();
         return true;
     }

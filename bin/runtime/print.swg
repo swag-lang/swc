@@ -357,7 +357,7 @@ func stringCmp(str1: maybe string, str2: maybe string)->bool
         return __memoryEqualSmall(data1, data2, num1)
     }
 
-    return not Swag.memcmp(data1, data2, num1)
+    return __memoryEqualLarge(data1, data2, num1)
 }
 
 // Compares the content of two slices, and returns 'true' if they hold the same elements.
@@ -385,5 +385,5 @@ func __sliceCmp(data1, data2: maybe [*] const void, count1, count2, sizeOf: u64)
         return true
     }
 
-    return not Swag.memcmp(data1, data2, count1 * sizeOf)
+    return __memoryEqualLarge(data1, data2, count1 * sizeOf)
 }

@@ -1588,7 +1588,10 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_FoldsCallGraphsWithTheirUnwindAndRuntimeNames
             code.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Read | LinkSectionFlagsE::Execute;
             if (level + 1 < depth)
             {
-                NativeTest::emit(code.bytes, {0xe8, 0, 0, 0, 0, 0xc3});
+                // Every other level reaches its child through a tail jump, which observes no more
+                // of the address than a call does.
+                const int branchOpcode = level % 2 ? 0xe9 : 0xe8;
+                NativeTest::emit(code.bytes, {branchOpcode, 0, 0, 0, 0, 0xc3});
                 code.relocs.push_back({.offset = 1, .kind = LinkRelocKind::Rel32, .symbolName = std::format("__swc_fn_{}{}", branch, level + 1)});
             }
             else

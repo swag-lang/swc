@@ -1407,6 +1407,69 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TailCallsOnlyDeallocateUnusedAlignmentS
 }
 SWC_TEST_END()
 
+// A fast path that returns before the call keeps no frame either: the call that ends the slow
+// path jumps, and the other return leaves without a stack adjustment. A second call that is not
+// in tail position keeps the frame.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TailCallDropsTheFrameOfEarlyReturns)
+{
+    for (const bool secondCall : {false, true})
+    {
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance         compiler(ctx.global(), command);
+        TaskContext              targetContext(compiler);
+        MicroBuilder             builder(targetContext);
+        Runtime::BuildCfgBackend backend{};
+        backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        constexpr MicroReg rsp = MicroReg::intReg(4);
+        constexpr MicroReg rax = MicroReg::intReg(0);
+        constexpr MicroReg rdi = MicroReg::intReg(7);
+        SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        const MicroLabelRef fast = builder.createLabel();
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitCmpRegImm(rdi, ApInt(32, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, fast);
+        if (secondCall)
+            builder.emitCallLocal(&callee, CallConvKind::SystemVAMD64, 1, 0, true);
+        builder.emitCallLocal(&callee, CallConvKind::SystemVAMD64, 1, 0, true);
+        const auto callRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+        builder.placeLabel(fast);
+        builder.emitLoadRegImm(rax, ApInt(1, 64), MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              manager;
+        manager.addStartPass(pass);
+        MicroPassContext context;
+        context.callConvKind           = CallConvKind::SystemVAMD64;
+        context.preservePersistentRegs = true;
+        SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+        const auto* call = builder.instructions().ptr(callRef);
+        if (!call || call->op != (secondCall ? MicroInstrOpcode::CallLocal : MicroInstrOpcode::TailCall))
+            return Result::Error;
+        size_t adjustments = 0;
+        size_t returns     = 0;
+        for (const auto& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == rsp)
+                adjustments++;
+            if (inst.op == MicroInstrOpcode::Ret)
+                returns++;
+        }
+
+        if (secondCall ? adjustments == 0 : (adjustments != 0 || returns != 1))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

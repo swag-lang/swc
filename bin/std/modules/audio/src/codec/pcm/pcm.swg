@@ -74,7 +74,19 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
     #static switch SourceEncoding
     {
     case .Pcm8:
-        let bias = Simd.splat(128_s16)
+        let bias     = Simd.splat(128_s16)
+        let wideBias = Simd.splatWide(128_s16)
+        while remainingSamples >= 32
+        {
+            let first  = cast #bit(Simd.S16x16, Simd.widen(Simd.load(sourceBytes)))
+            let second = cast #bit(Simd.S16x16, Simd.widen(Simd.load(sourceBytes + 16)))
+            Simd.store(outputSamples, (first - wideBias) << 8)
+            Simd.store(outputSamples + 16, (second - wideBias) << 8)
+            outputSamples    += 32
+            sourceBytes      += 32
+            remainingSamples -= 32
+        }
+
         while remainingSamples >= 16
         {
             let bytes = Simd.load(sourceBytes)
@@ -98,6 +110,18 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
         }
 
     case .Pcm32:
+        // The wide pack narrows within each half, so the quarters come out as 0, 2, 1, 3.
+        const PackOrder = cast(Simd.U64x4, [0_u64, 2, 1, 3])
+        while remainingSamples >= 16
+        {
+            let low  = Simd.loadWide(cast([*] const s32, sourceBytes)) >> 16
+            let high = Simd.loadWide(cast([*] const s32, sourceBytes) + 8) >> 16
+            Simd.store(outputSamples, cast #bit(Simd.S16x16, Simd.permute(cast #bit(Simd.U64x4, Simd.packSigned(low, high)), PackOrder)))
+            outputSamples    += 16
+            sourceBytes      += 64
+            remainingSamples -= 16
+        }
+
         while remainingSamples >= 8
         {
             let low  = Simd.load(cast([*] const s32, sourceBytes)) >> 16
@@ -110,6 +134,23 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
 
     case .Float32:
         let scale = Simd.splat(32768.0_f32)
+
+        // The wide pack narrows within each half, so the quarters come out as 0, 2, 1, 3.
+        const PackOrder = cast(Simd.U64x4, [0_u64, 2, 1, 3])
+        let wideScale = Simd.splatWide(32768.0_f32)
+        let wideMin   = Simd.splatWide(-32768.0_f32)
+        let wideMax   = Simd.splatWide(32767.0_f32)
+        while remainingSamples >= 16
+        {
+            let lowSamples  = Math.min(Math.max(Simd.loadWide(cast([*] const f32, sourceBytes)) * wideScale, wideMin), wideMax)
+            let highSamples = Math.min(Math.max(Simd.loadWide(cast([*] const f32, sourceBytes) + 8) * wideScale, wideMin), wideMax)
+            let packed      = Simd.packSigned(Simd.truncateToS32(lowSamples), Simd.truncateToS32(highSamples))
+            Simd.store(outputSamples, cast #bit(Simd.S16x16, Simd.permute(cast #bit(Simd.U64x4, packed), PackOrder)))
+            outputSamples    += 16
+            sourceBytes      += 64
+            remainingSamples -= 16
+        }
+
         while remainingSamples >= 8
         {
             let minValue    = Simd.splat(-32768.0_f32)

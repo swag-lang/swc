@@ -1078,3 +1078,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   condition with a guarded right side, as the value form: materialize the condition byte, let the
   exit merge take the left test, and add the byte.
 - Done when: both forms of the line-end count compile to the same loop and run within noise.
+
+### compiler.optimization.174 — Save registers only on the paths that need them
+
+- Evidence: the prologue always opens the whole frame at entry. `Core.Memory.free` pushes two
+  registers, reserves 0xD8 bytes and loads two vectors before its `if not ptr` return, which then
+  undoes all of it; `HashTable.tryFind` pushes four registers before `if not table return null`.
+  Only a frame that is just the call alignment slot, with every call in tail position, is dropped
+  today (`formStackFreeTailCall`, Linux), which left `Swag.stringCmp` frameless.
+- Next: place the saves and the frame allocation after an entry test whose early exit needs
+  neither (shrink-wrapping), with unwind data that describes the shorter entry on Linux and the
+  prologue rules of Windows x64 (chained unwind information, or a split entry).
+- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic and the
+  native unwind and stack-trace tests still pass on both targets.
+- Related: compiler.optimization.085.

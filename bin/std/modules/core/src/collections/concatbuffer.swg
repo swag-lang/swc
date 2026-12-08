@@ -195,19 +195,11 @@ impl ConcatBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        let newBucket  = Memory.new!{ConcatBufferBucket}(.allocator)
-        let bsize      = Math.max(.granularity, numBytes)
-        let allocator  = .allocator
-        let allocation = Swag.catchPanic(func|newBucket, bsize, allocator|()
-        {
-            newBucket.data = Memory.alloc(bsize, allocator)
-        })
-        if allocation.raised
-        {
-            Memory.delete(newBucket, .allocator)
-            Swag.panic(allocation.message(), allocation.loc)
-        }
-
+        // The data comes first: when it cannot be allocated, nothing has changed yet.
+        let bsize     = Math.max(.granularity, numBytes)
+        let data      = Memory.alloc(bsize, .allocator)
+        let newBucket = Memory.new!{ConcatBufferBucket}(.allocator)
+        newBucket.data = data
         newBucket.size = bsize
 
         if .lastBucket

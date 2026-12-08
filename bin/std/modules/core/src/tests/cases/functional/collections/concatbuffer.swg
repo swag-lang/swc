@@ -156,7 +156,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     let failed = Swag.catchPanic(func|ref buffer|() { buffer.addBytes("e") })
     Swag.require(failed.raised and
                  failed.message() == "Memory.alloc cannot allocate memory: requested size 4 bytes, alignment 0 bytes")
-    Swag.require(allocator.freedHeaders == 1)
+    Swag.require(allocator.headerCount == 1 and allocator.freedHeaders == 0)
     Swag.require(buffer.count() == 4 and
                  buffer.position().bucket == position.bucket and
                  buffer.position().pointer == position.pointer)

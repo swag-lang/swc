@@ -59,7 +59,7 @@ using Swag, Core
     let vertexBytes     = cast([*] const u8, painter.vertexBuffer.storage())
     for byte in painter.vertexBuffer.count * #sizeof(VertexLayout)
     {
-        vertexHash = (vertexHash ^ cast(u64, vertexBytes[byte])) * 1099511628211
+        vertexHash = (vertexHash ^ cast(u64, vertexBytes[byte])) * #wrap 1099511628211
     }
 
     for pass in 5

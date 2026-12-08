@@ -170,7 +170,7 @@ impl IRichEditLexer for RichEditLexerSwag
             "Swag.memmove", "Swag.memset", "Swag.memcmp", "Swag.prefetch", "Swag.__x64CpuId",
             "Swag.__x64ReadXcr0", "Swag.atomicAdd", "Swag.atomicAnd", "Swag.atomicOr", "Swag.atomicXor",
             "Swag.atomicExchange", "Swag.atomicCompareExchange", "Swag.atomicLoad", "Swag.atomicStore",
-            "Swag.vecSplat", "Swag.vecSatAdd", "Swag.vecSatSub", "Swag.vecNarrowSatU", "Swag.vecNarrowSatS",
+            "Swag.vecSplat", "Swag.vecSplatWide", "Swag.vecHalfLo", "Swag.vecHalfHi", "Swag.vecJoin", "Swag.vecSatAdd", "Swag.vecSatSub", "Swag.vecNarrowSatU", "Swag.vecNarrowSatS",
             "Swag.vecInterleaveLo", "Swag.vecInterleaveHi", "Swag.vecWidenLo", "Swag.vecWidenHi",
             "Swag.vecAvgRound", "Swag.vecMultiplyAdd52Low", "Swag.vecMultiplyAdd52High",
             "Swag.vecCarrylessMul", "Swag.vecCarrylessMul2XorPair", "Swag.vecCarrylessMul2XorQuad",

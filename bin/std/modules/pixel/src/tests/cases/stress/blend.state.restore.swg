@@ -68,7 +68,7 @@ using Swag, Core
     var hash = 14695981039346656037_u64
     for byte in image.pixels
     {
-        hash = (hash ^ cast(u64, byte)) * 1099511628211
+        hash = (hash ^ cast(u64, byte)) * #wrap 1099511628211
     }
 
     Console.printf("blend-restore cpu-byte-hash=%\n", hash)

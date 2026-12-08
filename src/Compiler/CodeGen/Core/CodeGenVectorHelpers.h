@@ -24,6 +24,12 @@ namespace CodeGenVectorHelpers
         Xor,
     };
 
+    // The upper 16 bytes of a 32-byte vector, in the low half of a new register.
+    MicroReg extractUpperHalf(CodeGen& codeGen, MicroReg value);
+
+    // A 32-byte vector whose low half is `low` and whose high half is `high`.
+    MicroReg joinHalves(CodeGen& codeGen, MicroReg low, MicroReg high);
+
     // Load address-backed vectors into a float register; reuse value registers.
     MicroReg loadVectorOperand(CodeGen& codeGen, const CodeGenNodePayload& payload);
 
@@ -66,21 +72,21 @@ namespace CodeGenVectorHelpers
     MicroReg emitRotateVar(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroReg countReg, bool rotateLeft, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Count set bits per lane using a nibble table and a reduction to lane width.
-    MicroReg emitPopCount(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType);
+    MicroReg emitPopCount(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Count leading or trailing zero bits per lane; zero lanes yield the lane width.
-    MicroReg emitCountTrailingZeros(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType);
-    MicroReg emitCountLeadingZeros(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType);
+    MicroReg emitCountTrailingZeros(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
+    MicroReg emitCountLeadingZeros(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Reverses the bytes of every lane, as one dynamic byte permute.
-    MicroReg emitByteSwap(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType);
+    MicroReg emitByteSwap(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Clears the sign bit of every float lane.
-    MicroReg emitFloatAbs(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType);
+    MicroReg emitFloatAbs(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // The element-wise minimum or maximum of two vectors, including the 64-bit
     // integer lanes the baseline has no instruction for.
-    MicroReg emitMinMax(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, bool wantMin);
+    MicroReg emitMinMax(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, bool wantMin, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Combines every lane into one, leaving the answer in lane zero.
     MicroReg emitLaneReduction(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, LaneReduceKind kind);
@@ -90,7 +96,7 @@ namespace CodeGenVectorHelpers
 
     // Sums the absolute byte differences of each half into the low word of the
     // matching 64-bit lane; signed bytes bias into the unsigned instruction.
-    MicroReg emitSumAbsoluteDifferences(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType);
+    MicroReg emitSumAbsoluteDifferences(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Permutes lanes through a pattern known here: a 32-bit lane permutation
     // selects the immediate form, anything else a constant byte table.
@@ -105,12 +111,12 @@ namespace CodeGenVectorHelpers
 
     // Return the high half of each full lane product, interpreting operands
     // with the lane type's signedness.
-    MicroReg emitMultiplyHigh(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType);
+    MicroReg emitMultiplyHigh(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Sixteen bytes of the concatenation of two vectors, starting at a byte
     // offset; the bytes past the concatenation are zero.
-    MicroReg emitConstantAlign(CodeGen& codeGen, MicroReg lowReg, MicroReg highReg, uint32_t count);
-    MicroReg emitDynamicAlign(CodeGen& codeGen, MicroReg lowReg, MicroReg highReg, MicroReg countReg, const TypeInfo& byteLaneType);
+    MicroReg emitConstantAlign(CodeGen& codeGen, MicroReg lowReg, MicroReg highReg, uint32_t count, MicroOpBits vectorBits = MicroOpBits::B128);
+    MicroReg emitDynamicAlign(CodeGen& codeGen, MicroReg lowReg, MicroReg highReg, MicroReg countReg, const TypeInfo& byteLaneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
     // Return a comparison mask with all bits set in matching lanes.
     MicroReg emitCompare(CodeGen& codeGen, TokenId tokId, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType);

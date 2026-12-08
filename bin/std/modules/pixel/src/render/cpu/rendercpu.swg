@@ -230,8 +230,12 @@ private
     const CpuProgram_Backdrop: u8 = 6
 
     // Four BGRA pixels share these byte masks in the packed span kernels.
-    const CpuBgraRgbMask   = cast(Math.Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
-    const CpuBgraAlphaMask = cast(Math.Simd.U8x16, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
+    const CpuBgraRgbMask     = cast(Math.Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+    const CpuBgraAlphaMask   = cast(Math.Simd.U8x16, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
+    const CpuBgraRgbMaskWide = cast(Math.Simd.U8x32, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0,
+                                                      255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+    const CpuBgraAlphaMaskWide = cast(Math.Simd.U8x32, [0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+                                                        0_u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
 
     // Alpha factor of the bitmap font shader per atlas byte: pow(byte / 255, FontGamma).
     //
@@ -815,6 +819,23 @@ private impl RenderCpu
     }
 
     #[Swag.Inline]
+    func lerpChannels16(a, b: Math.Simd.U16x16, weight: Math.Simd.S16x16, upper: bool)->Math.Simd.S16x16
+    {
+        let delta = cast #bit(Math.Simd.S16x16, b - a)
+        let start = cast #bit(Math.Simd.S16x16, upper ? b : a)
+        return start + Math.Simd.mulHigh(delta, weight)
+    }
+
+    // The eight-pixel form of 'lerpBgra8x4'. Widening and packing both work per half.
+    #[Swag.Inline]
+    func lerpBgra8x8(a, b: Math.Simd.U8x32, weight: Math.Simd.S16x16, upper: bool)->Math.Simd.U8x32
+    {
+        let low  = lerpChannels16(Math.Simd.widenLow(a), Math.Simd.widenLow(b), weight, upper)
+        let high = lerpChannels16(Math.Simd.widenHigh(a), Math.Simd.widenHigh(b), weight, upper)
+        return Math.Simd.packUnsigned(low, high)
+    }
+
+    #[Swag.Inline]
     func bilinearWeight(fraction: f32)->u32 => cast(u32, (Math.saturate(fraction) * 65536.0))
 
     #[Swag.Inline]
@@ -1172,6 +1193,23 @@ private impl RenderCpu
         let low  = blendChannels(Math.Simd.widenLow(src), Math.Simd.widenLow(dst), Math.Simd.widenLow(alpha))
         let high = blendChannels(Math.Simd.widenHigh(src), Math.Simd.widenHigh(dst), Math.Simd.widenHigh(alpha))
         return Math.Simd.select(CpuBgraRgbMask, Math.Simd.packUnsigned(low, high), dst)
+    }
+
+    // Composites eight BGRA pixels. Widening and packing both work per half, so every pixel
+    // returns to its own place.
+    #[Swag.Inline]
+    func blendAlphaBgra8x8(src, dst, alpha: Math.Simd.U8x32)->Math.Simd.U8x32
+    {
+        #[Swag.Inline]
+        func blendChannels(src, dst, alpha: Math.Simd.U16x16)->Math.Simd.S16x16
+        {
+            let n = src * alpha + dst * (255_u16 - alpha) + 1_u16
+            return cast #bit(Math.Simd.S16x16, (n + (n >> 8)) >> 8)
+        }
+
+        let low  = blendChannels(Math.Simd.widenLow(src), Math.Simd.widenLow(dst), Math.Simd.widenLow(alpha))
+        let high = blendChannels(Math.Simd.widenHigh(src), Math.Simd.widenHigh(dst), Math.Simd.widenHigh(alpha))
+        return Math.Simd.select(CpuBgraRgbMaskWide, Math.Simd.packUnsigned(low, high), dst)
     }
 
     #[Swag.Inline]
@@ -2761,7 +2799,9 @@ private impl RenderCpu
                                                      constColor.b, constColor.g, constColor.r, constColor.a,
                                                      constColor.b, constColor.g, constColor.r, constColor.a,
                                                      constColor.b, constColor.g, constColor.r, constColor.a])
-                let alpha = Math.Simd.splat(constColor.a)
+                let alpha     = Math.Simd.splat(constColor.a)
+                let fillWide  = Math.Simd.join(fill, fill)
+                let alphaWide = Math.Simd.splatWide(constColor.a)
                 for var y = minY; y <= maxY; y += 1
                 {
                     let sy         = cast(f32, y) + 0.5
@@ -2790,6 +2830,35 @@ private impl RenderCpu
                     var x = x0
                     if not rowStencil
                     {
+                        while x1 - x >= 7
+                        {
+                            let pixel = rowPixels + cast(u64, x) * 4
+                            if copyAll
+                            {
+                                Math.Simd.store(pixel, fillWide)
+                            }
+                            else if alphaMaskStore
+                            {
+                                Math.Simd.store(pixel, Math.Simd.select(CpuBgraAlphaMaskWide, fillWide, Math.Simd.loadWide(pixel)))
+                            }
+                            else if fastAlpha and constColor.a != 255
+                            {
+                                Math.Simd.store(pixel, blendAlphaBgra8x8(fillWide, Math.Simd.loadWide(pixel), alphaWide))
+                            }
+                            else
+                            {
+                                Math.Simd.store(pixel, Math.Simd.select(CpuBgraRgbMaskWide, fillWide, Math.Simd.loadWide(pixel)))
+                            }
+
+                            if fastAlpha and whiteMatte
+                            {
+                                let target = whiteMatte + rowOffset + cast(u64, x) * 4
+                                Math.Simd.store(target, blendAlphaBgra8x8(fillWide, Math.Simd.loadWide(target), alphaWide))
+                            }
+
+                            x += 8
+                        }
+
                         while x1 - x >= 3
                         {
                             let pixel = rowPixels + cast(u64, x) * 4
@@ -4090,6 +4159,44 @@ private impl RenderCpu
                     let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
                     let upper  = sampleY.weight >= 32768
                     var x      = x0
+                    if x1 - x >= 7
+                    {
+                        let weightWide = Math.Simd.splatWide(cast #bit(s16, cast(u16, sampleY.weight)))
+                        while x1 - x >= 7
+                        {
+                            let offset = (x - x0) * 4
+                            let a      = Math.Simd.loadWide(savedA + offset)
+                            let ink    = twoRows ? lerpBgra8x8(a, Math.Simd.loadWide(savedB + offset), weightWide, upper) : a
+                            let target = row + cast(u64, x) * 4
+                            let old    = Math.Simd.loadWide(target)
+                            #static if Format == .Gray8 or
+                                       Format == .BGR8 or
+                                       Format == .RGB8 or
+                                       Format == .RGB16
+                            {
+                                Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMaskWide, ink, old))
+                                if white
+                                {
+                                    let other = white + cast(u64, x) * 4
+                                    Math.Simd.store(other, Math.Simd.select(CpuBgraRgbMaskWide, ink, Math.Simd.loadWide(other)))
+                                }
+                            }
+                            else
+                            {
+                                let alpha   = (cast #bit(Math.Simd.U32x8, ink) >> 24) * 0x0101_0101_u32
+                                let weights = cast #bit(Math.Simd.U8x32, alpha)
+                                Math.Simd.store(target, blendAlphaBgra8x8(ink, old, weights))
+                                if white
+                                {
+                                    let other = white + cast(u64, x) * 4
+                                    Math.Simd.store(other, blendAlphaBgra8x8(ink, Math.Simd.loadWide(other), weights))
+                                }
+                            }
+
+                            x += 8
+                        }
+                    }
+
                     while x1 - x >= 3
                     {
                         let offset = (x - x0) * 4

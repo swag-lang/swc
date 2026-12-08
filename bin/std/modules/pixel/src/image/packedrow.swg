@@ -7,6 +7,9 @@ private const ReverseBgra32 = cast(Math.Simd.U8x16, [12_u8, 13, 14, 15, 8, 9, 10
 private const RepeatBgr24   = cast(Math.Simd.U8x16, [0_u8, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 128, 128, 128, 128])
 private const SwapRedBlue24 = cast(Math.Simd.U8x16, [2_u8, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 128, 128, 128, 128])
 private const SwapRedBlue32 = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+private const SwapRedBlue32Wide = cast(Math.Simd.U8x32, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+                                                         2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+private const ReverseBgra32Wide = cast(Math.Simd.U32x8, [7_u32, 6, 5, 4, 3, 2, 1, 0])
 private const ShiftBytes1   = cast(Math.Simd.U8x16, [0x80_u8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
 private const ShiftBytes2   = cast(Math.Simd.U8x16, [0x80_u8, 0x80, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
 private const ShiftBytes3   = cast(Math.Simd.U8x16, [0x80_u8, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
@@ -53,7 +56,18 @@ func countSame24(pixel, source: [*] const u8, pixelCount: u64)->u64
 func countSame32(pixel, source: [*] const u8, pixelCount: u64)->u64
 {
     let pattern = Math.Simd.splat(deref cast(*const u32, pixel))
+    let wide    = Math.Simd.splatWide(deref cast(*const u32, pixel))
     var x       = 0_u64
+    while pixelCount - x >= 8
+    {
+        if not Math.Simd.allTrue(Math.Simd.loadWide(cast([*] const u32, source) + x) == wide)
+        {
+            break
+        }
+
+        x += 8
+    }
+
     while pixelCount - x >= 4
     {
         if not Math.Simd.allTrue(Math.Simd.load(cast([*] const u32, source) + x) == pattern)
@@ -117,6 +131,12 @@ public func swapRedBlue24Row(source: [..] const u8, destination: [..] u8)->bool
 func swapRedBlue32Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64
+    while pixelCount - x >= 8
+    {
+        Math.Simd.store(destination + x * 4, Math.Simd.shuffle(Math.Simd.loadWide(source + x * 4), SwapRedBlue32Wide))
+        x += 8
+    }
+
     while pixelCount - x >= 4
     {
         Math.Simd.store(destination + x * 4, Math.Simd.shuffle(Math.Simd.load(source + x * 4), SwapRedBlue32))
@@ -201,7 +221,14 @@ func fillBgr24Row(pixel: [*] const u8, destination: [*] u8, pixelCount: u64)
 func fillBgra32Row(pixel: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     let pattern = Math.Simd.splat(deref cast(*const u32, pixel))
+    let wide    = Math.Simd.splatWide(deref cast(*const u32, pixel))
     var x       = 0_u64
+    while pixelCount - x >= 8
+    {
+        Math.Simd.store(cast([*] u32, destination) + x, wide)
+        x += 8
+    }
+
     while pixelCount - x >= 4
     {
         Math.Simd.store(cast([*] u32, destination) + x, pattern)
@@ -240,6 +267,13 @@ func reverseBgr24Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 func reverseBgra32Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64
+    while pixelCount - x >= 8
+    {
+        let srcBlock = cast([*] const u32, source) + (pixelCount - x - 8)
+        Math.Simd.store(cast([*] u32, destination) + x, Math.Simd.permute(Math.Simd.loadWide(srcBlock), ReverseBgra32Wide))
+        x += 8
+    }
+
     while pixelCount - x >= 4
     {
         let srcBlock = source + (pixelCount - x - 4) * 4

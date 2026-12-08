@@ -79,6 +79,13 @@ private func roundPrediction(samples, rounding, maxima: Simd.S16x8, shift: u32)-
 }
 
 #[Swag.Inline]
+private func roundPrediction(samples, rounding, maxima: Simd.S16x16, shift: u32)->Simd.U16x16
+{
+    let rounded = Simd.addSaturating(samples, rounding) >> shift
+    return cast #bit(Simd.U16x16, Math.max(Math.min(rounded, maxima), Simd.splatWide(0_s16)))
+}
+
+#[Swag.Inline]
 private func filterLumaUnsigned4(source: [*] const u16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
 {
     var sum = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.load(source), Simd.load(source + stride))), taps.pair0)
@@ -1394,18 +1401,20 @@ impl Decoder
             return
         }
 
-        let shift1  = Math.max(2_u32, 14 - bitDepth)
-        let shift2  = Math.max(3_u32, 15 - bitDepth)
-        let offset2 = (1_s32 << (shift2 - 1)) + bias0 + bias1
-        let maxima  = Simd.splat(cast(s16, maximum))
+        let shift1     = Math.max(2_u32, 14 - bitDepth)
+        let shift2     = Math.max(3_u32, 15 - bitDepth)
+        let offset2    = (1_s32 << (shift2 - 1)) + bias0 + bias1
+        let maxima     = Simd.splat(cast(s16, maximum))
+        let maximaWide = Simd.splatWide(cast(s16, maximum))
 
         let step = cast(u64, width)
         var out  = destination
         if usesL0 and usesL1
         {
-            let rounding = Simd.splat(cast(s16, offset2))
-            var first    = cast([*] const s16, ref .predBuffer[0, 0])
-            var second   = cast([*] const s16, ref .predBuffer[1, 0])
+            let rounding     = Simd.splat(cast(s16, offset2))
+            let roundingWide = Simd.splatWide(cast(s16, offset2))
+            var first        = cast([*] const s16, ref .predBuffer[0, 0])
+            var second       = cast([*] const s16, ref .predBuffer[1, 0])
             if (step & 3) != 0
             {
                 combineTailColumns(first, second, out, stride, step, height, offset2, shift2, maximum)
@@ -1414,7 +1423,13 @@ impl Decoder
             for height
             {
                 var column = 0_u64
-                while column + 8 <= step
+                while column + 16 <= step
+                {
+                    Simd.store(out + column, roundPrediction(Simd.addSaturating(Simd.loadWide(first + column), Simd.loadWide(second + column)), roundingWide, maximaWide, shift2))
+                    column += 16
+                }
+
+                if column + 8 <= step
                 {
                     Simd.store(out + column, roundPrediction(Simd.addSaturating(Simd.load(first + column), Simd.load(second + column)), rounding, maxima, shift2))
                     column += 8
@@ -1434,9 +1449,10 @@ impl Decoder
             return
         }
 
-        let offset1  = (1_s32 << (shift1 - 1)) + (usesL0 ? bias0 : bias1)
-        let rounding = Simd.splat(cast(s16, offset1))
-        var pixels   = cast([*] const s16, ref .predBuffer[usesL0 ? 0 : 1, 0])
+        let offset1      = (1_s32 << (shift1 - 1)) + (usesL0 ? bias0 : bias1)
+        let rounding     = Simd.splat(cast(s16, offset1))
+        let roundingWide = Simd.splatWide(cast(s16, offset1))
+        var pixels       = cast([*] const s16, ref .predBuffer[usesL0 ? 0 : 1, 0])
         if (step & 3) != 0
         {
             combineTailColumns(pixels, null, out, stride, step, height, offset1, shift1, maximum)
@@ -1445,7 +1461,13 @@ impl Decoder
         for height
         {
             var column = 0_u64
-            while column + 8 <= step
+            while column + 16 <= step
+            {
+                Simd.store(out + column, roundPrediction(Simd.loadWide(pixels + column), roundingWide, maximaWide, shift1))
+                column += 16
+            }
+
+            if column + 8 <= step
             {
                 Simd.store(out + column, roundPrediction(Simd.load(pixels + column), rounding, maxima, shift1))
                 column += 8

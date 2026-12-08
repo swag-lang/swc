@@ -166,6 +166,7 @@ internal struct RenderFontCache
 {
     embedded:              Array!{maybe *TypeFace}     // Per page font index, once resolution was attempted.
     embeddedResolved:      Array!{bool}
+    simpleGlyphs:          Array!{Array!{u32}}        // Per-font glyph indices for single-byte codes.
     substitute:            Array!{maybe *TypeFace}     // Page fonts, followed by the standard faces for authored text.
     substituteResolved:    Array!{bool}
     rasterizeAtDeviceSize: bool
@@ -184,6 +185,7 @@ internal impl RenderFontCache
     {
         .embedded.resize(count)
         .embeddedResolved.resize(count)
+        .simpleGlyphs.resize(count)
         .substitute.resize(count + StandardFont.count)
         .substituteResolved.resize(count + StandardFont.count)
     }
@@ -198,6 +200,7 @@ internal impl RenderFontCache
         .substituteAdvances.clear()
         .embedded.clear()
         .embeddedResolved.clear()
+        .simpleGlyphs.clear()
         .substitute.clear()
         .substituteResolved.clear()
         .textBounds.clear()
@@ -224,6 +227,36 @@ internal impl RenderFontCache
         return .embedded[index]
     }
 
+    // The mapping depends on the PDF font resource and the face, so it survives a change of
+    // zoom or rasterization mode. Composite fonts keep their existing direct CID mapping.
+    mtd embeddedGlyph(index: u32, resource: *const FontResource, font: *Font, code: u32)->{index: u32, found: bool}
+    {
+        const ByteCodeCount = 256
+        if resource.codeBytes != 1 or code >= ByteCodeCount
+        {
+            return resource.glyphFor(font, code)
+        }
+
+        let glyphs = ref .simpleGlyphs[index]
+        if glyphs.isEmpty()
+        {
+            glyphs.resize(ByteCodeCount)
+        }
+
+        // A simple font never resolves a code to glyph zero. Use zero for an untouched
+        // slot and keep missing glyphs cached as well as successful lookups.
+        const MissingGlyph = Swag.U32.Max
+        var glyph = glyphs[code]
+        if glyph == 0
+        {
+            let mapped = resource.glyphFor(font, code)
+            glyph = mapped.found ? mapped.index : MissingGlyph
+            glyphs[code] = glyph
+        }
+
+        return glyph == MissingGlyph ? {index: 0, found: false} : {index: glyph, found: true}
+    }
+
     // Returns the face standing in for a font whose program cannot be drawn.
     mtd substituteFace(fallbackFontFile: string, index: u32, resource: *const FontResource)->*TypeFace fail
     {
@@ -246,22 +279,24 @@ private struct SubstitutedGroup
     natural:  f32     // Advance the substitute's own glyphs would take.
 }
 
-// Text shaped before the item's paint state was recorded. A visible run can draw this shape.
-private struct MeasuredText
+// Reuses the glyph and fitting buffers across a replay. A measured run keeps its shape
+// here until it is drawn or the next item takes its place.
+private struct TextRunScratch
 {
-    late bounds: *TextPaintBounds
-    shaped:      ShapedRun
-    font:        maybe *Font
-    transform:   Transform2
-    color:       Color
+    shaped:    ShapedRun
+    groups:    Array!{SubstitutedGroup}
+    font:      maybe *Font
+    transform: Transform2
+    color:     Color
 }
 
 private struct TextPlacement
 {
-    transform:   Transform2
-    deviceScale: f32
-    measured:    maybe *MeasuredText
-    recorded:    maybe *TextPaintBounds
+    transform:     Transform2
+    deviceScale:   f32
+    late run:      *TextRunScratch
+    measureBounds: maybe *TextPaintBounds
+    recorded:      maybe *TextPaintBounds
 }
 
 // Returns the local vertical offset that puts a run on the baseline the page declares.
@@ -273,23 +308,23 @@ private struct TextPlacement
 // with different faces would not share a baseline at all.
 private func baselineOffset(item: *const Item, font: *Font)->f32 => item.fontSize - font.ascent
 
-private func drawTextRun(painter: *Painter, item: *const Item, shaped: *ShapedRun, font: *Font, color: Color, placement: TextPlacement, horizontalScale = 1.0_f32)
+private func drawTextRun(painter: *Painter, item: *const Item, font: *Font, color: Color, placement: TextPlacement, horizontalScale = 1.0_f32)
 {
     let top = baselineOffset(item, font)
-    if let measured = placement.measured
+    let run = placement.run
+    if let bounds = placement.measureBounds
     {
         let transform = placement.transform
-        let rect      = painter.measureShapedPaintBounds(0, top, shaped, font, transform)
-        measured.bounds.set(rect, transform, horizontalScale)
-        swap(ref measured.shaped, shaped)
-        measured.font      = font
-        measured.transform = transform
-        measured.color     = color
+        let rect      = painter.measureShapedPaintBounds(0, top, ref run.shaped, font, transform)
+        bounds.set(rect, transform, horizontalScale)
+        run.font      = font
+        run.transform = transform
+        run.color     = color
         return
     }
 
     let first = painter.commandBuffer.count
-    painter.drawShapedRun(0, top, shaped, font, Brush.createSolid(color))
+    painter.drawShapedRun(0, top, ref run.shaped, font, Brush.createSolid(color))
     if let recorded = placement.recorded
     {
         recorded.record(painter.commandBuffer.toSlice()[first until painter.commandBuffer.count], placement.transform, horizontalScale)
@@ -304,20 +339,21 @@ private func drawTextRun(painter: *Painter, item: *const Item, shaped: *ShapedRu
 //
 // Returns false when any code fails to reach a glyph, which leaves the whole run to the
 // substitute face rather than drawing a line with holes in it.
-private func drawEmbeddedRun!{Vertical: bool}(painter: *Painter, item: *const Item, resource: *const FontResource, font: *Font, placement: TextPlacement)->bool
+private func drawEmbeddedRun!{Vertical: bool}(painter: *Painter, fonts: *RenderFontCache, item: *const Item, resource: *const FontResource, font: *Font, placement: TextPlacement)->bool
 {
     if item.textCodes.isEmpty() or item.textCodes.count != item.textAdvances.count
     {
         return false
     }
 
-    let info = Painter.computeTextDrawInfo(font, 1, placement.deviceScale)
-    var shaped: ShapedRun
+    let info   = Painter.computeTextDrawInfo(font, 1, placement.deviceScale)
+    let shaped = ref placement.run.shaped
+    shaped.glyphs.clear()
     shaped.font = info.drawFont
     shaped.glyphs.reserve(item.textCodes.count)
     for code, index in item.textCodes
     {
-        let mapped = resource.glyphFor(info.drawFont, code)
+        let mapped = fonts.embeddedGlyph(item.fontIndex, resource, info.drawFont, code)
         if not mapped.found
         {
             return false
@@ -345,7 +381,7 @@ private func drawEmbeddedRun!{Vertical: bool}(painter: *Painter, item: *const It
     }
 
     let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
-    drawTextRun(painter, item, ref shaped, font, color, placement)
+    drawTextRun(painter, item, font, color, placement)
     return true
 }
 
@@ -455,8 +491,9 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
 // Keeps the vertical positions while the substitute supplies upright glyphs.
 private func drawVerticalSubstitute(painter: *Painter, item: *const Item, resource: *const FontResource, font: *Font, placement: TextPlacement)
 {
-    let info = Painter.computeTextDrawInfo(font, 1, placement.deviceScale)
-    var shaped: ShapedRun
+    let info   = Painter.computeTextDrawInfo(font, 1, placement.deviceScale)
+    let shaped = ref placement.run.shaped
+    shaped.glyphs.clear()
     shaped.font = info.drawFont
     shaped.glyphs.reserve(item.textCodes.count)
     for code, index in item.textCodes
@@ -476,7 +513,7 @@ private func drawVerticalSubstitute(painter: *Painter, item: *const Item, resour
     }
 
     let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
-    drawTextRun(painter, item, ref shaped, font, color, placement)
+    drawTextRun(painter, item, font, color, placement)
 }
 
 // Draws a run with a substitute face, keeping every character on the position the document
@@ -510,8 +547,10 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
     let count = standardRun ? characters.count : item.textCodes.count
 
     // What each code contributed, so the run can be fitted once its full width is known.
-    var groups: Array!{SubstitutedGroup}
-    var shaped: ShapedRun
+    let groups = ref placement.run.groups
+    let shaped = ref placement.run.shaped
+    groups.clear()
+    shaped.glyphs.clear()
     shaped.font = info.drawFont
     shaped.glyphs.reserve(count)
     groups.reserve(count)
@@ -589,7 +628,7 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         condense = Math.clamp(declaredTotal / naturalTotal, MinSubstituteCondense, MaxSubstituteCondense)
     }
 
-    for group in groups
+    for group in deref groups
     {
         // Spread the declared advance over the characters the code expanded into, in
         // proportion to their own widths so a ligature still reads as one shape.
@@ -608,10 +647,10 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         }
     }
 
-    let base = placement.transform
+    let base      = placement.transform
     var transform = Transform2.createScale(condense, 1, 0, 0)
     transform.multiply(base)
-    if not placement.measured
+    if not placement.measureBounds
     {
         painter.setTransform(transform)
     }
@@ -619,7 +658,7 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
     if useOutlines
     {
         let fitted = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
-        if fitted.drawFont == info.drawFont and drawSubstituteOutlines(painter, fonts, item, face, font, fontSlot, ref shaped, fitted, transform, devicePerPoint)
+        if fitted.drawFont == info.drawFont and drawSubstituteOutlines(painter, fonts, item, face, font, fontSlot, shaped, fitted, transform, devicePerPoint)
         {
             painter.setTransform(base)
             return
@@ -633,13 +672,13 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
 
     if item.hasFill or item.hasStroke
     {
-        let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
+        let color  = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
         var fitted = placement
         fitted.transform = transform
-        drawTextRun(painter, item, ref shaped, font, color, fitted, condense)
+        drawTextRun(painter, item, font, color, fitted, condense)
     }
 
-    if not placement.measured
+    if not placement.measureBounds
     {
         painter.setTransform(base)
     }
@@ -653,7 +692,7 @@ private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, it
     fonts.outlineOrder.reserve(item.textCodes.count)
     for code in item.textCodes
     {
-        let mapped = resource.glyphFor(font, code)
+        let mapped = fonts.embeddedGlyph(item.fontIndex, resource, font, code)
         if not mapped.found
         {
             return false
@@ -692,11 +731,11 @@ private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, it
 }
 
 // Draws one text item, preferring the embedded program and falling back to a matching face.
-private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *FontCache, page: *const Page, item: *const Item, base: Transform2, devicePerPoint: f32, fallbackFontFile: string, measured: maybe *MeasuredText = null, recorded: maybe *TextPaintBounds = null) fail
+private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *FontCache, page: *const Page, item: *const Item, base: Transform2, devicePerPoint: f32, fallbackFontFile: string, run: *TextRunScratch, measureBounds: maybe *TextPaintBounds = null, recorded: maybe *TextPaintBounds = null) fail
 {
     let fontSize  = cast(u32, Math.max(1, Math.round(item.fontSize)))
     let axes      = base.axisScale()
-    let placement = TextPlacement{base, Math.max(axes.x, axes.y) * painter.contentScale(), measured, recorded}
+    let placement = TextPlacement{base, Math.max(axes.x, axes.y) * painter.contentScale(), run, measureBounds, recorded}
 
     // A bitmap export has one destination size. Rasterize ordinary horizontal glyphs at
     // that size, then composite their cached coverage directly. Keep the scalable font for
@@ -725,7 +764,8 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     // Large or transformed glyphs can draw their contours directly on the CPU.
     let vertical             = item.verticalOffsets.hasValues()
     let preserveTextFallback = item.textClips or (item.hasStroke and item.textStrokeFallback)
-    let preferOutline        = not measured and not preserveTextFallback and
+    let preferOutline        = not measureBounds and
+                               not preserveTextFallback and
                                (item.hasStroke or
                                 (fonts.scanText and
                                  not vertical and
@@ -747,8 +787,8 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
                 return
             }
 
-            let drawn = vertical ? drawEmbeddedRun!{true}(painter, item, resource, font, placement) :
-                        drawEmbeddedRun!{false}(painter, item, resource, font, placement)
+            let drawn = vertical ? drawEmbeddedRun!{true}(painter, fonts, item, resource, font, placement) :
+                        drawEmbeddedRun!{false}(painter, fonts, item, resource, font, placement)
             if drawn
             {
                 return
@@ -969,8 +1009,8 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         repainted.inflate(2 / density)
     }
 
-    var pending:  TilePaintSelection = {}
-    var measured: MeasuredText
+    var pending: TilePaintSelection = {}
+    var textRun: TextRunScratch
     if let selected = selection
     {
         pending = deref selected
@@ -990,8 +1030,8 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
 
         let item       = page.itemAt(itemIndex)
         let hasTexture = item.kind == .Image or item.hasMask
-        textureIndex  += cast(u64, hasTexture)
-        measured.font  = null
+        textureIndex += cast(u64, hasTexture)
+        textRun.font = null
         var recorded: maybe *TextPaintBounds
 
         // The clip is stated in page coordinates, so it maps through the page transform
@@ -1040,8 +1080,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                 {
                     if textBoundsMode == .Measure
                     {
-                        measured.bounds = entry
-                        try drawTextItem(painter, fonts, fontCache, page, item, base, devicePerPoint, fallbackFontFile, measured: ref measured)
+                        try drawTextItem(painter, fonts, fontCache, page, item, base, devicePerPoint, fallbackFontFile, ref textRun, measureBounds: entry)
                         placement = entry.placement(base)
                     }
                     else
@@ -1162,15 +1201,15 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         switch item.kind
         {
         case .Text:
-            if let font = measured.font
+            if let font = textRun.font
             {
-                painter.setTransform(measured.transform)
-                painter.drawShapedRun(0, baselineOffset(item, font), ref measured.shaped, font, Brush.createSolid(measured.color))
+                painter.setTransform(textRun.transform)
+                painter.drawShapedRun(0, baselineOffset(item, font), ref textRun.shaped, font, Brush.createSolid(textRun.color))
                 painter.setTransform(placed)
             }
             else
             {
-                try drawTextItem(painter, fonts, fontCache, page, item, placed, devicePerPoint, fallbackFontFile, recorded: recorded)
+                try drawTextItem(painter, fonts, fontCache, page, item, placed, devicePerPoint, fallbackFontFile, ref textRun, recorded: recorded)
             }
 
         case .Path:

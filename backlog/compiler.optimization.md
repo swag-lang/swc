@@ -1021,25 +1021,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   attribute it to those two sources before changing a rule.
 - Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
 
-### compiler.optimization.169 — Reduce the cost of a recursive call
+### compiler.optimization.169 — Turn an accumulated recursive call into a loop
 
-- Evidence: `fib` (naive recursion, 267914296 as result) takes 1494 ms against 501-552 ms for gcc and 948-1031 ms for rustc and clang; Go matches Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: compare prologue, epilogue and spill traffic per call with gcc, which likely turns one recursive call into a loop; measure which part costs.
-- Done when: `fib` is within clang's time, or the remaining difference is explained by a named transform.
-
-### compiler.optimization.170 — Close the Collatz branch and select gap
-
-- Evidence: `collatz` (6M starts) takes 1827 ms against 1222 ms (clang -O2), 1311 ms (rustc) and 1793-1812 ms (gcc). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: compare the odd/even step as branch against conditional move or select, and check the loop-carried dependency chain in the Micro IR.
-- Done when: `collatz` is within 10% of clang -O2.
-- Related: compiler.optimization.164.
-
-### compiler.optimization.171 — Check 64-bit remainder in trial division
-
-- Evidence: `trialdiv` takes 441 ms against 266-274 ms for clang and rustc; gcc 427-432 ms and Go 446 ms match Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Hypothesis, not verified: clang and rustc test whether both operands fit in 32 bits and use the cheaper 32-bit division. Confirm in the assembly before acting.
-- Next: confirm the hypothesis, then add the operand-width check or a range-based narrowing of the division.
-- Done when: `trialdiv` is within 10% of clang -O2.
+- Evidence: `fib` (naive recursion, 267914296 as result) takes 1020 ms against 612-625 ms for
+  clang -O2 and 356-364 ms for gcc -O2 (4-vCPU Xeon @ 2.30 GHz, gcc 13.3, clang 18.1.3; harness
+  `tools/codegen-benchmark`, `--kernels fib`). Swag's body is already minimal: one saved
+  register, two calls, one add. clang keeps one call per level and runs
+  `acc += fib(n - 1); n -= 2` in a loop (accumulator recursion elimination); gcc also unrolls
+  the recursion. The harness can also report 2 ms when sema folds `fib(42)` at compile time,
+  which depends on job order (compiler.frontend.014); build with a runtime argument to measure.
+- Next: in a function whose return is `self(a) op self(b)` or `x op self(b)` with an
+  associative and commutative integer `op` that wraps, rewrite the last self-call into a loop
+  carrying the accumulator, with the base-case returns folded into it; leave calls under
+  overflow checks, floats and non-commutative operators alone.
+- Done when: `fib` is within clang's time with the call made at run time, and a native test
+  covers the rewritten and the refused shapes.
 
 ### compiler.optimization.172 — Trim the scalar floating-point loops that run 13-20% behind
 

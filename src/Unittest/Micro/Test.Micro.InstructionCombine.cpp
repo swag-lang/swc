@@ -456,8 +456,8 @@ SWC_TEST_END()
 // A lane copied to a general register is stored from the vector register it came from, and
 // copied back into a vector register from that register too, whenever the vector register still
 // holds the value. A redefinition in between, or a copy wider than the store or the copy back,
-// keeps the general register. Both rewrites claim the vector register's definition, so each case
-// carries one of them.
+// keeps the general register. Each case carries one of the two rewrites; the test after this one
+// carries several of them at once.
 SWC_TEST_BEGIN(InstCombine_LaneRoundTripThroughGeneralRegister_UsesTheVectorRegister)
 {
     constexpr MicroReg base = MicroReg::virtualIntReg(1);
@@ -509,6 +509,56 @@ SWC_TEST_BEGIN(InstCombine_LaneRoundTripThroughGeneralRegister_UsesTheVectorRegi
         if (!store && rewritable && Backend::Unittest::countOpcode(builder, MicroInstrOpcode::ClearReg) != 1)
             return Result::Error;
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Every reader of one general-register copy of a lane takes the lane from the vector register in
+// a single sweep. The rewrites share the pin on the vector register's definition, so a copy that
+// debug information keeps alive for many readers is not forwarded one reader per sweep, which
+// ran the pre-register-allocation loop out of sweeps in the `pixel` module.
+SWC_TEST_BEGIN(InstCombine_LaneCopyReadByManyUsers_ForwardsEveryReaderInOneSweep)
+{
+    constexpr MicroReg base       = MicroReg::virtualIntReg(1);
+    constexpr MicroReg gpr        = MicroReg::virtualIntReg(2);
+    constexpr MicroReg lane       = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg term       = MicroReg::virtualFloatReg(2);
+    constexpr uint32_t readers    = 4;
+    constexpr uint32_t firstBack  = 3;
+    constexpr uint32_t storeStart = 32;
+
+    MicroBuilder builder(ctx);
+    builder.emitLoadRegMem(lane, base, 0, MicroOpBits::B32);
+    builder.emitLoadRegReg(gpr, lane, MicroOpBits::B32);
+    for (uint32_t i = 0; i < readers; ++i)
+    {
+        const MicroReg back = MicroReg::virtualFloatReg(firstBack + i);
+        builder.emitLoadRegReg(back, gpr, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(back, term, MicroOp::FloatAdd, MicroOpBits::B32);
+        builder.emitLoadMemReg(base, storeStart + i * 4, back, MicroOpBits::B32);
+    }
+    for (uint32_t i = 0; i < readers; ++i)
+        builder.emitLoadMemReg(base, storeStart + 64 + i * 4, gpr, MicroOpBits::B32);
+    builder.emitLoadMemReg(base, 24, lane, MicroOpBits::B32);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    uint32_t movesBackFromLane = 0;
+    uint32_t storesFromLane    = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (!ops)
+            continue;
+        if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg.isVirtualFloat() && ops[0].reg != lane && ops[1].reg == lane)
+            ++movesBackFromLane;
+        if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == base && ops[3].valueU64 >= storeStart + 64 && ops[1].reg == lane)
+            ++storesFromLane;
+    }
+
+    if (movesBackFromLane != readers || storesFromLane != readers)
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()

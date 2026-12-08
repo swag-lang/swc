@@ -269,6 +269,120 @@ namespace InstructionCombine
             return false;
         }
 
+        // What the exit test of a counted loop says about the value it carries
+        // back. The edge `k` of `phi` is the taken side of the `cmp V, L ; jb`
+        // ending its predecessor, so V is below L there. A signed `jl` bounds
+        // V only from above, so V must also be the phi itself advanced by
+        // positive steps: it then starts at the phi's other inputs and only
+        // grows, and `step` is that advance, for the caller to check that it
+        // cannot wrap.
+        struct GuardedEdge
+        {
+            uint64_t limit  = 0;
+            uint64_t step   = 0;
+            bool     signed_ = false;
+            uint32_t width  = 0;
+        };
+
+        bool guardedCounterEdge(const Context& ctx, const MicroSsaState::PhiInfo& phi, size_t k, uint32_t phiValueId, GuardedEdge& out)
+        {
+            using MicroOptimizationLimits::InstructionCombineZeroExtend::K_MAX_COPIES;
+
+            const uint32_t pred = phi.predecessorBlocks[k];
+            // Blocks follow the layout, so the next block is the fall-through
+            // edge; the phi must sit on the taken one.
+            if (pred + 1 == phi.blockIndex)
+                return false;
+            const std::span<const MicroInstrRef> predRefs  = ctx.ssa->blockInstructions(pred);
+            const std::span<const MicroInstrRef> phiRefs   = ctx.ssa->blockInstructions(phi.blockIndex);
+            if (predRefs.size() < 2 || phiRefs.empty())
+                return false;
+            const MicroInstr* jump  = ctx.storage->ptr(predRefs.back());
+            const MicroInstr* cmp   = ctx.storage->ptr(predRefs[predRefs.size() - 2]);
+            const MicroInstr* label = ctx.storage->ptr(phiRefs.front());
+            if (!jump || !cmp || !label || jump->op != MicroInstrOpcode::JumpCond || cmp->op != MicroInstrOpcode::CmpRegImm || label->op != MicroInstrOpcode::Label)
+                return false;
+            const MicroInstrOperand* jumpOps  = jump->ops(*ctx.operands);
+            const MicroInstrOperand* cmpOps   = cmp->ops(*ctx.operands);
+            const MicroInstrOperand* labelOps = label->ops(*ctx.operands);
+            if (!jumpOps || !cmpOps || !labelOps || jumpOps[2].valueU64 != labelOps[0].valueU64 || cmpOps[2].hasWideImmediateValue())
+                return false;
+            const MicroOpBits bits = cmpOps[1].opBits;
+            if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
+                return false;
+            const uint64_t mask = getBitsMask(bits);
+            const uint64_t imm  = cmpOps[2].valueU64 & mask;
+            switch (jumpOps[0].cpuCond)
+            {
+                case MicroCond::Below:
+                    out.limit = imm;
+                    break;
+                case MicroCond::BelowOrEqual:
+                    out.limit = imm + 1;
+                    break;
+                case MicroCond::Less:
+                    out.limit   = imm;
+                    out.signed_ = true;
+                    break;
+                case MicroCond::LessOrEqual:
+                    out.limit   = imm + 1;
+                    out.signed_ = true;
+                    break;
+                default:
+                    return false;
+            }
+            // A limit of zero would leave the edge unreachable; keep it simple.
+            if (out.limit == 0 || out.limit > (mask >> 1))
+                return false;
+            out.width = getNumBits(bits);
+
+            const MicroSsaState::ReachingDef compared = ctx.ssa->reachingDef(cmpOps[0].reg, predRefs[predRefs.size() - 2]);
+            if (!compared.valid() || compared.valueId != phi.incomingValueIds[k])
+                return false;
+            // A dword test sees the low half only; the register must hold nothing above it.
+            if (bits == MicroOpBits::B32)
+            {
+                SmallVector<uint32_t> visited;
+                if (!valueIsZeroExtended32(ctx, compared.valueId, visited, 0))
+                    return false;
+            }
+            if (!out.signed_)
+                return true;
+
+            // The signed test also needs V = phi + steps, each step positive.
+            uint32_t valueId = compared.valueId;
+            for (uint32_t hop = 0; hop <= K_MAX_COPIES; ++hop)
+            {
+                if (valueId == phiValueId)
+                    return out.step != 0;
+                const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(valueId);
+                if (!value || value->isPhi())
+                    return false;
+                const MicroInstr* inst = ctx.storage->ptr(value->instRef);
+                if (!inst)
+                    return false;
+                const MicroInstrOperand* ops = inst->ops(*ctx.operands);
+                if (!ops || ops[0].reg != value->reg)
+                    return false;
+                MicroReg source = MicroReg::invalid();
+                if (inst->op == MicroInstrOpcode::OpBinaryRegImm && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add &&
+                    !ops[3].hasWideImmediateValue() && ops[3].valueU64 > 0 && ops[3].valueU64 <= 0xFFFF)
+                {
+                    out.step += ops[3].valueU64;
+                    source = ops[0].reg;
+                }
+                else if (inst->op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64 && ops[1].reg.isVirtualInt())
+                    source = ops[1].reg;
+                else
+                    return false;
+                const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(source, value->instRef);
+                if (!def.valid())
+                    return false;
+                valueId = def.valueId;
+            }
+            return false;
+        }
+
         uint64_t valueUpperBound(const Context& ctx, uint32_t valueId, SmallVector<uint32_t>& visited, uint32_t depth)
         {
             if (depth >= K_MAX_PHI_DEPTH)
@@ -286,10 +400,38 @@ namespace InstructionCombine
                 const MicroSsaState::PhiInfo* phi = ctx.ssa->phiInfo(value->phiIndex);
                 if (!phi || phi->incomingValueIds.empty())
                     return K_UNBOUNDED;
-                uint64_t bound = 0;
-                for (const uint32_t incoming : phi->incomingValueIds)
-                    bound = std::max(bound, valueUpperBound(ctx, incoming, visited, depth + 1));
-                return bound;
+                // A loop counter is bounded by its exit test on the edge that
+                // carries it back, and by its other inputs on entry.
+                uint64_t    bound        = 0;
+                uint64_t    guardedBound = 0;
+                uint64_t    signedStep   = 0;
+                uint32_t    signedWidth  = 0;
+                for (size_t k = 0; k < phi->incomingValueIds.size(); ++k)
+                {
+                    GuardedEdge edge;
+                    if (guardedCounterEdge(ctx, *phi, k, valueId, edge))
+                    {
+                        guardedBound = std::max(guardedBound, edge.limit - 1);
+                        if (edge.signed_)
+                        {
+                            if (signedWidth && signedWidth != edge.width)
+                                return K_UNBOUNDED;
+                            signedWidth = edge.width;
+                            signedStep  = std::max(signedStep, edge.step);
+                        }
+                        continue;
+                    }
+                    bound = std::max(bound, valueUpperBound(ctx, phi->incomingValueIds[k], visited, depth + 1));
+                }
+                if (signedWidth)
+                {
+                    // From non-negative entries, positive steps stay
+                    // non-negative as long as no step can wrap past the sign.
+                    const uint64_t signMax = getBitsMask(signedWidth == 32 ? MicroOpBits::B32 : MicroOpBits::B64) >> 1;
+                    if (bound > signMax || std::max(bound, guardedBound) > signMax - signedStep)
+                        return K_UNBOUNDED;
+                }
+                return std::max(bound, guardedBound);
             }
 
             const MicroInstr* inst = ctx.storage->ptr(value->instRef);
@@ -353,6 +495,8 @@ namespace InstructionCombine
                             return std::min(input, imm);
                         case MicroOp::ShiftRight:
                             return imm < getNumBits(bits) ? input >> imm : K_UNBOUNDED;
+                        case MicroOp::ShiftLeft:
+                            return imm < getNumBits(bits) && input <= (mask >> imm) ? input << imm : K_UNBOUNDED;
                         case MicroOp::DivideUnsigned:
                             return imm ? input / imm : K_UNBOUNDED;
                         // Whatever the dividend, a remainder stays below the
@@ -513,6 +657,12 @@ namespace InstructionCombine
     {
         SmallVector<uint32_t> visited;
         return ctx.ssa && valueIsZeroExtended32(ctx, valueId, visited, 0);
+    }
+
+    uint64_t valueUpperBoundOf(const Context& ctx, uint32_t valueId)
+    {
+        SmallVector<uint32_t> visited;
+        return ctx.ssa ? valueUpperBound(ctx, valueId, visited, 0) : K_UNBOUNDED;
     }
 
     namespace

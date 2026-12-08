@@ -397,19 +397,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
   close the lead with the measured rejection.
 
-### compiler.codegen.032 — Release builds with debug information fail in the pixel module
-
-- Evidence: on Linux with Release 1186, building any module that imports `pixel` with
-  `--build-cfg release --debug` stops with `misc_err_internal_codegen_failure`: "internal compiler
-  error while lowering 'ImageReader.clearRectangle': the pre-ra-optimization-loop still rewrites
-  it after 24 sweeps". The same build without `--debug` succeeds, so two pre-allocation passes
-  undo each other only when debug information is kept.
-- Next: reproduce with `swc.dm build --module bin/std/modules/pixel --build-cfg release --debug`,
-  log which passes report a change on each sweep of that function, and reduce it to a compiler
-  test.
-- Done when: the release-debug build of `pixel` succeeds and a compiler test covers the reduced
-  function.
-
 ### compiler.codegen.033 — Close the HEVC and H.264 decode-rate gap with FFmpeg
 
 - Evidence: `tools/video-benchmark` decodes generated 1080p streams with one runtime worker.

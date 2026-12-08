@@ -350,6 +350,321 @@ namespace InstructionCombine
         return true;
     }
 
+    // An indexed `lea` whose readers are all plain loads and stores through
+    // it disappears into them, however many there are: a scan loop that
+    // keeps its cursor address for the swap after the loop
+    //
+    //     loop: lea A, [B + I*4] ; cmp [A], P ; ...    exit: mov T, [A] ; mov [A], U
+    //
+    // reads `[B + I*4]` at the exit instead, and the loop loses the `lea`.
+    // Every reader must see the same base and index the `lea` saw. The
+    // readers stay plain loads and stores, which loop-invariant code motion
+    // hoists in their indexed form too, so a loop does not keep them scalar.
+    bool tryFoldIndexedAddressIntoAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        constexpr uint32_t K_MAX_READERS = 4;
+        if (ctx.isClaimed(ref) || !ctx.ssa)
+            return false;
+        const MicroInstrOperand* leaOps = inst.ops(*ctx.operands);
+        if (!leaOps || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
+            return false;
+
+        const MicroReg address = leaOps[0].reg;
+        const MicroReg base    = leaOps[1].reg;
+        const MicroReg index   = leaOps[2].reg;
+        const uint64_t scale   = leaOps[5].valueU64;
+        if (!address.isVirtualInt() || !base.isVirtualInt() || !index.isVirtualInt() || address == base || address == index)
+            return false;
+        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+            return false;
+
+        uint32_t valueId = 0;
+        if (!ctx.ssa->defValue(address, ref, valueId))
+            return false;
+        const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(valueId);
+        if (!info || info->uses.size() < 2)
+            return false;
+
+        // Every rewrite is planned before the first one is emitted: emitting
+        // can move the operand storage the plan reads from.
+        struct Rewrite
+        {
+            MicroInstrRef ref;
+            bool          isLoad;
+            MicroReg      value;
+            MicroOpBits   bits;
+            uint64_t      offset;
+        };
+        SmallVector<Rewrite, K_MAX_READERS>           rewrites;
+        SmallVector<MicroInstrRef, K_MAX_READERS + 1> claimed;
+        claimed.push_back(ref);
+        // A phi edge only a dead phi reads counts for nothing, as in the
+        // single-reader fold.
+        for (const MicroSsaState::UseSite& use : info->uses)
+        {
+            if (use.isPhi())
+                continue;
+            if (rewrites.size() == K_MAX_READERS)
+                return false;
+            const MicroInstr* reader = ctx.storage->ptr(use.instRef);
+            if (!reader || ctx.isClaimed(use.instRef) || std::ranges::find(claimed, use.instRef) != claimed.end())
+                return false;
+            const MicroInstrOperand* ops = reader->ops(*ctx.operands);
+            if (!ops)
+                return false;
+
+            // LoadRegMem: [dst, address, bits, offset]. LoadMemReg: [address, src, bits, offset].
+            const bool isLoad = reader->op == MicroInstrOpcode::LoadRegMem;
+            if (!isLoad && reader->op != MicroInstrOpcode::LoadMemReg)
+                return false;
+            const MicroReg addrOperand  = isLoad ? ops[1].reg : ops[0].reg;
+            const MicroReg valueOperand = isLoad ? ops[0].reg : ops[1].reg;
+            if (addrOperand != address || valueOperand == address)
+                return false;
+
+            const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + ops[3].valueU64);
+            if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+                return false;
+            if (!ctx.ssa->sameValueAt(base, ref, use.instRef) || !ctx.ssa->sameValueAt(index, ref, use.instRef))
+                return false;
+            claimed.push_back(use.instRef);
+            rewrites.push_back({use.instRef, isLoad, valueOperand, ops[2].opBits, static_cast<uint64_t>(offset)});
+        }
+
+        if (rewrites.size() < 2 || ctx.ssa->transitiveInstructionUseCount(valueId, K_MAX_READERS + 1) != rewrites.size())
+            return false;
+        if (!ctx.claimAll(std::span<const MicroInstrRef>(claimed.data(), claimed.size())))
+            return false;
+
+        for (const Rewrite& rewrite : rewrites)
+        {
+            MicroInstrOperand access[7] = {};
+            access[5].valueU64          = scale;
+            access[6].valueU64          = rewrite.offset;
+            if (rewrite.isLoad)
+            {
+                // LoadAmcRegMem: [dst, base, index, bits, addrBits, scale, offset].
+                access[0].reg    = rewrite.value;
+                access[1].reg    = base;
+                access[2].reg    = index;
+                access[3].opBits = rewrite.bits;
+                access[4].opBits = MicroOpBits::B64;
+                ctx.emitRewrite(rewrite.ref, MicroInstrOpcode::LoadAmcRegMem, std::span{access, 7}, true);
+            }
+            else
+            {
+                // LoadAmcMemReg: [base, index, src, addrBits, bits, scale, offset].
+                access[0].reg    = base;
+                access[1].reg    = index;
+                access[2].reg    = rewrite.value;
+                access[3].opBits = MicroOpBits::B64;
+                access[4].opBits = rewrite.bits;
+                ctx.emitRewrite(rewrite.ref, MicroInstrOpcode::LoadAmcMemReg, std::span{access, 7}, true);
+            }
+        }
+        ctx.emitErase(ref);
+        return true;
+    }
+
+    // An access through a merge of indexed addresses reads the indexed cell
+    // directly when every merged `lea` computes the same form from the values
+    // that merge alongside it. A rotated scan loop leaves one `lea` per copy
+    // of its test and a phi joining them at the exit:
+    //
+    //     A1 = lea [B + I1*4] ... A2 = lea [B + I2*4] ... exit: A = phi(A1, A2), I = phi(I1, I2) ; mov T, [A]
+    //
+    // and the exit reads `[B + I*4]`, leaving both copies of the `lea` dead.
+    // The access stays a plain load or store, so it needs no loop guard.
+    bool tryFoldMergedIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa)
+            return false;
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops)
+            return false;
+
+        // LoadRegMem: [dst, address, bits, offset]. LoadMemReg: [address, src, bits, offset].
+        const bool        isLoad  = inst.op == MicroInstrOpcode::LoadRegMem;
+        const MicroReg    address = isLoad ? ops[1].reg : ops[0].reg;
+        const MicroReg    value   = isLoad ? ops[0].reg : ops[1].reg;
+        const MicroOpBits bits    = ops[2].opBits;
+        const uint64_t    at      = ops[3].valueU64;
+        if (!address.isVirtualInt() || value == address)
+            return false;
+
+        const auto merged = ctx.ssa->reachingDef(address, ref);
+        if (!merged.valid() || !merged.isPhi)
+            return false;
+        const MicroSsaState::PhiInfo* phi = ctx.ssa->phiInfoForValue(merged.valueId);
+        if (!phi || phi->incomingValueIds.size() < 2)
+            return false;
+
+        MicroReg base  = MicroReg::invalid();
+        MicroReg index = MicroReg::invalid();
+        uint64_t scale = 0;
+        uint64_t disp  = 0;
+        SmallVector<MicroInstrRef, 4> leaRefs;
+        for (const uint32_t incoming : phi->incomingValueIds)
+        {
+            const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(incoming);
+            if (!info || info->isPhi())
+                return false;
+            const MicroInstr* lea = ctx.storage->ptr(info->instRef);
+            if (!lea || lea->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                return false;
+            const MicroInstrOperand* leaOps = lea->ops(*ctx.operands);
+            if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
+                return false;
+            if (leaRefs.empty())
+            {
+                base  = leaOps[1].reg;
+                index = leaOps[2].reg;
+                scale = leaOps[5].valueU64;
+                disp  = leaOps[6].valueU64;
+            }
+            else if (leaOps[1].reg != base || leaOps[2].reg != index || leaOps[5].valueU64 != scale || leaOps[6].valueU64 != disp)
+                return false;
+            leaRefs.push_back(info->instRef);
+        }
+        if (!base.isVirtualInt() || !index.isVirtualInt() || base == address || index == address)
+            return false;
+        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+            return false;
+
+        // Each input of the address must reach the access as the value every
+        // `lea` read, or as a phi of this merge taking, on each edge, the value
+        // that edge's `lea` read.
+        const auto sameInput = [&](MicroReg reg) {
+            const uint32_t atAccess = ctx.ssa->reachingValueId(reg, ref);
+            if (atAccess == MicroSsaState::K_INVALID_VALUE)
+                return false;
+            const MicroSsaState::PhiInfo* inputPhi = ctx.ssa->phiInfoForValue(atAccess);
+            const bool                    joined   = inputPhi && inputPhi->blockIndex == phi->blockIndex &&
+                                    inputPhi->incomingValueIds.size() == phi->incomingValueIds.size();
+            for (size_t k = 0; k < leaRefs.size(); ++k)
+            {
+                const uint32_t atLea = ctx.ssa->reachingValueId(reg, leaRefs[k]);
+                if (atLea == MicroSsaState::K_INVALID_VALUE)
+                    return false;
+                if (atLea != (joined ? inputPhi->incomingValueIds[k] : atAccess))
+                    return false;
+            }
+            return true;
+        };
+        if (!sameInput(base) || !sameInput(index))
+            return false;
+
+        const int64_t offset = static_cast<int64_t>(disp + at);
+        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+            return false;
+        if (!ctx.claimAll({ref}))
+            return false;
+
+        MicroInstrOperand access[7] = {};
+        access[5].valueU64          = scale;
+        access[6].valueU64          = static_cast<uint64_t>(offset);
+        if (isLoad)
+        {
+            // LoadAmcRegMem: [dst, base, index, bits, addrBits, scale, offset].
+            access[0].reg    = value;
+            access[1].reg    = base;
+            access[2].reg    = index;
+            access[3].opBits = bits;
+            access[4].opBits = MicroOpBits::B64;
+            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAmcRegMem, std::span{access, 7}, true);
+        }
+        else
+        {
+            // LoadAmcMemReg: [base, index, src, addrBits, bits, scale, offset].
+            access[0].reg    = base;
+            access[1].reg    = index;
+            access[2].reg    = value;
+            access[3].opBits = MicroOpBits::B64;
+            access[4].opBits = bits;
+            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAmcMemReg, std::span{access, 7}, true);
+        }
+        return true;
+    }
+
+    // An indexed access in a loop whose index is a dword sum `Y + Z` that
+    // cannot wrap reads through the row `B + Y*S` instead:
+    //
+    //     X = Y ; X += Z (b32) ; mov T, [B + X*S + d]    ->    R = lea [B + Y*S] ; mov T, [R + Z*S + d]
+    //
+    // The two are the same address when both terms have a known bound
+    // whose sum stays below 2^32, so the dword sum equals the full one.
+    // With `Y` invariant - `i * N` around the `k` loop of a matrix product -
+    // the row moves out of the loop with its base, and the sum the access
+    // waited on every trip disappears.
+    bool trySplitBoundedIndexSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa || !ctx.isInsideLoop(ref))
+            return false;
+        // LoadAmcRegMem and OpBinaryRegAmcMem: [dst, base, index, bits, addrBits, scale, offset, ...].
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops || ops[4].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt() || !ops[2].reg.isVirtualInt())
+            return false;
+        const MicroReg base  = ops[1].reg;
+        const MicroReg index = ops[2].reg;
+        if (ops[0].reg == base || ops[0].reg == index || base == index)
+            return false;
+
+        const auto sum = ctx.ssa->reachingDef(index, ref);
+        if (!sum.valid() || sum.isPhi || !sum.inst || sum.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+            return false;
+        const MicroInstrOperand* sumOps = sum.inst->ops(*ctx.operands);
+        if (!sumOps || sumOps[0].reg != index || sumOps[2].opBits != MicroOpBits::B32 || sumOps[3].microOp != MicroOp::Add)
+            return false;
+        const MicroReg rhs = sumOps[1].reg;
+        if (!rhs.isVirtualInt() || rhs == index || rhs == base)
+            return false;
+
+        // The left term is a copy of the row term made for the two-address add.
+        const auto copy = ctx.ssa->reachingDef(index, sum.instRef);
+        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+            return false;
+        const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
+        if (!copyOps || copyOps[0].reg != index || copyOps[2].opBits != MicroOpBits::B64)
+            return false;
+        const MicroReg row = copyOps[1].reg;
+        if (!row.isVirtualInt() || row == index || row == base || row == rhs)
+            return false;
+        if (!ctx.ssa->sameValueAt(row, copy.instRef, ref) || !ctx.ssa->sameValueAt(rhs, sum.instRef, ref))
+            return false;
+
+        const uint32_t rowValue = ctx.ssa->reachingValueId(row, ref);
+        const uint32_t rhsValue = ctx.ssa->reachingValueId(rhs, ref);
+        if (rowValue == MicroSsaState::K_INVALID_VALUE || rhsValue == MicroSsaState::K_INVALID_VALUE)
+            return false;
+        const uint64_t rowBound = valueUpperBoundOf(ctx, rowValue);
+        const uint64_t rhsBound = valueUpperBoundOf(ctx, rhsValue);
+        constexpr uint64_t K_DWORD = 0xFFFFFFFFull;
+        if (rowBound > K_DWORD || rhsBound > K_DWORD || rowBound + rhsBound > K_DWORD)
+            return false;
+        if (!ctx.ensureAvailableVirtualIntReg() || !ctx.claimAll({ref}))
+            return false;
+
+        const MicroReg rowAddress = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        MicroInstrOperand lea[8]   = {};
+        lea[0].reg                 = rowAddress;
+        lea[1].reg                 = base;
+        lea[2].reg                 = row;
+        lea[3].opBits              = MicroOpBits::B64;
+        lea[4].opBits              = MicroOpBits::B64;
+        lea[5].valueU64            = ops[5].valueU64;
+        lea[6].valueU64            = 0;
+        const MicroInstrOpcode op  = inst.op;
+        const uint32_t         n   = op == MicroInstrOpcode::OpBinaryRegAmcMem ? 8 : 7;
+        MicroInstrOperand access[8] = {};
+        for (uint32_t i = 0; i < n; ++i)
+            access[i] = ops[i];
+        access[1].reg = rowAddress;
+        access[2].reg = rhs;
+        ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadAddrAmcRegMem, lea);
+        ctx.emitRewrite(ref, op, std::span{access, n}, true);
+        return true;
+    }
+
     // A comparison whose address is a single-use indexed `lea` compares the
     // indexed cell directly, at any width: `if flags[i]` over a byte array
     // reads `cmp [B + I], 0` rather than forming the address first.
@@ -1754,7 +2069,7 @@ namespace InstructionCombine
         MicroInstrRef sourceDef;
         if (!findLaneSource(ctx, storeRef, value, ops[bitsIndex].opBits, source, sourceDef))
             return false;
-        if (!(sourceDef.isValid() ? ctx.claimAll({storeRef, sourceDef}) : ctx.claimAll({storeRef})))
+        if (!ctx.claimLaneRewrite(storeRef, sourceDef))
             return false;
 
         MicroInstrOperand rewritten[Action::K_MAX_OPS];
@@ -1783,7 +2098,7 @@ namespace InstructionCombine
         MicroInstrRef sourceDef;
         if (!findLaneSource(ctx, copyRef, ops[1].reg, ops[2].opBits, source, sourceDef) || source == ops[0].reg)
             return false;
-        if (!(sourceDef.isValid() ? ctx.claimAll({copyRef, sourceDef}) : ctx.claimAll({copyRef})))
+        if (!ctx.claimLaneRewrite(copyRef, sourceDef))
             return false;
 
         const MicroOpBits bits = ops[2].opBits;

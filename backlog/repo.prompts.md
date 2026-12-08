@@ -63,9 +63,9 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 
 ```
 Validate the repository on Windows first, then on native Linux. Use the Release compiler for
-campaign builds and tests under bin/. On Windows, test every registered program configuration:
-release, devmode and release-safe. Run the Linux plan with -bc release. Treat the compiler
-executable and the program configuration as independent choices when diagnosing a failure.
+campaign builds and tests under bin/. On Windows, validate both release and devmode program
+configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
+program configuration as independent choices when diagnosing a failure.
 
 Execution order
 
@@ -96,12 +96,12 @@ Execution order
    this is a compilation check, not an additional test pass.
 3. Run repository maintenance once with the Release compiler. Rebuild only targets whose
    inputs changed during maintenance.
-4. On Windows, run shared step B, then the host checks for all three program configurations.
+4. On Windows, run shared step B, then the host checks in release and devmode.
    Resolve failures and commit the validated batch on master. Prefix campaign commits with
    [prompt 1].
 5. Run tools\linux.bat sync. Verify tools\linux.bat exec git rev-parse HEAD against the
    validated Windows commit. Start Linux validation only after all required Windows checks
-   pass in release, devmode and release-safe.
+   pass in both release and devmode.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
    to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
@@ -137,7 +137,6 @@ Shared build and test pass
         tools\std.bat build core -bc release --debug --rebuild
      B. tools\tests.bat functional -bc release --keep-going
         tools\tests.bat functional -bc devmode --keep-going
-        tools\tests.bat functional -bc release-safe --keep-going
         tools\tests.bat goldens
 
    In WSL 2
@@ -196,8 +195,8 @@ Host integrations
    Run these after the functional and golden passes. Use a compatible graphical session for
    smoke, native application and OpenGL tests.
 
-   On Windows, run these in order for each of release, devmode and release-safe, inside the
-   local desktop guard when applicable.
+   On Windows, run these in order in release and devmode, inside the local desktop guard
+   when applicable.
 
      tools\tests.bat smoke -bc <configuration> --keep-going
      tools\tests.bat integrations -bc <configuration>

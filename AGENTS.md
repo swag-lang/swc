@@ -46,8 +46,8 @@ For routine validation under `bin/`, use `swc.exe` with `-bc release`. For `bin/
 `bin/apps` coverage, use
 `tools/coverage.bat -Configuration release` (`functional` by default), narrowed with
 `-Workspace` and `-Module` as needed. See [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset)
-for the repository health campaign, which uses the Release compiler and validates all
-registered Windows program configurations before testing Linux in Release.
+for the repository health campaign, which uses the Release compiler and validates the
+Windows `release` and `devmode` program configurations before testing Linux in Release.
 After every Swag Capture change, finish by building its Release application in the main checkout:
 `tools\apps.bat build swagcapture -bc release`.
 Use `swc.dm.exe` for a focused reproducer when a compiler defect is suspected.

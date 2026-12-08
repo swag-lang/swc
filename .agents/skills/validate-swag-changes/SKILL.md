@@ -41,8 +41,8 @@ Inspect the final diff and decide, in order:
 `dm` chooses the DevMode compiler executable. `-bc release` chooses the configuration of the
 Swag program the compiler builds. Routine validation under `bin/` uses the Release compiler
 and explicitly selects the Release program configuration. The repository health campaign also
-uses the Release compiler. It validates all registered Windows program configurations before
-testing Linux in Release. See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset).
+uses the Release compiler. It validates the Windows `release` and `devmode` program configurations
+before testing Linux in Release. See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset).
 
 Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
 `tools/README.md`): build with `g++-14`, install `libegl1`, run `tools/linux-tests.py`. The runner

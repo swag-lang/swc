@@ -98,6 +98,61 @@ func viewUpdateUnderWith(cursor: *ViewCursor, other: *ViewOther)->u64
     }
 }
 
+// A nullable field is refined inside the inlined body from the receiver's own field. The
+// caller's 'with' subject has a non-null field of the same name, so a test that read it
+// instead would take the wrong branch.
+struct MaybeCursor
+{
+    ptr:   maybe *u64
+    slice: maybe [..] const u8
+}
+
+struct MaybeOther
+{
+    ptr:   maybe *u64
+    slice: maybe [..] const u8
+}
+
+impl MaybeCursor
+{
+    mtd const value()->u64 => .ptr ? deref .ptr : 100
+    mtd const length()->u64 => .ptr ? deref .ptr : (.slice).count
+
+    mtd const first()->u8
+    {
+        if .slice
+        {
+            return .slice[0]
+        }
+        return 0
+    }
+}
+
+#[Swag.NoInline]
+func maybeSumUnderWith(cursor: *MaybeCursor, other: *MaybeOther)->u64
+{
+    with other
+    {
+        return cursor.value() + cursor.length() + cursor.first()
+    }
+}
+
+#test
+{
+    var stored: u64 = 5
+    var bytes: [3] u8 = [4, 6, 8]
+    var cursor: MaybeCursor
+    var other = MaybeOther{ptr: ref stored, slice: bytes[0 until 3]}
+    Swag.require(maybeSumUnderWith(ref cursor, ref other) == 100 + 0 + 0)
+
+    cursor.slice = bytes[1 until 3]
+    Swag.require(maybeSumUnderWith(ref cursor, ref other) == 100 + 2 + 6)
+
+    var local: u64 = 9
+    cursor.ptr = ref local
+    Swag.require(maybeSumUnderWith(ref cursor, ref other) == 9 + 9 + 6)
+}
+
 #test
 {
     var bytes: [4] u8 = [1, 2, 3, 4]

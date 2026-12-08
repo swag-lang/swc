@@ -70,9 +70,10 @@ func name()->string     => "dyn"
 func ownsItself(owned: Owned)->bool => owned.addr == ref owned
 func makeOwned()->Owned => name()
 
-func makeOwnedHolder(value: string)->Holder
+// The literal is static, so 'opSet' retains nothing borrowed from the caller.
+func makeOwnedHolder()->Holder
 {
-    return Holder{owned: value}
+    return Holder{owned: "returned"}
 }
 
 // A conditional whose branch converts through 'opSet' owns its value: it adopts the selected
@@ -116,7 +117,7 @@ func assertBalanced(sets: u32)
     resetCounts()
     scope
     {
-        let holder = makeOwnedHolder("returned")
+        let holder = makeOwnedHolder()
         Swag.require(holder.owned.value == "returned")
         Swag.require(holder.owned.addr == ref holder.owned)
     }

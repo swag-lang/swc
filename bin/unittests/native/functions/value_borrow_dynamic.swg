@@ -9,7 +9,7 @@ func mustReject(action: func||())
 {
     let caught = Swag.catchPanic(action)
     Swag.assert(caught.raised)
-    Swag.assert(caught.message() == "write overlaps storage borrowed by a value argument")
+    Swag.assert(isBorrowReport(caught.message()))
 }
 
 #[Swag.NoInline]
@@ -490,4 +490,25 @@ func laterThing(destination: *Thing)->Thing
     Swag.require(value.value == 173)
     let observed = reader[#copy value, laterThing(ref value)]
     Swag.require(observed == 176 and value.value == 0)
+}
+
+// The report starts with the write and the borrow: 'catchPanic' keeps 256 bytes of it.
+func isBorrowReport(message: string)->bool
+{
+    const Prefix = "write of "
+    const Middle = " bytes borrowed by "
+    if message.count < Prefix.count or Swag.memcmp(message.buffer, Prefix.buffer, Prefix.count) != 0
+    {
+        return false
+    }
+
+    for i in message.count - Middle.count + 1
+    {
+        if Swag.memcmp(message.buffer + i, Middle.buffer, Middle.count) == 0
+        {
+            return true
+        }
+    }
+
+    return false
 }

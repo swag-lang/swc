@@ -9,6 +9,7 @@ private struct ValueBorrowRecord
     size:     u64
     threadId: u64
     sequence: u64
+    location: maybe *const SourceCodeLocation     // The borrower, named by the function name, and where it starts
 }
 
 private const ValueBorrowShardCount = 64
@@ -257,15 +258,24 @@ private func valueBorrowRemove(shard: *ValueBorrowShard, record: *ValueBorrowRec
     record.size = 0
 }
 
+// The open borrow a write ran into, copied out of its shard for the safety report.
+private struct ValueBorrowConflict
+{
+    address:  u64
+    size:     u64
+    location: maybe *const SourceCodeLocation
+}
+
 // Both native artifacts and JIT calls share their registry with their callees.
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
-func __valueBorrowEnter(storage: *void, address: *void, size: u64, _: *const SourceCodeLocation)
+func __valueBorrowEnter(storage: *void, address: *void, size: u64, location: *const SourceCodeLocation)
 {
     let registry = valueBorrowRegistry()
     let thread   = __hostCurrentThreadId()
     let record   = cast(*ValueBorrowRecord, storage)
     record.address  = address
     record.size     = size
+    record.location = location
     record.threadId = thread
     record.sequence = Swag.atomicAdd(valueBorrowSequence(registry, thread), 1) + 1
 
@@ -360,7 +370,7 @@ func __valueBorrowReset(checkpoint: u64 = 0)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
-private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64)->bool
+private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64, found: *ValueBorrowConflict)->bool
 {
     // Disjoint ranges miss without observing the filter or touching the lock's cache line.
     let low = Swag.atomicLoad(ref shard.low)
@@ -389,6 +399,10 @@ private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64)->bo
         // Subtractions avoid an overflowing end address, including erased byte views.
         if start >= borrowed ? start - borrowed < current.size : borrowed - start < size
         {
+            // Copied under the lock: the report reads it after another thread may close it.
+            found.address  = cast(u64, current.address)
+            found.size     = current.size
+            found.location = current.location
             return true
         }
 
@@ -445,22 +459,97 @@ func __valueBorrowWrite(address: *void, size: u64, location: *const SourceCodeLo
     let registry = valueBorrowRegistry()
     let start    = cast(u64, address)
     let wide     = ref registry.shards[ValueBorrowWideShard]
-    if valueBorrowOverlaps(wide, start, size)
+    var found: ValueBorrowConflict
+    if valueBorrowOverlaps(wide, start, size, ref found)
     {
-        Swag.safetyPanic("write overlaps storage borrowed by a value argument", deref location)
+        valueBorrowPanic(start, size, ref found, location)
     }
 
     var candidates = valueBorrowCandidates(start, size, Swag.atomicLoad(ref registry.published))
     while candidates != 0
     {
         let index = Swag.trailingZeros(candidates)
-        if valueBorrowOverlaps(ref registry.shards[index], start, size)
+        if valueBorrowOverlaps(ref registry.shards[index], start, size, ref found)
         {
-            Swag.safetyPanic("write overlaps storage borrowed by a value argument", deref location)
+            valueBorrowPanic(start, size, ref found, location)
         }
 
         candidates &= candidates - 1
     }
+}
+
+// Appends text to a fixed report buffer, cutting it at the buffer's end.
+#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
+private func valueBorrowAppend(buffer: [..] u8, at: *u64, text: maybe string)
+{
+    if not text
+    {
+        return
+    }
+
+    for i in text.count
+    {
+        if deref at >= buffer.count
+        {
+            return
+        }
+
+        buffer[deref at] = text[i]
+        deref at         += 1
+    }
+}
+
+#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
+private func valueBorrowAppendNumber(buffer: [..] u8, at: *u64, value: u64)
+{
+    var digits: [24] u8
+    __utoa(ref digits[0], value)
+    valueBorrowAppend(buffer, at, cast(string, Swag.makeSlice(ref digits[0], cast(cstring, ref digits[0]).count)))
+}
+
+// Names the borrower, where it starts, and where the write lands in the borrowed bytes, so the
+// report alone tells which value the write conflicts with.
+#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+private func valueBorrowPanic(start, size: u64, found: *const ValueBorrowConflict, location: *const SourceCodeLocation)
+{
+    var storage: [2048] u8
+    let buffer = storage[0 until storage.count]
+    var at     = 0_u64
+    valueBorrowAppend(buffer, ref at, "write of ")
+    valueBorrowAppendNumber(buffer, ref at, size)
+    valueBorrowAppend(buffer, ref at, " bytes conflicts with the ")
+    valueBorrowAppendNumber(buffer, ref at, found.size)
+    valueBorrowAppend(buffer, ref at, " bytes borrowed by ")
+    if let borrowed = found.location
+    {
+        valueBorrowAppend(buffer, ref at, borrowed.funcName ? borrowed.funcName : "a value argument")
+        valueBorrowAppend(buffer, ref at, " at ")
+        valueBorrowAppend(buffer, ref at, borrowed.fileName)
+        valueBorrowAppend(buffer, ref at, ":")
+        valueBorrowAppendNumber(buffer, ref at, borrowed.lineStart)
+        valueBorrowAppend(buffer, ref at, ":")
+        valueBorrowAppendNumber(buffer, ref at, borrowed.colStart)
+    }
+    else
+    {
+        valueBorrowAppend(buffer, ref at, "a value argument")
+    }
+
+    if start >= found.address
+    {
+        valueBorrowAppend(buffer, ref at, " (the write starts at byte ")
+        valueBorrowAppendNumber(buffer, ref at, start - found.address)
+        valueBorrowAppend(buffer, ref at, " of the borrow)")
+    }
+    else
+    {
+        valueBorrowAppend(buffer, ref at, " (the write starts ")
+        valueBorrowAppendNumber(buffer, ref at, found.address - start)
+        valueBorrowAppend(buffer, ref at, " bytes before the borrow)")
+    }
+
+    valueBorrowAppend(buffer, ref at, "; [help] pass a copy of the value, declare the parameter '#move' to consume it, or write the storage once the call returns")
+    Swag.safetyPanic(cast(string, Swag.makeSlice(ref storage[0], at)), deref location)
 }
 
 // A native panic catch retains the borrows owned by its caller's still-live frames.

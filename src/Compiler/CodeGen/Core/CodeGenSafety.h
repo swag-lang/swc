@@ -53,7 +53,8 @@ namespace CodeGenSafety
     bool isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
 
     Result prepareValueBorrowSafety(CodeGen& codeGen);
-    Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size);
+    Utf8   valueBorrowerName(CodeGen& codeGen, const SymbolVariable* param, const SymbolFunction* function, std::string_view role);
+    Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower);
     Result emitValueBorrowEnd(CodeGen& codeGen, uint32_t recordOffset);
     Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size);
     Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size);

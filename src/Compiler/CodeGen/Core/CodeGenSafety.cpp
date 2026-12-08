@@ -394,7 +394,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
                 frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));
                 SWC_ASSERT(frameSize <= std::numeric_limits<uint32_t>::max());
-                codeGen.valueBorrowSites.push_back({binding.valueBorrowHomeRef, ref, binding.sourceParam->typeRef(), static_cast<uint32_t>(frameSize), true});
+                codeGen.valueBorrowSites.push_back({binding.valueBorrowHomeRef, ref, binding.sourceParam->typeRef(), static_cast<uint32_t>(frameSize), true, binding.sourceParam, expansion->sourceFunction});
                 frameSize += sizeof(Runtime::ValueBorrowRecord);
             }
         }
@@ -459,7 +459,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
                     frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));
                     SWC_ASSERT(frameSize <= std::numeric_limits<uint32_t>::max());
-                    codeGen.valueBorrowSites.push_back({codeGen.resolvedNodeRef(args[i].argRef), ref, borrowType, static_cast<uint32_t>(frameSize), false});
+                    codeGen.valueBorrowSites.push_back({codeGen.resolvedNodeRef(args[i].argRef), ref, borrowType, static_cast<uint32_t>(frameSize), false, param, function});
                     frameSize += sizeof(Runtime::ValueBorrowRecord);
                 }
             }
@@ -529,7 +529,9 @@ Result CodeGenSafety::emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef)
             codeGen.builder().emitLoadRegMem(address, payload.reg, 0, MicroOpBits::B64);
         }
 
-        SWC_RESULT(emitValueBorrowBegin(codeGen, borrow.stackOffset, address, codeGen.typeMgr().get(borrow.typeRef).sizeOf(codeGen.ctx())));
+        const Utf8       borrower = valueBorrowerName(codeGen, borrow.param, borrow.function, borrow.addressHome ? "parameter" : "the argument for parameter");
+        const AstNodeRef rangeRef = borrow.addressHome ? homeRef : borrow.expressionRef;
+        SWC_RESULT(emitValueBorrowBegin(codeGen, borrow.stackOffset, address, codeGen.typeMgr().get(borrow.typeRef).sizeOf(codeGen.ctx()), codeGen.node(rangeRef).codeRangeWithChildren(codeGen.ctx(), codeGen.ast()), borrower));
     }
 
     return Result::Continue;
@@ -630,7 +632,26 @@ namespace
     }
 }
 
-Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size)
+Utf8 CodeGenSafety::valueBorrowerName(CodeGen& codeGen, const SymbolVariable* param, const SymbolFunction* function, std::string_view role)
+{
+    Utf8 name{role};
+    if (param)
+    {
+        name += " '";
+        name += param->name(codeGen.ctx());
+        name += "'";
+    }
+    if (function)
+    {
+        name += " of '";
+        name += function->getFullScopedName(codeGen.ctx());
+        name += "'";
+    }
+
+    return name;
+}
+
+Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower)
 {
     if (!size)
         return Result::Continue;
@@ -643,7 +664,13 @@ Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffs
     args.push_back(record);
     args.push_back(address);
     args.push_back(count);
-    SWC_RESULT(emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter, args, true));
+
+    // The location names the borrower and where it starts: the report of a write that trips the
+    // borrow points at both the write and the value it hits.
+    ConstantRef location;
+    SWC_RESULT(ConstantHelpers::makeSourceCodeLocation(codeGen.sema(), location, borrowRange, borrower));
+    args.push_back(CodeGenConstantHelpers::makeAddressPayloadFromConstant(codeGen, location).reg);
+    SWC_RESULT(emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter, args, false));
     codeGen.registerValueBorrowEnd(recordOffset);
     return Result::Continue;
 }

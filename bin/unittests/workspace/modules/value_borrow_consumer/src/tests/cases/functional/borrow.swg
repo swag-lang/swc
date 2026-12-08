@@ -3,11 +3,14 @@
 #global private
 using BorrowLibrary
 
+func hasPrefix(text, prefix: string)->bool => text.count >= prefix.count and Swag.memcmp(text.buffer, prefix.buffer, prefix.count) == 0
+
+// The report names the write, the borrow, and the parameter that holds it.
 func mustReject(action: func||())
 {
     let caught = Swag.catchPanic(action)
     Swag.require(caught.raised)
-    Swag.require(caught.message() == "write overlaps storage borrowed by a value argument")
+    Swag.require(hasPrefix(caught.message(), "write of 8 bytes conflicts with the 24 bytes borrowed by "))
 }
 #[Swag.NoInline]
 func localWrite(target: *Value) { target.first = 0 }

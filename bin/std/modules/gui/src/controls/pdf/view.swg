@@ -677,6 +677,7 @@ internal impl PdfView
         for page in .cache.pages where page!.index < range.first or page.index > range.last
         {
             page.tiles.clear()
+            page.fitted = {}
         }
 
         // The page about to be evicted must not be the one the flattening worker is on.
@@ -908,6 +909,21 @@ internal impl PdfView
         let base           = painter.transform()
         let viewport       = .viewportSize()
 
+        // A fading or scaled ancestor composites through a transparent layer. Its pixels
+        // belong to that temporary layer rather than to the opaque fitted-page snapshot.
+        var captureSurface = .surface
+        var ancestor: maybe *Wnd = .canvas
+        while ancestor
+        {
+            if ancestor.presentationOpacity < 1 or ancestor.presentationScale != Math.Point{1, 1}
+            {
+                captureSurface = null
+                break
+            }
+
+            ancestor = ancestor.parent
+        }
+
         for index in range.first to range.last
         {
             let rect = .pageRect(index)
@@ -962,12 +978,13 @@ internal impl PdfView
             {
                 if devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
                 {
+                    entry.fitted = {}
                     try entry.paintTiles(painter, box, {0, 0, viewport.x, viewport.y}, scale, flatten, textures)
                 }
                 else
                 {
-                    entry.tiles.clear()
-                    try Pdf.drawPageItems(painter, ref entry.page, pageToSurface, devicePerPoint, flatten, ref entry.fonts, "", textures, textBoundsMode: .Record)
+                    try entry.paintFitted(painter, captureSurface, box, pageToSurface, devicePerPoint, flatten,
+                                          colors.line, .canvas.themeColors().wnd_Bk, textures)
                 }
             } into pageErrorOutcome
             let pageError = pageErrorOutcome.value()

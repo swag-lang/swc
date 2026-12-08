@@ -21,14 +21,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   what remains of that page. A historical measurement put the worst page of an external 90 MB,
   95-page scanned document with 1 073 images at 2.8 s through `Reader.loadPage`; that file is not
   in the stored corpus.
-- Evidence: a complete repaint of a fitted vector map at 3 894 × 2 142 device pixels
-  records 18.7 million vertices even with warmed geometry, then submits about 448 MB
-  of vertices. At scrollable scales the same paint call builds every missing visible
-  tile, and adopting finer geometry can invalidate the tiles just presented.
+- Evidence: a first paint of a fitted vector map at 3 894 × 2 142 device pixels records
+  18.7 million vertices and submits about 448 MB of vertices. At scrollable scales the same
+  paint call builds every missing visible tile, and adopting finer geometry can invalidate
+  the tiles just presented.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting. Retain the fitted page across repaints and schedule visible tile rebuilds
-  across frames, keeping the previous tiles until replacements are ready.
+  waiting. Schedule visible tile rebuilds across frames, keeping the previous tiles until
+  replacements are ready.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
   never waits for a page. A maximized view of a dense vector page keeps processing

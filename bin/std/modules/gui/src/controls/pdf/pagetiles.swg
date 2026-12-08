@@ -24,8 +24,96 @@ impl PdfPageTile
     }
 }
 
+// A fitted page can keep the pixels produced by its ordinary vector pass.
+#[Swag.NoCopy]
+struct PdfFittedPage
+{
+    image:      PdfPageTile
+    pixels:     Math.Rectangle
+    transform:  Math.Transform2
+    density:    f32
+    flatten:    f32
+    targetSize: Math.Point
+    params:     PaintParams
+    quality:    PaintQuality
+    border:     u32
+    background: u32
+}
+
 impl PdfResidentPage
 {
+    // Uses the exact surface pixels from the last complete pass at this placement. Selection
+    // and other overlays are painted by the caller after the snapshot.
+    mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource) fail
+    {
+        .tiles.clear()
+        let density = painter.contentScale()
+        let base    = painter.transform()
+        var paper   = box
+        paper.offset(base.tx, base.ty)
+        paper.round()
+        let left       = Math.round(paper.x * density)
+        let top        = Math.round(paper.y * density)
+        let right      = Math.round(paper.right() * density)
+        let bottom     = Math.round(paper.bottom() * density)
+        let pixels     = Math.Rectangle{left, top, right - left, bottom - top}
+        let targetSize = surface ? Math.Point{surface.rt.colorBuffer.width, surface.rt.colorBuffer.height} : Math.Point{}
+        let params     = painter.params()
+        let quality    = painter.quality()
+        let canCache   = surface and
+                         painter == ref surface.painter and
+                         painter.renderer().needsNativeWindow() and
+                         base.isTranslationOnly() and
+                         pixels.width >= 1 and
+                         pixels.height >= 1
+        if canCache and
+           .fitted.image.texture.isValid() and
+           surface!.renderFailure.isEmpty() and
+           .fitted.pixels == pixels and
+           .fitted.transform == placement and
+           .fitted.density == density and
+           .fitted.flatten == flatten and
+           .fitted.targetSize == targetSize and
+           .fitted.params == params and
+           .fitted.quality == quality and
+           .fitted.border == border.argb and
+           .fitted.background == background.argb
+        {
+            let rect = Math.Rectangle{pixels.x / density, pixels.y / density, pixels.width / density, pixels.height / density}
+            painter.pushState()
+            defer painter.popState()
+            painter.resetTransform()
+            painter.setAntialiased(false)
+            painter.setBlendingMode(.Copy)
+            painter.setColorMaskColor()
+            painter.setInterpolationMode(.Pixel)
+            painter.drawTexture(rect, {0, 0, pixels.width, pixels.height}, .fitted.image.texture)
+            return
+        }
+
+        .fitted = {}
+        try Pdf.drawPageItems(painter, ref .page, placement, devicePerPoint, flatten, ref .fonts, "", textures, textBoundsMode: .Record)
+
+        // A partial repaint has only reconstructed its clipped pixels. Wait until the whole
+        // page is painted before publishing a snapshot.
+        if not canCache or not painter.clippingRect().contains(paper)
+        {
+            return
+        }
+
+        let renderer = painter.renderer()
+        let target   = renderer.acquireRenderTarget(cast(s32, pixels.width), cast(s32, pixels.height))
+        if not painter.tryCopyTargetRegion(target, pixels)
+        {
+            renderer.releaseRenderTarget(target)
+            return
+        }
+
+        .fitted = {image: {renderer, target, target.colorBuffer}, pixels: pixels, transform: placement,
+                   density: density, flatten: flatten, targetSize: targetSize,
+                   params: params, quality: quality, border: border.argb, background: background.argb}
+    }
+
     // Renders the visible paper and its marks into tiles anchored to the page's device grid.
     mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource) fail
     {

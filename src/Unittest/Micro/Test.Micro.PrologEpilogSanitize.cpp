@@ -1470,6 +1470,87 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TailCallDropsTheFrameOfEarlyReturns)
 }
 SWC_TEST_END()
 
+// An entry test that loads into a saved register before its early return keeps the frame off
+// that return: the copy of an argument moves behind the pushes, the load goes to a scratch
+// register the function never names, and the saved register gets it back after the pushes.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_ShrinkWrapRenamesSavedRegistersOfTheEntryTest)
+{
+    CommandLine command = ctx.cmdLine();
+    command.targetOs    = Runtime::TargetOs::Linux;
+    CompilerInstance         compiler(ctx.global(), command);
+    TaskContext              targetContext(compiler);
+    MicroBuilder             builder(targetContext);
+    Runtime::BuildCfgBackend backend{};
+    backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+    builder.setBackendBuildCfg(backend);
+
+    constexpr MicroReg rsp = MicroReg::intReg(4);
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rbx = MicroReg::intReg(1);
+    constexpr MicroReg rsi = MicroReg::intReg(6);
+    constexpr MicroReg rdi = MicroReg::intReg(7);
+    constexpr MicroReg r12 = MicroReg::intReg(12);
+    SymbolFunction      callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    const MicroLabelRef body = builder.createLabel();
+    builder.emitPush(rbx);
+    builder.emitPush(r12);
+    builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitLoadRegReg(r12, rsi, MicroOpBits::B64);
+    builder.emitLoadRegMem(rbx, rdi, 0x20, MicroOpBits::B64);
+    builder.emitCmpRegImm(rbx, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, body);
+    builder.emitClearReg(rax, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitPop(r12);
+    builder.emitPop(rbx);
+    builder.emitRet();
+    builder.placeLabel(body);
+    builder.emitCallLocal(&callee, CallConvKind::SystemVAMD64, 0, 0, true);
+    builder.emitLoadRegReg(rax, rbx, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(rax, r12, MicroOp::Add, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitPop(r12);
+    builder.emitPop(rbx);
+    builder.emitRet();
+
+    MicroPrologEpilogSanitizePass pass;
+    MicroPassManager              manager;
+    manager.addStartPass(pass);
+    MicroPassContext context;
+    context.callConvKind           = CallConvKind::SystemVAMD64;
+    context.preservePersistentRegs = true;
+    SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+    // Expected: load scratch ; cmp scratch ; jne ; clear rax ; ret ; label ; push rbx ; push r12 ;
+    // sub rsp ; rbx = scratch ; r12 = rsi ; call ...
+    std::vector<const MicroInstr*> insts;
+    for (const auto& inst : builder.instructions().view())
+    {
+        if (inst.op != MicroInstrOpcode::Label)
+            insts.push_back(&inst);
+    }
+    if (insts.size() < 10)
+        return Result::Error;
+    const auto& operands = builder.operands();
+    const auto* load     = insts[0]->ops(operands);
+    if (insts[0]->op != MicroInstrOpcode::LoadRegMem || load[0].reg == rbx || load[0].reg == r12 || !load[0].reg.isInt())
+        return Result::Error;
+    const MicroReg scratch = load[0].reg;
+    if (insts[1]->op != MicroInstrOpcode::CmpRegImm || insts[1]->ops(operands)[0].reg != scratch)
+        return Result::Error;
+    if (insts[3]->op != MicroInstrOpcode::ClearReg || insts[4]->op != MicroInstrOpcode::Ret)
+        return Result::Error;
+    if (insts[5]->op != MicroInstrOpcode::Push || insts[6]->op != MicroInstrOpcode::Push || insts[7]->op != MicroInstrOpcode::OpBinaryRegImm)
+        return Result::Error;
+    const auto* restore = insts[8]->ops(operands);
+    const auto* copy    = insts[9]->ops(operands);
+    if (insts[8]->op != MicroInstrOpcode::LoadRegReg || restore[0].reg != rbx || restore[1].reg != scratch)
+        return Result::Error;
+    if (insts[9]->op != MicroInstrOpcode::LoadRegReg || copy[0].reg != r12 || copy[1].reg != rsi)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

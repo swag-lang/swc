@@ -1141,14 +1141,15 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 
 ### platform.portability.104 — Linux desktop journeys need a verified native session
 
-- Evidence: WSLg Release integrations pass the OpenGL, Pixel and Screen groups, but three native
-  journeys fail explicit readiness checks: visible focus, Capture startup state, and the Scope
-  file dialog. Each reports a runtime panic from `Swag.require` after its timeout; none is a native
-  memory fault or evidence of an invalid borrow.
-- Next: run the three focused journeys on a native Linux window-manager session and trace any
-  readiness failure that reproduces there to its owning application or desktop backend.
-- Done when: the supported Linux desktop runs these journeys through focus, Capture startup, and
-  native file selection, with a focused regression for each reproduced product defect.
+- Evidence: the GUI focus checks, Capture scrollbars and Capture GIF annotation pass under
+  Xvfb, Openbox and Picom with a 2560×1600 desktop. Scope's
+  `replacegridvideowithkeyboard.swg` stalls after loading both files on WSL with Mesa D3D12. The
+  main thread is in Intel's shader compiler when interrupted. Mesa softpipe reaches the
+  application-state timeout while opening files in that journey and in `playandseeksound.swg`.
+- Next: run these Scope journeys on native Linux. Reduce any reproduced shader delay to the draw
+  call that triggers it and trace any remaining file readiness failure in the document loader.
+- Done when: the journeys pass through native file selection and playback on a supported Linux
+  desktop, with focused coverage for any reproduced product defect.
 
 ### platform.portability.105 — Verify native binding signatures against platform headers
 

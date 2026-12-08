@@ -1609,6 +1609,176 @@ namespace PostRaPeephole
         return true;
     }
 
+    // An unsigned comparison widened and added to a register is the carry of
+    // that comparison, with the operands swapped for `a > b` and `a <= b`:
+    //
+    //     cmp a, b ; seta r8 ; movzx r32, r8 ; add x, r32    ->    cmp b, a ; adc x, 0
+    //     xor r32, r32 ; cmp a, b ; seta r8 ; add x, r32     ->    cmp b, a ; adc x, 0
+    //
+    // Below and above-or-equal keep their operand order; the inverse
+    // conditions add or subtract through sbb or adc of all ones.
+    bool tryFoldWidenedCarryArithmetic(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+            return false;
+        const auto* ops = inst.ops(*ctx.operands);
+        if (!ops || (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) || !ops[0].reg.isInt() || !ops[1].reg.isInt() ||
+            ops[0].reg == ops[1].reg || ctx.isPrivateFrameBase(ops[0].reg) ||
+            (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
+            !ctx.isRegDeadAfterCurrent(ops[1].reg))
+            return false;
+
+        // The byte is widened either after the setcc or by a clear before the comparison.
+        MicroInstrRef     widenRef = ctx.previousRef(ref);
+        const MicroInstr* widen    = ctx.instruction(widenRef);
+        const bool        extended = widen && widen->op == MicroInstrOpcode::LoadZeroExtRegReg;
+        const MicroInstrRef setRef  = extended ? ctx.previousRef(widenRef) : widenRef;
+        const MicroInstr*   set     = ctx.instruction(setRef);
+        const MicroInstrRef cmpRef  = ctx.previousRef(setRef);
+        const MicroInstr*   compare = ctx.instruction(cmpRef);
+        if (!extended)
+        {
+            widenRef = ctx.previousRef(cmpRef);
+            widen    = ctx.instruction(widenRef);
+        }
+        if (!widen || !set || !compare || set->op != MicroInstrOpcode::SetCondReg ||
+            (compare->op != MicroInstrOpcode::CmpRegReg && compare->op != MicroInstrOpcode::CmpRegImm))
+            return false;
+        const auto* widenOps = widen->ops(*ctx.operands);
+        const auto* setOps   = set->ops(*ctx.operands);
+        const auto* cmpOps   = compare->ops(*ctx.operands);
+        if (!widenOps || !setOps || !cmpOps || setOps[0].reg != ops[1].reg)
+            return false;
+        if (extended && (widenOps[0].reg != ops[1].reg || widenOps[1].reg != ops[1].reg || widenOps[3].opBits != MicroOpBits::B8))
+            return false;
+        if (!extended && (widen->op != MicroInstrOpcode::ClearReg || widenOps[0].reg != ops[1].reg ||
+                          (widenOps[1].opBits != MicroOpBits::B32 && widenOps[1].opBits != MicroOpBits::B64) ||
+                          cmpOps[0].reg == ops[1].reg || (compare->op == MicroInstrOpcode::CmpRegReg && cmpOps[1].reg == ops[1].reg)))
+            return false;
+
+        const MicroCond cond    = setOps[1].cpuCond;
+        bool            inverse = false;
+        bool            swap    = false;
+        if (cond == MicroCond::Below)
+            inverse = false;
+        else if (cond == MicroCond::AboveOrEqual)
+            inverse = true;
+        else if (cond == MicroCond::Above)
+            swap = true;
+        else if (cond == MicroCond::BelowOrEqual)
+            swap = inverse = true;
+        else
+            return false;
+
+        // The comparison must not read the accumulator: adc reads it after the flags are set.
+        if (!cmpOps[0].reg.isInt() || cmpOps[0].reg == ops[0].reg ||
+            (compare->op == MicroInstrOpcode::CmpRegReg && (!cmpOps[1].reg.isInt() || cmpOps[1].reg == ops[0].reg)) ||
+            (swap && compare->op != MicroInstrOpcode::CmpRegReg))
+            return false;
+        if (!ctx.areCpuFlagsDeadAfter(ref) || !ctx.claimAll({widenRef, cmpRef, setRef, ref}))
+            return false;
+
+        if (swap)
+        {
+            const MicroInstrOperand swapped[3] = {cmpOps[1], cmpOps[0], cmpOps[2]};
+            ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegReg, swapped, true);
+        }
+
+        const bool        subtract = ops[3].microOp == MicroOp::Subtract;
+        MicroInstrOperand carry[3] = {};
+        carry[0].reg               = ops[0].reg;
+        carry[1].opBits            = ops[2].opBits;
+        carry[2].valueU64          = inverse ? getBitsMask(ops[2].opBits) : 0;
+        ctx.emitRewrite(ref, subtract != inverse ? MicroInstrOpcode::SubtractBorrowRegImm : MicroInstrOpcode::AddCarryRegImm, carry);
+        ctx.emitErase(setRef);
+        ctx.emitErase(widenRef);
+        return true;
+    }
+
+    // A register selected against itself plus or minus one on an unsigned
+    // comparison steps by the carry of that comparison, with the operands
+    // swapped for `a > b` and `a <= b`:
+    //
+    //     cmp a, b ; lea T, [X - 1] ; cmova X, T    ->    cmp b, a ; sbb X, 0
+    //
+    // The inverse conditions step by the opposite carry through adc or sbb
+    // of all ones. T dies at the select, so its load goes with it.
+    bool tryFoldCarrySelectOfStep(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+            return false;
+        const auto* select = inst.ops(*ctx.operands);
+        if (!select || !select[0].reg.isInt() || !select[1].reg.isInt() || select[0].reg == select[1].reg ||
+            ctx.isPrivateFrameBase(select[0].reg) || (select[3].opBits != MicroOpBits::B32 && select[3].opBits != MicroOpBits::B64) ||
+            !ctx.isRegDeadAfterCurrent(select[1].reg))
+            return false;
+        const MicroReg    result = select[0].reg;
+        const MicroReg    step   = select[1].reg;
+        const MicroOpBits bits   = select[3].opBits;
+
+        bool inverse = false;
+        bool swap    = false;
+        switch (select[2].cpuCond)
+        {
+            case MicroCond::Below:
+                break;
+            case MicroCond::AboveOrEqual:
+                inverse = true;
+                break;
+            case MicroCond::Above:
+                swap = true;
+                break;
+            case MicroCond::BelowOrEqual:
+                swap    = true;
+                inverse = true;
+                break;
+            default:
+                return false;
+        }
+
+        // The step and the comparison are the two instructions before the select, in either order.
+        const MicroInstrRef firstRef  = ctx.previousRef(ref);
+        const MicroInstr*   first     = ctx.instruction(firstRef);
+        const MicroInstrRef secondRef = ctx.previousRef(firstRef);
+        const MicroInstr*   second    = ctx.instruction(secondRef);
+        if (!first || !second)
+            return false;
+        const bool          stepFirst = first->op == MicroInstrOpcode::LoadAddrRegMem;
+        const MicroInstrRef leaRef    = stepFirst ? firstRef : secondRef;
+        const MicroInstrRef cmpRef    = stepFirst ? secondRef : firstRef;
+        const MicroInstr*   lea       = stepFirst ? first : second;
+        const MicroInstr*   compare   = stepFirst ? second : first;
+        if (lea->op != MicroInstrOpcode::LoadAddrRegMem || (compare->op != MicroInstrOpcode::CmpRegReg && compare->op != MicroInstrOpcode::CmpRegImm) ||
+            (swap && compare->op != MicroInstrOpcode::CmpRegReg))
+            return false;
+        const auto* leaOps = lea->ops(*ctx.operands);
+        const auto* cmpOps = compare->ops(*ctx.operands);
+        if (!leaOps || !cmpOps || leaOps[0].reg != step || leaOps[1].reg != result || leaOps[2].opBits != bits)
+            return false;
+        const uint64_t delta = leaOps[3].valueU64 & getBitsMask(bits);
+        if (delta != 1 && delta != getBitsMask(bits))
+            return false;
+        // A comparison after the step must not read it: the step goes.
+        if (!stepFirst && (cmpOps[0].reg == step || (compare->op == MicroInstrOpcode::CmpRegReg && cmpOps[1].reg == step)))
+            return false;
+        if (!ctx.areCpuFlagsDeadAfter(ref) || !ctx.claimAll({cmpRef, leaRef, ref}))
+            return false;
+
+        if (swap)
+        {
+            const MicroInstrOperand swapped[3] = {cmpOps[1], cmpOps[0], cmpOps[2]};
+            ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegReg, swapped, true);
+        }
+        const bool        subtract = delta != 1;
+        MicroInstrOperand carry[3] = {};
+        carry[0].reg               = result;
+        carry[1].opBits            = bits;
+        carry[2].valueU64          = inverse ? getBitsMask(bits) : 0;
+        ctx.emitRewrite(ref, subtract != inverse ? MicroInstrOpcode::SubtractBorrowRegImm : MicroInstrOpcode::AddCarryRegImm, carry);
+        ctx.emitErase(leaRef);
+        return true;
+    }
+
     // Sum two unsigned comparisons without widening both byte booleans. The
     // second SETB is the carry flag itself, so ADC can consume it directly.
     bool tryFoldCarryComparisonSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)

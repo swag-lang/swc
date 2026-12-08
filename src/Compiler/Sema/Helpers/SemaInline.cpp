@@ -3295,6 +3295,13 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     frame.setLookupScope(nullptr);
     frame.setLookupScopeOverrideNodes(nullptr);
 
+    // A '#static if' branch publishes its declarations to the enclosing scope once it is
+    // analyzed. The locals of an inline body belong to that body's own scope, so they must
+    // not join the branch of a caller expanded inside one. A mixin declares into its caller
+    // and keeps the branch.
+    if (!isMixin)
+        frame.setCurrentCompilerIf(nullptr);
+
     if (returnTypeRef != sema.typeMgr().typeVoid())
         frame.pushBindingType(returnTypeRef);
     frame.setCurrentInlinePayload(inlinePayload);

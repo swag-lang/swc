@@ -11365,6 +11365,119 @@ SWC_TEST_BEGIN(PostRAPeephole_RedundantClearsGoInOneRun)
 }
 SWC_TEST_END()
 
+// `x += a > b` widened from its byte, by a zero extension after the setcc or
+// a clear before the comparison, is the carry of the swapped comparison:
+// below and above-or-equal keep the order, above and below-or-equal swap it,
+// and the inverse conditions go through sbb or adc of all ones. An equality
+// is not a carry and keeps its setcc.
+SWC_TEST_BEGIN(PostRAPeephole_WidenedCarryArithmetic_AddsTheCarry)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(1);
+    constexpr MicroReg rdx = MicroReg::intReg(2);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+    for (const MicroCond cond : {MicroCond::Below, MicroCond::AboveOrEqual, MicroCond::Above, MicroCond::BelowOrEqual, MicroCond::Equal})
+    {
+        for (const MicroOp op : {MicroOp::Add, MicroOp::Subtract})
+        for (const bool cleared : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            if (cleared)
+                builder.emitClearReg(r8, MicroOpBits::B32);
+            builder.emitCmpRegReg(rcx, rdx, MicroOpBits::B64);
+            builder.emitSetCondReg(r8, cond);
+            if (!cleared)
+                builder.emitLoadZeroExtendRegReg(r8, r8, MicroOpBits::B32, MicroOpBits::B8);
+            builder.emitOpBinaryRegReg(rax, r8, op, MicroOpBits::B32);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            // The pipeline sweeps this pass more than once: the first sweep may
+            // move the widening of a below or above-or-equal byte to a clear,
+            // which the second folds.
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            const bool carry   = cond != MicroCond::Equal;
+            const bool inverse = cond == MicroCond::AboveOrEqual || cond == MicroCond::BelowOrEqual;
+            const bool swap    = cond == MicroCond::Above || cond == MicroCond::BelowOrEqual;
+            const auto expect  = (op == MicroOp::Subtract) != inverse ? MicroInstrOpcode::SubtractBorrowRegImm : MicroInstrOpcode::AddCarryRegImm;
+            const uint32_t carries = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::AddCarryRegImm) +
+                                     Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SubtractBorrowRegImm);
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) != (carry ? 0u : 1u) || carries != (carry ? 1u : 0u))
+                return Result::Error;
+            if (!carry)
+                continue;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::ClearReg) != 0)
+                return Result::Error;
+            bool found = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(builder.operands());
+                if (inst.op == MicroInstrOpcode::CmpRegReg && (ops[0].reg != (swap ? rdx : rcx) || ops[1].reg != (swap ? rcx : rdx)))
+                    return Result::Error;
+                if (inst.op == expect)
+                {
+                    if (ops[0].reg != rax || ops[2].valueU64 != (inverse ? 0xFFFFFFFFull : 0))
+                        return Result::Error;
+                    found = true;
+                }
+            }
+            if (!found)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `x = a > b ? x - 1 : x` selected from `lea t, [x - 1]` steps x by the carry
+// of the swapped comparison, whichever of the step and the comparison comes
+// first. A step of two is not a carry and keeps the select.
+SWC_TEST_BEGIN(PostRAPeephole_CarrySelectOfStep_StepsByTheCarry)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(1);
+    constexpr MicroReg rdx = MicroReg::intReg(2);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+    for (const MicroCond cond : {MicroCond::Below, MicroCond::AboveOrEqual, MicroCond::Above, MicroCond::BelowOrEqual})
+    for (const int64_t delta : {int64_t{1}, int64_t{-1}, int64_t{2}})
+    for (const bool stepFirst : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        if (stepFirst)
+            builder.emitLoadAddressRegMem(r8, rax, static_cast<uint64_t>(delta), MicroOpBits::B32);
+        builder.emitCmpRegReg(rcx, rdx, MicroOpBits::B64);
+        if (!stepFirst)
+            builder.emitLoadAddressRegMem(r8, rax, static_cast<uint64_t>(delta), MicroOpBits::B32);
+        builder.emitLoadCondRegReg(rax, r8, cond, MicroOpBits::B32);
+        builder.emitRet();
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+        const bool folded   = delta != 2;
+        const bool inverse  = cond == MicroCond::AboveOrEqual || cond == MicroCond::BelowOrEqual;
+        const bool swap     = cond == MicroCond::Above || cond == MicroCond::BelowOrEqual;
+        const auto expected = (delta < 0) != inverse ? MicroInstrOpcode::SubtractBorrowRegImm : MicroInstrOpcode::AddCarryRegImm;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != (folded ? 0u : 1u) ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrRegMem) != (folded ? 0u : 1u) ||
+            Backend::Unittest::countOpcode(builder, expected) != (folded ? 1u : 0u))
+            return Result::Error;
+        if (!folded)
+            continue;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::CmpRegReg && (ops[0].reg != (swap ? rdx : rcx) || ops[1].reg != (swap ? rcx : rdx)))
+                return Result::Error;
+            if (inst.op == expected && (ops[0].reg != rax || ops[2].valueU64 != (inverse ? 0xFFFFFFFFull : 0)))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

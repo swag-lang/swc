@@ -71,8 +71,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
             var value = model.columns[column].toString()
             if not header
             {
-                let row = ref model.rows[rowIndex - 1]
-                value = column < row.cells.count ? row.cells[column].toString() : ""
+                value = model.cell(model.rows[rowIndex - 1], column)
             }
 
             var text:   RichString = String.from(value)
@@ -110,34 +109,46 @@ private
 
 const CellPreviewBytes = 1024_u64     // Most bytes of one cell handed to the list renderer.
 
-// One record of a table.
+// Every row is a contiguous range in the document's cell index.
 struct Row
 {
-    cells: Array!{String}
+    first, count: u64
 }
 
-impl Row
+private struct Cell
 {
-    // Closes the cell being read: its bytes become the next cell of the row, and `cell` is emptied.
-    mtd finishCell(cell: *Array!{u8})
-    {
-        .cells.add(String.from(cast(string, cell.toSlice())))
-        cell.clear()
-    }
+    start, count: u64
 }
 
-// A parsed delimited-text table: the header row, the records below it, and the delimiter that
-// separated them.
+// Owns the decoded bytes and indexes for all rows, with a separate set of editable headings.
 struct Document
 {
-    columns:          Array!{String}     // Column names, generated for the ones the header leaves empty.
+    columns:          Array!{String}
     rows:             Array!{Row}
     delimiter:        u8
-    generatedColumns: Array!{u32}     // Columns whose name was generated rather than read.
+    generatedColumns: Array!{u32}
+
+    private
+    {
+        cells: Array!{Cell}
+        bytes: Array!{u8}
+    }
 }
 
 impl Document
 {
+    // Borrows the cell's decoded text. A short row has empty cells in its missing columns.
+    mtd const cell(row: Row, column: u64)->string
+    {
+        if column >= row.count
+        {
+            return ""
+        }
+
+        let cell = .cells[row.first + column]
+        return cell.count ? Swag.makeString(.bytes.storage() + cell.start, cell.count) : ""
+    }
+
     // Turns the first row into the column names, as wide as the widest row, and names each column
     // the header leaves empty. False when the rows are wider than `ColumnLimit`.
     mtd promoteHeader()->bool
@@ -147,13 +158,13 @@ impl Document
             return true
         }
 
-        .columns = #move .rows[0].cells
+        let header = .rows[0]
         .rows.removeAtOrdered(0)
 
-        var count = .columns.count
+        var count = header.count
         for row in .rows
         {
-            count = Math.max(count, row.cells.count)
+            count = Math.max(count, row.count)
         }
 
         if count > ColumnLimit
@@ -161,9 +172,10 @@ impl Document
             return false
         }
 
-        while .columns.count < count
+        .columns.resize(count)
+        for column in header.count
         {
-            .columns.add({})
+            .columns[column] = .cell(header, column)
         }
 
         for column, index in .columns where column.isEmpty()
@@ -175,13 +187,8 @@ impl Document
         return true
     }
 
-    // Closes the cell and the row being read, and appends the row to the document.
-    mtd finishRow(row: *Row, cell: *Array!{u8})
-    {
-        row.finishCell(cell)
-        .rows.add(#move deref row)
-        deref row = {}
-    }
+    mtd finishCell(start, end: u64) => .cells.add({start, end - start})
+    mtd finishRow(first: u64)       => .rows.add({first, .cells.count - first})
 }
 
 private func loadDocument(fileName: string)->Document fail
@@ -234,12 +241,15 @@ func parseDocument(text: string, delimiter: u8)->Document fail
     var result: #returntype
     result.delimiter = delimiter
 
-    var row:         Row
-    var cell:        Array!{u8}
+    // Removing quotes and normalizing CRLF can only shorten the source. Store each cell's
+    // byte range so neither short fields nor short rows need their own allocation.
+    result.bytes.resize(text.count)
+    let bytes = result.bytes.storage()
+    var firstCell, cellStart, written: u64
     var quoted:      bool
     var closedQuote: bool
     var touched:     bool
-    var at = 0_u64
+    var at    = 0_u64
     while at < text.count
     {
         let value = text[at]
@@ -249,8 +259,9 @@ func parseDocument(text: string, delimiter: u8)->Document fail
             {
                 if at + 1 < text.count and text[at + 1] == '"'
                 {
-                    cell.add('"'_u8)
-                    at += 2
+                    bytes[written] = '"'
+                    written        += 1
+                    at             += 2
                     continue
                 }
 
@@ -262,19 +273,22 @@ func parseDocument(text: string, delimiter: u8)->Document fail
 
             if value == '\r'
             {
-                cell.add('\n'_u8)
-                at += at + 1 < text.count and text[at + 1] == '\n' ? 2 : 1
+                bytes[written] = '\n'
+                written        += 1
+                at             += at + 1 < text.count and text[at + 1] == '\n' ? 2 : 1
                 continue
             }
 
-            cell.add(value)
-            at += 1
+            bytes[written] = value
+            written        += 1
+            at             += 1
             continue
         }
 
         if value == delimiter
         {
-            row.finishCell(ref cell)
+            result.finishCell(cellStart, written)
+            cellStart   = written
             touched     = true
             closedQuote = false
             at          += 1
@@ -283,14 +297,17 @@ func parseDocument(text: string, delimiter: u8)->Document fail
 
         if value == '\r' or value == '\n'
         {
-            result.finishRow(ref row, ref cell)
+            result.finishCell(cellStart, written)
+            result.finishRow(firstCell)
+            firstCell   = result.cells.count
+            cellStart   = written
             touched     = false
             closedQuote = false
             at          += value == '\r' and at + 1 < text.count and text[at + 1] == '\n' ? 2 : 1
             continue
         }
 
-        if value == '"' and cell.isEmpty() and not closedQuote
+        if value == '"' and written == cellStart and not closedQuote
         {
             // An orphan quote on its own final line is an incomplete record, not a cell.
             if at + 1 == text.count and not touched and result.rows.count
@@ -311,10 +328,11 @@ func parseDocument(text: string, delimiter: u8)->Document fail
             continue
         }
 
-        cell.add(value)
-        touched     = true
-        closedQuote = false
-        at          += 1
+        bytes[written] = value
+        written        += 1
+        touched        = true
+        closedQuote    = false
+        at             += 1
     }
 
     if quoted
@@ -322,11 +340,13 @@ func parseDocument(text: string, delimiter: u8)->Document fail
         fail InvalidFormatError{Errors.mkString(texts().err_UnclosedQuote)}
     }
 
-    if touched or not cell.isEmpty() or not row.cells.isEmpty()
+    if touched or written != cellStart or result.cells.count != firstCell
     {
-        result.finishRow(ref row, ref cell)
+        result.finishCell(cellStart, written)
+        result.finishRow(firstCell)
     }
 
+    result.bytes.resize(written)
     if not result.promoteHeader()
     {
         fail UnsupportedFormatError{Errors.mkString(texts().err_TooManyColumns)}
@@ -845,10 +865,10 @@ private impl Panel
             var longest = column.length
             var numeric = false
             var textual = false
-            for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.cells.count
+            for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.count
             {
-                let cell = row.cells[index].toString()
-                longest = Math.max(longest, row.cells[index].length)
+                let cell = .document.cell(row, index)
+                longest = Math.max(longest, cell.count)
                 if isNumericCell(cell)
                 {
                     numeric = true
@@ -864,10 +884,16 @@ private impl Panel
             var kind     = ColumnKind.Text
             var hasDates = false
             var dates    = true
-            for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.cells.count and row.cells[index].length
+            for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)]
             {
+                let cell = .document.cell(row, index)
+                if not cell.count
+                {
+                    continue
+                }
+
                 hasDates = true
-                if not isDateCell(row.cells[index].toString())
+                if not isDateCell(cell)
                 {
                     dates = false
                 }
@@ -880,9 +906,9 @@ private impl Panel
             else if numeric and not textual
             {
                 kind = .Integer
-                for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.cells.count
+                for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.count
                 {
-                    let cell = row.cells[index].toString()
+                    let cell = .document.cell(row, index)
                     if Utf8.contains(cell, ".") or (Utf8.contains(cell, ",") and not isThousands(cell))
                     {
                         kind = .Decimal
@@ -973,10 +999,10 @@ private impl Panel
     {
         var total   = 0.0_f64
         var decimal = false
-        for row in .document.rows where column < row.cells.count
+        for row in .document.rows where column < row.count
         {
             var value: f64
-            if quantityOf(row.cells[column].toString(), ref value)
+            if quantityOf(.document.cell(row, column), ref value)
             {
                 total += value
             }
@@ -1038,15 +1064,15 @@ private impl Panel
                 continue
             }
 
-            let row = ref .document.rows[.documentRow(line)]
-            for cell, column in row.cells
+            let row = .document.rows[.documentRow(line)]
+            for column in row.count
             {
                 if column
                 {
                     result += "\t"
                 }
 
-                result += quoted(cell.toString())
+                result += quoted(.document.cell(row, column))
             }
 
             result += "\n"
@@ -1069,11 +1095,7 @@ private impl Panel
                 result += "\n"
             }
 
-            let row = ref .document.rows[.documentRow(line)]
-            if column < row.cells.count
-            {
-                result += row.cells[column]
-            }
+            result += .document.cell(.document.rows[.documentRow(line)], column)
         }
 
         return result
@@ -1105,7 +1127,7 @@ private impl Panel
         let descending   = .descending
         for row, index in .document.rows
         {
-            let text = column < row.cells.count ? row.cells[column].toString() : ""
+            let text = .document.cell(row, column)
             var key  = SortKey{row: cast(u32, index), numeric: numeric, text: text}
             if isDateColumn and text.count
             {
@@ -1168,11 +1190,11 @@ private impl Panel
         var foot    = Format.toString("% · % · % · UTF-8", rows, columns, delimiterKind(.document.delimiter))
         if .list.focusIndex < .document.rows.count
         {
-            let row = ref .document.rows[.documentRow(.list.focusIndex)]
+            let cell = .document.cell(.document.rows[.documentRow(.list.focusIndex)], 0)
             foot = Format.toString("% · %", foot, Format.toString(texts().ui_RowAt, .list.focusIndex + 1))
-            if row.cells.count and row.cells[0].length
+            if cell.count
             {
-                foot = Format.toString("% · %", foot, row.cells[0].toString())
+                foot = Format.toString("% · %", foot, cell)
             }
         }
 
@@ -1207,10 +1229,10 @@ private impl Panel
         }
 
         let rowIndex = .documentRow(index)
-        let row      = ref .document.rows[rowIndex]
+        let row      = .document.rows[rowIndex]
         for column in .document.columns.count
         {
-            let value = column < row.cells.count ? row.cells[column].toString() : ""
+            let value = .document.cell(row, column)
             let range = cellPreviewRange(value, rowIndex == .searchRow and column == .searchColumn ? .searchOffset : Swag.U64.Max)
             let item  = line.setItem(cast(u32, column), value[range.start until range.end])
             if column < .numeric.count and .numeric[column]
@@ -1293,17 +1315,17 @@ impl Panel
         for line in .document.rows.count
         {
             let rowIndex = .documentRow(line)
-            let row      = ref .document.rows[rowIndex]
-            for cell, column in row.cells
+            let row      = .document.rows[rowIndex]
+            for column in row.count
             {
-                Viewer.collectTextMatches(cell.toString(), ref matcher, rowIndex, column, 0, result)
+                Viewer.collectTextMatches(.document.cell(row, column), ref matcher, rowIndex, column, 0, result)
             }
         }
     }
 
     mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
     {
-        if match.major >= .document.rows.count or match.minor >= .document.rows[match.major].cells.count
+        if match.major >= .document.rows.count or match.minor >= .document.rows[match.major].count
         {
             return false
         }
@@ -1330,12 +1352,12 @@ impl Panel
     // mark is placed in the text the reader can actually see rather than in the stored value.
     mtd searchBounds(result: *Math.Rectangle)->bool
     {
-        if .searchRow >= .document.rows.count or .searchColumn >= .document.rows[.searchRow].cells.count
+        if .searchRow >= .document.rows.count or .searchColumn >= .document.rows[.searchRow].count
         {
             return false
         }
 
-        let value = .document.rows[.searchRow].cells[.searchColumn].toString()
+        let value = .document.cell(.document.rows[.searchRow], .searchColumn)
         if not Viewer.isByteRangeInBounds(value.count, .searchOffset, .searchLength)
         {
             return false
@@ -1507,12 +1529,12 @@ impl Panel
 
         .profiles.clear()
         .profiles.resize(shown)
-        for ref row in .document.rows
+        for row in .document.rows
         {
             for column in shown
             {
                 let profile = ref .profiles[column]
-                let text    = column < row.cells.count ? Latin1.trim(row.cells[column].toString()) : ""
+                let text    = Latin1.trim(.document.cell(row, column))
                 if not text.count
                 {
                     profile.empty += 1

@@ -125,16 +125,12 @@ namespace TagBin
     private func compareBytes(left: [..] const u8, right: [..] const u8)->s32
     {
         let common = Math.min(left.count, right.count)
-        for index in common
+        if common
         {
-            if left[index] < right[index]
+            let order = Memory.compare(left.buffer, right.buffer, common)
+            if order != 0
             {
-                return -1
-            }
-
-            if left[index] > right[index]
-            {
-                return 1
+                return order
             }
         }
 

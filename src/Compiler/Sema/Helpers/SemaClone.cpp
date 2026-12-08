@@ -190,6 +190,14 @@ namespace
         if (resolved.isInvalid())
             return AstNodeRef::invalid();
 
+        // A field used as a condition ('.count ? a : b') is wrapped by its implicit
+        // conversion. Qualify the access below it: cloning that access carries the
+        // implicit cast again (copyImplicitCastSubstitute).
+        if (const auto* cast = sourceAst.node(resolved).safeCast<AstCastExpr>(); cast && !cast->hasFlag(AstCastExprFlagsE::Explicit))
+            resolved = cast->nodeExprRef;
+        if (resolved.isInvalid())
+            return AstNodeRef::invalid();
+
         const auto* access = sourceAst.node(resolved).safeCast<AstMemberAccessExpr>();
         if (!access || !sourceAst.node(access->nodeLeftRef).is(AstNodeId::Identifier) ||
             !sourceAst.node(access->nodeRightRef).is(AstNodeId::Identifier))
@@ -206,10 +214,13 @@ namespace
         if (!owner || !owner->isStruct())
             return AstNodeRef::invalid();
 
-        // Keep enum, nullable and aggregate fields on the existing path until
-        // their contextual lookup, refinements and borrow state can be preserved.
-        const TypeInfo& type = selected->sym->cast<SymbolVariable>().type(sema.ctx()).unwrapAliasTypeOrSelf(sema.ctx());
-        if (!type.isScalarNumeric() && !type.isBool())
+        // Keep enum and aggregate fields on the existing path until their contextual
+        // lookup and borrow state can be preserved. A pointer or slice field, nullable
+        // or not, is a plain value: the cloned body is analyzed again, so a test such as
+        // '.ptr ? .ptr.count : 0' refines the qualified 'me.ptr' it reads.
+        const TypeInfo& type        = selected->sym->cast<SymbolVariable>().type(sema.ctx()).unwrapAliasTypeOrSelf(sema.ctx());
+        const bool      pointerLike = type.isValuePointer() || type.isBlockPointer() || type.isSlice();
+        if (!type.isScalarNumeric() && !type.isBool() && !pointerLike)
             return AstNodeRef::invalid();
         return resolved;
     }

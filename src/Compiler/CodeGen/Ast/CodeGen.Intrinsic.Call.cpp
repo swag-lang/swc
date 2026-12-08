@@ -1860,6 +1860,18 @@ namespace
         resultPayload.reg = codeGen.nextVirtualIntRegister();
         if (kind == BitCountKind::Nz)
         {
+            // A narrow count is the count of the value widened to 32 bits. The widened form
+            // has no 16-bit operand prefix and clears and writes the whole register, so the
+            // count carries no partial-register merge from one use to the next.
+            if (resultBits == MicroOpBits::B8 || resultBits == MicroOpBits::B16)
+            {
+                const MicroReg wideReg = codeGen.nextVirtualIntRegister();
+                builder.emitLoadZeroExtendRegReg(wideReg, materializedValue, MicroOpBits::B32, resultBits);
+                builder.emitClearReg(resultPayload.reg, MicroOpBits::B32);
+                builder.emitOpBinaryRegReg(resultPayload.reg, wideReg, MicroOp::PopCount, MicroOpBits::B32);
+                return Result::Continue;
+            }
+
             builder.emitClearReg(resultPayload.reg, resultBits);
             builder.emitOpBinaryRegReg(resultPayload.reg, materializedValue, MicroOp::PopCount, resultBits);
             return Result::Continue;

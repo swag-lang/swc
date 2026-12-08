@@ -431,6 +431,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `swag` bench agrees: hoisting `flags.buffer` by hand cuts its executed instructions by 18%
   (1.479G to 1.220G under cachegrind) and its time not at all, since the strided stores miss
   D1 as often as gcc's and clang's do (55.8M write misses each); the sieve runs at gcc's speed.
+  A 256x256 `f64` matrix product over three `Array` locals shows what it unlocks: its `j` loop
+  reloads `b.buffer` and `c.buffer` for each element and stays scalar, 0.48 s for 40 products
+  against 0.32 s for g++ -O2. The same loop over slices taken before it vectorizes: 0.095 s.
   A sound fact needs bottom-up callee summaries: `resize` reaches `grow`, `reserve`, `realloc`
   and an allocator interface call, while callers only wait for leaf callees before lowering,
   and the sema borrow masks are lifetime facts, not capture proofs.

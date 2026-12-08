@@ -684,24 +684,27 @@ namespace PostRaPeephole
         return true;
     }
 
-    // LEA tmp,[index+1]; AND tmp,[mask]; MOV index,tmp can update index in
-    // place. AND replaces LEA's flags before anything can observe them.
+    // LEA tmp,[index+1]; AND tmp,mask; MOV index,tmp can update index in
+    // place. AND replaces LEA's flags before anything can observe them. The mask is
+    // a memory operand or a third register, on 32 or 64 bits (a probe index that
+    // wraps with `(idx + 1) & (count - 1)`).
     bool tryFoldMaskedIndexIncrement(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
         if (ctx.isClaimed(copyRef))
             return false;
         const MicroInstrOperand* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
+        if (!copy || (copy[2].opBits != MicroOpBits::B64 && copy[2].opBits != MicroOpBits::B32) || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
             copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
             !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
+        const MicroOpBits bits = copy[2].opBits;
 
         const MicroInstrRef      andRef  = ctx.previousRef(copyRef);
         const MicroInstr*        andInst = ctx.instruction(andRef);
         const MicroInstrOperand* andOps  = andInst ? andInst->ops(*ctx.operands) : nullptr;
-        if (!andInst || andInst->op != MicroInstrOpcode::OpBinaryRegMem || !andOps ||
-            andOps[0].reg != copy[1].reg || andOps[1].reg == copy[0].reg || andOps[1].reg == copy[1].reg ||
-            andOps[2].opBits != MicroOpBits::B64 || andOps[3].microOp != MicroOp::And)
+        if (!andInst || (andInst->op != MicroInstrOpcode::OpBinaryRegMem && andInst->op != MicroInstrOpcode::OpBinaryRegReg) || !andOps ||
+            andInst->numOperands > 5 || andOps[0].reg != copy[1].reg || andOps[1].reg == copy[0].reg || andOps[1].reg == copy[1].reg ||
+            andOps[2].opBits != bits || andOps[3].microOp != MicroOp::And)
             return false;
 
         const MicroInstrRef      addressRef = ctx.previousRef(andRef);
@@ -709,15 +712,15 @@ namespace PostRaPeephole
         const MicroInstrOperand* lea        = address ? address->ops(*ctx.operands) : nullptr;
         if (!address || address->op != MicroInstrOpcode::LoadAddrRegMem || !lea ||
             lea[0].reg != copy[1].reg || lea[1].reg != copy[0].reg ||
-            lea[2].opBits != MicroOpBits::B64 || lea[3].hasWideImmediateValue() || lea[3].valueU64 != 1)
+            lea[2].opBits != bits || lea[3].hasWideImmediateValue() || lea[3].valueU64 != 1)
             return false;
 
         MicroInstrOperand increment[3] = {};
         increment[0].reg               = copy[0].reg;
-        increment[1].opBits            = MicroOpBits::B64;
+        increment[1].opBits            = bits;
         increment[2].microOp           = MicroOp::Add;
         MicroInstrOperand masked[5];
-        std::copy_n(andOps, 5, masked);
+        std::copy_n(andOps, andInst->numOperands, masked);
         masked[0].reg = copy[0].reg;
         MicroInstr incrementProbe;
         incrementProbe.op          = MicroInstrOpcode::OpUnaryReg;
@@ -728,7 +731,7 @@ namespace PostRaPeephole
             !ctx.claimAll({addressRef, andRef, copyRef}))
             return false;
         ctx.emitRewrite(addressRef, incrementProbe.op, increment, true);
-        ctx.emitRewrite(andRef, andInst->op, masked);
+        ctx.emitRewrite(andRef, andInst->op, std::span{masked, andInst->numOperands});
         ctx.emitErase(copyRef);
         return true;
     }

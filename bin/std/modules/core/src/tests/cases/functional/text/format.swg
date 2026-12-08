@@ -49,6 +49,21 @@ func formatReferencedString(value: String)->String => Format.toString("%", value
     Swag.require(assertFormatString(forcedNegative, "-007"))
 }
 
+// Decimal integers of every width keep their digits, sign and padding at both ends of the range.
+#test
+{
+    Swag.require(assertFormatString(Format.toString("%", 0), "0"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.S64.Min), "-9223372036854775808"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.S64.Max), "9223372036854775807"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.U64.Max), "18446744073709551615"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.S8.Min), "-128"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.U8.Max), "255"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.S16.Min), "-32768"))
+    Swag.require(assertFormatString(Format.toString("%", Swag.U32.Max), "4294967295"))
+    Swag.require(assertFormatString(Format.toString("% %", 99, 100), "99 100"))
+    Swag.require(assertFormatString(Format.toString("%{+D022}", Swag.S64.Min), "-009223372036854775808"))
+}
+
 struct ShortestFloatCase
 {
     value:    f64

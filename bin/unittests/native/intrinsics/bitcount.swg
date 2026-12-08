@@ -394,3 +394,23 @@ func lzStrictU32(value: BitCountStrictU32)->BitCountStrictU32 => Swag.leadingZer
     const LeadingCount = #run signedLeadingCount(1_u32)
     #assert(LeadingCount == 31)
 }
+
+// A narrow count only sees its own bits, whatever the wider register held before the truncation.
+#[Swag.NoInline]
+func nzNarrowSum(values: [..] const u32)->u64
+{
+    var total = 0_u64
+    for v in values
+    {
+        total += cast(u64, Swag.countOnes(cast #wrap (u8, v)))
+        total += cast(u64, Swag.countOnes(cast #wrap (u16, v))) << 8
+    }
+
+    return total
+}
+
+#test
+{
+    let values = [0xFFFFFF01_u32, 0x00FF00FF_u32, 0x12345678_u32, 0x8000_0000_u32, 0xFFFF_FFFF_u32]
+    Swag.require(nzNarrowSum(values) == (1 + 8 + 4 + 0 + 8) + ((9 + 8 + 8 + 0 + 16) << 8))
+}

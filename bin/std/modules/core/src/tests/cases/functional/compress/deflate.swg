@@ -272,3 +272,34 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel, s
     expect inflater.decompress(ref decodedSecond, compressed.toSlice()[secondStart to])
     Swag.require(Slice.equals(decodedSecond.toSlice(), second))
 }
+
+// Compress into an array that does not outlive the call.
+func compressedCount(deflater: *Compress.Deflate, input: [..] const u8)->u64
+{
+    var output: Array!{u8}
+    deflater.init(.Default)
+    expect deflater.compress(ref output, input)
+    return output.count
+}
+
+// The compressor keeps no destination between calls: one compressor serves a second array
+// after the first one is gone, and the second stream decodes on its own.
+#test
+{
+    var input: Array!{u8}
+    input.resize(70 * 1024)
+    fillText(input.toSlice())
+
+    var deflater: Compress.Deflate
+    let firstCount = compressedCount(ref deflater, input.toSlice())
+
+    var second: Array!{u8}
+    deflater.init(.Default)
+    expect deflater.compress(ref second, input.toSlice())
+    Swag.require(second.count == firstCount)
+
+    var inflater: Compress.Inflate
+    var decoded:  Array!{u8}
+    expect inflater.decompress(ref decoded, second.toSlice())
+    Swag.require(Slice.equals(decoded.toSlice(), input.toSlice()))
+}

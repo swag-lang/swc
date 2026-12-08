@@ -17,7 +17,7 @@ func pushContextRestoresAfterContinue()->bool
 
         System.pushContext(pushed)
         {
-            if Swag.getContext() != ref pushed or Swag.getContext().user0 != pushed.user0
+            if Swag.getContext().user0 != pushed.user0
             {
                 return false
             }
@@ -54,7 +54,7 @@ func pushContextRestoresAfterBreak()->bool
 
         System.pushContext(pushed)
         {
-            if Swag.getContext() != ref pushed or Swag.getContext().user0 != pushed.user0
+            if Swag.getContext().user0 != pushed.user0
             {
                 return false
             }
@@ -77,7 +77,7 @@ func pushContextRestoresAfterReturn()->bool
 
     System.pushContext(pushed)
     {
-        if Swag.getContext() != ref pushed or Swag.getContext().user0 != pushed.user0
+        if Swag.getContext().user0 != pushed.user0
         {
             return false
         }

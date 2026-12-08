@@ -891,6 +891,8 @@ impl Surface
 
     private mtd presentRenderTarget(paintedRect: Math.Rectangle, deferHeavyPresentation: bool)->bool
     {
+        // Only the Windows readback below defers a presentation.
+        discard deferHeavyPresentation
         var traceWatch: Time.Stopwatch
         let tracing = .app.frameTrace.enabled
         if tracing

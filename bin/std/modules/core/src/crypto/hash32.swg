@@ -113,7 +113,8 @@ public func hash32!{T}(value: T)->u32
 {
     #static if Reflection.isString(T)
     {
-        return hashBytes32(value orelse "")
+        // A null string has no bytes to read, so it hashes as the empty string without a test.
+        return hashBytes32(value)
     }
     else if Reflection.isStruct(T) and #defined(T.IHash32)
     {

@@ -104,6 +104,22 @@ func finishRaster(app: *Application, view: *PdfView)
     Swag.require(not view.raster.page and not view.surface!.hasDeferredPresentation())
 }
 
+#[Swag.TestTag("integration.host.windows")]
+#test
+{
+    var job: PdfRasterJob
+    for column in 3
+    {
+        job.tiles.add({bounds: {column * PdfTileSide, 0, PdfTileSide, PdfTileSide}, column: cast(s64, column)})
+    }
+
+    // The pixel on a shared edge belongs to the tile on its right.
+    job.orderTiles({PdfTileSide, PdfTileSide / 2})
+    Swag.require(job.tiles[0].column == 1)
+    Swag.require(job.tiles[1].column == 0)
+    Swag.require(job.tiles[2].column == 2)
+}
+
 // Exercise the offscreen worker at the same density threshold as the view, then draw the
 // same fitted page and tiles synchronously to compare the complete native target.
 #[Swag.TestTag("integration.host.windows.stress")]

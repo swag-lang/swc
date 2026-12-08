@@ -147,3 +147,22 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   binding type, and give it the context that the real call pass gives.
 - Done when: both spellings compile and run for an inline and a non-inline callee, a
   `bin/unittests/sema` case covers them, and `Painter.putCommand` can be inline again.
+
+### compiler.frontend.014 — Purity, and the pure calls folded with it, depend on which function body finishes first
+
+- Evidence: one Release `swc` building `tools/codegen-benchmark/kernels/swag/fib.swg` six times
+  with `--rebuild` produced two executables: four folded `fib(42)` into `267914296` (2 ms run),
+  two kept the recursive call (1040 ms). `SemaJIT::tryRunConstCall` returns before waiting when
+  `supportsConstCallJit` fails, and an unfinished callee is not yet `Pure`. `computePurityFlag`
+  reads `isPure()` of each callee when the caller's body completes, so a caller's purity changes
+  with the order too, and `SemaInline` reads the same flag. Waiting on the callee is not a fix: a
+  `SemaWaitSymSemaCompleted` cycle, as mutual recursion with constant arguments makes, is a
+  reported error.
+- Next: store each body's local purity and its direct callees at completion, and resolve
+  purity over the call graph with a fixed point (cycles decided one way, not by timing), at a
+  point where every callee of the module is complete, as compiler.optimization.108 requires; then
+  fold optional pure calls there, or only once the result is final.
+- Done when: repeated builds of the same sources give identical executables across worker counts,
+  a workspace or native case pins one deterministic outcome for `fib(42)`, a pure helper chain and
+  two mutually recursive pure functions, and no valid program gains a wait-cycle error.
+- Related: compiler.optimization.108, compiler.optimization.110.

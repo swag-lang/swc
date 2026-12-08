@@ -1076,19 +1076,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `nbody` is within 5% of gcc -O2.
 - Related: compiler.optimization.165.
 
-### compiler.optimization.173 — Count a guarded `or` in branch form as the value form does
-
-- Evidence: `acc += (c == '\n' or (c == '\r' and text[i] == '\n')) ? 1 : 0` over 1 MB of random
-  `\n`, `\r` and letters (x100) runs 229 ms since the `or` keeps one branch
-  (`mergeExclusiveShortCircuitExits`), 417 ms before; the same test written
-  `if ... { acc += 1 }` still runs 416 ms with both branches, because the branch form lowers to
-  jumps that never materialize the boolean the accumulate fold
-  (`Pass.InstructionCombine.BooleanAccumulate`) and the exit merge need.
-- Next: lower an `if` whose body only adds a constant to a register, under a short-circuit
-  condition with a guarded right side, as the value form: materialize the condition byte, let the
-  exit merge take the left test, and add the byte.
-- Done when: both forms of the line-end count compile to the same loop and run within noise.
-
 ### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 
 - Evidence: on Linux the prologue now moves below an entry test whose early return needs neither

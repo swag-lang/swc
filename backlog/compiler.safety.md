@@ -366,8 +366,11 @@ is the current scorecard.
   check. A string the function returns lives behind the result pointer, spilled to a frame
   slot: two reads of that untouched slot give one pointer, so the cell behind it keeps its
   tested count and `if not one.count or one[0] != '{'` in `parseValue` needs no check.
+  An element tested in place, `cmp [base + index * k + d], imm`, speaks of the same
+  address read again with the same base and index values and nothing written between, so
+  `seen[slot] - 1` inside `while seen[slot]` does not borrow.
 - Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,150 and `overflow`
-  4,109 to 3,825 across the count, value, definition, join, shift, table and frame-cell proofs
+  4,109 to 3,822 across the count, value, definition, join, shift, table and frame-cell proofs
   (the end figure includes the master of 2026-12-08). Of the overflow guards that remain, about 45
   instructions test a subtraction from memory, `Swag.U64.Max - .seek`, which the proof does
   not read: six sites, not worth a matcher yet. Shift counts read from constant tables,

@@ -779,3 +779,47 @@ func unprovenResultSliceAfterCall(text: string)->string
     Swag.require(provenResultSliceTest("a", true) == "")
     Swag.require(unprovenResultSliceAfterCall("a{b") == "{b")
 }
+
+// An element tested in place and read again at the same index keeps its tested value when
+// nothing is written between: the decrement of a nonzero slot does not borrow.
+#[Swag.Proven(.Overflow)]
+func provenIndexedCellDecrement(seen: [..] u32, slot: u64)->u32
+{
+    if slot >= seen.count
+    {
+        return 0
+    }
+
+    if seen[slot]
+    {
+        return seen[slot] - 1
+    }
+
+    return 0
+}
+
+// A store to the array between the test and the read may change the element.
+#[Swag.Proven(.Overflow)]
+func unprovenIndexedCellAfterStore(seen: [..] u32, slot: u64, other: u64)->u32
+{
+    if slot >= seen.count or other >= seen.count
+    {
+        return 0
+    }
+
+    if seen[slot]
+    {
+        seen[other] = 0
+        return seen[slot] - 1     // swc-expected-error {{sanity_err_unproven_guard}}
+    }
+
+    return 0
+}
+
+#test
+{
+    var seen: [4] u32 = [0, 2, 0, 5]
+    Swag.require(provenIndexedCellDecrement(seen, 1) == 1)
+    Swag.require(provenIndexedCellDecrement(seen, 0) == 0)
+    Swag.require(unprovenIndexedCellAfterStore(seen, 3, 0) == 4)
+}

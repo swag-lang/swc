@@ -1093,6 +1093,28 @@ namespace
             return getNumBits(outBits) != 0;
         };
 
+        // The indexed compare `cmp [base + index * mul + add], imm` the jump at 'jumpOrdinal'
+        // reads, with the values its base and index hold there.
+        const auto amcCompareBefore = [&](const uint32_t jumpOrdinal, uint32_t& outBaseValue, uint32_t& outIndexValue, uint64_t& outMul, uint64_t& outAdd, MicroOpBits& outBits, MicroOpBits& outAddrBits, uint64_t& outImm) {
+            if (!jumpOrdinal)
+                return false;
+            const MicroInstrRef cmpRef = layout.order[jumpOrdinal - 1];
+            const MicroInstr*   cmp    = storage.ptr(cmpRef);
+            if (!cmp || cmp->op != MicroInstrOpcode::CmpAmcImm)
+                return false;
+            const MicroInstrOperand* cmpOps = cmp->ops(operands);
+            if (!cmpOps[0].reg.isVirtualInt() || !cmpOps[1].reg.isVirtualInt() || cmpOps[6].hasWideImmediateValue())
+                return false;
+            outBaseValue  = ssaState.reachingValueId(cmpOps[0].reg, cmpRef);
+            outIndexValue = ssaState.reachingValueId(cmpOps[1].reg, cmpRef);
+            outBits       = cmpOps[2].opBits;
+            outAddrBits   = cmpOps[3].opBits;
+            outMul        = cmpOps[4].valueU64;
+            outAdd        = cmpOps[5].valueU64;
+            outImm        = cmpOps[6].valueU64;
+            return getNumBits(outBits) != 0 && outBaseValue != MicroSsaState::K_INVALID_VALUE && outIndexValue != MicroSsaState::K_INVALID_VALUE;
+        };
+
         // `r = [base + offset]` then `cmp r, imm` before the jump at `jumpOrdinal`, with nothing
         // between the read and the jump that writes memory or joins another path: the compare
         // speaks of the cell as a memory compare would. `outRef` is the read.
@@ -1907,6 +1929,12 @@ namespace
             // slot: from there the cell is the field of whatever pointer that slot holds.
             bool     cellViaSlot    = false;
             uint64_t cellSlotOffset = 0;
+            // Set once the walk has climbed above an indexed load that defines the tested value:
+            // from there the value is the cell at `base + index * cellMul + cellOffset`.
+            bool        cellIndexed      = false;
+            uint32_t    cellIndexValueId = MicroSsaState::K_INVALID_VALUE;
+            uint64_t    cellMul          = 0;
+            MicroOpBits cellAddrBits     = MicroOpBits::Zero;
             // In a compare of two registers, whether the cell stands for the first.
             bool     cellIsFirst = true;
             uint64_t cellOffset  = 0;
@@ -1996,6 +2024,8 @@ namespace
                         const MicroInstrUseDef* useDef = ssaState.instrUseDef(currentRef);
                         if (!useDef)
                             break;
+                        if (cellIndexed && std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
+                            break;
                         if (!cellViaSlot && std::ranges::find(useDef->defs, cellBase) != useDef->defs.end())
                         {
                             // The base pointer is read from a frame slot nothing below writes:
@@ -2037,6 +2067,24 @@ namespace
                         --at;
                         continue;
                     }
+                    if ((definesFirst || definesSecond) && definesFirst != definesSecond && !other.isValid() && inst->op == MicroInstrOpcode::LoadAmcRegMem)
+                    {
+                        const MicroInstrOperand* loadOps = inst->ops(operands);
+                        if (getNumBits(loadOps[3].opBits) < getNumBits(bits) || !loadOps[1].reg.isVirtualInt() || !loadOps[2].reg.isVirtualInt())
+                            break;
+                        cellBase         = loadOps[1].reg;
+                        cellBaseValueId  = ssaState.reachingValueId(loadOps[1].reg, currentRef);
+                        cellIndexValueId = ssaState.reachingValueId(loadOps[2].reg, currentRef);
+                        cellMul          = loadOps[5].valueU64;
+                        cellAddrBits     = loadOps[4].opBits;
+                        cellOffset       = loadOps[6].valueU64;
+                        if (cellBaseValueId == MicroSsaState::K_INVALID_VALUE || cellIndexValueId == MicroSsaState::K_INVALID_VALUE)
+                            break;
+                        cellIndexed = true;
+                        cellIsFirst = definesFirst;
+                        --at;
+                        continue;
+                    }
 
                     --at;
                     continue;
@@ -2049,6 +2097,23 @@ namespace
                 MicroReg    factOther = MicroReg::invalid();
                 MicroOpBits factBits  = MicroOpBits::Zero;
                 uint64_t    factImm   = 0;
+                if (cellIndexed)
+                {
+                    uint32_t    factBaseValue  = MicroSsaState::K_INVALID_VALUE;
+                    uint32_t    factIndexValue = MicroSsaState::K_INVALID_VALUE;
+                    uint64_t    factMul        = 0;
+                    uint64_t    factAdd        = 0;
+                    MicroOpBits factAddrBits   = MicroOpBits::Zero;
+                    if (!amcCompareBefore(factJump, factBaseValue, factIndexValue, factMul, factAdd, factBits, factAddrBits, factImm))
+                        continue;
+                    if (factBits != bits || factBaseValue != cellBaseValueId || factIndexValue != cellIndexValueId || factMul != cellMul || factAdd != cellOffset || factAddrBits != cellAddrBits)
+                        continue;
+                    ValueIntervals known;
+                    if (!tryGetTakenValues(known, factCond, factImm, factBits) || known.empty())
+                        continue;
+                    learn(views.front(), known);
+                    continue;
+                }
                 if (cellBase.isValid())
                 {
                     MicroInstrRef factRef    = MicroInstrRef::invalid();

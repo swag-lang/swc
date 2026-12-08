@@ -710,6 +710,70 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsBoundOfCellBehindStoredFrameSlot)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `cmp dword [b + i * 4], 0; je ret` decides the borrow guard of `[b + i * 4] - 1` read
+    // again at the same address, with a store to the array between when `storeBetween` is set.
+    MicroLabelRef emitIndexedCellDecrement(MicroBuilder& builder, const bool storeBetween)
+    {
+        constexpr MicroReg  vBase      = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vIndex     = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  vValue     = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  vOther     = MicroReg::virtualIntReg(4);
+        const MicroLabelRef labelRet   = builder.createLabel();
+        const MicroLabelRef labelPanic = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegReg(vIndex, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(vOther, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitCmpRegImm(vIndex, ApInt(0, 32), MicroOpBits::B32);
+        const MicroInstrRef placeholder = builder.instructions().lastInstructionRef();
+        MicroInstrOperand   compare[7]  = {};
+        compare[0].reg                  = vBase;
+        compare[1].reg                  = vIndex;
+        compare[2].opBits               = MicroOpBits::B32;
+        compare[3].opBits               = MicroOpBits::B64;
+        compare[4].valueU64             = 4;
+        compare[5].valueU64             = 0;
+        compare[6].setImmediateValue(ApInt(0, 32));
+        builder.instructions().insertDerivedBefore(builder.operands(), placeholder, MicroInstrOpcode::CmpAmcImm, compare);
+        builder.instructions().erase(placeholder);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelRet);
+        if (storeBetween)
+            builder.emitLoadMemReg(vBase, 0, vOther, MicroOpBits::B32);
+        builder.emitLoadAmcRegMem(vValue, MicroOpBits::B32, vBase, vIndex, 4, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(vValue, ApInt(1, 32), MicroOp::Subtract, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, labelPanic);
+        builder.emitLoadMemReg(vBase, 16, vValue, MicroOpBits::B32);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+        builder.placeLabel(labelPanic);
+        builder.emitLoadMemReg(vBase, 24, vValue, MicroOpBits::B32);
+        builder.emitRet();
+        return labelPanic;
+    }
+}
+
+// The element read again at the tested address is nonzero: the borrow guard goes.
+SWC_TEST_BEGIN(BranchSimplify_ErasesBorrowOfTestedIndexedCell)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitIndexedCellDecrement(builder, false);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return !anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// A store between the test and the read may change the element: the guard stays.
+SWC_TEST_BEGIN(BranchSimplify_KeepsBorrowOfIndexedCellStoredAfterTest)
+{
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef labelPanic = emitIndexedCellDecrement(builder, true);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    return anyJumpTargetsLabel(builder, labelPanic) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // Each way into the join of `min(x, 4096)` brings a bound of 4096: the dword guard goes.
 SWC_TEST_BEGIN(BranchSimplify_ErasesBoundImpliedByJoinedMin)
 {

@@ -42,6 +42,7 @@ class MicroBranchSimplifyPass;
 class MicroLoopUnrollPass;
 class MicroSlpVectorizePass;
 class MicroStoreForwardSplitPass;
+class MicroAccumulateRecursionPass;
 class MicroWebRenamePass;
 class MicroVecLoopPromotePass;
 
@@ -125,6 +126,7 @@ private:
     std::unique_ptr<MicroLoopUnrollPass>              loopVectorizePass_;
     std::unique_ptr<MicroSlpVectorizePass>            slpVectorizePass_;
     std::unique_ptr<MicroStoreForwardSplitPass>       storeForwardSplitPass_;
+    std::unique_ptr<MicroAccumulateRecursionPass>     accumulateRecursionPass_;
     std::unique_ptr<MicroWebRenamePass>               webRenamePass_;
     std::unique_ptr<MicroVecLoopPromotePass>          vecLoopPromotePass_;
 

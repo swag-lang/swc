@@ -33,6 +33,7 @@
 #include "Backend/Micro/Passes/Pass.SlpVectorize.h"
 #include "Backend/Micro/Passes/Pass.StackAdjustNormalize.h"
 #include "Backend/Micro/Passes/Pass.StoreForwardSplit.h"
+#include "Backend/Micro/Passes/Pass.AccumulateRecursion.h"
 #include "Backend/Micro/Passes/Pass.StrengthReduction.h"
 #include "Backend/Micro/Passes/Pass.ValueBorrowFastPath.h"
 #include "Backend/Micro/Passes/Pass.ValueNumbering.h"
@@ -536,6 +537,7 @@ MicroPassManager::MicroPassManager()
     loopVectorizePass_         = std::make_unique<MicroLoopUnrollPass>(true);
     slpVectorizePass_          = std::make_unique<MicroSlpVectorizePass>();
     storeForwardSplitPass_     = std::make_unique<MicroStoreForwardSplitPass>();
+    accumulateRecursionPass_   = std::make_unique<MicroAccumulateRecursionPass>();
     webRenamePass_             = std::make_unique<MicroWebRenamePass>();
     vecLoopPromotePass_        = std::make_unique<MicroVecLoopPromotePass>();
 
@@ -639,6 +641,12 @@ void MicroPassManager::configureDefaultPipeline(const Runtime::BuildCfgBackend& 
         if (costly)
             addPreRaLoopPass(*loopUnrollPass_);
 
+        // Once on the converged IR, where a recursive return is down to the
+        // call, the operation and the return: the last self-call of
+        // `x op self(...)` becomes a loop the vectorizers and the cleanup
+        // loop then see like any other.
+        if (costly)
+            addVectorizePass(*accumulateRecursionPass_);
         // Runs once after the loop above has converged, on the canonical
         // scalar IR. Self-gated on the build configuration's vectorization
         // policy; when it rewrites something, the pre-RA loop runs again to

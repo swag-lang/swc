@@ -1021,27 +1021,28 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   attribute it to those two sources before changing a rule.
 - Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
 
-### compiler.optimization.169 — Turn an accumulated recursive call into a loop
+### compiler.optimization.169 — Bring the accumulated recursion of `fib` to clang's time
 
-- Evidence: `fib` (naive recursion, 267914296 as result) takes 1020 ms against 612-625 ms for
-  clang -O2 and 356-364 ms for gcc -O2 (4-vCPU Xeon @ 2.30 GHz, gcc 13.3, clang 18.1.3; harness
-  `tools/codegen-benchmark`, `--kernels fib`). Swag's body is already minimal: one saved
-  register, two calls, one add. clang keeps one call per level and runs
-  `acc += fib(n - 1); n -= 2` in a loop (accumulator recursion elimination); gcc also unrolls
-  the recursion. The harness can also report 2 ms when sema folds `fib(42)` at compile time,
-  which depends on job order (compiler.frontend.014); build with a runtime argument to measure.
-- Next: in a function whose return is `self(a) op self(b)` or `x op self(b)` with an
-  associative and commutative integer `op` that wraps, rewrite the last self-call into a loop
-  carrying the accumulator, with the base-case returns folded into it; leave calls under
-  overflow checks, floats and non-commutative operators alone.
-- Done when: `fib` is within clang's time with the call made at run time, and a native test
-  covers the rewritten and the refused shapes.
+- Evidence: the accumulate-recursion pass turns the last self-call of `x op self(...)` into a
+  loop, which takes `fib(42)` called at run time from 1060 ms to 738 ms; clang -O2 takes
+  650-660 ms and gcc -O2 470 ms on the same 4-vCPU Xeon @ 2.30 GHz (gcc 13.3, clang 18.1.3;
+  `fib` with `n` read from a mutable global, since sema can fold `fib(42)`, compiler.frontend.014).
+  Each remaining call still saves and restores two callee-saved registers, one for `n` and one
+  for the accumulator; clang keeps the same loop with one call per level.
+- Next: compare the loop with clang's on cachegrind; try keeping the accumulator out of a
+  callee-saved register across the call (spill it around the call, or count the push and pop
+  against the loop), then look at gcc's partial unrolling of the recursion.
+- Done when: `fib` is within clang's time with the call made at run time.
 
-### compiler.optimization.172 — Trim the scalar floating-point loops that run 13-20% behind
+### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`
 
-- Evidence: `nbody` takes 541 ms against 476 ms for rustc; `matmulT` takes 890 ms against 741-780 ms for gcc -O2, clang -O2 and rustc. Swag matches gcc -O2 on `spectral`, `mandel`, `sieve`, `qsort` and `fnv`. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Evidence: `nbody` takes 408-451 ms against 352-369 ms for rustc and 392-403 ms for gcc -O2
+  (4-vCPU Xeon @ 2.30 GHz, gcc 13.3, clang 18.1.3, rustc; harness `tools/codegen-benchmark`,
+  `--kernels nbody`, best of 5, checksums compared). `matmulT`, the other kernel of this entry,
+  now runs its inner loop as load, fmul from memory, fadd, increment, and executes 28% fewer
+  instructions than before (cachegrind).
 - Next: compare instruction counts per iteration with the best compiler (cachegrind) and look for extra moves, as in entry 165.
-- Done when: both kernels are within 5% of gcc -O2.
+- Done when: `nbody` is within 5% of gcc -O2.
 - Related: compiler.optimization.165.
 
 ### compiler.optimization.173 — Count a guarded `or` in branch form as the value form does

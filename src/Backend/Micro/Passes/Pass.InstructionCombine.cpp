@@ -155,6 +155,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
+        r.add(MicroInstrOpcode::CmpRegImm, tryNormalizeSingleBitMaskCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardMergedBooleanRetest);

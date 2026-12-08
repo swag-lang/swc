@@ -1109,6 +1109,106 @@ namespace InstructionCombine
         ctx.emitErase(ref);
         return true;
     }
+    namespace
+    {
+        // The flag readers of a compare whose result is only asked for equality, each with the
+        // opposite condition. Any other reader refuses, and the flags must die after the last.
+        bool collectInvertedEqualityReaders(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef cmpRef)
+        {
+            MicroInstrRef ref = ctx.nextRef(cmpRef);
+            for (uint32_t step = 0; step < MicroOptimizationLimits::InstructionCombineCompare::K_MAX_CARRY_READER_SCAN && ref.isValid(); ++step)
+            {
+                const MicroInstr&        inst  = *ctx.instruction(ref);
+                const MicroInstrFlags    flags = MicroInstr::info(inst.op).flags;
+                const MicroInstrOperand* ops   = inst.ops(*ctx.operands);
+                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) && MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
+                {
+                    FlagConsumer consumer;
+                    consumer.ref = ref;
+                    if (!ops || ctx.isClaimed(ref) || !MicroPassHelpers::conditionOperandIndex(inst.op, consumer.condIdx))
+                        return false;
+                    switch (ops[consumer.condIdx].cpuCond)
+                    {
+                        case MicroCond::Equal:
+                        case MicroCond::Zero:
+                            consumer.swappedCond = MicroCond::NotEqual;
+                            break;
+                        case MicroCond::NotEqual:
+                        case MicroCond::NotZero:
+                            consumer.swappedCond = MicroCond::Equal;
+                            break;
+                        default:
+                            return false;
+                    }
+                    out.push_back(consumer);
+                    if (inst.op == MicroInstrOpcode::JumpCond)
+                        break;
+                }
+                else if (isControlOrCall(inst) ||
+                         (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionOverwritesCpuFlags(inst, ops)))
+                {
+                    break;
+                }
+                ref = ctx.nextRef(ref);
+            }
+
+            return !out.empty() && ctx.areCpuFlagsDeadAfter(out.back().ref);
+        }
+    }
+
+    // `t = x & m; t == m` for a single-bit m is `t != 0`: the masked value is either zero or m.
+    // `(x & 1) == 1` is written that way, and the zero compare then becomes a test of x:
+    //
+    //     and t, m                    and t, m
+    //     cmp t, m          ->        cmp t, 0
+    //     je  L                       jne L
+    //
+    // Every reader of the flags must ask only for equality, and takes the opposite condition.
+    bool tryNormalizeSingleBitMaskCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
+    {
+        if (!ctx.ssa || ctx.isClaimed(cmpRef))
+            return false;
+        const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
+        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue())
+            return false;
+        const MicroOpBits cmpBits = cmp[1].opBits;
+        const uint64_t    bit     = cmp[2].valueU64 & getBitsMask(cmpBits);
+        if (!bit || (bit & (bit - 1)) != 0)
+            return false;
+
+        const MicroSsaState::ReachingDef mask = ctx.ssa->reachingDef(cmp[0].reg, cmpRef);
+        if (!mask.valid() || mask.isPhi || !mask.inst || mask.inst->op != MicroInstrOpcode::OpBinaryRegImm)
+            return false;
+        const MicroInstrOperand* andOps = mask.inst->ops(*ctx.operands);
+        if (!andOps || andOps[0].reg != cmp[0].reg || andOps[2].microOp != MicroOp::And || andOps[3].hasWideImmediateValue())
+            return false;
+        // The and must leave nothing but that bit in the compared width.
+        if ((andOps[3].valueU64 & getBitsMask(andOps[1].opBits) & getBitsMask(cmpBits)) != bit)
+            return false;
+        // A wider compare also reads the bits above the and, which only a 32-bit and clears.
+        if (getNumBits(cmpBits) > getNumBits(andOps[1].opBits) && andOps[1].opBits != MicroOpBits::B32)
+            return false;
+
+        SmallVector<FlagConsumer, 4> readers;
+        if (!collectInvertedEqualityReaders(readers, ctx, cmpRef))
+            return false;
+
+        SmallVector<MicroInstrRef, 5> refs;
+        refs.push_back(cmpRef);
+        for (const FlagConsumer& reader : readers)
+            refs.push_back(reader.ref);
+        if (!ctx.claimAll(refs.span()))
+            return false;
+
+        MicroInstrOperand newOps[3];
+        newOps[0] = cmp[0];
+        newOps[1] = cmp[1];
+        newOps[2].setImmediateValue(ApInt(0, getNumBits(cmpBits)));
+        ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegImm, newOps);
+        emitSwappedFlagConsumers(ctx, readers.span());
+        return true;
+    }
+
     // `t &= m; cmp t, 0` with nothing else reading the mask is `test t, m`. The test sets
     // every flag the compare does: zero and parity from the same bits, carry and overflow
     // clear, and the sign from the top bit of the narrower width, which the mask leaves clear
@@ -1221,6 +1321,21 @@ namespace InstructionCombine
             return !out.empty() && ctx.areCpuFlagsDeadAfter(out.back().ref);
         }
 
+        // True when `tested`, as the test at `testRef` reads it, is a copy of `source` taken while
+        // `source` held the value it has at `sourceReadRef`. Both then carry the same low bit.
+        bool isCopyOfSameValue(const Context& ctx, MicroReg tested, MicroInstrRef testRef, MicroReg source, MicroInstrRef sourceReadRef)
+        {
+            if (!source.isVirtualInt() || source == tested)
+                return false;
+            const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(tested, testRef);
+            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg)
+                return false;
+            const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
+            if (!ops || ops[0].reg != tested || ops[1].reg != source)
+                return false;
+            return ctx.ssa->sameValueAt(source, def.instRef, sourceReadRef);
+        }
+
         // The right shift by one, between the copy `shifted = tested` and the test, that
         // can move down onto the test: nothing between them reads the flags it set or
         // touches the shifted register, and no control flow separates them.
@@ -1247,7 +1362,13 @@ namespace InstructionCombine
                 if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
                     continue;
                 const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
-                if (!copyOps || copyOps[0].reg != shifted || copyOps[1].reg != tested || !ctx.ssa->sameValueAt(tested, copy.instRef, testRef))
+                if (!copyOps || copyOps[0].reg != shifted)
+                    continue;
+                // The shifted copy reads the tested value itself, or the register the tested
+                // one was copied from while it still held that value: `if x & 1 ... x = x >> 1`
+                // copies x once for the test and once for the shift.
+                const bool sameRegister = copyOps[1].reg == tested && ctx.ssa->sameValueAt(tested, copy.instRef, testRef);
+                if (!sameRegister && !isCopyOfSameValue(ctx, tested, testRef, copyOps[1].reg, copy.instRef))
                     continue;
 
                 MicroInstrUseDef useDef;

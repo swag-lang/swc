@@ -3197,7 +3197,11 @@ impl RenderOgl
 
         for cmd, cmdIdx in dc.commandBuffer
         {
-            try .executeCommand(dc, cmd, cmdIdx)
+            if not (cmd.op is .EndFont and .fontProgramContinues(dc.commandBuffer.toSlice(), cmdIdx + 1))
+            {
+                try .executeCommand(dc, cmd, cmdIdx)
+            }
+
             nextCommand = cmdIdx + 1
         }
 
@@ -3209,6 +3213,33 @@ impl RenderOgl
         .finishAdvancedBlendPass()
         .boundProgramValid   = false
         .shaderUniformsValid = false
+    }
+
+    // Consecutive runs can retain their font program across positioning and scissor changes.
+    // None of those commands draws, and the next run sees the same model matrix and clip.
+    private mtd fontProgramContinues(commands: [..] const Command, start: u64)->bool
+    {
+        if .planarPrevShader or (.curShader != ref .shaderFont and .curShader != ref .shaderFontMsdf)
+        {
+            return false
+        }
+
+        for index in start until commands.count
+        {
+            switch commands[index].op
+            {
+            case .Transform, .SetClippingRect, .ResetClippingRect, .ColorMask:
+                continue
+            case .StartFont:
+                return .curShader == ref .shaderFont
+            case .StartMsdfFont:
+                return .curShader == ref .shaderFontMsdf
+            default:
+                return false
+            }
+        }
+
+        return false
     }
 
     // Mirrors the active texture-0 paint on the simple program after a temporary shader switch.

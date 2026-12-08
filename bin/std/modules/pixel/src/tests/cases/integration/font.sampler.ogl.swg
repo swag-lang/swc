@@ -3,7 +3,7 @@
 using Core, Ogl
 
 // Draw a scaled font run so nearest/linear filter differences remain visible in the pixels.
-private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: FontRenderMode, target: *RenderTarget)->{image: Image, sampler: GLuint}
+private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: FontRenderMode, target: *RenderTarget, splitRuns = false)->{image: Image, sampler: GLuint}
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -14,6 +14,15 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     painter.setBlendingMode(.Alpha)
     painter.scaleTransform(0.35)
     painter.drawString(8, 8, "Atlas sampler", font, Argb.White)
+    painter.pushClippingSurfaceRect({7, 14, 42, 12})
+    painter.setTransform(Math.Transform2{0.35, 0, 0, 0.35, 7, 14})
+    if splitRuns
+    {
+        painter.setShader()
+    }
+
+    painter.drawString(2, 2, "Clipped run", font, Argb.White)
+    painter.popClippingRect()
     painter.resetTransform()
     painter.unbindRenderTarget()
     painter.end()
@@ -65,6 +74,12 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     defer gpu.deleteRenderTarget(ref firstTarget)
     let bitmapBaseline = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, ref firstTarget)
     let msdfBaseline   = renderFontSamplerScene(gpu, msdfFont, .Msdf, ref firstTarget)
+
+    // Both font programs can stay active across a transform and scissor change.
+    let bitmapSplit = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, ref firstTarget, splitRuns: true)
+    let msdfSplit   = renderFontSamplerScene(gpu, msdfFont, .Msdf, ref firstTarget, splitRuns: true)
+    Swag.require(Slice.equals(bitmapBaseline.image.pixels.toSlice(), bitmapSplit.image.pixels.toSlice()))
+    Swag.require(Slice.equals(msdfBaseline.image.pixels.toSlice(), msdfSplit.image.pixels.toSlice()))
 
     // A caller may change unit 1 between submissions. Each font mode must override that state
     // while drawing; the text sampler remains selected until a later font draw changes it.

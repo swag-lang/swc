@@ -784,6 +784,35 @@ SWC_TEST_BEGIN(RegAlloc_FoldsLocalStackBaseIntoStackPointer)
 }
 SWC_TEST_END()
 
+// A function whose locals were all promoted keeps no local-stack base: the register held back
+// for it returns to the allocator. Debug records still name it, so a debug build keeps it.
+SWC_TEST_BEGIN(RegAlloc_ReleasesUnusedLocalStackBase)
+{
+    const CallConv&    conv      = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg stackBase = MicroReg::virtualIntReg(7700);
+    constexpr MicroReg value     = MicroReg::virtualIntReg(7701);
+    for (const bool keepBase : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegImm(value, ApInt(7, 64), MicroOpBits::B64);
+        builder.emitLoadRegReg(conv.intReturn, value, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroPassManager            passes;
+        passes.addStartPass(regAllocPass);
+        MicroPassContext passCtx;
+        passCtx.callConvKind             = CallConvKind::Swag;
+        passCtx.debugStackBaseVirtualReg = stackBase;
+        passCtx.keepLocalStackBase       = keepBase;
+        SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+        SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+        if (passCtx.debugStackBaseVirtualReg.isValid() != keepBase)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_FoldedLocalStackBaseKeepsFloatCopies)
 {
     // The frame base sits away from the stack pointer and a copy carries it, as a

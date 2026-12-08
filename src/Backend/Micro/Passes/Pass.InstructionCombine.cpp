@@ -40,6 +40,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryOpBinaryRegImm);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldRedundantMaskBeforeShift);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDivideBoundedByConstant);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryPairRemainderWithDivision);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDropFloatOrderedGuard);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldSelfUnorderedTest);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryAccumulateFloatCompareMask);

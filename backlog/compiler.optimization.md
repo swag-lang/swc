@@ -939,6 +939,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   and still run 9 `nop`s per exponent-form token (15 before). Jumping over that padding measured
   slower (bench `hash` 274 to 292 ms, 1M-token `Atod.parse` 302 to 315 ms), and leaving those
   loops unaligned slower still (bench3 `strcmp` 92 to 108 ms, `utf8` 494 to 534 ms).
+- Evidence: padding can also run on every iteration. In the aoc2019 day 10A scan (`for` over
+  the asteroids calling `Math.Geometry.distanceFromPointToSegment`, release-debug, cachegrind),
+  the body's last block falls into the header of the enclosing loop: `cs nopw; nop` execute 11.6M
+  times there, two of the loop's 28 instructions per iteration.
 - Next: count the front-end slots the remaining padding takes on the `Atod.parse` benchmark with
   hardware counters, and delete this entry if they cost no measurable time.
 - Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops, or the

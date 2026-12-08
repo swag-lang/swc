@@ -107,7 +107,7 @@ using Swag, Core, Core.Errors, Pixel
         var image = Image.create(43, 21, format)
         for index in image.byteCount
         {
-            image.pixels[index] = cast(u8, (index % 87) * 3)
+            image.pixels[index] = cast #wrap(u8, (index % 87) * 3)
         }
 
         for method in [Heif.UncompressedCompressionMode.None, .Deflate, .Zlib]

@@ -334,6 +334,18 @@ func checkCompleteNumberConversion!{T}(overflowText: string)
     let unsigned = expect StrConv.parseU64("30000000000000000000")
     Swag.require(unsigned.ovf and unsigned.eat == 20)
 
+    // Nineteen digits always fit; the twentieth is the first that can overflow.
+    let nineteen = expect StrConv.parseU64("9999999999999999999x")
+    Swag.require(nineteen.value == 9999999999999999999 and not nineteen.ovf and nineteen.eat == 19)
+    let largest = expect StrConv.parseU64("18446744073709551615")
+    Swag.require(largest.value == Swag.U64.Max and not largest.ovf and largest.eat == 20)
+    let beyond = expect StrConv.parseU64("18446744073709551616")
+    Swag.require(beyond.value == Swag.U64.Max and beyond.ovf and beyond.eat == 20)
+    let short = expect StrConv.parseU64("0042,")
+    Swag.require(short.value == 42 and not short.ovf and short.eat == 4)
+    let padded = expect StrConv.parseU64("00000000000000000000123")
+    Swag.require(padded.value == 123 and not padded.ovf and padded.eat == 23)
+
     let positive = expect StrConv.parseS64("25000000000000000000")
     Swag.require(positive.ovf and positive.eat == 20)
 

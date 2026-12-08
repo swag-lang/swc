@@ -211,6 +211,14 @@ func parseU64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
         fail SyntaxError{}
     }
 
+    // Nineteen decimal digits always fit in a u64, so they need no overflow test.
+    let uncheckedBytes = byteCount < 19 ? cast(u32, byteCount) : 19_u32
+    while consumedBytes < uncheckedBytes and Latin1.isDigit(deref buffer)
+    {
+        value = value * 10 + cast(u64, (deref buffer - '0'_u8))
+        buffer, consumedBytes += 1
+    }
+
     while consumedBytes < byteCount and Latin1.isDigit(deref buffer)
     {
         if consumedBytes == Swag.U32.Max

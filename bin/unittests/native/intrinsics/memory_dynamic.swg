@@ -185,6 +185,62 @@ func compareDynamic(left, right: [*] const void, size: u64)->s32
     }
 }
 
+// Sizes past the 32-byte chunks and the 128-byte groups of the bulk loops, with overlaps shorter
+// and longer than one chunk, copy every byte once and keep memmove's snapshot semantics.
+#test
+{
+    const Capacity = 512
+    const Base     = 40
+    var source:   [Capacity] u8
+    var target:   [Capacity] u8
+    var expected: [Capacity] u8
+
+    for i in Capacity
+    {
+        source[i] = cast(u8, ((i * 53 + 7) & 0xFF))
+    }
+
+    for size in [32, 33, 63, 64, 65, 127, 128, 129, 159, 160, 255, 256, 257, 300]
+    {
+        let count = cast(u64, size)
+        fillDynamic(target, 0xCD, Capacity)
+        copyDynamic(ref target[Base + 3], ref source[5], count)
+        for i in Capacity
+        {
+            let inside = i >= Base + 3 and cast(u64, i) < Base + 3 + count
+            Swag.require(target[i] == (inside ? source[i - Base - 3 + 5] : 0xCD))
+        }
+
+        for distance in [1, 7, 16, 31, 32, 33, 64, 100, 129]
+        {
+            let shift = cast(u64, distance)
+            for i in Capacity
+            {
+                target[i]   = source[i]
+                expected[i] = source[i]
+            }
+            for i in count
+            {
+                expected[Base + shift + i] = source[Base + i]
+            }
+            moveDynamic(ref target[Base + shift], ref target[Base], count)
+            Swag.require(compareDynamic(target, expected, Capacity) == 0)
+
+            for i in Capacity
+            {
+                target[i]   = source[i]
+                expected[i] = source[i]
+            }
+            for i in count
+            {
+                expected[Base + i] = source[Base + shift + i]
+            }
+            moveDynamic(ref target[Base], ref target[Base + shift], count)
+            Swag.require(compareDynamic(target, expected, Capacity) == 0)
+        }
+    }
+}
+
 // A later mismatch with the opposite ordering must not replace the first one,
 // including bytes covered by both overlapping head and tail reads.
 #test

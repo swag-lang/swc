@@ -896,7 +896,7 @@ func accumulate!{T}(value: T)
     for (const ArtifactKind kind : {ArtifactKind{"executable", windows ? ".exe" : ""}, ArtifactKind{"static-library", windows ? ".lib" : ".a"}})
     {
         ByteArray first;
-        for (uint32_t round = 0; round < 3; ++round)
+        for (uint32_t round = 0; round < 5; ++round)
         {
             const fs::path          roundDir = testDir.path() / kind.name / std::to_string(round);
             const std::vector<Utf8> args     = {"build", "--os", Utf8(K_HOST_TARGET_ARGUMENT), "-f", Utf8(testDir.path() / "main.swg"), "-n", "determinism", "--artifact-kind", Utf8(kind.name), "--out-dir", Utf8(roundDir / "output"), "--work-dir", Utf8(roundDir / "work"), "--build-cfg", "devmode", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx))};

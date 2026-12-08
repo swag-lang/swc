@@ -82,7 +82,7 @@ namespace
             {
                 const std::string_view value               = cst.getString();
                 const TypeRef          runtimeTypeRef      = targetTypeRef.isValid() ? targetTypeRef : codeGen.typeMgr().typeString();
-                const ConstantRef      runtimeStringCstRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, runtimeTypeRef, value.data(), value.size());
+                const ConstantRef      runtimeStringCstRef = CodeGenConstantHelpers::materializeRuntimeStringConstant(codeGen, runtimeTypeRef, value);
                 if (runtimeStringCstRef.isInvalid())
                     return false;
 

@@ -1247,10 +1247,12 @@ ConstantRef ConstantManager::findRuntimeBufferConstant(const uint32_t shardIndex
     return it->second;
 }
 
-ConstantRef ConstantManager::publishRuntimeBufferConstant(const uint32_t shardIndex, const TypeRef typeRef, const void* targetPtr, const uint64_t count, const ConstantRef cstRef)
+// 'create' runs under the cache lock: it reserves the header in a data segment, and two workers
+// racing on one buffer would otherwise both reserve it. The loser's header would stay in the
+// segment, so the artifact would depend on scheduling.
+ConstantRef ConstantManager::findOrAddRuntimeBufferConstant(const uint32_t shardIndex, const TypeRef typeRef, const void* targetPtr, const uint64_t count, const std::function<ConstantRef()>& create)
 {
     SWC_ASSERT(shardIndex < ConstantStorageLayout::SHARD_COUNT);
-    SWC_ASSERT(cstRef.isValid());
     const RuntimeBufferConstantCacheKey key{
         .typeRef   = typeRef,
         .targetPtr = reinterpret_cast<uintptr_t>(targetPtr),
@@ -1259,8 +1261,14 @@ ConstantRef ConstantManager::publishRuntimeBufferConstant(const uint32_t shardIn
 
     Shard&                 shard = shards_[shardIndex];
     const std::unique_lock lock(shard.runtimeBufferMutex);
-    auto [it, inserted] = shard.runtimeBufferMap.try_emplace(key, cstRef);
-    return inserted ? cstRef : it->second;
+    const auto             it = shard.runtimeBufferMap.find(key);
+    if (it != shard.runtimeBufferMap.end())
+        return it->second;
+
+    const ConstantRef cstRef = create();
+    if (cstRef.isValid())
+        shard.runtimeBufferMap.emplace(key, cstRef);
+    return cstRef;
 }
 
 uint32_t ConstantManager::runtimeStringConstantCacheShard(const TypeRef typeRef, const std::string_view value)

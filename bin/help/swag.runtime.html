@@ -1216,7 +1216,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Barrier_setParticipants">Barrier.setParticipants</a></td><td><p>Sets how many participants one phase expects. Call it before any thread arrives.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Swag_CaughtPanic_message">CaughtPanic.message</a></td><td><p>Returns the panic message, cut to 256 bytes. It is empty when the call did not panic.</p>
+<tr><td class="code-type"><a href="#Swag_CaughtPanic_message">CaughtPanic.message</a></td><td><p>Returns the panic message, cut to at most 256 bytes without splitting a character.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Condition_wait">Condition.wait</a></td><td><p>Releases <span class="code-inline">mutex</span>, waits for a wake, then reacquires <span class="code-inline">mutex</span> before returning.</p>
 </td></tr>
@@ -3208,7 +3208,7 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Swag_CaughtPanic_message">message</a></td><td><p>Returns the panic message, cut to 256 bytes. It is empty when the call did not panic.</p>
+<tr><td class="code-type"><a href="#Swag_CaughtPanic_message">message</a></td><td><p>Returns the panic message, cut to at most 256 bytes without splitting a character.</p>
 </td></tr>
 </tbody>
 </table>
@@ -5661,7 +5661,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_CaughtPanic_message" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaughtPanic.message</span> <a class="api-item-permalink" href="#Swag_CaughtPanic_message" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/error.swg#L222">src</a></div>
-<p>Returns the panic message, cut to 256 bytes. It is empty when the call did not panic.</p>
+<p>Returns the panic message, cut to at most 256 bytes without splitting a character. It is empty when the call did not panic.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">message</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
@@ -8833,7 +8833,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "f|Swag.breakpoint|Swag_breakpoint|Stops execution in the attached debugger, as a breakpoint instruction.",
 "f|Swag.byteSwap|Swag_byteSwap|Reverses the order of bytes in an integer.",
 "f|Swag.catchPanic|Swag_catchPanic|Calls fn and reports whether it panicked.",
-"f|Swag.CaughtPanic.message|Swag_CaughtPanic_message|Returns the panic message, cut to 256 bytes. It is empty when the call did not panic.",
+"f|Swag.CaughtPanic.message|Swag_CaughtPanic_message|Returns the panic message, cut to at most 256 bytes without splitting a character.",
 "f|Swag.ceil|Swag_ceil|Rounds toward plus infinity.",
 "f|Swag.check|Swag_check|Records a failure of the running test when value is false, and lets the test go on.",
 "f|Swag.compiler|Swag_compiler|Returns an ICompiler interface to communicate with the compiler.",

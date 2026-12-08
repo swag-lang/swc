@@ -57,6 +57,48 @@ func storeThroughOtherPointer(buf, other: [*] s32)->s32
     return b - a
 }
 
+const Count = 64
+
+var g_Cells: [Count] u32
+
+// `g_Cells[i]` read once for the sum and again behind `i > 0` is one load: the second
+// read goes through the address kept for it, which names the same cell.
+#[Swag.Optimize(true)]
+func weightedSorted()->u64
+{
+    var c  = 0_u64
+    var ok = 1
+    for i in Count
+    {
+        c += cast(u64, g_Cells[i]) * cast(u64, i + 1)
+        if i > 0 and g_Cells[i - 1] > g_Cells[i]
+        {
+            ok = 0
+        }
+    }
+
+    return c * 2 + cast(u64, ok)
+}
+
+// A store to the cell between the two reads keeps the second load: reusing the first would
+// see `3 * i` instead of the 7 just written and count the first two cells as unsorted.
+#[Swag.Optimize(true)]
+func weightedAfterStore(other: [*] u32)->u64
+{
+    var c = 0_u64
+    for i in Count
+    {
+        c += cast(u64, g_Cells[i])
+        other[i] = 7
+        if i > 0 and g_Cells[i - 1] > g_Cells[i]
+        {
+            c += 1000
+        }
+    }
+
+    return c
+}
+
 #test
 {
     var digits: [8] u8 = ['1', '2', '3', ',', '4', '5', '\n', 0]
@@ -71,4 +113,20 @@ func storeThroughOtherPointer(buf, other: [*] s32)->s32
     Swag.require(buf[1] == 21)
     Swag.require(storeThroughOtherPointer(ref buf[0], ref buf[3]) == 7)
     Swag.require(buf[3] == 47)
+
+    for i in Count
+    {
+        g_Cells[i] = cast(u32, i * 3)
+    }
+
+    Swag.require(weightedSorted() == 524161)
+    g_Cells[10] = 1
+    Swag.require(weightedSorted() == 523522)
+
+    for i in Count
+    {
+        g_Cells[i] = cast(u32, i * 3)
+    }
+
+    Swag.require(weightedAfterStore(ref g_Cells[0]) == 6048)
 }

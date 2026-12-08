@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global namespace Globalization
 
 // Identifies a CLDR-compatible grammatical plural category.

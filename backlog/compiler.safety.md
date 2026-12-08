@@ -322,6 +322,15 @@ is the current scorecard.
   [proven_file.swg](../bin/unittests/sanity/proven_file.swg) runs the sound side and
   [proven_file_fault.swg](../bin/unittests/sanity/proven_file_fault.swg) the rejected one. Only a
   function the program reaches is compiled, and so judged.
+- Adoption: 99 files of `std/core` that already hold (no bound check left in `release-safe`, no
+  generic code that other modules instantiate) now carry `#global #[Swag.Proven(.BoundCheck)]`,
+  so a bound check cannot return there unnoticed. `system/system.swg` carries it too, after the context tests stopped comparing the address of
+  the pushed context: with `.BoundCheck` enabled on `System.pushContext` the by-value
+  `cxt: Swag.Context` stops being the caller's own storage, so an address comparison depended on
+  the configuration. That is what compiler.safety.037 removes by copying every unproven value
+  argument in every configuration.
+  `crypto/hmacsha3.swg` is left out too: in `devmode` the guards of the `sha3.swg` code it inlines
+  count against it.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid
   that test. A chain `a and b and c` gave each link its own exit, so a false first link
   reached the test of the third through a join and the tested count was lost; every link of

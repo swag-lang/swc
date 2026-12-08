@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global public
 #global namespace Atomic
 

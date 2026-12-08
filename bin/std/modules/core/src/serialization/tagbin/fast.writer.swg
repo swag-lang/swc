@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global namespace Serialization
 #global namespace TagBin
 #global public

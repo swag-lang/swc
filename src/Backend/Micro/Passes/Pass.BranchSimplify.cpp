@@ -1350,8 +1350,30 @@ namespace
                 continue;
 
             // The next flag-relevant instruction upstream must be the boolean
-            // test; a flag reader in between would lose the erased compare.
-            const MicroInstrRef cmpRef = previousFlagChainInstruction(storage, operands, jumpRef, MicroReg::invalid(), true);
+            // test. A `not` applied to the boolean on the way, as an inlined
+            // `not isFinite(x) or ...` gives, reads the same test with a setcc
+            // of its own: zero or not zero, which the erased compare answers
+            // the same way the setcc's condition does, so it is rewritten with
+            // the jump. Any other flag reader in between ends the fold.
+            MicroInstrRef                                cmpRef = previousFlagChainInstruction(storage, operands, jumpRef, MicroReg::invalid(), true);
+            SmallVector<std::pair<MicroInstrRef, bool>, 2> zeroReaders;
+            while (cmpRef.isValid() && zeroReaders.size() < 2)
+            {
+                const MicroInstr* readerInst = storage.ptr(cmpRef);
+                if (!readerInst || readerInst->op != MicroInstrOpcode::SetCondReg)
+                    break;
+                const MicroInstrOperand* readerOps = readerInst->ops(operands);
+                if (!readerOps)
+                    break;
+                const MicroCond readerCond = readerOps[1].cpuCond;
+                if (readerCond == MicroCond::Equal || readerCond == MicroCond::Zero)
+                    zeroReaders.push_back({cmpRef, true});
+                else if (readerCond == MicroCond::NotEqual || readerCond == MicroCond::NotZero)
+                    zeroReaders.push_back({cmpRef, false});
+                else
+                    break;
+                cmpRef = previousFlagChainInstruction(storage, operands, cmpRef, MicroReg::invalid(), true);
+            }
             if (!cmpRef.isValid())
                 continue;
             const MicroInstr* cmpInst = storage.ptr(cmpRef);
@@ -1421,6 +1443,9 @@ namespace
             MicroCond       newCond = setCond;
             if (branchOnBoolZero && !MicroPassHelpers::invertCondition(newCond, setCond))
                 continue;
+            MicroCond invertedSetCond = setCond;
+            if (!zeroReaders.empty() && !MicroPassHelpers::invertCondition(invertedSetCond, setCond))
+                continue;
 
             // Jumps and conditional moves preserve the flags they read. The
             // boolean compare can only go when no later reader observes it.
@@ -1432,7 +1457,163 @@ namespace
                 continue;
 
             jumpOps[condIdx].cpuCond = newCond;
+            for (const auto& [readerRef, onZero] : zeroReaders)
+                storage.ptr(readerRef)->ops(operands)[1].cpuCond = onZero ? invertedSetCond : setCond;
             changed |= storage.erase(cmpRef);
+        }
+
+        return changed;
+    }
+
+    // A float `==` keeps its answer in two flags: ZF says equal and PF says
+    // unordered, and the front end materializes both before testing the
+    // result. Branching on that boolean pays seven instructions where two
+    // conditional jumps on the compare's own flags do the work:
+    //
+    //     cmp   a, b                       cmp   a, b
+    //     setcc B, e                       jp    .L
+    //     zext  B                          jne   .L
+    //     setcc C, np
+    //     zext  C               ->
+    //     and   B, C
+    //     cmp   B, 0
+    //     je    .L
+    //
+    // The `!=` form (`setne`, `setp`, `or`) taken on a non-zero boolean is the
+    // same pair of jumps. The opposite senses, taken when the operands are
+    // equal, step over the equality jump on parity: `jp .skip; je .L; .skip:`.
+    // The chain goes only when nothing else names its two registers and no
+    // later reader observes the flags the test wrote.
+    bool splitFloatEqualityBranches(MicroStorage& storage, MicroOperandStorage& operands, MicroBuilder* builder)
+    {
+        if (!builder)
+            return false;
+
+        std::optional<RetainedCountTable> mentions;
+        const auto countMentions = [&] {
+            mentions.emplace();
+            for (const MicroInstr& inst : storage.view())
+            {
+                const MicroInstrOperand* instOps = inst.ops(operands);
+                if (!instOps)
+                    continue;
+                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(instOps);
+                for (size_t i = 0; i < modes.size(); ++i)
+                {
+                    if (modes[i] != MicroInstrRegMode::None && instOps[i].reg.isVirtual())
+                        ++mentions->getOrInsert(instOps[i].reg.index());
+                }
+            }
+        };
+        const auto mentionsOf = [&](const MicroReg reg) {
+            const uint32_t* count = mentions->find(reg.index());
+            return count ? *count : 0u;
+        };
+
+        bool changed = false;
+        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt;)
+        {
+            const MicroInstrRef jumpRef  = it.current;
+            MicroInstr&         jumpInst = *it;
+            ++it;
+            if (jumpInst.op != MicroInstrOpcode::JumpCond)
+                continue;
+            MicroInstrOperand* jumpOps = jumpInst.ops(operands);
+            if (!jumpOps)
+                continue;
+            const MicroCond jumpCond = jumpOps[0].cpuCond;
+            const bool      onZero   = jumpCond == MicroCond::Equal || jumpCond == MicroCond::Zero;
+            if (!onZero && jumpCond != MicroCond::NotEqual && jumpCond != MicroCond::NotZero)
+                continue;
+
+            // The seven instructions in front of the jump, nearest first.
+            MicroInstrRef     refs[7];
+            const MicroInstr* insts[7];
+            bool              complete = true;
+            MicroStorage::Iterator walker{&storage, jumpRef};
+            for (uint32_t i = 0; i < 7; ++i)
+            {
+                --walker;
+                if (!walker.current.isValid())
+                {
+                    complete = false;
+                    break;
+                }
+                refs[i]  = walker.current;
+                insts[i] = &*walker;
+            }
+            if (!complete)
+                continue;
+
+            const MicroInstr& test    = *insts[0];
+            const MicroInstr& combine = *insts[1];
+            if (test.op != MicroInstrOpcode::CmpRegImm || combine.op != MicroInstrOpcode::OpBinaryRegReg ||
+                insts[2]->op != MicroInstrOpcode::LoadZeroExtRegReg || insts[3]->op != MicroInstrOpcode::SetCondReg ||
+                insts[4]->op != MicroInstrOpcode::LoadZeroExtRegReg || insts[5]->op != MicroInstrOpcode::SetCondReg ||
+                insts[6]->op != MicroInstrOpcode::CmpRegReg)
+                continue;
+
+            const MicroInstrOperand* testOps    = test.ops(operands);
+            const MicroInstrOperand* combineOps = combine.ops(operands);
+            const MicroInstrOperand* lateExt    = insts[2]->ops(operands);
+            const MicroInstrOperand* lateSet    = insts[3]->ops(operands);
+            const MicroInstrOperand* earlyExt   = insts[4]->ops(operands);
+            const MicroInstrOperand* earlySet   = insts[5]->ops(operands);
+            if (!testOps || !combineOps || !lateExt || !lateSet || !earlyExt || !earlySet)
+                continue;
+            if (testOps[2].hasWideImmediateValue() || testOps[2].valueU64 != 0)
+                continue;
+
+            const MicroReg earlyReg = earlySet[0].reg;
+            const MicroReg lateReg  = lateSet[0].reg;
+            if (!earlyReg.isVirtual() || !lateReg.isVirtual() || earlyReg == lateReg)
+                continue;
+            if (earlyExt[0].reg != earlyReg || earlyExt[1].reg != earlyReg || lateExt[0].reg != lateReg || lateExt[1].reg != lateReg)
+                continue;
+            const MicroReg boolReg  = combineOps[0].reg;
+            const MicroReg otherReg = boolReg == earlyReg ? lateReg : earlyReg;
+            if ((boolReg != earlyReg && boolReg != lateReg) || combineOps[1].reg != otherReg || testOps[0].reg != boolReg)
+                continue;
+
+            // `and` of equal and ordered, or `or` of not-equal and unordered.
+            const MicroCond earlyCond = earlySet[1].cpuCond;
+            const MicroCond lateCond  = lateSet[1].cpuCond;
+            const auto      isPair    = [&](const MicroCond primary, const MicroCond parity) {
+                return (earlyCond == primary && lateCond == parity) || (earlyCond == parity && lateCond == primary);
+            };
+            bool takenWhenEqual;
+            if (combineOps[3].microOp == MicroOp::And && isPair(MicroCond::Equal, MicroCond::NotParity))
+                takenWhenEqual = !onZero;
+            else if (combineOps[3].microOp == MicroOp::Or && isPair(MicroCond::NotEqual, MicroCond::Parity))
+                takenWhenEqual = onZero;
+            else
+                continue;
+            if (takenWhenEqual && !it.current.isValid())
+                continue;
+
+            if (!mentions)
+                countMentions();
+            // setcc, zext (twice), and, cmp for the result; setcc, zext (twice), and for the other.
+            if (mentionsOf(boolReg) != 5 || mentionsOf(otherReg) != 4)
+                continue;
+            if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*builder, jumpRef))
+                continue;
+
+            MicroInstrOperand parityOps[3];
+            std::copy_n(jumpOps, 3, parityOps);
+            parityOps[0].cpuCond = MicroCond::Parity;
+            jumpOps[0].cpuCond   = takenWhenEqual ? MicroCond::Equal : MicroCond::NotEqual;
+            if (takenWhenEqual)
+            {
+                MicroInstrOperand labelOps[1];
+                labelOps[0].valueU64 = builder->createLabel().get();
+                parityOps[2]         = labelOps[0];
+                storage.insertDerivedBefore(operands, it.current, MicroInstrOpcode::Label, labelOps);
+            }
+            storage.insertDerivedBefore(operands, jumpRef, MicroInstrOpcode::JumpCond, parityOps);
+            for (uint32_t i = 0; i < 6; ++i)
+                storage.erase(refs[i]);
+            changed = true;
         }
 
         return changed;
@@ -1587,8 +1768,8 @@ namespace
     // ends up as plain compare-and-branch pairs. When the pinned value makes
     // the join fall through instead, as the `and` inside `(a and b) or c`
     // does, the jump goes past the join's test, to a label placed there if
-    // none is, provided the fall-through redefines the flags before reading
-    // them and is no link the branchless `or` conversion would take.
+    // none is, provided the fall-through never reads the flags the join's
+    // test wrote and is no link the branchless `or` conversion would take.
     // The low bits of each register known to hold the boolean: a setcc
     // writes eight, a 32-bit move clears the upper half, a narrower one keeps
     // the destination's own upper bits.
@@ -8720,7 +8901,8 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
         // that tests its materialized boolean.
         const bool canFuse = round != 0 || !scanCache.layoutBuilt ||
                              (scanCache.scan.layout.hasSetCondition && scanCache.scan.layout.hasImmediateCompare);
-        bool roundChanged = canFuse && fuseMaterializedBoolBranches(storage, operands, context.builder);
+        bool roundChanged = canFuse && splitFloatEqualityBranches(storage, operands, context.builder);
+        roundChanged |= canFuse && fuseMaterializedBoolBranches(storage, operands, context.builder);
         if (roundChanged)
             shortCircuitLayout.invalidate();
         const BranchScan* currentBranchScan = !roundChanged && scanCache.built ? &scanCache.scan : nullptr;

@@ -461,6 +461,20 @@ public impl Value
         .payload.items.reserve(capacity)
     }
 
+    // Reserves a packed decoder array and records its known homogeneous item kind.
+    internal mtd reservePackedArrayItems(capacity: u64, itemKind: ValueKind) fail
+    {
+        if not (.payload is .Array)
+        {
+            fail SerializationError{"serialization value is not an array"}
+        }
+
+        .payload.items.reserve(capacity)
+        .arrayItemKind       = itemKind
+        .arrayKindState      = 1
+        .legacyArrayEncoding = false
+    }
+
     internal mtd reserveMapEntries(capacity: u64) fail
     {
         if not (.payload is .Map)
@@ -505,15 +519,13 @@ public impl Value
         .legacyArrayEncoding = false
     }
 
-    // Appends scalar items in place, without a temporary value to move and drop. Decoders call
-    // them on an array they created and reserved themselves.
+    // Appends packed scalar items in place without a temporary value. The packed decoder seeds
+    // the array's item kind and reserves its storage before calling these methods.
     internal mtd appendBoolItem(value: bool)
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
         slot.payload = .Boolean{value}
-        .recordArrayItemKind(.Boolean)
-        .legacyArrayEncoding = false
     }
 
     internal mtd appendSignedItem(value: s64)
@@ -521,8 +533,6 @@ public impl Value
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
         slot.payload = .Signed{value}
-        .recordArrayItemKind(.Signed)
-        .legacyArrayEncoding = false
     }
 
     internal mtd appendUnsignedItem(value: u64)
@@ -530,8 +540,6 @@ public impl Value
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
         slot.payload = .Unsigned{value}
-        .recordArrayItemKind(.Unsigned)
-        .legacyArrayEncoding = false
     }
 
     internal mtd appendFloat32BitsItem(bits: u32)
@@ -539,8 +547,6 @@ public impl Value
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
         slot.payload = .Float32{bits}
-        .recordArrayItemKind(.Float32)
-        .legacyArrayEncoding = false
     }
 
     internal mtd appendFloat64BitsItem(bits: u64)
@@ -548,8 +554,6 @@ public impl Value
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
         slot.payload = .Float64{bits}
-        .recordArrayItemKind(.Float64)
-        .legacyArrayEncoding = false
     }
 
     internal mtd appendValidatedTextItem(value: string)
@@ -557,8 +561,6 @@ public impl Value
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
         slot.payload = .Text{String.from(value)}
-        .recordArrayItemKind(.Text)
-        .legacyArrayEncoding = false
     }
 
     internal mtd appendMove(value: #move Value) fail

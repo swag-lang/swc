@@ -755,14 +755,25 @@ private impl Zip
             fail Errors.InvalidFormatError{texts().err_GzipHeader}
         }
 
+        let packed       = bytes[at until trailerAt]
+        let expectedSize = cast(u64, try readU32(bytes, trailerAt + 4))
+
+        // The trailer can suggest an allocation without changing what the decoder accepts.
+        // At least two bits are needed to copy up to 258 bytes in DEFLATE (RFC 1951).
+        const MaxExpansion = 1_032_u64
+        if expectedSize <= PreviewLimit and packed.count >= (expectedSize + MaxExpansion - 1) / MaxExpansion
+        {
+            result.bytes.reserve(expectedSize)
+        }
+
         var inflater: Compress.Inflate
-        try inflater.decompress(ref result.bytes, bytes[at until trailerAt], maxOutputSize: PreviewLimit)
+        try inflater.decompress(ref result.bytes, packed, maxOutputSize: PreviewLimit)
         if Hash.Crc32.compute(result.bytes.toSlice()) != (try readU32(bytes, trailerAt))
         {
             fail Errors.InvalidFormatError{texts().err_GzipChecksum}
         }
 
-        if cast(u32, result.bytes.count) != (try readU32(bytes, trailerAt + 4))
+        if result.bytes.count != expectedSize
         {
             fail Errors.InvalidFormatError{texts().err_GzipSize}
         }

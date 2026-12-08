@@ -404,24 +404,39 @@ namespace TagBin
         switch subtype
         {
         case PackedBool:
-            var packed = 0_u8
-            var index  = 0_u64
-            while index < count
+            let byteCount = (count + 7) / 8
+            try ensureOutputCapacity(output, byteCount)
+            try ensurePayloadCapacity(output, payloadStart, byteCount)
+            let destination = output.emplaceAddress(cast(u32, byteCount))
+            let fullBytes = count / 8
+            for byteIndex in fullBytes
             {
-                if items[index].scalarBooleanValue()
-                {
-                    packed |= cast(u8, 1_u32 << cast(u32, index % 8))
-                }
+                let base = byteIndex * 8
+                var packed = 0_u8
+                if items[base].scalarBooleanValue()     { packed |= 1 }
+                if items[base + 1].scalarBooleanValue() { packed |= 2 }
+                if items[base + 2].scalarBooleanValue() { packed |= 4 }
+                if items[base + 3].scalarBooleanValue() { packed |= 8 }
+                if items[base + 4].scalarBooleanValue() { packed |= 16 }
+                if items[base + 5].scalarBooleanValue() { packed |= 32 }
+                if items[base + 6].scalarBooleanValue() { packed |= 64 }
+                if items[base + 7].scalarBooleanValue() { packed |= 128 }
+                destination[byteIndex] = packed
+            }
 
-                if index % 8 == 7 or index + 1 == count
+            let tailCount = count - fullBytes * 8
+            if tailCount
+            {
+                let base = fullBytes * 8
+                var packed = 0_u8
+                for bit in tailCount
                 {
-                    try ensureOutputCapacity(output, 1)
-                    try ensurePayloadCapacity(output, payloadStart, 1)
-                    output.add(packed)
-                    packed = 0
+                    if items[base + bit].scalarBooleanValue()
+                    {
+                        packed |= cast(u8, 1_u32 << cast(u32, bit))
+                    }
                 }
-
-                index += 1
+                destination[fullBytes] = packed
             }
 
         case PackedSigned:

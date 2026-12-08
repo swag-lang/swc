@@ -214,33 +214,33 @@ CPU 2-pinned process pairs reduced the median from 592 to 494 µs per document (
 in-place candidate run was faster. This compares direct placement of validated strings into the
 reserved `Value` array with constructing and moving a temporary `Value`.
 
-### Packed float encoding
+### Packed array encoding
 
-Run the focused float-array encoder profile:
+Run the focused packed-array encoder profile:
 
 ```sh
-bench=$(mktemp -d /workspace/scratch/tagbin-packed-floats.XXXXXX)
-env SWAG_PATH="$PWD/bin" swc build --module tools/serialization-benchmark/modules/tagbin-packed-floats \
+bench=$(mktemp -d /workspace/scratch/tagbin-packed-arrays.XXXXXX)
+env SWAG_PATH="$PWD/bin" swc build --module tools/serialization-benchmark/modules/tagbin-packed-arrays \
   --build-cfg release --out-dir "$bench/out" --work-dir "$bench/work"
-taskset -c 2 "$bench/out/tagbin-packed-floats"
+taskset -c 2 "$bench/out/tagbin-packed-arrays"
 ```
 
-Each document contains 10,000 homogeneous float values. The timed loop encodes 20 documents in
-each of seven rounds; the setup also decodes and re-encodes once to check byte identity. Ten
-alternating CPU-pinned Release process pairs before the latest compiler sync measured:
+Each document contains 10,000 homogeneous values. The timed loop encodes 20 documents in each of
+seven rounds; setup decodes and re-encodes once to check byte identity. Ten alternating
+CPU-pinned Release process pairs on the compiler rebuilt at `f214c1d7` measured:
 
 | Packed array | Bytes | Baseline median (range) | Direct-store median (range) | Faster pairs |
 | --- | ---: | ---: | ---: | ---: |
-| `f32`, 10,000 values | 40,060 | 61.5 µs (57–74) | 27 µs (24–40) | 10/10 |
-| `f64`, 10,000 values | 80,060 | 73.5 µs (59–170) | 35 µs (27–42) | 10/10 |
+| `bool`, 10,000 values | 1,308 | 32.5 µs (27–39) | 20 µs (16–26) | 10/10 |
+| `f32`, 10,000 values | 40,060 | 23 µs (22–28) | 23 µs (22–30) | 3/10 |
+| `f64`, 10,000 values | 80,060 | 29 µs (27–38) | 28.5 µs (27–38) | 4/10 |
 
-The writer reserves the final packed payload once and copies each native-converted little-endian
-word into place. After rebuilding the compiler at `f214c1d7`, a fresh ten-pair comparison found that
-the previous ByteStream path had reached the same medians: `f32` was 23/23 µs baseline/candidate
-(ranges 22–28/22–30, candidate faster in three of ten), and `f64` was 29/28.5 µs (ranges 27–38
-for both, candidate faster in four of ten). The ranges overlap. The current compiler removes the
-measured difference, so retain the result as a compiler-sensitive focused profile, not a current
-speedup claim. Static and rich corpus A/B runs also showed no stable overall encode change.
+The writer reserves each final packed payload once. Bool encoding writes eight preclassified
+values per output byte and handles the final partial byte separately. That focused path improves
+38.5% at the median with all ten candidate pairs faster. For floats, direct little-endian stores
+were much faster with the previous compiler, but the latest compiler optimizes the old ByteStream
+path to the same range; keep the code without a current float speedup claim. Static and rich corpus
+A/B runs showed no stable overall encode change.
 
 ### Generic maps with mixed key types
 

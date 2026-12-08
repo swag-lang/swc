@@ -26,6 +26,20 @@ func buildRoot(useF64: bool)->Serialization.Value fail
     return root
 }
 
+func buildBoolRoot()->Serialization.Value fail
+{
+    let typeId = expect Guid128.parse(TypeIdText)
+    var values = Serialization.Value.array()
+    for index in ItemCount
+    {
+        try values.append(Serialization.Value.fromBool(index % 3 == 0))
+    }
+
+    var root = try Serialization.Value.record(typeId, 1)
+    try root.addField(1, values)
+    return root
+}
+
 func median(samples: *Array!{u64})->u64
 {
     samples.sort()
@@ -65,6 +79,8 @@ func runOne(label: string, root: *Serialization.Value) fail
 {
     var values32 = try buildRoot(false)
     var values64 = try buildRoot(true)
+    var booleans = try buildBoolRoot()
     try runOne("packed-f32", ref values32)
     try runOne("packed-f64", ref values64)
+    try runOne("packed-bool", ref booleans)
 }

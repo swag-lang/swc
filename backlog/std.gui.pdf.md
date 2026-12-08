@@ -21,12 +21,23 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   what remains of that page. A historical measurement put the worst page of an external 90 MB,
   95-page scanned document with 1 073 images at 2.8 s through `Reader.loadPage`; that file is not
   in the stored corpus.
+- Evidence: a first paint of a fitted vector map at 3 894 × 2 142 device pixels records
+  18.7 million vertices and submits about 448 MB of vertices. At scrollable scales the same
+  paint call builds every missing visible tile, and adopting finer geometry can invalidate
+  the tiles just presented.
+- Interactive zoom steps reuse the fitted raster and the resident tiles until the input
+  settles. At the same window size on Wuppertal, median interactive paint time across
+  30 steps fell from 1.19 s to 50 ms. The settled images after zooming in and out matched
+  the preceding implementation byte for byte. The first exact frame at an uncached
+  scale still took 1.18 s because it built all visible tiles in one paint call.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting.
+  waiting. Schedule visible tile rebuilds across frames, keeping the previous tiles until
+  replacements are ready.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
-  never waits for a page.
+  never waits for a page. A maximized view of a dense vector page keeps processing
+  input while it refines the visible tiles.
 
 ### std.gui.pdf.036 — One worker serializes visible-page decoding
 

@@ -7,7 +7,7 @@ func mustReject(action: func||())
 {
     let caught = Swag.catchPanic(action)
     Swag.assert(caught.raised)
-    Swag.assert(caught.message() == "write overlaps storage borrowed by a value argument")
+    Swag.assert(isBorrowReport(caught.message()))
 }
 
 struct SelfValue { value, padding: u64; target: maybe *SelfValue }
@@ -192,7 +192,7 @@ func probeEarlierArgument(target: *Value, borrowed: bool)->u64
     Swag.assert(caught.raised == borrowed)
     if borrowed
     {
-        Swag.assert(caught.message() == "write overlaps storage borrowed by a value argument")
+        Swag.assert(isBorrowReport(caught.message()))
     }
     return 1
 }
@@ -270,7 +270,7 @@ func readAcrossTask(value: Value, target: *Value)->u64
     var group: Swag.TaskGroup
     group.spawn(func|target, ref caught|() {
         let panic = Swag.catchPanic(func|target|() { target.first = 0 })
-        caught = panic.raised and panic.message() == "write overlaps storage borrowed by a value argument"
+        caught = panic.raised and isBorrowReport(panic.message())
     })
     expect group.join()
     Swag.assert(caught)
@@ -337,4 +337,25 @@ func makeInlinePublished()->PublishedValue
     published = 0
     mustReject(func() { discard readBesidePublished(347_u64, writePublished()) })
     published = 0
+}
+
+// The report starts with the write and the borrow: 'catchPanic' keeps 256 bytes of it.
+func isBorrowReport(message: string)->bool
+{
+    const Prefix = "write of "
+    const Middle = " bytes borrowed by "
+    if message.count < Prefix.count or Swag.memcmp(message.buffer, Prefix.buffer, Prefix.count) != 0
+    {
+        return false
+    }
+
+    for i in message.count - Middle.count + 1
+    {
+        if Swag.memcmp(message.buffer + i, Middle.buffer, Middle.count) == 0
+        {
+            return true
+        }
+    }
+
+    return false
 }

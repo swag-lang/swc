@@ -673,17 +673,6 @@ impl Inflate
                 // independent of the store paired with it.
                 let end = count + length
                 var dst = count
-                if distance >= #sizeof(Math.Simd.U8x32)
-                {
-                    // Long matches move whole wide blocks first; the vector loop finishes them.
-                    while end - dst >= #sizeof(Math.Simd.U8x32)
-                    {
-                        Math.Simd.store(obuf + dst, Math.Simd.loadWide(obuf + from))
-                        dst  += #sizeof(Math.Simd.U8x32)
-                        from += #sizeof(Math.Simd.U8x32)
-                    }
-                }
-
                 while dst < end
                 {
                     Math.Simd.store(obuf + dst, Math.Simd.load(obuf + from))

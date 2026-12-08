@@ -128,6 +128,10 @@ namespace InstructionCombine
         bool                           guardDominatorsValid = false;
         MicroPassHelpers::MicroDomTree guardDominatorTree;
 
+        // The definitions of vector registers that lane rewrites read, which no other rule
+        // of the sweep may drop; see claimLaneRewrite.
+        FlatKeySet laneSourcePins;
+
         bool       loopSlotsReady = false;
         bool       loopSlotsAll   = false;
         FlatKeySet loopSlots;
@@ -186,6 +190,14 @@ namespace InstructionCombine
         {
             return claimAll(std::span<const MicroInstrRef>(refs.begin(), refs.size()), allowRelocated);
         }
+
+        // Claim `rewrittenRef` and pin `sourceDef`, the definition of the vector register the
+        // rewrite reads in its place. A rewrite reads the definition and never changes it, so
+        // any number of rewrites share one pin: each claims its own instruction and the first
+        // one pins the definition against every other rule. Without the sharing, the readers
+        // of one lane copy would be rewritten one per sweep. Fails without side effects if
+        // `rewrittenRef` or an unpinned `sourceDef` is already claimed.
+        bool claimLaneRewrite(MicroInstrRef rewrittenRef, MicroInstrRef sourceDef);
     };
 
     using PatternFn = bool (*)(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
@@ -304,6 +316,11 @@ namespace InstructionCombine
     bool tryBypassShiftCountExtension(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldIndexedAddressIntoCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldIndexedAddressIntoAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldMergedIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool trySplitBoundedIndexSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool isWideLoopImmediate(Context& ctx, MicroInstrRef ref, MicroOpBits opBits, uint64_t value);
+    bool trySplitWideLoopImmediate(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryNarrowCompareOfZeroExtension(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryThreeOperandShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldLeaConstIntoMemBase(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
@@ -320,6 +337,7 @@ namespace InstructionCombine
     bool tryFoldThreeWaySelects(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldChainedSelect(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst);
     bool tryDropDeadCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryNormalizeSingleBitMaskCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryFoldMaskCompareIntoTest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
     bool tryReuseShiftCarryForLowBitTest(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst);
     bool tryReuseSubtractionFlags(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
@@ -339,6 +357,8 @@ namespace InstructionCombine
     bool tryPackAdjacentByteLoads(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldComplementOfDecrement(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool isValueZeroExtended32(const Context& ctx, uint32_t valueId);
+    // An upper bound on the whole register a value leaves, or UINT64_MAX when none is known.
+    uint64_t valueUpperBoundOf(const Context& ctx, uint32_t valueId);
 
     // The number of low bits of `reg` provably zero where `atRef` reads it, 64 for zero.
     uint32_t knownTrailingZeros(const Context& ctx, MicroReg reg, MicroInstrRef atRef);

@@ -18,8 +18,10 @@ struct PdfResidentPage
     hasTextures: bool
 
     fonts:       Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
+    fitted:      PdfFittedPage
     tiles:       ViewportTileCache!{PdfPageTile}
     paintIndex:  Pdf.TilePaintIndex
+    tileSize:    Math.Point
     tileDensity: f32
     tileFlatten: f32
 
@@ -64,6 +66,7 @@ impl PdfResidentPage
     mtd releaseTextures(renderer: Pixel.IRenderer)
     {
         .tiles.clear()
+        .fitted = {}
         if .hasTextures
         {
             for ref texture in .textures

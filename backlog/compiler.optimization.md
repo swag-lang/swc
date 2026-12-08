@@ -1021,31 +1021,35 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   attribute it to those two sources before changing a rule.
 - Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
 
-### compiler.optimization.169 — Reduce the cost of a recursive call
+### compiler.optimization.169 — Bring the accumulated recursion of `fib` to clang's time
 
-- Evidence: `fib` (naive recursion, 267914296 as result) takes 1494 ms against 501-552 ms for gcc and 948-1031 ms for rustc and clang; Go matches Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: compare prologue, epilogue and spill traffic per call with gcc, which likely turns one recursive call into a loop; measure which part costs.
-- Done when: `fib` is within clang's time, or the remaining difference is explained by a named transform.
+- Evidence: the accumulate-recursion pass turns the last self-call of `x op self(...)` into a
+  loop, which takes `fib(42)` called at run time from 1060 ms to 738 ms; clang -O2 takes
+  650-660 ms and gcc -O2 470 ms on the same 4-vCPU Xeon @ 2.30 GHz (gcc 13.3, clang 18.1.3;
+  `fib` with `n` read from a mutable global, since sema can fold `fib(42)`, compiler.frontend.014).
+  The post-RA rotation then repeats the `n < 2` test on the back edge, which takes it to
+  630 ms against clang's 603 ms and gcc's 361 ms (best of 5, `taskset -c 2`): the loop now has
+  clang's seven instructions and one taken branch per level.
+- Next: gcc inlines one level of the recursion into the loop (two calls per level, half the
+  frames); try the same partial unrolling on the accumulated loop.
+- Done when: `fib` is within clang's time with the call made at run time.
 
-### compiler.optimization.170 — Close the Collatz branch and select gap
+### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`
 
-- Evidence: `collatz` (6M starts) takes 1827 ms against 1222 ms (clang -O2), 1311 ms (rustc) and 1793-1812 ms (gcc). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: compare the odd/even step as branch against conditional move or select, and check the loop-carried dependency chain in the Micro IR.
-- Done when: `collatz` is within 10% of clang -O2.
-- Related: compiler.optimization.164.
-
-### compiler.optimization.171 — Check 64-bit remainder in trial division
-
-- Evidence: `trialdiv` takes 441 ms against 266-274 ms for clang and rustc; gcc 427-432 ms and Go 446 ms match Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Hypothesis, not verified: clang and rustc test whether both operands fit in 32 bits and use the cheaper 32-bit division. Confirm in the assembly before acting.
-- Next: confirm the hypothesis, then add the operand-width check or a range-based narrowing of the division.
-- Done when: `trialdiv` is within 10% of clang -O2.
-
-### compiler.optimization.172 — Trim the scalar floating-point loops that run 13-20% behind
-
-- Evidence: `nbody` takes 541 ms against 476 ms for rustc; `matmulT` takes 890 ms against 741-780 ms for gcc -O2, clang -O2 and rustc. Swag matches gcc -O2 on `spectral`, `mandel`, `sieve`, `qsort` and `fnv`. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: compare instruction counts per iteration with the best compiler (cachegrind) and look for extra moves, as in entry 165.
-- Done when: both kernels are within 5% of gcc -O2.
+- Evidence: `nbody` takes 408-451 ms against 352-369 ms for rustc and 392-403 ms for gcc -O2
+  (4-vCPU Xeon @ 2.30 GHz, gcc 13.3, clang 18.1.3, rustc; harness `tools/codegen-benchmark`,
+  `--kernels nbody`, best of 5, checksums compared). `matmulT`, the other kernel of this entry,
+  now runs its inner loop as load, fmul from memory, fadd, increment, and executes 28% fewer
+  instructions than before (cachegrind).
+  Swag executes fewer instructions than gcc -O2 (5.41G against 6.00G, cachegrind). The
+  loop-carried store and reload of `g_Bodies[i].vx/vy/vz` is not the limit: keeping them in
+  locals across the `j` loop by hand leaves the time unchanged (best of 5: 413 ms against 400 ms,
+  same output). gcc pairs `x, y` and `vx, vy` in SLP vectors; the inner loop here also
+  recomputes `g_Bodies` (a relocated address LICM keeps in place by design) and `i * 56 + base`
+  on every `j`.
+- Next: count cycles per pair with `perf stat` where available, or compare the sqrt/div
+  dependency chain and port pressure with gcc's loop, before choosing a transformation.
+- Done when: `nbody` is within 5% of gcc -O2.
 - Related: compiler.optimization.165.
 
 ### compiler.optimization.173 — Count a guarded `or` in branch form as the value form does

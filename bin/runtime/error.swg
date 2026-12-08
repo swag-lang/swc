@@ -218,7 +218,8 @@ namespace Swag
 
     public impl CaughtPanic
     {
-        // Returns the panic message, cut to 256 bytes. It is empty when the call did not panic.
+        // Returns the panic message, cut to at most 256 bytes without splitting a character.
+        // It is empty when the call did not panic.
         mtd message()->string => Swag.makeString(ref .buffer[0], .length)
     }
 
@@ -313,7 +314,17 @@ private func catchPanicHook(message: maybe string, loc: SourceCodeLocation)
     // The message can live in a frame the resume abandons.
     if message
     {
-        let count = Swag.min(message.count, #sizeof(frame.caught.buffer))
+        // A cut never splits a UTF-8 sequence: it ends before the lead byte of a character
+        // that does not fit whole.
+        var count = Swag.min(message.count, #sizeof(frame.caught.buffer))
+        if count < message.count
+        {
+            while count and (message[count] & 0xC0) == 0x80
+            {
+                count -= 1
+            }
+        }
+
         Swag.memcpy(ref frame.caught.buffer[0], message.buffer, count)
         frame.caught.length = cast(u32, count)
     }

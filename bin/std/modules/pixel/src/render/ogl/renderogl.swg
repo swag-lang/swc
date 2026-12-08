@@ -90,6 +90,7 @@ internal struct ClipMask
     width:       s32
     height:      s32
     lastUse:     u64     // Stamp of the last request that selected this mask, for reuse order.
+    dirty:       Math.Rectangle
 }
 
 // Clipping state suspended while a render target is painted independently.
@@ -159,6 +160,7 @@ struct RenderOgl
         deviceTransform: Transform2
         scissorBox:      Math.Rectangle
         scissorOn:       bool
+        zeroStrokeAlpha: Math.Rectangle     // Known zero destination alpha in the current target.
         orthoMatrix:     Matrix4x4     // Current surface projection matrix.
         modelMatrix:     Matrix4x4     // Current model matrix.
         whiteTexture:    GLuint        // Built-in one-pixel white texture.
@@ -1204,7 +1206,7 @@ impl RenderOgl
     //
     // Every scissor change goes through here so the mirror the overlap-safe path narrows from
     // says what OpenGL is actually clipping to.
-    private mtd applyScissor(rect: Math.Rectangle)
+    private mtd applyScissor(rect: Math.Rectangle, alreadyEnabled = false)
     {
         // Empty rectangles clip every pixel. OpenGL rejects negative extents instead of treating
         // them as empty, leaving an error for an unrelated operation in the next submission.
@@ -1212,7 +1214,11 @@ impl RenderOgl
         .scissorBox = scissor
         .scissorOn  = true
         let {width: _, height: h} = .targetSizeImpl()
-        glEnable(GL_SCISSOR_TEST)
+        if not alreadyEnabled
+        {
+            glEnable(GL_SCISSOR_TEST)
+        }
+
         glScissor(cast(GLint, scissor.x),
                   cast(GLint, (cast(f32, h) - scissor.y - scissor.height)),
                   cast(GLint, scissor.width),
@@ -1233,12 +1239,49 @@ impl RenderOgl
         return Math.Rectangle{0, 0, cast(f32, w), cast(f32, h)}
     }
 
+    private mtd markClipMaskDirty(bounds: Math.Rectangle)
+    {
+        let mask = ref .clipMasks[cast(u64, .clipMaskIndex)]
+        if not bounds.isEmpty()
+        {
+            mask.dirty = mask.dirty.isEmpty() ? bounds : Math.Rectangle.combined(mask.dirty, bounds)
+        }
+    }
+
+    // The paint shader maps the recorded positions without displacing them. Other shaders
+    // can move vertices, so only the device scissor bounds those writes.
+    private mtd clipMaskDrawBounds(batch: *const TriangleBatch, clip: Math.Rectangle)->Math.Rectangle
+    {
+        if .curShader != ref .shaderAA
+        {
+            return clip
+        }
+
+        let min = batch.bbMin
+        let max = batch.bbMax
+        let tr  = .deviceTransform
+        const CoordinateLimit = 65_536.0_f32
+        let limit = CoordinateLimit / Math.max(1, Math.max(Math.abs(tr.m11) + Math.abs(tr.m21), Math.abs(tr.m12) + Math.abs(tr.m22)))
+        if not (min.x >= -limit and min.y >= -limit and max.x <= limit and max.y <= limit and
+                min.x <= max.x and min.y <= max.y and Math.abs(tr.tx) <= CoordinateLimit and Math.abs(tr.ty) <= CoordinateLimit)
+        {
+            return clip
+        }
+
+        let box = tr.transformBounds({min.x, min.y, max.x - min.x, max.y - min.y})
+        // Leave room for the GPU's projection and edge rounding.
+        let x = Math.floor(box.x) - 1
+        let y = Math.floor(box.y) - 1
+        return Math.Rectangle.intersect(clip, {x, y, Math.ceil(box.right()) + 1 - x, Math.ceil(box.bottom()) + 1 - y})
+    }
+
     // Sets the destination alpha to one where a batch bounded by `bbMin`/`bbMax` can reach.
     //
     // The clear is confined to the batch the way the overlap-safe scratch clear is, so a page of
     // blended marks costs their own area rather than the whole clip once per mark.
     private mtd makeBackdropOpaque(bbMin, bbMax: Math.Vector2)
     {
+        .zeroStrokeAlpha = {}
         let savedOn  = .scissorOn
         let savedBox = .scissorBox
         let narrowed = .narrowScissorToBatch(bbMin, bbMax)
@@ -1253,7 +1296,7 @@ impl RenderOgl
         {
             if savedOn
             {
-                .applyScissor(savedBox)
+                .applyScissor(savedBox, alreadyEnabled: true)
             }
             else
             {
@@ -1320,7 +1363,7 @@ impl RenderOgl
             return false
         }
 
-        .applyScissor(Math.Rectangle{nx0, ny0, nx1 - nx0, ny1 - ny0})
+        .applyScissor(Math.Rectangle{nx0, ny0, nx1 - nx0, ny1 - ny0}, alreadyEnabled: .scissorOn)
         return true
     }
 
@@ -2266,8 +2309,14 @@ impl RenderOgl
             .setBlendingMode(params.mode)
 
         case .Clear:
+            .zeroStrokeAlpha = {}
             let params       = ref cmd.clear
             let {a, r, g, b} = params.color.toArgbF32()
+            if .clipMaskWriting and .clipMaskIndex >= 0
+            {
+                .markClipMaskDirty(.scissorOn ? .scissorBox : .targetRect())
+            }
+
             .prepareFramebufferTouch()
             glClearColor(r, g, b, a)
             glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
@@ -2282,17 +2331,17 @@ impl RenderOgl
             glUniformMatrix4fv(cast(GLint, curShader.mdl), 1, GL_FALSE, ref .modelMatrix.m[0, 0])
 
         case .StartClippingRegion:
-
+            .zeroStrokeAlpha = {}
             // A region is coverage, so it is drawn into a mask the size of the target rather than
             // into the one-bit stencil, and it starts empty: what the previous start/end pair
             // wrote must not leak into it. The mask shares the target's projection and scissor,
-            // so a fragment lands on the same device pixel in both; the scissor is lifted for the
-            // reset alone, because the old region can extend past the clip in force now.
+            // so a fragment lands on the same device pixel in both. Clear the previous writes
+            // even where they extend past the scissor of the next region.
             let {width, height} = .targetSizeImpl()
             .clipMaskIndex   = try .clipMaskFor(width, height)
             .clipMaskWriting = true
             .clipMaskOn      = false
-            let mask = .clipMasks[cast(u64, .clipMaskIndex)]
+            let mask = ref .clipMasks[cast(u64, .clipMaskIndex)]
 
             // The shader still declares the mask sampler while writing coverage. Leaving the
             // destination bound there creates a texture feedback loop, even when a uniform
@@ -2303,16 +2352,30 @@ impl RenderOgl
             glBindFramebuffer(GL_FRAMEBUFFER, mask.framebuffer)
             glViewport(0, 0, width, height)
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-            if .scissorOn
+            if not mask.dirty.isEmpty()
             {
-                glDisable(GL_SCISSOR_TEST)
-            }
+                let savedOn  = .scissorOn
+                let savedBox = .scissorBox
+                if mask.dirty == .targetRect()
+                {
+                    .clearScissor()
+                }
+                else
+                {
+                    .applyScissor(mask.dirty)
+                }
 
-            glClearColor(0, 0, 0, 0)
-            glClear(GL_COLOR_BUFFER_BIT)
-            if .scissorOn
-            {
-                glEnable(GL_SCISSOR_TEST)
+                glClearColor(0, 0, 0, 0)
+                glClear(GL_COLOR_BUFFER_BIT)
+                mask.dirty = {}
+                if savedOn
+                {
+                    .applyScissor(savedBox)
+                }
+                else
+                {
+                    .clearScissor()
+                }
             }
 
             .applyClipMaskMode(cmd.clippingRegion.mode)
@@ -2322,6 +2385,7 @@ impl RenderOgl
             .applyClipMaskMode(cmd.clippingRegion.mode)
 
         case .EndClippingRegion:
+            .zeroStrokeAlpha = {}
             .clipMaskWriting = false
             .clipMaskOn      = true
             .rebindCurrentTarget()
@@ -2369,6 +2433,12 @@ impl RenderOgl
 
         case .DrawTriangles:
             let params = ref cmd.drawTriangles
+            if .clipMaskWriting and .clipMaskIndex >= 0
+            {
+                let clip = .scissorOn ? .scissorBox : .targetRect()
+                .markClipMaskDirty(.clipMaskDrawBounds(params, clip))
+            }
+
             var restoreAAShader   = false
             let canUseSimplePaint = params.fullCoverageRect or
                                     (params.fullCoverageTexture and .paintType0 == .Texture)
@@ -2387,6 +2457,11 @@ impl RenderOgl
 
             if not .overlapMode
             {
+                if .colorMask.a or .alphaReplay
+                {
+                    .zeroStrokeAlpha = {}
+                }
+
                 // An advanced equation weighs the backdrop by the destination alpha. When the
                 // painter is not writing alpha, that plane is scratch — the window's is never
                 // written at all — and a backdrop read as transparent lets the source replace it:
@@ -2419,23 +2494,34 @@ impl RenderOgl
             {
                 .prepareFramebufferTouch()
 
-                // The scratch channel only has to start from zero where this batch can write, so
-                // the clear is confined to the geometry rather than to the whole clipping
-                // rectangle. Unbounded it costs the area of the clip once per batch: a full-screen
-                // window painting a document of strokes clears several megapixels per stroke, and
-                // that, not the strokes, is what the adapter spends the frame on.
+                // Reset scratch alpha over the batch's bounds. The two passes of a solid stroke
+                // leave alpha zero there, so subsequent strokes can reuse that cleared area.
                 let savedOn   = .scissorOn
                 let savedBox  = .scissorBox
                 let unbounded = savedOn ? savedBox : .targetRect()
                 let narrowed  = .narrowScissorToBatch(params.bbMin, params.bbMax)
-                .countScratchClear(.scissorOn ? .scissorBox : .targetRect(), unbounded)
+                let bounded   = .scissorOn ? .scissorBox : unbounded
+                let canReuse  = .curShader == ref .shaderAA and .paintType0 == .SolidColor and
+                                not .clipMaskWriting and not .alphaReplay
+                let needsClear = not canReuse or not .zeroStrokeAlpha.contains(bounded)
 
-                // Fresh start on alpha. Clear all
                 .blendStateValid = false
-                glDisable(GL_BLEND)
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE)
-                glClearColor(0, 0, 0, 0)
-                glClear(GL_COLOR_BUFFER_BIT)
+                if needsClear
+                {
+                    glClearColor(0, 0, 0, 0)
+                    glClear(GL_COLOR_BUFFER_BIT)
+                }
+
+                .countScratchClear(needsClear ? bounded : Math.Rectangle{}, unbounded)
+                if not canReuse
+                {
+                    .zeroStrokeAlpha = {}
+                }
+                else if needsClear and bounded.area() > .zeroStrokeAlpha.area()
+                {
+                    .zeroStrokeAlpha = bounded
+                }
 
                 // First we mark the alpha buffer with the 'maximum' alpha to paint.
                 // If a pixel is drawn twice because of overlapping, we will have the 'most opaque'.
@@ -2460,7 +2546,7 @@ impl RenderOgl
                 {
                     if savedOn
                     {
-                        .applyScissor(savedBox)
+                        .applyScissor(savedBox, alreadyEnabled: true)
                     }
                     else
                     {
@@ -2810,6 +2896,7 @@ impl RenderOgl
             me.removeTextureImpl(ref texture)
 
         case .BindRenderTarget:
+            .zeroStrokeAlpha = {}
             if not cmd.renderTgt.tgt.colorBuffer.isValid()
             {
                 fail RenderResourceError{"OpenGL cannot allocate a painter render target"}
@@ -2830,6 +2917,7 @@ impl RenderOgl
             .uploadClipMaskState()
 
         case .UnbindRenderTarget:
+            .zeroStrokeAlpha = {}
             Swag.assert(.curRT != null)
 
             let curRT = .curRT
@@ -2892,6 +2980,7 @@ impl RenderOgl
             .releaseRenderTargetImpl(cmd.renderTgt.tgt)
 
         case .CaptureBackdrop:
+            .zeroStrokeAlpha = {}
             let capture = ref cmd.backdropCapture
             if not capture.tgt.colorBuffer.isValid()
             {
@@ -3002,6 +3091,7 @@ impl RenderOgl
         .boundSampler1Valid  = false
         .boundProgramValid   = false
         .shaderUniformsValid = false
+        .zeroStrokeAlpha     = {}
         let previousTarget = .curRT
         let targetDepth    = .stackRT.count
         var nextCommand: u64
@@ -3135,7 +3225,11 @@ impl RenderOgl
 
         for cmd, cmdIdx in dc.commandBuffer
         {
-            try .executeCommand(dc, cmd, cmdIdx)
+            if not (cmd.op is .EndFont and .fontProgramContinues(dc.commandBuffer.toSlice(), cmdIdx + 1))
+            {
+                try .executeCommand(dc, cmd, cmdIdx)
+            }
+
             nextCommand = cmdIdx + 1
         }
 
@@ -3147,6 +3241,33 @@ impl RenderOgl
         .finishAdvancedBlendPass()
         .boundProgramValid   = false
         .shaderUniformsValid = false
+    }
+
+    // Consecutive runs can retain their font program across positioning and scissor changes.
+    // None of those commands draws, and the next run sees the same model matrix and clip.
+    private mtd fontProgramContinues(commands: [..] const Command, start: u64)->bool
+    {
+        if .planarPrevShader or (.curShader != ref .shaderFont and .curShader != ref .shaderFontMsdf)
+        {
+            return false
+        }
+
+        for index in start until commands.count
+        {
+            switch commands[index].op
+            {
+            case .Transform, .SetClippingRect, .ResetClippingRect, .ColorMask:
+                continue
+            case .StartFont:
+                return .curShader == ref .shaderFont
+            case .StartMsdfFont:
+                return .curShader == ref .shaderFontMsdf
+            default:
+                return false
+            }
+        }
+
+        return false
     }
 
     // Mirrors the active texture-0 paint on the simple program after a temporary shader switch.
@@ -3275,6 +3396,7 @@ impl RenderOgl
         mask.width   = width
         mask.height  = height
         mask.lastUse = .clipMaskClock
+        mask.dirty   = {0, 0, cast(f32, width), cast(f32, height)}
         .setActiveTexture(GL_TEXTURE5)
         mask.texture = .createPlaneTexture(width, height)
         .setActiveTexture(GL_TEXTURE0)

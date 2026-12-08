@@ -505,11 +505,13 @@ public:
 
     struct ValueBorrowSite
     {
-        AstNodeRef expressionRef;
-        AstNodeRef scopeRef;
-        TypeRef    typeRef;
-        uint32_t   stackOffset;
-        bool       addressHome;
+        AstNodeRef            expressionRef;
+        AstNodeRef            scopeRef;
+        TypeRef               typeRef;
+        uint32_t              stackOffset;
+        bool                  addressHome;
+        const SymbolVariable* param    = nullptr; // The parameter that borrows, for the safety report
+        const SymbolFunction* function = nullptr;
     };
 
     SmallVector<ValueBorrowSite> valueBorrowSites;

@@ -99,9 +99,30 @@ func holdAcrossThreads(small: Small, large: Large, state: *SharedBorrow)->u64
     state.release.release()
     let result = expect task.take()
     Swag.require(small.raised and large.raised and result == 0)
-    Swag.require(small.message() == "write overlaps storage borrowed by a value argument")
-    Swag.require(large.message() == "write overlaps storage borrowed by a value argument")
+    Swag.require(isBorrowReport(small.message()))
+    Swag.require(isBorrowReport(large.message()))
     state.small.bytes[95]   = 13
     state.large.bytes[2047] = 17
     Swag.require(state.small.bytes[95] == 13 and state.large.bytes[2047] == 17)
+}
+
+// The report starts with the write and the borrow: 'catchPanic' keeps 256 bytes of it.
+func isBorrowReport(message: string)->bool
+{
+    const Prefix = "write of "
+    const Middle = " bytes borrowed by "
+    if message.count < Prefix.count or Swag.memcmp(message.buffer, Prefix.buffer, Prefix.count) != 0
+    {
+        return false
+    }
+
+    for i in message.count - Middle.count + 1
+    {
+        if Swag.memcmp(message.buffer + i, Middle.buffer, Middle.count) == 0
+        {
+            return true
+        }
+    }
+
+    return false
 }

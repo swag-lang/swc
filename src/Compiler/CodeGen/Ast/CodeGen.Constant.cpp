@@ -584,7 +584,7 @@ namespace
             case ConstantKind::String:
             {
                 const std::string_view value               = cst.getString();
-                const ConstantRef      runtimeStringCstRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, codeGen.typeMgr().typeString(), value.data(), value.size());
+                const ConstantRef      runtimeStringCstRef = CodeGenConstantHelpers::materializeRuntimeStringConstant(codeGen, codeGen.typeMgr().typeString(), value);
                 SWC_ASSERT(runtimeStringCstRef.isValid());
 
                 const ConstantValue& runtimeStringCst = codeGen.cstMgr().get(runtimeStringCstRef);

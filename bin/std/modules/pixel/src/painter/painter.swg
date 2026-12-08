@@ -1956,6 +1956,31 @@ impl Painter
         .putCommand(.CaptureBackdrop{target, rect}, true)
     }
 
+    // Records a pixel-for-pixel copy from the active target into the top left of `target`.
+    //
+    // `sourcePixels` uses whole device pixels from the top left of the active target.
+    // The painter's transform and clip do not affect the copy. The caller owns a distinct
+    // destination from the same renderer and keeps it alive until submission. Submit with the
+    // same starting target that was active during recording. An empty, unaligned or out-of-bounds
+    // region, or an invalid destination, returns false without recording a command. Backend
+    // failures are reported by [[Pixel.IRenderer.draw]].
+    mtd tryCopyTargetRegion(target: *RenderTarget, sourcePixels: Math.Rectangle)->bool
+    {
+        var aligned = sourcePixels
+        aligned.round()
+        let {width, height} = .recordingTargetSize()
+        if sourcePixels.isEmpty() or sourcePixels != aligned or
+           not Math.Rectangle{0, 0, width, height}.contains(sourcePixels) or
+           not target.colorBuffer.isValid() or (.curRT and target.handle == .curRT.handle) or
+           sourcePixels.width > target.colorBuffer.width or sourcePixels.height > target.colorBuffer.height
+        {
+            return false
+        }
+
+        .captureBackdrop(target, sourcePixels)
+        return true
+    }
+
     internal mtd setBackdropShader(params: BackdropPass)
     {
         .usesDefaultShader = false

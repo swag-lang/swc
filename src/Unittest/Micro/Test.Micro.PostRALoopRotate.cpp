@@ -1425,6 +1425,86 @@ SWC_TEST_BEGIN(PostRALoopRotate_DeadInductionBecomesCountdown)
 }
 SWC_TEST_END()
 
+// A header whose test jumps into the body and falls through to the exit, the
+// layout of `if n < 2 { return n }` once a recursion runs as a loop. The back
+// edge repeats the test and takes the same jump to the body; leaving the loop
+// jumps to the exit behind the original test.
+SWC_TEST_BEGIN(PostRALoopRotate_RotatesTestThatEntersBody)
+{
+    constexpr MicroReg n     = MicroReg::intReg(1);
+    constexpr MicroReg saved = MicroReg::intReg(12);
+    MicroBuilder       builder(ctx);
+    const auto         top  = builder.createLabel();
+    const auto         body = builder.createLabel();
+    builder.placeLabel(top);
+    builder.emitLoadRegReg(saved, n, MicroOpBits::B64);
+    builder.emitCmpRegImm(n, ApInt(2, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, body);
+    const auto exitRef = builder.instructions().lastInstructionRef();
+    builder.emitRet();
+    builder.placeLabel(body);
+    builder.emitLoadAddressRegMem(n, saved, static_cast<uint64_t>(-1), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
+    const auto backRef = builder.instructions().lastInstructionRef();
+
+    SWC_RESULT(runSingleRound(builder));
+    const auto* back = builder.instructions().ptr(backRef);
+    if (!back || back->op != MicroInstrOpcode::JumpCond)
+        return Result::Error;
+    const auto* backOps = back->ops(builder.operands());
+    if (backOps[0].cpuCond != MicroCond::GreaterOrEqual || backOps[2].valueU64 != body.get() ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 2 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 2)
+        return Result::Error;
+
+    // The listing ends with a jump to a label opened right behind the header test.
+    const auto* leave = builder.instructions().ptr(builder.instructions().lastInstructionRef());
+    const auto* label = builder.instructions().ptr(builder.instructions().findNextInstructionRef(exitRef));
+    if (!leave || leave->op != MicroInstrOpcode::JumpCond || !label || label->op != MicroInstrOpcode::Label)
+        return Result::Error;
+    const auto* leaveOps = leave->ops(builder.operands());
+    if (leaveOps[0].cpuCond != MicroCond::Unconditional || leaveOps[2].valueU64 != label->ops(builder.operands())[0].valueU64)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A failed `if i <= j` at the end of a `while i <= j` body jumps back to the
+// header, which repeats the compare only to leave. The jump goes straight to
+// the exit, which leaves the header one back edge, and the loop rotates.
+SWC_TEST_BEGIN(PostRALoopRotate_ThreadsBackwardRepeatedCompareToExit)
+{
+    constexpr MicroReg i = MicroReg::intReg(6);
+    constexpr MicroReg j = MicroReg::intReg(7);
+    MicroBuilder       builder(ctx);
+    const auto         top  = builder.createLabel();
+    const auto         done = builder.createLabel();
+    builder.placeLabel(top);
+    builder.emitCmpRegReg(i, j, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Greater, MicroOpBits::B32, done);
+    builder.emitOpBinaryRegImm(i, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(i, j, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Greater, MicroOpBits::B32, top);
+    const auto failRef = builder.instructions().lastInstructionRef();
+    builder.emitOpBinaryRegImm(j, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
+    const auto backRef = builder.instructions().lastInstructionRef();
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopRotatePass>(builder));
+    const auto* fail = builder.instructions().ptr(failRef);
+    const auto* back = builder.instructions().ptr(backRef);
+    if (!fail || !back || fail->ops(builder.operands())[2].valueU64 != done.get())
+        return Result::Error;
+    const auto* backOps = back->ops(builder.operands());
+    if (backOps[0].cpuCond != MicroCond::LessOrEqual || backOps[2].valueU64 == top.get() ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegReg) != 3)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

@@ -438,6 +438,16 @@ namespace InstructionCombine
             claimed.insert(ref.get());
         return true;
     }
+
+    bool Context::claimLaneRewrite(MicroInstrRef rewrittenRef, MicroInstrRef sourceDef)
+    {
+        if (!sourceDef.isValid() || laneSourcePins.contains(sourceDef.get()))
+            return claimAll({rewrittenRef});
+        if (!claimAll({rewrittenRef, sourceDef}))
+            return false;
+        laneSourcePins.insert(sourceDef.get());
+        return true;
+    }
 }
 
 SWC_END_NAMESPACE();

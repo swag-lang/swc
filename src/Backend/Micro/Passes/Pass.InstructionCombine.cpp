@@ -104,6 +104,12 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryFoldIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::CmpMemImm, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::CmpMemReg, tryFoldIndexedAddressIntoCompare);
+        r.add(MicroInstrOpcode::LoadAddrAmcRegMem, tryFoldIndexedAddressIntoAccesses);
+        r.add(MicroInstrOpcode::LoadRegMem, tryFoldMergedIndexedAddressIntoAccess);
+        r.add(MicroInstrOpcode::LoadMemReg, tryFoldMergedIndexedAddressIntoAccess);
+        r.add(MicroInstrOpcode::LoadAmcRegMem, trySplitBoundedIndexSum);
+        r.add(MicroInstrOpcode::OpBinaryRegAmcMem, trySplitBoundedIndexSum);
+        r.add(MicroInstrOpcode::OpBinaryRegImm, trySplitWideLoopImmediate);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryCommuteFloatConstantLhs);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryPackLaneTrees);
         r.add(MicroInstrOpcode::LoadRegMem, tryLoadDirectlyIntoFloat);
@@ -156,6 +162,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
+        r.add(MicroInstrOpcode::CmpRegImm, tryNormalizeSingleBitMaskCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardMergedBooleanRetest);
@@ -280,6 +287,7 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
     // Every fact below describes one function and is reset before scanning it.
     thread_local Context ctx;
     ctx.claimed.clear();
+    ctx.laneSourcePins.clear();
     ctx.actions.clear();
     ctx.relocated.clear();
     ctx.booleanMerges.clear();

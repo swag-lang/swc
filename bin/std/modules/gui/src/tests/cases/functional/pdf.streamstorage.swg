@@ -2,6 +2,50 @@
 
 using Core, Pixel, Pdf
 
+// Both independent Flate streams and mixed content streams form one program. A number at
+// the end of one stream is separated from the first number of the next by whitespace.
+#test
+{
+    const Parts: [3] string = ["q 1 0 0 rg 10 20", "30 40 re f Q q 0 0 1 rg 100", "20 30 40 re f Q"]
+    for mixed in [false, true]
+    {
+        var input: Array!{u8}
+        input.add(cast([..] const u8, "%PDF-1.7\n"))
+        addObject(ref input, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+        addObject(ref input, 2, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>")
+        addObject(ref input, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents [4 0 R 5 0 R 6 0 R] >>")
+
+        var zlib: Compress.ZLib
+        var raw:  Array!{u8}
+        for part, index in Parts
+        {
+            // Pad the stored blocks so the all-Flate case is large enough for parallel decoding.
+            raw.resize(mixed ? 0 : 64 * 1024)
+            raw.fill(cast(u8, ' '))
+            raw.add(cast([..] const u8, part))
+            let id = cast(u32, index + 4)
+            if mixed and index == 1
+            {
+                addStreamObject(ref input, id, "", raw.toSlice())
+            }
+            else
+            {
+                let bytes = expect zlib.compress(raw.toSlice(), .NoCompression)
+                addStreamObject(ref input, id, "/Filter /FlateDecode", bytes.toSlice())
+            }
+        }
+
+        input.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
+        let document = expect Document.decode(input.toSlice())
+        let items    = document.pages[0].items
+        Swag.require(items.count == 2)
+        Swag.require(items[0].paintBounds() == {10, 40, 30, 40})
+        Swag.require(items[0].fillColor.argb == Argb.Red)
+        Swag.require(items[1].paintBounds() == {100, 40, 30, 40})
+        Swag.require(items[1].fillColor.argb == Argb.Blue)
+    }
+}
+
 private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
 {
     var objects: Array!{u8}

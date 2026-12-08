@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroCompare.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
@@ -541,6 +542,58 @@ namespace InstructionCombine
         return true;
     }
 
+    bool isWideLoopImmediate(Context& ctx, MicroInstrRef ref, MicroOpBits opBits, uint64_t value)
+    {
+        return opBits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(value) && ctx.isInsideLoop(ref);
+    }
+
+    // An operation in a loop on a qword constant no instruction takes as an
+    // immediate reads it from a register: legalization would load it before
+    // the operation on every trip, after loop-invariant code motion has run,
+    // while a register load here is hoisted. An FNV-1a loop multiplies by its
+    // 64-bit prime held in a register, as gcc and clang emit it.
+    bool trySplitWideLoopImmediate(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref))
+            return false;
+        // OpBinaryRegImm: [dst, opBits, microOp, imm].
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops || !ops[0].reg.isVirtualInt() || ops[1].opBits != MicroOpBits::B64 || ops[3].hasWideImmediateValue())
+            return false;
+        switch (ops[2].microOp)
+        {
+            case MicroOp::Add:
+            case MicroOp::Subtract:
+            case MicroOp::And:
+            case MicroOp::Or:
+            case MicroOp::Xor:
+            case MicroOp::MultiplySigned:
+            case MicroOp::MultiplyUnsigned:
+                break;
+            default:
+                return false;
+        }
+        const uint64_t value = ops[3].valueU64;
+        if (!isWideLoopImmediate(ctx, ref, MicroOpBits::B64, value))
+            return false;
+        if (!ctx.ensureAvailableVirtualIntReg() || !ctx.claimAll({ref}))
+            return false;
+
+        const MicroReg    constant = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        MicroInstrOperand load[3]  = {};
+        load[0].reg                = constant;
+        load[1].opBits             = MicroOpBits::B64;
+        load[2]                    = ops[3];
+        MicroInstrOperand op[4]    = {};
+        op[0].reg                  = ops[0].reg;
+        op[1].reg                  = constant;
+        op[2].opBits               = MicroOpBits::B64;
+        op[3].microOp              = ops[2].microOp;
+        ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegImm, load);
+        ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, op);
+        return true;
+    }
+
     bool tryFoldConstBinaryRhs(Context& ctx, MicroInstrRef binRef, const MicroInstr& binInst)
     {
         if (ctx.isClaimed(binRef) || !ctx.ssa)
@@ -561,6 +614,10 @@ namespace InstructionCombine
 
         uint64_t rawImm = 0;
         if (!resolveIntConstant(rawImm, ctx, rhs, binRef, useReadBits(binInst, binOps, rhs)))
+            return false;
+        // In a loop, a qword constant no instruction encodes stays where
+        // trySplitWideLoopImmediate put it, for the loop to hoist.
+        if (isWideLoopImmediate(ctx, binRef, opBits, rawImm & getBitsMask(opBits)))
             return false;
 
         if (!ctx.claimAll({binRef}))

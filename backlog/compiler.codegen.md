@@ -397,15 +397,29 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
   close the lead with the measured rejection.
 
-### compiler.codegen.032 — Release builds with debug information fail in the pixel module
+### compiler.codegen.033 — Close the HEVC and H.264 decode-rate gap with FFmpeg
 
-- Evidence: on Linux with Release 1186, building any module that imports `pixel` with
-  `--build-cfg release --debug` stops with `misc_err_internal_codegen_failure`: "internal compiler
-  error while lowering 'ImageReader.clearRectangle': the pre-ra-optimization-loop still rewrites
-  it after 24 sweeps". The same build without `--debug` succeeds, so two pre-allocation passes
-  undo each other only when debug information is kept.
-- Next: reproduce with `swc.dm build --module bin/std/modules/pixel --build-cfg release --debug`,
-  log which passes report a change on each sweep of that function, and reduce it to a compiler
-  test.
-- Done when: the release-debug build of `pixel` succeeds and a compiler test covers the reduced
-  function.
+- Evidence: `tools/video-benchmark` decodes generated 1080p streams with one runtime worker.
+  Swag takes about 1.4 times FFmpeg's single-thread time on H.264 and 1.7 on HEVC. On the HEVC
+  stream Swag runs 9.4 billion instructions against FFmpeg's 7.1 under callgrind (1.3 times), so
+  roughly half of the time gap is lower throughput per instruction. Release builds carry no safety
+  checks. Weighted by executed instructions, 7.6% of the HEVC decode touches the stack frame
+  (4.4% loads, 3.2% stores), so frame traffic alone does not explain the gap; it is highest in
+  `filterFlaggedEdge` (18%), `filterLumaEdge` (17%), `residualCoding` and `applySaoBlock` (11%).
+  `residualCoding` is 17% of the instructions and calls 19 functions.
+- Evidence: callgrind's cache and branch simulation on the same HEVC stream gives similar branch
+  mispredictions (40.0 million against 36.4) and fewer data references than FFmpeg (2.41 billion
+  against 2.60), but twice the first-level write misses (46.6 million against 21.5) and 1.6 times
+  the total misses. The write misses sit in `combinePrediction` (6.8 million), `applySaoBlock`
+  (6.4), `memcpy` (4.5), `Frame.reducePlane` (4.4, plus 8.7 read misses), `fillBlocks`,
+  `storeMotion`, `startPicture` and `memset`: sixteen-bit working planes, their conversion to the
+  output planes, and whole-plane copies and clears. `inverseTransform` and `combinePrediction`
+  hold the most mispredictions (1.9 and 1.6 million).
+- Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
+  blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
+  directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
+  `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the
+  instruction-count gap function by function (`residualCoding` first). Measure instructions and
+  time with alternating passes after each change.
+- Done when: the Swag/FFmpeg single-thread ratio is repeatably below 1.2 on both streams with
+  decoded planes unchanged, or the remaining gap is attributed to named causes with evidence.

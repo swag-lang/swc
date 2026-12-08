@@ -1632,9 +1632,10 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsDiamondWithSharedArmLabel)
 }
 SWC_TEST_END()
 
-// The jump arm reads the result before writing it: renaming would make it
-// read the other arm's value.
-SWC_TEST_BEGIN(BranchSimplify_KeepsDiamondWhenArmReadsResultFirst)
+// The jump arm reads the result before writing it. Its renamed register starts
+// as a copy of the result taken before the other arm runs, so the diamond
+// still becomes a select.
+SWC_TEST_BEGIN(BranchSimplify_ConvertsDiamondWhenArmReadsResultFirst)
 {
     const MicroReg vA = MicroReg::virtualIntReg(10);
     const MicroReg vB = MicroReg::virtualIntReg(11);
@@ -1648,9 +1649,9 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsDiamondWhenArmReadsResultFirst)
 
     SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
 
-    if (countConditionalJumps(builder) != 1)
+    if (countConditionalJumps(builder) != 0)
         return Result::Error;
-    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 0)
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 1)
         return Result::Error;
 
     return Result::Continue;

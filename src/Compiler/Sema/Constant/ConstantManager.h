@@ -77,7 +77,7 @@ public:
 
     static uint32_t runtimeBufferConstantCacheShard(TypeRef typeRef, const void* targetPtr, uint64_t count);
     ConstantRef     findRuntimeBufferConstant(uint32_t shardIndex, TypeRef typeRef, const void* targetPtr, uint64_t count) const;
-    ConstantRef     publishRuntimeBufferConstant(uint32_t shardIndex, TypeRef typeRef, const void* targetPtr, uint64_t count, ConstantRef cstRef);
+    ConstantRef     findOrAddRuntimeBufferConstant(uint32_t shardIndex, TypeRef typeRef, const void* targetPtr, uint64_t count, const std::function<ConstantRef()>& create);
 
     static uint32_t runtimeStringConstantCacheShard(TypeRef typeRef, std::string_view value);
     ConstantRef     findRuntimeStringConstant(uint32_t shardIndex, TypeRef typeRef, std::string_view value) const;

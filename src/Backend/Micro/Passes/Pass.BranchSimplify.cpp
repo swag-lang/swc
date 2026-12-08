@@ -6195,6 +6195,7 @@ namespace
         bool          sinkCompare = false;
         bool          twoResults  = false;
         bool          hoistArms   = false; // twoResults only: the arms move above flagsRef
+        bool          copyEntry   = false; // one result: the renamed jump arm starts from a copy of it
     };
 
     struct DiamondScan
@@ -6542,7 +6543,7 @@ namespace
         return true;
     }
 
-    bool qualifyDiamond(Diamond& diamond, const DiamondScan& scan, const bool allowTwoResults = false)
+    bool qualifyDiamond(Diamond& diamond, const DiamondScan& scan, const bool allowTwoResults = false, const bool allowEntryCopy = false)
     {
         MicroReg fallthroughResult;
         MicroReg jumpResult;
@@ -6570,31 +6571,32 @@ namespace
             diamond.moveBits = fallthroughBits == 64 || jumpBits == 64 ? MicroOpBits::B64 : MicroOpBits::B32;
         }
 
-        // The jump arm now runs after the fall-through arm. Its first touch of
-        // the result must be a write (the rename to D' then covers every
-        // occurrence), and it must not read anything the other arm wrote. Two
-        // results were already checked against each other.
+        // The jump arm now runs after the fall-through arm and must not read
+        // anything the other arm wrote. Its first touch of the result must be a
+        // write, so the rename to D' covers every occurrence; otherwise, when
+        // allowed, D' starts as a copy of D taken before the fall-through arm,
+        // as for a triangle: `x = odd ? 3 * x + 1 : x >> 1` reads x in both
+        // arms. Two results were already checked against each other.
+        if (!diamond.twoResults && armReadsRegisterLiveIn(diamond.jumpArm, scan, diamond.result))
+        {
+            if (!allowEntryCopy)
+                return false;
+            diamond.copyEntry = true;
+        }
+
         if (!diamond.twoResults && diamond.fallthroughArm.defs.size() <= 7)
         {
             SmallVector<MicroReg, 8> liveInChecks;
-            liveInChecks.push_back(diamond.result);
             for (const MicroReg def : diamond.fallthroughArm.defs)
             {
                 if (def != diamond.result && std::ranges::find(liveInChecks, def) == liveInChecks.end())
                     liveInChecks.push_back(def);
             }
-            if (liveInChecks.size() == 1)
-            {
-                if (armReadsRegisterLiveIn(diamond.jumpArm, scan, diamond.result))
-                    return false;
-            }
-            else if (armReadsAnyRegisterLiveIn(diamond.jumpArm, scan, liveInChecks))
+            if (!liveInChecks.empty() && armReadsAnyRegisterLiveIn(diamond.jumpArm, scan, liveInChecks))
                 return false;
         }
         else if (!diamond.twoResults)
         {
-            if (armReadsRegisterLiveIn(diamond.jumpArm, scan, diamond.result))
-                return false;
             for (const MicroReg def : diamond.fallthroughArm.defs)
             {
                 if (def != diamond.result && armReadsRegisterLiveIn(diamond.jumpArm, scan, def))
@@ -8180,7 +8182,7 @@ namespace
         if (!scan.ssa || !scan.ssa->isValid())
             return false;
 
-        std::erase_if(diamonds, [&scan](Diamond& diamond) { return !qualifyDiamond(diamond, scan, true); });
+        std::erase_if(diamonds, [&scan](Diamond& diamond) { return !qualifyDiamond(diamond, scan, true, true); });
         if (diamonds.empty())
             return false;
 
@@ -8229,6 +8231,14 @@ namespace
             }
             else
             {
+                if (diamond.copyEntry)
+                {
+                    MicroInstrOperand copyOps[3];
+                    copyOps[0].reg    = renamedResult;
+                    copyOps[1].reg    = diamond.result;
+                    copyOps[2].opBits = MicroOpBits::B64;
+                    storage.insertDerivedBefore(operands, diamond.fallthroughArm.refs.front(), MicroInstrOpcode::LoadRegReg, copyOps);
+                }
                 renameRegisterOperands(diamond.jumpArm.refs.span(), storage, operands, diamond.result, renamedResult);
             }
 

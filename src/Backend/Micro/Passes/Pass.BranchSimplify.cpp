@@ -84,8 +84,10 @@ namespace
         bool                          hasConditionalJump  = false;
         bool                          hasImmediateCompare = false;
         bool                          hasRegisterCompare  = false;
-        bool                          hasSetCondition     = false;
-        bool                          hasIntegerClear     = false;
+        // A subtraction, which sets the flags of the compare of its operands.
+        bool hasSubtract     = false;
+        bool hasSetCondition = false;
+        bool hasIntegerClear = false;
 
         uint32_t ordinalOf(MicroInstrRef ref) const
         {
@@ -231,6 +233,7 @@ namespace
         outLayout.hasConditionalJump  = false;
         outLayout.hasImmediateCompare = false;
         outLayout.hasRegisterCompare  = false;
+        outLayout.hasSubtract         = false;
         outLayout.hasSetCondition     = false;
         outLayout.hasIntegerClear     = false;
 
@@ -263,6 +266,11 @@ namespace
                 outLayout.hasImmediateCompare = true;
             else if (it->op == MicroInstrOpcode::CmpRegReg)
                 outLayout.hasRegisterCompare = true;
+            else if (it->op == MicroInstrOpcode::OpBinaryRegReg || it->op == MicroInstrOpcode::OpBinaryRegImm)
+            {
+                const MicroInstrOperand* ops = it->ops(operands);
+                outLayout.hasSubtract |= ops && ops[it->op == MicroInstrOpcode::OpBinaryRegReg ? 3 : 2].microOp == MicroOp::Subtract;
+            }
             else if (it->op == MicroInstrOpcode::SetCondReg)
                 outLayout.hasSetCondition = true;
             else if (it->op == MicroInstrOpcode::ClearReg)
@@ -1246,6 +1254,53 @@ namespace
             {
                 decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = (testedOrders.orders & K_ORDER_EQUAL) != 0});
                 continue;
+            }
+
+            // A constant against a bounded value is ordered without a test: `U64.Max - v`
+            // never borrows, and `v >> 60` stays below 16.
+            if (other.isValid() && testedOrders.order != CompareOrder::Signed)
+            {
+                const auto constantOf = [&](const uint32_t id, uint64_t& out) {
+                    const MicroSsaState::ValueInfo* info = ssaState.valueInfo(id);
+                    const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                    if (!def || def->op != MicroInstrOpcode::LoadRegImm)
+                        return false;
+                    const MicroInstrOperand* defOps = def->ops(operands);
+                    if (defOps[1].opBits != bits || defOps[2].hasWideImmediateValue())
+                        return false;
+                    out = defOps[2].valueU64 & getBitsMask(bits);
+                    return true;
+                };
+
+                uint8_t  knownOrders = 0;
+                uint64_t constant    = 0;
+                if (constantOf(valueId, constant))
+                {
+                    const uint64_t bound = upperBound(otherValueId, bits);
+                    if (bound < constant)
+                        knownOrders = K_ORDER_GREATER;
+                    else if (bound == constant)
+                        knownOrders = K_ORDER_GREATER | K_ORDER_EQUAL;
+                }
+                else if (constantOf(otherValueId, constant))
+                {
+                    const uint64_t bound = upperBound(valueId, bits);
+                    if (bound < constant)
+                        knownOrders = K_ORDER_LESS;
+                    else if (bound == constant)
+                        knownOrders = K_ORDER_LESS | K_ORDER_EQUAL;
+                }
+
+                if (knownOrders && !(knownOrders & ~testedOrders.orders))
+                {
+                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = true});
+                    continue;
+                }
+                if (knownOrders && !(knownOrders & testedOrders.orders))
+                {
+                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = false});
+                    continue;
+                }
             }
 
             // A test against a constant can also be read on the values the tested one was
@@ -9192,12 +9247,13 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
 
     // The pre-RA loop provides shared SSA. Construct a fallback only when this
     // pass runs standalone, instead of initializing its many buffers every run.
-    // Branch-value folds need SSA only when a conditional branch has a compare
-    // or clear that can produce its flags.
+    // Branch-value folds need SSA only when a conditional branch has a compare,
+    // a subtraction or a clear that can produce its flags.
     std::optional<MicroSsaState> localSsaState;
     MicroSsaState&               ssaScratch       = context.ssaState ? *context.ssaState : localSsaState.emplace();
     const bool                   hasSsaBranchWork = hasConditionalJump &&
-                                  (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare || scanCache.scan.layout.hasIntegerClear);
+                                  (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare || scanCache.scan.layout.hasIntegerClear ||
+                                   scanCache.scan.layout.hasSubtract);
     const MicroSsaState* ssaState = hasSsaBranchWork ? MicroSsaState::ensureFor(context, ssaScratch) : nullptr;
 
     SWC_ASSERT(context.ssaValueScratch != nullptr);
@@ -9228,9 +9284,10 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
         rewrote(foldKnownBranches(storage, operands, *ssaState, knownValues, knownFlags, scanCache.scan.layout, context.builder));
     // The SSA snapshot describes the code before any fold above.
     // Implied branch facts come only from compares of a register against an
-    // immediate or another register. Avoid building its label maps for a
-    // branchy function without one.
-    if (!changed && hasConditionalJump && (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare) && ssaState && ssaState->isValid())
+    // immediate or another register, or from a subtraction. Avoid building its
+    // label maps for a branchy function without one.
+    if (!changed && hasConditionalJump && (scanCache.scan.layout.hasImmediateCompare || scanCache.scan.layout.hasRegisterCompare || scanCache.scan.layout.hasSubtract) &&
+        ssaState && ssaState->isValid())
         rewrote(foldImpliedBranches(storage, operands, *ssaState, scanCache.scan.layout, CallConv::get(context.callConvKind).stackPointer));
 
     if (changed && context.builder)

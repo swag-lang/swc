@@ -425,3 +425,30 @@ func unprovenShiftIndex(value: u8)->u8
     Swag.require(unprovenShiftIndex(0x40) == 56)
 }
 
+// Nothing exceeds the largest value: the room left below it cannot borrow.
+#[Swag.Proven(.Overflow)]
+func provenRoomBelowMax(value: u64)->u64
+{
+    return Swag.U64.Max - value
+}
+
+// A byte stays below 0x100: subtracting it from 0x100 cannot borrow.
+#[Swag.Proven(.Overflow)]
+func provenRoomAboveByte(value: u8)->u64
+{
+    return 0x100 - cast(u64, value)
+}
+
+// Any value above 1000 borrows.
+#[Swag.Proven(.Overflow)]
+func unprovenRoomBelowConstant(value: u64)->u64
+{
+    return 1000 - value     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(provenRoomBelowMax(1) == Swag.U64.Max - 1)
+    Swag.require(provenRoomAboveByte(0xFF) == 1)
+    Swag.require(unprovenRoomBelowConstant(10) == 990)
+}

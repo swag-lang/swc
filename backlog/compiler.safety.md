@@ -319,9 +319,10 @@ is the current scorecard.
 - Definition bounds: a value is also bounded by what defines it, with no test at all: a
   constant, a mask, a logical right shift, a zero extension or a condition flag, so
   `Hex[byte >> 4]` needs no check. A dword value read as a qword has a zero upper half, so a
-  dword test decides a qword check: `cast(u8, v)` after `v <= 0x7F`.
+  dword test decides a qword check: `cast(u8, v)` after `v <= 0x7F`. A constant compared
+  with a bounded value is ordered the same way, so `U64.Max - v` never borrows.
 - Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,226 and `overflow`
-  4,109 to 3,946 across the count, value and definition proofs (the end figure includes the
+  4,109 to 3,923 across the count, value and definition proofs (the end figure includes the
   master of 2026-12-08). A failed `Swag.assert` is not known to stop the program, so
   `Swag.assert(dest.count >= 4)` proves nothing of `dest[0]`; that is a language decision.
   The rest needs facts that survive a call: in a guarded build nearly every

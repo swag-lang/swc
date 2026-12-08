@@ -820,11 +820,11 @@ impl HtmlPainter
                 }
 
                 var degrees = angle.value
-                if lead.count >= angle.eat + 4 and lead[angle.eat to angle.eat + 4] == "turn"
+                if lead.count >= angle.eat + 4 and lead[angle.eat until angle.eat + 4] == "turn"
                 {
                     degrees *= 360
                 }
-                else if lead.count >= angle.eat + 3 and lead[angle.eat to angle.eat + 3] == "rad"
+                else if lead.count >= angle.eat + 3 and lead[angle.eat until angle.eat + 3] == "rad"
                 {
                     degrees *= 57.29578
                 }

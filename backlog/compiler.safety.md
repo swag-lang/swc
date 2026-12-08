@@ -418,6 +418,16 @@ is the current scorecard.
   bounded by another variable's trip count (`width += 1` while `current >>= 7`), an index
   that a caller keeps below a capacity, or a pointer a callee returns into a buffer
   (`cast(u64, next - bytes.buffer)`).
+- Missing facts, from the residual sites of `std/core` built `release-safe` (3,635 distinct
+  `overflow` and 1,118 distinct `bound-check` sources): about 300 `overflow` sites are
+  accumulations (`pos += n`, `.length += n`) whose operands nothing bounds, which only a wider
+  type, a stated limit or an explicit `wrapping` operation makes provable; about 110 are
+  `count - offset` in a loop (`while count - offset >= Step`, then `offset += Step`), which needs
+  the loop invariant `offset <= count`, a relation between two values that the value-keyed facts
+  cannot state. Of the `bound-check` sites, `crypto/rsa.swg` alone holds 112 behind
+  `context.limbCount`, a struct field that nothing bounds by type; a field that a constructor
+  checks once is the same fact language.design.067 asks the language to carry. Asserts are no help:
+  `Swag.assert(width <= 32)` is gone from `release` and so decides no later shift.
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not

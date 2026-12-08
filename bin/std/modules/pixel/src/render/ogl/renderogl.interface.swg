@@ -31,6 +31,18 @@ internal impl NativeRenderOgl
     mtd setCurrentContext(rc: OglContext) => expect .makeCurrent(rc)
 }
 
+internal impl RenderOgl
+{
+    mtd registerContext(ogl: OglContext, renderHandle: maybe *const void)->RenderContext
+    {
+        let storage = Memory.new!{OglContext}()
+        deref storage = ogl
+        .contextCount += 1
+        .contexts.add(storage)
+        return RenderContext{renderHandle, storage, ogl.width, ogl.height}
+    }
+}
+
 impl IRenderer for RenderOgl
 {
     mtd const impl needsNativeWindow()->bool => not .offscreen
@@ -62,11 +74,7 @@ impl IRenderer for RenderOgl
             ogl.ownsRC     = false
         }
 
-        let storage = Memory.new!{OglContext}()
-        deref storage = ogl
-        .contextCount += 1
-        .contexts.add(storage)
-        return RenderContext{renderHandle, storage, width, height}
+        return .registerContext(ogl, renderHandle)
     }
 
     mtd impl deleteContext(context: *RenderContext)
@@ -86,12 +94,20 @@ impl IRenderer for RenderOgl
             break
         }
 
-        if not .contextCount and not .deviceLost
+        if not .contextCount and .exportGeneration.tag and not .exportGeneration.isCurrent()
+        {
+            .forgetDeviceResources()
+        }
+        else if not .contextCount and not .deviceLost
         {
             .native.setCurrentContext(deref ogl)
             .releaseTextureSamplers()
             .releaseFontTextures()
             .releaseClipMasks()
+            if .exportGeneration.tag
+            {
+                .releasePeerResources()
+            }
 
             // The last native context is about to go away. Planar chroma names belong to it,
             // and a later context may reuse those names for unrelated textures.
@@ -109,6 +125,7 @@ impl IRenderer for RenderOgl
             .nativeContext = null
             .deviceLost    = false
             .generation.release()
+            .exportGeneration = {}
         }
 
         deref context = {}

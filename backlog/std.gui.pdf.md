@@ -48,11 +48,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 928 to 14 ms for the first fitted image and from 648 to 15 ms at an uncached zoom.
   Complete images took 1.65 s and 1.41 s respectively, up from 1.41 s and 1.00 s.
   The fitted, enlarged, fitted-return, and enlarged-return captures matched byte for byte.
+- The Windows worker now reuses a context that shares textures with the window. It crops the
+  fitted image on the GPU and hands the fitted and tiled textures to the window after a fence.
+  Five alternating Wuppertal runs at the same size put the median time to the first complete
+  image at 1.245 s, down from 1.340 s, and the uncached zoom at 1.133 s, down from 1.216 s.
+  The median longest window-thread turn went from 9.3 to 16.2 ms at startup and from 14.8 to
+  7.9 ms at the uncached zoom. All four settled captures still matched byte for byte.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting. Measure sharing completed textures across OpenGL contexts to remove the worker
-  readback and subsequent upload. Publish individual visible tile results as they become
-  available and keep the previous tiles until replacements are ready.
+  waiting. Publish individual visible tile results as they become available and keep the
+  previous tiles until replacements are ready.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
   never waits for a page. A maximized view of a dense vector page keeps processing

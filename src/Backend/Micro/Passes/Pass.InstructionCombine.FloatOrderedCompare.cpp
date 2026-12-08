@@ -185,6 +185,92 @@ namespace InstructionCombine
         ctx.emitErase(ref);
         return true;
     }
+
+    // A float compared with itself is unordered exactly when it is a NaN, and
+    // equal otherwise, so `x != x` - the NaN test, which the front end builds
+    // as "not equal or unordered" - is the parity flag alone:
+    //
+    //     cmp   x, x               cmp   x, x
+    //     setne X                  setp  X
+    //     zext  X            ->    zext  X
+    //     setp  Y                  (Y's chain left for DCE)
+    //     zext  Y
+    //     or    X, Y
+    //
+    // When the `or` writes Y instead, Y already holds the answer and only the
+    // `or` goes. A branch on the result then tests parity once.
+    bool tryFoldSelfUnorderedTest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref))
+            return false;
+
+        const MicroInstrOperand* orOps = inst.ops(*ctx.operands);
+        if (!orOps || orOps[3].microOp != MicroOp::Or || orOps[2].opBits != MicroOpBits::B32)
+            return false;
+
+        const MicroStorage&        storage  = *ctx.storage;
+        const MicroOperandStorage& operands = *ctx.operands;
+
+        const MicroReg dstReg = orOps[0].reg;
+        const MicroReg srcReg = orOps[1].reg;
+        if (!dstReg.isVirtual() || !srcReg.isVirtual() || dstReg == srcReg)
+            return false;
+
+        // The two widened conditions, nearest first; either register may hold either.
+        MicroCond     lateCond = MicroCond::Equal;
+        MicroInstrRef lateSetRef;
+        MicroReg      lateReg = srcReg;
+        if (!matchWidenedSetCond(storage, operands, ref, dstReg, srcReg, lateReg, lateCond, lateSetRef))
+        {
+            lateReg = dstReg;
+            if (!matchWidenedSetCond(storage, operands, ref, dstReg, srcReg, lateReg, lateCond, lateSetRef))
+                return false;
+        }
+
+        const MicroReg earlyReg  = lateReg == srcReg ? dstReg : srcReg;
+        MicroCond      earlyCond = MicroCond::Equal;
+        MicroInstrRef  earlySetRef;
+        if (!matchWidenedSetCond(storage, operands, lateSetRef, dstReg, srcReg, earlyReg, earlyCond, earlySetRef))
+            return false;
+
+        const bool earlyIsParity = earlyCond == MicroCond::Parity && lateCond == MicroCond::NotEqual;
+        const bool lateIsParity  = lateCond == MicroCond::Parity && earlyCond == MicroCond::NotEqual;
+        if (!earlyIsParity && !lateIsParity)
+            return false;
+        const MicroReg      parityReg    = earlyIsParity ? earlyReg : lateReg;
+        const MicroInstrRef notEqualRef  = earlyIsParity ? lateSetRef : earlySetRef;
+
+        // ... cmp x, x
+        MicroInstrRef     cmpRef  = MicroInstrRef::invalid();
+        const MicroInstr* cmpInst = previousChainStep(storage, operands, earlySetRef, dstReg, srcReg, cmpRef);
+        if (!cmpInst || cmpInst->op != MicroInstrOpcode::CmpRegReg)
+            return false;
+        const MicroInstrOperand* cmpOps = cmpInst->ops(operands);
+        if (!cmpOps || !cmpOps[0].reg.isAnyFloat() || cmpOps[0].reg != cmpOps[1].reg)
+            return false;
+
+        // Dropping the `or` drops a flags definition, so nothing may read the
+        // flags it leaves.
+        if (!MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(storage, operands, ref) && !ctx.areCpuFlagsDeadAfter(ref))
+            return false;
+
+        if (parityReg == dstReg)
+        {
+            if (!ctx.claimAll({ref}))
+                return false;
+            ctx.emitErase(ref);
+            return true;
+        }
+
+        if (!ctx.claimAll({ref, notEqualRef}))
+            return false;
+        MicroInstrOperand setNewOps[2];
+        setNewOps[0].reg     = dstReg;
+        setNewOps[1].cpuCond = MicroCond::Parity;
+        ctx.emitRewrite(notEqualRef, MicroInstrOpcode::SetCondReg, setNewOps);
+        ctx.emitErase(ref);
+        return true;
+    }
 }
 
 SWC_END_NAMESPACE();

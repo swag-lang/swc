@@ -8886,7 +8886,7 @@ namespace
             const MicroOpBits bits = copyOps[2].opBits;
             if (bits != MicroOpBits::B64 && bits != MicroOpBits::B32)
                 return false;
-            if (!temp.isVirtualInt() || !acc.isVirtualInt() || temp == acc || addOps[0].reg != temp || addOps[1].opBits != bits || addOps[2].microOp != MicroOp::Add ||
+            if (!temp.isVirtualInt() || !acc.isVirtualInt() || temp == acc || addOps[0].reg != temp || addOps[1].opBits != bits || (addOps[2].microOp != MicroOp::Add && addOps[2].microOp != MicroOp::Subtract) ||
                 addOps[3].hasWideImmediateValue() || addOps[3].valueU64 != 1 || backOps[0].reg != acc || backOps[1].reg != temp || backOps[2].opBits != bits)
                 return false;
             if (lblOps[0].valueU64 != jumpOps[2].valueU64 || labelUses[jumpOps[2].valueU64] != 1)
@@ -8905,7 +8905,7 @@ namespace
             addRegOps[0].reg     = acc;
             addRegOps[1].reg     = temp;
             addRegOps[2].opBits  = bits;
-            addRegOps[3].microOp = MicroOp::Add;
+            addRegOps[3].microOp = addOps[2].microOp;
             storage.insertDerivedBefore(operands, order[i], MicroInstrOpcode::OpBinaryRegReg, addRegOps);
             for (size_t k = i; k < i + 6; ++k)
                 storage.erase(order[k]);
@@ -8923,7 +8923,8 @@ namespace
             const MicroInstrOperand* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps || (jumpOps[0].cpuCond != MicroCond::Equal && jumpOps[0].cpuCond != MicroCond::NotEqual))
                 continue;
-            // The one-armed form, `if b { x += 1 }`, adds the byte:
+            // The one-armed form, `if b { x += 1 }`, adds the byte, and
+            // `if b { x -= 1 }` subtracts it:
             //
             //     cmp  B, 0 ; je .L
             //     T = X ; T += 1 ; X = T              T = zext B ; X += T

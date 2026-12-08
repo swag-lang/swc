@@ -43,10 +43,26 @@ func countEither(text: [..] const u8)->u32
     return acc
 }
 
+#[Swag.Optimize(true), Swag.NoInline]
+func countDown(text: [..] const u8)->s64
+{
+    var acc = 0_s64
+    for i in text.count
+    {
+        let c = text[i]
+        if c == '\r' or c == '\t'
+        {
+            acc -= 1
+        }
+    }
+    return acc
+}
+
 #test
 {
     let text: [..] const u8 = "a\r\nb\n\r\rc\r\n\n x\t\r"
     Swag.require(countValue(text) == 6)
     Swag.require(countBranch(text) == 6)
     Swag.require(countEither(text) == 2)
+    Swag.require(countDown(text) == -6)
 }

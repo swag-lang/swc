@@ -181,7 +181,7 @@ SWC_TEST_BEGIN(BranchSimplify_ThreadsJumpThroughEmptyBlock)
 }
 SWC_TEST_END()
 
-// `b ? 1 : 0` and `if b { x += 1 }` on a setcc byte take the byte itself;
+// `b ? 1 : 0`, `if b { x += 1 }` and `if b { x -= 1 }` on a setcc byte take the byte itself;
 // a byte that may hold another value is never taken as 0 or 1.
 SWC_TEST_BEGIN(BranchSimplify_SelectsBooleanByteForOneOrZero)
 {
@@ -191,7 +191,7 @@ SWC_TEST_BEGIN(BranchSimplify_SelectsBooleanByteForOneOrZero)
     constexpr MicroReg pick  = MicroReg::virtualIntReg(4);
     constexpr MicroReg acc   = MicroReg::virtualIntReg(5);
     constexpr MicroReg temp  = MicroReg::virtualIntReg(6);
-    for (const bool increment : {false, true})
+    for (const MicroOp step : {MicroOp::Move, MicroOp::Add, MicroOp::Subtract})
     {
         for (const bool boolean : {true, false})
         {
@@ -211,10 +211,10 @@ SWC_TEST_BEGIN(BranchSimplify_SelectsBooleanByteForOneOrZero)
             }
             builder.emitCmpRegImm(flag, ApInt(0, 64), MicroOpBits::B8);
             builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
-            if (increment)
+            if (step != MicroOp::Move)
             {
                 builder.emitLoadRegReg(temp, acc, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(temp, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+                builder.emitOpBinaryRegImm(temp, ApInt(1, 64), step, MicroOpBits::B64);
                 builder.emitLoadRegReg(acc, temp, MicroOpBits::B64);
                 builder.placeLabel(skip);
             }

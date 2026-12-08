@@ -58,6 +58,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   under the pointer appears in 387 ms and the complete uncached zoom in 982 ms, compared with
   1.34 s and 1.35 s in five alternating Wuppertal runs. The median longest window-thread turn
   rose from 9.6 to 29.8 ms during the partial updates.
+- A Wuppertal trace attributed a 44.7 ms window turn to the timer that polled the shared
+  fences. The worker now publishes GPU-complete textures, and the window only reads the
+  completed count. Presenting the layered Windows bitmap can still dominate a turn.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
   waiting. The Windows worker already publishes individual visible tiles, starting under the

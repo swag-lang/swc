@@ -25,7 +25,7 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: [..] const u16, mask
     for sample in samples
     {
         raw.add(cast(u8, sample >> 8))
-        raw.add(cast(u8, sample))
+        raw.add(cast(u8, sample & 0xFF))
     }
 
     var zlib:    Compress.ZLib

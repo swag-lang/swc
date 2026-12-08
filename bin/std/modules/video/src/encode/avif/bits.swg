@@ -64,10 +64,10 @@ impl SymbolWriter
             let chunk = value >> keep
             let words: [5] u16 = [
                 cast(u16, chunk >> 32),
-                cast(u16, chunk >> 24) & 255,
-                cast(u16, chunk >> 16) & 255,
-                cast(u16, chunk >> 8) & 255,
-                cast(u16, chunk) & 255]
+                cast(u16, (chunk >> 24) & 255),
+                cast(u16, (chunk >> 16) & 255),
+                cast(u16, (chunk >> 8) & 255),
+                cast(u16, chunk & 255)]
             .pending.add(words[0 until 5])
             value &= (1_u64 << keep) - 1
             bits  -= 40

@@ -279,47 +279,79 @@ func atomicStore(addr: *u64, value: u64)
 {
     // Element-wise minimum and maximum.
     func min(value1, value2: #simd [16] u8)->#simd [16] u8
+    func min(value1, value2: #simd [32] u8)->#simd [32] u8
     func min(value1, value2: #simd [16] s8)->#simd [16] s8
+    func min(value1, value2: #simd [32] s8)->#simd [32] s8
     func min(value1, value2: #simd [8] u16)->#simd [8] u16
+    func min(value1, value2: #simd [16] u16)->#simd [16] u16
     func min(value1, value2: #simd [8] s16)->#simd [8] s16
+    func min(value1, value2: #simd [16] s16)->#simd [16] s16
     func min(value1, value2: #simd [4] u32)->#simd [4] u32
+    func min(value1, value2: #simd [8] u32)->#simd [8] u32
     func min(value1, value2: #simd [4] s32)->#simd [4] s32
+    func min(value1, value2: #simd [8] s32)->#simd [8] s32
     func min(value1, value2: #simd [2] u64)->#simd [2] u64
+    func min(value1, value2: #simd [4] u64)->#simd [4] u64
     func min(value1, value2: #simd [2] s64)->#simd [2] s64
+    func min(value1, value2: #simd [4] s64)->#simd [4] s64
     func min(value1, value2: #simd [4] f32)->#simd [4] f32
+    func min(value1, value2: #simd [8] f32)->#simd [8] f32
     func min(value1, value2: #simd [2] f64)->#simd [2] f64
+    func min(value1, value2: #simd [4] f64)->#simd [4] f64
     func max(value1, value2: #simd [16] u8)->#simd [16] u8
+    func max(value1, value2: #simd [32] u8)->#simd [32] u8
     func max(value1, value2: #simd [16] s8)->#simd [16] s8
+    func max(value1, value2: #simd [32] s8)->#simd [32] s8
     func max(value1, value2: #simd [8] u16)->#simd [8] u16
+    func max(value1, value2: #simd [16] u16)->#simd [16] u16
     func max(value1, value2: #simd [8] s16)->#simd [8] s16
+    func max(value1, value2: #simd [16] s16)->#simd [16] s16
     func max(value1, value2: #simd [4] u32)->#simd [4] u32
+    func max(value1, value2: #simd [8] u32)->#simd [8] u32
     func max(value1, value2: #simd [4] s32)->#simd [4] s32
+    func max(value1, value2: #simd [8] s32)->#simd [8] s32
     func max(value1, value2: #simd [2] u64)->#simd [2] u64
+    func max(value1, value2: #simd [4] u64)->#simd [4] u64
     func max(value1, value2: #simd [2] s64)->#simd [2] s64
+    func max(value1, value2: #simd [4] s64)->#simd [4] s64
     func max(value1, value2: #simd [4] f32)->#simd [4] f32
+    func max(value1, value2: #simd [8] f32)->#simd [8] f32
     func max(value1, value2: #simd [2] f64)->#simd [2] f64
+    func max(value1, value2: #simd [4] f64)->#simd [4] f64
 
     // Element-wise absolute value and square root. A float lane clears its sign
     // bit, so a NaN stays that NaN and a negative zero becomes a positive one.
     func abs(value: #simd [16] s8)->#simd [16] s8
+    func abs(value: #simd [32] s8)->#simd [32] s8
     func abs(value: #simd [8] s16)->#simd [8] s16
+    func abs(value: #simd [16] s16)->#simd [16] s16
     func abs(value: #simd [4] s32)->#simd [4] s32
+    func abs(value: #simd [8] s32)->#simd [8] s32
     func abs(value: #simd [2] s64)->#simd [2] s64
+    func abs(value: #simd [4] s64)->#simd [4] s64
     func abs(value: #simd [4] f32)->#simd [4] f32
+    func abs(value: #simd [8] f32)->#simd [8] f32
     func abs(value: #simd [2] f64)->#simd [2] f64
+    func abs(value: #simd [4] f64)->#simd [4] f64
     func sqrt(value: #simd [4] f32)->#simd [4] f32
+    func sqrt(value: #simd [8] f32)->#simd [8] f32
     func sqrt(value: #simd [2] f64)->#simd [2] f64
+    func sqrt(value: #simd [4] f64)->#simd [4] f64
 
     // Element-wise bit rotation. Every lane rotates by 'num' taken modulo the
     // lane width, exactly like the scalar forms.
     func rol(value: #simd [16] u8, num: u8)->#simd [16] u8
+    func rol(value: #simd [32] u8, num: u8)->#simd [32] u8
     func rol(value: #simd [8] u16, num: u8)->#simd [8] u16
+    func rol(value: #simd [16] u16, num: u8)->#simd [16] u16
     func rol(value: #simd [4] u32, num: u8)->#simd [4] u32
     func rol(value: #simd [8] u32, num: u8)->#simd [8] u32
     func rol(value: #simd [2] u64, num: u8)->#simd [2] u64
     func rol(value: #simd [4] u64, num: u8)->#simd [4] u64
     func ror(value: #simd [16] u8, num: u8)->#simd [16] u8
+    func ror(value: #simd [32] u8, num: u8)->#simd [32] u8
     func ror(value: #simd [8] u16, num: u8)->#simd [8] u16
+    func ror(value: #simd [16] u16, num: u8)->#simd [16] u16
     func ror(value: #simd [4] u32, num: u8)->#simd [4] u32
     func ror(value: #simd [8] u32, num: u8)->#simd [8] u32
     func ror(value: #simd [2] u64, num: u8)->#simd [2] u64
@@ -337,37 +369,60 @@ func atomicStore(addr: *u64, value: u64)
     // Element-wise bit counts, each lane answering what the scalar form answers
     // for one value of that width.
     func countOnes(value: #simd [16] u8)->#simd [16] u8
+    func countOnes(value: #simd [32] u8)->#simd [32] u8
     func countOnes(value: #simd [8] u16)->#simd [8] u16
+    func countOnes(value: #simd [16] u16)->#simd [16] u16
     func countOnes(value: #simd [4] u32)->#simd [4] u32
+    func countOnes(value: #simd [8] u32)->#simd [8] u32
     func countOnes(value: #simd [2] u64)->#simd [2] u64
+    func countOnes(value: #simd [4] u64)->#simd [4] u64
     func trailingZeros(value: #simd [16] u8)->#simd [16] u8
+    func trailingZeros(value: #simd [32] u8)->#simd [32] u8
     func trailingZeros(value: #simd [8] u16)->#simd [8] u16
+    func trailingZeros(value: #simd [16] u16)->#simd [16] u16
     func trailingZeros(value: #simd [4] u32)->#simd [4] u32
+    func trailingZeros(value: #simd [8] u32)->#simd [8] u32
     func trailingZeros(value: #simd [2] u64)->#simd [2] u64
+    func trailingZeros(value: #simd [4] u64)->#simd [4] u64
     func leadingZeros(value: #simd [16] u8)->#simd [16] u8
+    func leadingZeros(value: #simd [32] u8)->#simd [32] u8
     func leadingZeros(value: #simd [8] u16)->#simd [8] u16
+    func leadingZeros(value: #simd [16] u16)->#simd [16] u16
     func leadingZeros(value: #simd [4] u32)->#simd [4] u32
+    func leadingZeros(value: #simd [8] u32)->#simd [8] u32
     func leadingZeros(value: #simd [2] u64)->#simd [2] u64
+    func leadingZeros(value: #simd [4] u64)->#simd [4] u64
 
     // Element-wise byte reversal inside every lane.
     func byteSwap(value: #simd [8] u16)->#simd [8] u16
+    func byteSwap(value: #simd [16] u16)->#simd [16] u16
     func byteSwap(value: #simd [4] u32)->#simd [4] u32
+    func byteSwap(value: #simd [8] u32)->#simd [8] u32
     func byteSwap(value: #simd [2] u64)->#simd [2] u64
+    func byteSwap(value: #simd [4] u64)->#simd [4] u64
 
     // Element-wise '(val1 * val2) + val3'.
     //
     // Each lane rounds its product to the element type before the addition, even when
     // the build enables floating-point contraction.
     func mulAdd(val1, val2, val3: #simd [4] f32)->#simd [4] f32
+    func mulAdd(val1, val2, val3: #simd [8] f32)->#simd [8] f32
     func mulAdd(val1, val2, val3: #simd [2] f64)->#simd [2] f64
+    func mulAdd(val1, val2, val3: #simd [4] f64)->#simd [4] f64
 
     // Element-wise float rounding. There is no packed round-away-from-zero.
     func floor(value: #simd [4] f32)->#simd [4] f32
+    func floor(value: #simd [8] f32)->#simd [8] f32
     func floor(value: #simd [2] f64)->#simd [2] f64
+    func floor(value: #simd [4] f64)->#simd [4] f64
     func ceil(value: #simd [4] f32)->#simd [4] f32
+    func ceil(value: #simd [8] f32)->#simd [8] f32
     func ceil(value: #simd [2] f64)->#simd [2] f64
+    func ceil(value: #simd [4] f64)->#simd [4] f64
     func trunc(value: #simd [4] f32)->#simd [4] f32
+    func trunc(value: #simd [8] f32)->#simd [8] f32
     func trunc(value: #simd [2] f64)->#simd [2] f64
+    func trunc(value: #simd [4] f64)->#simd [4] f64
 
     // Broadcast: every lane of the result takes the value of the scalar.
     //
@@ -383,52 +438,131 @@ func atomicStore(addr: *u64, value: u64)
     func vecSplat(value: f32)->#simd [4] f32
     func vecSplat(value: f64)->#simd [2] f64
 
+    // Wide broadcast: the same fill into a 32-byte vector, twice as many lanes.
+    func vecSplatWide(value: u8)->#simd [32] u8
+    func vecSplatWide(value: s8)->#simd [32] s8
+    func vecSplatWide(value: u16)->#simd [16] u16
+    func vecSplatWide(value: s16)->#simd [16] s16
+    func vecSplatWide(value: u32)->#simd [8] u32
+    func vecSplatWide(value: s32)->#simd [8] s32
+    func vecSplatWide(value: u64)->#simd [4] u64
+    func vecSplatWide(value: s64)->#simd [4] s64
+    func vecSplatWide(value: f32)->#simd [8] f32
+    func vecSplatWide(value: f64)->#simd [4] f64
+
+    // Halves: the low or high sixteen bytes of a 32-byte vector, and the 32-byte vector
+    // whose low half is the first argument and whose high half is the second.
+    func vecHalfLo(value: #simd [32] u8)->#simd [16] u8
+    func vecHalfLo(value: #simd [32] s8)->#simd [16] s8
+    func vecHalfLo(value: #simd [16] u16)->#simd [8] u16
+    func vecHalfLo(value: #simd [16] s16)->#simd [8] s16
+    func vecHalfLo(value: #simd [8] u32)->#simd [4] u32
+    func vecHalfLo(value: #simd [8] s32)->#simd [4] s32
+    func vecHalfLo(value: #simd [4] u64)->#simd [2] u64
+    func vecHalfLo(value: #simd [4] s64)->#simd [2] s64
+    func vecHalfLo(value: #simd [8] f32)->#simd [4] f32
+    func vecHalfLo(value: #simd [4] f64)->#simd [2] f64
+    func vecHalfHi(value: #simd [32] u8)->#simd [16] u8
+    func vecHalfHi(value: #simd [32] s8)->#simd [16] s8
+    func vecHalfHi(value: #simd [16] u16)->#simd [8] u16
+    func vecHalfHi(value: #simd [16] s16)->#simd [8] s16
+    func vecHalfHi(value: #simd [8] u32)->#simd [4] u32
+    func vecHalfHi(value: #simd [8] s32)->#simd [4] s32
+    func vecHalfHi(value: #simd [4] u64)->#simd [2] u64
+    func vecHalfHi(value: #simd [4] s64)->#simd [2] s64
+    func vecHalfHi(value: #simd [8] f32)->#simd [4] f32
+    func vecHalfHi(value: #simd [4] f64)->#simd [2] f64
+    func vecJoin(low, high: #simd [16] u8)->#simd [32] u8
+    func vecJoin(low, high: #simd [16] s8)->#simd [32] s8
+    func vecJoin(low, high: #simd [8] u16)->#simd [16] u16
+    func vecJoin(low, high: #simd [8] s16)->#simd [16] s16
+    func vecJoin(low, high: #simd [4] u32)->#simd [8] u32
+    func vecJoin(low, high: #simd [4] s32)->#simd [8] s32
+    func vecJoin(low, high: #simd [2] u64)->#simd [4] u64
+    func vecJoin(low, high: #simd [2] s64)->#simd [4] s64
+    func vecJoin(low, high: #simd [4] f32)->#simd [8] f32
+    func vecJoin(low, high: #simd [2] f64)->#simd [4] f64
+
     // Saturating addition and subtraction: results clamp to the lane range instead of wrapping.
     func vecSatAdd(value1, value2: #simd [16] u8)->#simd [16] u8
+    func vecSatAdd(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecSatAdd(value1, value2: #simd [16] s8)->#simd [16] s8
+    func vecSatAdd(value1, value2: #simd [32] s8)->#simd [32] s8
     func vecSatAdd(value1, value2: #simd [8] u16)->#simd [8] u16
+    func vecSatAdd(value1, value2: #simd [16] u16)->#simd [16] u16
     func vecSatAdd(value1, value2: #simd [8] s16)->#simd [8] s16
+    func vecSatAdd(value1, value2: #simd [16] s16)->#simd [16] s16
     func vecSatSub(value1, value2: #simd [16] u8)->#simd [16] u8
+    func vecSatSub(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecSatSub(value1, value2: #simd [16] s8)->#simd [16] s8
+    func vecSatSub(value1, value2: #simd [32] s8)->#simd [32] s8
     func vecSatSub(value1, value2: #simd [8] u16)->#simd [8] u16
+    func vecSatSub(value1, value2: #simd [16] u16)->#simd [16] u16
     func vecSatSub(value1, value2: #simd [8] s16)->#simd [8] s16
+    func vecSatSub(value1, value2: #simd [16] s16)->#simd [16] s16
 
     // Narrows and clamps the lanes of 'low' and 'high' to the destination range.
     //
     // Saturating narrowing packs: the lanes of 'low' land in the low half of the result and the lanes of
     // 'high' in the high half, each clamped to the destination range.
     func vecNarrowSatU(low, high: #simd [8] s16)->#simd [16] u8
+    func vecNarrowSatU(low, high: #simd [16] s16)->#simd [32] u8
     func vecNarrowSatU(low, high: #simd [4] s32)->#simd [8] u16
+    func vecNarrowSatU(low, high: #simd [8] s32)->#simd [16] u16
     func vecNarrowSatS(low, high: #simd [8] s16)->#simd [16] s8
+    func vecNarrowSatS(low, high: #simd [16] s16)->#simd [32] s8
     func vecNarrowSatS(low, high: #simd [4] s32)->#simd [8] s16
+    func vecNarrowSatS(low, high: #simd [8] s32)->#simd [16] s16
     func vecInterleaveLo(value1, value2: #simd [16] u8)->#simd [16] u8
+    func vecInterleaveLo(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecInterleaveLo(value1, value2: #simd [8] u16)->#simd [8] u16
+    func vecInterleaveLo(value1, value2: #simd [16] u16)->#simd [16] u16
     func vecInterleaveLo(value1, value2: #simd [4] u32)->#simd [4] u32
+    func vecInterleaveLo(value1, value2: #simd [8] u32)->#simd [8] u32
     func vecInterleaveLo(value1, value2: #simd [2] u64)->#simd [2] u64
+    func vecInterleaveLo(value1, value2: #simd [4] u64)->#simd [4] u64
     func vecInterleaveHi(value1, value2: #simd [16] u8)->#simd [16] u8
+    func vecInterleaveHi(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecInterleaveHi(value1, value2: #simd [8] u16)->#simd [8] u16
+    func vecInterleaveHi(value1, value2: #simd [16] u16)->#simd [16] u16
     func vecInterleaveHi(value1, value2: #simd [4] u32)->#simd [4] u32
+    func vecInterleaveHi(value1, value2: #simd [8] u32)->#simd [8] u32
     func vecInterleaveHi(value1, value2: #simd [2] u64)->#simd [2] u64
+    func vecInterleaveHi(value1, value2: #simd [4] u64)->#simd [4] u64
 
     // Widens the low or high half of the lanes to double their width.
     //
     // Unsigned lanes are zero-extended; signed lanes are sign-extended.
     func vecWidenLo(value: #simd [16] u8)->#simd [8] u16
+    func vecWidenLo(value: #simd [32] u8)->#simd [16] u16
     func vecWidenLo(value: #simd [16] s8)->#simd [8] s16
+    func vecWidenLo(value: #simd [32] s8)->#simd [16] s16
     func vecWidenLo(value: #simd [8] u16)->#simd [4] u32
+    func vecWidenLo(value: #simd [16] u16)->#simd [8] u32
     func vecWidenLo(value: #simd [8] s16)->#simd [4] s32
+    func vecWidenLo(value: #simd [16] s16)->#simd [8] s32
     func vecWidenLo(value: #simd [4] u32)->#simd [2] u64
+    func vecWidenLo(value: #simd [8] u32)->#simd [4] u64
     func vecWidenLo(value: #simd [4] s32)->#simd [2] s64
+    func vecWidenLo(value: #simd [8] s32)->#simd [4] s64
     func vecWidenHi(value: #simd [16] u8)->#simd [8] u16
+    func vecWidenHi(value: #simd [32] u8)->#simd [16] u16
     func vecWidenHi(value: #simd [16] s8)->#simd [8] s16
+    func vecWidenHi(value: #simd [32] s8)->#simd [16] s16
     func vecWidenHi(value: #simd [8] u16)->#simd [4] u32
+    func vecWidenHi(value: #simd [16] u16)->#simd [8] u32
     func vecWidenHi(value: #simd [8] s16)->#simd [4] s32
+    func vecWidenHi(value: #simd [16] s16)->#simd [8] s32
     func vecWidenHi(value: #simd [4] u32)->#simd [2] u64
+    func vecWidenHi(value: #simd [8] u32)->#simd [4] u64
     func vecWidenHi(value: #simd [4] s32)->#simd [2] s64
+    func vecWidenHi(value: #simd [8] s32)->#simd [4] s64
 
     // Rounding average: '(a + b + 1) >> 1' per lane, without overflow.
     func vecAvgRound(value1, value2: #simd [16] u8)->#simd [16] u8
+    func vecAvgRound(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecAvgRound(value1, value2: #simd [8] u16)->#simd [8] u16
+    func vecAvgRound(value1, value2: #simd [16] u16)->#simd [16] u16
 
     // Pairwise multiply-add: lanes multiply pairwise and adjacent products add into double-width lanes.
     //
@@ -597,13 +731,21 @@ func atomicStore(addr: *u64, value: u64)
     // product of both lane 'i' values, read as the lane type is signed or not. The two together are the whole
     // product, low lanes in 'Swag.vecInterleaveLo' and high lanes in 'Swag.vecInterleaveHi'.
     func vecMulHigh(value1, value2: #simd [16] u8)->#simd [16] u8
+    func vecMulHigh(value1, value2: #simd [32] u8)->#simd [32] u8
     func vecMulHigh(value1, value2: #simd [16] s8)->#simd [16] s8
+    func vecMulHigh(value1, value2: #simd [32] s8)->#simd [32] s8
     func vecMulHigh(value1, value2: #simd [8] u16)->#simd [8] u16
+    func vecMulHigh(value1, value2: #simd [16] u16)->#simd [16] u16
     func vecMulHigh(value1, value2: #simd [8] s16)->#simd [8] s16
+    func vecMulHigh(value1, value2: #simd [16] s16)->#simd [16] s16
     func vecMulHigh(value1, value2: #simd [4] u32)->#simd [4] u32
+    func vecMulHigh(value1, value2: #simd [8] u32)->#simd [8] u32
     func vecMulHigh(value1, value2: #simd [4] s32)->#simd [4] s32
+    func vecMulHigh(value1, value2: #simd [8] s32)->#simd [8] s32
     func vecMulHigh(value1, value2: #simd [2] u64)->#simd [2] u64
+    func vecMulHigh(value1, value2: #simd [4] u64)->#simd [4] u64
     func vecMulHigh(value1, value2: #simd [2] s64)->#simd [2] s64
+    func vecMulHigh(value1, value2: #simd [4] s64)->#simd [4] s64
 
     // Multiplies signed Q15 lanes and rounds the product back to Q15.
     //
@@ -618,6 +760,7 @@ func atomicStore(addr: *u64, value: u64)
     func vecSumAbsDiff(value1, value2: #simd [16] u8)->#simd [2] u64
     func vecSumAbsDiff(value1, value2: #simd [32] u8)->#simd [4] u64
     func vecSumAbsDiff(value1, value2: #simd [16] s8)->#simd [2] u64
+    func vecSumAbsDiff(value1, value2: #simd [32] s8)->#simd [4] u64
 
     // Horizontal reductions: every lane combines into one scalar of the lane type.
     //
@@ -625,71 +768,125 @@ func atomicStore(addr: *u64, value: u64)
     // index. Integer sums wrap, and the float minimum and maximum follow the element-wise 'Swag.min' and
     // 'Swag.max', which answer their second operand when either side is a NaN.
     func vecReduceAdd(value: #simd [16] u8)->u8
+    func vecReduceAdd(value: #simd [32] u8)->u8
     func vecReduceAdd(value: #simd [16] s8)->s8
+    func vecReduceAdd(value: #simd [32] s8)->s8
     func vecReduceAdd(value: #simd [8] u16)->u16
+    func vecReduceAdd(value: #simd [16] u16)->u16
     func vecReduceAdd(value: #simd [8] s16)->s16
+    func vecReduceAdd(value: #simd [16] s16)->s16
     func vecReduceAdd(value: #simd [4] u32)->u32
+    func vecReduceAdd(value: #simd [8] u32)->u32
     func vecReduceAdd(value: #simd [4] s32)->s32
     func vecReduceAdd(value: #simd [8] s32)->s32
     func vecReduceAdd(value: #simd [2] u64)->u64
     func vecReduceAdd(value: #simd [4] u64)->u64
     func vecReduceAdd(value: #simd [2] s64)->s64
+    func vecReduceAdd(value: #simd [4] s64)->s64
     func vecReduceAdd(value: #simd [4] f32)->f32
+    func vecReduceAdd(value: #simd [8] f32)->f32
     func vecReduceAdd(value: #simd [2] f64)->f64
+    func vecReduceAdd(value: #simd [4] f64)->f64
     func vecReduceMin(value: #simd [16] u8)->u8
+    func vecReduceMin(value: #simd [32] u8)->u8
     func vecReduceMin(value: #simd [16] s8)->s8
+    func vecReduceMin(value: #simd [32] s8)->s8
     func vecReduceMin(value: #simd [8] u16)->u16
+    func vecReduceMin(value: #simd [16] u16)->u16
     func vecReduceMin(value: #simd [8] s16)->s16
+    func vecReduceMin(value: #simd [16] s16)->s16
     func vecReduceMin(value: #simd [4] u32)->u32
+    func vecReduceMin(value: #simd [8] u32)->u32
     func vecReduceMin(value: #simd [4] s32)->s32
+    func vecReduceMin(value: #simd [8] s32)->s32
     func vecReduceMin(value: #simd [2] u64)->u64
+    func vecReduceMin(value: #simd [4] u64)->u64
     func vecReduceMin(value: #simd [2] s64)->s64
+    func vecReduceMin(value: #simd [4] s64)->s64
     func vecReduceMin(value: #simd [4] f32)->f32
+    func vecReduceMin(value: #simd [8] f32)->f32
     func vecReduceMin(value: #simd [2] f64)->f64
+    func vecReduceMin(value: #simd [4] f64)->f64
     func vecReduceMax(value: #simd [16] u8)->u8
+    func vecReduceMax(value: #simd [32] u8)->u8
     func vecReduceMax(value: #simd [16] s8)->s8
+    func vecReduceMax(value: #simd [32] s8)->s8
     func vecReduceMax(value: #simd [8] u16)->u16
+    func vecReduceMax(value: #simd [16] u16)->u16
     func vecReduceMax(value: #simd [8] s16)->s16
+    func vecReduceMax(value: #simd [16] s16)->s16
     func vecReduceMax(value: #simd [4] u32)->u32
+    func vecReduceMax(value: #simd [8] u32)->u32
     func vecReduceMax(value: #simd [4] s32)->s32
+    func vecReduceMax(value: #simd [8] s32)->s32
     func vecReduceMax(value: #simd [2] u64)->u64
+    func vecReduceMax(value: #simd [4] u64)->u64
     func vecReduceMax(value: #simd [2] s64)->s64
+    func vecReduceMax(value: #simd [4] s64)->s64
     func vecReduceMax(value: #simd [4] f32)->f32
+    func vecReduceMax(value: #simd [8] f32)->f32
     func vecReduceMax(value: #simd [2] f64)->f64
+    func vecReduceMax(value: #simd [4] f64)->f64
     func vecReduceAnd(value: #simd [16] u8)->u8
+    func vecReduceAnd(value: #simd [32] u8)->u8
     func vecReduceAnd(value: #simd [16] s8)->s8
+    func vecReduceAnd(value: #simd [32] s8)->s8
     func vecReduceAnd(value: #simd [8] u16)->u16
+    func vecReduceAnd(value: #simd [16] u16)->u16
     func vecReduceAnd(value: #simd [8] s16)->s16
+    func vecReduceAnd(value: #simd [16] s16)->s16
     func vecReduceAnd(value: #simd [4] u32)->u32
+    func vecReduceAnd(value: #simd [8] u32)->u32
     func vecReduceAnd(value: #simd [4] s32)->s32
+    func vecReduceAnd(value: #simd [8] s32)->s32
     func vecReduceAnd(value: #simd [2] u64)->u64
+    func vecReduceAnd(value: #simd [4] u64)->u64
     func vecReduceAnd(value: #simd [2] s64)->s64
+    func vecReduceAnd(value: #simd [4] s64)->s64
     func vecReduceOr(value: #simd [16] u8)->u8
+    func vecReduceOr(value: #simd [32] u8)->u8
     func vecReduceOr(value: #simd [16] s8)->s8
+    func vecReduceOr(value: #simd [32] s8)->s8
     func vecReduceOr(value: #simd [8] u16)->u16
+    func vecReduceOr(value: #simd [16] u16)->u16
     func vecReduceOr(value: #simd [8] s16)->s16
+    func vecReduceOr(value: #simd [16] s16)->s16
     func vecReduceOr(value: #simd [4] u32)->u32
+    func vecReduceOr(value: #simd [8] u32)->u32
     func vecReduceOr(value: #simd [4] s32)->s32
+    func vecReduceOr(value: #simd [8] s32)->s32
     func vecReduceOr(value: #simd [2] u64)->u64
+    func vecReduceOr(value: #simd [4] u64)->u64
     func vecReduceOr(value: #simd [2] s64)->s64
+    func vecReduceOr(value: #simd [4] s64)->s64
     func vecReduceXor(value: #simd [16] u8)->u8
+    func vecReduceXor(value: #simd [32] u8)->u8
     func vecReduceXor(value: #simd [16] s8)->s8
+    func vecReduceXor(value: #simd [32] s8)->s8
     func vecReduceXor(value: #simd [8] u16)->u16
+    func vecReduceXor(value: #simd [16] u16)->u16
     func vecReduceXor(value: #simd [8] s16)->s16
+    func vecReduceXor(value: #simd [16] s16)->s16
     func vecReduceXor(value: #simd [4] u32)->u32
+    func vecReduceXor(value: #simd [8] u32)->u32
     func vecReduceXor(value: #simd [4] s32)->s32
+    func vecReduceXor(value: #simd [8] s32)->s32
     func vecReduceXor(value: #simd [2] u64)->u64
+    func vecReduceXor(value: #simd [4] u64)->u64
     func vecReduceXor(value: #simd [2] s64)->s64
+    func vecReduceXor(value: #simd [4] s64)->s64
 
     // Converts float lanes to signed 32-bit integers by truncating toward zero.
     //
     // NaN and values outside the destination range become 's32.Min'.
     func vecTruncToS32(value: #simd [4] f32)->#simd [4] s32
+    func vecTruncToS32(value: #simd [8] f32)->#simd [8] s32
 
     // Indexed memory load: result lane i reads base[indices[i]].
     //
     // Every index must be at most 's32.Max' and designate a readable element.
     func vecGather(base: [*] const s32, indices: #simd [4] u32)->#simd [4] s32
+    func vecGather(base: [*] const s32, indices: #simd [8] u32)->#simd [8] s32
 
     // Selects source bytes using the low four bits of each table byte.
     //
@@ -712,10 +909,15 @@ func atomicStore(addr: *u64, value: u64)
     func vecShuffle(value: #simd [4] u32, pattern: #simd [4] u32)->#simd [4] u32
     func vecShuffle(value: #simd [8] u32, pattern: #simd [8] u32)->#simd [8] u32
     func vecShuffle(value: #simd [4] s32, pattern: #simd [4] u32)->#simd [4] s32
+    func vecShuffle(value: #simd [8] s32, pattern: #simd [8] u32)->#simd [8] s32
     func vecShuffle(value: #simd [2] u64, pattern: #simd [2] u64)->#simd [2] u64
+    func vecShuffle(value: #simd [4] u64, pattern: #simd [4] u64)->#simd [4] u64
     func vecShuffle(value: #simd [2] s64, pattern: #simd [2] u64)->#simd [2] s64
+    func vecShuffle(value: #simd [4] s64, pattern: #simd [4] u64)->#simd [4] s64
     func vecShuffle(value: #simd [4] f32, pattern: #simd [4] u32)->#simd [4] f32
+    func vecShuffle(value: #simd [8] f32, pattern: #simd [8] u32)->#simd [8] f32
     func vecShuffle(value: #simd [2] f64, pattern: #simd [2] u64)->#simd [2] f64
+    func vecShuffle(value: #simd [4] f64, pattern: #simd [4] u64)->#simd [4] f64
 
     // Shuffles lanes selected from two vectors.
     //
@@ -728,53 +930,89 @@ func atomicStore(addr: *u64, value: u64)
     func vecShuffle2(value1, value2: #simd [4] u32, pattern: #simd [4] u32)->#simd [4] u32
     func vecShuffle2(value1, value2: #simd [8] u32, pattern: #simd [8] u32)->#simd [8] u32
     func vecShuffle2(value1, value2: #simd [4] s32, pattern: #simd [4] u32)->#simd [4] s32
+    func vecShuffle2(value1, value2: #simd [8] s32, pattern: #simd [8] u32)->#simd [8] s32
     func vecShuffle2(value1, value2: #simd [2] u64, pattern: #simd [2] u64)->#simd [2] u64
+    func vecShuffle2(value1, value2: #simd [4] u64, pattern: #simd [4] u64)->#simd [4] u64
     func vecShuffle2(value1, value2: #simd [2] s64, pattern: #simd [2] u64)->#simd [2] s64
+    func vecShuffle2(value1, value2: #simd [4] s64, pattern: #simd [4] u64)->#simd [4] s64
     func vecShuffle2(value1, value2: #simd [4] f32, pattern: #simd [4] u32)->#simd [4] f32
+    func vecShuffle2(value1, value2: #simd [8] f32, pattern: #simd [8] u32)->#simd [8] f32
     func vecShuffle2(value1, value2: #simd [2] f64, pattern: #simd [2] u64)->#simd [2] f64
+    func vecShuffle2(value1, value2: #simd [4] f64, pattern: #simd [4] u64)->#simd [4] f64
 
     // Sixteen bytes of the concatenation of 'low' and 'high', starting at byte 'count' of it.
     //
     // A byte past the thirty-two is zero.
     func vecAlign(low, high: #simd [16] u8, count: u8)->#simd [16] u8
+    func vecAlign(low, high: #simd [32] u8, count: u8)->#simd [32] u8
     func vecAlign(low, high: #simd [16] s8, count: u8)->#simd [16] s8
+    func vecAlign(low, high: #simd [32] s8, count: u8)->#simd [32] s8
     func vecAlign(low, high: #simd [8] u16, count: u8)->#simd [8] u16
+    func vecAlign(low, high: #simd [16] u16, count: u8)->#simd [16] u16
     func vecAlign(low, high: #simd [8] s16, count: u8)->#simd [8] s16
+    func vecAlign(low, high: #simd [16] s16, count: u8)->#simd [16] s16
     func vecAlign(low, high: #simd [4] u32, count: u8)->#simd [4] u32
+    func vecAlign(low, high: #simd [8] u32, count: u8)->#simd [8] u32
     func vecAlign(low, high: #simd [4] s32, count: u8)->#simd [4] s32
+    func vecAlign(low, high: #simd [8] s32, count: u8)->#simd [8] s32
     func vecAlign(low, high: #simd [2] u64, count: u8)->#simd [2] u64
+    func vecAlign(low, high: #simd [4] u64, count: u8)->#simd [4] u64
     func vecAlign(low, high: #simd [2] s64, count: u8)->#simd [2] s64
+    func vecAlign(low, high: #simd [4] s64, count: u8)->#simd [4] s64
     func vecAlign(low, high: #simd [4] f32, count: u8)->#simd [4] f32
+    func vecAlign(low, high: #simd [8] f32, count: u8)->#simd [8] f32
     func vecAlign(low, high: #simd [2] f64, count: u8)->#simd [2] f64
+    func vecAlign(low, high: #simd [4] f64, count: u8)->#simd [4] f64
 
     // Per-lane select: lanes of 'ifTrue' where the mask lane is all-ones, lanes of 'ifFalse' where it is all-zeros.
     func vecSelect(mask, ifTrue, ifFalse: #simd [16] u8)->#simd [16] u8
+    func vecSelect(mask, ifTrue, ifFalse: #simd [32] u8)->#simd [32] u8
     func vecSelect(mask: #simd [8] u16, ifTrue, ifFalse: #simd [8] s16)->#simd [8] s16
+    func vecSelect(mask: #simd [16] u16, ifTrue, ifFalse: #simd [16] s16)->#simd [16] s16
     func vecSelect(mask, ifTrue, ifFalse: #simd [8] u16)->#simd [8] u16
+    func vecSelect(mask, ifTrue, ifFalse: #simd [16] u16)->#simd [16] u16
     func vecSelect(mask: #simd [4] u32, ifTrue, ifFalse: #simd [4] s32)->#simd [4] s32
+    func vecSelect(mask: #simd [8] u32, ifTrue, ifFalse: #simd [8] s32)->#simd [8] s32
     func vecSelect(mask, ifTrue, ifFalse: #simd [4] u32)->#simd [4] u32
+    func vecSelect(mask, ifTrue, ifFalse: #simd [8] u32)->#simd [8] u32
     func vecSelect(mask: #simd [4] u32, ifTrue, ifFalse: #simd [4] f32)->#simd [4] f32
+    func vecSelect(mask: #simd [8] u32, ifTrue, ifFalse: #simd [8] f32)->#simd [8] f32
     func vecSelect(mask: #simd [2] u64, ifTrue, ifFalse: #simd [2] f64)->#simd [2] f64
+    func vecSelect(mask: #simd [4] u64, ifTrue, ifFalse: #simd [4] f64)->#simd [4] f64
     func vecSelect(mask, ifTrue, ifFalse: #simd [2] u64)->#simd [2] u64
+    func vecSelect(mask, ifTrue, ifFalse: #simd [4] u64)->#simd [4] u64
     func vecSelect(mask: #simd [2] u64, ifTrue, ifFalse: #simd [2] s64)->#simd [2] s64
+    func vecSelect(mask: #simd [4] u64, ifTrue, ifFalse: #simd [4] s64)->#simd [4] s64
     func vecSelect(mask: #simd [16] u8, ifTrue, ifFalse: #simd [16] s8)->#simd [16] s8
+    func vecSelect(mask: #simd [32] u8, ifTrue, ifFalse: #simd [32] s8)->#simd [32] s8
 
     // Lane sign bits gathered into the low bits of an integer: one bit per lane, lane zero in bit zero.
     func vecMask(value: #simd [16] u8)->u32
     func vecMask(value: #simd [32] u8)->u32
     func vecMask(value: #simd [8] u16)->u32
+    func vecMask(value: #simd [16] u16)->u32
     func vecMask(value: #simd [4] u32)->u32
+    func vecMask(value: #simd [8] u32)->u32
     func vecMask(value: #simd [2] u64)->u32
+    func vecMask(value: #simd [4] u64)->u32
 
     // True when any (respectively every) mask lane is all-ones.
     func vecAny(value: #simd [16] u8)->bool
+    func vecAny(value: #simd [32] u8)->bool
     func vecAny(value: #simd [8] u16)->bool
+    func vecAny(value: #simd [16] u16)->bool
     func vecAny(value: #simd [4] u32)->bool
+    func vecAny(value: #simd [8] u32)->bool
     func vecAny(value: #simd [2] u64)->bool
+    func vecAny(value: #simd [4] u64)->bool
     func vecAll(value: #simd [16] u8)->bool
+    func vecAll(value: #simd [32] u8)->bool
     func vecAll(value: #simd [8] u16)->bool
+    func vecAll(value: #simd [16] u16)->bool
     func vecAll(value: #simd [4] u32)->bool
+    func vecAll(value: #simd [8] u32)->bool
     func vecAll(value: #simd [2] u64)->bool
+    func vecAll(value: #simd [4] u64)->bool
 }
 
 #[Swag.ConstExpr]

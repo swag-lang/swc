@@ -390,7 +390,7 @@ SWC_DIAG_DEF(sema_err_late_with_initializer, Error, "a 'late' field cannot have 
 SWC_DIAG_DEF(sema_err_late_bad_type, Error, "'late' needs a non-null nullable-capable type, not '{type}'; [help] use a pointer, slice, string, interface or function type without 'maybe'")
 SWC_DIAG_DEF(sema_err_late_read_never_set, Error, "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null")
 SWC_DIAG_DEF(sema_err_simd_element_type, Error, "a '#simd' vector accepts u8, s8, u16, s16, u32, s32, u64, s64, f32 or f64 lanes, found '{type}'")
-SWC_DIAG_DEF(sema_err_simd_shape, Error, "a '#simd' vector accepts one-dimensional 16-byte shapes or a 32-byte shape from '[32] u8', '[32] s8', '[16] s16', '[8] u32', '[8] s32', and '[4] u64', found '{type}'; [help] use a supported shape such as '#simd [4] f32' or '#simd [8] u32'")
+SWC_DIAG_DEF(sema_err_simd_shape, Error, "a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, found '{type}'; [help] use a supported shape such as '#simd [4] f32' or '#simd [8] f32'")
 SWC_DIAG_DEF(sema_err_simd_lane_count, Error, "'{requested-type}' needs {value} lane values, found {count}")
 SWC_DIAG_DEF(sema_err_simd_operator, Error, "'{type}' does not support operator '{tok}' on its lanes")
 SWC_DIAG_DEF(sema_err_simd_scalar_cast, Error, "cannot cast from '{type}' to '{requested-type}', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar")

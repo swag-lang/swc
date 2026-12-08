@@ -594,8 +594,11 @@ ms with a maximum per-sample difference of one level.
   parities at once needs more than sixteen vector registers and gains nothing. One-lane
   instructions on 1080p Main are now 13.7% below the starting point, and the vertical change
   alone takes 2 to 5% off one-lane time. FFmpeg runs the same clip in 8.7 billion
-  instructions against 14.0: what remains is sixteen-bit planes and 128-bit vectors
-  (compiler.codegen.019), and per-block entry cost on streams of 8×8 blocks.
+  instructions against 14.0: what remains is sixteen-bit planes and per-block entry cost on
+  streams of 8×8 blocks. Prediction combining and SAO now run on 256-bit vectors. The
+  interpolation filters at 256 bits ran about 5% slower on Sapphire Rapids for 1.1 to 1.6% fewer
+  instructions: their unpack, pack and byte-shuffle steps issue on one port at that width and
+  on two at 128 bits, so they stay 128-bit.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

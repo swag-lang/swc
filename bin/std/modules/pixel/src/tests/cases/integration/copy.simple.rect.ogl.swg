@@ -34,7 +34,7 @@ private func hashCopyRectImage(image: *Image)->u64
     {
         for x in image.width
         {
-            hash = (hash ^ cast(u64, image.pixelColor(cast(s32, x), cast(s32, y)).argb)) * 1099511628211_u64
+            hash = (hash ^ cast(u64, image.pixelColor(cast(s32, x), cast(s32, y)).argb)) * #wrap 1099511628211_u64
         }
     }
 

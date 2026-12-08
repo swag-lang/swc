@@ -1445,6 +1445,7 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
         uint32_t            denseIndex = 0;
         uint32_t            trampJump  = std::numeric_limits<uint32_t>::max();
         bool                exchange   = false;   // swap dst and src: the head of a copy cycle
+        MicroOpBits         swapBits   = MicroOpBits::B64; // widest value an exchange moves
         const LiveInterval* from       = nullptr; // the register node a register move reads
         // Two kinds of connector meet at one point. A split connector (and a
         // spill store placed after a definition) realizes the location the
@@ -2121,6 +2122,7 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
                 const MicroReg headDst = head.dst;
                 const MicroReg headSrc = head.src;
                 head.exchange          = true;
+                head.swapBits          = valueBits(head.denseIndex);
                 head.order             = order++;
                 emitted[cycleHead]     = true;
                 for (size_t j = 0; j < list.size(); ++j)
@@ -2129,7 +2131,12 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
                         continue;
                     Connector& other = connectors[list[j]];
                     if (other.src == headDst)
+                    {
+                        // The value the exchange carries the other way.
+                        if (valueBits(other.denseIndex) == MicroOpBits::B256)
+                            head.swapBits = MicroOpBits::B256;
                         other.src = headSrc;
+                    }
                     else if (other.src == headSrc)
                         other.src = headDst;
                     if (other.src.isValid() && other.src == other.dst)
@@ -2254,10 +2261,14 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
             if (connector.exchange)
             {
                 // An integer pair swaps in one exchange; a float pair in the
-                // three bitwise xors, full width whatever the value's own.
-                // Neither writes the flags, and the post-RA scans know it.
+                // three bitwise xors, which cover the whole XMM register
+                // whatever the value's own width. A 256-bit value needs the
+                // three xors on the whole YMM register: the 128-bit form
+                // would leave its upper lanes behind. Neither writes the
+                // flags, and the post-RA scans know it.
                 if (connector.dst.isFloat())
                 {
+                    const bool wide = connector.swapBits == MicroOpBits::B256;
                     for (uint32_t step = 0; step < 3; ++step)
                     {
                         PendingInsert xorInst;
@@ -2265,8 +2276,8 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
                         xorInst.numOps         = 4;
                         xorInst.ops[0].reg     = step == 1 ? connector.src : connector.dst;
                         xorInst.ops[1].reg     = step == 1 ? connector.dst : connector.src;
-                        xorInst.ops[2].opBits  = MicroOpBits::B64;
-                        xorInst.ops[3].microOp = MicroOp::FloatXor;
+                        xorInst.ops[2].opBits  = wide ? MicroOpBits::B256 : MicroOpBits::B64;
+                        xorInst.ops[3].microOp = wide ? MicroOp::VecXor : MicroOp::FloatXor;
                         insertPending(instructionRef, xorInst);
                     }
                 }

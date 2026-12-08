@@ -37,14 +37,13 @@ func expand4Half(value, table: Math.Simd.U8x16, multiplier: u8)->Math.Simd.U8x16
 func defilterUpRow(source, previous: [*] const u8, destination: [*] u8, count: u64)
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
-    const BatchBytes  = 4 * VectorBytes
+    const WideBytes   = #sizeof(Math.Simd.U8x32)
+    const BatchBytes  = 2 * WideBytes
     var offset = 0_u64
     while count - offset >= BatchBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) + Math.Simd.load(previous + offset))
-        Math.Simd.store(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) + Math.Simd.load(previous + offset + VectorBytes))
-        Math.Simd.store(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) + Math.Simd.load(previous + offset + 2 * VectorBytes))
-        Math.Simd.store(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) + Math.Simd.load(previous + offset + 3 * VectorBytes))
+        Math.Simd.store(destination + offset, Math.Simd.loadWide(source + offset) + Math.Simd.loadWide(previous + offset))
+        Math.Simd.store(destination + offset + WideBytes, Math.Simd.loadWide(source + offset + WideBytes) + Math.Simd.loadWide(previous + offset + WideBytes))
         offset += BatchBytes
     }
 

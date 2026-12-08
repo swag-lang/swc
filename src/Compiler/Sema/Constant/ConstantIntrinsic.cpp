@@ -118,10 +118,11 @@ namespace
             return Result::Continue;
 
         const TypeInfo& laneType  = sema.typeMgr().get(resultType.payloadSimdLaneTypeRef());
-        const uint32_t  laneCount = resultType.payloadSimdLaneCount();
-        const size_t    laneBytes = 16 / laneCount;
+        const uint32_t  laneCount   = resultType.payloadSimdLaneCount();
+        const size_t    vectorBytes = resultType.sizeOf(sema.ctx());
+        const size_t    laneBytes   = vectorBytes / laneCount;
 
-        ByteArray                  buffer(16);
+        ByteArray                  buffer(vectorBytes);
         const std::span<std::byte> bytes = buffer.span();
 
         for (uint32_t i = 0; i < laneCount; ++i)
@@ -510,6 +511,7 @@ Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, const SymbolFunction& 
     switch (intrinsicId)
     {
         case TokenId::IntrinsicVecSplat:
+        case TokenId::IntrinsicVecSplatWide:
             SWC_ASSERT(args.size() == 1);
             return foldVectorSplat(sema, sema.curNodeRef(), args);
 

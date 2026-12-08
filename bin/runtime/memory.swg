@@ -58,19 +58,24 @@ func __memoryCopyForward(target: [*] u8, source: [*] const u8, size: u64)
 {
     let tail   = deref cast(*const MemoryWideVector, (source + size - MemoryWideVectorSize))
     var offset = 0_u64
-    while size - offset >= 4 * MemoryWideVectorSize
+    if size >= 4 * MemoryWideVectorSize
     {
-        let targetVectors = cast([*] MemoryWideVector, (target + offset))
-        let sourceVectors = cast([*] const MemoryWideVector, (source + offset))
-        let source0       = sourceVectors[0]
-        let source1       = sourceVectors[1]
-        let source2       = sourceVectors[2]
-        let source3       = sourceVectors[3]
-        targetVectors[0] = source0
-        targetVectors[1] = source1
-        targetVectors[2] = source2
-        targetVectors[3] = source3
-        offset += 4 * MemoryWideVectorSize
+        // The offset of the last whole group: the loop then tests its counter alone.
+        let lastGroup = size - 4 * MemoryWideVectorSize
+        while offset <= lastGroup
+        {
+            let targetVectors = cast([*] MemoryWideVector, (target + offset))
+            let sourceVectors = cast([*] const MemoryWideVector, (source + offset))
+            let source0       = sourceVectors[0]
+            let source1       = sourceVectors[1]
+            let source2       = sourceVectors[2]
+            let source3       = sourceVectors[3]
+            targetVectors[0] = source0
+            targetVectors[1] = source1
+            targetVectors[2] = source2
+            targetVectors[3] = source3
+            offset += 4 * MemoryWideVectorSize
+        }
     }
 
     while size - offset > MemoryWideVectorSize

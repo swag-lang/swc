@@ -104,6 +104,7 @@ namespace
         r.add(MicroInstrOpcode::CmpMemImm, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::CmpMemReg, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::LoadAddrAmcRegMem, tryFoldIndexedAddressIntoAccesses);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCopiedSumIntoVectorAccesses);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldMergedIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::LoadMemReg, tryFoldMergedIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::LoadAmcRegMem, trySplitBoundedIndexSum);

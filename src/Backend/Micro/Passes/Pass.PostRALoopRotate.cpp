@@ -68,6 +68,40 @@ namespace
                inst.op == MicroInstrOpcode::LoadAddrRegMem || inst.op == MicroInstrOpcode::LoadAddrAmcRegMem;
     }
 
+    // Integer arithmetic that computes the value a header compares, as in
+    // `mov T, N ; sub T, I ; cmp T, 64`. Copied ahead of the compare, it runs
+    // once per iteration at the same point as before, from the same registers,
+    // and the compare still sets the flags the jump reads.
+    bool isDuplicableHeaderArithmetic(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        MicroOp op;
+        switch (inst.op)
+        {
+            // OpBinaryRegReg: [dst, src, opBits, microOp].
+            case MicroInstrOpcode::OpBinaryRegReg:
+                op = ops[3].microOp;
+                break;
+            // OpBinaryRegImm: [dst, opBits, microOp, value].
+            case MicroInstrOpcode::OpBinaryRegImm:
+                op = ops[2].microOp;
+                break;
+            default:
+                return false;
+        }
+
+        switch (op)
+        {
+            case MicroOp::Add:
+            case MicroOp::Subtract:
+            case MicroOp::And:
+            case MicroOp::Or:
+            case MicroOp::Xor:
+                return ops[0].reg.isInt();
+            default:
+                return false;
+        }
+    }
+
     // Nothing executes the bytes right after this instruction.
     bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
     {
@@ -1638,7 +1672,7 @@ namespace
                         break;
                     haveTest = true;
                 }
-                else if (!isDuplicableHeaderConnector(*testInst))
+                else if (!isDuplicableHeaderConnector(*testInst) && (haveTest || !isDuplicableHeaderArithmetic(*testInst, testInst->ops(operands))))
                 {
                     break;
                 }

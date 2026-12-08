@@ -28,7 +28,7 @@ using Core, Pixel, Pdf
     let source   = expect Document.decode(pdf.toSlice())
     let bytes    = expect source.encode()
     let reopened = expect Document.decode(bytes.toSlice())
-    let items    = reopened.pages[0].items
+    let items    = reopened.pages[0].items.toSlice()
     Swag.require(items.count == 5)
     Swag.require(items[0].imageValue() == items[4].imageValue())
     for item, i in items[0 until 4]

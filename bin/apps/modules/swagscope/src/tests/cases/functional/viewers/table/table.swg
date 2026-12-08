@@ -8,11 +8,28 @@ using Core, Pixel, Gui, Viewers
 {
     let source   = expect File.readAllText(scopeTestDataPath("viewer.trailing-quote.csv"))
     let document = expect Table.parseDocument(source, ','_u8)
-    Swag.require(document.rows.count == 1 and document.rows[0].cells[1] == "22")
+    Swag.require(document.rows.count == 1 and document.cell(document.rows[0], 1) == "22")
 
     var truncated: Swag.Error
     discard catch Table.parseDocument("city,value\nParis,\"22", ','_u8) into truncated
     Swag.require(truncated.value() != null)
+}
+
+// The cell index keeps ragged rows and quoted fields after the source buffer is overwritten.
+#test
+{
+    var source: String = "name,note,amount\r\nrow,\"café\r\n\"\"quoted\"\"\rthird\",7\r\nshort\r\nmiddle,,\n"
+    let document       = expect Table.parseDocument(source, ',')
+    Memory.set(source.storage(), 'x'_u8, source.length)
+
+    Swag.require(document.columns[1] == "note" and document.rows.count == 3)
+    let first = document.rows[0]
+    Swag.require(first.count == 3 and document.cell(first, 1) == "café\n\"quoted\"\nthird")
+    Swag.require(document.cell(first, 2) == "7")
+    let short = document.rows[1]
+    Swag.require(short.count == 1 and document.cell(short, 0) == "short" and document.cell(short, 1) == "")
+    let last = document.rows[2]
+    Swag.require(last.count == 3 and document.cell(last, 1) == "" and document.cell(last, 2) == "")
 }
 
 // A generated monthly survey table keeps its field labels and twelve realistic observations.
@@ -23,8 +40,8 @@ using Core, Pixel, Gui, Viewers
     let document  = expect Table.parseDocument(source, delimiter)
     Swag.require(document.columns.count == 6 and document.rows.count == 12)
     Swag.require(document.columns[0] == "site_id" and document.columns[4] == "conductivity_us_cm")
-    Swag.require(document.rows[2].cells[0] == "north-marsh" and document.rows[2].cells[3] == "38")
-    Swag.require(document.rows[6].cells[1] == "2026-05-18T09:10:00Z")
+    Swag.require(document.cell(document.rows[2], 0) == "north-marsh" and document.cell(document.rows[2], 3) == "38")
+    Swag.require(document.cell(document.rows[6], 1) == "2026-05-18T09:10:00Z")
 }
 
 // Explorer shows the parsed table surface, using only the bounded source prefix.
@@ -136,9 +153,9 @@ using Core, Pixel, Gui, Viewers
     let document = expect Table.parseDocument(Source, delimiter)
     Swag.require(document.columns.count == 3 and document.rows.count == 3)
     Swag.require(document.columns[0] == "name" and document.columns[2] == "value")
-    Swag.require(document.rows[0].cells[1] == "two; parts")
-    Swag.require(document.rows[1].cells[1] == "two\" quotes")
-    Swag.require(document.rows[2].cells[1] == "two\nlines")
+    Swag.require(document.cell(document.rows[0], 1) == "two; parts")
+    Swag.require(document.cell(document.rows[1], 1) == "two\" quotes")
+    Swag.require(document.cell(document.rows[2], 1) == "two\nlines")
     Swag.require(Table.detectDelimiter("sample.tsv", "a,b\tc\n1,2\t3") == '\t')
 
     // The summary names the delimiter the file actually uses, not a comma for every other one.
@@ -337,11 +354,10 @@ using Core, Pixel, Gui, Viewers
     let unicodeRange = Table.cellPreviewRange(unicode)
     Swag.require(Utf8.isValid(unicode.toSlice()[unicodeRange.start until unicodeRange.end]))
 
+    var source: String = "payload\n"
+    source += giant
     var view: Table.Panel
-    view.document.columns.add("payload")
-    var row: Table.Row
-    row.cells.add(#move giant)
-    view.document.rows.add(#move row)
+    view.document = expect Table.parseDocument(source, ',')
 
     var line: ListLine
     view.fillLine(ref line, 0)
@@ -376,7 +392,9 @@ using Core, Pixel, Gui, Viewers
     // Structure and selection facts share the bottom reading line in the active language.
     Swag.require(Utf8.contains(details, Table.texts().ui_Row))
     Swag.require(Utf8.contains(details, Table.texts().ui_SemicolonKind) and Utf8.contains(details, "UTF-8"))
-    Swag.require(view.list == list and view.list.isLineSelected(0) and view.document.rows[0].cells[1] == "second")
+    Swag.require(view.list == list and
+                 view.list.isLineSelected(0) and
+                 view.document.cell(view.document.rows[0], 1) == "second")
     expect host.app.setLanguage(ReferenceLanguage)
     host.notify(.LanguageChanged)
     Swag.require(view.list.header.items[0]!.name.text == oldHeading and view.list.isLineSelected(0))

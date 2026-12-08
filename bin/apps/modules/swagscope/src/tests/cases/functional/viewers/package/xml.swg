@@ -37,6 +37,22 @@ func packageWithRelationships(source: string)->String
     Swag.require(token.attribute("r:id") == "rId2")
 }
 
+// Plain and decoded attributes survive storage growth, and the next token starts empty.
+#test
+{
+    const Source = "<root><e a='caf&#xE9;' b='plain' c='&lt;&gt;' d='d' e='e' f='f' g='g' h='h' i='i' j='j'/><e b='next'/></root>"
+    var scan = Package.Scanner.create(Source)
+    var token: Package.Token
+    Swag.require(scan.next(ref token) and scan.next(ref token) and token.empty)
+    Swag.require(token.attribute("a") == "café" and
+                 token.attribute("b") == "plain" and
+                 token.attribute("c") == "<>")
+    Swag.require(token.attribute("j") == "j")
+    Swag.require(scan.next(ref token) and token.attribute("b") == "next" and token.attribute("a") == null)
+    Swag.require(scan.next(ref token) and token.kind == .End and not token.empty and token.attributes.isEmpty())
+    Swag.require(not scan.next(ref token) and not scan.damaged)
+}
+
 #test
 {
     var scan = Package.Scanner.create("<!DOCTYPE root [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><root/>")

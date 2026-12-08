@@ -41,6 +41,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldRedundantMaskBeforeShift);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDivideBoundedByConstant);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDropFloatOrderedGuard);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldSelfUnorderedTest);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryAccumulateFloatCompareMask);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryBypassShiftCountMask);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryBypassShiftCountMask);
@@ -117,6 +118,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryStoreLaneFromVectorRegister);
         r.add(MicroInstrOpcode::LoadAmcMemReg, tryStoreLaneFromVectorRegister);
         r.add(MicroInstrOpcode::LoadRegReg, tryReturnLaneWithoutGeneralRegister);
+        r.add(MicroInstrOpcode::LoadRegReg, tryForwardStoredFloatLane);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoExtend);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoRegCompare);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoSignExtend);

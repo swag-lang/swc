@@ -1144,6 +1144,11 @@ namespace
         MicroCond     exitCond     = MicroCond::Unconditional;
         uint32_t      exitEnd      = 0;
         uint32_t      backOrdinal  = 0;
+        // The exit lies neither behind the back edge nor inside the loop: the
+        // back edge repeats the test, inverted, to the body, and a jump to the
+        // exit follows it.
+        bool          leavesToExit = false;
+        uint32_t      exitLabelId  = 0;
     };
 
     // Put a short loop step on the fall-through path of a two-way comparison:
@@ -1744,7 +1749,25 @@ namespace
                         bodyOrdinal = inside;
                 }
                 if (!bodyOrdinal)
+                {
+                    // The exit lies elsewhere, as the head of an outer loop that
+                    // an inner `while` leaves to (aoc2024 9B's free-span scan).
+                    // Each iteration loses the jump back to the test; leaving the
+                    // loop takes one added jump instead.
+                    MicroCond inverted = MicroCond::Unconditional;
+                    if (!MicroPassHelpers::invertLayoutBranchCondition(inverted, cond))
+                        continue;
+                    rotations.push_back({.testBegin    = testBegin,
+                                         .testEnd      = testEnd,
+                                         .jccRef       = jccRef,
+                                         .bodyFirstRef = order[testEnd + 1],
+                                         .backRef      = backRef,
+                                         .inverted     = inverted,
+                                         .backOrdinal  = backOrdinal,
+                                         .leavesToExit = true,
+                                         .exitLabelId  = exitLabelId});
                     continue;
+                }
 
                 // An exit run that nothing falls out of can sit behind the back edge
                 // instead: the header test then jumps to it and falls into the body.
@@ -1911,6 +1934,15 @@ namespace
                 leave[2].valueU64          = freshLabelId;
                 // The back edge can close the listing: the exit jump goes in front, then the
                 // back edge moves before it.
+                const MicroInstrRef leaveRef = storage.insertDerivedBefore(operands, rotation.backRef, MicroInstrOpcode::JumpCond, leave);
+                storage.moveBefore(rotation.backRef, leaveRef);
+            }
+            else if (rotation.leavesToExit)
+            {
+                MicroInstrOperand leave[3] = {};
+                leave[0].cpuCond           = MicroCond::Unconditional;
+                leave[1].opBits            = MicroOpBits::B32;
+                leave[2].valueU64          = rotation.exitLabelId;
                 const MicroInstrRef leaveRef = storage.insertDerivedBefore(operands, rotation.backRef, MicroInstrOpcode::JumpCond, leave);
                 storage.moveBefore(rotation.backRef, leaveRef);
             }

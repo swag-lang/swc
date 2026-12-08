@@ -188,7 +188,25 @@ SWC_TEST_BEGIN(PostRALoopRotate_ClonesRelocatedAddressTest)
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(PostRALoopRotate_RotatesAcrossAdjacentExitLabelsOnly)
+namespace
+{
+    // The rotated back edge falls out to the exit: directly when the exit follows it,
+    // through a jump to the exit placed right behind it otherwise.
+    bool fallsOutToExit(const MicroBuilder& builder, MicroInstrRef backRef, MicroLabelRef exit, bool throughJump)
+    {
+        const MicroInstrRef afterRef = builder.instructions().findNextInstructionRef(backRef);
+        const MicroInstr*   after    = afterRef.isValid() ? builder.instructions().ptr(afterRef) : nullptr;
+        if (!after)
+            return false;
+        const bool isLeave = after->op == MicroInstrOpcode::JumpCond && after->ops(builder.operands())[0].cpuCond == MicroCond::Unconditional &&
+                             after->ops(builder.operands())[2].valueU64 == exit.get();
+        return isLeave == throughJump;
+    }
+}
+
+// An exit label behind the back edge is reached by falling out of the rotated
+// back edge; an instruction in between takes a jump to the exit instead.
+SWC_TEST_BEGIN(PostRALoopRotate_RotatesAcrossAdjacentExitLabels)
 {
     constexpr MicroReg counter = MicroReg::intReg(10);
     constexpr MicroReg value   = MicroReg::intReg(11);
@@ -215,9 +233,9 @@ SWC_TEST_BEGIN(PostRALoopRotate_RotatesAcrossAdjacentExitLabelsOnly)
         if (!back || back->op != MicroInstrOpcode::JumpCond)
             return Result::Error;
         const auto* backOps = back->ops(builder.operands());
-        if (backOps[0].cpuCond != (hasInterveningInstruction ? MicroCond::Unconditional : MicroCond::Less) ||
-            (backOps[2].valueU64 == top.get()) != hasInterveningInstruction ||
-            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (hasInterveningInstruction ? 1 : 2))
+        if (backOps[0].cpuCond != MicroCond::Less || backOps[2].valueU64 == top.get() ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 2 ||
+            !fallsOutToExit(builder, backRef, done, hasInterveningInstruction))
             return Result::Error;
     }
     return Result::Continue;
@@ -254,11 +272,12 @@ SWC_TEST_BEGIN(PostRALoopRotate_RotatesThroughExitTrampoline)
         const MicroInstr* back = builder.instructions().ptr(backRef);
         if (!back || back->op != MicroInstrOpcode::JumpCond)
             return Result::Error;
-        const auto* ops     = back->ops(builder.operands());
-        const bool  rotates = kind == 0;
-        if (ops[0].cpuCond != (rotates ? MicroCond::Less : MicroCond::Unconditional) ||
-            (ops[2].valueU64 == top.get()) == rotates ||
-            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (rotates ? 2 : 1))
+        // A trampoline straight to the exit is fallen through; any other run behind the
+        // back edge is jumped over to the exit.
+        const auto* ops = back->ops(builder.operands());
+        if (ops[0].cpuCond != MicroCond::Less || ops[2].valueU64 == top.get() ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 2 ||
+            !fallsOutToExit(builder, backRef, done, kind != 0))
             return Result::Error;
     }
     return Result::Continue;

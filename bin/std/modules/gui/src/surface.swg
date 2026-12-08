@@ -115,6 +115,7 @@ struct Surface
     paintTargetUs: u64
     paintArea:     u64
     paintVertices: u64
+    deferFramePresentation: bool
     paintBatches:  u64
 
     presentationTarget:  Pixel.RenderTarget
@@ -757,6 +758,7 @@ impl Surface
         clipRect.round()
         .paintedWnds = 0
         .skippedWnds = 0
+        .deferFramePresentation = false
         .dirtyRect   = {Swag.F32.Max, Swag.F32.Max, 0, 0}
         .isDirty     = false
 
@@ -933,7 +935,7 @@ impl Surface
                 if deferHeavyPresentation and not dimmed and opacity >= 1 and
                    not .isSizing and not .presentingPlacement and
                    .app.renderer is Pixel.RenderOgl and
-                   .painter.vertexBuffer.count >= HeavyVertexCount and
+                   (.deferFramePresentation or .painter.vertexBuffer.count >= HeavyVertexCount) and
                    (catch .queueNativeTarget(target, paintedRect) orelse false)
                 {
                     if tracing

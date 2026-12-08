@@ -950,7 +950,7 @@ internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
 //
 // Fills cache their tessellation inside the page items, which is what makes drawing the same
 // page again cheap. The caller owns the painter's transform state and restores it afterwards.
-internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null) fail
+internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null, cancellable = false) fail
 {
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
@@ -1019,6 +1019,11 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     let count = selection ? pending.count() : page.items.count
     for ordinal in count
     {
+        if cancellable and (ordinal & 127) == 0 and Swag.isCancelled()
+        {
+            return
+        }
+
         var itemIndex = ordinal
         var slot      = textureIndex
         if selection

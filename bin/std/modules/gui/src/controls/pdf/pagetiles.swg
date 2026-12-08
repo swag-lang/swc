@@ -42,6 +42,68 @@ struct PdfFittedPage
 
 impl PdfResidentPage
 {
+    // Repositions the last raster while zoom steps are arriving. The fitted snapshot covers
+    // newly exposed paper when zooming out, and any visible tiles supply their finer detail.
+    mtd paintZoomPreview(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, scale: f32, border, background: Color)->bool
+    {
+        let renderer = painter.renderer()
+        let base     = painter.transform()
+        if not base.isTranslationOnly() or (surface and not surface.renderFailure.isEmpty())
+        {
+            return false
+        }
+
+        painter.pushState()
+        defer painter.popState()
+        painter.setBlendingMode(.Copy)
+        painter.setInterpolationMode(.Linear)
+        painter.setColorMaskColor()
+        painter.setAntialiased(false)
+
+        var drawn = false
+        if surface and painter == ref surface.painter and
+           .fitted.image.renderer == renderer and .fitted.image.texture.isValid() and
+           .fitted.border == border.argb and .fitted.background == background.argb
+        {
+            let pixels    = .fitted.pixels
+            let placement = .fitted.transform
+            let ratio     = scale / (placement.m11 * .fitted.density)
+            let rect      = Math.Rectangle{box.x + (pixels.x - placement.tx * .fitted.density) * ratio,
+                                           box.y + (pixels.y - placement.ty * .fitted.density) * ratio,
+                                           pixels.width * ratio, pixels.height * ratio}
+            painter.drawTexture(rect, {0, 0, pixels.width, pixels.height}, .fitted.image.texture)
+            drawn = true
+        }
+
+        if .tiles.count() == 0
+        {
+            return drawn
+        }
+
+        let visible = Math.Rectangle.intersect(box, base.inverse().transformBounds(painter.clippingRect()))
+        let ratio   = .tileDensity / scale
+        let pixels  = Math.Rectangle{(visible.x - box.x) * ratio, (visible.y - box.y) * ratio,
+                                     visible.width * ratio, visible.height * ratio}
+        let grid = ViewportTileGrid.create(.tileSize, pixels, PdfTileSide)
+        for row in grid.firstRow until grid.endRow
+        {
+            for column in grid.firstColumn until grid.endColumn
+            {
+                let bounds = grid.bounds(column, row)
+                let tile   = .tiles.find(bounds)
+                if tile and tile.renderer == renderer and tile.texture.isValid()
+                {
+                    let rect = Math.Rectangle{box.x + bounds.x / ratio, box.y + bounds.y / ratio,
+                                              PdfTileSide / ratio, PdfTileSide / ratio}
+                    painter.drawTexture(rect, tile.texture)
+                    drawn = true
+                }
+            }
+        }
+
+        return drawn
+    }
+
     // Uses the exact surface pixels from the last complete pass at this placement. Selection
     // and other overlays are painted by the caller after the snapshot.
     mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource) fail
@@ -134,6 +196,7 @@ impl PdfResidentPage
         }
 
         let size   = Math.Point{box.width * density, box.height * density}
+        .tileSize = size
         let pixels = Math.Rectangle{(visible.x - box.x) * density, (visible.y - box.y) * density,
                                     visible.width * density, visible.height * density}
         let grid     = ViewportTileGrid.create(size, pixels, PdfTileSide)

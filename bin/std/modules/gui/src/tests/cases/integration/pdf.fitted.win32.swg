@@ -64,4 +64,30 @@ using Core, Pixel, Pdf
     surface.paint()
     Swag.require(surface.renderFailure.isEmpty() and entry.fitted.image.texture.isValid())
     Swag.require(entry.fitted.pixels != paper)
+
+    // Both zoom directions reuse the raster during a burst, then render the final placement
+    // with the same pixels as a direct zoom to that scale.
+    let beforeZoom = entry.fitted.pixels
+    view.zoomIn()
+    view.zoomIn()
+    surface.paint()
+    Swag.require(view.zoomTimer and entry.fitted.pixels == beforeZoom)
+
+    view.zoomOut()
+    surface.paint()
+    Swag.require(view.zoomTimer and entry.fitted.pixels == beforeZoom)
+
+    var settle = TimerEvent{timer: view.zoomTimer}
+    view.sendEvent(ref settle)
+    surface.paint()
+    Swag.require(not view.zoomTimer and entry.fitted.pixels != beforeZoom)
+    let settled = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)
+    Swag.require(surface.renderFailure.isEmpty() and settled.isValid())
+
+    entry.fitted = {}
+    view.setZoom(view.effectiveZoom())
+    surface.paint()
+    let direct = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)
+    Swag.require(surface.renderFailure.isEmpty() and direct.isValid())
+    Swag.require(Slice.equals(settled.pixels.toSlice(), direct.pixels.toSlice()))
 }

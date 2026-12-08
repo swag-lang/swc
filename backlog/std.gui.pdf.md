@@ -25,6 +25,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   18.7 million vertices and submits about 448 MB of vertices. At scrollable scales the same
   paint call builds every missing visible tile, and adopting finer geometry can invalidate
   the tiles just presented.
+- Interactive zoom steps reuse the fitted raster and the resident tiles until the input
+  settles. At the same window size on Wuppertal, median interactive paint time across
+  30 steps fell from 1.19 s to 50 ms. The settled images after zooming in and out matched
+  the preceding implementation byte for byte. The first exact frame at an uncached
+  scale still took 1.18 s because it built all visible tiles in one paint call.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
   waiting. Schedule visible tile rebuilds across frames, keeping the previous tiles until

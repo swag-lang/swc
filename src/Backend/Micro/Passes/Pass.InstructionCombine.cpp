@@ -157,6 +157,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryFoldRelocatedAddressIntoAccess);
         r.add(MicroInstrOpcode::CmpRegReg, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegReg, tryReuseSubtractionFlags);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldThreeWaySignTest);
         r.add(MicroInstrOpcode::CmpRegReg, tryReuseSaturatingAddFlags);
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
@@ -164,6 +165,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryNormalizeSingleBitMaskCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
+        r.add(MicroInstrOpcode::CmpRegImm, tryFoldThreeWaySignTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardMergedBooleanRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);

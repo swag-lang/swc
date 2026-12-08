@@ -91,6 +91,23 @@ func isSorted(values: [*] const s32, count: s32)->bool
     return true
 }
 
+// Behind `i > 0` the qword `i - 1` reads the element the dword one sign-extended did: the
+// address absorbs the -1, as in the check loop of `qsort`.
+#[Swag.NoInline]
+func sumPrevious(center: [*] const s64)->s64
+{
+    var total = 0_s64
+    for i in Side
+    {
+        if i > 0
+        {
+            total += center[i - 1]
+        }
+    }
+
+    return total
+}
+
 #test
 {
     var a: [Side * Side] f32
@@ -138,6 +155,14 @@ func isSorted(values: [*] const s32, count: s32)->bool
     let around = [1_s64, 10, 100, 1000, 10000, 100000]
     Swag.require(sumAround(ref around[3], 3) == 111111)
     Swag.require(sumAround(ref around[3], 0) == 0)
+
+    var squares: [Side] s64
+    for k in Side
+    {
+        squares[k] = cast(s64, k * k)
+    }
+
+    Swag.require(sumPrevious(ref squares[0]) == 1015)
 
     let values = [1_u32, 2, 4, 8, 16, 32, 64, 0xFFFFFFFF]
     Swag.require(sumInclusive(ref values[0], 6) == 85)

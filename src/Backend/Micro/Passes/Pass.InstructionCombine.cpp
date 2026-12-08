@@ -201,6 +201,7 @@ namespace
         r.add(MicroInstrOpcode::LoadSignedExtRegReg, tryNarrowBooleanDifference);
         r.add(MicroInstrOpcode::LoadRegReg, tryNarrowBooleanDifference);
         r.add(MicroInstrOpcode::LoadSignedExtRegReg, tryDropNonNegativeSignExtend);
+        r.add(MicroInstrOpcode::LoadSignedExtRegReg, tryWidenBoundedSignedOffset);
         r.add(MicroInstrOpcode::LoadSignedExtRegReg, tryNarrowExtend);
         return r;
     }

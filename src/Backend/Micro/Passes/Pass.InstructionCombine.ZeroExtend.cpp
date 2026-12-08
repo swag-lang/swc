@@ -1245,6 +1245,62 @@ namespace InstructionCombine
         return true;
     }
 
+    // `movsxd r, (lea r32, [x + d])` with `x` bounded so that `x + d` stays in
+    // the signed dword range is `lea r, [x + d]`: `g_A[i - 1]` behind a counter
+    // advanced in 64 bits takes the qword form, which the address then absorbs
+    // as a displacement, as gcc reads `-4(%r9,%rdx,4)`. The sum may be negative:
+    // `0 - 1` sign-extends to the same -1 the qword form computes.
+    bool tryWidenBoundedSignedOffset(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa)
+            return false;
+
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
+            return false;
+
+        const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(ops[1].reg, ref);
+        if (!reaching.valid())
+            return false;
+        const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(reaching.valueId);
+        if (!value || value->isPhi())
+            return false;
+        const MicroInstr* def = ctx.storage->ptr(value->instRef);
+        if (!def || def->op != MicroInstrOpcode::LoadAddrRegMem)
+            return false;
+        const MicroInstrOperand* defOps = def->ops(*ctx.operands);
+        if (!defOps || defOps[0].reg != ops[1].reg || defOps[2].opBits != MicroOpBits::B32 || !defOps[1].reg.isVirtualInt() || defOps[3].hasWideImmediateValue())
+            return false;
+
+        const auto displacement = static_cast<int64_t>(defOps[3].valueU64);
+        if (displacement < -0x80000000LL || displacement > 0x7FFFFFFFLL)
+            return false;
+
+        // The base must still hold, at the extension, the value the sum read.
+        const MicroReg                   base    = defOps[1].reg;
+        const MicroSsaState::ReachingDef atSum   = ctx.ssa->reachingDef(base, value->instRef);
+        const MicroSsaState::ReachingDef atWiden = ctx.ssa->reachingDef(base, ref);
+        if (!atSum.valid() || !atWiden.valid() || atSum.valueId != atWiden.valueId)
+            return false;
+
+        // The bound covers the whole register, so the base is its own dword.
+        SmallVector<uint32_t> visited;
+        const uint64_t        bound = valueUpperBound(ctx, atSum.valueId, visited, 0);
+        if (bound > 0x7FFFFFFFu || static_cast<int64_t>(bound) + displacement > 0x7FFFFFFFLL)
+            return false;
+
+        if (!ctx.claimAll({ref}))
+            return false;
+
+        MicroInstrOperand leaOps[4];
+        leaOps[0].reg      = ops[0].reg;
+        leaOps[1].reg      = base;
+        leaOps[2].opBits   = MicroOpBits::B64;
+        leaOps[3].valueU64 = defOps[3].valueU64;
+        ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrRegMem, leaOps);
+        return true;
+    }
+
     // An unsigned division by a constant of a dividend with a known bound,
     // held in a register whose upper half is clear, needs only a multiply by
     // a dword constant and a shift, as LLVM picks the magic number from the

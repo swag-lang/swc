@@ -181,6 +181,66 @@ SWC_TEST_BEGIN(BranchSimplify_ThreadsJumpThroughEmptyBlock)
 }
 SWC_TEST_END()
 
+// `b ? 1 : 0` and `if b { x += 1 }` on a setcc byte take the byte itself;
+// a byte that may hold another value is never taken as 0 or 1.
+SWC_TEST_BEGIN(BranchSimplify_SelectsBooleanByteForOneOrZero)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value = MicroReg::virtualIntReg(2);
+    constexpr MicroReg flag  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg pick  = MicroReg::virtualIntReg(4);
+    constexpr MicroReg acc   = MicroReg::virtualIntReg(5);
+    constexpr MicroReg temp  = MicroReg::virtualIntReg(6);
+    for (const bool increment : {false, true})
+    {
+        for (const bool boolean : {true, false})
+        {
+            MicroBuilder        builder(ctx);
+            const MicroLabelRef skip = builder.createLabel();
+            const MicroLabelRef join = builder.createLabel();
+            builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+            builder.emitLoadRegMem(acc, base, 16, MicroOpBits::B64);
+            if (boolean)
+            {
+                builder.emitCmpRegImm(value, ApInt(5, 64), MicroOpBits::B64);
+                builder.emitSetCondReg(flag, MicroCond::Equal);
+            }
+            else
+            {
+                builder.emitLoadRegMem(flag, base, 8, MicroOpBits::B8);
+            }
+            builder.emitCmpRegImm(flag, ApInt(0, 64), MicroOpBits::B8);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
+            if (increment)
+            {
+                builder.emitLoadRegReg(temp, acc, MicroOpBits::B64);
+                builder.emitOpBinaryRegImm(temp, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+                builder.emitLoadRegReg(acc, temp, MicroOpBits::B64);
+                builder.placeLabel(skip);
+            }
+            else
+            {
+                builder.emitLoadRegImm(pick, ApInt(1, 64), MicroOpBits::B64);
+                builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, join);
+                builder.placeLabel(skip);
+                builder.emitLoadRegImm(pick, ApInt(0, 64), MicroOpBits::B64);
+                builder.placeLabel(join);
+                builder.emitOpBinaryRegReg(acc, pick, MicroOp::Add, MicroOpBits::B64);
+            }
+            builder.emitLoadMemReg(base, 16, acc, MicroOpBits::B64);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+            const uint32_t extends = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg);
+            if (extends != (boolean ? 1u : 0u) || (boolean && countConditionalJumps(builder) != 0))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `if n == 0 return` before a loop guarded by `n <= 0`: the guard never jumps.
 SWC_TEST_BEGIN(BranchSimplify_ErasesBranchImpliedFalseByDominatingTest)
 {
@@ -3297,7 +3357,9 @@ SWC_TEST_BEGIN(BranchSimplify_TrapEndsTheFailurePath)
 SWC_TEST_END()
 
 // Raw copied truth can bypass a repeated zero test without assuming that
-// a nonzero integer is one. Width, copy and flag boundaries remain exact.
+// a nonzero integer is one. Width, copy and flag boundaries remain exact: a
+// copy at least as wide as the test carries the tested bits, a narrower one
+// does not.
 SWC_TEST_BEGIN(BranchSimplify_ThreadsCopiedZeroTestsAtTheirExactWidth)
 {
     for (const MicroOpBits width : {MicroOpBits::B8, MicroOpBits::B16, MicroOpBits::B32, MicroOpBits::B64})
@@ -3350,7 +3412,8 @@ SWC_TEST_BEGIN(BranchSimplify_ThreadsCopiedZeroTestsAtTheirExactWidth)
                 const auto* jump     = builder.instructions().ptr(firstJump);
                 const auto* ops      = jump && jump->op == MicroInstrOpcode::JumpCond ? jump->ops(builder.operands()) : nullptr;
                 const bool  threaded = ops && ops[2].valueU64 == exit.get();
-                if (threaded != (mode == 0 || mode == 8))
+                const bool widerCopy = mode == 1 && getNumBits(otherWidth) > getNumBits(width);
+                if (threaded != (mode == 0 || mode == 8 || widerCopy))
                     return Result::Error;
             }
         }

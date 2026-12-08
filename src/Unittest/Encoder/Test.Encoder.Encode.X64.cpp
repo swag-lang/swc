@@ -421,10 +421,10 @@ namespace
 
         ENCODE_CASE("op_binary_reg_reg_mul_unsigned", "49 F7 E1", b.emitOpBinaryRegReg(RAX, R9, MicroOp::MultiplyUnsigned, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_reg_mul_unsigned_non_rax_conform", "4C 89 C0 49 F7 E1 49 89 C0", b.emitOpBinaryRegReg(R8, R9, MicroOp::MultiplyUnsigned, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_reg_reg_div_unsigned", "31 D2 49 F7 F3", b.emitOpBinaryRegReg(RAX, R11, MicroOp::DivideUnsigned, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_reg_reg_div_signed", "48 99 49 F7 F8", b.emitOpBinaryRegReg(RAX, R8, MicroOp::DivideSigned, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_reg_reg_mod_unsigned", "31 D2 49 F7 F1 48 89 D0", b.emitOpBinaryRegReg(RAX, R9, MicroOp::ModuloUnsigned, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_reg_reg_mod_signed", "48 99 49 F7 FA 48 89 D0", b.emitOpBinaryRegReg(RAX, R10, MicroOp::ModuloSigned, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_reg_reg_div_unsigned", "48 89 C2 4C 09 DA 48 C1 EA 20 75 05 41 F7 F3 EB 05 31 D2 49 F7 F3", b.emitOpBinaryRegReg(RAX, R11, MicroOp::DivideUnsigned, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_reg_reg_div_signed", "48 89 C2 4C 09 C2 48 C1 EA 20 75 05 41 F7 F0 EB 05 48 99 49 F7 F8", b.emitOpBinaryRegReg(RAX, R8, MicroOp::DivideSigned, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_reg_reg_mod_unsigned", "48 89 C2 4C 09 CA 48 C1 EA 20 75 05 41 F7 F1 EB 05 31 D2 49 F7 F1 48 89 D0", b.emitOpBinaryRegReg(RAX, R9, MicroOp::ModuloUnsigned, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_reg_reg_mod_signed", "48 89 C2 4C 09 D2 48 C1 EA 20 75 05 41 F7 F2 EB 05 48 99 49 F7 FA 48 89 D0", b.emitOpBinaryRegReg(RAX, R10, MicroOp::ModuloSigned, MicroOpBits::B64););
 
         ENCODE_CASE("op_binary_reg_reg_float_and", "C5 F9 54 C1", b.emitOpBinaryRegReg(XMM0, XMM1, MicroOp::FloatAnd, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_reg_float_div", "C5 FB 5E C1", b.emitOpBinaryRegReg(XMM0, XMM1, MicroOp::FloatDivide, MicroOpBits::B64););

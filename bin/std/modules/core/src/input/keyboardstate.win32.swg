@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.Overflow)]
 #global if WINDOWS
 #global namespace Input
 

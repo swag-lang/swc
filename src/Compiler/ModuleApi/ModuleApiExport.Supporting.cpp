@@ -79,10 +79,12 @@ namespace
 
     bool isPublishableSupportingSymbol(TaskContext& ctx, const Symbol& symbol)
     {
-        if (symbol.isPublic() || !isCurrentModuleSymbol(ctx.compiler(), symbol) || isWholeFileExportedSymbol(ctx.compiler(), symbol))
+        // A symbol with no declaration (a runtime enum member named by a file-level attribute
+        // argument) has no source file to belong to.
+        if (!symbol.decl())
             return false;
 
-        if (!symbol.decl())
+        if (symbol.isPublic() || !isCurrentModuleSymbol(ctx.compiler(), symbol) || isWholeFileExportedSymbol(ctx.compiler(), symbol))
             return false;
 
         if (const auto* function = symbol.safeCast<SymbolFunction>())

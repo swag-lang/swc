@@ -328,12 +328,18 @@ is the current scorecard.
   `System.pushContext` the by-value
   `cxt: Swag.Context` stops being the caller's own storage, so an address comparison depended on
   the configuration. That is what compiler.safety.037 removes by copying every unproven value
-  argument in every configuration.
-  `crypto/hmacsha3.swg` is left out too: in `devmode` the guards of the `sha3.swg` code it inlines
-  count against it.
-  The Windows keyboard and console tables, remote path and mount checks, and sandbox argument
-  parsing still need proofs. The Windows watcher also inherits an allocator bound check through
-  inlining in `devmode`.
+  argument in every configuration. `crypto/hmacsha3.swg` is left out because in `devmode` the
+  guards of the `sha3.swg` code it inlines count against it. The Windows keyboard and console
+  tables, remote path and mount checks, and sandbox argument parsing still need bound proofs.
+  The Windows watcher also inherits an allocator bound check through inlining in `devmode`.
+- Overflow: `std/core` requires `.Overflow` where the Release and DevMode builds can prove it.
+  The remaining Windows arithmetic includes virtual-key conversion, directory and file offsets,
+  gamepad motor scaling, console output, startup registration, and thread waits. Putting a file attribute
+  before `#global export` used to crash the module API export (a symbol with no declaration was
+  asked for its source file) and hid the whole-file export from the exporter; both are fixed and
+  covered by `ModuleApi_InlineBodyExportContract`. A file inherits the guards of what it inlines,
+  so a file calling an unproven function of another file fails with an error located in that
+  other file; the adoption script maps the error back through the function name.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid
   that test. A chain `a and b and c` gave each link its own exit, so a false first link
   reached the test of the third through a join and the tested count was lost; every link of

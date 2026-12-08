@@ -74,11 +74,34 @@ func buildLongPrefixRoot()->Serialization.Value fail
     return root
 }
 
-func runOne(label: string, root: *Serialization.Value) fail
+func runOne(label: string, root: *Serialization.Value, mode: string) fail
 {
     let bytes = try Serialization.TagBin.encode(root)
-    var encodeSamples: Array!{u64}
-    var decodeSamples: Array!{u64}
+    var samples: Array!{u64}
+    if mode == "decode"
+    {
+        for Rounds
+        {
+            var stopwatch: Time.Stopwatch
+            stopwatch.start()
+            for Iterations
+            {
+                let sample = try Serialization.TagBin.decode(bytes.toSlice())
+                Swag.require(sample.count() == 1)
+            }
+
+            stopwatch.stop()
+            samples.add(stopwatch.elapsedMicroseconds() / Iterations)
+        }
+
+        Console.printf("% entries=% bytes=% decode=% us/op\n",
+                       label,
+                       EntryCount,
+                       bytes.count,
+                       median(ref samples))
+        return
+    }
+
     for Rounds
     {
         var stopwatch: Time.Stopwatch
@@ -90,33 +113,23 @@ func runOne(label: string, root: *Serialization.Value) fail
         }
 
         stopwatch.stop()
-        encodeSamples.add(stopwatch.elapsedMicroseconds() / Iterations)
-
-        stopwatch.start()
-        for Iterations
-        {
-            let sample = try Serialization.TagBin.decode(bytes.toSlice())
-            Swag.require(sample.count() == 1)
-        }
-
-        stopwatch.stop()
-        decodeSamples.add(stopwatch.elapsedMicroseconds() / Iterations)
+        samples.add(stopwatch.elapsedMicroseconds() / Iterations)
     }
 
-    Console.printf("% entries=% bytes=% encode=% decode=% us/op\n",
+    Console.printf("% entries=% bytes=% encode=% us/op\n",
                    label,
                    EntryCount,
                    bytes.count,
-                   median(ref encodeSamples),
-                   median(ref decodeSamples))
+                   median(ref samples))
 }
 
 #main
 {
+    let mode = Env.argument(1) orelse "encode"
     var text       = try buildRoot(false)
     var mixed      = try buildRoot(true)
     var longPrefix = try buildLongPrefixRoot()
-    try runOne("text-map", ref text)
-    try runOne("mixed-map", ref mixed)
-    try runOne("long-prefix-byte-map", ref longPrefix)
+    try runOne("text-map", ref text, mode)
+    try runOne("mixed-map", ref mixed, mode)
+    try runOne("long-prefix-byte-map", ref longPrefix, mode)
 }

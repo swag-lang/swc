@@ -2692,7 +2692,7 @@ private impl Writer
             row[0] = 1
             for byte in width
             {
-                row[width - byte] = cast(u8, offset >> (8 * byte))
+                row[width - byte] = Math.byteAt(offset, byte)
             }
 
             row += entryBytes

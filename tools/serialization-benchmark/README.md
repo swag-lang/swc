@@ -246,12 +246,12 @@ separate process. This focused profile is separate from the rich corpus above an
 against another library.
 
 The long-prefix case isolates key comparison cost. Ten alternating, CPU 2-pinned Release processes
-using the latest runtime measured encode at 526.5 → 221.5 µs for 37,931-byte documents (57.9%
-faster, candidate faster in all ten). Separate decode processes measured 211 → 188.5 µs (10.7%
-faster, candidate faster in nine of ten). Ordinary 1,000-entry mixed-map encode remained within
-noise at 247.5 → 241 µs (candidate faster in six of ten); mixed-map decode also showed no stable
-change. The text-only map path uses its own comparator, so keep the gain scoped to long keys with
-common prefixes.
+using the latest compiler measured encode at 458.5 → 199 µs for 37,931-byte documents (56.6%
+faster, candidate faster in all ten). Separate decode processes measured 193.5 → 187 µs (3.4%
+faster, candidate faster in seven of ten; ranges overlap). Ordinary 1,000-entry mixed-map encode
+measured 237.5 → 224.5 µs (5.5% faster, candidate faster in seven of ten); mixed-map decode was
+unchanged within noise. The text-only map path uses its own comparator, so keep the strongest claim
+scoped to long keys with common prefixes.
 
 A same-compiler check at `a101e292` reserved the known map-entry and sort-index counts before
 filling the encoder's order arrays, and reserved the mixed-key buffer's two-byte-per-key minimum.

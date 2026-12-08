@@ -357,6 +357,7 @@ namespace InstructionCombine
     //     loop: lea A, [B + I*4] ; cmp [A], P ; ...    exit: mov T, [A] ; mov [A], U
     //
     // reads `[B + I*4]` at the exit instead, and the loop loses the `lea`.
+    // Only readers in other blocks than the `lea` qualify.
     // Every reader must see the same base and index the `lea` saw. The
     // readers stay plain loads and stores, which loop-invariant code motion
     // hoists in their indexed form too, so a loop does not keep them scalar.
@@ -398,6 +399,10 @@ namespace InstructionCombine
         SmallVector<Rewrite, K_MAX_READERS>           rewrites;
         SmallVector<MicroInstrRef, K_MAX_READERS + 1> claimed;
         claimed.push_back(ref);
+        // Readers beside the `lea` in its own block keep it: that shared
+        // address is the form the vectorizers match adjacent lanes through,
+        // the fields of one struct element read at `[A]`, `[A + 4]`, `[A + 8]`.
+        const std::span<const MicroInstrRef> leaBlock = ctx.ssa->blockInstructions(info->blockIndex);
         // A phi edge only a dead phi reads counts for nothing, as in the
         // single-reader fold.
         for (const MicroSsaState::UseSite& use : info->uses)
@@ -407,7 +412,8 @@ namespace InstructionCombine
             if (rewrites.size() == K_MAX_READERS)
                 return false;
             const MicroInstr* reader = ctx.storage->ptr(use.instRef);
-            if (!reader || ctx.isClaimed(use.instRef) || std::ranges::find(claimed, use.instRef) != claimed.end())
+            if (!reader || ctx.isClaimed(use.instRef) || std::ranges::find(claimed, use.instRef) != claimed.end() ||
+                std::ranges::find(leaBlock, use.instRef) != leaBlock.end())
                 return false;
             const MicroInstrOperand* ops = reader->ops(*ctx.operands);
             if (!ops)

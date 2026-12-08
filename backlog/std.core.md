@@ -393,7 +393,8 @@ outcomes owned by `core` together.
   compiler now optimizes the earlier ByteStream path to the same level. On the previous compiler,
   direct float stores had reduced `f32` and `f64` medians by 56% and 52%. Keep the measurable claim
   scoped to large homogeneous bool arrays, and the float profile as a compiler-sensitive check.
-  The focused TagBin codec, fast-path, schema, interop, and interface-array test files pass.
+  The focused TagBin codec, fast-path, schema, interop, and interface-array test files pass. The
+  codec tests also check bool counts 1, 7, 8, 9, 15, 16, and 17 around the byte and tail boundary.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate

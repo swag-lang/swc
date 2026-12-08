@@ -56,8 +56,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   7.9 ms at the uncached zoom. All four settled captures still matched byte for byte.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting. Publish individual visible tile results as they become available and keep the
-  previous tiles until replacements are ready.
+  waiting. The Windows worker already publishes individual visible tiles, starting under the
+  pointer, while the window uses the previous raster where the new tiles are still pending.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
   never waits for a page. A maximized view of a dense vector page keeps processing

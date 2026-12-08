@@ -1294,6 +1294,10 @@ impl IWnd for PdfView
         else
         {
             .raster.dispatch()
+            if .raster.page and .raster.request.tiled
+            {
+                .invalidateRasterTiles()
+            }
         }
 
         if not .preparing and not .cache.isLoading() and

@@ -5,6 +5,73 @@ using Core, Pixel
 
 impl PdfRasterJob
 {
+    private mtd rasterizeTiles(ogl: *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page,
+                               fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
+    {
+        let request = ref .request
+        var paintIndex: Pdf.TilePaintIndex
+        for ref tile, index in .tiles
+        {
+            if Swag.isCancelled()
+            {
+                return
+            }
+
+            let target = renderer.acquireRenderTarget(request.width, request.height)
+            defer renderer.releaseRenderTarget(target)
+            if not target.colorBuffer.isValid()
+            {
+                .failed = true
+                return
+            }
+
+            scope
+            {
+                painter.begin()
+                defer painter.end()
+                try recordPdfTile(painter, target, page, fonts, ref paintIndex, tile.bounds,
+                                  tile.column, tile.row, request.scale, request.flatten, textures, cancellable: true)
+            }
+
+            if Swag.isCancelled()
+            {
+                return
+            }
+
+            try renderer.draw(painter)
+            if .sharedContext
+            {
+                if not ogl.waitForSharedDrawing()
+                {
+                    .failed = not Swag.isCancelled()
+                    return
+                }
+
+                tile.texture = ogl.takeSharedColorTexture(target)
+                .failed = not tile.texture.isValid()
+            }
+            else
+            {
+                tile.image = renderer.readRenderTarget(target, 0, 0, request.width, request.height)
+                .failed = not tile.image.isValid()
+            }
+
+            if .failed
+            {
+                return
+            }
+
+            .published.storeRelease(index + 1)
+
+            // Text bounds recorded by the first tile seed the spatial index. Build it
+            // after publishing that tile so the window can present it during the build.
+            if index == 0 and not Swag.isCancelled() and .tiles.count > 1
+            {
+                paintIndex.build(page, fonts, request.gridSize, request.scale, request.density, PdfTileSide)
+            }
+        }
+    }
+
     private mtd dispatchOnExecutor()
     {
         let owner = unwrap .owner
@@ -159,78 +226,7 @@ impl PdfRasterJob
         painter.setContentScale(request.density)
         if request.tiled
         {
-            var paintIndex: Pdf.TilePaintIndex
-            var targets: Array!{*RenderTarget}
-            defer
-            {
-                for owned in targets
-                {
-                    renderer.releaseRenderTarget(owned)
-                }
-            }
-
-            painter.begin()
-            for ref tile in .tiles
-            {
-                if Swag.isCancelled()
-                {
-                    painter.end()
-                    return
-                }
-
-                let owned = renderer.acquireRenderTarget(request.width, request.height)
-                targets.add(owned)
-                if not owned.colorBuffer.isValid()
-                {
-                    painter.end()
-                    .failed = true
-                    return
-                }
-
-                try recordPdfTile(ref painter, owned, page, ref fonts, ref paintIndex, request.gridSize,
-                                  tile.bounds, tile.column, tile.row, request.scale, request.flatten, textureSource,
-                                  cancellable: true)
-            }
-
-            painter.end()
-            if Swag.isCancelled()
-            {
-                return
-            }
-
-            try renderer.draw(ref painter)
-            if shared and not ogl.waitForSharedDrawing()
-            {
-                .failed = not Swag.isCancelled()
-                return
-            }
-
-            for ref tile, index in .tiles
-            {
-                if Swag.isCancelled()
-                {
-                    return
-                }
-
-                if shared
-                {
-                    tile.texture = ogl.takeSharedColorTexture(targets[index])
-                    if not tile.texture.isValid()
-                    {
-                        .failed = true
-                        return
-                    }
-                }
-                else
-                {
-                    tile.image = renderer.readRenderTarget(targets[index], 0, 0, request.width, request.height)
-                    if not tile.image.isValid()
-                    {
-                        .failed = true
-                        return
-                    }
-                }
-            }
+            try .rasterizeTiles(ogl, renderer, ref painter, page, ref fonts, textureSource)
         }
         else
         {

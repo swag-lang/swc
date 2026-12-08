@@ -38,6 +38,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   0.33 pixels per point matched byte for byte with one, four and eight jobs. This phase
   prepares fills and flattens strokes. The viewport still expands the strokes into render
   geometry while recording the tiles.
+- Dense decoded pages can now use that parallel preparation before their first fitted
+  paint. Wuppertal's fitted recording median fell from 799 to 676 ms across five alternating
+  Windows runs. The tile cache keeps the previous zoom within its existing budget. Returning
+  from fit to the same enlarged position dropped from 955 to 38 ms, with identical pixels.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
   waiting. Prepare visible geometry in parallel with worker-owned scratch and publish it

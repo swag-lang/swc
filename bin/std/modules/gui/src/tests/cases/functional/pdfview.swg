@@ -283,6 +283,16 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     let moved = host.render()
     Swag.require(moved.pixelColor(500, 160).argb == Argb.Red)
     Swag.require((unwrap entry.tiles.find(bounds)).texture.handle == handle)
+
+    view.setZoom(3)
+    host.paint()
+    Swag.require((unwrap entry.previousTiles.find(bounds)).texture.handle == handle)
+    view.setZoom(4)
+    view.scroll.setScrollPos(452, 20)
+    let revisited = host.render()
+    Swag.require((unwrap entry.tiles.find(bounds)).texture.handle == handle)
+    Swag.require(Slice.equals(moved.pixels.toSlice(), revisited.pixels.toSlice()))
+
     view.scroll.setScrollPos(1664, 720)
     host.paint()
     Swag.require(entry.textures[1].isValid())

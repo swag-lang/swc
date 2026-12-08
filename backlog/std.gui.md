@@ -55,6 +55,11 @@ prove it. Operating-system integrations live in
   while recording and render-target submission generally took under 10 ms combined. Measure
   the synchronous pixel readback and layered-window update separately against the 41.7 ms frame
   budget of this source.
+- Heavy Windows paints now submit an OpenGL readback and present once its fence signals.
+  At an uncached Wuppertal zoom, the median window-thread turn fell from 1,027 to 790 ms
+  over four alternating runs. The complete frame arrived after 1,044 ms, and the published
+  bitmap matched the OpenGL target. Discrete placement still commits its pixels with the
+  native geometry.
 - A GPU reset tripped by a test process's own work leaves its offscreen host on a lost context:
   it draws nothing and reads back stale bytes, which is how an offscreen Scope golden once came
   out mostly black and diagonally torn (`viewer.outline.markdown`). `HeadlessHost` never runs

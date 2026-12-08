@@ -29,11 +29,29 @@ using Core, Pixel, Win32, Ogl
     Swag.require(surface.paintArea < cast(u64, surface.rc.width) * cast(u64, surface.rc.height))
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
+    // A queued partial readback and a new invalidation must both reach the window.
+    let region = Math.Rectangle{48, 48, 126, 48}
+    Swag.require(expect surface.queueNativeTarget(ref surface.rt, region))
+    Swag.require(surface.hasDeferredPresentation())
+    button.name.set("Queued")
+    button.invalidate()
+    var wait: Time.Stopwatch
+    wait.start()
+    while surface.hasDeferredPresentation() and wait.elapsedMilliseconds() < 3_000
+    {
+        app.runFrame()
+    }
+
+    Swag.require(not surface.hasDeferredPresentation() and not surface.isDirty)
+    Swag.require(expect Testing.verifyNativePresentation(surface))
+
     // A size change publishes a complete bitmap after a partial redraw.
+    Swag.require(expect surface.queueNativeTarget(ref surface.rt, region))
     surface.setPosition({60, 50, 420, 280})
     Swag.require(surface.position == {60, 50, 420, 280})
     Swag.require(not surface.presentedFrame)
     app.runFrame()
+    Swag.require(not surface.hasDeferredPresentation())
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     var bounds: RECT

@@ -17,13 +17,10 @@ struct PdfResidentPage
     textures:    Array!{Texture}
     hasTextures: bool
 
-    fonts:       Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
-    fitted:      PdfFittedPage
-    tiles:       ViewportTileCache!{PdfPageTile}
-    paintIndex:  Pdf.TilePaintIndex
-    tileSize:    Math.Point
-    tileDensity: f32
-    tileFlatten: f32
+    fonts: Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
+    fitted: PdfFittedPage
+    tiles, previousTiles: PdfTileLayer
+    paintIndex: Pdf.TilePaintIndex
 
     textIndex:    Pdf.TextIndex     // The page's text, indexed when selection or search first asks for it.
     hasTextIndex: bool
@@ -65,8 +62,9 @@ impl PdfResidentPage
 
     mtd releaseTextures(renderer: Pixel.IRenderer)
     {
-        .tiles.clear()
-        .fitted = {}
+        .tiles         = {}
+        .previousTiles = {}
+        .fitted        = {}
         if .hasTextures
         {
             for ref texture in .textures

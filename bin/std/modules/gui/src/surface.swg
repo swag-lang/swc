@@ -547,6 +547,11 @@ impl Surface
     // presentation is dropped, because its pixels will never arrive.
     internal mtd recoverLostRendering()
     {
+        #static if #os == Swag.TargetOs.Windows
+        {
+            .loseDeferredPresentation()
+        }
+
         .presentedFrame = false
         .renderFailure.clear()
         .invalidate()
@@ -673,7 +678,7 @@ impl Surface
         return true
     }
 
-    internal mtd paint()
+    internal mtd paint(deferHeavyPresentation = false)
     {
         // Keep the pending repaint until the native window has a drawable again.
         if .isMinimized
@@ -686,7 +691,7 @@ impl Surface
             .applyPendingNativeResize()
         }
 
-        .paintWnd(.wnd)
+        .paintWnd(.wnd, deferHeavyPresentation)
     }
 
     // Records whether the desktop is running a live border drag of this surface.
@@ -701,17 +706,25 @@ impl Surface
 
     // Paints an explicit root through the surface pipeline. Headless tests use their detached
     // deterministic root; native surfaces use the SurfaceWnd selected by paint().
-    internal mtd paintWnd(root: *Wnd)
+    internal mtd paintWnd(root: *Wnd, deferHeavyPresentation = false)
     {
         if .app.renderingSuspended
         {
             return
         }
 
+        #static if #os == Swag.TargetOs.Windows
+        {
+            if not .finishDeferredPresentation(deferHeavyPresentation)
+            {
+                return
+            }
+        }
+
         var paintedRect: Math.Rectangle
         if .paintToRenderTarget(root, ref paintedRect)
         {
-            discard .presentRenderTarget(paintedRect)
+            discard .presentRenderTarget(paintedRect, deferHeavyPresentation)
         }
     }
 
@@ -876,7 +889,7 @@ impl Surface
         }
     }
 
-    private mtd presentRenderTarget(paintedRect: Math.Rectangle)->bool
+    private mtd presentRenderTarget(paintedRect: Math.Rectangle, deferHeavyPresentation: bool)->bool
     {
         var traceWatch: Time.Stopwatch
         let tracing = .app.frameTrace.enabled
@@ -907,6 +920,29 @@ impl Surface
             else
             {
                 .colorDisabled = Argb.White
+            }
+
+            #static if #os == Swag.TargetOs.Windows
+            {
+                // Read back a complex frame through a GPU fence so USER32 presentation
+                // does not hold up the next turn of native input.
+                const HeavyVertexCount = 1_000_000
+                if deferHeavyPresentation and not dimmed and opacity >= 1 and
+                   not .isSizing and not .presentingPlacement and
+                   .app.renderer is Pixel.RenderOgl and
+                   .painter.vertexBuffer.count >= HeavyVertexCount and
+                   (catch .queueNativeTarget(target, paintedRect) orelse false)
+                {
+                    if tracing
+                    {
+                        .app.frameTrace.addSurface(.paintRecordUs, .paintTargetUs, traceWatch.elapsedMicroseconds(),
+                                                   0, .paintArea, .paintVertices, .paintBatches)
+                        .app.frameTrace.addSavings(.app.rendererOgl.scratchClearedPixels, .app.rendererOgl.scratchFullPixels)
+                    }
+
+                    .finishFrameWithoutPresent()
+                    return true
+                }
             }
 
             if not (catch .presentNativeTarget(target, paintedRect, dimmed or opacity < 1) orelse false)

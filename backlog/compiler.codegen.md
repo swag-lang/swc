@@ -409,3 +409,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   test.
 - Done when: the release-debug build of `pixel` succeeds and a compiler test covers the reduced
   function.
+
+### compiler.codegen.033 — Close the HEVC and H.264 decode-rate gap with FFmpeg
+
+- Evidence: `tools/video-benchmark` decodes generated 1080p streams with one runtime worker.
+  Swag takes about 1.4 times FFmpeg's single-thread time on H.264 and 1.7 on HEVC. On the HEVC
+  stream Swag runs 9.4 billion instructions against FFmpeg's 7.1 under callgrind (1.3 times), so
+  roughly half of the time gap is lower throughput per instruction. Release builds carry no safety
+  checks. In the disassembly of the hot HEVC functions, 15 to 25% of the instructions touch the
+  frame: `applySaoBlock` 25%, `filterLumaEdge` 17%, `residualCoding` 17%, `combinePrediction`
+  15%. `residualCoding` is 17% of the instructions and calls 19 functions.
+- Next: attribute the throughput loss with hardware counters on a machine that has them
+  (cycles, store-forwarding blocks, branch mispredictions, instruction fetch). Then take the
+  worst function first: remove its frame traffic through the entries above and
+  `compiler.codegen.005` to `009`, and measure instructions and time with alternating passes.
+- Done when: the Swag/FFmpeg single-thread ratio is repeatably below 1.2 on both streams with
+  decoded planes unchanged, or the remaining gap is attributed to named causes with evidence.

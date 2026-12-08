@@ -260,8 +260,8 @@ impl Array
     #[Inline]
     mtd ptr2(x, y, w: u64)->*T
     {
-        let indexIsValid = x < w and x < .count and y <= (.count - x - 1) / w
-        Debug.safetyBoundCheck(indexIsValid, "index out of range")
+        // Inside the check, so a build without bound checks never runs the division.
+        Debug.safetyBoundCheck(x < w and x < .count and y <= (.count - x - 1) / w, "index out of range")
         return unwrap .buffer + x + y * w
     }
 

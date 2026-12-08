@@ -192,7 +192,12 @@ namespace TagBin
             return lengthOrder
         }
 
-        return compareBytes(left.bytes, right.bytes)
+        if not left.bytes.count
+        {
+            return 0
+        }
+
+        return Memory.compare(left.bytes.buffer, right.bytes.buffer, left.bytes.count)
     }
 
     private func appendVarint(destination: *Array!{u8}, value: u64)

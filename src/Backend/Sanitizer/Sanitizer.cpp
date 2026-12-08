@@ -296,6 +296,17 @@ void Sanitizer::markEscapesFromCallArguments(SmallVector<int64_t>& outReceived, 
     }
 }
 
+namespace
+{
+    // The instructions that only inform this analysis. None of them is read once it has
+    // run, and each would otherwise keep an address or a register alive: a moved-from
+    // marker reads its slot, which kept relocated locals in memory.
+    bool isAnalysisMarker(MicroInstrOpcode op)
+    {
+        return op == MicroInstrOpcode::SanityRelease || op == MicroInstrOpcode::SanityIntDivision || op == MicroInstrOpcode::SanityInvalidate;
+    }
+}
+
 bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroInstrRef, 8>& outMarkersToRemove)
 {
     outMarkersToRemove.clear();
@@ -310,7 +321,7 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
         {
             const MicroInstrRef ref  = cfg.instructionRefs()[i];
             const MicroInstr&   inst = *context_.instructions->ptr(ref);
-            if (inst.op == MicroInstrOpcode::SanityRelease || inst.op == MicroInstrOpcode::SanityIntDivision)
+            if (isAnalysisMarker(inst.op))
                 outMarkersToRemove.push_back(ref);
         }
         return reported_;
@@ -336,7 +347,7 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
     for (uint32_t i = 0; i < n; i++)
     {
         const MicroInstr& inst = *context_.instructions->ptr(cfg.instructionRefs()[i]);
-        if (inst.op == MicroInstrOpcode::SanityRelease || inst.op == MicroInstrOpcode::SanityIntDivision)
+        if (isAnalysisMarker(inst.op))
             outMarkersToRemove.push_back(cfg.instructionRefs()[i]);
         needsReleaseProvenance_ |= inst.op == MicroInstrOpcode::SanityRelease;
         hasMoveInvalidation_ |= inst.op == MicroInstrOpcode::SanityInvalidate;

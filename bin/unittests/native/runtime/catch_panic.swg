@@ -47,3 +47,20 @@ func stopWith(message: string)
     let caught  = Swag.catchPanic(func|message|() { stopWith(message) })
     Swag.require(caught.raised and caught.message().count == 256)
 }
+
+// The cut keeps whole characters: a two-byte 'e' with an acute accent straddling byte 256 is dropped
+// with its continuation byte.
+#test
+{
+    var long: [300] u8
+    for i in long.count
+    {
+        long[i] = 'x'
+    }
+    long[255] = 0xC3
+    long[256] = 0xA9
+    let message = Swag.makeString(ref long[0], long.count)
+    let caught  = Swag.catchPanic(func|message|() { stopWith(message) })
+    Swag.require(caught.raised and caught.message().count == 255)
+    Swag.require(caught.message()[254] == 'x')
+}

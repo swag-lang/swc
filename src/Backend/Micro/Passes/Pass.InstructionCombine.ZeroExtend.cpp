@@ -1186,6 +1186,22 @@ namespace InstructionCombine
         return std::ranges::binary_search(zeroExtendedFrameObjects, object->offset, {}, [](const auto& range) { return range.first; });
     }
 
+    namespace
+    {
+        // A 32-bit or 64-bit count of bits writes its whole register with a value
+        // no larger than 64, which fits a byte.
+        bool isWholeRegisterBitCount(const Context& ctx, const MicroSsaState::ReachingDef& def)
+        {
+            if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+                return false;
+            const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
+            if (!ops || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
+                return false;
+            const MicroOp op = ops[3].microOp;
+            return op == MicroOp::PopCount || op == MicroOp::LeadingZeroCount || op == MicroOp::TrailingZeroCount;
+        }
+    }
+
     bool tryDropRedundantZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref) || !ctx.ssa)
@@ -1195,7 +1211,16 @@ namespace InstructionCombine
         // The destination may be a physical register: the extension into the
         // return register of a `u32` function is the one every such function
         // ends with, and a full copy is what the allocator can fold away.
-        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
+        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt())
+            return false;
+        const MicroOpBits dstBits = ops[2].opBits;
+        const MicroOpBits srcBits = ops[3].opBits;
+        const bool        dword   = dstBits == MicroOpBits::B64 && srcBits == MicroOpBits::B32;
+        // A byte or a word widened to 32 or 64 bits is already its own extension
+        // when a count of bits wrote the whole register: a count of the bits of a
+        // byte, widened to index or to accumulate, needs no movzx.
+        const bool narrow = (dstBits == MicroOpBits::B32 || dstBits == MicroOpBits::B64) && (srcBits == MicroOpBits::B8 || srcBits == MicroOpBits::B16);
+        if (!dword && !narrow)
             return false;
 
         const MicroReg dst = ops[0].reg;
@@ -1206,10 +1231,14 @@ namespace InstructionCombine
             return false;
 
         SmallVector<uint32_t> visited;
-        if (!valueIsZeroExtended32(ctx, reaching.valueId, visited, 0))
+        if (dword && !valueIsZeroExtended32(ctx, reaching.valueId, visited, 0))
+            return false;
+        if (narrow && !isWholeRegisterBitCount(ctx, reaching))
             return false;
 
-        if (!ctx.claimAll({ref}))
+        // The copy reads the whole register, so the definition that clears it
+        // must not be narrowed in the same sweep.
+        if (narrow ? !ctx.claimAll({ref, reaching.instRef}) : !ctx.claimAll({ref}))
             return false;
 
         emitExtendAsCopy(ctx, ref, dst, src);

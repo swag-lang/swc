@@ -193,19 +193,14 @@ private func tilePixels(rect, source: Math.Rectangle, density: Math.Point)->Math
             rect.width * density.x, rect.height * density.y}
 }
 
-private func tileDestination(bounds, source: Math.Rectangle, density: Math.Point)->Math.Rectangle
-{
-    return {source.x + bounds.x / density.x, source.y + bounds.y / density.y,
-            bounds.width / density.x, bounds.height / density.y}
-}
-
 private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, bounds: Math.Rectangle, source: Math.Rectangle, density: Math.Point, ratio: f32, overview: Brush)
 {
     let area   = Math.Rectangle{bounds.x * ratio, bounds.y * ratio, bounds.width * ratio, bounds.height * ratio}
     let shared = Math.Rectangle.intersect(area, layer.coverage)
+    let origin = Math.Point{source.x, source.y}
     if shared.isEmpty()
     {
-        painter.fillRect(tileDestination(bounds, source, density), overview)
+        painter.fillRect(viewportTileDestination(painter, bounds, origin, density), overview)
         return
     }
 
@@ -217,7 +212,7 @@ private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, b
                       Math.Rectangle{shared.right(), shared.y, area.right() - shared.right(), shared.height}]
     for margin in margins where not margin.isEmpty()
     {
-        painter.fillRect(tileDestination(margin, source, oldDensity), overview)
+        painter.fillRect(viewportTileDestination(painter, margin, origin, oldDensity), overview)
     }
 
     let grid = ViewportTileGrid.create(layer.size, shared)
@@ -227,7 +222,7 @@ private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, b
         {
             let tileBounds  = grid.bounds(column, row)
             let clipped     = Math.Rectangle.intersect(tileBounds, shared)
-            let destination = tileDestination(clipped, source, oldDensity)
+            let destination = viewportTileDestination(painter, clipped, origin, oldDensity)
             let tile        = layer.tiles.find(tileBounds)
             if tile and tile.texture.isValid()
             {
@@ -454,7 +449,8 @@ impl ImageView
                         }
                     }
 
-                    painter.drawTexture(tileDestination(bounds, source, density), texture, tint)
+                    let destination = viewportTileDestination(painter, bounds, {source.x, source.y}, density)
+                    painter.drawTexture(destination, texture, tint)
                 }
                 else if usePrevious
                 {
@@ -463,7 +459,8 @@ impl ImageView
                 }
                 else if overview.isValid()
                 {
-                    painter.fillRect(Math.Rectangle.intersect(tileDestination(bounds, source, density), source), fallback)
+                    let destination = viewportTileDestination(painter, bounds, {source.x, source.y}, density)
+                    painter.fillRect(Math.Rectangle.intersect(destination, source), fallback)
                 }
             }
         }

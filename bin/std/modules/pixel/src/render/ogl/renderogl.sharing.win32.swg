@@ -69,6 +69,24 @@ impl RenderOglSharedFence
         }
     }
 
+    // Waits for the drawing on the rendering thread.
+    //
+    // Keep a context of the share group current. Returns false on cancellation, device
+    // reset, or a failed fence. The caller still owns the fence and releases it afterwards.
+    mtd const wait()->bool
+    {
+        while .handle and .generation.isCurrent() and not Swag.isCancelled()
+        {
+            let result = glClientWaitSync(.handle, 0, 1_000_000)
+            if result != GL_TIMEOUT_EXPIRED
+            {
+                return result == GL_ALREADY_SIGNALED or result == GL_CONDITION_SATISFIED
+            }
+        }
+
+        return false
+    }
+
     // Discards the fence without waiting. An empty or released fence is harmless.
     //
     // Keep a context of the share group current while its generation is live.
@@ -141,30 +159,14 @@ impl RenderOgl
     // reset, or an OpenGL synchronization failure.
     mtd waitForSharedDrawing()->bool
     {
-        Swag.assert(.exportGeneration.tag)
-        if .deviceLost or not .exportGeneration.isCurrent() or Swag.isCancelled()
+        if Swag.isCancelled()
         {
             return false
         }
 
-        let fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
-        if not fence
-        {
-            return false
-        }
-
-        defer glDeleteSync(fence)
-        glFlush()
-        while .exportGeneration.isCurrent() and not Swag.isCancelled()
-        {
-            let result = glClientWaitSync(fence, 0, 1_000_000)
-            if result != GL_TIMEOUT_EXPIRED
-            {
-                return result == GL_ALREADY_SIGNALED or result == GL_CONDITION_SATISFIED
-            }
-        }
-
-        return false
+        var fence = #move (catch .createSharedDrawingFence() orelse RenderOglSharedFence{})
+        defer fence.release()
+        return fence.wait()
     }
 
     // Enqueues and flushes a fence after the peer's drawing.

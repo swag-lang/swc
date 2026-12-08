@@ -222,8 +222,10 @@ Run:
 env SWAG_PATH="$PWD/bin" swc run --module tools/serialization-benchmark/modules/tagbin-maps --build-cfg release
 ```
 
-This measures a 1,000-entry text-only map and a 1,000-entry mixed map with text, unsigned, byte
-string, and array keys. Each process takes the median of seven rounds of 20 operations. Ten
+This measures a 1,000-entry text-only map, a 1,000-entry mixed map with text, unsigned, byte
+string, and array keys, and a long-prefix byte-key map. The last case has 1,000 keys of 32 bytes
+with the same 30-byte prefix, inserted in descending order so canonical sorting compares the
+shared prefix. Each process takes the median of seven rounds of 20 operations. Ten
 alternating, CPU 2-pinned process pairs compared a temporary buffer per key with shared storage for
 the encoded keys:
 
@@ -237,6 +239,12 @@ byte-identical. The harness also reports decode timings, but they are excluded h
 times encoding before decoding, so the encoder's temporary allocations can affect the allocator
 state seen by the unchanged decoder. This focused profile is separate from the rich corpus above and
 does not rank TagBin against another library.
+
+The long-prefix case isolates key comparison cost. Ten alternating, CPU 2-pinned processes using
+the same synchronized Release compiler measured the original byte loop at a 491 µs median and
+`Memory.compare` at 229 µs for 37,931-byte documents (53.4% faster). The candidate was faster in
+every pair and the document byte count matched. Ordinary 1,000-entry mixed maps remained within
+measurement noise, so the gain applies to long keys with common prefixes.
 
 A same-compiler check at `a101e292` reserved the known map-entry and sort-index counts before
 filling the encoder's order arrays, and reserved the mixed-key buffer's two-byte-per-key minimum.

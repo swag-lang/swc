@@ -1139,18 +1139,6 @@ by portable modules and products. The earlier entries prepare and enforce the sa
   baseline implementation.
 - Related: compiler.codegen.019, compiler.codegen.020.
 
-### platform.portability.104 — Linux desktop journeys need a verified native session
-
-- Evidence: the GUI focus checks, Capture scrollbars and Capture GIF annotation pass under
-  Xvfb, Openbox and Picom with a 2560×1600 desktop. Scope's
-  `replacegridvideowithkeyboard.swg` stalls after loading both files on WSL with Mesa D3D12. The
-  main thread is in Intel's shader compiler when interrupted. Mesa softpipe reaches the
-  application-state timeout while opening files in that journey and in `playandseeksound.swg`.
-- Next: run these Scope journeys on native Linux. Reduce any reproduced shader delay to the draw
-  call that triggers it and trace any remaining file readiness failure in the document loader.
-- Done when: the journeys pass through native file selection and playback on a supported Linux
-  desktop, with focused coverage for any reproduced product defect.
-
 ### platform.portability.105 — Verify native binding signatures against platform headers
 
 - Evidence: Scope's thumbnail worker released an unacquired SRW lock and crashed in

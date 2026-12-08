@@ -1094,6 +1094,23 @@ namespace PostRaPeephole
                     outBits = ops[2].opBits;
                     return true;
 
+                case MicroInstrOpcode::OpBinaryRegMem:
+                    // [dst, base, opBits, microOp, offset]: `xor rsi, [rdi]` sets the flags
+                    // from rsi as `xor rsi, rdx` does.
+                    if (!MicroPassHelpers::isFlagReuseSafeMicroOp(ops[3].microOp))
+                        return false;
+                    outReg  = ops[0].reg;
+                    outBits = ops[2].opBits;
+                    return true;
+
+                case MicroInstrOpcode::OpBinaryRegAmcMem:
+                    // [dst, base, index, opBits, addrBits, scale, offset, microOp]
+                    if (!MicroPassHelpers::isFlagReuseSafeMicroOp(ops[7].microOp))
+                        return false;
+                    outReg  = ops[0].reg;
+                    outBits = ops[3].opBits;
+                    return true;
+
                 case MicroInstrOpcode::OpUnaryReg:
                     // [dst, opBits, microOp]: inc, dec and neg set ZF/SF/PF
                     // from their result; not and bswap leave the flags alone.

@@ -62,10 +62,10 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 ## 1. Repository health reset
 
 ```
-Validate the repository on Windows first, then on native Linux. Build the Release compiler
-and use it for all campaign builds and tests under bin/ with -bc release. Use the shared plan
-once per host. Treat compiler executable and program configuration as independent choices
-when diagnosing a failure.
+Validate the repository on Windows first, then on native Linux. Use the Release compiler for
+campaign builds and tests under bin/. On Windows, test every registered program configuration:
+release, devmode and release-safe. Run the Linux plan with -bc release. Treat the compiler
+executable and the program configuration as independent choices when diagnosing a failure.
 
 Execution order
 
@@ -96,10 +96,12 @@ Execution order
    this is a compilation check, not an additional test pass.
 3. Run repository maintenance once with the Release compiler. Rebuild only targets whose
    inputs changed during maintenance.
-4. On Windows, run shared step B, resolve failures, run Windows integrations, and
-   commit the validated batch on master. Prefix campaign commits with [prompt 1].
+4. On Windows, run shared step B, then the host checks for all three program configurations.
+   Resolve failures and commit the validated batch on master. Prefix campaign commits with
+   [prompt 1].
 5. Run tools\linux.bat sync. Verify tools\linux.bat exec git rev-parse HEAD against the
-   validated Windows commit. Linux starts after all required Windows checks pass.
+   validated Windows commit. Start Linux validation only after all required Windows checks
+   pass in release, devmode and release-safe.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
    to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
@@ -123,7 +125,8 @@ Shared build and test pass
       Run lexer, parser, sema, jit, safety, sanity, native and workspace fixtures with the
       Release compiler. The launcher schedules C++ unit tests only with the DevMode
       compiler. Use those tests as a focused check for a suspected compiler defect.
-      Headless fixtures always render on CPU.
+      Headless fixtures always render on CPU. Run the golden pass once per host in release,
+      the configuration selected by the golden launcher.
       Clear any golden-continue override. Finish independent groups after a failure, then narrow
       the failing or unvisited scope.
 
@@ -133,6 +136,8 @@ Shared build and test pass
         tools\build.bat -bc release
         tools\std.bat build core -bc release --debug --rebuild
      B. tools\tests.bat functional -bc release --keep-going
+        tools\tests.bat functional -bc devmode --keep-going
+        tools\tests.bat functional -bc release-safe --keep-going
         tools\tests.bat goldens
 
    In WSL 2
@@ -160,21 +165,20 @@ Failure diagnosis and reruns
 
    Narrow only as far as needed to reproduce and diagnose the failure.
 
-   - For a workspace or suite, run tools\<workspace>.bat build|test -bc release, or
-     tools\unittests.bat <suite> -bc release --keep-going.
-   - For a module, run tools\<workspace>.bat build|test <module> -bc release.
+   - For a workspace or suite, run tools\<workspace>.bat build|test -bc <configuration>, or
+     tools\unittests.bat <suite> -bc <configuration> --keep-going.
+   - For a module, run tools\<workspace>.bat build|test <module> -bc <configuration>.
    - For a file, append --test-file <path fragment> to a workspace test. For a standalone
      compiler-suite input, use --file-filter <path fragment> on unittests instead.
    - For a case, use an existing sufficiently narrow --test-tag within the selected file,
      or reduce the case in a temporary reproducer while retaining the failing boundary.
      Check that filtered runs actually select the intended input or test.
 
-   Use the equivalent tool.py commands on Linux. Reproduce using the failing host and Release
-   flags. If a compiler defect is suspected, switch only the focused reproducer to swc.dm.exe
-   on Windows or swc.dm on Linux. Keep -bc release when testing the same generated program.
-   If the failure may depend on the Release program configuration, use -bc devmode only for
-   that focused comparison, with the Release compiler unless it is also suspect. Confirm
-   the correction in Release and resume the campaign from the affected stage.
+   Use the equivalent tool.py commands on Linux. Reproduce on the failing host with the
+   original program configuration. If a compiler defect is suspected, switch only the focused
+   reproducer to swc.dm.exe on Windows or swc.dm on Linux. Keep the same -bc value to test the
+   same program configuration. Compare configurations on the focused reproducer when relevant.
+   Confirm the correction in each affected configuration and resume from the affected stage.
    Use assertions and runner status to validate tests. Keep test code free of prints, log
    checks and output files used as pass markers.
 
@@ -189,17 +193,18 @@ Failure diagnosis and reruns
 
 Host integrations
 
-   Run these once per host, after its Release pass. Use a compatible graphical session for
+   Run these after the functional and golden passes. Use a compatible graphical session for
    smoke, native application and OpenGL tests.
 
-   On Windows, run these in order inside the local desktop guard when applicable.
+   On Windows, run these in order for each of release, devmode and release-safe, inside the
+   local desktop guard when applicable.
 
-     tools\tests.bat smoke -bc release --keep-going
-     tools\tests.bat integrations -bc release
+     tools\tests.bat smoke -bc <configuration> --keep-going
+     tools\tests.bat integrations -bc <configuration>
 
-   To resume the Windows integrations from PowerShell:
+   For example, to resume the Windows DevMode program integrations from PowerShell:
 
-     .\tools\with-interactive-desktop.ps1 { & .\tools\tests.bat integrations -bc release }
+     .\tools\with-interactive-desktop.ps1 { & .\tools\tests.bat integrations -bc devmode }
 
    On Linux, run these in order.
 

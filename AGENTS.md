@@ -42,11 +42,12 @@ only in the generated documentation.
 Use [tools/README.md](tools/README.md) for the authoritative tool syntax and focused commands.
 Build/test guidance is in the two skills named below;
 prefer a focused command for the changed behavior over a repository-wide test pass.
-For the repository health campaign and routine validation under `bin/`, use `swc.exe`
-with `-bc release`. For `bin/std` and `bin/apps` coverage, use
+For routine validation under `bin/`, use `swc.exe` with `-bc release`. For `bin/std` and
+`bin/apps` coverage, use
 `tools/coverage.bat -Configuration release` (`functional` by default), narrowed with
 `-Workspace` and `-Module` as needed. See [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset)
-for the aggregate Windows and Linux sequence.
+for the repository health campaign, which uses the Release compiler and validates all
+registered Windows program configurations before testing Linux in Release.
 After every Swag Capture change, finish by building its Release application in the main checkout:
 `tools\apps.bat build swagcapture -bc release`.
 Use `swc.dm.exe` for a focused reproducer when a compiler defect is suspected.

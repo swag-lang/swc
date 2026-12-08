@@ -78,7 +78,7 @@ internal impl VerticalOffsets
         .storage = null
         if let storage = storage where Atomic.add(ref storage.references, -1) == 1
         {
-            Memory.delete(storage, storage.allocator)
+            Memory.delete(storage, #copy storage.allocator)
         }
     }
 

@@ -963,7 +963,7 @@ private impl Application
 
         for surface in .surfaces
         {
-            surface.paint()
+            surface.paint(deferHeavyPresentation: not .frameTrace.stressing)
         }
     }
 

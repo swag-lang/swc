@@ -9343,7 +9343,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <tbody>
 <tr><td>'Safety(what: SafetyWhat, value: bool)'</td><td>Enable or disable runtime guards</td></tr>
 <tr><td>'Sanity(what: SafetyWhat, value: bool)'</td><td>Enable or disable static proven-fault checks</td></tr>
-<tr><td>'Proven(what: SafetyWhat)'</td><td>Require the named runtime checks to be proven away in a function</td></tr>
+<tr><td>'Proven(what: SafetyWhat)'</td><td>Require the named runtime checks to be proven away in a function, a scope or a file</td></tr>
 <tr><td>'Warning(what: string, level: WarningLevel)'</td><td>Disable, restore, or promote named warnings</td></tr>
 <tr><td>'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)'</td><td>Describe pointer escape, payload borrowing, and invalidation behavior</td></tr>
 </tbody>
@@ -10795,6 +10795,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_013_003_sanity_swg_Requiring_a_Proof">Requiring a Proof</h3>
 <p>A runtime guard that the compiler cannot prove away is checked in <span class="code-inline">devmode</span> and simply absent in <span class="code-inline">release</span>. <span class="code-inline">#[Swag.Proven]</span> removes that difference for one function: the named <span class="code-inline">SafetyWhat</span> checks are turned on for it in every build configuration, and the function is <b>rejected</b> when one of them is still in its generated code. A function that compiles carries no guard of those classes, and pays nothing for them.</p>
 <p>A check disappears when the program makes it unnecessary: a counter that stays inside a fixed array, or a test written before the operation.</p>
+<p>Written after <span class="code-inline">#global</span>, or on a namespace, an <span class="code-inline">impl</span> or a struct, the attribute applies to every function the file or the scope declares, so a file can require a class proven throughout. Turning that class off with <span class="code-inline">#[Swag.Safety]</span> inside the scope is an error, as it is inside one function.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Proven(.BoundCheck)]</span>
 <span class="SKwd">func</span> <span class="SFct">sanityProvenSum</span>(values: [<span class="SNum">4</span>] <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
 {

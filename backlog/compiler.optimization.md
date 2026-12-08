@@ -1024,11 +1024,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   words to and from xmm registers and 14 more instructions touch the frame; before allocation each
   word is one load whose value stays live across the four rounds. The same hot path is 55% of
   `bin/examples` aoc2015 (day 4 mines MD5 digests).
-- Next: rematerialize a spilled value that is a load from memory the function never writes
-  (here `[x + 4k]` with `x` live through the block) by reloading it at its use, where the add can
-  take it as a memory operand, and compare against the xmm spill on this kernel and on sha256.
-- Done when: `Md5.transform` runs within 3% of gcc -O2 on this harness, or the spill traffic is
-  shown not to be the cause.
+  Re-reading each word as the memory operand of its distant adds (an instcombine rule, not
+  kept) removed every `vmovq` and left the time within noise: best of 7, 956 ms against 942 ms,
+  gcc 876 ms, the same instruction count. The spills are not the cause.
+- Next: compare the dependency chain of one step with gcc's (`lea` of `a + x + K` ahead of the
+  boolean function, the order of the final `add b`) using the per-step latency, and look at the
+  copies the two-address forms leave on that chain.
+- Done when: `Md5.transform` runs within 3% of gcc -O2 on this harness.
 
 ### compiler.optimization.169 — Bring the accumulated recursion of `fib` to clang's time
 

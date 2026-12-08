@@ -202,6 +202,17 @@ func matchLengthUnrolled(current, previous: [*] const u8, limit: u64)->u64
         length += 16
     }
 
+    while limit - length >= 32
+    {
+        let equal = Math.Simd.bitmask(Math.Simd.loadWide(current + length) == Math.Simd.loadWide(previous + length))
+        if equal != 0xFFFFFFFF
+        {
+            return length + cast(u64, Math.trailingZeros(~equal))
+        }
+
+        length += 32
+    }
+
     while limit - length >= 16
     {
         let equal = Math.Simd.bitmask(Math.Simd.load(current + length) == Math.Simd.load(previous + length))
@@ -263,6 +274,24 @@ func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, lengt
     if length >= 64 and distance >= length
     {
         Memory.copy(output, from, length)
+        return
+    }
+
+    // A distance of a full vector keeps every source byte already produced.
+    if distance >= 32 and length >= 32 and (not BulkLongMatches or length < 256)
+    {
+        var copied = 0_u64
+        while length - copied >= 32
+        {
+            Math.Simd.store(output + copied, Math.Simd.loadWide(from + copied))
+            copied += 32
+        }
+
+        if copied < length
+        {
+            Math.Simd.store(output + length - 32, Math.Simd.loadWide(from + length - 32))
+        }
+
         return
     }
 

@@ -104,8 +104,8 @@ impl Encoder
         }
     }
 
-    // Applies one AAN forward transform to each of the vector's four lanes.
-    func transformFourLines(values: [*] Math.Simd.F32x4)
+    // Applies one AAN forward transform to each of the vector's eight lanes.
+    func transformEightLines(values: [*] Math.Simd.F32x8)
     {
         let tmp0 = values[0] + values[7]
         let tmp7 = values[0] - values[7]
@@ -133,7 +133,7 @@ impl Encoder
         let z5    = (odd10 - odd12) * 0.382683433_f32
 
         // Match the scalar transform's separately rounded z2 product.
-        let z2 = Math.mulAdd(odd10, Math.Simd.splat(0.541196100_f32), z5)
+        let z2 = Math.mulAdd(odd10, Math.Simd.splatWide(0.541196100_f32), z5)
         let z4 = odd12 * 1.306562965_f32 + z5
         let z3 = odd11 * 0.707106781_f32
 
@@ -308,21 +308,28 @@ impl Encoder
     {
         var left, right: [8] Math.Simd.F32x4
         transformHorizontal(data, left, right)
-        transformFourLines(left)
-        transformFourLines(right)
+
+        // The two halves of each row are the lanes of one wide vector, so the vertical pass
+        // transforms all eight columns at once.
+        var columns: [8] Math.Simd.F32x8
+        for row in 8
+        {
+            columns[row] = Math.Simd.join(left[row], right[row])
+        }
+
+        transformEightLines(columns)
 
         var occupied: u64
         let zero     = Math.Simd.splat(0_s16)
-        let rounding = Math.Simd.splat(16384.5_f32)
+        let rounding = Math.Simd.splatWide(16384.5_f32)
         for row in 8
         {
             let offset = row * 8
 
             // Keep the scalar transform's separate roundings for scaling and bias.
-            let low    = Math.mulAdd(left[row], Math.Simd.load(fdtbl + offset), rounding)
-            let high   = Math.mulAdd(right[row], Math.Simd.load(fdtbl + offset + 4), rounding)
-            let values = Math.Simd.packSigned(Math.Simd.truncateToS32(low) - 16384,
-                                              Math.Simd.truncateToS32(high) - 16384)
+            let scaled = Math.mulAdd(columns[row], Math.Simd.loadWide(fdtbl + offset), rounding)
+            let ints   = Math.Simd.truncateToS32(scaled) - 16384
+            let values = Math.Simd.packSigned(Math.Simd.lowHalf(ints), Math.Simd.highHalf(ints))
             let rowMask = Math.Simd.bitmask(values == zero)
             Math.Simd.store(outData + offset, values)
             occupied |= ZigzagOccupancyMasks[row * 256 + rowMask]

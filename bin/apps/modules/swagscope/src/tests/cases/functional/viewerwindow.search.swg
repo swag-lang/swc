@@ -183,17 +183,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 // The table's search callbacks follow the displayed row order after sorting.
 #test
 {
-    var document: Table.Document
-    document.columns.add(String.from("Name"))
-    document.columns.add(String.from("Quantity"))
-    let quantities = ["28", "4", "19"]
-    for name, index in ["Target A", "Target B", "Target C"]
-    {
-        var row: Table.Row
-        row.cells.add(String.from(name))
-        row.cells.add(String.from(quantities[index]))
-        document.rows.add(#move row)
-    }
+    var document = expect Table.parseDocument("Name,Quantity\nTarget A,28\nTarget B,4\nTarget C,19\n", ',')
 
     var host: HeadlessHost
     host.setup(900, 600)

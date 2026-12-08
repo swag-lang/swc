@@ -58,19 +58,24 @@ func __memoryCopyForward(target: [*] u8, source: [*] const u8, size: u64)
 {
     let tail   = deref cast(*const MemoryWideVector, (source + size - MemoryWideVectorSize))
     var offset = 0_u64
-    while size - offset >= 4 * MemoryWideVectorSize
+    if size >= 4 * MemoryWideVectorSize
     {
-        let targetVectors = cast([*] MemoryWideVector, (target + offset))
-        let sourceVectors = cast([*] const MemoryWideVector, (source + offset))
-        let source0       = sourceVectors[0]
-        let source1       = sourceVectors[1]
-        let source2       = sourceVectors[2]
-        let source3       = sourceVectors[3]
-        targetVectors[0] = source0
-        targetVectors[1] = source1
-        targetVectors[2] = source2
-        targetVectors[3] = source3
-        offset += 4 * MemoryWideVectorSize
+        // The offset of the last whole group: the loop then tests its counter alone.
+        let lastGroup = size - 4 * MemoryWideVectorSize
+        while offset <= lastGroup
+        {
+            let targetVectors = cast([*] MemoryWideVector, (target + offset))
+            let sourceVectors = cast([*] const MemoryWideVector, (source + offset))
+            let source0       = sourceVectors[0]
+            let source1       = sourceVectors[1]
+            let source2       = sourceVectors[2]
+            let source3       = sourceVectors[3]
+            targetVectors[0] = source0
+            targetVectors[1] = source1
+            targetVectors[2] = source2
+            targetVectors[3] = source3
+            offset += 4 * MemoryWideVectorSize
+        }
     }
 
     while size - offset > MemoryWideVectorSize
@@ -155,14 +160,19 @@ func memset(dst: [*] void, value: u8, size: u64)
 
     let vector = Swag.vecSplat(cast(u64, value) * 0x0101_0101_0101_0101_u64)
     var offset = 0_u64
-    while size - offset >= 4 * MemoryVectorSize
+    if size >= 4 * MemoryVectorSize
     {
-        let targetVectors = cast([*] MemoryFillVector, (target + offset))
-        targetVectors[0] = vector
-        targetVectors[1] = vector
-        targetVectors[2] = vector
-        targetVectors[3] = vector
-        offset += 4 * MemoryVectorSize
+        // The offset of the last whole group: the loop then tests its counter alone.
+        let lastGroup = size - 4 * MemoryVectorSize
+        while offset <= lastGroup
+        {
+            let targetVectors = cast([*] MemoryFillVector, (target + offset))
+            targetVectors[0] = vector
+            targetVectors[1] = vector
+            targetVectors[2] = vector
+            targetVectors[3] = vector
+            offset += 4 * MemoryVectorSize
+        }
     }
 
     while size - offset > MemoryVectorSize
@@ -291,19 +301,24 @@ func memcmp(left, right: [*] const void, size: u64)->s32
     let leftBytes  = cast([*] const u8, left)
     let rightBytes = cast([*] const u8, right)
     var offset     = 0_u64
-    while size - offset >= MemoryVectorSize
+    if size >= MemoryVectorSize
     {
-        let leftVector  = deref cast(*const MemoryVector, (leftBytes + offset))
-        let rightVector = deref cast(*const MemoryVector, (rightBytes + offset))
-        let equalMask   = Swag.vecMask(leftVector == rightVector)
-        if equalMask != 0xFFFF
+        // The offset of the last whole vector: the loop then tests its counter alone.
+        let lastVector = size - MemoryVectorSize
+        while offset <= lastVector
         {
-            // The lowest clear mask bit is the first byte that differs.
-            let index = cast(u64, Swag.trailingZeros((~equalMask) & 0xFFFF))
-            return cast(s32, leftBytes[offset + index]) - cast(s32, rightBytes[offset + index])
-        }
+            let leftVector  = deref cast(*const MemoryVector, (leftBytes + offset))
+            let rightVector = deref cast(*const MemoryVector, (rightBytes + offset))
+            let equalMask   = Swag.vecMask(leftVector == rightVector)
+            if equalMask != 0xFFFF
+            {
+                // The lowest clear mask bit is the first byte that differs.
+                let index = cast(u64, Swag.trailingZeros((~equalMask) & 0xFFFF))
+                return cast(s32, leftBytes[offset + index]) - cast(s32, rightBytes[offset + index])
+            }
 
-        offset += MemoryVectorSize
+            offset += MemoryVectorSize
+        }
     }
 
     // After the vector loop, compare the head and tail of the remaining range.

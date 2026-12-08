@@ -1419,6 +1419,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `tiling_patterns_variations.pdf` now decodes its two-band `P5` pattern; at 1200 px and six
   interleaved samples, dimensions and sampled ink match PDFium. Swag takes 3.87 ms total against
   2.58 ms for PDFium on this small page; this campaign expands format coverage, not throughput.
+- The fitted Scope view still takes about 505 ms for the 4,000-stroke PDF.js curves and 337 ms
+  for the nested-clip fixture at 900 by 600 on the Linux CPU renderer with three workers.
+  The viewer records triangles, while the bitmap-export benchmark above uses the scanline path.
+  Measure identical viewports before changing the viewer path, and retain exact coverage and
+  the cached geometry used by text selection.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

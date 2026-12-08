@@ -180,13 +180,24 @@ namespace
         return sourceFile->nodePayloadContext().viewStored(sema.ctx(), sourceRef);
     }
 
-    AstNodeRef resolvedImplicitReceiverField(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, const SymbolVariable& receiver)
+    // 'allowAggregate' accepts a struct or array field. Only an access that projects into the
+    // field ('.rect.x', '.items[i]') may pass it: the aggregate itself is never bound, copied
+    // or moved as a whole, so its borrow state does not change.
+    AstNodeRef resolvedImplicitReceiverField(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, const SymbolVariable& receiver, bool allowAggregate)
     {
         AstNodeRef resolved = AstNodeRef::invalid();
         if (&sourceAst == &sema.ast())
             resolved = sema.resolvedNodeRef(nodeRef);
         else if (const auto* source = sourceAst.sourceFile())
             resolved = source->nodePayloadContext().resolvedNodeRef(nodeRef);
+        if (resolved.isInvalid())
+            return AstNodeRef::invalid();
+
+        // A field used as a condition ('.count ? a : b') is wrapped by its implicit
+        // conversion. Qualify the access below it: cloning that access carries the
+        // implicit cast again (copyImplicitCastSubstitute).
+        if (const auto* cast = sourceAst.node(resolved).safeCast<AstCastExpr>(); cast && !cast->hasFlag(AstCastExprFlagsE::Explicit))
+            resolved = cast->nodeExprRef;
         if (resolved.isInvalid())
             return AstNodeRef::invalid();
 
@@ -206,10 +217,14 @@ namespace
         if (!owner || !owner->isStruct())
             return AstNodeRef::invalid();
 
-        // Keep enum, nullable and aggregate fields on the existing path until
-        // their contextual lookup, refinements and borrow state can be preserved.
-        const TypeInfo& type = selected->sym->cast<SymbolVariable>().type(sema.ctx()).unwrapAliasTypeOrSelf(sema.ctx());
-        if (!type.isScalarNumeric() && !type.isBool())
+        // Keep enum fields, and aggregate fields used as a whole, on the existing path until
+        // their contextual lookup and borrow state can be preserved. A pointer or slice field,
+        // nullable or not, is a plain value: the cloned body is analyzed again, so a test such
+        // as '.ptr ? .ptr.count : 0' refines the qualified 'me.ptr' it reads.
+        const TypeInfo& type        = selected->sym->cast<SymbolVariable>().type(sema.ctx()).unwrapAliasTypeOrSelf(sema.ctx());
+        const bool      pointerLike = type.isValuePointer() || type.isBlockPointer() || type.isSlice();
+        const bool      aggregate   = allowAggregate && (type.isStruct() || type.isArray());
+        if (!type.isScalarNumeric() && !type.isBool() && !pointerLike && !aggregate)
             return AstNodeRef::invalid();
         return resolved;
     }
@@ -1514,7 +1529,38 @@ namespace
 
 bool SemaClone::canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, const SymbolVariable& receiver)
 {
+    // A body that takes a reference or moves a value may hand out a view into an aggregate
+    // field, whose borrow and constness state the qualified access does not carry.
+    bool takesReference = false;
+    {
+        SmallVector<AstNodeRef> pending{bodyRef};
+        while (!pending.empty() && !takesReference)
+        {
+            const AstNodeRef ref = pending.back();
+            pending.pop_back();
+            if (ref.isInvalid())
+                continue;
+
+            const auto& node = sourceAst.node(ref);
+            if (node.is(AstNodeId::UnaryExpr))
+            {
+                const SourceView* srcView = resolveCloneSourceView(sema, sourceAst, node);
+                const TokenId     tokId   = srcView ? srcView->token(node.tokRef()).id : TokenId::Invalid;
+                takesReference            = tokId == TokenId::Invalid ||
+                                 tokId == TokenId::KwdRef ||
+                                 tokId == TokenId::SymAmpersand ||
+                                 tokId == TokenId::ModifierMove ||
+                                 tokId == TokenId::ModifierCopy ||
+                                 tokId == TokenId::ModifierFwd;
+            }
+            node.collectChildrenFromAst(pending, sourceAst);
+        }
+    }
+
+    // An implicit field is projected when it is the base of a member access or of an index
+    // that selects one element (a range would slice the field's storage).
     SmallVector<AstNodeRef> pending{bodyRef};
+    SmallVector<AstNodeRef> projected;
     while (!pending.empty())
     {
         const AstNodeRef ref = pending.back();
@@ -1525,10 +1571,16 @@ bool SemaClone::canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAs
         const auto& node = sourceAst.node(ref);
         if (node.is(AstNodeId::AutoMemberAccessExpr))
         {
-            if (resolvedImplicitReceiverField(sema, sourceAst, ref, receiver).isInvalid())
+            const bool isProjected = !takesReference && std::ranges::find(projected, ref) != projected.end();
+            if (resolvedImplicitReceiverField(sema, sourceAst, ref, receiver, isProjected).isInvalid())
                 return false;
             continue;
         }
+
+        if (const auto* access = node.safeCast<AstMemberAccessExpr>())
+            projected.push_back(access->nodeLeftRef);
+        else if (const auto* index = node.safeCast<AstIndexExpr>(); index && index->nodeArgRef.isValid() && !sourceAst.node(index->nodeArgRef).is(AstNodeId::RangeExpr))
+            projected.push_back(index->nodeExprRef);
         node.collectChildrenFromAst(pending, sourceAst);
     }
     return true;
@@ -1546,7 +1598,8 @@ AstNodeRef SemaClone::cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContex
     // Looking up the dot again could pick up a with subject or enum from the caller.
     if (cloneContext.implicitFieldReceiver && sourceAst->node(nodeRef).is(AstNodeId::AutoMemberAccessExpr))
     {
-        const AstNodeRef qualified = resolvedImplicitReceiverField(sema, *sourceAst, nodeRef, *cloneContext.implicitFieldReceiver);
+        // canQualifyImplicitReceiverFields admitted every implicit field of this body.
+        const AstNodeRef qualified = resolvedImplicitReceiverField(sema, *sourceAst, nodeRef, *cloneContext.implicitFieldReceiver, true);
         if (qualified.isValid())
             nodeRef = qualified;
     }

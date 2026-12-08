@@ -370,6 +370,21 @@ outcomes owned by `core` together.
   text keys measured 176.5 → 102.5 µs encode (42% faster, candidate faster in all ten); mixed-map
   medians remained within measurement noise. Five full-corpus pairs measured rich generic encoding
   at 1,485 → 1,342 µs (9.6% faster, candidate faster in all five), with identical document bytes.
+- Legacy generic arrays now track homogeneous item kind in the decoder and emplace decoded values
+  into their reserved buffer without per-item initialization or public append checks. Ten
+  CPU-pinned same-compiler Release pairs against the previous master measured generic static
+  decode at 813 → 794.5 µs (2.3% faster, candidate faster in six of ten) and rich decode at
+  2,569 → 2,451 µs (4.6% faster, candidate faster in seven of ten). Rich encode moved 3.8% faster
+  at the median but candidate wins were split five to five; static encode was unchanged within
+  noise. The benchmark round-trips the document and focused TagBin tests pass.
+- Generic map key sorting now delegates the common prefix comparison to `Memory.compare`. The
+  tracked long-prefix case uses 1,000 32-byte binary keys with a shared 30-byte prefix in reverse
+  order. Ten CPU-pinned same-compiler Release pairs after the latest compiler sync measured
+  458.5 → 199 µs encode (56.6% faster, candidate faster in all ten) and 193.5 → 187 µs decode
+  (3.4% faster, candidate faster in seven of ten) for 37,931-byte documents. The standard
+  1,000-entry mixed-key map measured 237.5 → 224.5 µs encode (5.5% faster, candidate faster in
+  seven of ten); mixed-map decode was unchanged within noise. Keep the strongest claim scoped to
+  long keys with shared prefixes. The post-sync codec suite passes.
 - Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
   the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
   construct an owned tree; these paths do different work, and a borrowed generic view is a separate
@@ -395,3 +410,15 @@ outcomes owned by `core` together.
 - Done when: keyed BLAKE3 leaves no key or key-derived state outside proven wipes, exact known-vector
   and keyed streaming tests pass in JIT and native modes, and the keyed bulk path has no material
   performance regression.
+
+### std.core.058 — Let the zero-timeout `waitFor` test wait on time, not on a yield count
+
+- Evidence: the third test of `tests/cases/functional/thread/thread.waitfor.swg` polls
+  `thread.waitFor` with a zero timeout at most 10,000 times, with a `Thread.yield` between polls,
+  and requires the empty thread to have finished by then. On a 4 vCPU Linux host busy with two
+  compiler builds, one `tools/linux-tests.py std --build-cfg release` run failed there
+  ("finished", line 75); the next run of the same compiler passed 11/11 stages.
+- Next: bound the polling loop by elapsed time (a few seconds) instead of a yield count, keeping the
+  zero-timeout call as the one under test.
+- Done when: the test keeps checking that a zero-timeout `waitFor` reports a finished thread, and
+  it no longer depends on how many yields the scheduler grants under load.

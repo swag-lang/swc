@@ -1,50 +1,68 @@
 #global private
 
-#[Swag.NoInline]
-func different32(a: s32, b: s32)->u32
+// `b ? 1 : 0` and `if b { x += 1 }` on a boolean built by an `or` add the
+// boolean itself. The right side of the `or` still reads `text[i + 1]` only
+// where `c` is a carriage return, so the last byte is never read past.
+
+#[Swag.Optimize(true), Swag.NoInline]
+func countValue(text: [..] const u8)->u64
 {
-    var result = 1_u32
-    if a == b
+    var acc = 0_u64
+    for i in text.count - 1
     {
-        result = 0
+        let c = text[i]
+        acc += (c == '\n' or (c == '\r' and text[i + 1] == '\n')) ? 1 : 0
     }
-    return result
+    return acc
 }
 
-#[Swag.NoInline]
-func different64(a: s64, b: s64)->u64
+#[Swag.Optimize(true), Swag.NoInline]
+func countBranch(text: [..] const u8)->u64
 {
-    var result = 1_u64
-    if a == b
+    var acc = 0_u64
+    for i in text.count - 1
     {
-        result = 0
+        let c = text[i]
+        if c == '\n' or (c == '\r' and text[i + 1] == '\n')
+        {
+            acc += 1
+        }
     }
-    return result
+    return acc
 }
 
-#[Swag.NoInline]
-func less64(a: s64, b: s64)->u64
+#[Swag.Optimize(true), Swag.NoInline]
+func countEither(text: [..] const u8)->u32
 {
-    var result = 0_u64
-    if a < b
+    var acc = 0_u32
+    for i in text.count
     {
-        result = 1
+        let c = text[i]
+        acc += (c == ' ' or c == '\t') ? 1 : 0
     }
-    return result
+    return acc
+}
+
+#[Swag.Optimize(true), Swag.NoInline]
+func countDown(text: [..] const u8)->s64
+{
+    var acc = 0_s64
+    for i in text.count
+    {
+        let c = text[i]
+        if c == '\r' or c == '\t'
+        {
+            acc -= 1
+        }
+    }
+    return acc
 }
 
 #test
 {
-    for index in 17
-    {
-        Swag.require(different32(index, index) == 0)
-        Swag.require(different32(index, index + 1) == 1)
-        Swag.require(different64(index, index) == 0)
-        Swag.require(different64(index, index + 1) == 1)
-    }
-    Swag.require(different32(-1, 0) == 1)
-    Swag.require(different64(-1, 0) == 1)
-    Swag.require(less64(-1, 0) == 1)
-    Swag.require(less64(0, -1) == 0)
-    Swag.require(less64(0, 0) == 0)
+    let text: [..] const u8 = "a\r\nb\n\r\rc\r\n\n x\t\r"
+    Swag.require(countValue(text) == 6)
+    Swag.require(countBranch(text) == 6)
+    Swag.require(countEither(text) == 2)
+    Swag.require(countDown(text) == -6)
 }

@@ -7044,6 +7044,135 @@ private impl RenderCpu
         return end
     }
 
+    struct OverlapWork
+    {
+        start, count: u32
+        bounds:       PixelBounds
+        color:        Color
+    }
+
+    // Replays a series of solid overlap draws in row bands. Each band applies the draws in
+    // submission order to its own pixels, including the shared alpha and row scratch planes.
+    mtd tryDrawOverlapGroup(painter: *Painter, commands: [..] const Command, available: u64)->bool
+    {
+        if .overlapMode or
+           .overlapPass or
+           .alphaResolve or
+           .stencilWrite or
+           .blendingMode != .Alpha or
+           (.program != CpuProgram_Default and .program != CpuProgram_Simple) or
+           (.paintOn and .paint.type != .SolidColor) or
+           not (.colorMask.r and .colorMask.g and .colorMask.b) or
+           .colorMask.a
+        {
+            return false
+        }
+
+        let image = .currentImage()
+        if not image or image.pixelFormat != .BGRA8 or image.alphaMode != .Straight
+        {
+            return false
+        }
+
+        let transform = .deviceTransform()
+        var batch: RasterBatch
+        let firstDraw = ref commands[1]
+        Swag.assert(firstDraw.op is .DrawTriangles)
+        .setupBatch(ref batch, image, painter, ref firstDraw.drawTriangles, transform)
+        var work: Array!{OverlapWork}
+        work.reserve(commands.count / 3)
+        var top    = image.height
+        var bottom = 0_s32
+        for var at = 1_u64; at < commands.count; at += 3
+        {
+            let draw = ref commands[at]
+            Swag.assert(draw.op is .DrawTriangles)
+            let triangles = ref draw.drawTriangles
+            if triangles.count < 3
+            {
+                continue
+            }
+
+            let bounds = .triangleRangeBounds(image, painter, triangles, transform)
+            if bounds.isEmpty()
+            {
+                continue
+            }
+
+            batch.start = triangles.start
+            batch.count = triangles.count
+            let solid = .solidOverlapColor(ref batch)
+            if not solid.valid
+            {
+                return false
+            }
+
+            work.add({triangles.start, triangles.count, bounds, solid.color})
+            top    = Math.min(top, bounds.minY)
+            bottom = Math.max(bottom, bounds.maxY + 1)
+        }
+
+        if not work.count
+        {
+            return true
+        }
+
+        if bottom - top < 32
+        {
+            return false
+        }
+
+        let bands      = Math.min(available, 8_u64)
+        let bandRows   = (bottom - top - 1) / cast(s32, bands) + 1
+        let bandCount  = cast(u64, (bottom - top - 1) / bandRows + 1)
+        let pixelCount = cast(u64, image.width) * cast(u64, image.height)
+        if .overlapAlpha.count != pixelCount
+        {
+            .overlapAlpha.resize(pixelCount)
+        }
+
+        .overlapRows.resize(cast(u64, image.height))
+        batch.overlapRows = .overlapRows.storage()
+
+        .overlapMode = true
+        .overlapPass = 1
+        defer
+        {
+            .overlapPass = 0
+            .overlapMode = false
+        }
+
+        let renderer    = me
+        let drawings    = work.toSlice()
+        let sharedBatch = ref batch
+        parallel for |renderer, sharedBatch, drawings, top, bottom, bandRows| band in bandCount
+        {
+            var local = deref sharedBatch
+            let y     = top + cast(s32, band) * bandRows
+            let last  = Math.min(y + bandRows, bottom) - 1
+            for drawing in drawings where drawing.bounds.maxY >= y and drawing.bounds.minY <= last
+            {
+                var bounds = drawing.bounds
+                bounds.minY = Math.max(bounds.minY, y)
+                bounds.maxY = Math.min(bounds.maxY, last)
+                local.start = drawing.start
+                local.count = drawing.count
+
+                clearScratchRows(renderer.overlapAlpha.storage(), local.width, bounds)
+                for row in bounds.minY until bounds.maxY + 1
+                {
+                    renderer.overlapRows[row] = {}
+                }
+
+                renderer.clearAlpha(unwrap local.image, bounds)
+                renderer.drawTriangleRange(ref local, bounds.minY, bounds.maxY)
+                renderer.compositeSolidOverlap(ref local, bounds, drawing.color)
+            }
+        }
+
+        return true
+    }
+
     struct ScanFillWork
     {
         fill:        *const ScanFillBatch
@@ -8192,6 +8321,48 @@ impl RenderCpu
                 let end = .tryDrawGradientGroup(painter, commands, nextCommand, available)
                 if end
                 {
+                    nextCommand = end
+                    continue
+                }
+            }
+
+            if available > 1 and not .overlapMode and cmd.op is .StartNoOverlap
+            {
+                const MaxGroupDraws = 8_192_u64
+                let limit = Math.min(nextCommand + MaxGroupDraws * 3, commands.count)
+                var end   = nextCommand
+                var vertices: u64
+                while end + 2 < limit
+                {
+                    let draw = ref commands[end + 1]
+                    if not (commands[end].op is .StartNoOverlap) or
+                       not (draw.op is .DrawTriangles) or
+                       not (commands[end + 2].op is .StopNoOverlap)
+                    {
+                        break
+                    }
+
+                    vertices += draw.drawTriangles.count
+                    end      += 3
+                }
+
+                if end - nextCommand >= 64 * 3 and
+                   vertices >= 24 * 1024 and
+                   .tryDrawOverlapGroup(painter, commands[nextCommand until end], available)
+                {
+                    nextCommand = end
+                    continue
+                }
+
+                // A failed group is replayed once so long stretches of ineligible draws
+                // never cause the same commands to be examined repeatedly.
+                if end > nextCommand
+                {
+                    for index in nextCommand until end
+                    {
+                        .executeCommand(painter, ref commands[index], index)
+                    }
+
                     nextCommand = end
                     continue
                 }

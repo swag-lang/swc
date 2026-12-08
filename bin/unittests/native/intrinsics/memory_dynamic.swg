@@ -211,6 +211,20 @@ func compareDynamic(left, right: [*] const void, size: u64)->s32
             Swag.require(target[i] == (inside ? source[i - Base - 3 + 5] : 0xCD))
         }
 
+        // Fill and compare cross the same group boundaries: the last byte decides the order.
+        fillDynamic(target, 0xCD, Capacity)
+        fillDynamic(ref target[Base + 1], 0x3C, count)
+        for i in Capacity
+        {
+            let inside = i >= Base + 1 and cast(u64, i) < Base + 1 + count
+            Swag.require(target[i] == (inside ? 0x3C : 0xCD))
+            expected[i] = target[i]
+        }
+        expected[Base + count] = 0x3D
+        Swag.require(compareDynamic(ref target[Base + 1], ref expected[Base + 1], count) < 0)
+        Swag.require(compareDynamic(ref expected[Base + 1], ref target[Base + 1], count) > 0)
+        Swag.require(compareDynamic(ref target[Base + 1], ref expected[Base + 1], count - 1) == 0)
+
         for distance in [1, 7, 16, 31, 32, 33, 64, 100, 129]
         {
             let shift = cast(u64, distance)

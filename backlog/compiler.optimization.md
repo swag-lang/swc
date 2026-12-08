@@ -784,6 +784,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Releasing the local built in the return slot on failure, which the former `retval` leaked, took
   `TrueType.parseCffFont` from 120 to 588 inlined drop calls and 1 033 to 2 180 final instructions
   in release; 104 other fallible constructors grew the same way (+3 266 instructions in all).
+- Evidence: a machine-level cross-jump before emission (identical runs ending in a jump to the
+  same label, relocations compared by target) is no substitute. On compression-benchmark it
+  saved 912 bytes of 500 726 but executed 4% more instructions (82.5M to 85.8M in zlib decode):
+  without profile data it also merged hot paths. Restricted to runs that call out, it matched
+  nothing, because each failure branch calls its drops at its own source location, which a
+  shared copy must keep for traces. The sharing has to be decided where the scope is lowered.
 - Next: give the failure exits of one scope a shared landing block that runs the drops once and
   jumps to the function's failure return, keeping the fast success path unchanged.
 - Done when: a fallible constructor with several `try` calls emits its live-local drops once per
@@ -1075,19 +1081,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   dependency chain and port pressure with gcc's loop, before choosing a transformation.
 - Done when: `nbody` is within 5% of gcc -O2.
 - Related: compiler.optimization.165.
-
-### compiler.optimization.173 — Count a guarded `or` in branch form as the value form does
-
-- Evidence: `acc += (c == '\n' or (c == '\r' and text[i] == '\n')) ? 1 : 0` over 1 MB of random
-  `\n`, `\r` and letters (x100) runs 229 ms since the `or` keeps one branch
-  (`mergeExclusiveShortCircuitExits`), 417 ms before; the same test written
-  `if ... { acc += 1 }` still runs 416 ms with both branches, because the branch form lowers to
-  jumps that never materialize the boolean the accumulate fold
-  (`Pass.InstructionCombine.BooleanAccumulate`) and the exit merge need.
-- Next: lower an `if` whose body only adds a constant to a register, under a short-circuit
-  condition with a guarded right side, as the value form: materialize the condition byte, let the
-  exit merge take the left test, and add the byte.
-- Done when: both forms of the line-end count compile to the same loop and run within noise.
 
 ### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 

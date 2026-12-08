@@ -5,6 +5,15 @@ duration, and a zoomable/filterable piano roll. It deliberately has no synthesis
 backlog owns professional sequence inspection and optional audition; structured chunk/event bytes
 remain available in the Binary viewer.
 
+### app.scope.midi.015 — Linux MIDI scale-highlight golden differs
+
+- Evidence: the Linux Release CPU golden `viewer.midi.scale-highlight.paper` differs in 56
+  pixels, with a maximum channel difference of 21. The generated PNG is byte-identical on
+  `4b991b658c` and after the shared renderer and reader optimizations.
+- Next: compare Linux and Windows output using the same recorded scene and isolate the draw
+  that changes the affected pixels near the bottom of the piano roll.
+- Done when: both platforms agree with the shared reference within the justified tolerance.
+
 ### app.scope.midi.014 — MIDI has no optional notation reading view
 
 - Evidence: the piano roll accurately shows pitch and time but cannot present familiar staff

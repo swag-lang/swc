@@ -50,11 +50,58 @@ func buildRoot(mixed: bool)->Serialization.Value fail
     return root
 }
 
-func runOne(label: string, root: *Serialization.Value) fail
+func buildLongPrefixRoot()->Serialization.Value fail
+{
+    let typeId = expect Guid128.parse(TypeIdText)
+    var map    = Serialization.Value.map()
+    for reverseIndex in EntryCount
+    {
+        let index = EntryCount - reverseIndex - 1
+        var keyBytes: Array!{u8}
+        for 30
+        {
+            keyBytes.add(0xAA)
+        }
+
+        keyBytes.add(cast(u8, index >> 8))
+        keyBytes.add(cast(u8, index & 0xFF))
+        try map.addEntry(Serialization.Value.fromBytes(keyBytes.toSlice()),
+                         Serialization.Value.fromU64(index))
+    }
+
+    var root = try Serialization.Value.record(typeId, 1)
+    try root.addField(1, map)
+    return root
+}
+
+func runOne(label: string, root: *Serialization.Value, mode: string) fail
 {
     let bytes = try Serialization.TagBin.encode(root)
-    var encodeSamples: Array!{u64}
-    var decodeSamples: Array!{u64}
+    var samples: Array!{u64}
+    if mode == "decode"
+    {
+        for Rounds
+        {
+            var stopwatch: Time.Stopwatch
+            stopwatch.start()
+            for Iterations
+            {
+                let sample = try Serialization.TagBin.decode(bytes.toSlice())
+                Swag.require(sample.count() == 1)
+            }
+
+            stopwatch.stop()
+            samples.add(stopwatch.elapsedMicroseconds() / Iterations)
+        }
+
+        Console.printf("% entries=% bytes=% decode=% us/op\n",
+                       label,
+                       EntryCount,
+                       bytes.count,
+                       median(ref samples))
+        return
+    }
+
     for Rounds
     {
         var stopwatch: Time.Stopwatch
@@ -66,31 +113,23 @@ func runOne(label: string, root: *Serialization.Value) fail
         }
 
         stopwatch.stop()
-        encodeSamples.add(stopwatch.elapsedMicroseconds() / Iterations)
-
-        stopwatch.start()
-        for Iterations
-        {
-            let sample = try Serialization.TagBin.decode(bytes.toSlice())
-            Swag.require(sample.count() == 1)
-        }
-
-        stopwatch.stop()
-        decodeSamples.add(stopwatch.elapsedMicroseconds() / Iterations)
+        samples.add(stopwatch.elapsedMicroseconds() / Iterations)
     }
 
-    Console.printf("% entries=% bytes=% encode=% decode=% us/op\n",
+    Console.printf("% entries=% bytes=% encode=% us/op\n",
                    label,
                    EntryCount,
                    bytes.count,
-                   median(ref encodeSamples),
-                   median(ref decodeSamples))
+                   median(ref samples))
 }
 
 #main
 {
-    var text  = try buildRoot(false)
-    var mixed = try buildRoot(true)
-    try runOne("text-map", ref text)
-    try runOne("mixed-map", ref mixed)
+    let mode = Env.argument(1) orelse "encode"
+    var text       = try buildRoot(false)
+    var mixed      = try buildRoot(true)
+    var longPrefix = try buildLongPrefixRoot()
+    try runOne("text-map", ref text, mode)
+    try runOne("mixed-map", ref mixed, mode)
+    try runOne("long-prefix-byte-map", ref longPrefix, mode)
 }

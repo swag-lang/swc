@@ -65,6 +65,23 @@ namespace
         return value.covers(readBits, reg);
     }
 
+    // Whether a definition is a dword operation: on x86-64 it writes the whole register with a
+    // zero upper half, so a qword read of the result is the dword value.
+    bool definesZeroedUpperHalf(const MicroInstr& def, const MicroInstrOperand* ops)
+    {
+        switch (def.op)
+        {
+            case MicroInstrOpcode::OpBinaryRegImm:
+                return ops[1].opBits == MicroOpBits::B32 && MicroPassHelpers::isFlagReuseSafeMicroOp(ops[2].microOp);
+            case MicroInstrOpcode::OpBinaryRegReg:
+                return ops[2].opBits == MicroOpBits::B32 && MicroPassHelpers::isFlagReuseSafeMicroOp(ops[3].microOp);
+            case MicroInstrOpcode::LoadAddrRegMem:
+                return ops[2].opBits == MicroOpBits::B32;
+            default:
+                return false;
+        }
+    }
+
     using KnownValueTraits  = MicroSsaKnownValueTraits;
     using KnownValueContext = MicroSsaKnownValueContext;
 
@@ -1861,7 +1878,21 @@ namespace
                     if (def && last.bits == MicroOpBits::B64 && (def->op == MicroInstrOpcode::LoadRegReg || def->op == MicroInstrOpcode::LoadRegMem))
                     {
                         const MicroInstrOperand* loadOps = def->ops(operands);
-                        if (loadOps[2].opBits != MicroOpBits::B32 || !loadOps[0].reg.isVirtualInt())
+                        if (!loadOps[0].reg.isVirtualInt())
+                            break;
+                        // A qword copy of a register a dword operation defined is that dword
+                        // too: the operation cleared the upper half.
+                        if (loadOps[2].opBits == MicroOpBits::B64 && def->op == MicroInstrOpcode::LoadRegReg && loadOps[1].reg.isVirtualInt())
+                        {
+                            const uint32_t                  copiedId   = rootValue(loadOps[1].reg, info->instRef, MicroOpBits::B32);
+                            const MicroSsaState::ValueInfo* copiedInfo = copiedId == MicroSsaState::K_INVALID_VALUE ? nullptr : ssaState.valueInfo(copiedId);
+                            const MicroInstr*               copiedDef  = copiedInfo && !copiedInfo->isPhi() && copiedInfo->instRef.isValid() ? storage.ptr(copiedInfo->instRef) : nullptr;
+                            if (!copiedDef || !definesZeroedUpperHalf(*copiedDef, copiedDef->ops(operands)))
+                                break;
+                            views.push_back({.valueId = copiedId, .bits = MicroOpBits::B32, .tested = intersectValues(last.tested, ValueIntervals{{0, getBitsMask(MicroOpBits::B32)}})});
+                            continue;
+                        }
+                        if (loadOps[2].opBits != MicroOpBits::B32)
                             break;
                         const bool     fromCopy      = def->op == MicroInstrOpcode::LoadRegReg && loadOps[1].reg.isVirtualInt();
                         const uint32_t sourceValueId = fromCopy ? rootValue(loadOps[1].reg, info->instRef, MicroOpBits::B32) : last.valueId;
@@ -1880,6 +1911,27 @@ namespace
                         if (sourceValueId == MicroSsaState::K_INVALID_VALUE)
                             break;
                         views.push_back({.valueId = sourceValueId, .bits = narrowBits, .tested = intersectValues(last.tested, ValueIntervals{{0, getBitsMask(narrowBits)}})});
+                        continue;
+                    }
+
+                    // A qword test of what a dword operation defined is a dword test of it.
+                    if (def && last.bits == MicroOpBits::B64 && definesZeroedUpperHalf(*def, def->ops(operands)))
+                    {
+                        views.push_back({.valueId = last.valueId, .bits = MicroOpBits::B32, .tested = intersectValues(last.tested, ValueIntervals{{0, getBitsMask(MicroOpBits::B32)}})});
+                        continue;
+                    }
+
+                    if (def && def->op == MicroInstrOpcode::LoadAddrRegMem)
+                    {
+                        // `lea t, [s + k]` is the sum the combiner makes of `t = s + k`.
+                        const MicroInstrOperand* leaOps = def->ops(operands);
+                        if (leaOps[2].opBits != last.bits || !leaOps[0].reg.isVirtualInt() || !leaOps[1].reg.isVirtualInt())
+                            break;
+                        const uint32_t leaSourceId = rootValue(leaOps[1].reg, info->instRef, last.bits);
+                        if (leaSourceId == MicroSsaState::K_INVALID_VALUE)
+                            break;
+                        const uint64_t leaMask = getBitsMask(last.bits);
+                        views.push_back({.valueId = leaSourceId, .bits = last.bits, .tested = shiftValues(last.tested, (0 - leaOps[3].valueU64) & leaMask, leaMask)});
                         continue;
                     }
 

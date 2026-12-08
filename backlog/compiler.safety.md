@@ -390,6 +390,11 @@ is the current scorecard.
   does not borrow after the shift count guard; deflate and zstd build such masks in their
   decode loops. An entry read from a constant table is at most the largest entry its bounded
   index reaches, so `codeLengthSizes[LengthDezigzag[i]]` needs no check.
+- Dword results: a value a dword operation defined (a subtraction, an `and`, a `lea`) has a zero
+  upper half, so its qword read is the dword value: `let value = raw - 257` then
+  `if value >= 29 { return }` proves `table[value]`, which the proof lost wherever the index was
+  widened from such a result and not from a load. A `lea` is read as the sum it computes.
+  `std/core` built `release-safe`: `bound-check` 1,163 to 1,157, `overflow` 3,886 to 3,870.
 - Frame cells read twice: a slice a call returns into the frame is read back for its test
   and again for each access. A compare of a register read from a cell now speaks of the cell
   when nothing between the read and the jump writes memory, calls or joins another path, so

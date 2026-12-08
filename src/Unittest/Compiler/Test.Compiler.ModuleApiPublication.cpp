@@ -581,7 +581,7 @@ func exposed(value: s32)->s32 => helper(value)
 
         std::string             generated;
         FileSystem::IoErrorInfo ioError;
-        const fs::path          apiFile = api / (test.name == "WholeFile" ? "provider.swg" : std::string(test.name) + ".swg");
+        const fs::path          apiFile = api / (test.name.starts_with("WholeFile") ? "provider.swg" : std::string(test.name) + ".swg");
         if (FileSystem::readTextFile(apiFile, generated, ioError) != Result::Continue)
         {
             std::println(stderr, "[inline API {}] cannot read '{}'", test.name, apiFile.string());

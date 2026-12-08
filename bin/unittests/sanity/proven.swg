@@ -823,3 +823,53 @@ func unprovenIndexedCellAfterStore(seen: [..] u32, slot: u64, other: u64)->u32
     Swag.require(provenIndexedCellDecrement(seen, 0) == 0)
     Swag.require(unprovenIndexedCellAfterStore(seen, 3, 0) == 4)
 }
+
+// A value computed with a dword subtraction is tested as a dword and indexes as a qword: the
+// subtraction cleared the upper half, so the test decides the index.
+const ProvenBase: [29] u16 = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+
+#[Swag.Proven(.BoundCheck)]
+func provenRebasedIndex(raw: u32)->u16
+{
+    let value = raw - 257
+    if value >= 29
+    {
+        return 0
+    }
+
+    return ProvenBase[value]
+}
+
+#[Swag.Proven(.BoundCheck)]
+func provenRebasedMutableIndex(raw: u32)->u16
+{
+    var value = raw
+    value -= 257
+    if value >= 29
+    {
+        return 0
+    }
+
+    return ProvenBase[value]
+}
+
+// The test admits the value 29, one past the table.
+#[Swag.Proven(.BoundCheck)]
+func unprovenRebasedIndex(raw: u32)->u16
+{
+    let value = raw - 257
+    if value > 29
+    {
+        return 0
+    }
+
+    return ProvenBase[value]     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(provenRebasedIndex(260) == 6)
+    Swag.require(provenRebasedIndex(300) == 0)
+    Swag.require(provenRebasedMutableIndex(257) == 3)
+    Swag.require(unprovenRebasedIndex(257) == 3)
+}

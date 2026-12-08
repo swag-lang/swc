@@ -4965,8 +4965,14 @@ namespace
             if (MicroPassHelpers::amcLayoutFor(layout, inst->op) && ops[layout.indexIdx].reg == base)
                 return false;
         }
+
+        // Promotion can leave no local at all: the base is neither set nor read, and the
+        // register held back for it goes to the allocator like any other.
         if (!defRef.isValid())
-            return false;
+        {
+            context.debugStackBaseVirtualReg = MicroReg::invalid();
+            return true;
+        }
 
         for (const BaseUse& use : uses)
         {

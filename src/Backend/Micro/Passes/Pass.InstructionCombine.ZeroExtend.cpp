@@ -1436,6 +1436,184 @@ namespace InstructionCombine
         return true;
     }
 
+    // A remainder and a quotient of the same operands need one division: the
+    // remainder is the dividend less the quotient multiplied back. The digit
+    // loop of `StrConv.convertInt` takes `v % base` and then `v /= base`, and
+    // paid two `div`s per digit for it, where gcc and clang issue one. A
+    // division later in the same block, of the same dividend and divisor
+    // values, moves up to the remainder and leaves a copy of its quotient
+    // behind; an earlier one whose quotient still holds is reused as is.
+    // Truncating division keeps `x - (x / y) * y == x % y` in both
+    // signednesses, and the division that remains traps where the remainder
+    // did on a zero divisor. A signed operation carries its own guard against
+    // `MIN / -1`, which ends the block, so a signed pair meets here only once
+    // range facts have dropped both guards.
+    bool tryPairRemainderWithDivision(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa)
+            return false;
+
+        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+        if (!ops)
+            return false;
+        const MicroOp     op   = ops[3].microOp;
+        const MicroOpBits bits = ops[2].opBits;
+        if ((op != MicroOp::ModuloUnsigned && op != MicroOp::ModuloSigned) || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+            return false;
+        const MicroReg dividend = ops[0].reg;
+        const MicroReg divisor  = ops[1].reg;
+        if (!dividend.isVirtualInt() || !divisor.isVirtualInt() || dividend == divisor)
+            return false;
+        // A constant divisor is a multiply by its reciprocal, which a rule of its own takes.
+        uint64_t constant = 0;
+        if (regConstant(ctx, divisor, ref, constant))
+            return false;
+
+        // The value a register holds at `at`, through the copies the lowering
+        // puts in front of each operation: every operand is copied anew, and a
+        // divisor may be widened by a dword copy. Two dword copies of one value
+        // hold the same zero-extended value whatever its upper half was, so a
+        // dword copy is followed and remembered in the key's top bit.
+        constexpr uint64_t K_DWORD_COPY = 1ULL << 32;
+        constexpr uint64_t K_NO_VALUE   = ~0ULL;
+        const auto         rootValue    = [&](MicroReg reg, MicroInstrRef at) -> uint64_t {
+            uint64_t dwordCopy = 0;
+            uint32_t valueId   = MicroSsaState::K_INVALID_VALUE;
+            for (uint32_t hop = 0; hop < 8; ++hop)
+            {
+                const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, at);
+                if (!def.valid())
+                    return K_NO_VALUE;
+                valueId = def.valueId;
+                if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg)
+                    break;
+                const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
+                if (!copyOps || !copyOps[1].reg.isVirtualInt() || copyOps[1].reg == copyOps[0].reg ||
+                    (copyOps[2].opBits != MicroOpBits::B64 && copyOps[2].opBits != MicroOpBits::B32))
+                    break;
+                if (copyOps[2].opBits == MicroOpBits::B32)
+                    dwordCopy = K_DWORD_COPY;
+                reg = copyOps[1].reg;
+                at  = def.instRef;
+            }
+            return valueId | dwordCopy;
+        };
+
+        const uint64_t dividendValue = rootValue(dividend, ref);
+        const uint64_t divisorValue  = rootValue(divisor, ref);
+        if (dividendValue == K_NO_VALUE || divisorValue == K_NO_VALUE)
+            return false;
+        const MicroOp divideOp = op == MicroOp::ModuloUnsigned ? MicroOp::DivideUnsigned : MicroOp::DivideSigned;
+
+        // Whether a division at `at` divides the same values in the same width.
+        const auto dividesSameValues = [&](const MicroInstrRef at, const MicroInstr& candidate) -> const MicroInstrOperand* {
+            if (candidate.op != MicroInstrOpcode::OpBinaryRegReg)
+                return nullptr;
+            const MicroInstrOperand* candidateOps = candidate.ops(*ctx.operands);
+            if (!candidateOps || candidateOps[3].microOp != divideOp || candidateOps[2].opBits != bits ||
+                !candidateOps[0].reg.isVirtualInt() || candidateOps[0].reg == candidateOps[1].reg)
+                return nullptr;
+            if (rootValue(candidateOps[0].reg, at) != dividendValue || rootValue(candidateOps[1].reg, at) != divisorValue)
+                return nullptr;
+            return candidateOps;
+        };
+        const auto endsBlock = [](const MicroInstr& scan) {
+            const MicroInstrFlags flags = MicroInstr::info(scan.op).flags;
+            return scan.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                   flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
+        };
+
+        // An earlier division of the block whose quotient still holds here.
+        MicroReg quotient = MicroReg::invalid();
+        {
+            MicroStorage::ConstIterator it{ctx.storage, ref};
+            --it;
+            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !endsBlock(*it); --it, ++steps)
+            {
+                const MicroInstrOperand* divideOps = dividesSameValues(it.current, *it);
+                if (!divideOps)
+                    continue;
+                const MicroReg                   candidate = divideOps[0].reg;
+                const MicroSsaState::ReachingDef held      = ctx.ssa->reachingDef(candidate, ref);
+                if (held.valid() && !held.isPhi && held.instRef == it.current && candidate != dividend)
+                    quotient = candidate;
+                break;
+            }
+        }
+
+        MicroInstrRef laterRef = MicroInstrRef::invalid();
+        MicroReg      laterDst = MicroReg::invalid();
+        if (!quotient.isValid())
+        {
+            MicroStorage::ConstIterator it{ctx.storage, ref};
+            ++it;
+            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !endsBlock(*it); ++it, ++steps)
+            {
+                const MicroInstrOperand* divideOps = dividesSameValues(it.current, *it);
+                if (!divideOps)
+                    continue;
+                laterRef = it.current;
+                laterDst = divideOps[0].reg;
+                break;
+            }
+            if (!laterRef.isValid() || ctx.isClaimed(laterRef) || ctx.isRelocated(laterRef))
+                return false;
+        }
+
+        // The quotient, when none is reused, and the product back.
+        ctx.ensureVirtualIndices();
+        if (ctx.nextVirtualIntRegIndex + 2 >= MicroReg::K_MAX_INDEX)
+            return false;
+        if (laterRef.isValid() ? !ctx.claimAll({ref, laterRef}) : !ctx.claimAll({ref}))
+            return false;
+
+        const MicroOpBits copyBits = MicroOpBits::B64;
+        if (!quotient.isValid())
+        {
+            quotient = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+            MicroInstrOperand copyOps[3];
+            copyOps[0].reg    = quotient;
+            copyOps[1].reg    = dividend;
+            copyOps[2].opBits = copyBits;
+            ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copyOps);
+
+            MicroInstrOperand divideOps[4];
+            divideOps[0].reg     = quotient;
+            divideOps[1].reg     = divisor;
+            divideOps[2].opBits  = bits;
+            divideOps[3].microOp = divideOp;
+            ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegReg, divideOps);
+
+            MicroInstrOperand takeOps[3];
+            takeOps[0].reg    = laterDst;
+            takeOps[1].reg    = quotient;
+            takeOps[2].opBits = copyBits;
+            ctx.emitRewrite(laterRef, MicroInstrOpcode::LoadRegReg, takeOps);
+        }
+
+        const MicroReg product = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        MicroInstrOperand productCopyOps[3];
+        productCopyOps[0].reg    = product;
+        productCopyOps[1].reg    = quotient;
+        productCopyOps[2].opBits = copyBits;
+        ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, productCopyOps);
+
+        MicroInstrOperand mulOps[4];
+        mulOps[0].reg     = product;
+        mulOps[1].reg     = divisor;
+        mulOps[2].opBits  = bits;
+        mulOps[3].microOp = MicroOp::MultiplySigned;
+        ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegReg, mulOps);
+
+        MicroInstrOperand subOps[4];
+        subOps[0].reg     = dividend;
+        subOps[1].reg     = product;
+        subOps[2].opBits  = bits;
+        subOps[3].microOp = MicroOp::Subtract;
+        ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, subOps);
+        return true;
+    }
+
     bool tryNarrowMaskedArithmetic(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref) || !ctx.ssa)

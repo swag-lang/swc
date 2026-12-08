@@ -371,6 +371,8 @@ void MicroRegisterAllocationPass::buildFixedIntervals(std::vector<LiveInterval>&
 
             // A dying physical copy source is needed only at the input slot.
             // Its virtual destination can occupy that register at the output slot.
+            // A float copy of any width qualifies: a scalar move merges into the
+            // destination's own upper lanes, so onto the same register it changes nothing.
             bool copiedLastUse = false;
             if (usedHere && !definedHere)
             {
@@ -378,7 +380,8 @@ void MicroRegisterAllocationPass::buildFixedIntervals(std::vector<LiveInterval>&
                 if (inst && inst->op == MicroInstrOpcode::LoadRegReg)
                 {
                     const MicroInstrOperand* ops = inst->ops(*operands_);
-                    copiedLastUse                = ops[0].reg.isVirtualInt() && ops[1].reg == outPoolRegs[poolIndex] && ops[2].opBits == MicroOpBits::B64;
+                    copiedLastUse                = ops[1].reg == outPoolRegs[poolIndex] &&
+                                    ((ops[0].reg.isVirtualInt() && ops[2].opBits == MicroOpBits::B64) || (ops[0].reg.isVirtualFloat() && ops[1].reg.isFloat()));
                     if (copiedLastUse)
                     {
                         const auto successors = controlFlowGraph_->successors(idx);

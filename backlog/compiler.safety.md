@@ -119,6 +119,24 @@ is the current scorecard.
 - Related: compiler.safety.033, compiler.safety.037,
   language.parallelism.015.
 
+### compiler.safety.041 — A caught value-borrow report loses its middle without the guard fast path
+
+- Evidence: `Pass.ValueBorrowFastPath` is an optimization, yet a compiler that skips it (or
+  that folds a guard's constant size straight into its argument register, which stops the
+  pass from matching the call) fails `bin/unittests/native/functions/value_borrow_edges.swg:26`
+  under the JIT: `catchPanic` reports a 256-byte message whose bytes 16 to 239 are zero.
+  `valueBorrowPanic` builds the full report; the damage happens inside the `Swag.memcpy` that
+  `catchPanicHook` uses to copy it, while that copy's own write guards call
+  `__valueBorrowWrite` during the panic. The same 256-byte `Swag.memcpy` in an ordinary
+  `.ValueBorrow` test copies correctly with and without the pass.
+- Next: reproduce with an environment switch that returns early from
+  `MicroValueBorrowFastPathPass::run`, then watch the destination of the hook's copy to find
+  which guard-path write clears it: the registry walk, its thread-local setup, or reentrant
+  use of state the interrupted `__valueBorrowWrite` still holds.
+- Done when: the fast path and the always-call path give the same result on
+  `value_borrow_edges.swg`, and a test runs that file's cases with the pass disabled.
+- Related: compiler.safety.030.
+
 ### compiler.safety.019 — Bound current sanity cost and attribute retained-state storage
 
 - Evidence: a prior profile puts sanity at 5.5% of compiler CPU cycles on core devmode

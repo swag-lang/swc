@@ -334,11 +334,37 @@ func checkCompleteNumberConversion!{T}(overflowText: string)
     let unsigned = expect StrConv.parseU64("30000000000000000000")
     Swag.require(unsigned.ovf and unsigned.eat == 20)
 
+    // Nineteen digits always fit; the twentieth is the first that can overflow.
+    let nineteen = expect StrConv.parseU64("9999999999999999999x")
+    Swag.require(nineteen.value == 9999999999999999999 and not nineteen.ovf and nineteen.eat == 19)
+    let largest = expect StrConv.parseU64("18446744073709551615")
+    Swag.require(largest.value == Swag.U64.Max and not largest.ovf and largest.eat == 20)
+    let beyond = expect StrConv.parseU64("18446744073709551616")
+    Swag.require(beyond.value == Swag.U64.Max and beyond.ovf and beyond.eat == 20)
+    let short = expect StrConv.parseU64("0042,")
+    Swag.require(short.value == 42 and not short.ovf and short.eat == 4)
+    let padded = expect StrConv.parseU64("00000000000000000000123")
+    Swag.require(padded.value == 123 and not padded.ovf and padded.eat == 23)
+
     let positive = expect StrConv.parseS64("25000000000000000000")
     Swag.require(positive.ovf and positive.eat == 20)
 
     let negative = expect StrConv.parseS64("-25000000000000000000")
     Swag.require(negative.ovf and negative.eat == 21)
+
+    // Eighteen digits always fit; the nineteenth is the first that can overflow either bound.
+    let eighteen = expect StrConv.parseS64("-999999999999999999,")
+    Swag.require(eighteen.value == -999999999999999999 and not eighteen.ovf and eighteen.eat == 19)
+    let signedLargest = expect StrConv.parseS64("9223372036854775807")
+    Swag.require(signedLargest.value == Swag.S64.Max and not signedLargest.ovf and signedLargest.eat == 19)
+    let smallest = expect StrConv.parseS64("-9223372036854775808")
+    Swag.require(smallest.value == Swag.S64.Min and not smallest.ovf and smallest.eat == 20)
+    let above = expect StrConv.parseS64("+9223372036854775808")
+    Swag.require(above.value == Swag.S64.Max and above.ovf and above.eat == 20)
+    let below = expect StrConv.parseS64("-9223372036854775809")
+    Swag.require(below.value == Swag.S64.Min and below.ovf and below.eat == 20)
+    let zeros = expect StrConv.parseS64("-0000000000000000000000042")
+    Swag.require(zeros.value == -42 and not zeros.ovf and zeros.eat == 26)
 
     let narrowPositive = expect StrConv.parseS8("999999999999999999999999")
     Swag.require(narrowPositive.value == Swag.S8.Max and narrowPositive.ovf)

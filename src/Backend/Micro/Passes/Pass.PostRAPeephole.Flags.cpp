@@ -1094,6 +1094,23 @@ namespace PostRaPeephole
                     outBits = ops[2].opBits;
                     return true;
 
+                case MicroInstrOpcode::OpBinaryRegMem:
+                    // [dst, base, opBits, microOp, offset]: `xor rsi, [rdi]` sets the flags
+                    // from rsi as `xor rsi, rdx` does.
+                    if (!MicroPassHelpers::isFlagReuseSafeMicroOp(ops[3].microOp))
+                        return false;
+                    outReg  = ops[0].reg;
+                    outBits = ops[2].opBits;
+                    return true;
+
+                case MicroInstrOpcode::OpBinaryRegAmcMem:
+                    // [dst, base, index, opBits, addrBits, scale, offset, microOp]
+                    if (!MicroPassHelpers::isFlagReuseSafeMicroOp(ops[7].microOp))
+                        return false;
+                    outReg  = ops[0].reg;
+                    outBits = ops[3].opBits;
+                    return true;
+
                 case MicroInstrOpcode::OpUnaryReg:
                     // [dst, opBits, microOp]: inc, dec and neg set ZF/SF/PF
                     // from their result; not and bswap leave the flags alone.
@@ -1219,6 +1236,11 @@ namespace PostRaPeephole
     // compare's clear carry and overflow flags are gone, as LLVM's
     // optimizeCompareInstr turns `dec ; cmp 0 ; jge` into `dec ; jns` and
     // `dec ; cmp 0 ; ja` into `dec ; jne`.
+    namespace
+    {
+        bool reuseFlagsForZeroTest(Context& ctx, MicroInstrRef cmpRef, MicroReg cmpReg, MicroOpBits cmpBits);
+    }
+
     bool tryReuseFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
         if (ctx.isClaimed(cmpRef))
@@ -1229,9 +1251,24 @@ namespace PostRaPeephole
             return false;
         if (cmpOps[2].hasWideImmediateValue() || cmpOps[2].valueU64 != 0)
             return false;
+        return reuseFlagsForZeroTest(ctx, cmpRef, cmpOps[0].reg, cmpOps[1].opBits);
+    }
 
-        const MicroReg    cmpReg  = cmpOps[0].reg;
-        const MicroOpBits cmpBits = cmpOps[1].opBits;
+    // `test r, r` sets the flags `cmp r, 0` does: ZF, SF and PF from r, CF and OF clear.
+    bool tryReuseFlagsForSelfTest(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst)
+    {
+        if (ctx.isClaimed(testRef))
+            return false;
+        const MicroInstrOperand* testOps = testInst.ops(*ctx.operands);
+        if (!testOps || testOps[0].reg != testOps[1].reg)
+            return false;
+        return reuseFlagsForZeroTest(ctx, testRef, testOps[0].reg, testOps[2].opBits);
+    }
+
+    namespace
+    {
+    bool reuseFlagsForZeroTest(Context& ctx, MicroInstrRef cmpRef, MicroReg cmpReg, MicroOpBits cmpBits)
+    {
         if (!cmpReg.isAnyInt())
             return false;
 
@@ -1251,6 +1288,7 @@ namespace PostRaPeephole
             return false;
 
         return eraseCompareReusingFlags(ctx, cmpRef, prevRef, widened);
+    }
     }
 
     // The same with the result in memory: a read-modify-write of a slot sets ZF/SF/PF

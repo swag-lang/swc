@@ -1141,6 +1141,8 @@ namespace
             case MicroInstrOpcode::CallAlignedIndirect:
             case MicroInstrOpcode::CallIndirect:
                 return std::format("{} {}", tagInstructionToken("call"), regName(ops[0].reg, regPrintMode, encoder));
+            case MicroInstrOpcode::TailCallIndirect:
+                return std::format("{} {}", tagInstructionToken("jump"), regName(ops[0].reg, regPrintMode, encoder));
 
             case MicroInstrOpcode::JumpReg:
                 return std::format("{} {}", tagInstructionToken("jump"), regName(ops[0].reg, regPrintMode, encoder));
@@ -2018,6 +2020,7 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
 
             case MicroInstrOpcode::CallAlignedIndirect:
             case MicroInstrOpcode::CallIndirect:
+            case MicroInstrOpcode::TailCallIndirect:
                 appendRegister(out, ops[0].reg, regPrintMode, encoder);
                 appendSep(out);
                 out += callConvName(ops[1].callConv);

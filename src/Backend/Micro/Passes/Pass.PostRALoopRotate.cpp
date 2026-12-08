@@ -105,7 +105,7 @@ namespace
     // Nothing executes the bytes right after this instruction.
     bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
     {
-        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::Trap ||
+        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::TailCallIndirect || inst.op == MicroInstrOpcode::Trap ||
                MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
     }
 

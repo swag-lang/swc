@@ -537,31 +537,41 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
     var tmp: [256] u8
     var cpt = 255_u32
 
-    // Special case for the lower digit of Swag.S64.Min
-    // We have 9_223_372_036_854_775_807, and we want -9_223_372_036_854_775_808
-    // So use '8' instead of '7'
-    if overflowS64
+    if fmt.base == 10
     {
-        let c = Tbl[8 % fmt.base]
-        tmp[cpt]  = c
-        cpt, bits -= 1
-        switch fmt.base
-        {
-        case 2:  value64 = 4611686018427387904
-        case 10: value64 = 922337203685477580
-        case 16: value64 = 576460752303423488
-        }
+        // Decimal digits go two at a time, each pair from a division by a constant.
+        let magnitude = overflowS64 ? cast(u64, Swag.S64.Max) + 1 : value64
+        let end       = cast([*] u8, ref tmp[0]) + tmp.count
+        let start     = writeAsciiDecimal(end, magnitude, false)
+        cpt = 255 - cast(u32, end - start)
     }
-
-    for bits
+    else
     {
-        let c = Tbl[value64 % fmt.base]
-        tmp[cpt] = c
-        cpt      -= 1
-        value64  /= cast(u64, fmt.base)
-        if not value64
+        // Special case for the lower digit of Swag.S64.Min
+        // We have 9_223_372_036_854_775_807, and we want -9_223_372_036_854_775_808
+        // So use '8' instead of '7'
+        if overflowS64
         {
-            break
+            let c = Tbl[8 % fmt.base]
+            tmp[cpt]  = c
+            cpt, bits -= 1
+            switch fmt.base
+            {
+            case 2:  value64 = 4611686018427387904
+            case 16: value64 = 576460752303423488
+            }
+        }
+
+        for bits
+        {
+            let c = Tbl[value64 % fmt.base]
+            tmp[cpt] = c
+            cpt      -= 1
+            value64  /= cast(u64, fmt.base)
+            if not value64
+            {
+                break
+            }
         }
     }
 

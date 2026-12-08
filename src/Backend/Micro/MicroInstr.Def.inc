@@ -1231,6 +1231,16 @@ SWC_MICRO_INSTR_DEF(
         .flags = MicroInstrFlagsE::IsCallInstruction | MicroInstrFlagsE::TerminatorInstruction | MicroInstrFlagsE::RegisterDefsAtOutput,
     })
 
+// Retain the indirect call's operands. The target register is read before the jump, and the
+// callee returns to the original caller.
+SWC_MICRO_INSTR_DEF(
+    TailCallIndirect,
+    MicroInstrDef{
+        .regModes      = {MicroInstrRegMode::Use, MicroInstrRegMode::None, MicroInstrRegMode::None},
+        .callConvIndex = 1,
+        .flags         = MicroInstrFlagsE::IsCallInstruction | MicroInstrFlagsE::TerminatorInstruction | MicroInstrFlagsE::RegisterDefsAtOutput,
+    })
+
 // Reads four states, factors, shuffle, and all input before writing the states.
 // The encoded loop defines flags and uses fixed integer and vector scratch.
 SWC_MICRO_INSTR_DEF(

@@ -1407,6 +1407,67 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TailCallsOnlyDeallocateUnusedAlignmentS
 }
 SWC_TEST_END()
 
+// A closure adapter forwards its arguments and calls the target it loaded into a register. With
+// the alignment slot as its whole frame, the call jumps through that register. A target held in
+// a register the caller expects back, or a System V call whose prototype is unknown, keeps the
+// frame.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_IndirectTailCallJumpsThroughItsTarget)
+{
+    enum class Shape
+    {
+        Volatile,
+        Persistent,
+        SystemV,
+    };
+
+    for (auto shape : {Shape::Volatile, Shape::Persistent, Shape::SystemV})
+    {
+        using enum Shape;
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance         compiler(ctx.global(), command);
+        TaskContext              targetContext(compiler);
+        MicroBuilder             builder(targetContext);
+        Runtime::BuildCfgBackend backend{};
+        backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        constexpr MicroReg rsp    = MicroReg::intReg(4);
+        constexpr MicroReg rcx    = MicroReg::intReg(1);
+        constexpr MicroReg rdx    = MicroReg::intReg(2);
+        const MicroReg     target = shape == Persistent ? MicroReg::intReg(15) : MicroReg::intReg(6);
+        const CallConvKind conv   = shape == SystemV ? CallConvKind::SystemVAMD64 : CallConvKind::Swag;
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadRegMem(target, rcx, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(rcx, rdx, MicroOpBits::B64);
+        builder.emitCallReg(target, conv, 1, {});
+        const auto callRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              manager;
+        manager.addStartPass(pass);
+        MicroPassContext context;
+        context.callConvKind           = conv;
+        context.preservePersistentRegs = true;
+        SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+        const auto* call     = builder.instructions().ptr(callRef);
+        const auto  expected = shape == Volatile ? MicroInstrOpcode::TailCallIndirect : MicroInstrOpcode::CallIndirect;
+        if (!call || call->op != expected || call->ops(builder.operands())[0].reg != target)
+            return Result::Error;
+        if (shape == Volatile)
+        {
+            const auto& graph = builder.controlFlowGraph();
+            if (builder.instructions().count() != 3 || builder.instructions().lastInstructionRef() != callRef ||
+                !graph.supportsDeadCodeLiveness() || !graph.successors(graph.indexOf(callRef)).empty())
+                return Result::Error;
+        }
+    }
+}
+SWC_TEST_END()
+
 // A fast path that returns before the call keeps no frame either: the call that ends the slow
 // path jumps, and the other return leaves without a stack adjustment. A second call that is not
 // in tail position keeps the frame.
@@ -1548,6 +1609,54 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_ShrinkWrapRenamesSavedRegistersOfTheEnt
         return Result::Error;
     if (insts[9]->op != MicroInstrOpcode::LoadRegReg || copy[0].reg != r12 || copy[1].reg != rsi)
         return Result::Error;
+}
+SWC_TEST_END()
+
+// A loop that copies its running value each time round only for the code after it copies it
+// once after its back branch. A copy the loop reads keeps its place.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_SinksTheLoopExitCopyBelowTheBackBranch)
+{
+    for (const bool readInLoop : {false, true})
+    {
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance         compiler(ctx.global(), command);
+        TaskContext              targetContext(compiler);
+        MicroBuilder             builder(targetContext);
+        Runtime::BuildCfgBackend backend{};
+        backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        constexpr MicroReg rax = MicroReg::intReg(0);
+        constexpr MicroReg rdx = MicroReg::intReg(3);
+        constexpr MicroReg rsi = MicroReg::intReg(6);
+        constexpr MicroReg rdi = MicroReg::intReg(7);
+        constexpr MicroReg r10 = MicroReg::intReg(10);
+        const MicroLabelRef top = builder.createLabel();
+        builder.placeLabel(top);
+        builder.emitOpBinaryRegReg(rdx, rsi, MicroOp::Xor, MicroOpBits::B64);
+        if (readInLoop)
+            builder.emitOpBinaryRegReg(rdx, r10, MicroOp::Add, MicroOpBits::B64);
+        builder.emitLoadRegReg(r10, rdx, MicroOpBits::B64);
+        const auto copyRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsi, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(rsi, rdi, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+        const auto branchRef = builder.instructions().lastInstructionRef();
+        builder.emitLoadRegReg(rax, r10, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              manager;
+        manager.addStartPass(pass);
+        MicroPassContext context;
+        context.callConvKind = CallConvKind::SystemVAMD64;
+        SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+        const bool sunk = builder.instructions().findNextInstructionRef(branchRef) == copyRef;
+        if (sunk == readInLoop)
+            return Result::Error;
+    }
 }
 SWC_TEST_END()
 

@@ -226,6 +226,53 @@ SWC_TEST_BEGIN(PostRAPeephole_ReusesMemoryComparisonWithTwoFlagReaders)
 }
 SWC_TEST_END()
 
+// `xor rsi, [rdi]` sets ZF from rsi as its register form does, so a zero test of rsi right
+// after it is erased. A test of another register is kept.
+SWC_TEST_BEGIN(PostRAPeephole_ReusesFlagsOfMemorySourceBinary)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rsi = MicroReg::intReg(6);
+    constexpr MicroReg rdi = MicroReg::intReg(7);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+    for (const bool sameRegister : {true, false})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegMem(rsi, rdi, 8, MicroOp::Xor, MicroOpBits::B64);
+        builder.emitCmpRegImm(sameRegister ? rsi : r8, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitSetCondReg(rax, MicroCond::Equal);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (sameRegister ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `test r, r` after an operation that wrote r and set the flags from it is redundant.
+SWC_TEST_BEGIN(PostRAPeephole_ReusesFlagsForSelfTest)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(2);
+    constexpr MicroReg rdx = MicroReg::intReg(3);
+    for (const bool sameRegister : {true, false})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegReg(rcx, rdx, MicroOp::Or, MicroOpBits::B32);
+        builder.emitCmpRegReg(sameRegister ? rcx : rdx, sameRegister ? rcx : rdx, MicroOpBits::B32);
+        builder.instructions().ptr(builder.instructions().lastInstructionRef())->op = MicroInstrOpcode::TestRegReg;
+        builder.emitSetCondReg(rax, MicroCond::Equal);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegReg) != (sameRegister ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_CompareFlagsAcrossJump_Preserved)
 {
     constexpr MicroReg value = MicroReg::intReg(0);
@@ -2161,12 +2208,18 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsMaskedIndexIncrementOnlyWhenAddressIsIndepend
     constexpr MicroReg index = MicroReg::intReg(13);
     constexpr MicroReg temp  = MicroReg::intReg(10);
     constexpr MicroReg base  = MicroReg::intReg(7);
-    for (const uint32_t mode : {0u, 1u, 2u, 3u})
+    // Modes 4 and 5 mask on 32 bits with a register, as `(idx + 1) & (count - 1)` does;
+    // the mask may not be the index itself.
+    for (const uint32_t mode : {0u, 1u, 2u, 3u, 4u, 5u})
     {
-        MicroBuilder builder(ctx);
-        builder.emitLoadAddressRegMem(temp, index, mode == 3 ? 2 : 1, MicroOpBits::B64);
-        builder.emitOpBinaryRegMem(temp, mode == 1 ? index : base, 0x28, MicroOp::And, MicroOpBits::B64);
-        builder.emitLoadRegReg(index, temp, MicroOpBits::B64);
+        MicroBuilder      builder(ctx);
+        const MicroOpBits bits = mode >= 4 ? MicroOpBits::B32 : MicroOpBits::B64;
+        builder.emitLoadAddressRegMem(temp, index, mode == 3 ? 2 : 1, bits);
+        if (mode >= 4)
+            builder.emitOpBinaryRegReg(temp, mode == 5 ? index : base, MicroOp::And, bits);
+        else
+            builder.emitOpBinaryRegMem(temp, mode == 1 ? index : base, 0x28, MicroOp::And, bits);
+        builder.emitLoadRegReg(index, temp, bits);
         if (mode == 2)
             builder.emitLoadMemReg(MicroReg::intReg(4), 40, temp, MicroOpBits::B64);
         builder.emitLoadMemReg(MicroReg::intReg(4), 32, index, MicroOpBits::B64);
@@ -2180,9 +2233,9 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsMaskedIndexIncrementOnlyWhenAddressIsIndepend
             if (inst.op != MicroInstrOpcode::OpUnaryReg)
                 continue;
             const MicroInstrOperand* ops = inst.ops(builder.operands());
-            folded |= ops && ops[0].reg == index && ops[1].opBits == MicroOpBits::B64 && ops[2].microOp == MicroOp::Add;
+            folded |= ops && ops[0].reg == index && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add;
         }
-        if (folded != (mode == 0))
+        if (folded != (mode == 0 || mode == 4))
             return Result::Error;
     }
     return Result::Continue;

@@ -3297,7 +3297,9 @@ SWC_TEST_BEGIN(BranchSimplify_TrapEndsTheFailurePath)
 SWC_TEST_END()
 
 // Raw copied truth can bypass a repeated zero test without assuming that
-// a nonzero integer is one. Width, copy and flag boundaries remain exact.
+// a nonzero integer is one. Width, copy and flag boundaries remain exact: a
+// copy at least as wide as the test carries the tested bits, a narrower one
+// does not.
 SWC_TEST_BEGIN(BranchSimplify_ThreadsCopiedZeroTestsAtTheirExactWidth)
 {
     for (const MicroOpBits width : {MicroOpBits::B8, MicroOpBits::B16, MicroOpBits::B32, MicroOpBits::B64})
@@ -3350,7 +3352,8 @@ SWC_TEST_BEGIN(BranchSimplify_ThreadsCopiedZeroTestsAtTheirExactWidth)
                 const auto* jump     = builder.instructions().ptr(firstJump);
                 const auto* ops      = jump && jump->op == MicroInstrOpcode::JumpCond ? jump->ops(builder.operands()) : nullptr;
                 const bool  threaded = ops && ops[2].valueU64 == exit.get();
-                if (threaded != (mode == 0 || mode == 8))
+                const bool widerCopy = mode == 1 && getNumBits(otherWidth) > getNumBits(width);
+                if (threaded != (mode == 0 || mode == 8 || widerCopy))
                     return Result::Error;
             }
         }

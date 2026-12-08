@@ -1432,10 +1432,12 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_IndirectTailCallJumpsThroughItsTarget)
         backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
         builder.setBackendBuildCfg(backend);
 
-        constexpr MicroReg rsp    = MicroReg::intReg(4);
-        constexpr MicroReg rcx    = MicroReg::intReg(1);
-        constexpr MicroReg rdx    = MicroReg::intReg(2);
-        const MicroReg     target = shape == Persistent ? MicroReg::intReg(15) : MicroReg::intReg(6);
+        constexpr MicroReg rsp = MicroReg::intReg(4);
+        constexpr MicroReg rcx = MicroReg::intReg(1);
+        constexpr MicroReg rdx = MicroReg::intReg(2);
+        // The global Swag convention follows the outer test command. Use a target register
+        // that is volatile in both Windows and Linux Swag conventions.
+        const MicroReg     target = shape == Persistent ? MicroReg::intReg(15) : MicroReg::intReg(11);
         const CallConvKind conv   = shape == SystemV ? CallConvKind::SystemVAMD64 : CallConvKind::Swag;
         builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
         builder.emitLoadRegMem(target, rcx, 0, MicroOpBits::B64);
@@ -1484,10 +1486,10 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TailCallDropsTheFrameOfEarlyReturns)
         backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
         builder.setBackendBuildCfg(backend);
 
-        constexpr MicroReg rsp = MicroReg::intReg(4);
-        constexpr MicroReg rax = MicroReg::intReg(0);
-        constexpr MicroReg rdi = MicroReg::intReg(7);
-        SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        constexpr MicroReg  rsp = MicroReg::intReg(4);
+        constexpr MicroReg  rax = MicroReg::intReg(0);
+        constexpr MicroReg  rdi = MicroReg::intReg(7);
+        SymbolFunction      callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
         const MicroLabelRef fast = builder.createLabel();
         builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
         builder.emitCmpRegImm(rdi, ApInt(32, 64), MicroOpBits::B64);
@@ -1545,12 +1547,12 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_ShrinkWrapRenamesSavedRegistersOfTheEnt
     backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
     builder.setBackendBuildCfg(backend);
 
-    constexpr MicroReg rsp = MicroReg::intReg(4);
-    constexpr MicroReg rax = MicroReg::intReg(0);
-    constexpr MicroReg rbx = MicroReg::intReg(1);
-    constexpr MicroReg rsi = MicroReg::intReg(6);
-    constexpr MicroReg rdi = MicroReg::intReg(7);
-    constexpr MicroReg r12 = MicroReg::intReg(12);
+    constexpr MicroReg  rsp = MicroReg::intReg(4);
+    constexpr MicroReg  rax = MicroReg::intReg(0);
+    constexpr MicroReg  rbx = MicroReg::intReg(1);
+    constexpr MicroReg  rsi = MicroReg::intReg(6);
+    constexpr MicroReg  rdi = MicroReg::intReg(7);
+    constexpr MicroReg  r12 = MicroReg::intReg(12);
     SymbolFunction      callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
     const MicroLabelRef body = builder.createLabel();
     builder.emitPush(rbx);
@@ -1627,11 +1629,11 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_SinksTheLoopExitCopyBelowTheBackBranch)
         backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
         builder.setBackendBuildCfg(backend);
 
-        constexpr MicroReg rax = MicroReg::intReg(0);
-        constexpr MicroReg rdx = MicroReg::intReg(3);
-        constexpr MicroReg rsi = MicroReg::intReg(6);
-        constexpr MicroReg rdi = MicroReg::intReg(7);
-        constexpr MicroReg r10 = MicroReg::intReg(10);
+        constexpr MicroReg  rax = MicroReg::intReg(0);
+        constexpr MicroReg  rdx = MicroReg::intReg(3);
+        constexpr MicroReg  rsi = MicroReg::intReg(6);
+        constexpr MicroReg  rdi = MicroReg::intReg(7);
+        constexpr MicroReg  r10 = MicroReg::intReg(10);
         const MicroLabelRef top = builder.createLabel();
         builder.placeLabel(top);
         builder.emitOpBinaryRegReg(rdx, rsi, MicroOp::Xor, MicroOpBits::B64);

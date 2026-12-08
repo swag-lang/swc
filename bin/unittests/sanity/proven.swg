@@ -371,3 +371,57 @@ func unprovenOffsetIndex(value: u64)->u8
     Swag.require(unprovenOffsetIndex(0x81) == 2)
 }
 
+// A dword value tested below 0x80 fits a byte: the narrowing needs no check.
+#[Swag.Proven(.Overflow)]
+func provenNarrowCast(value: u32)->u8
+{
+    if value <= 0x7F
+    {
+        return cast(u8, value)
+    }
+
+    return 0
+}
+
+// The test admits 0x100, which does not fit a byte.
+#[Swag.Proven(.Overflow)]
+func unprovenNarrowCast(value: u32)->u8
+{
+    if value <= 0x100
+    {
+        return cast(u8, value)     // swc-expected-error {{sanity_err_unproven_guard}}
+    }
+
+    return 0
+}
+
+#test
+{
+    Swag.require(provenNarrowCast(0x41) == 0x41)
+    Swag.require(provenNarrowCast(0x141) == 0)
+    Swag.require(unprovenNarrowCast(0x41) == 0x41)
+}
+
+// The high nibble of a byte is below 16: the index needs no check.
+#[Swag.Proven(.BoundCheck)]
+func provenHighNibble(value: u8)->u8
+{
+    const Hex: [16] u8 = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70]
+    return Hex[value >> 4]
+}
+
+// A byte shifted by three reaches 31, past the table.
+#[Swag.Proven(.BoundCheck)]
+func unprovenShiftIndex(value: u8)->u8
+{
+    const Hex: [16] u8 = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70]
+    return Hex[value >> 3]     // swc-expected-error {{sanity_err_unproven_guard}}
+}
+
+#test
+{
+    Swag.require(provenHighNibble(0xF0) == 70)
+    Swag.require(provenHighNibble(0x0F) == 48)
+    Swag.require(unprovenShiftIndex(0x40) == 56)
+}
+

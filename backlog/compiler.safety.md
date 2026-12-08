@@ -316,9 +316,15 @@ is the current scorecard.
   intersected (`v >= 0x80 and v <= 0x9F`), and a value tested against a constant is also
   read through a constant offset and through a widening, so `table[v - 0x80]` is in range.
   A slice to the end no longer checks the count against itself.
-- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,236 and `overflow`
-  4,109 to 3,972 across the count and value proofs (the end figure includes the master of
-  2026-12-08). The rest needs facts that survive a call: in a guarded build nearly every
+- Definition bounds: a value is also bounded by what defines it, with no test at all: a
+  constant, a mask, a logical right shift, a zero extension or a condition flag, so
+  `Hex[byte >> 4]` needs no check. A dword value read as a qword has a zero upper half, so a
+  dword test decides a qword check: `cast(u8, v)` after `v <= 0x7F`.
+- Measured on `std/core` built `release-safe`: `bound-check` 1,305 to 1,226 and `overflow`
+  4,109 to 3,946 across the count, value and definition proofs (the end figure includes the
+  master of 2026-12-08). A failed `Swag.assert` is not known to stop the program, so
+  `Swag.assert(dest.count >= 4)` proves nothing of `dest[0]`; that is a language decision.
+  The rest needs facts that survive a call: in a guarded build nearly every
   statement between a test and an access calls the value-borrow runtime, and a field read
   again after a call is a new value.
 - Limits of the report: it sees only the guards a configuration emits, so `release` reports the

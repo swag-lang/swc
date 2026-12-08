@@ -1143,6 +1143,57 @@ namespace
             return valueId;
         };
 
+        // The largest unsigned value a definition can produce in 'bits': a constant, a mask,
+        // a logical right shift, a zero extension or a condition flag bounds it without a test.
+        const auto upperBound = [&](uint32_t valueId, const MicroOpBits bits) {
+            uint64_t bound = getBitsMask(bits);
+            uint32_t shift = 0;
+            for (uint32_t depth = 0; depth < 4 && valueId != MicroSsaState::K_INVALID_VALUE; ++depth)
+            {
+                const MicroSsaState::ValueInfo* info = ssaState.valueInfo(valueId);
+                const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                if (!def)
+                    break;
+                const MicroInstrOperand* defOps = def->ops(operands);
+                if (def->op == MicroInstrOpcode::LoadRegImm)
+                {
+                    if (defOps[1].opBits == bits && !defOps[2].hasWideImmediateValue())
+                        bound = std::min(bound, (defOps[2].valueU64 & getBitsMask(bits)) >> shift);
+                    break;
+                }
+                if (def->op == MicroInstrOpcode::SetCondReg)
+                {
+                    if (bits == MicroOpBits::B8)
+                        bound = std::min<uint64_t>(bound, uint64_t{1} >> shift);
+                    break;
+                }
+                if (def->op == MicroInstrOpcode::LoadZeroExtRegReg || def->op == MicroInstrOpcode::LoadZeroExtRegMem)
+                {
+                    if (defOps[2].opBits == bits && getNumBits(defOps[3].opBits) < getNumBits(bits))
+                        bound = std::min(bound, getBitsMask(defOps[3].opBits) >> shift);
+                    break;
+                }
+                if (def->op != MicroInstrOpcode::OpBinaryRegImm || defOps[1].opBits != bits || defOps[3].hasWideImmediateValue())
+                    break;
+                const uint64_t imm = defOps[3].valueU64;
+                if (defOps[2].microOp == MicroOp::And)
+                {
+                    bound = std::min(bound, (imm & getBitsMask(bits)) >> shift);
+                    break;
+                }
+                if (defOps[2].microOp != MicroOp::ShiftRight || imm >= getNumBits(bits))
+                    break;
+                // `v >> k` is at most the bound of `v` shifted by k: look at `v`.
+                shift += static_cast<uint32_t>(imm);
+                if (shift >= getNumBits(bits))
+                    return uint64_t{0};
+                bound   = std::min(bound, getBitsMask(bits) >> shift);
+                valueId = ssaState.reachingValueId(defOps[0].reg, info->instRef);
+            }
+
+            return bound;
+        };
+
         const auto fallsIntoLabel = [&](const uint32_t labelOrdinal) {
             if (!labelOrdinal)
                 return true;
@@ -1218,6 +1269,20 @@ namespace
                     const ValueView                 last = views.back();
                     const MicroSsaState::ValueInfo* info = ssaState.valueInfo(last.valueId);
                     const MicroInstr*               def  = info && !info->isPhi() && info->instRef.isValid() ? storage.ptr(info->instRef) : nullptr;
+                    // A dword load defines all 64 bits with a zero upper half: a qword test
+                    // of it is a dword test, which dword facts decide.
+                    if (def && last.bits == MicroOpBits::B64 && (def->op == MicroInstrOpcode::LoadRegReg || def->op == MicroInstrOpcode::LoadRegMem))
+                    {
+                        const MicroInstrOperand* loadOps = def->ops(operands);
+                        if (loadOps[2].opBits != MicroOpBits::B32 || !loadOps[0].reg.isVirtualInt())
+                            break;
+                        const bool     fromCopy      = def->op == MicroInstrOpcode::LoadRegReg && loadOps[1].reg.isVirtualInt();
+                        const uint32_t sourceValueId = fromCopy ? rootValue(loadOps[1].reg, info->instRef, MicroOpBits::B32) : last.valueId;
+                        if (sourceValueId == MicroSsaState::K_INVALID_VALUE)
+                            break;
+                        views.push_back({.valueId = sourceValueId, .bits = MicroOpBits::B32, .tested = intersectValues(last.tested, ValueIntervals{{0, getBitsMask(MicroOpBits::B32)}})});
+                        continue;
+                    }
                     if (def && def->op == MicroInstrOpcode::LoadZeroExtRegReg)
                     {
                         const MicroInstrOperand* extOps = def->ops(operands);
@@ -1281,6 +1346,12 @@ namespace
             const MicroSsaState::ValueInfo* secondInfo = other.isValid() ? ssaState.valueInfo(otherValueId) : nullptr;
             const MicroInstrRef             firstDef   = firstInfo && !firstInfo->isPhi() ? firstInfo->instRef : MicroInstrRef::invalid();
             const MicroInstrRef             secondDef  = secondInfo && !secondInfo->isPhi() ? secondInfo->instRef : MicroInstrRef::invalid();
+            for (ValueView& view : views)
+            {
+                const uint64_t bound = upperBound(view.valueId, view.bits);
+                if (!decided && bound < getBitsMask(view.bits))
+                    learn(view, ValueIntervals{{0, bound}});
+            }
             for (uint32_t step = 0; at >= 0 && step < K_MAX_WALK && !decided; ++step)
             {
                 const uint32_t    current  = static_cast<uint32_t>(at);

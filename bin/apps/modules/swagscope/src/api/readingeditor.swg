@@ -27,3 +27,107 @@ func paintResidentText(evt: *PaintEvent, repositioning: *bool)
     defer deref repositioning = previous
     evt.target!.processEvent(evt)
 }
+
+private struct WindowLineRequest
+{
+    offset, contentStart, scanLimit: u64
+    encoding:                       Text.Encoding
+}
+
+private struct WindowLineResult
+{
+    counter: LineCounter
+    line:    u64
+}
+
+// Gives the editor a known first line immediately and counts an unnumbered window on a worker.
+// One scan runs at a time. Scrolling can replace its destination while it stops.
+internal struct WindowLineCount
+{
+    private
+    {
+        request: WindowLineRequest
+        queued:  bool
+        task:    Swag.Task!{WindowLineResult}
+    }
+}
+
+internal impl WindowLineCount
+{
+    mtd count(owner: *Wnd, fileName: string, counter: *LineCounter, offset: u64, encoding: Text.Encoding, contentStart, scanLimit: u64)->u64
+    {
+        discard .retire()
+        let {start, line} = counter.anchorAt(offset, contentStart)
+        if offset == start or offset == 0
+        {
+            return offset == start ? line : 1
+        }
+
+        if offset < start or offset - start > scanLimit
+        {
+            return 0
+        }
+
+        .request = {offset, contentStart, scanLimit, encoding}
+        .queued  = true
+        .submit(owner, fileName, counter)
+        return 0
+    }
+
+    mtd const handles(evt: *TaskEvent)->bool => evt.task == ref .task
+
+    mtd collect(owner: *Wnd, fileName: string, counter: *LineCounter, line: *u64)->bool
+    {
+        if not .task.isDone()
+        {
+            return false
+        }
+
+        let cancelled = .task.isCancelled()
+        let result    = expect .task.take()
+        if cancelled
+        {
+            .submit(owner, fileName, counter)
+            return false
+        }
+
+        if result.line
+        {
+            deref counter = result.counter
+        }
+
+        deref line    = result.line
+        return true
+    }
+
+    mtd retire()->bool
+    {
+        .queued = false
+        if .task.isPending() or .task.isDone()
+        {
+            .task.cancel()
+        }
+
+        return not .task.isPending()
+    }
+
+    mtd wait() => .task.wait()
+
+    private mtd submit(owner: *Wnd, fileName: string, counter: *const LineCounter)
+    {
+        if not .queued or .task.isPending()
+        {
+            return
+        }
+
+        .queued = false
+        let request = .request
+        .task.submit(func|fileName, request, snapshot = deref counter|()->WindowLineResult
+        {
+            var result: WindowLineResult
+            result.counter = snapshot
+            result.line = result.counter.lineAt(fileName, request.offset, request.encoding, request.contentStart, request.scanLimit)
+            return result
+        }, owner.taskNotifier(ref .task))
+    }
+}

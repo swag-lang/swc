@@ -2266,6 +2266,37 @@ SWC_TEST_BEGIN(PostRAPeephole_ByteLoadSubtractExtendsAtTheLoad)
 }
 SWC_TEST_END()
 
+// A loop-carried product kept in its register: the copy out and back around a two-address
+// multiply by a register constant goes, and the multiply runs where the value lives.
+SWC_TEST_BEGIN(PostRAPeephole_MultiplyRoundTripThroughScratchRunsInPlace)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(2);
+    constexpr MicroReg rdi = MicroReg::intReg(7);
+
+    MicroBuilder builder(ctx);
+    builder.emitLoadRegReg(rdi, rax, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(rdi, rcx, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitLoadRegReg(rax, rdi, MicroOpBits::B64);
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+    SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+    // The copy left behind into the scratch register is dead, and dead-code elimination drops it.
+    bool inPlace = false;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg == rax)
+            return Result::Error;
+        if (inst.op == MicroInstrOpcode::OpBinaryRegReg && ops && ops[0].reg == rax && ops[1].reg == rcx && ops[3].microOp == MicroOp::MultiplySigned)
+            inPlace = true;
+    }
+    if (!inPlace)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_MultiplyShiftResultUsesCopyDestination)
 {
     constexpr MicroReg rax = MicroReg::intReg(0);

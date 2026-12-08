@@ -1505,6 +1505,347 @@ namespace
         return true;
     }
 
+    bool touchesAnyOf(const MicroInstr& inst, const MicroInstrOperand* ops, const MicroPassContext& context, const CallConv& conv, std::span<const MicroReg> saved)
+    {
+        const auto& info = MicroInstr::info(inst.op);
+        if (hasStackPointerOperand(info, ops, conv.stackPointer, false) || hasStackPointerOperand(info, ops, conv.framePointer, false))
+            return true;
+        const MicroInstrUseDef useDef = inst.collectUseDef(*context.operands, nullptr);
+        for (const MicroReg reg : saved)
+        {
+            if (std::ranges::find(useDef.uses, reg) != useDef.uses.end() || std::ranges::find(useDef.defs, reg) != useDef.defs.end())
+                return true;
+        }
+        return false;
+    }
+
+    bool isStraightLineBody(const MicroInstr& inst)
+    {
+        const auto& info = MicroInstr::info(inst.op);
+        return inst.op != MicroInstrOpcode::Label && inst.op != MicroInstrOpcode::Push && inst.op != MicroInstrOpcode::Pop &&
+               !info.flags.has(MicroInstrFlagsE::JumpInstruction) && !info.flags.has(MicroInstrFlagsE::TerminatorInstruction) &&
+               !info.flags.has(MicroInstrFlagsE::IsCallInstruction);
+    }
+
+    // Reads the early exit that starts at `startRef`: work that needs neither the saved
+    // registers nor the stack, then the exact epilogue of the entry prologue, then the return.
+    bool matchEarlyExit(const MicroPassContext& context, const CallConv& conv, MicroInstrRef startRef, std::span<const MicroInstrRef> pushes,
+                        const MicroInstrRef reserveRef, std::span<const MicroReg> saved, std::vector<MicroInstrRef>& outEpilogue)
+    {
+        auto&       storage  = *context.instructions;
+        auto&       operands = *context.operands;
+        MicroInstrRef ref    = startRef;
+        if (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Label)
+            ref = storage.findNextInstructionRef(ref);
+
+        uint64_t reserveBytes = 0;
+        if (reserveRef.isValid())
+            isStackAdjustWithOp(*storage.ptr(reserveRef), storage.ptr(reserveRef)->ops(operands), conv.stackPointer, MicroOp::Subtract, reserveBytes);
+
+        outEpilogue.clear();
+        for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
+        {
+            const MicroInstr& inst = *storage.ptr(ref);
+            const auto*       ops  = inst.ops(operands);
+            uint64_t          releaseBytes = 0;
+            if (reserveRef.isValid() && isStackAdjustWithOp(inst, ops, conv.stackPointer, MicroOp::Add, releaseBytes))
+            {
+                if (releaseBytes != reserveBytes)
+                    return false;
+                outEpilogue.push_back(ref);
+                ref = storage.findNextInstructionRef(ref);
+                break;
+            }
+            if (!reserveRef.isValid() && inst.op == MicroInstrOpcode::Pop)
+                break;
+            if (!isStraightLineBody(inst) || touchesAnyOf(inst, ops, context, conv, saved))
+                return false;
+        }
+
+        for (size_t index = pushes.size(); index-- > 0;)
+        {
+            if (!ref.isValid())
+                return false;
+            const MicroInstr& pop = *storage.ptr(ref);
+            if (pop.op != MicroInstrOpcode::Pop || pop.ops(operands)[0].reg != storage.ptr(pushes[index])->ops(operands)[0].reg)
+                return false;
+            outEpilogue.push_back(ref);
+            ref = storage.findNextInstructionRef(ref);
+        }
+
+        return ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Ret;
+    }
+
+    // Until the path sets the flags itself, a moved `sub rsp` would change the flags it reads. A
+    // call leaves them undefined, so nothing after one reads what the reserve set.
+    bool readsFlagsBeforeSettingThem(const MicroPassContext& context, MicroInstrRef ref)
+    {
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+        if (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Label)
+            ref = storage.findNextInstructionRef(ref);
+        for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
+        {
+            const MicroInstr& inst = *storage.ptr(ref);
+            const auto*       ops  = inst.ops(operands);
+            if (MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
+                return true;
+            if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops) || MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::IsCallInstruction))
+                return false;
+            if (!isStraightLineBody(inst))
+                return true;
+        }
+        return true;
+    }
+
+    bool hasOnlyPredecessor(const MicroControlFlowGraph& graph, MicroInstrRef ref, uint32_t predecessor)
+    {
+        const uint32_t index = graph.indexOf(ref);
+        if (index == MicroControlFlowGraph::K_NO_INDEX)
+            return false;
+        const auto& predecessors = graph.predecessors(index);
+        return predecessors.size() == 1 && predecessors[0] == predecessor;
+    }
+
+    struct SavedRegRename
+    {
+        MicroReg saved;
+        MicroReg scratch;
+    };
+
+    void renameRegister(const MicroPassContext& context, MicroInstrRef ref, MicroReg from, MicroReg to)
+    {
+        MicroInstrRegOperandRefs regOps;
+        context.instructions->ptr(ref)->collectRegOperands(*context.operands, regOps, context.encoder);
+        for (const MicroInstrRegOperandRef& regOp : regOps)
+        {
+            if (regOp.reg && *regOp.reg == from)
+                *regOp.reg = to;
+        }
+    }
+
+    bool referencesRegister(const MicroPassContext& context, MicroInstrRef ref, MicroReg reg, bool defsOnly)
+    {
+        const MicroInstrUseDef useDef = context.instructions->ptr(ref)->collectUseDef(*context.operands, nullptr);
+        if (std::ranges::find(useDef.defs, reg) != useDef.defs.end())
+            return true;
+        return !defsOnly && std::ranges::find(useDef.uses, reg) != useDef.uses.end();
+    }
+
+    // Decides how the path that keeps the frame gets back the saved registers the entry test
+    // writes: a plain copy that nothing after it in the test needs moves to that path, and any
+    // other write goes to a scratch register the function never names, copied back after the
+    // pushes. A call only clobbers the scratch register, which is dead by then.
+    bool planSavedRegisterWrites(const MicroPassContext& context, const CallConv& conv, std::span<const MicroInstrRef> testRefs, MicroInstrRef branchRef,
+                                 std::span<const MicroReg> written, std::vector<MicroInstrRef>& outSunkCopies, std::vector<SavedRegRename>& outRenames)
+    {
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+
+        std::vector<MicroReg> renamed;
+        for (const MicroReg reg : written)
+        {
+            MicroInstrRef copyRef  = MicroInstrRef::invalid();
+            uint32_t      defCount = 0;
+            for (size_t index = 0; index < testRefs.size(); ++index)
+            {
+                if (!referencesRegister(context, testRefs[index], reg, true))
+                    continue;
+                ++defCount;
+                const MicroInstr& inst = *storage.ptr(testRefs[index]);
+                const auto*       ops  = inst.ops(operands);
+                if (inst.op != MicroInstrOpcode::LoadRegReg || ops[0].reg != reg || ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isInt())
+                    continue;
+                bool movable = !referencesRegister(context, branchRef, reg, false);
+                for (size_t next = index + 1; next < testRefs.size() && movable; ++next)
+                    movable = !referencesRegister(context, testRefs[next], reg, false) && !referencesRegister(context, testRefs[next], ops[1].reg, true);
+                if (movable)
+                    copyRef = testRefs[index];
+            }
+            if (defCount == 1 && copyRef.isValid())
+                outSunkCopies.push_back(copyRef);
+            else
+                renamed.push_back(reg);
+        }
+        if (renamed.empty())
+            return true;
+
+        std::vector<MicroReg> named;
+        for (const MicroInstr& inst : storage.view())
+        {
+            const MicroInstrUseDef useDef = inst.collectUseDef(operands, nullptr);
+            named.insert(named.end(), useDef.uses.begin(), useDef.uses.end());
+            if (!useDef.isCall)
+                named.insert(named.end(), useDef.defs.begin(), useDef.defs.end());
+        }
+        for (const MicroReg reg : renamed)
+        {
+            MicroReg scratch = MicroReg::invalid();
+            for (const MicroReg candidate : conv.intTransientRegs)
+            {
+                if (candidate == conv.intReturn || candidate == conv.stackPointer || candidate == conv.framePointer ||
+                    std::ranges::find(named, candidate) != named.end())
+                    continue;
+                scratch = candidate;
+                break;
+            }
+            if (!scratch.isValid())
+                return false;
+            named.push_back(scratch);
+            outRenames.push_back({reg, scratch});
+        }
+        return true;
+    }
+
+    // A function that tests an argument and returns before it needs anything it saves keeps its
+    // prologue off that early return (shrink-wrapping):
+    //
+    //     push r12 ; sub rsp, 8 ; test rcx, rcx ; je exit ; ... exit: xor eax, eax ; add rsp, 8 ; pop r12 ; ret
+    //  -> test rcx, rcx ; je exit ; push r12 ; sub rsp, 8 ; ... exit: xor eax, eax ; ret
+    //
+    // When the early return is the fall-through, the prologue moves in front of the branch
+    // target under a label of its own, which only the branch reaches. The Linux unwind
+    // description follows the pushes wherever they are; Windows wants them at the entry.
+    bool sinkPrologueBelowEarlyExit(MicroPassContext& context, const CallConv& conv)
+    {
+        if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
+            !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo ||
+            context.builder->ctx().cmdLine().targetOs != Runtime::TargetOs::Linux || conv.stackShadowSpace)
+            return false;
+
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+        if (storage.count() < 4)
+            return false;
+
+        std::vector<MicroInstrRef> pushes;
+        std::vector<MicroReg>      saved;
+        MicroInstrRef              reserveRef = MicroInstrRef::invalid();
+        MicroInstrRef              ref        = storage.view().begin().current;
+        for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
+        {
+            const MicroInstr& inst = *storage.ptr(ref);
+            if (inst.op != MicroInstrOpcode::Push || !inst.ops(operands)[0].reg.isInt())
+                break;
+            pushes.push_back(ref);
+            saved.push_back(inst.ops(operands)[0].reg);
+        }
+        uint64_t reserveBytes = 0;
+        if (ref.isValid() && isStackAdjustWithOp(*storage.ptr(ref), storage.ptr(ref)->ops(operands), conv.stackPointer, MicroOp::Subtract, reserveBytes))
+        {
+            reserveRef = ref;
+            ref        = storage.findNextInstructionRef(ref);
+        }
+        if (pushes.empty() && !reserveRef.isValid())
+            return false;
+
+        // The entry test: straight-line work that reads no saved register before writing it.
+        // A saved register it writes is set again on the path that keeps the frame.
+        const MicroInstrRef        bodyStart = ref;
+        MicroInstrRef              branchRef = MicroInstrRef::invalid();
+        bool                       setsFlags = false;
+        std::vector<MicroInstrRef> testRefs;
+        std::vector<MicroReg>      written;
+        for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
+        {
+            const MicroInstr& inst = *storage.ptr(ref);
+            const auto*       ops  = inst.ops(operands);
+            if (inst.op == MicroInstrOpcode::JumpCond && ops[0].cpuCond != MicroCond::Unconditional)
+            {
+                branchRef = ref;
+                break;
+            }
+            if (!isStraightLineBody(inst) || touchesAnyOf(inst, ops, context, conv, {}))
+                return false;
+            const MicroInstrUseDef useDef = inst.collectUseDef(operands, nullptr);
+            for (const MicroReg use : useDef.uses)
+            {
+                if (std::ranges::find(saved, use) != saved.end() && std::ranges::find(written, use) == written.end())
+                    return false;
+            }
+            for (const MicroReg def : useDef.defs)
+            {
+                if (std::ranges::find(saved, def) != saved.end() && std::ranges::find(written, def) == written.end())
+                    written.push_back(def);
+            }
+            if (!setsFlags && MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
+                return false;
+            setsFlags |= MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops);
+            testRefs.push_back(ref);
+        }
+        if (!branchRef.isValid() || !setsFlags || bodyStart == branchRef)
+            return false;
+        std::vector<MicroInstrRef>  sunkCopies;
+        std::vector<SavedRegRename> renames;
+        if (!written.empty() && !planSavedRegisterWrites(context, conv, testRefs, branchRef, written, sunkCopies, renames))
+            return false;
+
+        const MicroControlFlowGraph& graph       = context.builder->controlFlowGraph();
+        const uint32_t               branchIndex = graph.indexOf(branchRef);
+        const uint64_t               targetId    = storage.ptr(branchRef)->ops(operands)[2].valueU64;
+        const uint32_t               targetIndex = graph.indexOfLabel(targetId);
+        if (branchIndex == MicroControlFlowGraph::K_NO_INDEX || targetIndex == MicroControlFlowGraph::K_NO_INDEX)
+            return false;
+        const MicroInstrRef targetRef      = graph.instructionRefs()[targetIndex];
+        const MicroInstrRef fallthroughRef = storage.findNextInstructionRef(branchRef);
+        if (!fallthroughRef.isValid() || targetRef == fallthroughRef)
+            return false;
+
+        std::vector<MicroInstrRef> epilogue;
+        bool                       exitIsTarget = false;
+        if (hasOnlyPredecessor(graph, targetRef, branchIndex) && matchEarlyExit(context, conv, targetRef, pushes, reserveRef, saved, epilogue))
+            exitIsTarget = true;
+        else if (!hasOnlyPredecessor(graph, fallthroughRef, branchIndex) || !matchEarlyExit(context, conv, fallthroughRef, pushes, reserveRef, saved, epilogue))
+            return false;
+
+        // The path that keeps the frame must not read the flags the moved reserve sets, and
+        // a prologue placed in front of the branch target must not be fallen into.
+        const MicroInstrRef mainRef = exitIsTarget ? fallthroughRef : targetRef;
+        if (reserveRef.isValid() && readsFlagsBeforeSettingThem(context, mainRef))
+            return false;
+        if (!exitIsTarget)
+        {
+            const MicroInstrRef before = storage.findPreviousInstructionRef(targetRef);
+            const MicroInstr*   prev   = before.isValid() ? storage.ptr(before) : nullptr;
+            if (!prev || !(prev->op == MicroInstrOpcode::Ret || prev->op == MicroInstrOpcode::TailCall ||
+                           (prev->op == MicroInstrOpcode::JumpCond && prev->ops(operands)[0].cpuCond == MicroCond::Unconditional)))
+                return false;
+        }
+
+        for (const MicroInstrRef epilogueRef : epilogue)
+            storage.erase(epilogueRef);
+
+        MicroInstrRef insertBefore = fallthroughRef;
+        if (!exitIsTarget)
+        {
+            const uint64_t    frameId = context.builder->createLabel().get();
+            MicroInstrOperand labelOps[1];
+            labelOps[0].valueU64 = frameId;
+            storage.insertSyntheticBefore(operands, targetRef, MicroInstrOpcode::Label, labelOps);
+            storage.ptr(branchRef)->ops(operands)[2].valueU64 = frameId;
+            insertBefore                                      = targetRef;
+        }
+
+        for (const MicroInstrRef pushRef : pushes)
+            storage.moveBefore(pushRef, insertBefore);
+        if (reserveRef.isValid())
+            storage.moveBefore(reserveRef, insertBefore);
+        for (const SavedRegRename& rename : renames)
+        {
+            for (const MicroInstrRef testRef : testRefs)
+                renameRegister(context, testRef, rename.saved, rename.scratch);
+            MicroInstrOperand copyOps[3];
+            copyOps[0].reg    = rename.saved;
+            copyOps[1].reg    = rename.scratch;
+            copyOps[2].opBits = MicroOpBits::B64;
+            storage.insertSyntheticBefore(operands, insertBefore, MicroInstrOpcode::LoadRegReg, copyOps);
+        }
+        for (const MicroInstrRef copyRef : sunkCopies)
+            storage.moveBefore(copyRef, insertBefore);
+        context.builder->invalidateControlFlowGraph();
+        return true;
+    }
+
     bool shareIdenticalReturnTails(MicroPassContext& context, const CallConv& conv)
     {
         if (!context.builder)
@@ -1635,8 +1976,9 @@ Result MicroPrologEpilogSanitizePass::run(MicroPassContext& context)
     const bool      changedStackProbeProlog   = expandLargePrologueStackAdjustments(context, conv);
     const bool      changedStackProbeBody     = expandLargeBodyStackAdjustments(context, conv);
     const bool      changedTailCall           = formStackFreeTailCall(context, conv);
+    const bool      changedShrinkWrap         = sinkPrologueBelowEarlyExit(context, conv);
     const bool      changedReturnTails        = shareIdenticalReturnTails(context, conv);
-    const bool      changed                   = changedFramePointerProlog || changedStackProlog || changedStackProbeProlog || changedStackProbeBody || changedStackEpilogue || changedUnusedSaves || changedUnusedFrame || changedCompactFrame || changedReservedCallFrame || changedLoopCallFrame || changedTailCall || changedReturnTails;
+    const bool      changed                   = changedFramePointerProlog || changedStackProlog || changedStackProbeProlog || changedStackProbeBody || changedStackEpilogue || changedUnusedSaves || changedUnusedFrame || changedCompactFrame || changedReservedCallFrame || changedLoopCallFrame || changedTailCall || changedShrinkWrap || changedReturnTails;
     context.passChanged                       = changed;
     return Result::Continue;
 }

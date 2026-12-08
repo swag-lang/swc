@@ -170,6 +170,7 @@ struct Panel
     tabWidth:                      s32  = 4
     windowLine:                    u64     // Number of the resident window's first line, or zero when it is not counted.
     lines:                         Viewer.LineCounter
+    windowLineCount:               Viewer.WindowLineCount
     zoomPercent:                   u32  = 100
     services:                      Viewer.HostServices
 }
@@ -1085,7 +1086,8 @@ impl Panel
         .stopLoading()
 
         .statisticsTask.cancel()
-        if .statisticsTask.isPending()
+        let lineCountStopped = .windowLineCount.retire()
+        if not lineCountStopped or .statisticsTask.isPending()
         {
             return false
         }
@@ -1409,24 +1411,27 @@ impl Panel
         .scheduleMore()
     }
 
-    // Gives the line numbers of the resident window the count of the lines before it, in the
-    // encoding that decoded it. A window too deep in the file to count without a visible pause is
-    // shown without numbers rather than with wrong ones.
-    //
-    // Without the gutter, the window is counted only when that reads little: the line under the
-    // cursor is then left unnamed rather than paid for with a pause the reader did not ask for.
+    // Counts the lines before the window in its displayed encoding. Without the gutter, the
+    // line under the cursor is reported only when a nearby count is available.
     mtd numberWindow()
     {
         let limit = .lineNumbers ? Viewer.LineCountScanLimit : QuietLineCountLimit
-        .windowLine = .lines.lineAt(.fileName, .residentStart, .encoding, .contentStart, limit)
+        .setWindowLine(.windowLineCount.count(me, .fileName, ref .lines, .residentStart, .displayedEncoding, .contentStart, limit))
+        .updateWrap()
+    }
+
+    private mtd setWindowLine(line: u64)
+    {
+        .windowLine = line
         if .windowLine
         {
             .hasEstimatedLine = false
             .estimatedLine    = 0
-            .editor.setFirstLineNumber(.windowLine)
+            if .lineNumbers
+            {
+                .editor.setFirstLineNumber(.windowLine)
+            }
         }
-
-        .updateWrap()
     }
 
     mtd toggleLineNumbers()
@@ -1469,6 +1474,7 @@ impl Panel
 
         .encoding = encoding
         .lines.reset()
+        discard .windowLineCount.retire()
 
         .contentStart = 0
         discard .revealOffset(.residentStart, "")
@@ -1522,6 +1528,7 @@ impl IWnd for Panel
     {
         discard .retire()
         .read.wait()
+        .windowLineCount.wait()
         .statisticsTask.wait()
     }
 
@@ -1572,6 +1579,23 @@ impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .windowLineCount.handles(evt)
+        {
+            var line: u64
+            if .windowLineCount.collect(me, .fileName, ref .lines, ref line) and line
+            {
+                .setWindowLine(line)
+                if .lineNumbers
+                {
+                    .updateWrap()
+                }
+
+                .reportStatistics()
+            }
+
+            return
+        }
+
         if not .read.claim(evt)
         {
             if evt.task != ref .statisticsTask

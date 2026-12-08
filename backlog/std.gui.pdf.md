@@ -42,12 +42,29 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   paint. Wuppertal's fitted recording median fell from 799 to 676 ms across five alternating
   Windows runs. The tile cache keeps the previous zoom within its existing budget. Returning
   from fit to the same enlarged position dropped from 955 to 38 ms, with identical pixels.
+- Native Windows now records and rasterizes uncached tiles and complete fitted snapshots of
+  dense pages in a worker's offscreen OpenGL context. Across five alternating Wuppertal
+  runs at 3 894 × 2 142 device pixels, the median longest window-thread paint turn fell
+  from 928 to 14 ms for the first fitted image and from 648 to 15 ms at an uncached zoom.
+  Complete images took 1.65 s and 1.41 s respectively, up from 1.41 s and 1.00 s.
+  The fitted, enlarged, fitted-return, and enlarged-return captures matched byte for byte.
+- The Windows worker now reuses a context that shares textures with the window. It crops the
+  fitted image on the GPU and hands the fitted and tiled textures to the window after a fence.
+  Five alternating Wuppertal runs at the same size put the median time to the first complete
+  image at 1.245 s, down from 1.340 s, and the uncached zoom at 1.133 s, down from 1.216 s.
+  The median longest window-thread turn went from 9.3 to 16.2 ms at startup and from 14.8 to
+  7.9 ms at the uncached zoom. All four settled captures still matched byte for byte.
+- With progressive tiles and nonblocking fences on the receiving context, the first sharp tile
+  under the pointer appears in 387 ms and the complete uncached zoom in 982 ms, compared with
+  1.34 s and 1.35 s in five alternating Wuppertal runs. The median longest window-thread turn
+  rose from 9.6 to 29.8 ms during the partial updates.
+- A Wuppertal trace attributed a 44.7 ms window turn to the timer that polled the shared
+  fences. The worker now publishes GPU-complete textures, and the window only reads the
+  completed count. Presenting the layered Windows bitmap can still dominate a turn.
 - Next: give `decodePage` and the render loop the same cancellation signal, checked between
   content-stream operators and between items, and have `PdfPageCache` raise it instead of
-  waiting. Prepare visible geometry in parallel with worker-owned scratch and publish it
-  once complete. Resolve shared clips before starting the item jobs and keep their mutable
-  caches separate from the active painter. Schedule visible tile rebuilds across frames,
-  keeping the previous tiles until replacements are ready.
+  waiting. The Windows worker already publishes individual visible tiles, starting under the
+  pointer, while the window uses the previous raster where the new tiles are still pending.
 - Done when: a decode and a render both accept a cancellation signal and an optional work
   budget, report an interrupted result distinctly from a failed one, and closing a document
   never waits for a page. A maximized view of a dense vector page keeps processing

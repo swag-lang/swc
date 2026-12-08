@@ -201,6 +201,7 @@ impl IWnd for RichEditView
         let size       = edn.xGlyphSize()
         var clientRect = .clientRect()
         clientRect.width = edn.scrollWnd.paddedClientRect().width
+        let wrapping = edn.flags.has(.WordWrap)
 
         // Only a wrapped document follows the viewport. Without wrapping no line's shape and no
         // scroll extent depends on the client rectangle, so a resize costs the repaint and
@@ -208,7 +209,7 @@ impl IWnd for RichEditView
         // file on each frame of a border drag, which no large document can keep up with.
         let sizing       = .surface?.isSizing orelse false
         let widthChanged = .lastClientRect.width != clientRect.width
-        if widthChanged and edn.flags.has(.WordWrap) and not sizing
+        if widthChanged and wrapping and not sizing
         {
             edn.recomputeWrap = true
         }
@@ -230,6 +231,12 @@ impl IWnd for RichEditView
         if edn.forceCaretVisible
         {
             edn.ensureCaretIsVisibleInternal(edn.forceCaretVisibleCenter)
+        }
+
+        if wrapping and not edn.recomputeScroll and size.y > 0 and
+           .visibleWrapIsProvisional(edn, y, size.y, clientRect.bottom())
+        {
+            edn.recomputeScroll = true
         }
 
         // Start to the first visible line, if known
@@ -332,8 +339,10 @@ impl IWnd for RichEditView
                 painter.drawRect(fullRect, colors.richEdit_CurLineBorder, 1)
             }
 
-            // Lex the line
-            if not l.wordWrap and (l.dirtyStyle or edn.recomputeWrap)
+            // A wrapped line may enter the viewport through one of its continuation rows.
+            let wrapVisible = bvis or (wrapping and not l.wordWrap and l.provisionalWrap and
+                                       y < .scrollPos.y and .wrapReachesViewport(edn, i, y, size.y))
+            if not l.wordWrap and (l.dirtyStyle or edn.recomputeWrap or (l.provisionalWrap and wrapVisible))
             {
                 edn.joinWrappedLines(i)
 
@@ -350,10 +359,16 @@ impl IWnd for RichEditView
                     l.dirtyStyle = false
                 }
 
-                edn.wrap(i)
+                edn.wrap(i, wrapVisible)
+                if wrapping and not wrapVisible and l.provisionalWrap and
+                   y < .scrollPos.y and .wrapReachesViewport(edn, i, y, size.y)
+                {
+                    edn.joinWrappedLines(i)
+                    edn.wrap(i, true)
+                }
             }
 
-            if bvis or (edn.recomputeScroll and not edn.flags.has(.WordWrap))
+            if bvis or (edn.recomputeScroll and not wrapping)
             {
                 x = .paintLine(evt.paintContext, i, y - .scrollPos.y, bvis)
             }
@@ -408,13 +423,9 @@ impl IWnd for RichEditView
         // Scroll size
         edn.loadedContentHeight = cast(f32, (edn.countVisibleLines * size.y))
         y = Math.max(edn.residentContentOffset + edn.loadedContentHeight, edn.estimatedContentHeight)
-        if edn.flags.has(.WordWrap)
+        if wrapping
         {
             maxx = 0
-        }
-        else if not edn.recomputeScroll
-        {
-            maxx = edn.scrollWnd.scrollSize.x
         }
         else
         {
@@ -422,9 +433,16 @@ impl IWnd for RichEditView
             // typing at the end of a line from scrolling at every rune. That air is not content:
             // it widens a document that already overflows the view, and never makes a document
             // whose every line fits scroll for it.
-            let content = maxx + edn.caretRect(edn.cursorPos).width
-            let air     = content + CaretAir
+            let caretWidth = edn.overwriteMode ? size.x : (size.y > 0 ? 1.0 : 0.0)
+            let content    = maxx + caretWidth
+            let air        = content + CaretAir
             maxx = content > clientRect.width ? air : Math.min(air, clientRect.width)
+
+            // A line measured offscreen may extend farther once its fallback face is resolved.
+            if not edn.recomputeScroll
+            {
+                maxx = Math.max(maxx, edn.scrollWnd.scrollSize.x)
+            }
         }
 
         edn.recomputeScroll = false
@@ -442,6 +460,40 @@ impl IWnd for RichEditView
 
 impl RichEditView
 {
+    // Display rows have a fixed pitch. Check only the viewport before requesting a fresh layout.
+    private mtd visibleWrapIsProvisional(editor: *RichEditCtrl, originY, lineHeight, viewportBottom: f32)->bool
+    {
+        let top     = Math.ceil((.scrollPos.y - originY) / lineHeight) - 1
+        let bottom  = Math.floor((.scrollPos.y + viewportBottom - originY) / lineHeight) + 1
+        let count   = cast(f32, editor.lines.count)
+        let first   = cast(u64, Math.clamp(top, 0, count))
+        let end     = cast(u64, Math.clamp(bottom, 0, count))
+        for i in first until end where editor.lines[i]!.provisionalWrap
+        {
+            return true
+        }
+
+        return false
+    }
+
+    private mtd wrapReachesViewport(editor: *RichEditCtrl, lineIndex: u64, originY, lineHeight: f32)->bool
+    {
+        var index = lineIndex + 1
+        var endY  = originY + lineHeight
+        while index < editor.lines.count and editor.lines[index]!.wordWrap
+        {
+            endY += lineHeight
+            if endY >= .scrollPos.y
+            {
+                return true
+            }
+
+            index += 1
+        }
+
+        return false
+    }
+
     mtd forceVisibleCaret()
     {
         if .timerCaret
@@ -518,21 +570,12 @@ impl RichEditView
 
         let font = nnFont(fontR)
 
-        var shaped     = Painter.shapeRun(str, font)
         let info       = Painter.computeTextDrawInfo(font, 1.0, .deviceScale())
-        let drawFont   = info.drawFont
         let snapPixels = info.snapPixels
-
-        var drawShape: ShapedRun
-        var runToDraw = ref shaped
-        if shaped.font != drawFont
-        {
-            drawShape = Painter.shapeRunForFont(ref shaped, drawFont)
-            runToDraw = ref drawShape
-        }
+        var shaped     = Painter.shapeRun(str, info.drawFont, searchSystemFallback: visible)
 
         var right = x
-        for glyph in runToDraw.glyphs
+        for glyph in shaped.glyphs
         {
             right = Painter.advanceTextX(right, glyph.offsetX, glyph.advanceX, info).rightX
         }
@@ -608,7 +651,7 @@ impl RichEditView
             let isTabulation = cr == '\t'
 
             var selected = false
-            if edn.hasSelRect
+            if visible and edn.hasSelRect
             {
                 var cp1: RichEditCursor
                 cp1.charPosInLine = i
@@ -620,7 +663,7 @@ impl RichEditView
                     selected = true
                 }
             }
-            else
+            else if visible
             {
                 if (lineIndex > sel0.lineIndex and lineIndex < sel1.lineIndex) or
                    (lineIndex != sel1.lineIndex and lineIndex == sel0.lineIndex and i >= sel0.charPosInLine) or
@@ -667,7 +710,7 @@ impl RichEditView
             if isTabulation
             {
                 let x1 = x
-                x += edn.tabAdvance(cast(s32, x))
+                x += edn.tabAdvance(cast(s32, x), searchSystemFallback: visible)
 
                 // Background color for tabulations
                 if visible and oldStyle.colBk.a

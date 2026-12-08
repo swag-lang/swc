@@ -227,6 +227,7 @@ struct RenderOgl
         contextCount:          u32                           // Number of live interface-created drawables.
         contexts:              Array!{*OglContext}           // The live interface-created drawables, which share `nativeContext`.
         generation:            TextureGeneration             // Device generation stamped on every texture and target.
+        exportGeneration:      TextureGeneration             // Receiving renderer's device generation for an offscreen peer.
         resetQuery:            u8                            // How the context reports a device reset, if it does.
         rendererName:          String                        // Driver name copied while the context is healthy.
         deviceLost:            bool                          // Whether a reported reset still waits for a replacement context.
@@ -816,6 +817,11 @@ impl RenderOgl
             .logDeviceReset(status)
         }
 
+        if .exportGeneration.tag
+        {
+            fail RenderResourceError{"OpenGL shared offscreen context must be recreated after a reset"}
+        }
+
         .nativeContext = try .native.replaceLostContext(.contexts.toSlice(), .nativeContext)
         .initImpl()
         .deviceLost   = false
@@ -949,6 +955,34 @@ impl RenderOgl
         Memory.delete(.curRT)
     }
 
+    // The owner keeps the share group alive after the peer closes. Release the peer's
+    // private resources explicitly, leaving transferred color textures with the owner.
+    internal mtd releasePeerResources()
+    {
+        for target in .stackReleasedRT
+        {
+            .deleteRenderTargetImpl(unwrap target)
+        }
+
+        for handle, plane in .chromaPlanes
+        {
+            var planes = [cast(GLuint, handle), plane.chromaB, plane.chromaR]
+            glDeleteTextures(3, ref planes[0])
+        }
+
+        glDeleteBuffers(1, ref .vertexbuffer)
+        var builtins = [.whiteTexture, .clearTexture, .gradientTexture]
+        glDeleteTextures(3, ref builtins[0])
+        glDeleteTextures(cast(s32, .hatchTextures.count), ref .hatchTextures[HatchStyle.Dot])
+        glUseProgram(0)
+        let programs = [.shaderSimple.handle, .shaderAA.handle, .shaderYuv.handle, .shaderFont.handle,
+                        .shaderFontMsdf.handle, .shaderBlur.handle, .shaderResolve.handle, .shaderBackdrop.handle]
+        for program in programs where program != InvalidShaderHandle
+        {
+            glDeleteProgram(cast(GLuint, program))
+        }
+    }
+
     // Deletes the GPU textures of every glyph atlas of this renderer.
     //
     // The atlases themselves are plain CPU pixels and go away with the cache; only the texture
@@ -1067,6 +1101,14 @@ impl RenderOgl
     {
         let context = oglContext(.curRC)
         .retireFrameScratch()
+
+        if .exportGeneration.tag and not .deviceLost
+        {
+            // A peer can stay alive between requests. Its next submission uploads fresh
+            // vertices, so it only needs to keep the buffer name and vertex layout.
+            glBindBuffer(GL_ARRAY_BUFFER, .vertexbuffer)
+            glBufferData(GL_ARRAY_BUFFER, 0, null, GL_STREAM_DRAW)
+        }
 
         // A window swap submits the drawing on this thread. Offscreen work needs its own flush.
         if not context.hWnd or context.ownsWindow
@@ -1695,7 +1737,7 @@ impl RenderOgl
     }
 
     // Releases an off-screen target and invalidates its descriptor.
-    internal mtd deleteRenderTargetImpl(rt: *RenderTarget)
+    internal mtd deleteRenderTargetImpl(rt: *RenderTarget, keepColor = false)
     {
         if rt.handle == InvalidRenderTargetHandle
         {
@@ -1709,8 +1751,11 @@ impl RenderOgl
             return
         }
 
-        var cb: GLuint = cast(GLuint, rt.colorBuffer.handle)
-        glDeleteTextures(1, ref cb)
+        if not keepColor
+        {
+            var cb: GLuint = cast(GLuint, rt.colorBuffer.handle)
+            glDeleteTextures(1, ref cb)
+        }
 
         var ds: GLuint = cast(GLuint, rt.depthStencil)
         glDeleteRenderbuffers(1, ref ds)

@@ -42,6 +42,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldRedundantMaskBeforeShift);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDivideBoundedByConstant);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDropFloatOrderedGuard);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldSelfUnorderedTest);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryAccumulateFloatCompareMask);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryBypassShiftCountMask);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryBypassShiftCountMask);
@@ -105,6 +106,7 @@ namespace
         r.add(MicroInstrOpcode::CmpMemImm, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::CmpMemReg, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::LoadAddrAmcRegMem, tryFoldIndexedAddressIntoAccesses);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCopiedSumIntoVectorAccesses);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldMergedIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::LoadMemReg, tryFoldMergedIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::LoadAmcRegMem, trySplitBoundedIndexSum);
@@ -117,6 +119,7 @@ namespace
         r.add(MicroInstrOpcode::LoadMemReg, tryStoreLaneFromVectorRegister);
         r.add(MicroInstrOpcode::LoadAmcMemReg, tryStoreLaneFromVectorRegister);
         r.add(MicroInstrOpcode::LoadRegReg, tryReturnLaneWithoutGeneralRegister);
+        r.add(MicroInstrOpcode::LoadRegReg, tryForwardStoredFloatLane);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoExtend);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoRegCompare);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoSignExtend);

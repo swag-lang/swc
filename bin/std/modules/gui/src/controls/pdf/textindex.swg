@@ -66,7 +66,7 @@ impl TextIndex
         var result: #returntype
 
         var seeds: Array!{TextRunSeed}
-        for item, itemIndex in page.items
+        for ref item, itemIndex in page.items
         {
             if item.kind != .Text or item.text.isEmpty()
             {

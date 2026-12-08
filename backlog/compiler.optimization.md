@@ -1044,16 +1044,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   The post-RA rotation then repeats the `n < 2` test on the back edge, which takes it to
   630 ms against clang's 603 ms and gcc's 361 ms (best of 5, `taskset -c 2`): the loop now has
   clang's seven instructions and one taken branch per level.
-  Moving the `n < 2` return behind the rotated back edge (bbceca8a, reverted by 6e2f53a6)
-  cut `fib` from 9.00G to 8.77G instructions, wall time within noise. It broke the zstd
-  `FseTable.build` test because an exit run ending in `jmp outer` held the back edge of an
-  enclosing loop: the enclosing rotation made that jump conditional, and the moved run fell
-  into the code after the inner back edge. Keeping in place any exit run that holds the test
-  or the back edge of another rotation fixes it: std core devmode passes, and a unit test
-  with a nested loop catches the fault.
-- Next: bring the move back with that guard once std core passes in Release as well; gcc
-  inlines one level of the recursion into the loop (two calls per level, half the frames), so
-  try the same partial unrolling on the accumulated loop.
+  The `n < 2` return now sits behind the rotated back edge, with no added jump on leaving:
+  `fib(38)` with `n` read at run time executes 1.314G -> 1.280G instructions, wall time
+  unchanged (98 ms, best of 9).
+- Next: gcc inlines one level of the recursion into the loop (two calls per level, half the
+  frames); try the same partial unrolling on the accumulated loop.
 - Done when: `fib` is within clang's time with the call made at run time.
 
 ### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`
@@ -1087,16 +1082,19 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   exit merge take the left test, and add the byte.
 - Done when: both forms of the line-end count compile to the same loop and run within noise.
 
-### compiler.optimization.174 — Save registers only on the paths that need them
+### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 
-- Evidence: the prologue always opens the whole frame at entry. `Core.Memory.free` pushes two
-  registers, reserves 0xD8 bytes and loads two vectors before its `if not ptr` return, which then
-  undoes all of it; `HashTable.tryFind` pushes four registers before `if not table return null`.
-  Only a frame that is just the call alignment slot, with every call in tail position, is dropped
-  today (`formStackFreeTailCall`, Linux), which left `Swag.stringCmp` frameless.
-- Next: place the saves and the frame allocation after an entry test whose early exit needs
-  neither (shrink-wrapping), with unwind data that describes the shorter entry on Linux and the
-  prologue rules of Windows x64 (chained unwind information, or a split entry).
-- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic and the
-  native unwind and stack-trace tests still pass on both targets.
+- Evidence: on Linux the prologue now moves below an entry test whose early return needs neither
+  the saved registers nor the frame (`sinkPrologueBelowEarlyExit`). A saved register the test
+  writes is set again after the pushes, from a scratch register the function never names, or by
+  moving the copy itself. The null fast paths of `Core.Memory.free` and `HashTable.tryFind` run
+  without stack traffic. Probing sixteen tables of which fifteen are empty costs 1.390G
+  instructions instead of 1.800G, and the median time falls from 188 ms to 151 ms. The
+  always-present `hprobe` table pays one register copy per lookup: 2.674G instead of 2.654G
+  instructions, at the same speed. Windows x64 keeps the whole prologue at the entry, because its
+  unwind rules describe the saves there.
+- Next: give Windows x64 the same entry, with chained unwind information or a split entry whose
+  first part saves nothing.
+- Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
+  Windows, and the native unwind and stack-trace tests pass there.
 - Related: compiler.optimization.085.

@@ -2,6 +2,9 @@
 
 using Swag, Core, Win32, Win32.Gdi32, Ogl
 
+private const ResetNotificationAttributes: [5] s32 = [WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_ROBUST_ACCESS_BIT_ARB,
+                                                       WGL_CONTEXT_RESET_NOTIFICATION_STRATEGY_ARB, WGL_LOSE_CONTEXT_ON_RESET_ARB, 0]
+
 internal impl NativeRenderOgl
 {
     // Creates a rendering context for a window handle.
@@ -81,6 +84,31 @@ internal impl NativeRenderOgl
         return result
     }
 
+    // The driver's bootstrap context temporarily releases the owner from this thread.
+    // Restore the owner's drawable before either renderer records or submits another frame.
+    mtd createPeerContext(owner: *const OglContext, reportsReset: bool)->HGLRC fail
+    {
+        let previousDC      = wglGetCurrentDC()
+        let previousContext = wglGetCurrentContext()
+        let dc              = cast(HDC, owner.hDC)
+        let shared          = cast(HGLRC, owner.hRC)
+        if reportsReset and previousContext == shared
+        {
+            let context = Ogl.wglCreateContextAttribsARB(dc, shared, ResetNotificationAttributes)
+            if context
+            {
+                .notifiesReset = true
+                return context
+            }
+        }
+
+        defer #fail catch wglMakeCurrent(previousDC, previousContext)
+        let context = try .createSharedContext(dc, shared)
+        defer #fail catch wglDeleteContext(context)
+        try wglMakeCurrent(previousDC, previousContext)
+        return context
+    }
+
     // Creates the context every drawable of the renderer shares, reporting device resets when the
     // driver can.
     //
@@ -89,7 +117,7 @@ internal impl NativeRenderOgl
     // presents show stale pixels for good. A robust context that is lost on reset says so
     // instead, which is what lets the renderer rebuild. The entry point that creates one is only
     // reachable through a current context, and that legacy context stays the fallback.
-    private mtd createSharedContext(hdc: HDC)->HGLRC fail
+    private mtd createSharedContext(hdc: HDC, shareGroup: HGLRC = null)->HGLRC fail
     {
         let legacy = try Ogl.wglCreateContext(hdc)
         defer #fail catch Ogl.wglDeleteContext(legacy)
@@ -98,25 +126,27 @@ internal impl NativeRenderOgl
 
         .notifiesReset = false
         let names = Ogl.wglGetExtensionsStringARB(hdc)
-        if not names
+        if names
         {
-            return legacy
+            for name in Tokenize.split(names, ' '_u8) where name == "WGL_ARB_create_context_robustness"
+            {
+                let robust = Ogl.wglCreateContextAttribsARB(hdc, shareGroup, ResetNotificationAttributes)
+                if not robust
+                {
+                    break
+                }
+
+                catch Ogl.wglMakeCurrent(null, null)
+                catch Ogl.wglDeleteContext(legacy)
+                .notifiesReset = true
+                return robust
+            }
         }
 
-        for name in Tokenize.split(names, ' '_u8) where name == "WGL_ARB_create_context_robustness"
+        if shareGroup
         {
-            const Attributes: [5] s32 = [WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_ROBUST_ACCESS_BIT_ARB,
-                                         WGL_CONTEXT_RESET_NOTIFICATION_STRATEGY_ARB, WGL_LOSE_CONTEXT_ON_RESET_ARB, 0]
-            let robust = Ogl.wglCreateContextAttribsARB(hdc, null, Attributes)
-            if not robust
-            {
-                break
-            }
-
-            catch Ogl.wglMakeCurrent(null, null)
-            catch Ogl.wglDeleteContext(legacy)
-            .notifiesReset = true
-            return robust
+            try Ogl.wglMakeCurrent(null, null)
+            try Ogl.wglShareLists(shareGroup, legacy)
         }
 
         return legacy

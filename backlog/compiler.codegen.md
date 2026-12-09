@@ -380,15 +380,21 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   than the baseline range on Linux and under Wine. Results and code live in
   `/workspace/scratch/swc-reflection-native-pack-e42/`.
 - Evidence: struct fields and using-fields use 32-byte borrowed rows with optional attributes.
-  At `8f019010c4`, the three Release executables save 0.87 MB in ELF and 1.00 MB in PE
-  against the wide emitter. The direct name and attribute scans use the packed rows, with
-  no startup reconstruction. A standalone `TypeValue` copies out native pointers.
-- Decisions: preserve the sealed identity for dynamic casts. A relative reference belongs to a
-  stable packed row, including when a constant index is folded or a constexpr receiver is
-  borrowed by the JIT. Compiler-managed fields use a wide fallback if a relative reference
-  cannot reach its target.
-- Next: measure a 24-byte field row and typed enum and function rows against the 32-byte field
-  baseline. Retain the attribute and name scan benchmarks while testing each change.
+  Against the wide emitter on the same `433c454214` application sources, Release Capture, Scope and
+  Vault save 870,816 bytes in ELF and 994,304 bytes in PE. The runtime reads the rows in place and
+  can copy a field into a standalone `TypeValue`.
+- Evidence: on `eefefb9a46`, a prototype with 24-byte field rows and separate relative references
+  for names, types and optional attributes saves 1,096,168 bytes in ELF and 1,236,480 bytes in PE
+  against the wide emitter. DevMode native reflection, field access, cast safety and the wide
+  fallback for a field name longer than 65,535 bytes passed on Linux and under Wine. Across twelve
+  paired Release trials, the attribute scan takes 14.6% and 7.7% longer than with 32-byte rows.
+  Lookup in a 256-field struct takes 22.4% and 23.7% longer. The 24-byte format stayed experimental.
+- Decisions: retain the 32-byte field rows and the sealed identity for dynamic casts. A relative
+  reference belongs to a stable row, including when a constant index is folded or a constexpr
+  receiver is borrowed by the JIT. Compiler-managed fields use a wide fallback if a relative
+  reference cannot reach its target.
+- Next: evaluate typed enum and function rows. Retain the attribute and name scan benchmarks while
+  testing each change.
 - Done when: the chosen layout is implemented in the compiler, the runtime and `bin/`, with image
   size, relocation count and reflection-heavy workloads (serialization, property grid) measured.
 - Related: compiler.codegen.017.

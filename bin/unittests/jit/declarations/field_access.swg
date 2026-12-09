@@ -176,10 +176,10 @@ func split(value: s32)->{ half: s32, rest: s32 } => {half: value / 2, rest: valu
 {
     let fields = #typeof(Account).fields
     var seen   = 0
-    for f in fields
+    for ref f in fields
     {
-        let flags = f.flags
-        switch f.name
+        let flags = f.toValue().flags
+        switch f.name()
         {
         case "id":
             Swag.require(not (flags & Swag.TypeValueFlags.ReadOnly))
@@ -211,17 +211,18 @@ func split(value: s32)->{ half: s32, rest: s32 } => {half: value / 2, rest: valu
     // 'readonly' written alone rides on the default, so it reports both flags.
     let fields = #typeof(Grouped).fields
     var seen   = 0
-    for f in fields
+    for ref f in fields
     {
-        switch f.name
+        let flags = f.toValue().flags
+        switch f.name()
         {
         case "d":
-            Swag.require(f.flags & Swag.TypeValueFlags.ReadOnly)
-            Swag.require(f.flags & Swag.TypeValueFlags.Internal)
+            Swag.require(flags & Swag.TypeValueFlags.ReadOnly)
+            Swag.require(flags & Swag.TypeValueFlags.Internal)
             seen += 1
         case "e":
-            Swag.require(f.flags & Swag.TypeValueFlags.ReadOnly)
-            Swag.require(not (f.flags & Swag.TypeValueFlags.Internal))
+            Swag.require(flags & Swag.TypeValueFlags.ReadOnly)
+            Swag.require(not (flags & Swag.TypeValueFlags.Internal))
             seen += 1
         }
     }

@@ -108,21 +108,24 @@ using Swag, Core, Core.Errors, Pixel
         (cast(u32, bytes[offset + 2]) << 8) |
         cast(u32, bytes[offset + 3])
 
+    func bigEndianBytes(value: u32)->[4] u8
+    {
+        return [cast(u8, value >> 24), cast(u8, (value >> 16) & 0xFF),
+                cast(u8, (value >> 8) & 0xFF), cast(u8, value & 0xFF)]
+    }
+
     func addBigEndianU32(target: *Array!{u8}, value: u32)
     {
-        target.add(cast(u8, value >> 24))
-        target.add(cast(u8, value >> 16))
-        target.add(cast(u8, value >> 8))
-        target.add(cast(u8, value))
+        target.add(bigEndianBytes(value))
     }
 
     func writeBigEndianU32(target: *Array!{u8}, offset: u64, value: u32)
     {
-        let bytes = target.storage()
-        bytes[offset] = cast(u8, value >> 24)
-        bytes[offset + 1] = cast(u8, value >> 16)
-        bytes[offset + 2] = cast(u8, value >> 8)
-        bytes[offset + 3] = cast(u8, value)
+        let bytes = bigEndianBytes(value)
+        for index in bytes.count
+        {
+            (deref target)[offset + index] = bytes[index]
+        }
     }
 
     const QuarterTurnClockwise = 3_u8

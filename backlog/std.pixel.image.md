@@ -42,16 +42,18 @@ ships; history lives in Git, not here.
 - Evidence: BC1 through BC5 and BC7 are decoded to RGBA8; KTX2 BasisLZ, ETC, ASTC, and BC6H
   are unsupported; `IRenderer.addImage` accepts decoded `Image` or a planar `YuvPlanarView` (4:2:0 or 4:4:4). KTX2 is designed for
   per-level streaming and Basis Universal transcoding to a GPU-native block format.
-- Evidence: `CompressedTextureSource.upload` offers a CPU decode fallback, while the OpenGL renderer
-  uploads linear straight-alpha BC1/BC2/BC3 (DXT1/DXT3/DXT5) blocks directly when S3TC is available. Unsupported color,
-  alpha, orientation, and backend combinations take the decoded-image path. DDS DXT1/DXT3/DXT5 and
-  non-supercompressed KTX2 BC1/BC2/BC3 are currently exposed by `ImageReader.readCompressedTexture`.
-- Next: expand the source and renderer contract to additional block formats, then choose a Basis
-  Universal transcoder from the target matrix.
+- Evidence: `ImageReader.readCompressedTexture` exposes owned BC1 through BC5 and BC7 blocks from
+  indexed DDS and KTX2 subresources. KTX2 Zstandard and ZLIB levels are bounded by
+  `maxDecodedBytes`; payloads remain valid after reader close and match the ordinary pixel path.
+- Evidence: `CompressedTextureSource.upload` offers a CPU decode fallback, while OpenGL uploads
+  linear straight-alpha BC1/BC2/BC3 (DXT1/DXT3/DXT5) blocks directly when S3TC is available.
+  BC4/BC5/BC7 and unsupported color, alpha, orientation, and backend combinations use decoded pixels.
+- Next: add direct GPU upload for BC4/BC5/BC7 where backend extensions support them, then choose a
+  Basis Universal transcoder from the target matrix.
 - Done when: a KTX2 Basis or supported native-block fixture uploads without an RGBA expansion,
   chooses a supported target deterministically, preserves mip levels, and has an explicit CPU
   fallback.
-- Related: std.pixel.image.041, std.pixel.004, platform.portability.066
+- Related: std.pixel.004, platform.portability.066
 
 ### std.pixel.image.036 — Decoding has no cumulative resource budget
 
@@ -444,24 +446,6 @@ ships; history lives in Git, not here.
   slices; array, cube, volume, and zlib-KTX2 fixtures cover independent reads. Its public read still
   returns decoded pixels. The original compressed block format and payload cannot be obtained for
   one indexed subresource without reparsing the container outside the reader.
-- Evidence: `ImageReader.readCompressedTexture` now returns owned BC3 blocks with dimensions,
-  mip/layer/face/slice coordinates, sRGB and alpha metadata. DDS DXT1/DXT3/DXT5 and uncompressed KTX2 BC1/BC2/BC3
-  use the existing frame index; zlib/supercompressed KTX2 remains on the decoded path.
-- Evidence: unsigned BC4 payloads are also exposed from DDS ATI1/BC4U and uncompressed KTX2. Their
-  eight-byte blocks retain one-channel metadata and decode through the CPU grayscale fallback;
-  direct OpenGL upload remains limited to S3TC BC1/BC2/BC3.
-- Evidence: unsigned BC5 payloads are exposed from DDS ATI2/BC5U, DXGI 83, and uncompressed KTX2.
-  The owned sixteen-byte blocks preserve both channels, alpha remains opaque, and the CPU fallback
-  matches ordinary DDS/KTX2 decoding.
-- Evidence: BC7 payloads are exposed from DDS DXGI 98/99 and uncompressed KTX2 145/146. Their
-  mode-coded blocks preserve source orientation, sRGB and alpha metadata, and match the regular CPU
-  decoder; renderers without BC7 upload support use that decode path.
-- Next: add bounded extraction from supercompressed KTX2 levels after applying the selected
-  Zstandard or ZLIB decompressor.
-- Done when: a caller can retain or borrow a selected subresource's original block payload
-  without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
-- Related: std.pixel.image.042, platform.portability.066
-
 ### std.pixel.image.047 — Extend lossy WebP encoding and measure compression tradeoffs
 
 - Evidence: the opaque RGB8 VP8 path exposes a quality setting and keeps VP8L

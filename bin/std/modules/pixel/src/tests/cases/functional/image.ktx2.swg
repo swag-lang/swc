@@ -206,16 +206,100 @@ func ktx2Roundtrip(source: Image)->Image
     Swag.require(openError.value() != null)
 }
 
-// Block extraction declines KTX2 levels that use supercompression.
+// KTX2 extracts owned BC blocks from Zstandard and ZLIB supercompressed levels.
 #test
 {
     const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
-    let fixture = ktx2BcFixture(137, Bc3, compression: 2)
-    var reader = expect ImageReader.decode("supercompressed.ktx2", nnBytes(fixture.toSlice()))
-    var result: CompressedTextureSource
+    let plainFixture = ktx2BcFixture(137, Bc3)
+    var plainReader = expect ImageReader.decode("plain.ktx2", nnBytes(plainFixture.toSlice()))
+    let plainSource = expect plainReader.readCompressedTexture(0)
+    for scheme in [2_u8, 3]
+    {
+        var fixture = ktx2BcFixture(137, Bc3)
+        fixture.makeLinear()
+        var plain = unwrap fixture.toSlice()
+        var compressed: Array!{u8}
+        if scheme == 2
+        {
+            compressed = Compress.Zstd.compress(Bc3)
+        }
+        else
+        {
+            var zlib: Compress.ZLib
+            compressed = expect zlib.compress(Bc3)
+        }
+
+        plain[44] = scheme
+        deref cast(*u64, plain.buffer + 88) = compressed.count
+        var encoded: ConcatBuffer
+        encoded.addBytes(plain[until 136])
+        encoded.addBytes(compressed.toSlice())
+
+        var reader = expect ImageReader.decode("supercompressed.ktx2", nnBytes(encoded.toSlice()))
+        let source = expect reader.readCompressedTexture(0)
+        Swag.require(source.format == .BC3 and source.data().count == Bc3.count and
+                     Slice.equals(source.data(), plainSource.data()))
+        let decoded = expect source.decode()
+        let regular = expect reader.read(0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+        reader.close()
+        let retained = expect source.decode()
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+
+        var oversized: Array!{u8}
+        oversized.add(Bc3)
+        oversized.add(0)
+        var invalidCompressed: Array!{u8}
+        if scheme == 2
+        {
+            invalidCompressed = Compress.Zstd.compress(oversized.toSlice())
+        }
+        else
+        {
+            var zlib: Compress.ZLib
+            invalidCompressed = expect zlib.compress(oversized.toSlice())
+        }
+
+        var invalidFixture = ktx2BcFixture(137, Bc3)
+        invalidFixture.makeLinear()
+        var invalidHeader = unwrap invalidFixture.toSlice()
+        invalidHeader[44] = scheme
+        deref cast(*u64, invalidHeader.buffer + 88) = invalidCompressed.count
+        var invalidBytes: ConcatBuffer
+        invalidBytes.addBytes(invalidHeader[until 136])
+        invalidBytes.addBytes(invalidCompressed.toSlice())
+        var invalidReader = expect ImageReader.decode("oversized.ktx2", nnBytes(invalidBytes.toSlice()))
+        var invalidSource: CompressedTextureSource
+        var invalidError: Swag.Error
+        catch { invalidSource = try invalidReader.readCompressedTexture(0) } into invalidError
+        Swag.require(invalidError.value() != null)
+        invalidReader.close()
+    }
+
+    plainReader.close()
+}
+
+// KTX2 bounds supercompressed block extraction by the declared decoded level size.
+#test
+{
+    const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    var fixture = ktx2BcFixture(137, Bc3)
+    fixture.makeLinear()
+    var header = unwrap fixture.toSlice()
+    let compressed = Compress.Zstd.compress(Bc3)
+    header[44] = 2
+    deref cast(*u64, header.buffer + 88) = compressed.count
+    var encoded: ConcatBuffer
+    encoded.addBytes(header[until 136])
+    encoded.addBytes(compressed.toSlice())
+
+    var options: DecodeOptions
+    options.maxDecodedBytes = Bc3.count - 1
+    var limited: #decltype(expect ImageReader.decode("limited.ktx2", nnBytes(encoded.toSlice()), options))
     var failure: Swag.Error
-    catch { result = try reader.readCompressedTexture(0) } into failure
+    catch { limited = try ImageReader.decode("limited.ktx2", nnBytes(encoded.toSlice()), options) } into failure
     Swag.require(failure.value() != null)
 }
 

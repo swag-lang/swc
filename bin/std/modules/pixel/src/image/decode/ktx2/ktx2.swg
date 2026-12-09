@@ -1,9 +1,8 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
 //!            BC1 through BC5 and BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
-//!            Original BC1/BC2/BC3 extraction supports uncompressed levels, BC1 RGB/RGBA variants,
-//!            sRGB format labels, and DFD alpha association metadata. Unsigned BC4/BC5 and BC7
-//!            extraction is supported for uncompressed levels.
+//!            BC block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
+//!            variants, sRGB format labels, and DFD alpha association metadata.
 //! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
@@ -316,17 +315,41 @@ impl Decoder
             fail UnsupportedFormatError{"KTX2 level exceeds the decoded byte limit"}
         }
 
+        let canExtractBlocks = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or
+                               blocks == .BC4 or blocks == .BC5 or blocks == .BC7
+        let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and canExtractBlocks
+
+        var inflated: Array!{u8}
+        var level = buffer[levelOffset until levelOffset + levelLength]
+        if compression and (needsCompressedLevel or options.decodePixels)
+        {
+            if compression == 2
+            {
+                inflated = #move try Compress.Zstd.decompress(level, rawLength)
+            }
+            else
+            {
+                var zlib: Compress.ZLib
+                inflated = #move try zlib.decompress(level, rawLength, rawLength)
+            }
+
+            if inflated.count != rawLength
+            {
+                fail InvalidFormatError{"KTX2 compressed level has an invalid decoded size"}
+            }
+
+            level = inflated.toSlice()
+        }
+        else if compression == 0 and levelLength != rawLength
+        {
+            fail InvalidFormatError{"uncompressed KTX2 level sizes disagree"}
+        }
+
         if compressedTarget and compressedReady and compressedFrame
         {
-            if (blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC4 or blocks == .BC5 or blocks == .BC7) and compression == 0
+            if canExtractBlocks
             {
-                if levelLength != rawLength
-                {
-                    fail InvalidFormatError{"uncompressed KTX2 level sizes disagree"}
-                }
-
                 let imageOffset = imageIndex * oneImageLength
-                let level       = buffer[levelOffset until levelOffset + levelLength]
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
@@ -354,32 +377,6 @@ impl Decoder
         if not options.decodePixels
         {
             return result
-        }
-
-        var inflated: Array!{u8}
-        var level = buffer[levelOffset until levelOffset + levelLength]
-        if compression
-        {
-            if compression == 2
-            {
-                inflated = #move try Compress.Zstd.decompress(level, rawLength)
-            }
-            else
-            {
-                var zlib: Compress.ZLib
-                inflated = #move try zlib.decompress(level, rawLength, rawLength)
-            }
-
-            if inflated.count != rawLength
-            {
-                fail InvalidFormatError{"KTX2 compressed level has an invalid decoded size"}
-            }
-
-            level = inflated.toSlice()
-        }
-        else if levelLength != rawLength
-        {
-            fail InvalidFormatError{"uncompressed KTX2 level sizes disagree"}
         }
 
         let imageOffset = imageIndex * oneImageLength

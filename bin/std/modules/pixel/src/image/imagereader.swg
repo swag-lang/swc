@@ -948,9 +948,10 @@ public impl ImageReader
     //
     // The returned blocks remain valid after this reader closes. DDS DXT1/DXT3/DXT5, unsigned
     // BC4U/ATI1 and BC5U/ATI2, DXGI formats 80 (BC4_UNORM), 83 (BC5_UNORM), 98 (BC7_UNORM), and
-    // 99 (BC7_UNORM_SRGB) are exposed. KTX2 exposes uncompressed BC1 through BC5 and BC7 levels,
-    // including the sRGB variants for BC1/2/3/7. Other formats, unsupported KTX2 supercompression,
-    // or ordinary image containers fail with [[Core.Errors.UnsupportedFormatError]].
+    // 99 (BC7_UNORM_SRGB) are exposed. KTX2 exposes BC1 through BC5 and BC7 levels, including
+    // Zstandard and ZLIB supercompression and the sRGB variants for BC1/2/3/7. Other formats,
+    // unsupported KTX2 supercompression, or ordinary image containers fail with
+    // [[Core.Errors.UnsupportedFormatError]].
     // KTX2 BC1 RGB/RGBA variants and DDS DXT1 alpha declarations are retained, along with alpha
     // association metadata. The payload allocation is checked against [[Pixel.DecodeOptions.maxRetainedBytes]].
     mtd const readCompressedTexture(index: u32)->CompressedTextureSource fail

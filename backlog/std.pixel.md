@@ -355,7 +355,7 @@ ships; history lives in Git, not here.
   considering anisotropy.
 - Done when: scale-up, scale-down, tiled edges, and oblique-transform fixtures select the same
   declared sampler on both backends, and mip use has measured aliasing and memory behavior.
-- Related: std.pixel.014, std.pixel.image.041, std.pixel.image.042
+- Related: std.pixel.014, std.pixel.image.042
 
 ### std.pixel.001 — Images and rendering have no color-space contract
 

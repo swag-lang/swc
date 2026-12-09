@@ -426,6 +426,13 @@ private impl RenderOgl
             baseBuilder.appendString(KhrAdvancedBlendShaderHeader)
         }
 
+        // A software draw compiles native variants during painting. Keep the shared paint
+        // shader small enough for llvmpipe to compile when the first window is shown.
+        if Utf8.startsWith(.rendererName, "llvmpipe")
+        {
+            baseBuilder.appendString("#define SWAG_COMPACT_GRADIENTS\n")
+        }
+
         baseBuilder.appendString(shaderSource(BasePixelShader))
         let baseSource = baseBuilder.moveToString()
 

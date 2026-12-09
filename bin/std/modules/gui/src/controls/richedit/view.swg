@@ -463,6 +463,7 @@ impl IWnd for RichEditView
         {
             edn.forceCaretVisible = false
             edn.ensureCaretIsVisibleInternal(edn.forceCaretVisibleCenter)
+            edn.forceSelectionVisible = false
         }
     }
 }

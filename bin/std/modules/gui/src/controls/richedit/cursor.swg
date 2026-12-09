@@ -263,7 +263,7 @@ impl RichEditCtrl
     internal mtd ensureCaretIsVisibleInternal(center: bool)
     {
         .checkSelection()
-        .ensureCursorIsVisible(.cursorPos, center)
+        .ensureCursorOrSelectionIsVisible(.cursorPos, center, .forceSelectionVisible)
         .invalidate()
     }
 
@@ -272,11 +272,29 @@ impl RichEditCtrl
     {
         .forceCaretVisible       = true
         .forceCaretVisibleCenter = center
+        .forceSelectionVisible   = false
+        .ensureCaretIsVisibleInternal(center)
+    }
+
+    // Scrolls to reveal a selection on one display line, optionally centering the caret vertically.
+    //
+    // An overflowing selection starts at the left text edge. Selections spanning display lines
+    // follow the active caret.
+    mtd ensureSelectionIsVisible(center = false)
+    {
+        .forceCaretVisible       = true
+        .forceCaretVisibleCenter = center
+        .forceSelectionVisible   = true
         .ensureCaretIsVisibleInternal(center)
     }
 
     // Scrolls to reveal a cursor, optionally centering it in the viewport.
     mtd ensureCursorIsVisible(cp: RichEditCursor, center: bool)
+    {
+        .ensureCursorOrSelectionIsVisible(cp, center, false)
+    }
+
+    private mtd ensureCursorOrSelectionIsVisible(cp: RichEditCursor, center, includeSelection: bool)
     {
         let size   = .xGlyphSize()
         let decalx = size.x * 10
@@ -287,14 +305,20 @@ impl RichEditCtrl
         var sx  = .edView.scrollPos.x
         var sy  = .edView.scrollPos.y
 
-        // Need to change horz scroll
-        if pos.x < sx + .leftMargin()
+        if includeSelection and not .isSelectionEmpty() and .selBeg.lineIndex == cp.lineIndex
+        {
+            let anchor = .cursorDisplayPosition(.selBeg).x
+            let left   = Math.min(anchor, pos.x) - .leftMargin()
+            let right  = Math.max(anchor, pos.x) - clientRect.width + .rightMargin()
+            sx = Math.min(Math.max(sx, right), left)
+        }
+        else if pos.x < sx + .leftMargin()
         {
             sx = pos.x - decalx
         }
         else if pos.x + size.x > sx + clientRect.width - .rightMargin()
         {
-            sx = pos.x + decalx - clientRect.width - .rightMargin()
+            sx = pos.x + decalx - clientRect.width + .rightMargin()
         }
 
         // Need to change vertical scroll

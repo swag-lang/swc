@@ -113,6 +113,42 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     }
 }
 
+// A result far to the right of a source line fits inside the editor after a search jump.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-wide-search-", ".yaml")
+    defer discard catch File.delete(fileName)
+    let query = "get a pull request"
+    var source = String.from("description: ")
+    for 300
+    {
+        source += "word "
+    }
+
+    source += query
+    source += " followed by more text"
+    discard expect File.writeAllText(fileName, source)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false, width: 1200)
+    let code = assume cast(*Code.Panel, window.currentView)
+    code.setZoom(100, remember: false)
+    window.showSearch()
+    discard host.render(window)
+    window.searchBox.setText(query)
+    completeFind(ref host, window)
+    window.findNext()
+    discard host.render(window)
+
+    let editor   = code.editor
+    let viewport = editor.localToSurface(editor.clientRect())
+    let match    = editor.selectionRect()
+    Swag.require(editor.selectedText() == query)
+    Swag.require(editor.scrollPosition().x > 0)
+    Swag.require(match.x >= viewport.x + editor.marginLeft)
+    Swag.require(match.right() <= viewport.right() - editor.marginRight)
+}
+
 // A repeating literal keeps its non-overlapping offsets across the file read boundary.
 #test
 {

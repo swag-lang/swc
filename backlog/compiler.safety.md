@@ -501,15 +501,23 @@ is the current scorecard.
   at a callee's entry and 1,900 at a call. The proofs reach their limit here: core declares
   about 1,100 locals of a borrowable type whose initializer is not blind (310 inline results,
   330 direct calls, 210 `try` calls, 60 casts), far fewer than the write checks left.
-- Next: the write checks exist only because a registration can; they go when none can. An
-  unproven site should therefore copy into a temporary of the call and be reported
-  (compiler.safety.036) instead of registering: most borrowed values are 16-byte string and
-  slice headers, whose copy costs less than the guard. That removes the registry, the entry
-  registrations and the write checks together, and makes the result the same in every
-  configuration; it also turns the panics `value_borrow_edges.swg` expects into defined copy
-  semantics, so the tests and the reference change with it. Decide what an exported function
-  entered from foreign code keeps. Further proofs (struct literal and `try` results, inline
-  results, casts, receivers by value) then only reduce the number of copies.
+- Owner decision: run-time performance is never traded for a compiler gap or a missing
+  annotation, not even a little. A copy inserted because a proof failed is therefore ruled out,
+  and so is any residual guard that costs in `release`. The cost of a missing fact is paid by
+  writing the fact: an annotation, which is cheap because the language is written first by AIs
+  and must stay readable and clean for humans. The `std` source states what the compiler cannot
+  derive, and the compiler checks it where it can.
+- Copy semantics: a copy protects nothing for `string` and slice parameters. The guard watches
+  the 16-byte header, never the content pointed to. A string's content is read-only, and the
+  elements of a slice stay visible to any write. A header copy can even turn a visible change
+  into a dangling pointer, when the caller reassigns the owner and frees the old buffer. Only
+  by-value structs of plain data gain a real stability from a copy. Decide whether header types
+  leave the guard altogether (a language decision: it narrows what `.ValueBorrow` promises and
+  changes `bin/unittests/native/functions/value_borrow_edges.swg`).
+- Next: keep adding proofs at the call (struct literal and `try` results, inline results, casts,
+  receivers by value), and for what a proof cannot reach, let the code state the disjointness
+  with an annotation checked in the configurations that guard, with no cost in `release`. The
+  `.ValueBorrow` registry stays out of the optimized path.
 - Done when: a value argument is either proven stable or copied, in every configuration, the
   `.ValueBorrow` registry is no longer needed for sites the compiler classified, and the
   reference states the rule beside the borrow rules.

@@ -6,7 +6,7 @@
 using Core, Core.Errors
 
 var g_Codecs:       Array!{CodecDesc}
-var g_PacketCodecs: Array!{PacketCodecDesc}
+var g_PacketCodecs: Array!{RegisteredPacketCodec}
 
 // Converts encoded audio incrementally between sound-file encodings.
 //
@@ -226,7 +226,7 @@ struct CodecDesc
     itf:  ICodec
 }
 
-struct PacketCodecDesc
+struct RegisteredPacketCodec
 {
     type: *const Swag.TypeInfoStruct
     itf:  IPacketCodec
@@ -239,7 +239,7 @@ struct PacketCodecDesc
 // not start with [[Audio.Codec]] therefore destroys something else, and nothing says so until the
 // process faults inside the destructor.
 #[Swag.ConstExpr]
-private func startsWithCodecHeader(type: *const Swag.TypeInfoStruct)->bool
+func startsWithCodecHeader(type: *const Swag.TypeInfoStruct)->bool
 {
     for field in type.fields
     {
@@ -301,17 +301,6 @@ public func registerPacketCodecImplementation(type: *const Swag.TypeInfoStruct, 
 func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->maybe *CodecDesc
 {
     for ref codec in g_Codecs where codec.itf.canEncode(destinationEncoding) and codec.itf.canDecode(sourceEncoding)
-    {
-        return codec
-    }
-
-    return null
-}
-
-// Returns the registered packet codec that decodes `sourceEncoding`, or null.
-func findPacketCodec(sourceEncoding: SoundFileEncoding)->maybe *PacketCodecDesc
-{
-    for ref codec in g_PacketCodecs where codec.itf.canDecode(sourceEncoding)
     {
         return codec
     }

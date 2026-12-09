@@ -300,9 +300,11 @@ using Core, Core.Math, Pixel, Gui.Print
 
     expect pdf.save(source)
 
+    var sourceReader = #move expect Pdf.Reader.open(source)
+    var pages        = PdfPages{reader: ref sourceReader}
     var document: Document
     document.kind = .Pdf
-    document.pdf  = #move expect Pdf.Reader.open(source)
+    document.pdf  = ref pages
     let size   = Point{160, 140}
     let layout = expect prepare(ref document, {size, {0, 0, size.x, size.y}}, {margin: 12})
     Swag.require(layout.pageCount == 3)

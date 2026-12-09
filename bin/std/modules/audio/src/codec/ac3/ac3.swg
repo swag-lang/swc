@@ -1060,7 +1060,7 @@ internal func ac3FrameInfo(packet: [..] const u8)->FrameInfo fail
 // Returns the number of sample frames one AC-3 sync frame decodes to.
 //
 // Every AC-3 frame carries six blocks of 256 samples, so only the sync word needs checking.
-internal func ac3PacketFrameCount(packet: [..] const u8)->u32 fail
+public func ac3PacketFrameCount(packet: [..] const u8)->u32 fail
 {
     if packet.count < 7
     {
@@ -1078,5 +1078,6 @@ internal func ac3PacketFrameCount(packet: [..] const u8)->u32 fail
 #init
 {
     initializeDolbyCore()
-    registerPacketCodec!{Ac3Codec}()
 }
+
+internal func ac3PacketCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Ac3Codec}()

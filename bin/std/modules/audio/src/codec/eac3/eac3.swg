@@ -1015,7 +1015,4 @@ internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
     return Blocks[(packet[4] >> 4) & 3] * 256
 }
 
-#init
-{
-    registerPacketCodec!{Eac3Codec}()
-}
+internal func eac3PacketCodec()->PacketCodecDesc => describePacketCodec!{Eac3Codec}()

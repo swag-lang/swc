@@ -984,7 +984,4 @@ private func parseFrameSize(packet: [..] const u8, pos: *u64, len: *s64)->u32 fa
     return size
 }
 
-#init
-{
-    registerPacketCodec!{Decoder}()
-}
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Decoder}()

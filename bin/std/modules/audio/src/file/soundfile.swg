@@ -152,6 +152,7 @@ struct SoundFile
         packets:       Array!{SoundPacket}     // Indexed source packets or chunks, empty for one contiguous byte stream.
         packetStarts:  Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig: Array!{u8}              // Codec initialization bytes copied from the container.
+        packetCodecResolver: maybe PacketCodecResolver
         mediaName:     Array!{u8}              // Human-readable track name copied from the container.
         mediaLanguage: Array!{u8}              // Media language code copied from the container.
         leadingTrim:   u64                     // Decoded priming frames before audible frame zero.
@@ -403,6 +404,53 @@ impl SoundFile
                           decoderConfig: [..] const u8,
                           options: PacketStreamOptions = {})->SoundFile fail
     {
+        return try openPacketStreamWith(path, encoding, sampleRateHz, channels, frameCount, packets, decoderConfig, options, ref findPacketCodec)
+    }
+
+    // Uses the selected built-in [[Audio.PacketDecoder]] for this stream.
+    //
+    // An empty selection fails.
+    func openPacketStream(path: string,
+                          decoder: PacketDecoder,
+                          sampleRateHz,
+                          channels: u32,
+                          frameCount: u64,
+                          packets: [..] const SoundPacket,
+                          decoderConfig: [..] const u8,
+                          options: PacketStreamOptions = {})->SoundFile fail
+    {
+        if not decoder.resolve
+        {
+            fail UnsupportedFormatError{"unsupported packetized sound encoding"}
+        }
+
+        return try openPacketStreamWith(path, decoder.encoding, sampleRateHz, channels, frameCount, packets, decoderConfig, options, decoder.resolve)
+    }
+
+    internal mtd const resolvePacketCodec()->PacketCodecDesc fail
+    {
+        if .packetCodecResolver
+        {
+            let descriptor = .packetCodecResolver(.encoding)
+            if descriptor.type
+            {
+                return descriptor
+            }
+        }
+
+        fail UnsupportedFormatError{"unsupported packetized encoding"}
+    }
+
+    private func openPacketStreamWith(path: string,
+                                      encoding: SoundFileEncoding,
+                                      sampleRateHz,
+                                      channels: u32,
+                                      frameCount: u64,
+                                      packets: [..] const SoundPacket,
+                                      decoderConfig: [..] const u8,
+                                      options: PacketStreamOptions,
+                                      resolve: PacketCodecResolver)->SoundFile fail
+    {
         if not isPacketEncoding(encoding)
         {
             fail UnsupportedFormatError{"unsupported packetized sound encoding"}
@@ -448,6 +496,7 @@ impl SoundFile
             .validBitsPerSample = 16
             .waveSpeakerMask    = options.speakerMask
             .timelineStart      = options.timelineStartSeconds
+            .packetCodecResolver = resolve
             .mediaName.add(cast([..] const u8, options.displayName))
             .mediaLanguage.add(cast([..] const u8, options.language))
         }

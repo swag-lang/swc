@@ -81,7 +81,7 @@ struct Document
     name:     String
     image:    Image
     imageDpi: f32 = 96
-    pdf:      Pdf.Reader
+    pdf:      maybe IPdfPages
     text:     String
     tabWidth: u32 = 4
 }
@@ -170,7 +170,10 @@ func prepare(document: *Document, sheet: Sheet, setup: PageSetup)->Layout fail
         result.pageCount = 1
 
     case .Pdf:
-        result.pageCount = document.pdf.pageCount()
+        if document.pdf
+        {
+            result.pageCount = document.pdf.pageCount()
+        }
 
     case .Text:
         try result.paginateText()
@@ -206,7 +209,7 @@ impl Layout
 
         if .document.kind == .Pdf
         {
-            return try .document.pdf.pageSize(index)
+            return try .document.pdf!.pageSize(index)
         }
 
         let scale = PointsPerInch / .document.imageDpi
@@ -365,9 +368,7 @@ impl Layout
                 let pageScale = place.width / size.x
                 let region    = Rectangle{(visible.x - place.x) / pageScale, (visible.y - place.y) / pageScale,
                                           visible.width / pageScale, visible.height / pageScale}
-                let page = try .document.pdf.loadPage(index)
-                try checkCancelled()
-                picture = try page.render({scale: scale * pageScale, sourceRect: region})
+                picture = try .document.pdf!.renderPage(index, scale * pageScale, region)
                 place   = visible
             }
         }

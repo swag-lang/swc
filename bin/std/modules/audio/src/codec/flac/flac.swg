@@ -1699,7 +1699,4 @@ internal func packetFrameCount(packet: [..] const u8)->u32 fail
     return blockSize
 }
 
-#init
-{
-    registerPacketCodec!{Codec}()
-}
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, decodeRange: ref tryDecodeFlacRange)

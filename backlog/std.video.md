@@ -121,8 +121,11 @@ ms with a maximum per-sample difference of one level.
   frames and writes Gray8 and RGB8 identity palettes. It does not decode ordinary transform-coded
   AV1 pictures, chroma-subsampled color or alpha. On photo fixtures at 35.33 and 39.00 dB, compact
   Swag output is 59,261 and 120,979 bytes versus 25,300 and 48,200 bytes from libaom.
-- Next: add 8-bit YUV 4:2:0 AV1 still pictures, starting with independently produced key frames,
-  then write matched RGB photo and alpha fixtures for libaom and dav1d comparison.
+- Next: scope a general AV1 still-keyframe decoder before extending the palette-only subset.
+  Ordinary YUV 4:2:0 photos require block syntax, transform coefficients, inverse transforms,
+  reconstruction filters, and color conversion; no reusable general AV1 decoder exists in
+  `std.video` today. Start with independently produced 8-bit Main-profile key frames and fixtures
+  from both libaom and dav1d, then add RGB photo and alpha comparisons.
 - Done when: ordinary 8-bit color AVIF key frames decode across independent producers, RGB and
   RGBA photo fixtures round-trip within codec tolerance, malformed inputs respect resource limits,
   and unsupported HDR or sequence features are reported explicitly.

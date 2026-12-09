@@ -703,8 +703,29 @@ namespace
             first                 = false;
             if (!isRoot)
             {
-                if (codeGen.sema().inlinePayload(ref) || codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
-                    return false;
+                // A call that itself writes nothing visible, with arguments that hold none, cannot write
+                // either; any other call, or an expansion of one, is an effect.
+                bool verifiedCall = false;
+                if (const auto* expansion = codeGen.sema().inlinePayload(ref))
+                {
+                    if (!expansion->sourceFunction || !expansion->sourceFunction->writesNothingVisible())
+                        return false;
+                    verifiedCall = true;
+                }
+                else if (codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
+                {
+                    const SymbolFunction* called = CodeGenCallHelpers::selectedCallFunction(codeGen, ref);
+                    if (!called && node.is(AstNodeId::CallExpr))
+                    {
+                        const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
+                        if (callee.type() && callee.type()->isFunction())
+                            called = &callee.type()->payloadSymFunction();
+                    }
+
+                    if (!called || !called->writesNothingVisible())
+                        return false;
+                    verifiedCall = true;
+                }
 
                 switch (node.id())
                 {
@@ -732,6 +753,10 @@ namespace
                     case AstNodeId::HexaLiteral:
                     case AstNodeId::NullLiteral:
                     case AstNodeId::StringLiteral:
+                        break;
+                    case AstNodeId::CallExpr:
+                        if (!verifiedCall)
+                            return false;
                         break;
                     default:
                         return false;

@@ -162,6 +162,16 @@ func sumVia(quad: Quad)->s64 => sumGlobal(quad) + 1
 func viaReader()->s64 => sumVia(globalQuad)
 
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func pickNumber(number: s64)->s64 => number + 1
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func readBeside(quad: Quad, number: s64)->s64 => quad.a + number
+
+// A later argument that only calls a function writing nothing visible cannot meet the borrow.
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaCallArgument()->s64 => readBeside(globalQuad, pickNumber(2))
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
 func storeGlobal(quad: Quad)->s64
 {
     counter = quad.a
@@ -184,6 +194,7 @@ func viaPointerWriter()->s64 => sumThroughPointer(globalQuad, ref counter)
 #run
 {
     Swag.assert(viaReader() == 11)
+    Swag.assert(viaCallArgument() == 4)
     Swag.assert(viaStorer() == 1)
     Swag.assert(viaPointerWriter() == 4)
     viaConstant()
@@ -281,6 +292,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         listsGuard(sites.output, "value-borrow", "sumGlobal") ||
         listsGuard(sites.output, "value-borrow", "sumVia") ||
         listsGuard(sites.output, "value-borrow", "viaReader") ||
+        listsGuard(sites.output, "value-borrow", "viaCallArgument") ||
         !listsGuard(sites.output, "value-borrow", "storeGlobal") ||
         !listsGuard(sites.output, "value-borrow", "viaStorer") ||
         !listsGuard(sites.output, "value-borrow", "sumThroughPointer") ||

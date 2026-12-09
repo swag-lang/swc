@@ -1147,9 +1147,22 @@ bool SymbolFunction::observesExternalBorrows() const noexcept
 
 bool SymbolFunction::writesNothingVisible() const noexcept
 {
-    if (writeSummary_.load(std::memory_order_acquire) == WriteSummary::ReadOnly)
+    const WriteSummary state = writeSummary_.load(std::memory_order_acquire);
+    if (state == WriteSummary::ReadOnly)
         return true;
 
+    // Generated code can be emitted before the module-wide fixpoint ran. A candidate is proven when
+    // every function reachable through its callees is a proven one or a candidate whose own callees
+    // hold the same condition; the cycle among candidates is the fixpoint's greatest solution.
+    // A callee still unknown, or one that writes, fails the walk.
+    if (state == WriteSummary::Candidate && candidateClosureIsReadOnly())
+        return true;
+
+    return writesNothingVisibleByAttributes();
+}
+
+bool SymbolFunction::writesNothingVisibleByAttributes() const noexcept
+{
     const AttributeList* attrs = attributesIfAny();
     if (attrs && attrs->writesNothingVisible)
         return true;
@@ -1162,6 +1175,48 @@ void SymbolFunction::setWriteSummaryCandidate(std::vector<const SymbolFunction*>
 {
     writeSummaryCallees_ = std::move(callees);
     writeSummary_.store(WriteSummary::Candidate, std::memory_order_release);
+}
+
+bool SymbolFunction::candidateClosureIsReadOnly() const noexcept
+{
+    std::vector<const SymbolFunction*> visited;
+    std::vector<const SymbolFunction*> pending;
+    visited.push_back(this);
+    pending.push_back(this);
+    while (!pending.empty())
+    {
+        const SymbolFunction* function = pending.back();
+        pending.pop_back();
+        for (const SymbolFunction* callee : function->writeSummaryCallees_)
+        {
+            if (!callee)
+                return false;
+            if (std::ranges::find(visited, callee) != visited.end())
+                continue;
+
+            const WriteSummary calleeState = callee->writeSummary_.load(std::memory_order_acquire);
+            if (calleeState == WriteSummary::Candidate)
+            {
+                if (visited.size() >= 512)
+                    return false;
+                visited.push_back(callee);
+                pending.push_back(callee);
+                continue;
+            }
+
+            if (calleeState == WriteSummary::ReadOnly)
+                continue;
+
+            // A function whose summary is not a computed one may still carry an imported or declared promise.
+            if (calleeState == WriteSummary::Unknown && callee->writesNothingVisibleByAttributes())
+                continue;
+            return false;
+        }
+    }
+
+    for (const SymbolFunction* function : visited)
+        const_cast<SymbolFunction*>(function)->finalizeWriteSummaryReadOnly();
+    return true;
 }
 
 bool SymbolFunction::writeSummaryCalleesAreReadOnly() const noexcept

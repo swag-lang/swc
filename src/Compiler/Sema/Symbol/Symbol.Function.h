@@ -167,10 +167,16 @@ public:
     // without the summary, the answer is false. An import carries it in 'Swag.BorrowSummary'.
     // 'Swag.ReadOnly' on a function the compiler cannot inspect is trusted as the same promise.
     bool writesNothingVisible() const noexcept;
+    bool writesNothingVisibleByAttributes() const noexcept;
+    bool candidateClosureIsReadOnly() const noexcept;
     bool isWriteSummaryCandidate() const noexcept { return writeSummary_.load(std::memory_order_acquire) == WriteSummary::Candidate; }
     void setWriteSummaryCandidate(std::vector<const SymbolFunction*>&& callees);
     void setWriteSummaryWrites() noexcept { writeSummary_.store(WriteSummary::Writes, std::memory_order_release); }
-    void finalizeWriteSummaryReadOnly() noexcept { writeSummary_.store(WriteSummary::ReadOnly, std::memory_order_release); }
+    void finalizeWriteSummaryReadOnly() noexcept
+    {
+        WriteSummary expected = WriteSummary::Candidate;
+        writeSummary_.compare_exchange_strong(expected, WriteSummary::ReadOnly, std::memory_order_acq_rel);
+    }
     bool writeSummaryCalleesAreReadOnly() const noexcept;
 
     uint64_t storesParamsMask() const noexcept;

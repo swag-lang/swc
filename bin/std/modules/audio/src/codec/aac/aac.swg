@@ -2278,8 +2278,9 @@ impl IPacketCodec for AacCodec
 #init
 {
     initializeTables()
-    registerPacketCodec!{AacCodec}()
 }
+
+internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{AacCodec}()
 
 // Independently coded pairs must not reuse an unsignaled right-channel book.
 #test

@@ -462,15 +462,29 @@ private func publishAc3Batch(batch: *Dolby.Ac3DecodeBatch, range: *Pcm16Range, c
     return true
 }
 
+// FLAC frames can be decoded out of order once the container has indexed them.
+internal func tryDecodeFlacRange(file: *const SoundFile, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer)->bool fail
+{
+    if frameCount < SoundDecodeReadSize / (file.channelCount * #sizeof(s16)) or Swag.jit()
+    {
+        return false
+    }
+
+    let workers = Swag.workerCount()
+    if workers <= 1
+    {
+        return false
+    }
+
+    try file.decodeFlacPcm16(firstFrame, frameCount, workers, consumer)
+    return true
+}
+
 private impl SoundFile
 {
     mtd const decodePacketPcm16(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
     {
-        let descriptor = findPacketCodec(.encoding)
-        if not descriptor
-        {
-            fail UnsupportedFormatError{"unsupported packetized encoding"}
-        }
+        let descriptor = try .resolvePacketCodec()
 
         if descriptor.type == #typeof(Mp3.Codec) and
            not Swag.jit() and
@@ -483,7 +497,7 @@ private impl SoundFile
            frameCount >= 6 * Dolby.Ac3PipelineFrames and
            not Swag.jit() and
            Swag.workerCount() > 1 and
-           Dolby.isNativeAc3Codec(descriptor.type)
+           Dolby.isNativeAc3Codec(unwrap descriptor.type)
         {
             let decoded = .channelCount == 2 ? try .decodeAc3Pipeline!{2}(firstFrame, frameCount, consumer) :
                           try .decodeAc3Pipeline!{0}(firstFrame, frameCount, consumer)
@@ -493,25 +507,14 @@ private impl SoundFile
             }
         }
 
-        // The registered FLAC codec has no state that carries over between native frames
-        // or completed Ogg page runs. An alternate registered codec keeps the serial path.
-        if descriptor.type == #typeof(Flac.Codec) and
-           frameCount >= SoundDecodeReadSize / (.channelCount * #sizeof(s16)) and
-           not Swag.jit()
+        if descriptor.decodeRange and (try descriptor.decodeRange(me, firstFrame, frameCount, consumer))
         {
-            let workers = Swag.workerCount()
-            if workers > 1
-            {
-                try .decodeFlacPcm16(firstFrame, frameCount, workers, consumer)
-                return
-            }
+            return
         }
 
         let allocator   = unwrap Swag.getContext().allocator
-        let decoderData = Memory.new(descriptor.type, allocator)
-        let decoder     = cast(*Codec, decoderData)
-        decoder.configure(.encoding, .Pcm16, descriptor.type, allocator)
-        let packetCodec = Swag.makeInterface(decoder, descriptor.type, IPacketCodec)
+        let packetCodec = descriptor.create(.encoding, allocator)
+        let decoder     = cast(*Codec, packetCodec.buffer)
         defer
         {
             if decoder.type.opDrop
@@ -522,10 +525,10 @@ private impl SoundFile
             Memory.free(decoder, cast(u64, decoder.type.sizeof), allocator)
         }
 
-        try packetCodec!.initialize(.decoderConfig.toSlice(), .sampleRate, .channelCount)
-        if .encoding == .Vorbis and .channelCount >= 6 and not Swag.jit() and Swag.workerCount() > 1
+        try packetCodec.initialize(.decoderConfig.toSlice(), .sampleRate, .channelCount)
+        if descriptor.prepareOffline and .channelCount >= 6 and not Swag.jit() and Swag.workerCount() > 1
         {
-            try Vorbis.enablePageBatches(unwrap packetCodec, .decoderConfig.toSlice())
+            try descriptor.prepareOffline(packetCodec, .decoderConfig.toSlice())
         }
 
         var source        = try ByteSource.openFile(.path.toString(), .ReadWrite)
@@ -538,13 +541,13 @@ private impl SoundFile
             let containing = .packetAtDecodedFrame(decodedTarget)
             firstPacket = containing ? containing - 1 : 0
         }
-        else if firstFrame and descriptor.type == #typeof(Flac.Codec)
+        else if firstFrame and descriptor.independentFrames
         {
             firstPacket = .packetAtDecodedFrame(decodedTarget)
         }
 
         var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}
-        let packetDecoder = unwrap packetCodec
+        let packetDecoder = packetCodec
         var aacLanes      = 0_u64
         var aacEnd        = 0_u64
         var batchSamples: Array!{s16}

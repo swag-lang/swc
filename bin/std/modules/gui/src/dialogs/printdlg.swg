@@ -23,10 +23,7 @@ public func printImage(from: *Surface, image: Image, name: string, dpi = 96.0_f3
 public func printPdf(from: *Surface, fileName: string)
 {
     let name = Path.fileName(fileName) orelse ""
-    var document: Print.Document
-    document.kind = .Pdf
-    document.name = name
-    document.pdf  = #move catch runWork(from, strings().print_Preparing, func|fileName|()->Pdf.Reader fail
+    var reader = #move catch runWork(from, strings().print_Preparing, func|fileName|()->Pdf.Reader fail
     {
         return try Pdf.Reader.open(fileName)
     }) as e
@@ -35,6 +32,11 @@ public func printPdf(from: *Surface, fileName: string)
         return
     }
 
+    var pages = Print.PdfPages{reader: ref reader}
+    var document: Print.Document
+    document.kind = .Pdf
+    document.name = name
+    document.pdf  = ref pages
     show(from, ref document, fileName)
 }
 

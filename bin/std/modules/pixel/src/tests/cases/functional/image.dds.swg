@@ -11,7 +11,7 @@ func ddsAddU32(result: *ConcatBuffer, value: u32)
     result.addNative(cast(u8, ((value >> 24) & 0xFF)))
 }
 
-func ddsBc1Fixture(height: u32 = 4)->ConcatBuffer
+func ddsBc1Fixture(height: u32 = 4, hasAlpha = false)->ConcatBuffer
 {
     var result: #returntype
     ddsAddU32(ref result, 0x20534444)
@@ -28,7 +28,7 @@ func ddsBc1Fixture(height: u32 = 4)->ConcatBuffer
     }
 
     ddsAddU32(ref result, 32)
-    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, hasAlpha ? 5_u32 : 4_u32)
     ddsAddU32(ref result, 0x31545844)
     for 5
     {
@@ -52,6 +52,40 @@ func ddsBc1Fixture(height: u32 = 4)->ConcatBuffer
         ddsAddU32(ref result, 0)
     }
 
+    return result
+}
+
+func ddsCompressedFixture(fourCc: u32, blocks: [..] const u8, hasAlpha = true)->ConcatBuffer
+{
+    var result: #returntype
+    ddsAddU32(ref result, 0x20534444)
+    ddsAddU32(ref result, 124)
+    ddsAddU32(ref result, 0x00081007)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, cast(u32, blocks.count))
+    ddsAddU32(ref result, 0)
+    ddsAddU32(ref result, 0)
+    for 11
+    {
+        ddsAddU32(ref result, 0)
+    }
+
+    ddsAddU32(ref result, 32)
+    ddsAddU32(ref result, hasAlpha ? 5_u32 : 4_u32)
+    ddsAddU32(ref result, fourCc)
+    for 5
+    {
+        ddsAddU32(ref result, 0)
+    }
+
+    ddsAddU32(ref result, 0x1000)
+    for 4
+    {
+        ddsAddU32(ref result, 0)
+    }
+
+    result.addBytes(blocks)
     return result
 }
 
@@ -125,6 +159,75 @@ func ddsRoundtrip(source: Image)->Image
         Swag.require(reader.info.frames.count == 1 and reader.info.frames[0].pixelFormat == format)
         let frame = expect reader.read(0)
         Swag.require(Slice.equals(frame.pixels.toSlice(), source.pixels.toSlice()))
+    }
+}
+
+// Compressed sources own their payload after the reader closes and decode to the same pixels.
+#test
+{
+    const Blocks: [8] u8 = [0, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF]
+    let bytes = ddsCompressedFixture(0x31545844, Blocks, hasAlpha: false)
+    var reader = expect ImageReader.decode("bc1-owned.dds", nnBytes(bytes.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC1 and
+                 source.width == 4 and source.height == 4 and
+                 source.data().count == Blocks.count and
+                 not source.isSrgb and not source.hasAlpha and
+                 source.alphaMode == .Straight)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    for y in 4
+    {
+        Swag.require(decoded.pixelColor(0, y).a == 255)
+    }
+
+    var cpu: RenderCpu
+    let renderer: IRenderer = ref cpu
+    renderer.init()
+    var texture = expect source.upload(renderer)
+    Swag.require(texture.isValid() and texture.width == 4 and texture.height == 4)
+    let uploaded = renderer.readTexturePixels(texture, .RGBA8)
+    Swag.require(Slice.equals(uploaded.toSlice(), decoded.pixels.toSlice()))
+    renderer.removeTexture(ref texture)
+    renderer.end()
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+}
+
+// DXT1 alpha is retained only when the legacy DDS pixel format declares alpha pixels.
+#test
+{
+    let bytes = ddsBc1Fixture(hasAlpha: true)
+    var reader = expect ImageReader.decode("bc1-alpha.dds", nnBytes(bytes.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC1 and source.hasAlpha and source.alphaMode == .Straight)
+}
+
+// DDS exposes each supported DXT block family as an owned source.
+#test
+{
+    const Bc2: [16] u8 = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    const Bc3: [16] u8 = [255, 255, 0, 0, 0, 0, 0, 0,
+                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    const FourCc: [2] u32 = [0x33545844, 0x35545844]
+    const Formats: [2] CompressedTextureFormat = [.BC2, .BC3]
+    const Blocks: [2][16] u8 = [Bc2, Bc3]
+    for index in FourCc.count
+    {
+        let bytes = ddsCompressedFixture(FourCc[index], Blocks[index])
+        var reader = expect ImageReader.decode("compressed.dds", nnBytes(bytes.toSlice()))
+        let source = expect reader.readCompressedTexture(0)
+        Swag.require(source.format == Formats[index] and
+                     source.width == 4 and source.height == 4 and
+                     source.hasAlpha and source.data().count == 16)
+        let decoded = expect source.decode()
+        let regular = expect reader.read(0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
     }
 }
 

@@ -50,6 +50,19 @@ func referenceImage(name: string)->Image
 
 #test
 {
+    Avif.registerImageDecoder()
+    Heif.registerImageDecoder()
+    let path = videoFixturePath(OrientedPicture)
+    var bytes = expect File.readAllBytes(path)
+    let reference = expect Image.load(path)
+    let decoded = expect Image.decode("renamed.avif", bytes.toSlice())
+    Swag.require(decoded.width == reference.width and decoded.height == reference.height)
+    Swag.require(decoded.pixelFormat == reference.pixelFormat)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), reference.pixels.toSlice()))
+}
+
+#test
+{
     Heif.registerImageDecoder()
     let image  = expect Image.load(videoFixturePath(GridPicture))
     let first  = referenceImage("ffmpeg-hevc-main.mp4")

@@ -481,3 +481,34 @@ internal impl IImageRegionDecoder for Decoder
         return result
     }
 }
+
+internal impl IImagePreviewDecoder for Decoder
+{
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
+                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    {
+        if index or maximumSide <= 0
+        {
+            return false
+        }
+
+        let sourceSide  = Math.max(sourceWidth, sourceHeight)
+        let quarterSide = (sourceSide - 1) / 4 + 1
+        if quarterSide < maximumSide
+        {
+            return false
+        }
+
+        var decoder: Decoder
+        let regionDecoder = Swag.makeInterface(ref decoder, #typeof(decoder), IImageRegionDecoder)
+        if not regionDecoder.supportsRegion(buffer, index)
+        {
+            return false
+        }
+
+        let preview = try regionDecoder.decodeRegion(buffer, index,
+                                                     {0, 0, sourceWidth, sourceHeight, 4}, options)
+        deref target = #move preview
+        return true
+    }
+}

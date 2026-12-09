@@ -353,7 +353,4 @@ impl IPacketCodec for Codec
     }
 }
 
-#init
-{
-    registerPacketCodec!{Codec}()
-}
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}()

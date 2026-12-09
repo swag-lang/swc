@@ -1894,7 +1894,7 @@ impl Track
                 try source.seek(frame.offset)
                 let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
-                frameSamples = try Audio.packetFrameCount(.Mp3, headerSlice)
+                frameSamples = (try Audio.mp3FrameInfo(headerSlice)).sampleFrames
             }
             else if .isAc3
             {
@@ -1907,7 +1907,7 @@ impl Track
                 try source.seek(frame.offset)
                 let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
-                frameSamples = try Audio.packetFrameCount(.Ac3, headerSlice)
+                frameSamples = try Audio.Dolby.ac3PacketFrameCount(headerSlice)
             }
 
             result.packets.add(SoundPacket{frame.offset, cast(u32, frame.size), frameSamples})
@@ -2136,7 +2136,7 @@ impl IDecoder for Decoder
                     let options = PacketStreamOptions{leadingTrimFrames: trim,
                                                       trailingTrimFrames: trailingTrim,
                                                       timelineStartSeconds: Math.max(start, 0.0)}
-                    let sound = try SoundFile.openPacketStream(path, .AacLc, audioTrack.sampleRate, audioTrack.channelCount, samples.count * AacFrameSamples, packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
+                    let sound = try SoundFile.openPacketStream(path, PacketDecoder.aacLc(), audioTrack.sampleRate, audioTrack.channelCount, samples.count * AacFrameSamples, packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
                 }
                 else
@@ -2197,14 +2197,14 @@ impl IDecoder for Decoder
                         }
                     }
 
-                    let encoding = audioTrack.isAc3 ? Audio.SoundFileEncoding.Ac3 :
-                                   (audioTrack.isMp3 ? Audio.SoundFileEncoding.Mp3 : Audio.SoundFileEncoding.AacLc)
                     if audioTrack.isMp3 and audioTrack.timescale != audioTrack.sampleRate
                     {
                         fail UnsupportedFormatError{"MP4 Layer III tracks with a non-sample-rate clock are unsupported"}
                     }
 
-                    let sound = try SoundFile.openPacketStream(path, encoding, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
+                    let decoder = audioTrack.isAc3 ? PacketDecoder.ac3() :
+                                  (audioTrack.isMp3 ? PacketDecoder.mp3() : PacketDecoder.aacLc())
+                    let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
                 }
             }

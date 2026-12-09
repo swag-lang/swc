@@ -47,13 +47,20 @@ private func makeVp8ControlSteps()->[128] Vp8ControlStep
 
 private const Vp8ControlSteps = #run makeVp8ControlSteps()
 
+private struct Vp8TokenCounts
+{
+    zeros, ones: [1056] u64
+}
+
 // Accumulates the lower endpoint of the interval defined by RFC 6386 section 7.2.
-private struct Vp8BoolWriter!{TrackShortcuts: bool}
+private struct Vp8BoolWriter!{TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool}
 {
     bytes: Array!{u8}
     width      = 255_u32
     lower: u32
     outputBits = -8_s32
+    probabilities: maybe [*] const u8
+    counts:        maybe *Vp8TokenCounts
 
     #static if TrackShortcuts
     {
@@ -63,6 +70,45 @@ private struct Vp8BoolWriter!{TrackShortcuts: bool}
 
 impl Vp8BoolWriter
 {
+    #[Swag.Inline]
+    mtd probability(index: u64)->u8
+    {
+        if .probabilities
+        {
+            return .probabilities[index]
+        }
+
+        return VP8_DEFAULT_TOKEN_PROB[index]
+    }
+
+    #[Swag.Inline]
+    mtd putToken(bit: bool, index: u64)
+    {
+        #static if TrackTokenCounts
+        {
+            if .counts
+            {
+                if bit
+                {
+                    .counts.ones[index] += 1
+                }
+                else
+                {
+                    .counts.zeros[index] += 1
+                }
+            }
+        }
+
+        #static if UseTokenProbabilities
+        {
+            .put(bit, .probability(index))
+        }
+        else
+        {
+            .put(bit, VP8_DEFAULT_TOKEN_PROB[index])
+        }
+    }
+
     mtd writePrefixByte()
     {
         let remaining = 8 + .outputBits
@@ -147,30 +193,30 @@ impl Vp8BoolWriter
         .bytes.add(cast(u8, .lower))
     }
 
-    mtd putMagnitude(magnitude: u32, p: [*] const u8)
+    mtd putMagnitude(magnitude: u32, index: u64)
     {
-        .put(magnitude != 1, p[2])
+        .putToken(magnitude != 1, index + 2)
         if magnitude == 1
         {
             return
         }
 
-        .put(magnitude > 4, p[3])
+        .putToken(magnitude > 4, index + 3)
         if magnitude <= 4
         {
-            .put(magnitude > 2, p[4])
+            .putToken(magnitude > 2, index + 4)
             if magnitude > 2
             {
-                .put(magnitude == 4, p[5])
+                .putToken(magnitude == 4, index + 5)
             }
 
             return
         }
 
-        .put(magnitude >= 11, p[6])
+        .putToken(magnitude >= 11, index + 6)
         if magnitude < 11
         {
-            .put(magnitude >= 7, p[7])
+            .putToken(magnitude >= 7, index + 7)
             if magnitude < 7
             {
                 .put(magnitude == 6, 159)
@@ -188,8 +234,8 @@ impl Vp8BoolWriter
         let category = magnitude < 19 ? 0_u32 : magnitude < 35 ? 1_u32 : magnitude < 67 ? 2_u32 : 3_u32
         let residual = magnitude - 3 - (8_u32 << category)
         let high     = category >> 1
-        .put(high != 0, p[8])
-        .put((category & 1) != 0, p[9 + high])
+        .putToken(high != 0, index + 8)
+        .putToken((category & 1) != 0, index + 9 + high)
         let count = category == 3 ? 11_u32 : 3 + category
         for i in count
         {
@@ -199,15 +245,15 @@ impl Vp8BoolWriter
 
     mtd putBlock(levels: *const ([16] s16), plane: s32, initialContext: u8)->u8
     {
-        let band     = cast([*] const u8, ref VP8_DEFAULT_TOKEN_PROB[plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
+        let bandIndex = plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE
         var end: s32 = 16
         while end and not (deref levels)[VP8_ZIGZAG[end - 1]]
         {
             end -= 1
         }
 
-        var p = band + initialContext * VP8_TOKEN_PROBS
-        .put(end != 0, p[0])
+        var index = bandIndex + initialContext * VP8_TOKEN_PROBS
+        .putToken(end != 0, index)
         if not end
         {
             return 0
@@ -219,21 +265,21 @@ impl Vp8BoolWriter
             var value = cast(s32, (deref levels)[VP8_ZIGZAG[position]])
             while not value
             {
-                .put(false, p[1])
+                .putToken(false, index + 1)
                 position += 1
-                p        = band + VP8_BAND_OFFSETS[position]
+                index    = bandIndex + VP8_BAND_OFFSETS[position]
                 value    = cast(s32, (deref levels)[VP8_ZIGZAG[position]])
             }
 
             let magnitude = cast(u32, (value < 0 ? -value : value))
-            .put(true, p[1])
-            .putMagnitude(magnitude, p)
+            .putToken(true, index + 1)
+            .putMagnitude(magnitude, index)
             .put(value < 0)
             position += 1
             if position < 16
             {
-                p = band + VP8_BAND_OFFSETS[position] + (magnitude == 1 ? VP8_TOKEN_PROBS : 2 * VP8_TOKEN_PROBS)
-                .put(position < end, p[0])
+                index = bandIndex + VP8_BAND_OFFSETS[position] + (magnitude == 1 ? VP8_TOKEN_PROBS : 2 * VP8_TOKEN_PROBS)
+                .putToken(position < end, index)
             }
         }
 
@@ -242,8 +288,8 @@ impl Vp8BoolWriter
 
     mtd putZeroBlock(plane: s32, initialContext: u8)
     {
-        let band = cast([*] const u8, ref VP8_DEFAULT_TOKEN_PROB[plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
-        .put(false, band[initialContext * VP8_TOKEN_PROBS])
+        let index = plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE + initialContext * VP8_TOKEN_PROBS
+        .putToken(false, index)
     }
 }
 
@@ -554,7 +600,7 @@ private func vp8EncodeQuantizer(step: s32)->Vp8EncodeQuantizer
     return {step, reciprocal: ((1 << 22) + step - 1) / step}
 }
 
-private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool}(writer: *Vp8BoolWriter!{TrackShortcuts},
+private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool}(writer: *Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities},
                                                                    decoder: *Vp8Decoder,
                                                                    source: [*] const u8,
                                                                    dc,
@@ -772,9 +818,11 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: *const Image, vp8
     return Encoder.writeRiffChunkHeader(alphaChunk + Encoder.riffChunkSize(alphaBytes), WEBP_FOURCC_VP8, vp8Bytes)
 }
 
-func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool}(result: *ConcatBuffer,
+func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool}(result: *ConcatBuffer,
                                                                image: *const Image,
-                                                               quality: u8)->u64 fail
+                                                               quality: u8,
+                                                               probabilities: maybe [*] const u8 = null,
+                                                               counts: maybe *Vp8TokenCounts = null)->u64 fail
 {
     if image.pixelFormat != .RGB8 and
        image.pixelFormat != .BGR8 and
@@ -802,16 +850,24 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool}(result: *ConcatBu
     let yDc  = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[q]))
     let uvDc = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[Math.min(q, 117_u32)]))
     let ac   = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_AC[q]))
-    var control, tokens: Vp8BoolWriter!{TrackShortcuts}
+    var control, tokens: Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities}
     control.putUint(0, 16)     // Color, clamp, segmentation, filter, and token partition count.
     control.putUint(q, 7)
     control.putUint(0, 6)     // Five unchanged quantizer deltas and unrefreshed probabilities.
-    for probability in VP8_TOKEN_UPDATE_PROB
+    for index in VP8_TOKEN_PROB_COUNT
     {
-        control.put(false, probability)
+        let probability = probabilities ? probabilities[index] : VP8_DEFAULT_TOKEN_PROB[index]
+        let updated = probability != VP8_DEFAULT_TOKEN_PROB[index]
+        control.put(updated, VP8_TOKEN_UPDATE_PROB[index])
+        if updated
+        {
+            control.putUint(cast(u32, probability), 8)
+        }
     }
 
     control.put(false)     // Every macroblock carries residual tokens.
+    tokens.probabilities = probabilities
+    tokens.counts = counts
     var decoder: Vp8Decoder
     decoder.mbWidth  = (width + 15) >> 4
     decoder.mbHeight = (height + 15) >> 4
@@ -843,7 +899,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool}(result: *ConcatBu
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
             vp8PredictLarge(ref decoder, 18, 8, 8, chroma)
             vp8PredictLarge(ref decoder, 18, 24, 8, chroma)
-            encodeVp8Plane!{FastPath, TrackShortcuts}(ref tokens, ref decoder, ref tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
+            encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities}(ref tokens, ref decoder, ref tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
             if gray
             {
                 // DC prediction reproduces the constant chroma value 128.
@@ -857,8 +913,8 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool}(result: *ConcatBu
             }
             else
             {
-                encodeVp8Plane!{FastPath, TrackShortcuts}(ref tokens, ref decoder, ref tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
-                encodeVp8Plane!{FastPath, TrackShortcuts}(ref tokens, ref decoder, ref tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
+                encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities}(ref tokens, ref decoder, ref tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
+                encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities}(ref tokens, ref decoder, ref tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
             }
 
             vp8StoreMacroblock(ref decoder, mbX, storageRow)
@@ -898,5 +954,68 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool}(result: *ConcatBu
 
 func encodeLossyVp8!{FastPath: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
 {
-    discard try encodeLossyVp8Core!{FastPath, false}(result, image, quality)
+    discard try encodeLossyVp8Core!{FastPath, false, false, false}(result, image, quality)
+}
+
+func encodeLossyVp8Compact!{FastPath: bool}(result: *ConcatBuffer, image: *const Image, quality: u8) fail
+{
+    var baseline, candidate: ConcatBuffer
+    var counts: Vp8TokenCounts
+    discard try encodeLossyVp8Core!{FastPath, false, true, false}(ref baseline, image, quality, null, ref counts)
+
+    var probabilities: [1056] u8
+    var hasChanges = false
+    for index in probabilities.count
+    {
+        let defaultProbability = VP8_DEFAULT_TOKEN_PROB[index]
+        probabilities[index] = defaultProbability
+        let total = counts.zeros[index] + counts.ones[index]
+        if total < 8
+        {
+            continue
+        }
+
+        let rounded = (256 * counts.zeros[index] + total / 2) / total
+        let estimate = cast(u8, Math.min(255_u64, Math.max(1_u64, rounded)))
+        if estimate == defaultProbability
+        {
+            continue
+        }
+
+        // Avoid spending more update-header bits than the estimated token savings.
+        let defaultZero = cast(f64, defaultProbability) / 256
+        let candidateZero = cast(f64, estimate) / 256
+        let update = cast(f64, VP8_TOKEN_UPDATE_PROB[index]) / 256
+        let gain = cast(f64, counts.zeros[index]) * Math.log2(candidateZero / defaultZero) +
+                   cast(f64, counts.ones[index]) * Math.log2((1 - candidateZero) / (1 - defaultZero))
+        let overhead = 8 + Math.log2((1 - update) / update)
+        if gain > overhead + 8
+        {
+            probabilities[index] = estimate
+            hasChanges = true
+        }
+    }
+
+    var hasCandidate = false
+    if hasChanges
+    {
+        let probabilityPointer = cast([*] const u8, ref probabilities[0])
+        var candidateError: Swag.Error
+        catch
+        {
+            discard try encodeLossyVp8Core!{FastPath, false, false, true}(ref candidate, image, quality, probabilityPointer)
+            hasCandidate = true
+        } into candidateError
+        {
+            if not (candidateError.value() is UnsupportedFormatError)
+            {
+                fail candidateError.value()
+            }
+        }
+
+    }
+
+    let selected = hasCandidate and candidate.count() < baseline.count() ? ref candidate : ref baseline
+    let bytes = unwrap selected.toSlice()
+    Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
 }

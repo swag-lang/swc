@@ -498,7 +498,36 @@ ships; history lives in Git, not here.
   in 30.16 ms versus 438.58 ms for libwebp preset 0, with 18.5% fewer bytes.
   The 16.1 MP GrayAlpha8 case goes from 50.10 to 34.20 ms wall time on
   three workers. Process CPU rises by 11.8% and peak RSS by 972 KiB.
-- Next: reduce VP8 file size for UI pictures and expose metadata controls.
+  The still encoder preserves ICC, EXIF and XMP metadata in VP8L/VP8 output.
+  Combined metadata round-trips across lossless/lossy and RGB/RGBA inputs;
+  odd ICC and XMP payloads exercise RIFF padding.
+  A deterministic 256 × 160 interface-style fixture measures the existing size/quality
+  tradeoff: qualities 40, 70 and 95 encode to 1,610, 2,458 and 4,676 bytes with
+  RGB mean absolute errors of 4.643, 2.627 and 0.883. No `cwebp`/`dwebp` CLI is installed;
+  Pillow 12.3.0 with libwebp 1.6.0 provides the external comparison.
+  `compactLossy` collects coefficient token frequencies, retries with image-specific
+  probabilities, scores each probability update against its signaling cost, and keeps
+  the candidate only when the complete RIFF file is smaller. On the same interface
+  fixture it reduces size by 39–50% at qualities 40/70/95 (986/1,380/2,324 bytes),
+  with identical reconstructed pixels and mean absolute errors of 4.643/2.627/0.883.
+  The 8-bit safety margin over estimated signaling cost beat tested margins 0, 2 and 4
+  on this fixture at all three qualities; the final full-file size check remains in place.
+  A paired 50-run Release measurement at quality 70 took about 14–16 ms for the standard
+  path and 29–30 ms for compact encoding. On a JPEG RGB photo and a WebP alpha photo at
+  quality 75, compact output is 19.3% and 3.9% smaller with identical decoded pixels.
+  For external context, Pillow 12.3.0 with libwebp 1.6.0 method 0 encodes the interface
+  fixture at qualities 40/70/95 to 694/818/1,202 bytes with mean absolute errors
+  1.604/1.150/0.888; Swag's compact quality-95 output is 2,324 bytes at 0.883 error.
+  On a separate deterministic 800 × 600 UI fixture and a 1,200 × 704 photo, Swag's
+  standard lossy output is 2.1–5.0 times the size of libwebp method 0 at matched RGB
+  PSNR. Compact output cuts Swag's size by 25–38% on the UI and 8–26% on the photo
+  across qualities 30–90, with identical PSNR. At matched PSNR it remains 146–212%
+  larger on the UI and 33–38% larger on high-quality photos. Swag's standard path
+  encodes faster at the measured points; compact costs about twice the time. Margin 8
+  reduces those larger fixture files by another 0.03–0.24% compared with margin 2.
+  Intra prediction and transform choices remain the next priority.
+- Next: improve VP8's prediction and transform coding for interface-like content, then
+  repeat paired quality/size and CPU comparisons against libwebp on RGB and alpha photos.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

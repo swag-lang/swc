@@ -13,7 +13,7 @@ func addCompressedDdsU32(result: *ConcatBuffer, value: u32)
 
 func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
 {
-    let blockBytes = format == .BC1 ? 8_u32 : 16_u32
+    let blockBytes = format == .BC1 or format == .BC4 ? 8_u32 : 16_u32
     var result: ConcatBuffer
     addCompressedDdsU32(ref result, 0x20534444) // DDS signature.
     addCompressedDdsU32(ref result, 124)        // Header size.
@@ -35,6 +35,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     case .BC1: addCompressedDdsU32(ref result, 0x31545844) // DXT1.
     case .BC2: addCompressedDdsU32(ref result, 0x33545844) // DXT3.
     case .BC3: addCompressedDdsU32(ref result, 0x35545844) // DXT5.
+    case .BC4: addCompressedDdsU32(ref result, 0x31495441) // ATI1.
     }
     for 5
     {
@@ -47,30 +48,38 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
         addCompressedDdsU32(ref result, 0)
     }
 
-    if format == .BC2
+    if format == .BC4
     {
-        result.addBytes([0x00_u8, 0x00, 0x55, 0x55, 0xAA, 0xAA, 0xFF, 0xFF])
+        // A BC4 red-channel gradient must use the decoded-image upload fallback.
+        result.addBytes([255_u8, 0, 0x88, 0xC6, 0xFA, 0, 0, 0])
     }
-    else if format == .BC3
+    else
     {
-        result.addBytes([255_u8, 0]) // Alpha endpoints.
-        var alphaIndices = 0_u64
-        for y in 4
+        if format == .BC2
         {
-            for x in 4
+            result.addBytes([0x00_u8, 0x00, 0x55, 0x55, 0xAA, 0xAA, 0xFF, 0xFF])
+        }
+        else if format == .BC3
+        {
+            result.addBytes([255_u8, 0]) // Alpha endpoints.
+            var alphaIndices = 0_u64
+            for y in 4
             {
-                alphaIndices |= cast(u64, y) << (cast(u64, (y * 4 + x) * 3))
+                for x in 4
+                {
+                    alphaIndices |= cast(u64, y) << (cast(u64, (y * 4 + x) * 3))
+                }
+            }
+
+            for byte in 6
+            {
+                result.addNative(cast(u8, alphaIndices >> (byte * 8)))
             }
         }
 
-        for byte in 6
-        {
-            result.addNative(cast(u8, alphaIndices >> (byte * 8)))
-        }
+        // Red and green endpoints with distinct color-index rows make orientation errors visible.
+        result.addBytes([0x00_u8, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF])
     }
-
-    // Red and green endpoints with distinct color-index rows make orientation errors visible.
-    result.addBytes([0x00_u8, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF])
     return result
 }
 
@@ -111,7 +120,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     defer gpu.end()
 
     let s3tc = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
-    for format in [CompressedTextureFormat.BC1, .BC2, .BC3]
+    for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4]
     {
         let encoded = compressedDdsFixture(format)
         var reader = expect ImageReader.decode("compressed.dds", nnBytes(encoded.toSlice()))
@@ -122,7 +131,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         // must still upload through the decoded-image fallback when the extension is absent.
         let compressedRenderer: ICompressedTextureRenderer = ref ogl
         var direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
-        Swag.require(direct.isValid() == s3tc, "BC texture upload capability did not match S3TC support")
+        Swag.require(direct.isValid() == (s3tc and format != .BC4), "BC texture upload capability did not match the backend format support")
         if direct.isValid()
         {
             gpu.removeTexture(ref direct)

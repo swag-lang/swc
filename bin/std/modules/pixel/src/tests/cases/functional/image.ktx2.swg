@@ -131,6 +131,40 @@ func ktx2Roundtrip(source: Image)->Image
     }
 }
 
+// KTX2 exposes unsigned BC4 blocks as opaque single-channel grayscale textures.
+#test
+{
+    const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let fixture = ktx2BcFixture(139, Blocks)
+    var reader = expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC4 and source.width == 4 and source.height == 4 and
+                 source.data().count == 8 and not source.hasAlpha and not source.isSrgb and
+                 source.alphaMode == .Straight)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    for y in 4
+    {
+        for x in 4
+        {
+            let pixel = decoded.pixelColor(x, y)
+            Swag.require(pixel.r == pixel.g and pixel.g == pixel.b and pixel.a == 255)
+        }
+    }
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+
+    var badReader: #decltype(expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice())))
+    var openError: Swag.Error
+    let bytes = nnBytes(fixture.toSlice())
+    let truncated = bytes[until bytes.count - 1]
+    catch { badReader = try ImageReader.decode("bc4.ktx2", nnBytes(truncated)) } into openError
+    Swag.require(openError.value() != null)
+}
+
 // Block extraction declines KTX2 levels that use supercompression.
 #test
 {

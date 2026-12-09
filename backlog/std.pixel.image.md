@@ -447,8 +447,11 @@ ships; history lives in Git, not here.
 - Evidence: `ImageReader.readCompressedTexture` now returns owned BC3 blocks with dimensions,
   mip/layer/face/slice coordinates, sRGB and alpha metadata. DDS DXT1/DXT3/DXT5 and uncompressed KTX2 BC1/BC2/BC3
   use the existing frame index; zlib/supercompressed KTX2 remains on the decoded path.
-- Next: extend the compressed payload path to further supported native block formats while keeping
-  ownership and decode fallback explicit.
+- Evidence: unsigned BC4 payloads are also exposed from DDS ATI1/BC4U and uncompressed KTX2. Their
+  eight-byte blocks retain one-channel metadata and decode through the CPU grayscale fallback;
+  direct OpenGL upload remains limited to S3TC BC1/BC2/BC3.
+- Next: add unsigned BC5 payload extraction, preserving both channels in CPU fallback and leaving
+  direct upload gated on backend capability.
 - Done when: a caller can retain or borrow a selected subresource's original block payload
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066

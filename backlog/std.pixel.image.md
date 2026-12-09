@@ -491,8 +491,9 @@ ships; history lives in Git, not here.
   for standard/adaptive/adaptive+compact UI encoding and 11.64/26.63/57.60 ms on the photo.
   The current opt-in search also evaluates the six directional luma modes (RD, VR, LD,
   VL, HD, HU) using the same residual-SSE ranking and complete-file size gate. Tests
-  decode a forced directional stream, check adaptive plus compact pixel consistency,
-  and preserve exact alpha on odd 129 × 65 RGBA and GrayAlpha inputs. The measured
+  encode and decode all ten mode symbols with varied top/left contexts, decode a forced
+  directional stream, check adaptive plus compact pixel consistency, and preserve exact
+  alpha on odd 129 × 65 RGBA and GrayAlpha inputs. The measured
   results above are from the four-mode version; the ten-mode size, distortion and CPU
   comparison shows changes relative to the four-mode candidate: UI size/PSNR changes are
   +3.1%/+0.485 dB, +12.7%/−0.069 dB and +2.0%/+0.070 dB at Q70/Q80/Q90. Photo changes
@@ -506,8 +507,12 @@ ships; history lives in Git, not here.
   68,710 bytes). Pillow/libwebp 1.6 decodes both streams. At matched PSNR, these are
   0.1% larger than libwebp on UI and 0.6% smaller on photo. The combined encoder takes
   31.80 ms and 75.62 ms Release median, about twice the ten-mode adaptive-only path.
-- Next: evaluate coefficient-aware mode costs as a separate experiment, then measure
-  the ten-mode tradeoffs on more alpha and odd-dimension photo fixtures.
+  On an odd 400 × 301 alpha photo, ten-mode plus compact writes 17,424/19,830 bytes at
+  Q80/Q90, with exact alpha and 40.087/42.270 dB PSNR. Against libwebp at matched
+  PSNR, it is 6.5%/15.1% larger and takes 13.54/15.07 ms median. A 75 × 100 alpha UI
+  control remains about 55% larger than libwebp at matched quality.
+- Next: evaluate coefficient-aware mode costs as a separate experiment, then reduce
+  the remaining alpha photo and UI size gaps without exceeding the measured CPU cost.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

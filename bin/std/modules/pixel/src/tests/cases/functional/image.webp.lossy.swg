@@ -81,6 +81,34 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     return error * 1000 / (pixels * 3)
 }
 
+// Every VP8 4x4 luma mode round-trips through its context-coded decision tree.
+#test
+{
+    const Modes: [10] u8 = [Webp.VP8_PRED_DC, Webp.VP8_PRED_TM, Webp.VP8_PRED_VE,
+                            Webp.VP8_PRED_HE, Webp.VP8_PRED_RD, Webp.VP8_PRED_VR,
+                            Webp.VP8_PRED_LD, Webp.VP8_PRED_VL, Webp.VP8_PRED_HD,
+                            Webp.VP8_PRED_HU]
+    var writer: Webp.Vp8BoolWriter!{false, false, false}
+    for mode, index in Modes
+    {
+        writer.putY4Mode(mode, mode, Modes[(index + 1) % Modes.count])
+    }
+    writer.finish()
+
+    let data = cast([*] const u8, writer.bytes.storage())
+    var partition: Webp.Vp8Partition
+    partition.init(data, cast(u32, writer.bytes.count))
+    let probabilities = cast([*] const u8, ref Webp.VP8_PRED_PROB[0])
+    for mode, index in Modes
+    {
+        let top = mode
+        let left = Modes[(index + 1) % Modes.count]
+        let context = probabilities + cast(u64, top) * 90 + cast(u64, left) * 9
+        Swag.require(Webp.vp8ReadPredY4(ref partition, context) == mode)
+    }
+    Swag.require(not partition.unexpectedEnd)
+}
+
 // Quality settings trade encoded size for distortion on interface-like artwork.
 #test
 {

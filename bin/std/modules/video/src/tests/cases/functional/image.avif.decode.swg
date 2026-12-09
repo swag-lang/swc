@@ -25,6 +25,151 @@ using Swag, Core, Core.Errors, Pixel
 
 #test
 {
+    Avif.registerImageEncoder()
+    Avif.registerImageDecoder()
+    var source = Image.create(19, 9, .Gray8)
+    for index in source.pixels.count
+    {
+        source.pixels[index] = cast(u8, (index % 8) * 32)
+    }
+
+    let bytes = expect source.encodeToBytes("renamed.avif")
+    let image = expect Image.decode("picture.png", bytes.toSlice())
+    Swag.require(image.width == 19 and image.height == 9 and image.pixelFormat == .Gray8)
+    Swag.require(Slice.equals(image.pixels.toSlice(), source.pixels.toSlice()))
+}
+
+#test
+{
+    Avif.registerImageDecoder()
+    let path = videoFixturePath("generated-avif-libaom-monochrome-palette.avif")
+    var bytes = expect File.readAllBytes(path)
+    let container = expect Heif.openContainer(bytes.toSlice())
+    let item = expect container.requireItem(container.primary)
+    var found = false
+    for association in item.associations
+    {
+        let index = association & 0x7FFF
+        if index and container.properties[index - 1].kind == Heif.PixelInfoId
+        {
+            let property = container.properties[index - 1]
+            bytes[property.data - 4] = 'i'
+            bytes[property.data - 3] = 'r'
+            bytes[property.data - 2] = 'o'
+            bytes[property.data - 1] = 't'
+            found = true
+            break
+        }
+    }
+
+    Swag.require(found)
+    var rejected: Swag.Error
+    discard catch Image.decode("malformed-rotation.avif", bytes.toSlice()) into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+}
+
+#test
+{
+    Avif.registerImageEncoder()
+    Avif.registerImageDecoder()
+    var source = Image.create(19, 9, .Gray8)
+    for index in source.pixels.count
+    {
+        source.pixels[index] = cast(u8, (index % 8) * 32)
+    }
+
+    var encoded = expect source.encodeToBytes("unrotated.avif")
+    var original = expect Image.decode("unrotated.avif", encoded.toSlice())
+    let container = expect Heif.openContainer(encoded.toSlice())
+    let item = expect container.requireItem(container.primary)
+    var propertyStart, propertyEnd: u64
+    var found = false
+    for association in item.associations
+    {
+        let index = association & 0x7FFF
+        if index and container.properties[index - 1].kind == Heif.PixelInfoId
+        {
+            let property = container.properties[index - 1]
+            propertyStart = property.data - 8
+            propertyEnd = property.end
+            found = true
+            break
+        }
+    }
+
+    Swag.require(found)
+
+    func readBigEndianU16(bytes: [..] const u8, offset: u64)->u16 =>
+        (cast(u16, bytes[offset]) << 8) | cast(u16, bytes[offset + 1])
+
+    func readBigEndianU32(bytes: [..] const u8, offset: u64)->u32 =>
+        (cast(u32, bytes[offset]) << 24) |
+        (cast(u32, bytes[offset + 1]) << 16) |
+        (cast(u32, bytes[offset + 2]) << 8) |
+        cast(u32, bytes[offset + 3])
+
+    func addBigEndianU32(target: *Array!{u8}, value: u32)
+    {
+        target.add(cast(u8, value >> 24))
+        target.add(cast(u8, value >> 16))
+        target.add(cast(u8, value >> 8))
+        target.add(cast(u8, value))
+    }
+
+    func writeBigEndianU32(target: *Array!{u8}, offset: u64, value: u32)
+    {
+        let bytes = target.storage()
+        bytes[offset] = cast(u8, value >> 24)
+        bytes[offset + 1] = cast(u8, value >> 16)
+        bytes[offset + 2] = cast(u8, value >> 8)
+        bytes[offset + 3] = cast(u8, value)
+    }
+
+    const QuarterTurnClockwise = 3_u8
+    let replacementSize = 9_u64
+    let removed = propertyEnd - propertyStart - replacementSize
+    var transformed: Array!{u8}
+    transformed.add(encoded.toSlice()[until propertyStart])
+    addBigEndianU32(ref transformed, cast(u32, replacementSize))
+    transformed.add("irot")
+    transformed.add(QuarterTurnClockwise)
+    transformed.add(encoded.toSlice()[propertyEnd to])
+
+    // This writer emits one v0 iloc entry with a four-byte absolute media extent.
+    let iloc = Slice.findSubslice(encoded.toSlice(), "iloc")
+    let ipco = Slice.findSubslice(encoded.toSlice(), "ipco")
+    let iprp = Slice.findSubslice(encoded.toSlice(), "iprp")
+    let meta = Slice.findSubslice(encoded.toSlice(), "meta")
+    Swag.require(iloc != Swag.U64.Max and ipco != Swag.U64.Max and
+                 iprp != Swag.U64.Max and meta != Swag.U64.Max)
+    Swag.require(encoded[iloc + 4] == 0 and
+                 readBigEndianU16(encoded.toSlice(), iloc + 8) == 0x4400 and
+                 readBigEndianU16(encoded.toSlice(), iloc + 10) == 1 and
+                 readBigEndianU16(encoded.toSlice(), iloc + 16) == 1)
+
+    let extentOffset = iloc + 18
+    let oldOffset = readBigEndianU32(encoded.toSlice(), extentOffset)
+    Swag.require(oldOffset >= removed)
+    writeBigEndianU32(ref transformed, ipco - 4,
+                      readBigEndianU32(encoded.toSlice(), ipco - 4) - cast(u32, removed))
+    writeBigEndianU32(ref transformed, iprp - 4,
+                      readBigEndianU32(encoded.toSlice(), iprp - 4) - cast(u32, removed))
+    writeBigEndianU32(ref transformed, meta - 4,
+                      readBigEndianU32(encoded.toSlice(), meta - 4) - cast(u32, removed))
+    // iloc follows iprp in this writer, so its field moved with the shortened property.
+    writeBigEndianU32(ref transformed, extentOffset - removed, oldOffset - cast(u32, removed))
+
+    var expected = Image.create(original.width, original.height, original.pixelFormat)
+    Memory.copy(expected.pixels.storage(), original.pixels.storage(), original.byteCount)
+    expected.orient(6)
+    let oriented = expect Image.decode("rotated.avif", transformed.toSlice())
+    Swag.require(oriented.width == 9 and oriented.height == 19)
+    Swag.require(oriented.width == expected.width and oriented.height == expected.height)
+    Swag.require(Slice.equals(oriented.pixels.toSlice(), expected.pixels.toSlice()))
+}
+
+#test
+{
     Avif.registerImageDecoder()
 
     // Independently encoded with libaom in the lossless screen content mode.

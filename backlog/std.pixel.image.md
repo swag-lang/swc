@@ -511,8 +511,12 @@ ships; history lives in Git, not here.
   Q80/Q90, with exact alpha and 40.087/42.270 dB PSNR. Against libwebp at matched
   PSNR, it is 6.5%/15.1% larger and takes 13.54/15.07 ms median. A 75 × 100 alpha UI
   control remains about 55% larger than libwebp at matched quality.
-- Next: evaluate coefficient-aware mode costs as a separate experiment, then reduce
-  the remaining alpha photo and UI size gaps without exceeding the measured CPU cost.
+- Next: compare residual-SSE mode selection with a top-two rate-distortion estimate in
+  `encodeVp8Plane`. Reuse each candidate's quantized levels to estimate `putBlock` and mode
+  bits with the active probabilities and contexts; retain the winner's levels for writing.
+  Gate the complete RIFF against the SSE output size and measured PSNR budget, then measure
+  CPU and size on the UI, opaque photo, and odd-sized alpha fixtures before addressing the
+  remaining alpha size gaps.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

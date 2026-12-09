@@ -163,19 +163,11 @@ impl Voice
     mtd createPacketCodec() fail
     {
         let file       = unwrap .file
-        let descriptor = findPacketCodec(file.encoding)
-        if not descriptor
-        {
-            fail UnsupportedFormatError{"unsupported packetized encoding"}
-        }
-
-        let allocator   = .handle ? .allocationAllocator : unwrap Swag.getContext().allocator
-        let decoderData = Memory.new(descriptor.type, allocator)
-        let decoder     = cast(*Codec, decoderData)
-        decoder.configure(file.encoding, .Pcm16, descriptor.type, allocator)
-        .packetCodec = Swag.makeInterface(decoder, descriptor.type, IPacketCodec)
+        let descriptor = try file.resolvePacketCodec()
+        let allocator  = .handle ? .allocationAllocator : unwrap Swag.getContext().allocator
+        .packetCodec = descriptor.create(file.encoding, allocator)
         defer #fail .destroyPacketCodec()
-        try .packetCodec!.initialize(file.decoderConfig.toSlice(), file.sampleRate, file.channelCount)
+        try .packetCodec.initialize(file.decoderConfig.toSlice(), file.sampleRate, file.channelCount)
     }
 
     mtd destroyPacketCodec()

@@ -1,0 +1,85 @@
+using Core
+
+alias PacketCodecResolver = func(SoundFileEncoding)->PacketCodecDesc
+alias PacketCodecBinder = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
+alias PacketRangeDecoder = func(*const SoundFile, u64, u64, SoundPcm16Consumer)->bool fail
+alias PacketOfflinePreparation = func(IPacketCodec, [..] const u8) fail
+
+struct PacketCodecDesc
+{
+    type:               maybe *const Swag.TypeInfoStruct
+    bind:               maybe PacketCodecBinder
+    independentFrames: bool
+    decodeRange:       maybe PacketRangeDecoder
+    prepareOffline:    maybe PacketOfflinePreparation
+}
+
+impl PacketCodecDesc
+{
+    mtd const create(encoding: SoundFileEncoding, allocator: Swag.IAllocator)->IPacketCodec
+    {
+        let type    = unwrap .type
+        let storage = Memory.new(type, allocator)
+        let codec   = cast(*Codec, storage)
+        codec.configure(encoding, .Pcm16, type, allocator)
+        return .bind!(codec, type)
+    }
+}
+
+func describePacketCodec!{T}(independentFrames = false, decodeRange: maybe PacketRangeDecoder = null, prepareOffline: maybe PacketOfflinePreparation = null)->PacketCodecDesc
+{
+    #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
+    #assert(startsWithCodecHeader(#typeof(T)))
+    let bind: PacketCodecBinder = func(codec, _) => Swag.makeInterface(codec, #typeof(T), IPacketCodec)
+    return {#typeof(T), bind, independentFrames, decodeRange, prepareOffline}
+}
+
+// Selects a built-in decoder for indexed audio packets.
+//
+// A selection can be reused across tracks. Each voice or offline decode creates its own codec
+// state when it first reads the packets.
+#[Swag.Opaque]
+public struct PacketDecoder
+{
+    encoding: SoundFileEncoding
+    resolve:  maybe PacketCodecResolver
+}
+
+public impl PacketDecoder
+{
+    // Selects the AAC Low Complexity packet decoder.
+    func aacLc()->PacketDecoder => {.AacLc, ref Aac.packetCodec}
+
+    // Selects the Dolby Digital AC-3 packet decoder.
+    func ac3()->PacketDecoder => {.Ac3, ref Dolby.ac3PacketCodec}
+
+    // Selects the MPEG Layer III packet decoder.
+    func mp3()->PacketDecoder => {.Mp3, ref Mp3.packetCodec}
+}
+
+private func bindRegisteredPacketCodec(codec: *Codec, type: *const Swag.TypeInfoStruct)->IPacketCodec
+    => unwrap Swag.makeInterface(codec, type, IPacketCodec)
+
+func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
+{
+    switch encoding
+    {
+    case .AacLc:  return Aac.packetCodec(encoding)
+    case .Ac3:    return Dolby.ac3PacketCodec(encoding)
+    case .Eac3:   return Dolby.eac3PacketCodec()
+    case .Dts:    return Dts.packetCodec()
+    case .Flac:   return Flac.packetCodec()
+    case .Mp3:    return Mp3.packetCodec(encoding)
+    case .AdpcmMs, .AdpcmIma: return Adpcm.packetCodec()
+    case .Vorbis: return Vorbis.packetCodec()
+    case .Opus:   return Opus.packetCodec()
+    default: break
+    }
+
+    for ref codec in g_PacketCodecs where codec.itf.canDecode(encoding)
+    {
+        return {type: codec.type, bind: ref bindRegisteredPacketCodec}
+    }
+
+    return {}
+}

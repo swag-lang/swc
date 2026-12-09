@@ -1445,7 +1445,4 @@ internal func packetFrameCount(packet: [..] const u8)->u32 fail
     return header.frameSamples
 }
 
-#init
-{
-    registerPacketCodec!{Codec}()
-}
+internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Codec}()

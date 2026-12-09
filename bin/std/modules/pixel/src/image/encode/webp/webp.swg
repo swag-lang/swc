@@ -1,6 +1,7 @@
 //! Format: WebP still-image encoder component.
 //! Supported: VP8L and VP8 from 8-bit RGB, BGR and grayscale with optional alpha.
-//! Not supported: Metadata chunk writing. Animations use [[Pixel.Webp.AnimationWriter]].
+//! Supported metadata: ICC profiles. EXIF and XMP chunk writing remain unsupported.
+//! Animations use [[Pixel.Webp.AnimationWriter]].
 //! Role: This file owns shared RIFF chunk emission, VP8L payloads, and encoder dispatch.
 //
 #global namespace Webp
@@ -8,6 +9,8 @@
 using Core, Core.Errors
 
 const WEBP_ENCODE_MAX_DIMENSION        = 16384
+const WEBP_FOURCC_ICCP                 = 0x50434349_u32
+const WEBP_FEATURE_ICC                 = 0x20_u8
 const WEBP_ENCODE_GREEN_SHORT_SYMBOLS  = 232_u32
 const WEBP_ENCODE_GREEN_LONG_CODE_BASE = 464_u32
 
@@ -551,6 +554,93 @@ impl Encoder
         destination[1] = cast(u8, ((value >> 8) & 0xFF))
         destination[2] = cast(u8, ((value >> 16) & 0xFF))
         destination[3] = cast(u8, (value >> 24))
+    }
+
+    func writeU24(destination: [*] u8, value: u32)
+    {
+        destination[0] = cast(u8, value & 0xFF)
+        destination[1] = cast(u8, (value >> 8) & 0xFF)
+        destination[2] = cast(u8, value >> 16)
+    }
+
+    func findIccMetadata(image: *const Image)->maybe *const ImageMetadata
+    {
+        for index in image.metadata.count
+        {
+            let record = ref image.metadata[index]
+            if record.signature == 0 and record.isTag("ICC") and record.value.count
+            {
+                return cast(*const ImageMetadata, record)
+            }
+        }
+
+        return null
+    }
+
+    func writeVp8xChunk(destination: [*] u8, image: *const Image, flags: u8)
+    {
+        let header = writeRiffChunkHeader(destination, WEBP_FOURCC_VP8X, 10)
+        header[0] = flags
+        let widthMinusOne  = cast(u32, image.width - 1)
+        let heightMinusOne = cast(u32, image.height - 1)
+        writeU24(header + 4, widthMinusOne)
+        writeU24(header + 7, heightMinusOne)
+    }
+
+    func writeIccMetadata(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image,
+                          profile: *const ImageMetadata) fail
+    {
+        let bytes = unwrap encoded.toSlice()
+        Swag.assert(bytes.count >= 20 and readU32(bytes.buffer) == WEBP_FOURCC_RIFF and
+                    readU32(bytes.buffer + 8) == WEBP_FOURCC_WEBP)
+
+        let hasVp8x = readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8X
+        let firstChunkSize = hasVp8x ? riffChunkSize(readU32(bytes.buffer + 16)) : 0_u64
+        if firstChunkSize > bytes.count - 12
+        {
+            fail InvalidFormatError{"WebP encoder produced a truncated extended header"}
+        }
+
+        let profileSize = profile.value.count
+        if profileSize > Swag.U32.Max - 4
+        {
+            fail UnsupportedFormatError{"WebP ICC profile does not fit in RIFF"}
+        }
+
+        let profileChunkSize = riffChunkSize(profileSize)
+        let imageChunkSize   = bytes.count - 12 - firstChunkSize
+        var chunkBytes       = firstChunkSize + imageChunkSize + profileChunkSize
+        if not hasVp8x
+        {
+            chunkBytes += riffChunkSize(10)
+        }
+
+        let output = try reserveRiff(result, chunkBytes)
+        var cursor: [*] u8
+        if hasVp8x
+        {
+            Memory.copy(output, bytes.buffer + 12, firstChunkSize)
+            output[8] |= WEBP_FEATURE_ICC
+            cursor = output + firstChunkSize
+        }
+        else
+        {
+            var flags = WEBP_FEATURE_ICC
+            if readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8L and
+               bytes.count > 24 and (bytes[24] & WEBP_FEATURE_ALPHA) != 0
+            {
+                flags |= WEBP_FEATURE_ALPHA
+            }
+
+            writeVp8xChunk(output, image, flags)
+            cursor = output + riffChunkSize(10)
+        }
+
+        let profileData = writeRiffChunkHeader(cursor, WEBP_FOURCC_ICCP, profileSize)
+        Memory.copy(profileData, profile.value.storage(), profileSize)
+        cursor += profileChunkSize
+        let imageChunks = hasVp8x ? bytes.buffer + 12 + firstChunkSize : bytes.buffer + 12
+        Memory.copy(cursor, imageChunks, imageChunkSize)
     }
 
     func riffChunkSize(payloadSize: u64)->u64 => 8 + payloadSize + (payloadSize & 1)
@@ -3013,47 +3103,56 @@ internal impl IImageEncoder for Encoder
             settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
+        let profile = Encoder.findIccMetadata(ref image)
+        var encoded: ConcatBuffer
+        let output: *ConcatBuffer = profile ? ref encoded : result
         if settings.compression == .Lossy
         {
-            try encodeLossyVp8!{true}(result, ref image, settings.quality)
-            return
+            try encodeLossyVp8!{true}(output, ref image, settings.quality)
         }
-
-        if image.width > WEBP_ENCODE_MAX_DIMENSION or image.height > WEBP_ENCODE_MAX_DIMENSION
+        else
         {
-            fail UnsupportedFormatError{"WebP lossless dimensions cannot exceed 16384 pixels"}
-        }
-
-        if image.pixelFormat != .RGB8 and
-           image.pixelFormat != .BGR8 and
-           image.pixelFormat != .RGBA8 and
-           image.pixelFormat != .BGRA8 and
-           image.pixelFormat != .Gray8 and
-           image.pixelFormat != .GrayAlpha8
-        {
-            fail UnsupportedFormatError{"unsupported pixel format"}
-        }
-
-        let expectedBytes = cast(u64, image.width) * cast(u64, image.height) * image.bytesPerPixel
-        if image.pixels.count < expectedBytes
-        {
-            fail InvalidFormatError{"WebP image pixel buffer ends before its declared dimensions"}
-        }
-
-        var payload = Encoder.encodeLossless(image)
-        if settings.compactLossless and image.width * image.height >= 262_144
-        {
-            if image.pixelFormat == .RGB8
+            if image.width > WEBP_ENCODE_MAX_DIMENSION or image.height > WEBP_ENCODE_MAX_DIMENSION
             {
-                Encoder.tryEncodeCompactLossless!{false}(image, payload.count, ref payload)
+                fail UnsupportedFormatError{"WebP lossless dimensions cannot exceed 16384 pixels"}
             }
-            else if image.pixelFormat == .BGR8
+
+            if image.pixelFormat != .RGB8 and
+               image.pixelFormat != .BGR8 and
+               image.pixelFormat != .RGBA8 and
+               image.pixelFormat != .BGRA8 and
+               image.pixelFormat != .Gray8 and
+               image.pixelFormat != .GrayAlpha8
             {
-                Encoder.tryEncodeCompactLossless!{true}(image, payload.count, ref payload)
+                fail UnsupportedFormatError{"unsupported pixel format"}
             }
+
+            let expectedBytes = cast(u64, image.width) * cast(u64, image.height) * image.bytesPerPixel
+            if image.pixels.count < expectedBytes
+            {
+                fail InvalidFormatError{"WebP image pixel buffer ends before its declared dimensions"}
+            }
+
+            var payload = Encoder.encodeLossless(image)
+            if settings.compactLossless and image.width * image.height >= 262_144
+            {
+                if image.pixelFormat == .RGB8
+                {
+                    Encoder.tryEncodeCompactLossless!{false}(image, payload.count, ref payload)
+                }
+                else if image.pixelFormat == .BGR8
+                {
+                    Encoder.tryEncodeCompactLossless!{true}(image, payload.count, ref payload)
+                }
+            }
+
+            let destination = try Encoder.reserveRiffChunk(output, WEBP_FOURCC_VP8L, payload.count)
+            Memory.copy(destination, payload.storage(), payload.count)
         }
 
-        let destination = try Encoder.reserveRiffChunk(result, WEBP_FOURCC_VP8L, payload.count)
-        Memory.copy(destination, payload.storage(), payload.count)
+        if profile
+        {
+            try Encoder.writeIccMetadata(result, ref encoded, ref image, profile)
+        }
     }
 }

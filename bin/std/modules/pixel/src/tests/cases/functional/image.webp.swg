@@ -502,6 +502,84 @@ func assertEncodedWebpRoundtrip(source: Image)
     Swag.require(Image.canSave("image.webp"))
 }
 
+// WebP preserves ICC profiles in VP8L and VP8 containers with and without alpha.
+#test
+{
+    let profile = expect File.readAllBytes(getTestDataPath("libjxl-rgb8-icc.icc"))
+    for withAlpha in [false, true]
+    {
+        var image = Image.create(13, 9, withAlpha ? .RGBA8 : .RGB8)
+        for y in image.height
+        {
+            for x in image.width
+            {
+                let offset = cast(u64, (y * image.width + x) * image.bytesPerPixel)
+                image.pixels[offset] = cast(u8, (x * 19 + y * 7) & 255)
+                image.pixels[offset + 1] = cast(u8, (x * 3 + y * 23) & 255)
+                image.pixels[offset + 2] = cast(u8, (x * 31 + y * 11) & 255)
+                if withAlpha
+                {
+                    image.pixels[offset + 3] = cast(u8, (x * 13 + y * 17) & 255)
+                }
+            }
+        }
+
+        var metadata = ImageMetadata{signature: 0}
+        metadata.tag.add('I')
+        metadata.tag.add('C')
+        metadata.tag.add('C')
+        metadata.value.add(profile.toSlice())
+        image.metadata.add(#move metadata)
+
+        for lossy in [false, true]
+        {
+            var settings: Webp.EncodeOptions
+            if lossy
+            {
+                settings.compression = .Lossy
+                settings.quality = 80
+            }
+
+            let encoded = expect image.encodeToBytes("profile.webp", settings)
+            Swag.require(encoded.count > 38 and
+                         encoded[12] == 'V' and encoded[13] == 'P' and encoded[14] == '8' and encoded[15] == 'X' and
+                         encoded[30] == 'I' and encoded[31] == 'C' and encoded[32] == 'C' and encoded[33] == 'P')
+            Swag.require((encoded[20] & 0x20) != 0 and ((encoded[20] & 0x10) != 0) == withAlpha)
+            let decoded = expect Image.decode("profile.webp", encoded.toSlice())
+            Swag.require(decoded.width == image.width and decoded.height == image.height and
+                         decoded.metadata.count == 1 and decoded.metadata[0].isTag("ICC") and
+                         Slice.equals(decoded.metadata[0].value.toSlice(), profile.toSlice()))
+            if not lossy
+            {
+                for y in image.height
+                {
+                    for x in image.width
+                    {
+                        Swag.require(decoded.pixelColor(x, y) == image.pixelColor(x, y))
+                    }
+                }
+            }
+        }
+    }
+
+    var oddProfile: ConcatBuffer
+    oddProfile.addBytes(profile.toSlice())
+    let oddByte = oddProfile.reserveInPlace(1)
+    oddByte[0] = 0
+    var oddImage = Image.create(2, 2, .RGB8)
+    var oddMetadata = ImageMetadata{signature: 0}
+    oddMetadata.tag.add('I')
+    oddMetadata.tag.add('C')
+    oddMetadata.tag.add('C')
+    oddMetadata.value.add(oddProfile.toSlice())
+    oddImage.metadata.add(#move oddMetadata)
+    let oddEncoded = expect oddImage.encodeToBytes("odd-profile.webp")
+    Swag.require((oddEncoded[34] & 1) != 0)
+    let oddDecoded = expect Image.decode("odd-profile.webp", oddEncoded.toSlice())
+    Swag.require(oddDecoded.metadata.count == 1 and
+                 Slice.equals(oddDecoded.metadata[0].value.toSlice(), oddProfile.toSlice()))
+}
+
 // The encoder rejects source samples wider than eight bits.
 #test
 {

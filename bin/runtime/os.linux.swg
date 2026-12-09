@@ -119,7 +119,9 @@ func __hostThreadStorageFree(id: u64)
 
 func __hostThreadStorageGet(id: u64)->maybe *void => id ? __LinuxRT.pthread_getspecific(cast(u32, (id - 1))) : null
 func __hostThreadStorageSet(id: u64, value: maybe *void)->bool => id != 0 and __LinuxRT.pthread_setspecific(cast(u32, (id - 1)), value) == 0
-func __hostCurrentThreadId()->u64 => cast(u64, __LinuxRT.gettid())
+// A thread descriptor address names the thread for as long as it runs. Unlike gettid, which is a
+// system call on every call, it is one call that reads the thread pointer.
+func __hostCurrentThreadId()->u64 => __LinuxRT.pthread_self()
 
 func __hostMonotonicTicks()->u64
 {

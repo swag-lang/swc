@@ -512,6 +512,15 @@ is the current scorecard.
   (the hot checks are not dominated by another). Counting the slow calls that remain: about
   25,000 in all, nearly all from the `Swag.memcpy` of `memory.swg:15`, against 16 million before
   the block filter.
+- Registration cost: on `bin/examples/modules/aoc2017` in `release-safe` the run is dominated by
+  about 20 million `__valueBorrowEnter` calls of 16-byte string and slice descriptors (3.9 s
+  against 0.12 s in `release`). A micro-benchmark of a non-inlined call taking a runtime slice by
+  value costs 153 ns in `release-safe` (the same call with static data, or with nothing to
+  register, 1 ns). `gettid()` was 98 ns of it: on Linux it is a system call each time, and
+  `__valueBorrowEnter` asked for the thread id on every registration. `__hostCurrentThreadId` now
+  returns the thread descriptor address (`pthread_self`), which reads the thread pointer: the
+  call falls to 52 ns and `aoc2017` to 1.5 s. What remains per registration is about five locked
+  instructions (sequence counter, shard lock, block counters) and the shard lock list.
 - Existing fact: `Swag.ReadOnly` already promises that a call writes no memory visible to its
   caller, which is the fact a value argument needs, so no attribute is added. Infer it from the
   function summaries the compiler computes, let a call to a function that has it register

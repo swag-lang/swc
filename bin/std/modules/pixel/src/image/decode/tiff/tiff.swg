@@ -1,5 +1,5 @@
 //! Format: Tagged Image File Format (TIFF) decoder component.
-//! Supported: 8-bit chunky grayscale, palette, RGB, and RGBA strips using no compression, PackBits, or LZW with predictors.
+//! Supported: 8-bit chunky grayscale, grayscale-alpha, palette, RGB, and RGBA strips using no compression, PackBits, or LZW with predictors.
 //! Not supported: Planar samples, tiled images, JPEG/Deflate compression, and sample depths other than 8-bit.
 //! Role: This file owns IFD and strip parsing, sample expansion, and top-level decoding.
 //
@@ -317,6 +317,20 @@ private func expandGrayRow(source: [*] const u8, destination: [*] u8, count: u64
     }
 }
 
+private func expandGrayAlphaRow(source: [*] const u8, destination: [*] u8, count: u64, grayMask: u8)
+{
+    var offset = 0_u64
+    while offset < count
+    {
+        let gray   = source[offset * 2] ^ grayMask
+        let alpha  = source[offset * 2 + 1]
+        let target = destination + offset * 4
+        target[0], target[1], target[2] = gray
+        target[3] = alpha
+        offset += 1
+    }
+}
+
 private func expandPaletteRow(source: [*] const u8, destination: [*] u8, count: u64, palette: [..] const u32) fail
 {
     if palette.count < 256
@@ -405,7 +419,11 @@ private impl StripReader
             if region.step == 1
             {
                 let span = source + cast(u64, region.x) * .samples
-                if .samples != 1
+                if .samples == 2
+                {
+                    expandGrayAlphaRow(span, target, cast(u64, width), grayMask)
+                }
+                else if .samples != 1
                 {
                     Memory.copy(target, span, cast(u64, width) * .samples)
                 }
@@ -424,7 +442,12 @@ private impl StripReader
             for x in width
             {
                 let sample = source + cast(u64, region.sampleX(x)) * .samples
-                if .samples != 1
+                if .samples == 2
+                {
+                    expandGrayAlphaRow(sample, target, 1, grayMask)
+                    target += 4
+                }
+                else if .samples != 1
                 {
                     Memory.copy(target, sample, .samples)
                     target += .samples
@@ -471,7 +494,7 @@ private impl StripReader
             }
 
             // True-color PackBits can write directly to the bottom-up output rows.
-            if .compression == COMPRESSION_PACKBITS and samples != 1 and .predictor == 1
+            if .compression == COMPRESSION_PACKBITS and samples != 1 and samples != 2 and .predictor == 1
             {
                 let firstRow = .destination + cast(u64, .height - rowStart - 1) * .rowStride
                 try unpackBits(firstRow, stripBytes, srcPtr, srcPtr + srcCount, rowBytes)
@@ -480,7 +503,7 @@ private impl StripReader
             }
 
             var strip = srcPtr
-            if .compression != COMPRESSION_NONE or (.predictor == 2 and palette)
+            if .compression != COMPRESSION_NONE or (.predictor == 2 and (palette or samples == 2))
             {
                 decoded.reserve(stripBytes)
                 let scratch = decoded.storage()
@@ -507,7 +530,19 @@ private impl StripReader
                 let source = strip + offset
                 let dstY   = .height - rowStart - y - 1
                 var dst    = .destination + cast(u64, dstY) * .rowStride
-                if samples != 1
+                if samples == 2
+                {
+                    var decodedSource = source
+                    if .predictor == 2
+                    {
+                        let row = decoded.storage() + offset
+                        PackedPixel.restoreHorizontalDeltas(row, row, rowBytes, cast(u64, samples))
+                        decodedSource = row
+                    }
+
+                    expandGrayAlphaRow(decodedSource, dst, cast(u64, .width), grayMask)
+                }
+                else if samples != 1
                 {
                     if .predictor == 2
                     {
@@ -646,7 +681,7 @@ impl Decoder
             fail UnsupportedFormatError{"unsupported predictor"}
         }
 
-        if samples != 1 and samples != 3 and samples != 4
+        if samples != 1 and samples != 2 and samples != 3 and samples != 4
         {
             fail UnsupportedFormatError{"unsupported samples per pixel"}
         }
@@ -689,6 +724,15 @@ impl Decoder
             // single channel and is tagged BGR8 like the other decoders.
             pf = photometric == PHOTO_PALETTE ? PixelFormat.RGB8 : PixelFormat.BGR8
         }
+        else if samples == 2
+        {
+            if photometric != PHOTO_WHITE_IS_ZERO and photometric != PHOTO_BLACK_IS_ZERO
+            {
+                fail UnsupportedFormatError{"unsupported photometric for grayscale-alpha image"}
+            }
+
+            pf = .RGBA8
+        }
         else if samples == 3
         {
             if photometric != PHOTO_RGB
@@ -709,7 +753,7 @@ impl Decoder
         }
 
         var alphaMode = AlphaMode.Straight
-        if samples == 4
+        if samples == 2 or samples == 4
         {
             let extraSamples = ifd.find(TAG_EXTRA_SAMPLES)
             if extraSamples

@@ -1097,7 +1097,7 @@ impl LibraryView
         }
         else
         {
-            var image = catch Image.load(it.fi.fullName) orelse {}
+            var image = catch CaptureImages.load(it.fi.fullName) orelse {}
             var haar: ImageStatistics.HaarFeatures
             var width, height: s32
             if image.isValid()

@@ -44,9 +44,10 @@ renderer.end()
 let image = cpu.surfaceImage()
 ```
 
-The filename extension selects the encoder when loading or saving. Operations
-that can reject malformed data, fail to access a file, or fail in a backend use
-Swag's normal `fail` mechanism.
+The image content selects a decoder when possible, with the filename extension as a
+hint and fallback for formats without a distinctive signature. The filename
+extension selects the encoder when saving. Operations that can reject malformed
+data, fail to access a file, or fail in a backend use Swag's normal `fail` mechanism.
 */
 
 #import("core")

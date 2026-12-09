@@ -37,11 +37,26 @@ impl IconAtlas
     // and invalidates previous image borrows.
     mtd setup(source: string) fail
     {
+        var drawing = try Svg.Drawing.parse(source)
+        .setDrawing(#move drawing)
+    }
+
+    // Loads a vector-only icon sheet. See [[Gui.IconAtlas.setup]] for the grid and lifetime.
+    //
+    // A visible raster image reference fails without loading it.
+    mtd setupVector(source: string) fail
+    {
+        var drawing = try Svg.Drawing.parseVector(source)
+        .setDrawing(#move drawing)
+    }
+
+    private mtd setDrawing(drawing: #move Svg.Drawing)
+    {
         Sync.scopedLock(ref .lock)
         .clearRasters()
         .embedded      = false
         .pendingSource = null
-        .drawing       = try Svg.Drawing.parse(source)
+        .drawing       = #move drawing
     }
 
     // Supplies a precomputed sheet for `cell` device pixels per glyph.
@@ -147,7 +162,7 @@ impl IconAtlas
     {
         if let source = .pendingSource
         {
-            .drawing       = expect Svg.Drawing.parse(source)
+            .drawing       = expect Svg.Drawing.parseVector(source)
             .pendingSource = null
         }
     }

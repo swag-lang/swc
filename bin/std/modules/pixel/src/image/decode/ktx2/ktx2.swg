@@ -1,6 +1,7 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
 //!            BC1 through BC5 and BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
+//!            Original BC1/BC2/BC3 extraction supports uncompressed levels, BC1 RGB/RGBA variants, sRGB format labels, and DFD alpha association metadata.
 //! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
@@ -110,8 +111,16 @@ func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
 
 impl Decoder
 {
-    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0)->Image fail
+    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0,
+                    compressedTarget: maybe *CompressedTextureSource = null,
+                    compressedReady: maybe *bool = null,
+                    compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
     {
+        if compressedReady
+        {
+            deref compressedReady = false
+        }
+
         if buffer.count < HeaderSize + 24
         {
             fail InvalidFormatError{"KTX2 header and level index are truncated"}
@@ -305,6 +314,38 @@ impl Decoder
             fail UnsupportedFormatError{"KTX2 level exceeds the decoded byte limit"}
         }
 
+        if compressedTarget and compressedReady and compressedFrame
+        {
+            if (blocks == .BC1 or blocks == .BC2 or blocks == .BC3) and compression == 0
+            {
+                if levelLength != rawLength
+                {
+                    fail InvalidFormatError{"uncompressed KTX2 level sizes disagree"}
+                }
+
+                let imageOffset = imageIndex * oneImageLength
+                let level       = buffer[levelOffset until levelOffset + levelLength]
+                var compressedFormat: CompressedTextureFormat
+                switch #complete blocks
+                {
+                case .None: unreachable
+                case .BC1:  compressedFormat = .BC1
+                case .BC2:  compressedFormat = .BC2
+                case .BC3:  compressedFormat = .BC3
+                case .BC4, .BC5, .BC7: return result
+                }
+
+                let isSrgb = vkFormat == 132 or vkFormat == 134 or vkFormat == 136 or vkFormat == 138
+                let hasAlpha = blocks != .BC1 or vkFormat == 133 or vkFormat == 134
+                try (deref compressedTarget).initialize(compressedFormat, deref compressedFrame, isSrgb, hasAlpha,
+                                                        alphaMode, sourceTopDown,
+                                                        level[imageOffset until imageOffset + oneImageLength])
+                deref compressedReady = true
+            }
+
+            return result
+        }
+
         if not options.decodePixels
         {
             return result
@@ -406,5 +447,21 @@ impl IImageSetDecoder for Decoder
         let faces  = readU32(buffer.buffer + 36)
         let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
         return try .decodeImage(buffer, options, frame.level, (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice)
+    }
+}
+
+impl IImageCompressedTextureDecoder for Decoder
+{
+    mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8,
+                            _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+    {
+        let faces  = readU32(buffer.buffer + 36)
+        let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
+        let image  = (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice
+        var available: bool
+        discard try .decodeImage(buffer, options, frame.level, image,
+                                 compressedTarget: target, compressedReady: ref available,
+                                 compressedFrame: ref frame)
+        return available
     }
 }

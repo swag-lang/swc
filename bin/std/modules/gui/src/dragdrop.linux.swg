@@ -366,7 +366,7 @@ namespace LinuxDrag
                 }
                 else if format == png
                 {
-                    target.data.setImage("drag.png", value.bytes.toSlice())
+                    target.data.setImage("drag.png", value.bytes.toSlice(), func(_: string, bytes: [..] const u8)->Pixel.Image fail => try Pixel.Png.decode(bytes))
                 }
                 else if Utf8.isValid(value.bytes.toSlice())
                 {

@@ -56,8 +56,12 @@ ships; history lives in Git, not here.
 - Evidence: BC1 through BC5 and BC7 are decoded to RGBA8; KTX2 BasisLZ, ETC, ASTC, and BC6H
   are unsupported; `IRenderer.addImage` accepts decoded `Image` or a planar `YuvPlanarView` (4:2:0 or 4:4:4). KTX2 is designed for
   per-level streaming and Basis Universal transcoding to a GPU-native block format.
-- Next: add compressed-format capability queries and texture upload from std.pixel.image.041, then
-  choose native block families and a Basis Universal transcoder from the target matrix.
+- Evidence: `CompressedTextureSource.upload` offers a CPU decode fallback, while the OpenGL renderer
+  uploads linear straight-alpha BC1/BC2/BC3 (DXT1/DXT3/DXT5) blocks directly when S3TC is available. Unsupported color,
+  alpha, orientation, and backend combinations take the decoded-image path. DDS DXT1/DXT3/DXT5 and
+  non-supercompressed KTX2 BC1/BC2/BC3 are currently exposed by `ImageReader.readCompressedTexture`.
+- Next: add runtime coverage for direct and fallback uploads, then expand the source and renderer
+  contract to additional block formats and choose a Basis Universal transcoder from the target matrix.
 - Done when: a KTX2 Basis or supported native-block fixture uploads without an RGBA expansion,
   chooses a supported target deterministically, preserves mip levels, and has an explicit CPU
   fallback.
@@ -96,8 +100,24 @@ ships; history lives in Git, not here.
 - Evidence: an external manuscript gallery embeds JPEG photographs in roughly 1 MiB SVGs.
   Preparing two such drawings takes roughly 1–2 seconds each in devmode even for a 280-pixel
   thumbnail; `Svg.Parser.loadImage` always decodes the photograph at its full resolution.
-- Next: profile the embedded JPEG decode separately from SVG parsing. Evaluate native JPEG
-  reduction, independently compressed TIFF storage, and tiled OpenEXR against the region contract.
+- Evidence: `Jpg.decodePreview` exposes a filtered whole-image JPEG preview at quarter or eighth
+  linear scale and reports unsupported scan layouts through `fail`. `ImageReader.readPreview`
+  requests a no-upscale maximum side, reports native reduction or full-decode fallback, and preserves
+  `readRegion`'s centre-point sampling contract. JPEG provides native previews for supported
+  sequential scan layouts; other codecs and unsupported JPEG layouts use the full-decode resize path.
+- Evidence: still lossy VP8 WebP now emits native quarter or eighth previews while decoding its
+  YUV rows; animation and VP8L continue through the full-decode fallback.
+- Evidence: VP8L reconstructs LZ77-dependent pixels and reverses predictor/color-indexing transforms
+  only after decoding the full raster, so sampling its output would not reduce decode work or peak
+  memory. Keep it reported as `FullDecodeFallback` unless the decoder gains an incremental transform path.
+- Evidence: static PNG now samples noninterlaced 8-bit, non-palette images without `tRNS` into a
+  reduced output while retaining only one reconstructed row. It still inflates the complete zlib
+  scanline stream; APNG, Adam7, palette, `tRNS`, and other sample depths use the normal fallback.
+- Evidence: `Svg.ParseOptions.rasterPreviewMaxSide` opts SVG raster placements into
+  `ImageReader.readPreview`; zero keeps full-resolution loading. Larger later rasterization scales
+  the bounded preview up, and unsupported codecs still decode fully before resizing.
+- Next: add native preview capabilities for other codecs, profile the embedded JPEG decode separately
+  from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.
@@ -434,8 +454,11 @@ ships; history lives in Git, not here.
   slices; array, cube, volume, and zlib-KTX2 fixtures cover independent reads. Its public read still
   returns decoded pixels. The original compressed block format and payload cannot be obtained for
   one indexed subresource without reparsing the container outside the reader.
-- Next: expose a texture subresource's encoded format, dimensions, color metadata, and block bytes
-  with an explicit lifetime contract, reusing the existing index.
+- Evidence: `ImageReader.readCompressedTexture` now returns owned BC3 blocks with dimensions,
+  mip/layer/face/slice coordinates, sRGB and alpha metadata. DDS DXT1/DXT3/DXT5 and uncompressed KTX2 BC1/BC2/BC3
+  use the existing frame index; zlib/supercompressed KTX2 remains on the decoded path.
+- Next: extend the compressed payload path to further supported native block formats while keeping
+  ownership and decode fallback explicit.
 - Done when: a caller can retain or borrow a selected subresource's original block payload
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066
@@ -524,22 +547,32 @@ ships; history lives in Git, not here.
 - Evidence: clipping supplies binary geometry coverage, but SVG masks require a rendered alpha or
   luminance image. `Layer` and `DstIn` provide most of the composition path, yet no resolve turns
   mask luminance into the alpha consumed by `DstIn`.
-- Next: land `mask-type="alpha"` over layer alpha first, then add luminance-to-alpha resolve and
-  parse `mask`, `maskUnits`, and `maskContentUnits`.
+- Evidence: `Svg.Drawing.items` is a flat paint-order list and `DrawingItem` carries a per-item clip,
+  but no grouped item range. Applying a mask to a group therefore needs an explicit paint-range
+  representation and off-screen group composition; attaching a clip to each child would lose
+  alpha coverage and group compositing semantics.
+- Evidence: the parser now retains nested group paint ranges with their first item, item count, and
+  parent group. The existing flattened paint order and current rendering behavior are unchanged.
+- Next: retain renderable paint-order ranges for mask definitions, parse `mask-type="alpha"` and
+  a mask reference on groups, and apply `DstIn` once to each flattened group. Keep the off-screen
+  target bounded to the current raster tile, add a reference-cycle guard, and define the initial
+  supported mask children and coordinate unit explicitly. Add luminance resolve and
+  `maskUnits`/`maskContentUnits` after alpha masks work.
 - Done when: alpha and luminance masks honor their coordinate systems, black hides, white
   reveals, gradients fade continuously, unresolved references leave content unmasked, and both
   renderers agree.
 - Related: std.pixel.image.008, std.pixel.018
 
-### std.pixel.image.019 — Embedded ICC profiles are preserved but not interpreted
+### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
-- Evidence: PNG `iCCP` and JPEG application records can survive as opaque metadata.
-  Nikon TIFF RAW previews now interpret bounded RGB-to-XYZ matrix profiles with simple
-  v2 or v4 gamma curves and convert them to sRGB. The FileSamples D3 conversion
-  takes 0.41 ms for the 212 × 320 preview. Its RGB channels differ by at most
-  one code from LittleCMS, with a mean absolute difference of 0.027 out of 255.
-- Next: choose the supported matrix/TRC and LUT profile classes, define invalid-profile behavior,
-  and integrate conversion with the std.pixel.001 color-space object.
+- Evidence: `Image.convertIccToSrgb` interprets v2/v4 RGB matrix profiles with simple power
+  curves and D50 grayscale profiles with a simple power curve. It accepts direct ICC metadata and
+  reassembles ordered JPEG APP2 segments; conversion is opt-in and removes the consumed profile.
+  The shared parser also handles rendered TIFF RAW previews. Lookup-table profiles, sampled curves,
+  non-D50 gray profiles, automatic decode-time conversion, and destinations other than sRGB remain
+  unsupported.
+- Next: add sampled and parametric tone curves and a bounded LUT transform, then define how decoded
+  ICC data attaches to the module's color-space contract without making conversion implicit.
 - Done when: embedded sRGB, Display P3, grayscale, and one LUT-profile fixture convert to a
   declared destination with reference tolerances, while unsupported profiles are reported without
   discarding their bytes.

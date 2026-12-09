@@ -251,7 +251,7 @@ private impl TimelineVideoDecoder
                     reader.close()
                 }
 
-                deref reader = try Video.Reader.open(readerPath.toString(), pictureOnly: true)
+                deref reader = try Video.Mp4.openReader(readerPath.toString(), pictureOnly: true)
             }
 
             try reader.decodeFramePlanesInto(ref .slots[slot].planes, index)

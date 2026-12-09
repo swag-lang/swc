@@ -105,7 +105,7 @@ impl Library
         let files = try Directory.enumerateFiles(folder)
         let state = getStatePath()
         for fi in files where not Path.equals(fi.fullName, state) and
-                              (Capture.isFileName(fi.fullName) or Image.canLoad(fi.fullName))
+                              (Capture.isFileName(fi.fullName) or CaptureImages.canLoad(fi.fullName))
         {
             result.add(fi)
         }

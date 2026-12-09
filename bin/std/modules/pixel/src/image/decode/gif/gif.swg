@@ -70,7 +70,7 @@ public impl Decoder
     // The decoder owns a copy of `buffer`; the caller may release its input after this call.
     mtd open(buffer: [..] const u8) fail
     {
-        var reader = try ImageReader.decode("image.gif", buffer)
+        var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
         Swag.drop(me, 1)
         Swag.init(me, 1)
         .reader = #move reader
@@ -160,7 +160,7 @@ public impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        var reader = try ImageReader.decode("image.gif", buffer, options)
+        var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, options)
         let frame  = reader.info.frames[0]
 
         // An opaque still covering its canvas can retain the decoded RGB pixels directly.

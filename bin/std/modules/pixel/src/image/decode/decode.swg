@@ -1,5 +1,5 @@
 //! Format: Image decoder registry.
-//! Supported: Extension-selected registration and dispatch for every built-in and user-registered image decoder.
+//! Supported: Signature and extension-hint dispatch for every built-in and user-registered image decoder.
 //! Not supported: This file does not parse a concrete image format.
 //! Role: This file owns format-neutral decoder registration and dispatch.
 //
@@ -8,9 +8,173 @@ using Swag, Core, Core.Errors
 // One registered decoder: the format it reads, and the type that reads it.
 struct ImageDecoder
 {
-    format:         ImageFormat
-    type:           *const TypeInfoStruct
-    checksGeometry: bool
+    format:            ImageFormat
+    type:              *const TypeInfoStruct
+    checksGeometry:    bool
+    hasSignatureProbe: bool
+}
+
+// Lets a decoder with a distinctive header participate in content-based selection.
+//
+// This interface is optional and does not change the [[Pixel.IImageDecoder]] contract.
+// Implementations inspect a bounded prefix, allocate no storage, and return true only
+// when the complete signature identifies their format.
+public interface IImageSignatureProbe
+{
+    // Reports whether `bytes` begins with this decoder's format signature.
+    mtd matchesSignature(bytes: [..] const u8)->bool
+}
+
+private struct ImageSignaturePattern
+{
+    offset:     u32
+    length:     u8
+    value:      u64
+    tailOffset: u32
+    tailLength: u8
+    tailValue:  u64
+}
+
+private struct ImageSignature
+{
+    type:    *const TypeInfoStruct
+    pattern: ImageSignaturePattern
+}
+
+private const BuiltinImageSignatures = [
+    ImageSignature{#typeof(Bmp.Decoder), {0, 2, 0x424D, 0, 0, 0}},
+    ImageSignature{#typeof(Jpg.Decoder), {0, 3, 0xFFD8FF, 0, 0, 0}},
+    ImageSignature{#typeof(Png.Decoder), {0, 8, 0x89504E470D0A1A0A, 0, 0, 0}},
+    ImageSignature{#typeof(Gif.SetDecoder), {0, 6, 0x474946383761, 0, 0, 0}},
+    ImageSignature{#typeof(Gif.SetDecoder), {0, 6, 0x474946383961, 0, 0, 0}},
+    ImageSignature{#typeof(Tiff.Decoder), {0, 4, 0x49492A00, 0, 0, 0}},
+    ImageSignature{#typeof(Tiff.Decoder), {0, 4, 0x4D4D002A, 0, 0, 0}},
+    ImageSignature{#typeof(Webp.Decoder), {0, 4, 0x52494646, 8, 4, 0x57454250}},
+    ImageSignature{#typeof(Qoi.Decoder), {0, 4, 0x716F6966, 0, 0, 0}},
+    ImageSignature{#typeof(Sgi.Decoder), {0, 2, 0x01DA, 0, 0, 0}},
+    ImageSignature{#typeof(Sgi.Decoder), {0, 2, 0xDA01, 0, 0, 0}},
+    ImageSignature{#typeof(Fits.Decoder), {0, 8, 0x53494D504C452020, 8, 1, 0x3D}},
+    ImageSignature{#typeof(Jp2.Decoder), {0, 8, 0x0000000C6A502020, 8, 4, 0x0D0A870A}},
+    ImageSignature{#typeof(Jp2.Decoder), {0, 4, 0xFF4FFF51, 0, 0, 0}},
+    ImageSignature{#typeof(Jxl.Decoder), {0, 2, 0xFF0A, 0, 0, 0}},
+    ImageSignature{#typeof(Jxl.Decoder), {0, 8, 0x0000000C4A584C20, 8, 4, 0x0D0A870A}},
+    ImageSignature{#typeof(Xcf.Decoder), {0, 8, 0x67696D7020786366, 8, 1, 0x20}},
+    ImageSignature{#typeof(Psd.Decoder), {0, 4, 0x38425053, 0, 0, 0}},
+    ImageSignature{#typeof(Dds.Decoder), {0, 4, 0x44445320, 0, 0, 0}},
+    ImageSignature{#typeof(Ktx2.Decoder), {0, 8, 0xAB4B5458203230BB, 0, 0, 0}},
+    ImageSignature{#typeof(Exr.Decoder), {0, 4, 0x762F3101, 0, 0, 0}},
+    ImageSignature{#typeof(Dpx.Decoder), {0, 4, 0x53445058, 0, 0, 0}},
+    ImageSignature{#typeof(Dpx.Decoder), {0, 4, 0x58504453, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5031, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5032, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5033, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5034, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5035, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5036, 0, 0, 0}},
+    ImageSignature{#typeof(Pnm.Decoder), {0, 2, 0x5037, 0, 0, 0}},
+    ImageSignature{#typeof(Hdr.Decoder), {0, 8, 0x233F52414449414E, 8, 2, 0x4345}},
+    ImageSignature{#typeof(Hdr.Decoder), {0, 6, 0x233F52474245, 0, 0, 0}},
+    ImageSignature{#typeof(Ras.Decoder), {0, 4, 0x59A66A95, 0, 0, 0}},
+    ImageSignature{#typeof(Ras.Decoder), {0, 4, 0x956AA659, 0, 0, 0}},
+    ImageSignature{#typeof(Wpg.Decoder), {0, 4, 0xFF575043, 0, 0, 0}},
+    ImageSignature{#typeof(Sfw.Decoder), {0, 6, 0x534657393441, 0, 0, 0}}]
+
+private func readSignatureValue(bytes: [..] const u8, offset: u32, length: u8)->u64
+{
+    var value: u64
+    for index in length
+    {
+        value = (value << 8) | bytes[offset + cast(u32, index)]
+    }
+
+    return value
+}
+
+private func matchesSignature(bytes: [..] const u8, signature: ImageSignaturePattern)->bool
+{
+    if bytes.count < cast(u64, signature.offset) + signature.length
+    {
+        return false
+    }
+
+    if readSignatureValue(bytes, signature.offset, signature.length) != signature.value
+    {
+        return false
+    }
+
+    if not signature.tailLength
+    {
+        return true
+    }
+
+    if bytes.count < cast(u64, signature.tailOffset) + signature.tailLength
+    {
+        return false
+    }
+
+    return readSignatureValue(bytes, signature.tailOffset, signature.tailLength) == signature.tailValue
+}
+
+#[Swag.Compiler]
+private func builtinSignatureCount!{T}()->u64
+{
+    var result: u64
+    for signature in BuiltinImageSignatures where signature.type == #typeof(T)
+    {
+        result += 1
+    }
+
+    return result
+}
+
+#[Swag.Compiler]
+private func builtinSignatures!{T, Count: u64}()->[Count] ImageSignaturePattern
+{
+    var result: #returntype
+    var index:  u64
+    for signature in BuiltinImageSignatures where signature.type == #typeof(T)
+    {
+        result[index] = signature.pattern
+        index         += 1
+    }
+
+    return result
+}
+
+internal func matchesBuiltinSignature!{T}(bytes: [..] const u8)->bool
+{
+    const Count = #run builtinSignatureCount!{T}()
+    #static if Count != 0
+    {
+        const Signatures = #run builtinSignatures!{T, Count}()
+        for signature in Signatures where matchesSignature(bytes, signature)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func hasSignatureProbe(type: *const TypeInfoStruct)->bool
+{
+    let interfaceType: typeinfo = IImageSignatureProbe
+    for implemented in type.interfaces
+    {
+        if implemented.pointedType
+        {
+            if implemented.pointedType.crc == interfaceType.crc
+            {
+                return true
+            }
+        }
+        else if implemented.name == interfaceType.fullname
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Controls which parts of an encoded image are materialized.
@@ -26,6 +190,12 @@ public struct DecodeOptions
         maxPixels:       u64 = 134217728     // Maximum pixels in one decoded image or animation canvas; zero removes the limit.
         maxDecodedBytes: u64 = 536870912     // Maximum bytes in one decoded pixel buffer; zero removes the limit.
         maxInputBytes:   u64 = 536870912     // Maximum encoded bytes accepted by an image reader; zero removes the limit.
+
+        // Caps estimated live storage retained by [[Pixel.ImageReader]].
+        //
+        // The estimate includes encoded input, the public frame index, the decoder value, and active animation buffers.
+        // Decoder-private indexes and scratch storage are not included. Set this to zero to remove the aggregate limit.
+        maxRetainedBytes: u64 = 1073741824
 
         keepJpegGrayscale  = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
         keepJpegRgbSamples = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
@@ -79,9 +249,30 @@ impl DecodeOptions
             fail UnsupportedFormatError{"image set exceeds the frame limit"}
         }
     }
+
+    // Checks whether retained storage plus a pending allocation fits this decode option's total budget.
+    //
+    // Pass estimates in bytes. Zero for [[Pixel.DecodeOptions.maxRetainedBytes]] removes the limit.
+    public mtd const checkRetainedBytes(retainedBytes, additionalBytes: u64) fail
+    {
+        if not .maxRetainedBytes
+        {
+            return
+        }
+
+        if retainedBytes > .maxRetainedBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        if additionalBytes > .maxRetainedBytes - retainedBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+    }
 }
 
-// Defines a decoder selected by filename extension and applied to encoded bytes.
+// Defines a registered image decoder for encoded bytes.
 public interface IImageDecoder
 {
     // Describes the format this decoder reads.
@@ -101,7 +292,7 @@ public interface IImageDecoder
 // Read the format directly at compile time. Building an interface table here would
 // also need the codec's methods, which can call back into the registry.
 #[Swag.Compiler]
-private func builtinDecoderFormat!{T}()->ImageFormat
+internal func builtinDecoderFormat!{T}()->ImageFormat
 {
     var codec: T
     return codec.IImageDecoder.format()
@@ -109,7 +300,7 @@ private func builtinDecoderFormat!{T}()->ImageFormat
 
 #[Swag.Macro]
 private func builtinDecoder!{T}()->ImageDecoder =>
-    {#run builtinDecoderFormat!{T}(), #typeof(T), true}
+{#run builtinDecoderFormat!{T}(), #typeof(T), true, false}
 
 private const BuiltinDecoders = [
     builtinDecoder!{Bmp.Decoder}(),
@@ -149,8 +340,17 @@ private const BuiltinDecoders = [
     builtinDecoder!{Dds.Decoder}(),
     builtinDecoder!{Ktx2.Decoder}(),
     builtinDecoder!{Exr.Decoder}(),
-    builtinDecoder!{Raw.Decoder}(),
-]
+    builtinDecoder!{Raw.Decoder}()]
+
+private func builtinDecoder(type: *const TypeInfoStruct)->maybe *const ImageDecoder
+{
+    for ref decoder in BuiltinDecoders where decoder.type == type
+    {
+        return decoder
+    }
+
+    return null
+}
 
 impl Image
 {
@@ -179,6 +379,99 @@ impl Image
         return null
     }
 
+    func selectDecoder(fileName: string, bytes: [..] const u8)->*const ImageDecoder fail
+    {
+        let extensionMatch      = getDecoder(fileName)
+        var selected:     maybe *const ImageDecoder
+        var selectedCustomIndex = Swag.U64.Max
+        var selectedType: maybe *const TypeInfoStruct
+        var matchedCount: u32
+        var extensionMatched    = false
+
+        for signatureIndex in BuiltinImageSignatures.count
+        {
+            let signature = BuiltinImageSignatures[signatureIndex]
+            if not matchesSignature(bytes, signature.pattern)
+            {
+                continue
+            }
+
+            var matchedEarlierSignature = false
+            for earlierIndex in signatureIndex
+            {
+                let earlier = BuiltinImageSignatures[earlierIndex]
+                if earlier.type == signature.type and matchesSignature(bytes, earlier.pattern)
+                {
+                    matchedEarlierSignature = true
+                    break
+                }
+            }
+
+            if matchedEarlierSignature
+            {
+                continue
+            }
+
+            let decoder = builtinDecoder(signature.type)
+            if not decoder
+            {
+                continue
+            }
+
+            selectedType     = signature.type
+            selected         = decoder
+            matchedCount     += 1
+            extensionMatched = extensionMatched or (extensionMatch and extensionMatch.type == signature.type)
+        }
+
+        for decoderIndex in customDecoders.count
+        {
+            let decoder = ref customDecoders[decoderIndex]
+            if not decoder.hasSignatureProbe
+            {
+                continue
+            }
+
+            let probe = unwrap Swag.makeInterface(null, decoder.type, IImageSignatureProbe)
+            if not probe.matchesSignature(bytes) or (selectedType and selectedType == decoder.type)
+            {
+                continue
+            }
+
+            selectedType        = decoder.type
+            selectedCustomIndex = decoderIndex
+            matchedCount        += 1
+            extensionMatched    = extensionMatched or (extensionMatch and extensionMatch.type == decoder.type)
+        }
+
+        if matchedCount > 1
+        {
+            if extensionMatch and extensionMatched
+            {
+                return extensionMatch
+            }
+
+            fail InvalidFormatError{"image signature matches multiple registered formats"}
+        }
+
+        if matchedCount == 1
+        {
+            if selectedCustomIndex != Swag.U64.Max
+            {
+                return cast(*const ImageDecoder, ref customDecoders[selectedCustomIndex])
+            }
+
+            return unwrap selected
+        }
+
+        if extensionMatch
+        {
+            return extensionMatch
+        }
+
+        fail UnsupportedFormatError{"no matching image decoder"}
+    }
+
     private func registerCustomDecoder(type: *const TypeInfoStruct)
     {
         for ref decoder in BuiltinDecoders where decoder.type == type
@@ -192,7 +485,7 @@ impl Image
         }
 
         let itf = unwrap Swag.makeInterface(null, type, IImageDecoder)
-        customDecoders.add(ImageDecoder{itf.format(), type, false})
+        customDecoders.add(ImageDecoder{itf.format(), type, false, hasSignatureProbe(type)})
     }
 
     // Decodes a buffer with one registered decoder type, enforcing the limits of `options`.
@@ -260,7 +553,7 @@ impl Image
     }
 }
 
-// Decoder registration and extension-selected decoding.
+// Decoder registration and content-selected decoding.
 public impl Image
 {
     // Registers a decoder type unless it is already present.
@@ -304,11 +597,12 @@ public impl Image
     // Returns whether a registered decoder claims the extension of `fileName`.
     func canLoad(fileName: string)->bool => getDecoder(fileName) != null
 
-    // Decodes an encoded buffer with the decoder selected by the extension of `fileName`.
+    // Decodes an encoded buffer with the decoder selected by its content, using `fileName` as a hint.
     //
-    // No file is opened; `fileName` only selects the decoder. `options` bounds the input and the
-    // decoded image. Fails when `bytes` is null, no decoder claims the extension, a limit is
-    // exceeded, or the data is malformed or unsupported.
+    // No file is opened. A unique registered signature takes precedence over the extension; the
+    // extension breaks ties and remains the fallback for formats without a distinctive signature.
+    // `options` bounds the input and decoded image. Fails when `bytes` is null, no decoder accepts
+    // the content or extension, the signature is ambiguous, a limit is exceeded, or data is invalid.
     func decode(fileName: string, bytes: maybe [..] const u8, options: DecodeOptions = {})->Image fail
     {
         if not bytes
@@ -316,49 +610,44 @@ public impl Image
             fail InvalidFormatError{"invalid image buffer"}
         }
 
-        let found = getDecoder(fileName)
-        if not found
-        {
-            fail UnsupportedFormatError{"no matching image decoder"}
-        }
-
-        // Both the metadata probe and decoding may register more codec types.
+        let found = try selectDecoder(fileName, bytes)
         return try decode(found.type, bytes, options, found.checksGeometry)
     }
 
-    // Loads and decodes an image file, selecting the decoder by its extension.
+    // Decodes an encoded buffer by a unique registered signature.
+    //
+    // Formats without a distinctive registered signature require the filename overload because
+    // their headers are ambiguous or depend on a filename extension.
+    func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+    {
+        let found = try selectDecoder("", bytes)
+        return try decode(found.type, bytes, options, found.checksGeometry)
+    }
+
+    // Loads and decodes an image file, selecting the decoder by its content and extension hint.
     //
     // `options` bounds the file size and the decoded image. File access errors and decoding
     // failures are reported through `fail`.
     #[Swag.Propagate]
     func load(fileName: string, options: DecodeOptions = {})->Image fail
     {
-        let found = getDecoder(fileName)
-        if not found
-        {
-            fail UnsupportedFormatError{"no matching image decoder"}
-        }
-
-        let decoderType    = found.type
-        let checksGeometry = found.checksGeometry
-        var file           = File.MappedFile.open(fileName)
+        var file = File.MappedFile.open(fileName)
         if options.maxInputBytes and file.size() > options.maxInputBytes
         {
             fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
         }
 
         let region = file.mapAll()
-        var result = #move decode(decoderType, region.bytes(), options, checksGeometry)
-        return #move result
+        return .decode(fileName, region.bytes(), options)
     }
 
     // Decodes an image carried inline in a `data:` URI.
     //
     // This is how HTML and SVG documents embed a picture in their own source. Only the base64
-    // form is read: `data:image/png;base64,...`. The media type selects the decoder the same way
-    // a file extension does, and the payload is decoded with [[Core.Base64.decode]]. A reference
-    // that is not an image data URI or names a media type with no decoder reports
-    // `UnsupportedFormatError`; a malformed payload reports the codec's own failure.
+    // form is read: `data:image/png;base64,...`. The media type is an extension hint; a unique
+    // registered signature takes precedence. The payload is decoded with [[Core.Base64.decode]].
+    // A reference that is not an image data URI or names a media type with no matching decoder
+    // reports `UnsupportedFormatError`; malformed data reports the codec's own failure.
     func fromDataUri(uri: string, options: DecodeOptions = {})->Image fail
     {
         if not Utf8.startsWith(uri, "data:image/", .Latin1NoCase)

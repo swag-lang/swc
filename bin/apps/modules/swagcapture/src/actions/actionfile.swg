@@ -26,7 +26,6 @@ impl ActionFile
 // Saves a rendered image using the same options for editor and background library exports.
 internal func saveCaptureImageFile(img: *Image, source: String, target: String) fail
 {
-    // Which encoder runs is the registry's decision, taken from the extension.
     let ext = Path.lowercaseExtension(target)
     var optImg: maybe any = null
     var optPng: Png.EncodeOptions
@@ -52,7 +51,7 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String) 
     // The previous destination remains complete if encoding or writing fails.
     let temporary = Format.toString("%.swag-export-%.tmp", target, Guid128.random())
     defer discard catch File.delete(temporary)
-    var encoded = try img.encode(target, optImg)
+    var encoded = try CaptureImages.encode(img, target, optImg)
     try File.writeAllBytes(temporary, encoded)
     try File.move(target, temporary)
 }
@@ -488,20 +487,17 @@ private func addDetail(rows: *FormLayoutCtrl, title, value: string)
     rows.rows[rows.addField(title, label)].label.setRichText(name)
 }
 
-// Offers exactly the image formats the pixel codec registry supports, so a codec added
-// to `bin/std` appears in both file dialogs without a change here. The format spelling
-// `preferred` names is listed first, because the dialog preselects the first filter and
-// appends its first extension to a name typed without one.
-private func addImageFilters(opt: *FileDlgOptions, formats: [..] const ImageFormat, preferred = ".png")
+// The dialog preselects the first filter and appends its first extension to a bare name.
+private func addImageFilters!{T}(opt: *FileDlgOptions, codecs: [..] const T, preferred = ".png")
 {
-    for ref format in formats where format.matches(preferred)
+    for ref codec in codecs where codec.format.matches(preferred)
     {
-        opt.filters.add({name: format.name, extensions: format.extensions})
+        opt.filters.add({name: codec.format.name, extensions: codec.format.extensions})
     }
 
-    for ref format in formats where not format.matches(preferred)
+    for ref codec in codecs where not codec.format.matches(preferred)
     {
-        opt.filters.add({name: format.name, extensions: format.extensions})
+        opt.filters.add({name: codec.format.name, extensions: codec.format.extensions})
     }
 }
 
@@ -521,8 +517,7 @@ impl MainWnd
             .shortcuts.add({type: Env.SpecialDirectory.CommonPictures, name: appStrings().ui_CommonImages})
         }
 
-        let formats = Image.decodableFormats()
-        addImageFilters(ref opt, formats.toSlice())
+        addImageFilters(ref opt, CaptureImages.Decoders)
 
         let dialog = FileDlg.create(unwrap .surface, opt)
         if dialog.doModal() != Dialog.BtnOk
@@ -535,15 +530,15 @@ impl MainWnd
 
     // Whether a dragged payload holds anything this editor can open.
     //
-    // A file counts when one of the registered decoders claims its name, which is the same
-    // question [[Pixel.Image.load]] asks; a payload with no such file counts when the source
+    // A file counts when one of Capture's decoders claims its name, which is the same
+    // question the file-opening action asks; a payload with no such file counts when the source
     // offers a bitmap of its own. Reading it is deliberately cheap: this runs on every mouse
     // move of a drag hovering the window, and the image itself is only decoded on the drop.
     mtd hasDroppableImage(data: *DragData)->bool
     {
         for ref f in data.files
         {
-            if Image.canLoad(f.toString())
+            if CaptureImages.canLoad(f.toString())
             {
                 return true
             }
@@ -559,7 +554,7 @@ impl MainWnd
     mtd openDroppedImages(data: *DragData)
     {
         var opened = false
-        for ref f in data.files where Image.canLoad(f.toString())
+        for ref f in data.files where CaptureImages.canLoad(f.toString())
         {
             .loadExternalImage(f)
             opened = true
@@ -705,7 +700,7 @@ impl MainWnd
         // it again does not silently change the format. PNG otherwise: it is lossless,
         // and a capture is text and flat color far more often than it is a photograph.
         var preferred = capture.linkedImage.toString()
-        if not Image.canSave(preferred)
+        if not CaptureImages.canSave(preferred)
         {
             preferred = ".png"
         }
@@ -728,17 +723,15 @@ impl MainWnd
             return dialog.selectedPath()
         }
 
-        var formats = Image.encodableFormats()
         if capture.media == .Animation
         {
-            preferred = ".gif"
-            for i in reversed(formats.count) where not formats[i].matches(preferred)
-            {
-                formats.removeAtOrdered(i)
-            }
+            let format = ImageCodecs.gifEncoder().format
+            opt.filters.add({name: format.name, extensions: format.extensions})
         }
-
-        addImageFilters(ref opt, formats.toSlice(), preferred)
+        else
+        {
+            addImageFilters(ref opt, CaptureImages.Encoders, preferred)
+        }
 
         let dialog = FileDlg.create(unwrap .surface, opt)
         if .inPlaceEdit

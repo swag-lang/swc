@@ -344,13 +344,6 @@ impl IRenderer for RenderThread
 
     mtd impl deleteRenderTarget(target: *RenderTarget) { .execute(func|me, target|() { me.backend.deleteRenderTarget(target) }) }
 
-    mtd impl addImage(fullName: string)->Texture fail
-    {
-        var result: #returntype
-        try .executeFallible(func|me, fullName, ref result|() fail { result = try me.backend.addImage(fullName) })
-        return result
-    }
-
     mtd impl addImage(image: Image)->Texture
     {
         var result: #returntype

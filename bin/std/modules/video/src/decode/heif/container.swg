@@ -107,6 +107,129 @@ private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or
 
 private func isSequenceBrand(kind: u32)->bool => kind == boxType("msf1") or kind == boxType("hevc") or kind == boxType("hevx")
 
+private const ImageSignatureByteLimit = 256_u64
+
+private func readBrand(bytes: [..] const u8, offset: u64)->u32 =>
+    (cast(u32, bytes[offset]) << 24) |
+    (cast(u32, bytes[offset + 1]) << 16) |
+    (cast(u32, bytes[offset + 2]) << 8) |
+    cast(u32, bytes[offset + 3])
+
+// Matches a brand in the bounded file-type header without opening the container.
+func hasFileTypeBrand(bytes: [..] const u8, brand: u32)->bool
+{
+    if bytes.count < 16 or readBrand(bytes, 4) != FileTypeId
+    {
+        return false
+    }
+
+    var boxSize    = cast(u64, readBrand(bytes, 0))
+    var brandStart = 8_u64
+    if boxSize == 1
+    {
+        if bytes.count < 24
+        {
+            return false
+        }
+
+        boxSize    = 0
+        for index in 8
+        {
+            boxSize = (boxSize << 8) | bytes[8 + index]
+        }
+
+        brandStart = 16
+    }
+    else if not boxSize
+    {
+        boxSize = bytes.count
+    }
+
+    if boxSize < brandStart + 8 or (boxSize - brandStart) % 4 != 0
+    {
+        return false
+    }
+
+    let scanEnd = Math.min(Math.min(boxSize, bytes.count), ImageSignatureByteLimit)
+    if brandStart + 4 <= scanEnd and readBrand(bytes, brandStart) == brand
+    {
+        return true
+    }
+
+    var offset = brandStart + 8     // Skip the major brand's minor-version word.
+    while offset + 4 <= scanEnd
+    {
+        if readBrand(bytes, offset) == brand
+        {
+            return true
+        }
+
+        offset += 4
+    }
+
+    return false
+}
+
+func hasAvifBrand(bytes: [..] const u8)->bool => hasFileTypeBrand(bytes, boxType("avif")) or
+                                                  hasFileTypeBrand(bytes, boxType("avis")) or
+                                                  hasFileTypeBrand(bytes, boxType("avio"))
+
+private func hasCompleteFileTypeHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < 16 or readBrand(bytes, 4) != FileTypeId
+    {
+        return false
+    }
+
+    var boxSize    = cast(u64, readBrand(bytes, 0))
+    var brandStart = 8_u64
+    if boxSize == 1
+    {
+        if bytes.count < 24
+        {
+            return false
+        }
+
+        boxSize    = 0
+        for index in 8
+        {
+            boxSize = (boxSize << 8) | bytes[8 + index]
+        }
+
+        brandStart = 16
+    }
+    else if not boxSize
+    {
+        boxSize = bytes.count
+    }
+
+    return boxSize >= brandStart + 8 and
+           (boxSize - brandStart) % 4 == 0 and
+           boxSize <= ImageSignatureByteLimit and
+           boxSize <= bytes.count
+}
+
+func hasHeifBrand(bytes: [..] const u8)->bool
+{
+    if hasAvifBrand(bytes)
+    {
+        return false
+    }
+
+    const SpecificBrands = [boxType("heic"), boxType("heix"), boxType("hevc"),
+                            boxType("hevx"), boxType("unif"), boxType("j2ki")]
+    for brand in SpecificBrands
+    {
+        if hasFileTypeBrand(bytes, brand)
+        {
+            return true
+        }
+    }
+
+    return hasCompleteFileTypeHeader(bytes) and
+           (hasFileTypeBrand(bytes, boxType("mif1")) or hasFileTypeBrand(bytes, boxType("msf1")))
+}
+
 func openContainer(bytes: [..] const u8, allowSequence = false)->Container fail
 {
     var result = Container{bytes: bytes}

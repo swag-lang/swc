@@ -135,8 +135,7 @@ impl Capture
     // written to a frame file; null when the picture holds fewer than two frames of animation.
     func importAnimation(path: string)->maybe *Capture fail
     {
-        let bytes  = try File.readAllBytes(path)
-        var reader = try ImageReader.decode(path, bytes.toSlice())
+        var reader = try CaptureImages.openAnimation(path)
         let info   = ref reader.info
 
         var animated = 0

@@ -298,7 +298,7 @@ internal func themeWidgetsImage(cache: *ThemeImages, scale: f32)->*Image
 
     if let source = cache.widgetsSource
     {
-        cache.widgets       = expect Svg.Drawing.parse(source)
+        cache.widgets       = expect Svg.Drawing.parseVector(source)
         cache.widgetsSource = null
     }
 
@@ -332,8 +332,8 @@ private func themeDrawing(resources: *const Resources.Bundle, name: string, embe
         if loadErr == null and not bytes.isEmpty()
         {
             var parseErrOutcome: Swag.Error
-            var drawing:         #decltype(expect Svg.Drawing.parse(Swag.makeString(bytes.storage(), bytes.count)))
-            catch { drawing = try Svg.Drawing.parse(Swag.makeString(bytes.storage(), bytes.count)) } into parseErrOutcome
+            var drawing:         #decltype(expect Svg.Drawing.parseVector(Swag.makeString(bytes.storage(), bytes.count)))
+            catch { drawing = try Svg.Drawing.parseVector(Swag.makeString(bytes.storage(), bytes.count)) } into parseErrOutcome
             let parseErr = parseErrOutcome.value()
             if parseErr == null
             {
@@ -342,7 +342,7 @@ private func themeDrawing(resources: *const Resources.Bundle, name: string, embe
         }
     }
 
-    return expect Svg.Drawing.parse(Swag.makeString(embedded.buffer, embedded.count))
+    return expect Svg.Drawing.parseVector(Swag.makeString(embedded.buffer, embedded.count))
 }
 
 // Owns decoded theme textures, icon atlases, typefaces, and derived font families.

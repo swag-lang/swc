@@ -43,6 +43,10 @@ struct ParseOptions
         serifFontFileName:    string = "times.ttf"          // Typeface used by a `serif` family; empty selects `fontFileName`.
         monoFontFileName:     string = "consola.ttf"        // Typeface used by a `monospace` family; empty selects `fontFileName`.
         maxImageBytes:        u64    = 16 * 1024 * 1024     // Maximum encoded bytes accepted for each embedded or external image.
+        // Optional source-pixel bound for raster images embedded in the SVG. Zero keeps the full
+        // source; a later larger rasterize() call upscales this preview. Codecs without native
+        // reduction still decode the full source before resizing.
+        rasterPreviewMaxSide: s32 = 0
 
         // Preserves the authored contours of eligible solid paths for scan conversion.
         //
@@ -205,6 +209,7 @@ struct Drawing
     images:          Array!{SvgImage}                 // Raster placements referenced by the paint-order list.
     rasterImages:    Array!{Image}                    // Decoded bitmaps shared by their placements.
     items:           Array!{DrawingItem}              // Visible elements in paint order.
+    groupRanges:     Array!{DrawingGroupRange}        // Nested source groups and their paint-order item ranges.
     clipRanges:      Array!{ClipRange}                // Clips with more than one shape.
     paintIndex:      Array!{PaintIndex}               // Owned spatial index, mutable when text is first measured.
     paintBlocks:     Array!{PaintBlock}               // Bounds of consecutive runs of paint items.
@@ -226,6 +231,15 @@ struct Drawing
 private struct ClipRange
 {
     first, count: u64
+}
+
+private const NoDrawingGroup = Swag.U64.Max
+
+internal struct DrawingGroupRange
+{
+    firstItem: u64
+    itemCount: u64
+    parent:    u64 = NoDrawingGroup
 }
 
 private enum DrawingItemKind
@@ -521,6 +535,7 @@ private struct ElementScope
 {
     state:        GroupState
     firstShape, firstItem: u64
+    groupIndex:   u64 = NoDrawingGroup
     pathLength:   f32
     definitionId: maybe string
     isSvg:        bool
@@ -551,11 +566,14 @@ private struct ClipPlacement
     shareable:  bool
 }
 
+private alias RasterLoader = func(*Parser, string)->u64 fail
+
 private struct Parser
 {
-    text:    string     // Whole document.
-    pos:     u64        // Read position.
-    drawing: *Drawing
+    rasterLoader: maybe RasterLoader
+    text:         string     // Whole document.
+    pos:          u64        // Read position.
+    drawing:      *Drawing
 
     // Shapes defined inside `defs`, by id, instantiated by `use` elements. The
     // ranges index the drawing's shape array: defs shapes are parsed in place and
@@ -583,6 +601,7 @@ private struct Parser
     svgDepth:          u32
     inDefs:            bool     // Whether parsing currently sits inside a `defs` element.
     dimensionsOnly:    bool
+    activeGroup:       u64 = NoDrawingGroup
 
     paintTransforms: Array!{Math.Transform2}             // Element transforms used to resolve paint references.
     instanceBounds:  HashTable!{u64, InstanceBounds}     // Bounds of reused definitions before placement.
@@ -4303,6 +4322,52 @@ private impl Parser
         }
     }
 
+    mtd decodeRasterPreview(fileName: string, encoded: [..] const u8)->Image fail
+    {
+        var reader = try ImageReader.decode(fileName, encoded, {maxInputBytes: .options.maxImageBytes})
+        var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
+        return #move preview.image
+    }
+
+    mtd loadRasterPreview(fileName: string)->Image fail
+    {
+        var reader = try ImageReader.load(fileName, {maxInputBytes: .options.maxImageBytes})
+        var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
+        return #move preview.image
+    }
+
+    mtd decodeRasterPreviewDataUri(uri: string)->Image fail
+    {
+        if not Utf8.startsWith(uri, "data:image/", .Latin1NoCase)
+        {
+            fail UnsupportedFormatError{"not an image data URI"}
+        }
+
+        let marker = Utf8.indexOf(uri, ";base64,")
+        if marker == Swag.U64.Max
+        {
+            fail UnsupportedFormatError{"data URI images must use base64 encoding"}
+        }
+
+        var mediaType = uri[11 until marker]
+        let semicolon = Utf8.indexOf(mediaType, ';'_rune)
+        if semicolon != Swag.U64.Max
+        {
+            mediaType = mediaType[0 until semicolon]
+        }
+
+        var extension = String.from(mediaType).toLower()
+        switch extension.toString()
+        {
+        case "jpeg": extension = "jpg"
+        case "x-icon", "vnd.microsoft.icon": extension = "ico"
+        }
+
+        let fileName = #move Format.toString("embedded.%", extension.toString())
+        let bytes    = #move try Base64.decode(uri[marker + 8 to], .options.maxImageBytes)
+        return try .decodeRasterPreview(fileName.toString(), bytes.toSlice())
+    }
+
     mtd loadRaster(href: string)->u64 fail
     {
         let index = .drawing.rasterImages.count
@@ -4330,7 +4395,16 @@ private impl Parser
             let entry = .embeddedImages.findOrAdd(key)
             if not entry.value
             {
-                var raster = #move try Image.fromDataUri(href)
+                var raster: Image
+                if .options.rasterPreviewMaxSide > 0
+                {
+                    raster = #move try .decodeRasterPreviewDataUri(href)
+                }
+                else
+                {
+                    raster = #move try Image.fromDataUri(href)
+                }
+
                 .drawing.rasterImages.add(#move raster)
                 entry.value = index + 1
             }
@@ -4384,7 +4458,16 @@ private impl Parser
                         return cached.value.index
                     }
 
-                    var raster = #move try Image.decode(fullPath.toString(), encoded)
+                    var raster: Image
+                    if .options.rasterPreviewMaxSide > 0
+                    {
+                        raster = #move try .decodeRasterPreview(fullPath.toString(), encoded)
+                    }
+                    else
+                    {
+                        raster = #move try Image.decode(fullPath.toString(), encoded)
+                    }
+
                     .drawing.rasterImages.add(#move raster)
                     let entry = .externalImages.findOrAdd(key)
                     entry.value.index = index
@@ -4395,7 +4478,16 @@ private impl Parser
             }
         }
 
-        var raster = #move try Image.load(fullPath.toString())
+        var raster: Image
+        if .options.rasterPreviewMaxSide > 0
+        {
+            raster = #move try .loadRasterPreview(fullPath.toString())
+        }
+        else
+        {
+            raster = #move try Image.load(fullPath.toString())
+        }
+
         .drawing.rasterImages.add(#move raster)
         return index
     }
@@ -4425,9 +4517,14 @@ private impl Parser
             return
         }
 
+        if not .rasterLoader
+        {
+            fail Swag.SystemError{"raster images are not allowed in a vector SVG"}
+        }
+
         let index = .drawing.images.count
         let item  = .drawing.images.emplaceInitAddress()
-        item.rasterIndex = try .loadRaster(href.value)
+        item.rasterIndex = try .rasterLoader(me, href.value)
 
         // The rectangle stays in user units and carries its transform, so a mirrored or turned
         // picture is painted through the same matrix as its siblings instead of being
@@ -4898,6 +4995,14 @@ private impl Parser
 
             let firstShape = .drawing.shapes.count
             let firstItem  = .drawing.items.count
+            var groupIndex = NoDrawingGroup
+            if not .dimensionsOnly and
+               not state.inDefs and
+               (name == "svg" or name == "g" or name == "a" or name == "use")
+            {
+                groupIndex = .beginDrawingGroup(firstItem)
+            }
+
             var isSvg, consumedChildren: bool
 
             switch name
@@ -5265,6 +5370,7 @@ private impl Parser
                     frame.state        = #move state
                     frame.firstShape   = firstShape
                     frame.firstItem    = firstItem
+                    frame.groupIndex   = groupIndex
                     frame.pathLength   = .geoNumber(ref geo, .PathLength, -1)
                     frame.definitionId = .elementDefinitionId(ref frame.state, ref geo)
                     frame.isSvg        = isSvg
@@ -5278,7 +5384,8 @@ private impl Parser
                 .svgDepth -= 1
             }
 
-            .finishElement(ref state, firstShape, firstItem, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
+            .finishElement(ref state, firstShape, firstItem, groupIndex,
+                           .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
         }
 
         // As before, end of input completes any open scopes from the innermost out.
@@ -5296,7 +5403,8 @@ private impl Parser
             .svgDepth -= 1
         }
 
-        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.pathLength, frame.definitionId)
+        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex,
+                       frame.pathLength, frame.definitionId)
         scopes.removeBack()
     }
 
@@ -5313,7 +5421,15 @@ private impl Parser
         return null
     }
 
-    mtd finishElement(state: *GroupState, firstShape, firstItem: u64, pathLength: f32, definitionId: maybe string)
+    mtd beginDrawingGroup(firstItem: u64)->u64
+    {
+        let index = .drawing.groupRanges.count
+        .drawing.groupRanges.add({firstItem, parent: .activeGroup})
+        .activeGroup = index
+        return index
+    }
+
+    mtd finishElement(state: *GroupState, firstShape, firstItem, groupIndex: u64, pathLength: f32, definitionId: maybe string)
     {
         if .drawing.shapes.count > firstShape
         {
@@ -5331,6 +5447,12 @@ private impl Parser
         }
 
         .applyClipPath(state, firstItem)
+        if groupIndex != NoDrawingGroup
+        {
+            let group = ref .drawing.groupRanges[groupIndex]
+            group.itemCount = .drawing.items.count - group.firstItem
+            .activeGroup = group.parent
+        }
     }
 
     // Reads a `marker` element's viewport, reference point and orientation rule.
@@ -6463,12 +6585,22 @@ impl Drawing
     //
     // `options` confines external image references and selects the typefaces for text;
     // see [[Pixel.Svg.ParseOptions]]. Unknown elements and attributes are ignored.
-    func parse(text: string, options: ParseOptions = {})->Drawing fail
+    func parse(text: string, options: ParseOptions = {})->Drawing fail =>
+        try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadRaster(href))
+
+    // Parses an SVG document that contains vector shapes and text only.
+    //
+    // Uses the same geometry and paint rules as [[Pixel.Svg.Drawing.parse]]. A visible raster
+    // image reference fails without loading it. Use this for vector assets such as icon sheets.
+    func parseVector(text: string, options: ParseOptions = {})->Drawing fail =>
+        try parseDrawing(text, options, null)
+
+    private func parseDrawing(text: string, options: ParseOptions, rasterLoader: maybe RasterLoader)->Drawing fail
     {
         var result: #returntype
         result.preferScanFills = options.preferScanFills
 
-        var parser = Parser{text: text, drawing: ref result, options: options}
+        var parser = Parser{text: text, drawing: ref result, options: options, rasterLoader: rasterLoader}
 
         var root: GroupState
         try parser.parseContent(root)

@@ -369,7 +369,7 @@ private func readDragData(dataObj: maybe *IDataObject, data: *DragData, withCont
         }
     }
 
-    // Image. A browser drags PNG bytes and the desktop drags a DIB; both decode from the name.
+    // Image. A browser drags PNG bytes and the desktop drags a DIB.
     scope(Image)
     {
         if g_PngDragFormat
@@ -377,7 +377,7 @@ private func readDragData(dataObj: maybe *IDataObject, data: *DragData, withCont
             let png = readFormat(dataObj, g_PngDragFormat)
             if not png.isEmpty()
             {
-                data.setImage("drag.png", png.toSlice())
+                data.setImage("drag.png", png.toSlice(), func(_: string, bytes: [..] const u8)->Pixel.Image fail => try Pixel.Png.decode(bytes))
                 break to Image
             }
         }
@@ -385,7 +385,7 @@ private func readDragData(dataObj: maybe *IDataObject, data: *DragData, withCont
         let dib = readFormat(dataObj, CF_DIB)
         if not dib.isEmpty()
         {
-            data.setImage("drag.bmp", dib.toSlice())
+            data.setImage("drag.bmp", dib.toSlice(), func(_: string, bytes: [..] const u8)->Pixel.Image fail => try Pixel.Bmp.decode(bytes))
         }
     }
 }

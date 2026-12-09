@@ -460,7 +460,7 @@ private impl SlideChart
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
-        var encoded = try image.encode("memory.png")
+        var encoded = try Png.encode(image)
         encoded.makeLinear()
         let bytes = unwrap encoded.toSlice()
         if bytes.count > ChartPngLimit
@@ -567,7 +567,7 @@ private impl SlideChart
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
-        var encoded = try image.encode("memory.png")
+        var encoded = try Png.encode(image)
         encoded.makeLinear()
         let bytes = unwrap encoded.toSlice()
         if bytes.count > ChartPngLimit
@@ -669,7 +669,7 @@ private impl SlideChart
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
-        var encoded = try image.encode("memory.png")
+        var encoded = try Png.encode(image)
         encoded.makeLinear()
         let bytes = unwrap encoded.toSlice()
         if bytes.count > ChartPngLimit

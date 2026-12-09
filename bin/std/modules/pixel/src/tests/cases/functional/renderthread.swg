@@ -40,21 +40,21 @@ using Core, Core.Math
 
 #test
 {
-    var backend: RenderCpu
-    var worker:  RenderThread
+    var backend = PresentProbe{rejectContext: true}
+    var worker: RenderThread
     worker.start(ref backend)
     defer worker.close()
     let renderer: IRenderer = ref worker
     for 3
     {
         var errorOutcome: Swag.Error
-        discard catch renderer.addImage("render-thread-missing-image.png") into errorOutcome
+        discard catch renderer.createContext(null, 32, 32) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is RenderThreadError)
         let message = String.from(Errors.message(error))
 
         // Another worker operation may reset scratch storage; the caller's error stays valid.
         renderer.init()
-        Swag.require(Errors.message(error) == message.toString() and not message.isEmpty())
+        Swag.require(Errors.message(error) == message.toString() and message.contains("backend rejected the context"))
     }
 }

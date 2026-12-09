@@ -590,7 +590,7 @@ impl TimelineBar
                 return
             }
 
-            var reader = try Video.Reader.open(path)
+            var reader = try Video.Mp4.openReader(path)
             if not reader.audioTrackCount()
             {
                 .silentPath = path

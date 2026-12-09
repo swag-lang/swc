@@ -1936,13 +1936,6 @@ impl RenderOgl
         return true
     }
 
-    // Loads an image file into a texture owned by this renderer.
-    internal mtd addImageImpl(fullName: string)->Texture fail
-    {
-        let image = try Image.load(fullName)
-        return .addImageImpl(ref image)
-    }
-
     // Copies an image into a texture owned by this renderer.
     internal mtd addImageImpl(image: *const Image)->Texture
     {
@@ -2014,6 +2007,71 @@ impl RenderOgl
 
         var result: #returntype
         result.attach(cast(TextureHandle, textureID), source.pixelFormat, source.width, source.height, .generation)
+        return result
+    }
+
+    // Uploads supported BC1/2/3 sources directly, leaving unsupported color, alpha, and orientation
+    // policies to CompressedTextureSource.upload's decoded-image fallback.
+    internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
+    {
+        if source.isSrgb or source.alphaMode != .Straight or
+           (source.format == .BC1 and not source.hasAlpha) or
+           source.sourceTopDown or source.width <= 0 or source.height <= 0 or
+           not hasExtension("GL_EXT_texture_compression_s3tc")
+        {
+            return {}
+        }
+
+        // GL_EXT_texture_compression_s3tc uses these DXT1/3/5 compressed formats.
+        var internalFormat: GLenum
+        switch #complete source.format
+        {
+        case .BC1: internalFormat = 0x83F1
+        case .BC2: internalFormat = 0x83F2
+        case .BC3: internalFormat = 0x83F3
+        }
+
+        let blocks = source.data()
+        if blocks.count > 0x7FFF_FFFF_u64
+        {
+            return {}
+        }
+
+        var previousTexture, previousBuffer: GLint
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousBuffer)
+        defer
+        {
+            glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, cast(GLuint, previousBuffer))
+        }
+
+        var textureID: GLuint
+        glGenTextures(1, ref textureID)
+        let nameError = glGetError()
+        if not textureID or nameError != GL_NO_ERROR
+        {
+            if textureID
+            {
+                glDeleteTextures(1, ref textureID)
+            }
+
+            return {}
+        }
+
+        glBindTexture(GL_TEXTURE_2D, textureID)
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat,
+                               cast(GLsizei, source.width), cast(GLsizei, source.height), 0,
+                               cast(GLsizei, blocks.count), blocks.buffer)
+        if glGetError() != GL_NO_ERROR
+        {
+            glDeleteTextures(1, ref textureID)
+            return {}
+        }
+
+        var result: #returntype
+        result.attach(cast(TextureHandle, textureID), .RGBA8, source.width, source.height, .generation)
         return result
     }
 

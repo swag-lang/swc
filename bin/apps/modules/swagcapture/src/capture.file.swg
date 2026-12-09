@@ -586,7 +586,7 @@ impl Capture
 
         if job.preview.isValid()
         {
-            var bytes = try job.preview.encodeToBytes("preview.png")
+            var bytes = try Png.encodeToBytes(job.preview)
             variants.add(try writer.addChunk(bytes.toSlice(), {typeId: typePng, roleId: rolePreview, flags: .Streamable}))
         }
 
@@ -924,7 +924,7 @@ impl Capture
             }
             else
             {
-                capture.preview = try Image.decode("preview.png", imageBytes.toSlice())
+                capture.preview = try Png.decode(imageBytes.toSlice())
             }
         }
 

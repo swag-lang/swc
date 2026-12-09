@@ -8571,13 +8571,6 @@ impl RenderCpu
         rt.clear()
     }
 
-    // Loads an image file and registers an owned CPU texture.
-    internal mtd addImageImpl(fullName: string)->Texture fail
-    {
-        let image = try Image.load(fullName)
-        return .addImageImpl(ref image)
-    }
-
     // Registers a planar picture.
     //
     // This backend has no shaders, so it converts once here rather than once per sample and holds

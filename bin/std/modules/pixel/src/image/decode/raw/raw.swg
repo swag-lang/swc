@@ -1547,7 +1547,7 @@ private func decodePreview(bytes: [..] const u8, options: DecodeOptions, preferr
 
     if not result.image.isValid()
     {
-        result.image = #move try Image.decode("preview.jpg", jpeg, options)
+        result.image = #move try Jpg.decode(jpeg, options)
     }
 
     result.encodedBytes = selected.data.length

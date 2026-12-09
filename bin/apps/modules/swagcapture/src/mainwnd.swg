@@ -175,9 +175,9 @@ func captureIcons()->*Gui.IconAtlas
 {
     if not g_CaptureIconsParsed
     {
-        expect g_CaptureIcons.setup(cast(string, IconsSvg))
-        expect g_CaptureIcons.setRaster(32, expect Image.decode(".png", #include("../datas/icons.32px.png")))
-        expect g_CaptureIcons.setRaster(40, expect Image.decode(".png", #include("../datas/icons.40px.png")))
+        expect g_CaptureIcons.setupVector(cast(string, IconsSvg))
+        expect g_CaptureIcons.setRaster(32, expect Png.decode(#include("../datas/icons.32px.png")))
+        expect g_CaptureIcons.setRaster(40, expect Png.decode(#include("../datas/icons.40px.png")))
         g_CaptureIconsParsed = true
     }
 
@@ -1445,7 +1445,7 @@ impl MainWnd
             return
         }
 
-        let imgToLoad = catch Image.load(arg) as e
+        let imgToLoad = catch CaptureImages.load(arg) as e
         {
             MessageDlg.error(surface, Format.toString(appStrings().msg_FailedLoadFile, arg), e)
             return

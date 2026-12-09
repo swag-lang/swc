@@ -67,13 +67,13 @@ namespace WinFsp
         normalizedNameSize: u16
     }
 
+    // The UTF-16 name immediately follows this header in the caller's buffer.
     struct FspDirInfo
     {
         size:             u16
         alignmentPadding: [6] u8
         fileInfo:         FileInfo
         padding:          [24] u8
-        fileName:         [1] u16
     }
 
     struct FspFileSystem
@@ -89,7 +89,7 @@ namespace WinFsp
     #assert(#offsetof(FspOpenFileInfo.fileInfo) == 0)
     #assert(#offsetof(FspOpenFileInfo.normalizedName) == 72)
     #assert(#offsetof(FspOpenFileInfo.normalizedNameSize) == 80)
-    #assert(#offsetof(FspDirInfo.fileName) == 104)
+    #assert(#sizeof(FspDirInfo) == 104)
     #assert(#offsetof(FspFileSystem.userContext) == 8)
 
     #[Swag.CallingConvention(.C)]

@@ -319,13 +319,25 @@ namespace WinFsp
         return result
     }
 
+    // Writes an entry into storage sized for the header and its trailing name.
+    func writeFspDirInfo(dirInfo: *FspDirInfo, info: *const FileInfo, name: [..] const u16)
+    {
+        let nameBytes = name.count * #sizeof(u16)
+        dirInfo.size     = cast(u16, #sizeof(FspDirInfo) + nameBytes)
+        dirInfo.fileInfo = deref info
+        if nameBytes
+        {
+            let nameBuffer = cast([*] u8, dirInfo) + #sizeof(FspDirInfo)
+            Swag.memcpy(nameBuffer, name.buffer, nameBytes)
+        }
+    }
+
     // Appends one entry to the WinFsp directory buffer; 0 once it is full.
     func emitFspDir(emitContext: maybe *void, name: maybe [*] const u8, info: *const FileInfo)->u8
     {
-        let context    = cast(*FspEmitContext, unwrap emitContext)
-        let name16     = Utf16.toZeroTerminated(cString(name))
-        let nameLength = name16.count - 1
-        let bytes      = #offsetof(FspDirInfo.fileName) + nameLength * #sizeof(u16)
+        let context = cast(*FspEmitContext, unwrap emitContext)
+        let name16  = Utf16.fromUtf8(cString(name))
+        let bytes   = #sizeof(FspDirInfo) + name16.count * #sizeof(u16)
         if bytes > Swag.U16.Max
         {
             return 0
@@ -335,12 +347,7 @@ namespace WinFsp
         storage.resize(bytes)
         Swag.memset(storage.storage(), 0, bytes)
         let dirInfo = cast(*FspDirInfo, storage.storage())
-        dirInfo.size     = cast(u16, bytes)
-        dirInfo.fileInfo = deref info
-        if nameLength
-        {
-            Swag.memcpy(ref dirInfo.fileName[0], name16.storage(), nameLength * #sizeof(u16))
-        }
+        writeFspDirInfo(dirInfo, info, name16.toSlice())
 
         return (g_WinFsp.addDirInfo)(dirInfo, context.buffer, context.length, context.transferred)
     }
@@ -380,11 +387,7 @@ namespace WinFsp
             return StatusInvalidParameter
         }
 
-        let nameBytes = name16.count * #sizeof(u16)
-        let bytes     = #offsetof(FspDirInfo.fileName) + nameBytes
-        dirInfo.size     = cast(u16, bytes)
-        dirInfo.fileInfo = info
-        Swag.memcpy(ref dirInfo.fileName[0], name16.storage(), nameBytes)
+        writeFspDirInfo(dirInfo, ref info, name16.toSlice())
         return StatusSuccess
     }
 

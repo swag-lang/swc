@@ -89,6 +89,45 @@ func ddsCompressedFixture(fourCc: u32, blocks: [..] const u8, hasAlpha = true)->
     return result
 }
 
+func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8)->ConcatBuffer
+{
+    var result: ConcatBuffer
+    ddsAddU32(ref result, 0x20534444)
+    ddsAddU32(ref result, 124)
+    ddsAddU32(ref result, 0x00081007)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, cast(u32, blocks.count))
+    ddsAddU32(ref result, 0)
+    ddsAddU32(ref result, 0)
+    for 11
+    {
+        ddsAddU32(ref result, 0)
+    }
+
+    ddsAddU32(ref result, 32)
+    ddsAddU32(ref result, 4)
+    ddsAddU32(ref result, 0x30315844) // DX10.
+    for 5
+    {
+        ddsAddU32(ref result, 0)
+    }
+
+    ddsAddU32(ref result, 0x1000)
+    for 4
+    {
+        ddsAddU32(ref result, 0)
+    }
+
+    ddsAddU32(ref result, dxgiFormat)
+    ddsAddU32(ref result, 3)  // D3D10_RESOURCE_DIMENSION_TEXTURE2D.
+    ddsAddU32(ref result, 0)
+    ddsAddU32(ref result, 1)
+    ddsAddU32(ref result, 0)
+    result.addBytes(blocks)
+    return result
+}
+
 func ddsMaskedRgbaFixture(pixelFlags: u32, alpha: u8)->ConcatBuffer
 {
     var result: #returntype
@@ -198,6 +237,22 @@ func ddsRoundtrip(source: Image)->Image
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 }
 
+// DXGI format 99 marks the BC7 payload as sRGB without changing its encoded samples.
+#test
+{
+    const Name = "bc7-eight-modes.dds"
+    var texture = expect File.readAllBytes(getTestDataPath(Name))
+    Swag.require(deref cast(*const u32, texture.storage() + 128) == 98)
+    deref cast(*u32, texture.storage() + 128) = 99
+
+    var reader = expect ImageReader.decode(Name, texture.toSlice())
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC7 and source.isSrgb)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+}
+
 // DXT1 alpha is retained only when the legacy DDS pixel format declares alpha pixels.
 #test
 {
@@ -229,6 +284,107 @@ func ddsRoundtrip(source: Image)->Image
         let regular = expect reader.read(0)
         Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
     }
+}
+
+// Unsigned ATI1 BC4 remains a single-channel owned payload with an opaque grayscale fallback.
+#test
+{
+    const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let bytes = ddsCompressedFixture(0x31495441, Blocks, hasAlpha: false)
+    var reader = expect ImageReader.decode("bc4.dds", nnBytes(bytes.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC4 and source.width == 4 and source.height == 4 and
+                 source.data().count == 8 and not source.hasAlpha and not source.isSrgb and
+                 source.alphaMode == .Straight)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    for y in 4
+    {
+        for x in 4
+        {
+            let pixel = decoded.pixelColor(x, y)
+            Swag.require(pixel.r == pixel.g and pixel.g == pixel.b and pixel.a == 255)
+        }
+    }
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+
+    let truncated = ddsCompressedFixture(0x31495441, Blocks[until Blocks.count - 1], hasAlpha: false)
+    var badReader: #decltype(expect ImageReader.decode("bc4.dds", nnBytes(truncated.toSlice())))
+    var openError: Swag.Error
+    catch { badReader = try ImageReader.decode("bc4.dds", nnBytes(truncated.toSlice())) } into openError
+    Swag.require(openError.value() != null)
+}
+
+// Unsigned ATI2 BC5 retains both channels and decodes to opaque RG pixels.
+#test
+{
+    const Blocks: [16] u8 = [
+        255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+        0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let bytes = ddsCompressedFixture(0x32495441, Blocks, hasAlpha: false)
+    var reader = expect ImageReader.decode("bc5.dds", nnBytes(bytes.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC5 and source.width == 4 and source.height == 4 and
+                 source.data().count == 16 and not source.hasAlpha and not source.isSrgb and
+                 source.alphaMode == .Straight)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    var seesRed, seesGreen: bool
+    for y in 4
+    {
+        for x in 4
+        {
+            let pixel = decoded.pixelColor(x, y)
+            Swag.require(pixel.b == 0 and pixel.a == 255)
+            seesRed = seesRed or pixel.r > pixel.g
+            seesGreen = seesGreen or pixel.g > pixel.r
+        }
+    }
+    Swag.require(seesRed and seesGreen)
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+
+    let truncated = ddsCompressedFixture(0x32495441, Blocks[until Blocks.count - 1], hasAlpha: false)
+    var badReader: #decltype(expect ImageReader.decode("bc5.dds", nnBytes(truncated.toSlice())))
+    var openError: Swag.Error
+    catch { badReader = try ImageReader.decode("bc5.dds", nnBytes(truncated.toSlice())) } into openError
+    Swag.require(openError.value() != null)
+}
+
+// DX10 DDS maps DXGI format 80 to the same unsigned BC4 payload contract.
+#test
+{
+    const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let bytes = ddsDxgiBlockFixture(80, Blocks) // DXGI_FORMAT_BC4_UNORM.
+    var reader = expect ImageReader.decode("bc4-dxgi.dds", nnBytes(bytes.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC4 and source.data().count == 8 and not source.hasAlpha)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+}
+
+// DX10 DDS maps DXGI format 83 to the same unsigned BC5 payload contract.
+#test
+{
+    const Blocks: [16] u8 = [
+        255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+        0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let bytes = ddsDxgiBlockFixture(83, Blocks) // DXGI_FORMAT_BC5_UNORM.
+    var reader = expect ImageReader.decode("bc5-dxgi.dds", nnBytes(bytes.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC5 and source.data().count == 16 and not source.hasAlpha)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
 }
 
 // BC3 packs interpolated alpha over a full block and clips the neighboring partial block.
@@ -572,4 +728,23 @@ func ddsRoundtrip(source: Image)->Image
     var truncated: Swag.Error
     discard catch Image.decode(Name, texture.toSlice()[until texture.count - 1]) into truncated
     Swag.require(truncated.value() != null)
+}
+
+// BC7 payload extraction preserves the container blocks and decodes after the reader closes.
+#test
+{
+    const Name = "bc7-eight-modes.dds"
+    var reader = expect ImageReader.load(getTestDataPath(Name))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC7 and source.width == 16 and source.height == 8 and
+                 source.data().count == 128 and source.hasAlpha and not source.isSrgb)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    Swag.require(source.alphaMode == regular.alphaMode)
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 }

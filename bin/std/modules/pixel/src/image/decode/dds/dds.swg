@@ -1,7 +1,9 @@
 //! Format: DirectDraw Surface decoder.
 //! Supported: Mip levels, array layers, cube faces, and volume slices of legacy or DX10 DDS files; RGB/luminance integer pixels,
 //!            RGBA 8/16-bit and half/full-float D3D9 or DXGI pixels, and BC1 through BC5 or BC7 compression.
-//!            Original BC1/BC2/BC3 payload extraction includes DXGI sRGB labels, the legacy DXT1 alpha flag, and straight/premultiplied alpha metadata.
+//!            Original BC1/BC2/BC3 extraction includes DXGI sRGB labels, the legacy DXT1 alpha
+//!            flag, and straight/premultiplied alpha metadata. Unsigned BC4/BC5 and BC7 payload
+//!            extraction is also supported.
 //! Not supported: Signed blocks, BC6H, or palette data.
 //! Role: This file validates DDS headers and exposes their base texture as a Pixel image.
 //
@@ -480,11 +482,11 @@ impl Decoder
                     fail UnsupportedFormatError{"DDS DXGI pixel format is not supported"}
                 }
 
-                isSrgb = dxgi == 72 or dxgi == 75 or dxgi == 78
-                hasAlpha = blocks == .BC1 or blocks == .BC2 or blocks == .BC3
+                isSrgb = dxgi == 72 or dxgi == 75 or dxgi == 78 or dxgi == 99
+                hasAlpha = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC7
 
                 let mode = readU32(buffer.buffer + 144) & 7
-                if mode == 2
+                if mode == 2 and hasAlpha
                 {
                     alphaMode = .Premultiplied
                 }
@@ -619,7 +621,7 @@ impl Decoder
         result.init(cast(s32, width), cast(s32, height), format, alphaMode)
         if compressedTarget and compressedReady
         {
-            if blocks == .BC1 or blocks == .BC2 or blocks == .BC3
+            if blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC4 or blocks == .BC5 or blocks == .BC7
             {
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
@@ -628,7 +630,9 @@ impl Decoder
                 case .BC1:  compressedFormat = .BC1
                 case .BC2:  compressedFormat = .BC2
                 case .BC3:  compressedFormat = .BC3
-                case .BC4, .BC5, .BC7: return result
+                case .BC4:  compressedFormat = .BC4
+                case .BC5:  compressedFormat = .BC5
+                case .BC7:  compressedFormat = .BC7
                 }
 
                 try (deref compressedTarget).initialize(compressedFormat, selectedFrame, isSrgb, hasAlpha, alphaMode, true,

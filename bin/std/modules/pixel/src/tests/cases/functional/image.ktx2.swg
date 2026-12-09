@@ -131,6 +131,81 @@ func ktx2Roundtrip(source: Image)->Image
     }
 }
 
+// KTX2 exposes unsigned BC4 blocks as opaque single-channel grayscale textures.
+#test
+{
+    const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let fixture = ktx2BcFixture(139, Blocks)
+    var reader = expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC4 and source.width == 4 and source.height == 4 and
+                 source.data().count == 8 and not source.hasAlpha and not source.isSrgb and
+                 source.alphaMode == .Straight)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    for y in 4
+    {
+        for x in 4
+        {
+            let pixel = decoded.pixelColor(x, y)
+            Swag.require(pixel.r == pixel.g and pixel.g == pixel.b and pixel.a == 255)
+        }
+    }
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+
+    var badReader: #decltype(expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice())))
+    var openError: Swag.Error
+    let bytes = nnBytes(fixture.toSlice())
+    let truncated = bytes[until bytes.count - 1]
+    catch { badReader = try ImageReader.decode("bc4.ktx2", nnBytes(truncated)) } into openError
+    Swag.require(openError.value() != null)
+}
+
+// KTX2 exposes unsigned BC5 with both unassociated channels and no alpha.
+#test
+{
+    const Blocks: [16] u8 = [
+        255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+        0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0]
+    let fixture = ktx2BcFixture(141, Blocks, premultiplied: true)
+    var reader = expect ImageReader.decode("bc5.ktx2", nnBytes(fixture.toSlice()))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC5 and source.width == 4 and source.height == 4 and
+                 source.data().count == 16 and not source.hasAlpha and not source.isSrgb and
+                 source.alphaMode == .Straight)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    var seesRed, seesGreen: bool
+    for y in 4
+    {
+        for x in 4
+        {
+            let pixel = decoded.pixelColor(x, y)
+            Swag.require(pixel.b == 0 and pixel.a == 255)
+            seesRed = seesRed or pixel.r > pixel.g
+            seesGreen = seesGreen or pixel.g > pixel.r
+        }
+    }
+    Swag.require(seesRed and seesGreen)
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+
+    let bytes = nnBytes(fixture.toSlice())
+    let truncated = bytes[until bytes.count - 1]
+    var badReader: #decltype(expect ImageReader.decode("bc5.ktx2", nnBytes(truncated)))
+    var openError: Swag.Error
+    catch { badReader = try ImageReader.decode("bc5.ktx2", nnBytes(truncated)) } into openError
+    Swag.require(openError.value() != null)
+}
+
 // Block extraction declines KTX2 levels that use supercompression.
 #test
 {
@@ -295,6 +370,25 @@ func ktx2Roundtrip(source: Image)->Image
     var reader = expect ImageReader.load(path)
     let frame  = expect reader.read(0)
     Swag.require(Slice.equals(result.pixels.toSlice(), frame.pixels.toSlice()))
+}
+
+// BC7 sRGB blocks remain owned and preserve their clipped edge pixels through CPU decode.
+#test
+{
+    let path = getTestDataPath("bc7-srgb-clipped.ktx2")
+    var reader = expect ImageReader.load(path)
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC7 and source.width == 13 and source.height == 7 and
+                 source.data().count == 128 and source.hasAlpha and source.isSrgb)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    Swag.require(source.alphaMode == regular.alphaMode)
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 }
 
 // Four-byte rows reverse in complete vectors with a separate odd-height tail.

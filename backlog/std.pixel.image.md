@@ -99,14 +99,15 @@ ships; history lives in Git, not here.
 - Evidence: static PNG now samples noninterlaced 8-bit, non-palette images without `tRNS` into a
   reduced output while retaining only one reconstructed row. It still inflates the complete zlib
   scanline stream; APNG, Adam7, palette, `tRNS`, and other sample depths use the normal fallback.
-- Evidence: uncompressed BMP now uses its native region decoder for quarter-scale `ImageReader`
-  previews; region-capable TIFF still falls back because its region result does not carry metadata.
+- Evidence: uncompressed BMP and eligible TIFF pages use native region decoders for quarter-scale
+  `ImageReader` previews. TIFF decoding currently returns no metadata, so previews preserve the
+  existing empty metadata result; adding TIFF metadata extraction remains a separate contract.
 - Evidence: `Svg.ParseOptions.rasterPreviewMaxSide` opts SVG raster placements into
   `ImageReader.readPreview`; zero keeps full-resolution loading. Larger later rasterization scales
   the bounded preview up, and unsupported codecs still decode fully before resizing.
-- Next: add native preview capabilities for other codecs, preserve TIFF metadata through a native
-  region preview, profile the embedded JPEG decode separately from SVG parsing, then evaluate
-  independently compressed TIFF storage and tiled OpenEXR.
+- Next: add native preview capabilities for other codecs, define TIFF metadata extraction and
+  ownership before preserving those records in previews, profile the embedded JPEG decode
+  separately from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.
@@ -446,8 +447,17 @@ ships; history lives in Git, not here.
 - Evidence: `ImageReader.readCompressedTexture` now returns owned BC3 blocks with dimensions,
   mip/layer/face/slice coordinates, sRGB and alpha metadata. DDS DXT1/DXT3/DXT5 and uncompressed KTX2 BC1/BC2/BC3
   use the existing frame index; zlib/supercompressed KTX2 remains on the decoded path.
-- Next: extend the compressed payload path to further supported native block formats while keeping
-  ownership and decode fallback explicit.
+- Evidence: unsigned BC4 payloads are also exposed from DDS ATI1/BC4U and uncompressed KTX2. Their
+  eight-byte blocks retain one-channel metadata and decode through the CPU grayscale fallback;
+  direct OpenGL upload remains limited to S3TC BC1/BC2/BC3.
+- Evidence: unsigned BC5 payloads are exposed from DDS ATI2/BC5U, DXGI 83, and uncompressed KTX2.
+  The owned sixteen-byte blocks preserve both channels, alpha remains opaque, and the CPU fallback
+  matches ordinary DDS/KTX2 decoding.
+- Evidence: BC7 payloads are exposed from DDS DXGI 98/99 and uncompressed KTX2 145/146. Their
+  mode-coded blocks preserve source orientation, sRGB and alpha metadata, and match the regular CPU
+  decoder; renderers without BC7 upload support use that decode path.
+- Next: add bounded extraction from supercompressed KTX2 levels after applying the selected
+  Zstandard or ZLIB decompressor.
 - Done when: a caller can retain or borrow a selected subresource's original block payload
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066
@@ -525,7 +535,10 @@ ships; history lives in Git, not here.
   photo, and GPS fields, but callers cannot ask for normalized
   EXIF orientation, pixel density, capture time, textual fields, ICC identity, or a thumbnail.
   Loading a camera image therefore does not say whether its pixel rows are already display-ready.
-- Next: separate normalized cross-format properties from preserved opaque records, beginning with
+- Evidence: TIFF tag 34675 now appears in `Image.metadata` as the shared signature-0 `ICC` record.
+  Full decode, metadata-only decode, and native reduced preview preserve its exact bytes in both
+  byte orders; `decodeMetadata` and `maxRetainedBytes` still apply.
+- Next: define normalized cross-format properties over the preserved opaque records, beginning with
   encoded orientation and density, and decide whether load applies orientation or only reports it.
 - Done when: JPEG, PNG, WebP, and TIFF fixtures expose the same normalized property vocabulary,
   unknown metadata still round-trips where supported, and orientation is applied exactly once.

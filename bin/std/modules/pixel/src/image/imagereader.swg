@@ -944,13 +944,15 @@ public impl ImageReader
     // Decodes a zero-based image index, failing for a closed reader or an out-of-range index.
     mtd read(index: u32)->Image fail => try .readFrame(index, composeAnimation: true)
 
-    // Copies one BC1, BC2, or BC3 texture subresource into owned compressed storage.
+    // Copies one BC1 through BC5 or BC7 texture subresource into owned compressed storage.
     //
-    // The returned blocks remain valid after this reader closes. DDS DXT1/DXT3/DXT5 and linear or
-    // sRGB KTX2 BC1/BC2/BC3 sources are exposed; other formats, unsupported KTX2 supercompression,
-    // or ordinary image containers fail with [[Core.Errors.UnsupportedFormatError]]. KTX2 BC1
-    // RGB/RGBA variants and DDS DXT1 alpha declarations are retained, along with alpha association
-    // metadata. The payload allocation is checked against [[Pixel.DecodeOptions.maxRetainedBytes]].
+    // The returned blocks remain valid after this reader closes. DDS DXT1/DXT3/DXT5, unsigned
+    // BC4U/ATI1 and BC5U/ATI2, DXGI formats 80 (BC4_UNORM), 83 (BC5_UNORM), 98 (BC7_UNORM), and
+    // 99 (BC7_UNORM_SRGB) are exposed. KTX2 exposes uncompressed BC1 through BC5 and BC7 levels,
+    // including the sRGB variants for BC1/2/3/7. Other formats, unsupported KTX2 supercompression,
+    // or ordinary image containers fail with [[Core.Errors.UnsupportedFormatError]].
+    // KTX2 BC1 RGB/RGBA variants and DDS DXT1 alpha declarations are retained, along with alpha
+    // association metadata. The payload allocation is checked against [[Pixel.DecodeOptions.maxRetainedBytes]].
     mtd const readCompressedTexture(index: u32)->CompressedTextureSource fail
     {
         if not .decoder or index >= .info.frames.count
@@ -961,7 +963,7 @@ public impl ImageReader
         let decoder = Swag.makeInterface(.decoder, unwrap .decoderType, IImageCompressedTextureDecoder)
         if not decoder
         {
-            fail UnsupportedFormatError{"image container does not expose BC1, BC2, or BC3 texture blocks"}
+            fail UnsupportedFormatError{"image container does not expose supported BC texture blocks"}
         }
 
         let frame = ref .info.frames[index]
@@ -973,7 +975,7 @@ public impl ImageReader
         var result: CompressedTextureSource
         if not try decoder.readCompressed(ref result, .encoded(), index, frame, .options)
         {
-            fail UnsupportedFormatError{"image subresource does not expose BC1, BC2, or BC3 texture blocks"}
+            fail UnsupportedFormatError{"image subresource does not expose supported BC texture blocks"}
         }
 
         try .checkAdditionalRetainedBytes(result.retainedCapacity())

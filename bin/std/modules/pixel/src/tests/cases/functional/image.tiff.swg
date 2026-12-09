@@ -48,6 +48,42 @@ using Swag, Core
     Swag.require(not fallback.canReadRegion(0))
 }
 
+// TIFF ICC profiles use Pixel's shared ICC metadata record and survive native reduced previews.
+#test
+{
+    const IccProfile: [8] u8 = ['t', 'i', 'f', 'f', '-', 'i', 'c', 'c']
+    const Pixels:     [3] u8 = [10, 20, 30]
+
+    for littleEndian in [true, false]
+    {
+        let bytes = buildTiff(littleEndian, 1, 1, 3, 2, 1, 1, 8, Pixels, null, false, iccProfile: IccProfile)
+        let image = expect decodeTiff(bytes.toSlice())
+        Swag.require(image.metadata.count == 1)
+        Swag.require(image.metadata[0].signature == 0 and image.metadata[0].isTag("ICC"))
+        Swag.require(Slice.equals(image.metadata[0].toSlice(), IccProfile))
+
+        let described = expect decodeTiff(bytes.toSlice(), {decodePixels: false})
+        Swag.require(described.metadata.count == 1)
+        Swag.require(Slice.equals(described.metadata[0].toSlice(), IccProfile))
+
+        let ignored = expect decodeTiff(bytes.toSlice(), {decodeMetadata: false})
+        Swag.require(ignored.metadata.count == 0)
+
+        var reader  = expect ImageReader.decode("profile.tiff", bytes.toSlice())
+        let preview = expect reader.readPreview(0, 1)
+        Swag.require(preview.image.metadata.count == 1)
+        Swag.require(Slice.equals(preview.image.metadata[0].toSlice(), IccProfile))
+
+        Swag.require(tiffDecodeFails(bytes.toSlice()[until bytes.count - 1]))
+    }
+
+    let bytes = buildTiff(true, 1, 1, 3, 2, 1, 1, 8, Pixels, null, false, iccProfile: IccProfile)
+    var limited: Image
+    var error:   Swag.Error
+    catch { limited = try decodeTiff(bytes.toSlice(), {maxRetainedBytes: 4}) } into error
+    Swag.require(error.value() != null)
+}
+
 // Low-level, endian-aware writers used to hand-build TIFF byte buffers.
 
 func tw16(cb: *ConcatBuffer, le: bool, v: u16)
@@ -171,7 +207,7 @@ func packLiteralTiffLzw(data: [..] const u8)->Array!{u8}
 }
 
 // Builds a single-IFD TIFF from top-down rows or a stream of precompressed strips.
-func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, bps: u32, pixelData: [..] const u8, palette: maybe [..] const u16, extraSamples: bool, predictor: u32 = 1, extraSampleType: u32 = 2, extraSamplesType: u16 = 3, extraSamplesCount: u32 = 1, includeBitsPerSample: bool = true, bitsPerSampleCount: u32 = 0, orientation: u32 = 1, stripByteCounts: [..] const u32 = [])->Array!{u8}
+func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, bps: u32, pixelData: [..] const u8, palette: maybe [..] const u16, extraSamples: bool, predictor: u32 = 1, extraSampleType: u32 = 2, extraSamplesType: u16 = 3, extraSamplesCount: u32 = 1, includeBitsPerSample: bool = true, bitsPerSampleCount: u32 = 0, orientation: u32 = 1, stripByteCounts: [..] const u32 = [], iccProfile: [..] const u8 = [])->Array!{u8}
 {
     var cb: ConcatBuffer
 
@@ -225,6 +261,11 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
         numEntries += 1
     }
 
+    if iccProfile.count
+    {
+        numEntries += 1
+    }
+
     let ifdSize = 2 + numEntries * 12 + 4
     var cursor  = 8 + ifdSize
 
@@ -265,6 +306,8 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
         stripOffs.add(acc)
         acc += stripLens[i]
     }
+
+    let iccProfileOffset = acc
 
     // Header
     tw16(ref cb, le, le ? 0x4949_u16 : 0x4D4D_u16)
@@ -337,6 +380,11 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
         entShort(ref cb, le, 338, cast(u16, extraSampleType), extraSamplesType, extraSamplesCount)
     }
 
+    if iccProfile.count
+    {
+        entOffset(ref cb, le, 34675, 7, cast(u32, iccProfile.count), iccProfileOffset)
+    }
+
     tw32(ref cb, le, 0)
 
     // External arrays
@@ -372,6 +420,7 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
 
     // Pixel data
     cb.addBytes(pixelData)
+    cb.addBytes(iccProfile)
     return cb.toArray()
 }
 

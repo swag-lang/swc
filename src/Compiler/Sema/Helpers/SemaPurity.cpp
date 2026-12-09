@@ -580,7 +580,7 @@ namespace
             visit(bodyRef, false, 0);
             if (bail_ || unknownNode_)
                 return 0;
-            if (written_)
+            if (everWritten_)
                 bad_ |= deferReads_;
 
             uint64_t       mask  = 0;
@@ -690,6 +690,36 @@ namespace
         {
             SmallVector<AstNodeRef> children;
             sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+
+            // A single operand has no sibling its effect could precede: what it holds is ordered
+            // inside it. The nodes that name a type run nothing and are no operand.
+            uint32_t operands = 0;
+            for (const AstNodeRef child : children)
+            {
+                if (child.isInvalid())
+                    continue;
+                switch (sema_.node(child).id())
+                {
+                    case AstNodeId::NamedType:
+                    case AstNodeId::QualifiedType:
+                    case AstNodeId::BuiltinType:
+                    case AstNodeId::ValuePointerType:
+                    case AstNodeId::BlockPointerType:
+                    case AstNodeId::MoveRefType:
+                    case AstNodeId::SliceType:
+                    case AstNodeId::ArrayType:
+                    case AstNodeId::TupleType:
+                    case AstNodeId::LambdaType:
+                        break;
+                    default:
+                        ++operands;
+                        break;
+                }
+            }
+
+            if (operands < 2)
+                return false;
+
             for (const AstNodeRef child : children)
             {
                 if (child.isValid() && flags(child, 0))
@@ -715,6 +745,43 @@ namespace
                     continue;
                 visit(child, sema_.resolvedNodeRef(child) == calleeRef && !viaInterface, depth + 1);
             }
+        }
+
+        static bool isBranchOfIf(int parentId)
+        {
+            return parentId == static_cast<int>(AstNodeId::IfStmt) || parentId == static_cast<int>(AstNodeId::ElseIfStmt) || parentId == static_cast<int>(AstNodeId::ElseStmt);
+        }
+
+        // A block whose last statement is a return: control never reaches what follows the block.
+        bool branchAlwaysReturns(AstNodeRef ref) const
+        {
+            const AstNode& node = sema_.node(ref);
+            if (node.is(AstNodeId::ReturnStmt))
+                return true;
+            if (!node.is(AstNodeId::EmbeddedBlock))
+                return false;
+
+            SmallVector<AstNodeRef> statements;
+            node.collectChildrenFromAst(statements, sema_.ast());
+            return !statements.empty() && statements.back().isValid() && sema_.node(sema_.resolvedNodeRef(statements.back())).is(AstNodeId::ReturnStmt);
+        }
+
+        // A conversion keeps the address of its operand when its result refers to the operand's
+        // storage: an interface, an any or a slice built from a value. A conversion between two
+        // values of the same kind copies them.
+        bool castMayKeepOperandAddress(AstNodeRef castRef) const
+        {
+            const auto&     cast    = sema_.node(castRef).cast<AstCastExpr>();
+            const TypeInfo* dst     = storedTypeOf(castRef);
+            const TypeInfo* src     = storedTypeOf(cast.nodeExprRef);
+            if (!dst || !src)
+                return true;
+            if ((src->isInterface() && dst->isInterface()) || (src->isAny() && dst->isAny()) || (src->isString() && dst->isString()) ||
+                (src->isSlice() && dst->isSlice()))
+                return false;
+            if (src->isStruct() && dst->isStruct() && &src->payloadSymStruct() == &dst->payloadSymStruct())
+                return false;
+            return dst->isInterface() || dst->isAny() || dst->isArrayOrSlice() || dst->isStructOrAggregateStruct() || dst->isPointerOrReference();
         }
 
         // An argument, or the operand of a cast, that is not a scalar may be handed on by address.
@@ -751,7 +818,15 @@ namespace
                 ref = raw;
             }
 
+            // A branch that always leaves the function does not carry what it wrote to the code that
+            // follows it: that code runs only when the branch was not taken.
+            const bool leavesFunction = !trail_.empty() && isBranchOfIf(trail_.back()) && branchAlwaysReturns(ref);
+            const bool writtenBefore  = written_;
+            trail_.push_back((int) sema_.node(ref).id());
             visitNode(ref, address, depth);
+            trail_.pop_back();
+            if (leavesFunction)
+                written_ = writtenBefore;
             visitStack_.erase(ref.get());
         }
 
@@ -769,7 +844,7 @@ namespace
                 noteParameterUse(ref, address);
                 bool descend = true;
                 if (!scanNode(ref, descend))
-                    written_ = true;
+                    written_ = everWritten_ = true;
                 return;
             }
 
@@ -777,15 +852,31 @@ namespace
             // parameters, which this scan cannot follow: they count as exposed.
             if (const auto* expansion = sema_.inlinePayload(ref); expansion && expansion->inlineRootRef == ref)
             {
+                // A plain function's expansion registers the borrow of the storage it reads itself, or
+                // proves it never needs one, so the caller only reads the argument here. A macro or a
+                // mixin names the caller's expressions anywhere in its body.
+                const bool plain = expansion->sourceFunction && !expansion->sourceFunction->attributes().hasMacroOrMixin();
                 for (const auto& binding : expansion->argMappings)
                 {
                     if (binding.exprRef.isValid())
-                        visit(binding.exprRef, true, depth + 1);
+                        visit(binding.exprRef, !plain, depth + 1);
                 }
             }
 
-            bool       descend   = true;
-            const bool selfFlags = !scanNode(ref, descend);
+            bool descend   = true;
+            bool selfFlags = !scanNode(ref, descend);
+
+            // A local declared with no initializer runs no hook at its declaration: its drop comes at
+            // the end of the scope, after every read of the body. Loops still see the drop through
+            // 'flags', which does not make this exception.
+            if (selfFlags && !unknownNode_ && node.is(AstNodeId::SingleVarDecl) && node.cast<AstSingleVarDecl>().nodeInitRef.isInvalid())
+            {
+                skipLifecycle_ = true;
+                descend        = true;
+                selfFlags      = !scanNode(ref, descend);
+                skipLifecycle_ = false;
+            }
+
             if (unknownNode_)
             {
                 bail_ = true;
@@ -855,9 +946,12 @@ namespace
                         break;
                     }
 
+                    case AstNodeId::CastExpr:
+                        argUnsafe_ = castMayKeepOperandAddress(ref);
+                        break;
+
                     case AstNodeId::IntrinsicCallExpr:
                     case AstNodeId::IntrinsicCall:
-                    case AstNodeId::CastExpr:
                     case AstNodeId::AsCastExpr:
                         argUnsafe_ = true;
                         break;
@@ -867,7 +961,7 @@ namespace
                 }
 
                 if (!ordered && flagsInChildren(ref))
-                    written_ = true;
+                    written_ = everWritten_ = true;
 
                 if (node.is(AstNodeId::CallExpr))
                     visitCall(ref, depth);
@@ -881,9 +975,7 @@ namespace
             }
 
             if (selfFlags)
-            {
-                written_ = true;
-            }
+                written_ = everWritten_ = true;
         }
 
     private:
@@ -1156,9 +1248,55 @@ namespace
 
             const AstNode& node = sema_.node(ref);
 
+            // A value known at compile time runs nothing.
+            if (sema_.viewTypeConstant(ref).hasConstant())
+            {
+                descend = false;
+                return true;
+            }
+
+            // A node that names a type runs nothing, whatever the type it names carries.
+            switch (node.id())
+            {
+                case AstNodeId::NamedType:
+                case AstNodeId::QualifiedType:
+                case AstNodeId::BuiltinType:
+                case AstNodeId::ValuePointerType:
+                case AstNodeId::BlockPointerType:
+                case AstNodeId::MoveRefType:
+                case AstNodeId::SliceType:
+                case AstNodeId::ArrayType:
+                case AstNodeId::TupleType:
+                case AstNodeId::LambdaType:
+                case AstNodeId::CurrentReturnType:
+                    descend = false;
+                    return true;
+                default:
+                    break;
+            }
+
             // Lifecycle hooks are calls no node shows: a drop at scope exit, a copy or move hook.
             const SemaNodeView typeView = sema_.viewType(ref);
-            if (typeView.typeRef().isValid() && SemaHelpers::typeHasLifecycle(sema_.ctx(), typeView.typeRef()))
+            const bool         hasHooks = typeView.typeRef().isValid() && SemaHelpers::typeHasLifecycle(sema_.ctx(), typeView.typeRef());
+
+            // Naming a field of an object copies neither the object nor the field's container: the
+            // base of an access whose own result has no hooks runs none.
+            if (!hasHooks && node.is(AstNodeId::MemberAccessExpr))
+            {
+                const AstNodeRef leftRef = node.cast<AstMemberAccessExpr>().nodeLeftRef;
+                if (leftRef.isValid())
+                {
+                    // Only storage that already exists: a temporary is dropped at the end of its statement.
+                    const AstNode& left = sema_.node(sema_.resolvedNodeRef(leftRef));
+                    if (left.is(AstNodeId::Identifier) || left.is(AstNodeId::MemberAccessExpr) || left.is(AstNodeId::AutoMemberAccessExpr))
+                    {
+                        accessBases_.insert(leftRef.get());
+                        accessBases_.insert(sema_.resolvedNodeRef(leftRef).get());
+                    }
+                }
+            }
+
+            if (!skipLifecycle_ && hasHooks && !accessBases_.contains(ref.get()))
                 return false;
             if (!followSpecOps(ref, node))
                 return false;
@@ -1338,6 +1476,17 @@ namespace
                 case AstNodeId::IntrinsicCall:
                     return isWriteFreeIntrinsic(node.cast<AstIntrinsicCall>().intrinsicId);
 
+                // The targets of a multiple assignment are judged by the assignment that holds them.
+                case AstNodeId::AssignList:
+                    return true;
+
+                // These write through the pointer they are given.
+                case AstNodeId::IntrinsicInit:
+                case AstNodeId::IntrinsicDrop:
+                case AstNodeId::IntrinsicPostCopy:
+                case AstNodeId::IntrinsicPostMove:
+                    return false;
+
                 // Compile-time directives run no code in the function.
                 case AstNodeId::CompilerLiteral:
                 case AstNodeId::CompilerExpression:
@@ -1365,6 +1514,7 @@ namespace
         bool                               unknownNode_ = false;
         bool                               bail_        = false;
         bool                               written_     = false;
+        bool                               everWritten_ = false;
         bool                               inDefer_     = false;
         bool                               argUnsafe_   = false;
         uint64_t                           bad_         = 0;
@@ -1372,6 +1522,9 @@ namespace
         std::unordered_map<uint32_t, bool> flagMemo_;
         std::unordered_set<uint32_t>       flagStack_;
         std::unordered_set<uint32_t>       visitStack_;
+        std::vector<int>                   trail_;
+        bool                               skipLifecycle_ = false;
+        std::unordered_set<uint32_t>       accessBases_;
     };
 }
 

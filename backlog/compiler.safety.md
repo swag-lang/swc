@@ -542,6 +542,30 @@ is the current scorecard.
   positive; reads after a pointer write, after an indirect or interface call, in a writing loop,
   passed on after a write, beside an argument that writes, with the address taken, and behind a
   widening conversion as negatives).
+- Early-read refinements (second round): a parameter is early when its reads come before the
+  first write on every path, so a branch that always returns no longer carries its writes to the
+  code after it (a `defer` still sees them); a single operand has no sibling its effect could
+  precede (a cast around an inline call put every read of the call's arguments after it); a
+  value known at compile time, a node naming a type and the base of a field access on existing
+  storage run no hook; a local declared without initializer runs none at its declaration (its drop
+  comes after every read; loops still count it); an inline expansion of a plain function only reads
+  the caller's argument at its root, since the expansion registers or proves its own borrow;
+  an implicit conversion that only reshapes a nullable or same-kind value, or takes the address of
+  a value, does not keep the operand's address; `Swag.init`, `drop`, `postcopy` and `postmove`
+  write through their pointer and a multiple assignment's targets are judged by their assignment
+  instead of being unknown. The call-argument walker accepts type arguments, `orelse` and
+  ranges, and rejects any node of a type with copy, move or drop hooks except one that only names
+  storage (a `#copy` of such a value runs its hook while a borrow is open; this was missing).
+  `aoc2017` `release-safe`: `__valueBorrowEnter` about 11.0M to 7.2M, best of five runs 0.92 s to
+  0.66 s; `std/core` `value-borrow` 7,697 to 7,448. `Memory.new!{T}`, `Memory.alloc`'s
+  `allocator` and `ConcatBuffer.grow`'s call of `new` are gone, as are `String.append`'s entry
+  (its source now reads `value!.buffer` before it grows, which it did through a pointer after) and
+  `ConcatBuffer.toString`'s `alloc`. What stays, and why: `alloc`'s `hint` and `loc` are read after
+  the allocator fast path writes through a pointer (`Core.Format.append` reads `fmt` between
+  `addBytes` calls, `ConcatBuffer.addBytes` copies through pointers that may alias its input),
+  `StrConv.convertAny` and `convertInt` use `expect`, and `convertIntAny` passes `value` after
+  `setFormat` writes a local through a pointer. A callee summary of "writes only through pointer
+  parameters", with a caller whose pointer arguments are private locals, would take the last one.
 - Block filter: measured on `std/core` in `release-safe`, the cost of the guard was not the checks
   or the registrations alone (each removed alone gives about 5.6x on `encode zstd-balanced`, 510 ms
   to 90 ms) but their interaction: one borrow of static data drags `extent.low` down and the single

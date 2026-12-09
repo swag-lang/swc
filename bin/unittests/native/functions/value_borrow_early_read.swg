@@ -178,3 +178,71 @@ func readAfterHidden(value: Value)->u64
     mustReject(func() { discard readAfterHidden(shared) })
     shared.first = 11
 }
+
+// A branch that always returns carries nothing to the code after it.
+#[Swag.NoInline]
+func readAfterReturningBranch(value: Value, poker: IPoker, early: bool)->u64
+{
+    if early
+    {
+        poker.poke()
+        return 1
+    }
+
+    return value.first + value.second
+}
+
+// The same branch without the return: the write reaches the read after it.
+#[Swag.NoInline]
+func readAfterFallingBranch(value: Value, poker: IPoker, early: bool)->u64
+{
+    var result = 0_u64
+    if early
+    {
+        poker.poke()
+        result = 1
+    }
+
+    return result + value.first
+}
+
+// Forwarded to an inline callee that reads it before it writes, or after.
+#[Swag.Inline]
+func inlineReadFirst(value: Value, poker: IPoker)->u64
+{
+    let sum = value.first + value.second
+    poker.poke()
+    return sum
+}
+
+#[Swag.Inline]
+func inlineReadLast(value: Value, poker: IPoker)->u64
+{
+    poker.poke()
+    return value.first
+}
+
+#[Swag.NoInline]
+func forwardEarly(value: Value, poker: IPoker)->u64 => inlineReadFirst(value, poker)
+
+#[Swag.NoInline]
+func forwardLate(value: Value, poker: IPoker)->u64 => inlineReadLast(value, poker)
+
+#test
+{
+    var poker: Poker
+    let itf = cast(IPoker, ref poker)
+
+    shared = Value{first: 11, second: 22, third: 33}
+    Swag.require(readAfterReturningBranch(shared, itf, false) == 33)
+    Swag.require(readAfterReturningBranch(shared, itf, true) == 1)
+    shared.first = 11
+    Swag.require(forwardEarly(shared, itf) == 33)
+    shared.first = 11
+
+    mustReject(func|itf|() { discard readAfterFallingBranch(shared, itf, true) })
+    shared.first = 11
+    mustReject(func|itf|() { discard forwardLate(shared, itf) })
+    shared.first = 11
+}
+

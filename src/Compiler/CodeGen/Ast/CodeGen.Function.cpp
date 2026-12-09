@@ -544,7 +544,10 @@ namespace
 
         if (normalizedRet.isIndirect)
         {
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, codeGen.ensureCurrentFunctionIndirectReturnReg(callConvKind), normalizedRet.indirectSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::ReturnStorage)));
+            // A native Swag caller checks the slot it hands over (emitCallerReturnSlotCheck); a
+            // function reachable from foreign code keeps checking at its own entry.
+            if (callConvKind != CallConvKind::Swag)
+                SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, codeGen.ensureCurrentFunctionIndirectReturnReg(callConvKind), normalizedRet.indirectSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::ReturnStorage)));
             codeGen.returnStorageBorrowChecked = normalizedRet.indirectSize != 0 && CodeGenSafety::hasValueBorrowSafety(codeGen);
         }
 

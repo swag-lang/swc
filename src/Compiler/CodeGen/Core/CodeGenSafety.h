@@ -54,7 +54,11 @@ namespace CodeGenSafety
     MicroGuardReport::BorrowValueKind borrowValueKind(CodeGen& codeGen, TypeRef typeRef);
     bool hasValueBorrowSafety(const CodeGen& codeGen);
     bool isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
-    // A write into this function's own return slot, which the prologue already checked.
+    // The caller owns the check of the return slot it hands to a native Swag callee: the slot
+    // must not overlap a borrow that is open at the call. A slot no open local borrow can cover
+    // needs none. 'slotSym' names the variable the result is built in, when there is one.
+    Result emitCallerReturnSlotCheck(CodeGen& codeGen, MicroReg slotReg, uint64_t size, const SymbolVariable* slotSym);
+    // A write into this function's own return slot, which was checked when the slot was handed over.
     bool isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef targetRef);
 
     Result prepareValueBorrowSafety(CodeGen& codeGen);

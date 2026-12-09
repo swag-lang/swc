@@ -480,8 +480,17 @@ is the current scorecard.
   every open borrow, so a write inside it needs no check of its own unless this function opens a
   borrow over the slot; `isCheckedReturnStorageWrite` states that, through struct fields and
   bound-checked array elements, never a pointer. Frame sites 750 to 223, `value-borrow` 9,053 to
-  8,542. The next blocks are writes through `me` and pointer parameters (2,110), which need the
-  caller to prove disjointness, and the slot's own entry check (1,041).
+  8,542.
+- Return slot: the caller owns the check of the slot it hands to a native Swag callee, and the
+  prologue of a Swag-convention function no longer repeats it (a function reachable from foreign
+  code keeps it). At a call with an indirect result the caller checks the slot only when an open
+  local borrow may cover the variable the result is built in; a fresh temporary or a variable
+  just declared needs none, and the slot the function was itself handed was checked against every
+  borrow open then, the call's own argument borrows included. `write-return-storage` 1,041 to
+  474, `value-borrow` 8,542 to 8,270. Mixed builds lose the second line of defence: a caller built
+  without `.ValueBorrow` no longer has the callee cover it. Windows and `--release` are not yet run.
+  The next blocks are writes through `me` and pointer parameters (2,110), which need the caller to
+  prove disjointness, and the 474 slot checks that remain at calls.
 - Existing fact: `Swag.ReadOnly` already promises that a call writes no memory visible to its
   caller, which is the fact a value argument needs, so no attribute is added. Infer it from the
   function summaries the compiler computes, let a call to a function that has it register

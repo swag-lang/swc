@@ -1680,8 +1680,13 @@ bool CodeGen::openLocalValueBorrowMayCover(const SymbolVariable& local)
         AstNodeRef ref = resolvedNodeRef(site.expressionRef);
         if (ref.isValid() && site.addressHome)
             ref = resolvedNodeRef(node(ref).cast<AstSingleVarDecl>().nodeInitRef);
-        while (ref.isValid() && (node(ref).is(AstNodeId::ParenExpr) || node(ref).is(AstNodeId::CastExpr)))
+        // A chain that does not end within a few wrappers names nothing this can vouch for.
+        for (uint32_t depth = 0; ref.isValid() && (node(ref).is(AstNodeId::ParenExpr) || node(ref).is(AstNodeId::CastExpr)); ++depth)
+        {
+            if (depth == 8)
+                return nullptr;
             ref = resolvedNodeRef(node(ref).is(AstNodeId::ParenExpr) ? node(ref).cast<AstParenExpr>().nodeExprRef : node(ref).cast<AstCastExpr>().nodeExprRef);
+        }
         if (ref.isInvalid() || !node(ref).is(AstNodeId::Identifier))
             return nullptr;
 
@@ -1702,11 +1707,12 @@ bool CodeGen::openLocalValueBorrowMayCover(const SymbolVariable& local)
         {
             if (action.kind != CodeGenDeferredAction::Kind::EndValueBorrow || action.borrowRecordOffset > lastLocalRecordOffset)
                 continue;
-            for (const ValueBorrowSite& site : valueBorrowSites)
+            // Sites are created in increasing frame order, so the one that owns this record is
+            // found by its offset; a function with thousands of sites asks this per call.
+            const auto first = std::ranges::lower_bound(valueBorrowSites, action.borrowRecordOffset, {}, &ValueBorrowSite::stackOffset);
+            for (auto site = first; site != valueBorrowSites.end() && site->stackOffset == action.borrowRecordOffset; ++site)
             {
-                if (site.stackOffset != action.borrowRecordOffset)
-                    continue;
-                const SymbolVariable* borrowed = borrowedVariable(site);
+                const SymbolVariable* borrowed = borrowedVariable(*site);
                 if (!borrowed || borrowed == &local)
                     return true;
             }

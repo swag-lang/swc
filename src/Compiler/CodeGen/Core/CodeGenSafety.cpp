@@ -1014,8 +1014,25 @@ bool CodeGenSafety::isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef target
     return !codeGen.openLocalValueBorrowMayCover(*symVar);
 }
 
-// The prologue checks the whole return slot once, after the borrows of the function's own
-// parameters are registered, so no borrow a caller or a parameter holds can cover it. A write
+Result CodeGenSafety::emitCallerReturnSlotCheck(CodeGen& codeGen, MicroReg slotReg, uint64_t size, const SymbolVariable* slotSym)
+{
+    if (!size || !slotReg.isValid() || !hasValueBorrowSafety(codeGen))
+        return Result::Continue;
+
+    // The slot is either storage of this frame, or the slot this function was handed, which was
+    // checked against every borrow open then, the borrows of the call's own arguments included.
+    // Only a borrow this function opened since can cover it. A result built in an inline
+    // expansion's storage has no variable to ask about.
+    const bool mayBeBorrowed = slotSym ? codeGen.openLocalValueBorrowMayCover(*slotSym) : (codeGen.frame().hasCurrentInlineContext() || codeGen.hasOpenLocalValueBorrow());
+    if (!mayBeBorrowed)
+        return Result::Continue;
+
+    return emitValueBorrowWrite(codeGen, slotReg, size, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::ReturnStorage));
+}
+
+// A native Swag function does not check its return slot: the caller did when it handed the slot
+// over, after registering the borrows of the call's own arguments, so no borrow a caller or a
+// parameter holds can cover it. A write
 // inside the slot meets a borrow only if this function opens one over the slot itself, which
 // 'openLocalValueBorrowMayCover' answers like it does for a plain local. The path may cross
 // struct fields and array elements (when the index is bound-checked), never a pointer.

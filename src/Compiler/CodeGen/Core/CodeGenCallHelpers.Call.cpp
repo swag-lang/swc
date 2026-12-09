@@ -1717,6 +1717,7 @@ Result CodeGenCallHelpers::codeGenCallExprCommon(CodeGen& codeGen, AstNodeRef ca
     SymbolVariable* directReturnStorageSym  = nullptr;
     bool            usesDirectReturnStorage = false;
     const bool      needsResultStorage      = normalizedRet.isIndirect || normalizedRet.isSystemVStorage();
+    const SymbolVariable* resultSlotSym     = nullptr;
     if (needsResultStorage)
     {
         // Reuse destination storage for both hidden-pointer and split-register results.
@@ -1733,6 +1734,12 @@ Result CodeGenCallHelpers::codeGenCallExprCommon(CodeGen& codeGen, AstNodeRef ca
             ((nodePayload->runtimeStorageSym->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) && codeGen.localStackBaseReg().isValid()) ||
              CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *nodePayload->runtimeStorageSym)))
             resultStorageReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
+
+        resultSlotSym = directVarInitStorageSym ? directVarInitStorageSym : directReturnStorageSym;
+        if (!resultSlotSym && nodePayload)
+            resultSlotSym = nodePayload->runtimeStorageSym;
+        if (normalizedRet.isIndirect)
+            SWC_RESULT(CodeGenSafety::emitCallerReturnSlotCheck(codeGen, resultStorageReg, normalizedRet.indirectSize, resultSlotSym));
     }
 
     // prepareArgs handles register placement, stack slots, and hidden indirect return arg.

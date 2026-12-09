@@ -291,7 +291,7 @@ func highlightRichEditMatch(editor: *RichEditCtrl, source: string, start, length
     let first = cursorAt(source, start)
     let last  = cursorAt(source, Math.min(start + length, source.count))
     editor.setSelection(editor.cursorFromLogicalPosition(first.lineIndex, first.charPosInLine), editor.cursorFromLogicalPosition(last.lineIndex, last.charPosInLine))
-    editor.ensureCaretIsVisible(center: true)
+    editor.ensureSelectionIsVisible(center: true)
     editor.invalidate()
 }
 

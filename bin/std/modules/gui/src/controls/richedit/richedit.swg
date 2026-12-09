@@ -81,6 +81,7 @@ struct RichEditCtrl
     dirtyFirstLineView:      bool     // Whether the first visible line must be found again.
     forceCaretVisible:       bool     // Whether the next layout scrolls the caret into view.
     forceCaretVisibleCenter: bool     // Whether that scroll centers the caret.
+    forceSelectionVisible:   bool     // Whether that scroll also accounts for the selection anchor.
 
     undoMgr:                ArrayPtr!{RichEditUndo}     // Committed undo records, oldest first.
     toUndo:                 ArrayPtr!{RichEditUndo}     // Records of the open undo group, committed by `popUndo`.

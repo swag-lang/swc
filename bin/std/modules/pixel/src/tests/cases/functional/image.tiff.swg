@@ -241,7 +241,9 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
         cursor += numStrips * 4
     }
 
-    let bpsExternal = spp > 1 and includeBitsPerSample
+    // Two SHORT values fit in the IFD's four-byte value field; only larger
+    // arrays need the external offset form.
+    let bpsExternal = spp > 2 and includeBitsPerSample
     let bpsOffset   = cursor
     if bpsExternal
     {
@@ -278,6 +280,14 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
         if bpsExternal
         {
             entOffset(ref cb, le, 258, 3, bitsPerSampleCount ? bitsPerSampleCount : spp, bpsOffset)
+        }
+        else if spp == 2
+        {
+            tw16(ref cb, le, 258)
+            tw16(ref cb, le, 3)
+            tw32(ref cb, le, bitsPerSampleCount ? bitsPerSampleCount : spp)
+            tw16(ref cb, le, cast(u16, bps))
+            tw16(ref cb, le, cast(u16, bps))
         }
         else
         {
@@ -593,6 +603,42 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     const Expected: [4] u8 = [64, 32, 16, 128]
     Swag.require(img.pixelFormat == .RGBA8 and img.alphaMode == .Premultiplied)
     Swag.require(Memory.compare(img.pixels.storage(), Expected.buffer, Expected.count) == 0)
+}
+
+// Grayscale-alpha strips expand gray to RGB and preserve straight or associated alpha.
+#test
+{
+    const PixelData: [4] u8 = [32, 128, 20, 64]
+    for photo in [0_u32, 1]
+    {
+        for association in [1_u32, 2]
+        {
+            let bytes = buildTiff(true, 2, 1, 2, photo, 1, 1, 8, PixelData, null, true,
+                                  extraSampleType: association)
+            let image = expect decodeTiff(nnBytes(bytes.toSlice()))
+            Swag.require(image.pixelFormat == .RGBA8 and
+                         image.alphaMode == (association == 1 ? .Premultiplied : .Straight))
+            let firstGray  = photo == 0 ? 223_u8 : 32_u8
+            let secondGray = photo == 0 ? 235_u8 : 20_u8
+            let pixels = image.pixels.storage()
+            Swag.require(pixels[0] == firstGray and pixels[1] == firstGray and
+                         pixels[2] == firstGray and pixels[3] == 128)
+            Swag.require(pixels[4] == secondGray and pixels[5] == secondGray and
+                         pixels[6] == secondGray and pixels[7] == 64)
+        }
+    }
+}
+
+// Horizontal prediction carries grayscale and alpha deltas independently across pixels.
+#test
+{
+    const Predicted: [4] u8 = [10, 100, 10, 80]
+    let bytes = buildTiff(true, 2, 1, 2, 1, 1, 1, 8, Predicted, null, true,
+                          predictor: 2, extraSampleType: 2)
+    let image = expect decodeTiff(nnBytes(bytes.toSlice()))
+    Swag.require(image.pixelFormat == .RGBA8 and image.alphaMode == .Straight)
+    Swag.require(image.pixelColor(0, 0).r == 10 and image.pixelColor(0, 0).a == 100)
+    Swag.require(image.pixelColor(1, 0).r == 20 and image.pixelColor(1, 0).a == 180)
 }
 
 // Reject ExtraSamples values and entry layouts outside the supported TIFF alpha contract.
@@ -1229,8 +1275,11 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var pix: ConcatBuffer
     pix.addNative(0_u8)
     pix.addNative(0_u8)
+    pix.addNative(0_u8)
+    pix.addNative(0_u8)
+    pix.addNative(0_u8)
 
-    let buf = buildTiff(true, 1, 1, 2, 1, 1, 1, 8, nnBytes(pix.toSlice()), null, false)
+    let buf = buildTiff(true, 1, 1, 5, 1, 1, 1, 8, nnBytes(pix.toSlice()), null, false)
     var err13Outcome: Swag.Error
     var img: #decltype(expect decodeTiff(nnBytes(buf.toSlice())))
     catch { img = try decodeTiff(nnBytes(buf.toSlice())) } into err13Outcome

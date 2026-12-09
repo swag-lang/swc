@@ -48,6 +48,34 @@ func exifFixture(little: bool)->Array!{u8}
     return result
 }
 
+func exifCaptureTimeFixture()->Array!{u8}
+{
+    var result: #returntype
+    result.resize(96)
+    result[0] = 'I'
+    result[1] = 'I'
+    exifNumber(ref result, 2, 42, 2, true)
+    exifNumber(ref result, 4, 8, 4, true)
+    exifNumber(ref result, 8, 1, 2, true)
+    exifEntry(ref result, 10, 0x8769, 4, 1, 26, true)
+    exifNumber(ref result, 22, 0, 4, true)
+    exifNumber(ref result, 26, 2, 2, true)
+    exifEntry(ref result, 28, 0x9003, 2, 20, 56, true)
+    exifEntry(ref result, 40, 0x9004, 2, 20, 76, true)
+    exifNumber(ref result, 52, 0, 4, true)
+    for byte, index in "2024:02:29 23:59:58"
+    {
+        result[56 + index] = byte
+    }
+
+    for byte, index in "2020:01:02 03:04:05"
+    {
+        result[76 + index] = byte
+    }
+
+    return result
+}
+
 // Inline and offset fields, nested directories, and signed fractions agree in both byte orders.
 #test
 {
@@ -111,4 +139,32 @@ func exifFixture(little: bool)->Array!{u8}
     let properties = expect Exif.decode(bytes.toSlice())
     Swag.require(properties[2].directory == .Gps)
     Swag.require(properties[2].name() == "GPSLatitude" and properties[2].value == "1/0")
+}
+
+// Capture time uses DateTimeOriginal before the digitized time and remains local time.
+#test
+{
+    let bytes      = exifCaptureTimeFixture()
+    let properties = expect Exif.decode(bytes.toSlice())
+    let capture    = expect Exif.captureTime(properties.toSlice())
+    Swag.require(capture.found and
+                 capture.value.year == 2024 and
+                 capture.value.month == 2 and
+                 capture.value.day == 29 and
+                 capture.value.hour == 23 and
+                 capture.value.minute == 59 and
+                 capture.value.second == 58)
+
+    var record: ImageMetadata
+    record.signature = 1
+    record.tag       = "Exif"
+    record.value.add(bytes.toSlice())
+    var metadata: Array!{ImageMetadata}
+    metadata.add(#move record)
+    let fromMetadata = expect Exif.captureTimeOf(metadata.toSlice())
+    Swag.require(fromMetadata.found and fromMetadata.value.year == 2024)
+
+    let withoutCapture = expect Exif.decode(exifFixture(true).toSlice())
+    let noCapture = expect Exif.captureTime(withoutCapture.toSlice())
+    Swag.require(not noCapture.found)
 }

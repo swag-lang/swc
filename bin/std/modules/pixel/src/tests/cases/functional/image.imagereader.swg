@@ -20,6 +20,46 @@ impl IImageDecoder for ImageReaderMismatchDecoder
     }
 }
 
+struct ImageReaderBroadSignatureDecoder {}
+
+impl IImageDecoder for ImageReaderBroadSignatureDecoder
+{
+    mtd impl format()->ImageFormat => {"Broad signature fixture", ".sigbroad"}
+
+    mtd impl decode(_: [..] const u8, _: DecodeOptions)->Image fail
+    {
+        var image = Image.create(1, 1, .RGBA8)
+        image.fill(Argb.Red)
+        return image
+    }
+}
+
+impl IImageSignatureProbe for ImageReaderBroadSignatureDecoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool =>
+        bytes.count >= 3 and bytes[0] == 'S' and bytes[1] == 'I' and bytes[2] == 'G'
+}
+
+struct ImageReaderSpecificSignatureDecoder {}
+
+impl IImageDecoder for ImageReaderSpecificSignatureDecoder
+{
+    mtd impl format()->ImageFormat => {"Specific signature fixture", ".sigspecific"}
+
+    mtd impl decode(_: [..] const u8, _: DecodeOptions)->Image fail
+    {
+        var image = Image.create(1, 1, .RGBA8)
+        image.fill(Argb.Green)
+        return image
+    }
+}
+
+impl IImageSignatureProbe for ImageReaderSpecificSignatureDecoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool =>
+        bytes.count >= 4 and bytes[0] == 'S' and bytes[1] == 'I' and bytes[2] == 'G' and bytes[3] == 'B'
+}
+
 struct ImageReaderMixedDepthDecoder {}
 
 impl IImageDecoder for ImageReaderMixedDepthDecoder
@@ -355,6 +395,47 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
             Swag.require(truncatedError != null)
         }
     }
+}
+
+// Built-in content signatures override a misleading filename extension in both decode paths.
+#test
+{
+    var source = Image.create(2, 2, .RGBA8)
+    source.fill(Argb.Red)
+    var png = expect source.encode("signature.png")
+    let bytes = nnBytes(png.toSlice())
+    let decoded = expect Image.decode("misleading.bmp", bytes)
+    Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
+    var reader = expect ImageReader.decode("misleading.bmp", bytes)
+    let image = expect reader.read(0)
+    Swag.require(image.pixelColor(0, 0).argb == 0xFFFF0000)
+
+    var options: DecodeOptions
+    options.maxRetainedBytes = 1
+    var failure: Swag.Error
+    var limited: #decltype(expect ImageReader.decode("still.bmp", bytes))
+    catch { limited = try ImageReader.decode("still.bmp", bytes, options) } into failure
+    Swag.require(failure.value() is UnsupportedFormatError)
+}
+
+// Custom probes take precedence over a wrong extension, use the extension to resolve ties, and reject ambiguity.
+#test
+{
+    Image.registerDecoder!{ImageReaderBroadSignatureDecoder}()
+    Image.registerDecoder!{ImageReaderSpecificSignatureDecoder}()
+
+    const BroadOnly: [4] u8 = ['S', 'I', 'G', 'A']
+    let decoded = expect Image.decode("wrong.bmp", nnBytes(BroadOnly))
+    Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
+
+    const Ambiguous: [4] u8 = ['S', 'I', 'G', 'B']
+    let hinted = expect Image.decode("tied.sigspecific", nnBytes(Ambiguous))
+    Swag.require(hinted.pixelColor(0, 0).argb == 0xFF008000)
+
+    var failure: Swag.Error
+    var image: #decltype(expect Image.decode("tied.unknown", nnBytes(Ambiguous)))
+    catch { image = try Image.decode("tied.unknown", nnBytes(Ambiguous)) } into failure
+    Swag.require(failure.value() is InvalidFormatError)
 }
 
 // A reader rejects a decoder whose pixel output differs from its indexed frame.

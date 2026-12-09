@@ -17,11 +17,23 @@ private func findFileCodec!{T}(fileName: string, codecs: [..] const T)->maybe *c
     return null
 }
 
+private func openImageFile(fileName: string, options: DecodeOptions)->File.MappedFile fail
+{
+    var file = try File.MappedFile.open(fileName)
+    if options.maxInputBytes and try file.size() > options.maxInputBytes
+    {
+        fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
+    }
+
+    return file
+}
+
 // A concrete image decoder with its own filename extensions and checked decoding operations.
 public struct ImageFileDecoder
 {
     // Format metadata for selecting this decoder by its accepted filename extensions.
     public readonly format: ImageFormat = {"", ""}
+    signature:              maybe func([..] const u8)->bool
     decodeFunc:             maybe func([..] const u8, DecodeOptions)->Image fail
     openAnimationFunc:      maybe func([..] const u8, DecodeOptions)->ImageReader fail
 }
@@ -33,6 +45,41 @@ public impl ImageFileDecoder
     // The returned codec borrows its storage from `codecs`.
     func find(fileName: string, codecs: [..] const ImageFileDecoder)->maybe *const ImageFileDecoder =>
         findFileCodec(fileName, codecs)
+
+    // Selects a codec by its content signature, using the extension to resolve ties or as a fallback.
+    //
+    // The returned codec borrows its storage from `codecs`. Fails when no codec matches or matches
+    // are ambiguous.
+    func find(fileName: string, bytes: [..] const u8, codecs: [..] const ImageFileDecoder)->*const ImageFileDecoder fail
+    {
+        let extension        = find(fileName, codecs)
+        var selected: maybe *const ImageFileDecoder
+        var count:    u64
+        var extensionMatched = false
+        for ref codec in codecs where codec.signature and codec.signature(bytes)
+        {
+            selected         = codec
+            count            += 1
+            extensionMatched = extensionMatched or extension == codec
+        }
+
+        if count > 1
+        {
+            if extension and extensionMatched
+            {
+                return extension
+            }
+
+            fail InvalidFormatError{"image signature matches multiple selected formats"}
+        }
+
+        if let codec = selected orelse extension
+        {
+            return codec
+        }
+
+        fail UnsupportedFormatError{"no matching image decoder"}
+    }
 
     // Decodes owned pixels from borrowed encoded bytes, enforcing the limits in `options`.
     mtd const decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail
@@ -50,30 +97,37 @@ public impl ImageFileDecoder
     // Fails if the file cannot be read, exceeds the input limit, or fails to decode.
     mtd const load(fileName: string, options: DecodeOptions = {})->Image fail
     {
-        var file = try File.MappedFile.open(fileName)
-        if options.maxInputBytes and try file.size() > options.maxInputBytes
-        {
-            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
-        }
-
+        var file   = try openImageFile(fileName, options)
         let region = try file.mapAll()
         return try .decode(region.bytes(), options)
     }
 
-    // Indexes a file that can hold animation frames.
+    // Loads a file with the codec selected from `codecs` by content and extension.
     //
-    // Returns a closed reader if this decoder only reads still images. Otherwise the returned
-    // reader owns its encoded bytes. File access, input limits and malformed data report `fail`.
-    mtd const openAnimation(fileName: string, options: DecodeOptions = {})->ImageReader fail
+    // File access, input limits, and decode errors report `fail`.
+    func load(fileName: string, codecs: [..] const ImageFileDecoder, options: DecodeOptions = {})->Image fail
     {
-        if not .openAnimationFunc
+        var file   = try openImageFile(fileName, options)
+        let region = try file.mapAll()
+        let codec  = try find(fileName, region.bytes(), codecs)
+        return try codec.decode(region.bytes(), options)
+    }
+
+    // Indexes a file that can hold animation frames, selecting its codec by content and extension.
+    //
+    // Returns a closed reader if the selected codec only reads still images. Otherwise the returned
+    // reader owns its encoded bytes. File access, input limits, and malformed data report `fail`.
+    func openAnimation(fileName: string, codecs: [..] const ImageFileDecoder, options: DecodeOptions = {})->ImageReader fail
+    {
+        var file   = try openImageFile(fileName, options)
+        let region = try file.mapAll()
+        let codec  = try find(fileName, region.bytes(), codecs)
+        if not codec.openAnimationFunc
         {
             return {}
         }
 
-        let limit = options.maxInputBytes ? options.maxInputBytes : Swag.U64.Max
-        let bytes = try File.readAllBytes(fileName, limit)
-        return try .openAnimationFunc(bytes.toSlice(), options)
+        return try codec.openAnimationFunc(region.bytes(), options)
     }
 }
 
@@ -110,11 +164,13 @@ public impl ImageFileEncoder
 
 private func fileDecoder!{T}()->ImageFileDecoder =>
 {#run builtinDecoderFormat!{T}(),
+ func(bytes: [..] const u8)->bool => matchesBuiltinSignature!{T}(bytes),
  func(bytes: [..] const u8, options: DecodeOptions)->Image fail => try Image.decodeWith!{T}(bytes, options),
  null}
 
 private func animationFileDecoder!{T}()->ImageFileDecoder =>
 {#run builtinDecoderFormat!{T}(),
+ func(bytes: [..] const u8)->bool => matchesBuiltinSignature!{T}(bytes),
  func(bytes: [..] const u8, options: DecodeOptions)->Image fail => try Image.decodeWith!{T}(bytes, options),
  func(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail => try ImageReader.decodeAnimationWith!{T}(bytes, options)}
 

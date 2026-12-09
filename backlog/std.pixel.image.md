@@ -96,8 +96,13 @@ ships; history lives in Git, not here.
 - Evidence: an external manuscript gallery embeds JPEG photographs in roughly 1 MiB SVGs.
   Preparing two such drawings takes roughly 1–2 seconds each in devmode even for a 280-pixel
   thumbnail; `Svg.Parser.loadImage` always decodes the photograph at its full resolution.
-- Next: profile the embedded JPEG decode separately from SVG parsing. Evaluate native JPEG
-  reduction, independently compressed TIFF storage, and tiled OpenEXR against the region contract.
+- Evidence: `Jpg.decodePreview` exposes a filtered whole-image JPEG preview at quarter or eighth
+  linear scale and reports unsupported scan layouts through `fail`. `ImageReader.readPreview`
+  requests a no-upscale maximum side, reports native reduction or full-decode fallback, and preserves
+  `readRegion`'s centre-point sampling contract. JPEG provides native previews for supported
+  sequential scan layouts; other codecs and unsupported JPEG layouts use the full-decode resize path.
+- Next: add native preview capabilities for other codecs, profile the embedded JPEG decode separately
+  from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.
@@ -524,22 +529,28 @@ ships; history lives in Git, not here.
 - Evidence: clipping supplies binary geometry coverage, but SVG masks require a rendered alpha or
   luminance image. `Layer` and `DstIn` provide most of the composition path, yet no resolve turns
   mask luminance into the alpha consumed by `DstIn`.
-- Next: land `mask-type="alpha"` over layer alpha first, then add luminance-to-alpha resolve and
-  parse `mask`, `maskUnits`, and `maskContentUnits`.
+- Evidence: `Svg.Drawing.items` is a flat paint-order list and `DrawingItem` carries a per-item clip,
+  but no grouped item range. Applying a mask to a group therefore needs an explicit paint-range
+  representation and off-screen group composition; attaching a clip to each child would lose
+  alpha coverage and group compositing semantics.
+- Next: add grouped paint ranges for masked subtrees, isolate each range into a bounded layer, and
+  composite its alpha mask with `DstIn`. Start with `mask-type="alpha"`, then add luminance resolve
+  and `mask`, `maskUnits`, and `maskContentUnits` parsing.
 - Done when: alpha and luminance masks honor their coordinate systems, black hides, white
   reveals, gradients fade continuously, unresolved references leave content unmasked, and both
   renderers agree.
 - Related: std.pixel.image.008, std.pixel.018
 
-### std.pixel.image.019 — Embedded ICC profiles are preserved but not interpreted
+### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
-- Evidence: PNG `iCCP` and JPEG application records can survive as opaque metadata.
-  Nikon TIFF RAW previews now interpret bounded RGB-to-XYZ matrix profiles with simple
-  v2 or v4 gamma curves and convert them to sRGB. The FileSamples D3 conversion
-  takes 0.41 ms for the 212 × 320 preview. Its RGB channels differ by at most
-  one code from LittleCMS, with a mean absolute difference of 0.027 out of 255.
-- Next: choose the supported matrix/TRC and LUT profile classes, define invalid-profile behavior,
-  and integrate conversion with the std.pixel.001 color-space object.
+- Evidence: `Image.convertIccToSrgb` interprets v2/v4 RGB matrix profiles with simple power
+  curves and D50 grayscale profiles with a simple power curve. It accepts direct ICC metadata and
+  reassembles ordered JPEG APP2 segments; conversion is opt-in and removes the consumed profile.
+  The shared parser also handles rendered TIFF RAW previews. Lookup-table profiles, sampled curves,
+  non-D50 gray profiles, automatic decode-time conversion, and destinations other than sRGB remain
+  unsupported.
+- Next: add sampled and parametric tone curves and a bounded LUT transform, then define how decoded
+  ICC data attaches to the module's color-space contract without making conversion implicit.
 - Done when: embedded sRGB, Display P3, grayscale, and one LUT-profile fixture convert to a
   declared destination with reference tolerances, while unsupported profiles are reported without
   discarding their bytes.

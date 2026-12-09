@@ -34,6 +34,23 @@ public enum ImageBlend
     Over        // Composite straight alpha over the preceding canvas.
 }
 
+// Source selected to create a bounded image preview.
+public enum ImagePreviewDecodeKind
+{
+    NativeReduced          // The codec decoded reduced samples before any final resize.
+    FullDecodeFallback     // The codec decoded the full image; a resize may have followed.
+}
+
+// Owns a bounded image preview and reports how the codec produced it.
+public struct ImagePreview
+{
+    public
+    {
+        image:      Image     // Owned preview pixels and metadata.
+        decodeKind: ImagePreviewDecodeKind     // Whether the codec reduced samples before resizing.
+    }
+}
+
 // Describes one image without allocating its pixels.
 public struct ImageFrameInfo
 {
@@ -104,6 +121,33 @@ interface IImageRegionDecoder
     mtd const decodeRegion(buffer: [..] const u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
 }
 
+interface IImagePreviewDecoder
+{
+    // Returns false without changing `target` when native preview decoding is unavailable.
+    mtd decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+}
+
+internal func decodedPixelByteCount(width, height: s32, format: PixelFormat)->u64 fail
+{
+    let pixels = cast(u64, width) * cast(u64, height)
+    switch format
+    {
+    case .Yuv420, .Yuv422, .Yuv444:
+        let chromaWidth  = cast(u64, format.chromaWidth(width))
+        let chromaHeight = cast(u64, format.chromaHeight(height))
+        return pixels + 2 * chromaWidth * chromaHeight
+
+    default:
+        let bytesPerPixel = cast(u64, format.bitsPerPixel() / 8)
+        if bytesPerPixel and pixels > Swag.U64.Max / bytesPerPixel
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        return pixels * bytesPerPixel
+    }
+}
+
 // Owns encoded input and decodes individual images through a format-neutral interface.
 //
 // Animation reads return complete composited canvases. Independent pages, variants,
@@ -138,6 +182,119 @@ public struct ImageReader
 
 impl ImageReader
 {
+    mtd const addRetainedBytes(total: *u64, bytes: u64) fail
+    {
+        if bytes > Swag.U64.Max - deref total
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        deref total += bytes
+    }
+
+    mtd const retainedBytes()->u64 fail
+    {
+        var total = .mapping.isOpen() ? .encoded().count : .bytes.capacity
+        if let decoderType = .decoderType
+        {
+            try .addRetainedBytes(ref total, cast(u64, decoderType.sizeof))
+        }
+
+        let frameSize = cast(u64, #sizeof(ImageFrameInfo))
+        if .info.frames.capacity > Swag.U64.Max / frameSize
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        try .addRetainedBytes(ref total, .info.frames.capacity * frameSize)
+        for frame in .info.frames
+        {
+            try .addRetainedBytes(ref total, frame.name.capacity)
+        }
+
+        try .addRetainedBytes(ref total, .canvas.pixels.capacity)
+        try .addRetainedBytes(ref total, .previous.capacity)
+        let metadataSize = cast(u64, #sizeof(ImageMetadata))
+        if .canvas.metadata.count > Swag.U64.Max / metadataSize
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        try .addRetainedBytes(ref total, .canvas.metadata.count * metadataSize)
+        for record in .canvas.metadata
+        {
+            try .addRetainedBytes(ref total, record.tag.capacity)
+            try .addRetainedBytes(ref total, record.value.capacity)
+        }
+
+        return total
+    }
+
+    mtd const checkAdditionalRetainedBytes(bytes: u64) fail
+    {
+        try .options.checkRetainedBytes(try .retainedBytes(), bytes)
+    }
+
+    mtd const checkFrameAllocation(frame: ImageFrameInfo) fail
+    {
+        if .options.decodePixels
+        {
+            try .checkAdditionalRetainedBytes(try decodedPixelByteCount(frame.width, frame.height, frame.pixelFormat))
+        }
+    }
+
+    mtd const checkDecodedFrame(image: *const Image) fail
+    {
+        let value         = deref image
+        let pixelBytes    = .options.decodePixels ? value.pixels.capacity : 0_u64
+        let metadataBytes = try .metadataByteCount(value.metadata.toSlice())
+        if metadataBytes > Swag.U64.Max - pixelBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        try .options.checkRetainedBytes(try .retainedBytes(), pixelBytes + metadataBytes)
+    }
+
+    mtd const metadataByteCount(metadata: [..] const ImageMetadata)->u64 fail
+    {
+        let recordSize = cast(u64, #sizeof(ImageMetadata))
+        if metadata.count > Swag.U64.Max / recordSize
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        var bytes = metadata.count * recordSize
+        for record in metadata
+        {
+            if record.tag.capacity > Swag.U64.Max - bytes
+            {
+                fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+            }
+
+            bytes += record.tag.capacity
+            if record.value.capacity > Swag.U64.Max - bytes
+            {
+                fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+            }
+
+            bytes += record.value.capacity
+        }
+
+        return bytes
+    }
+
+    mtd const checkMetadataAllocation(metadata: [..] const ImageMetadata) fail
+    {
+        let bytes = try .metadataByteCount(metadata)
+        if bytes > Swag.U64.Max / 2
+        {
+            fail UnsupportedFormatError{"image exceeds the retained byte limit"}
+        }
+
+        try .checkAdditionalRetainedBytes(bytes * 2)
+    }
+
     mtd const encoded()->[..] const u8
     {
         return .mapping.isOpen() ? .mapping.bytes() : .bytes.toSlice()
@@ -192,7 +349,7 @@ impl ImageReader
         }
     }
 
-    mtd copyPreviousRectangle!{SAVE: bool}(frame: ImageFrameInfo)
+    mtd copyPreviousRectangle!{SAVE: bool}(frame: ImageFrameInfo) fail
     {
         let bottom   = .canvas.height - frame.y - frame.height
         let stride   = cast(u64, .canvas.rowStride)
@@ -202,8 +359,14 @@ impl ImageReader
 
         #static if SAVE
         {
+            if bytes > .previous.capacity
+            {
+                try .checkAdditionalRetainedBytes(bytes - .previous.capacity)
+            }
+
             .previous.grow(bytes)
             .previous.count = bytes
+            try .checkAdditionalRetainedBytes(0)
         }
 
         let previous = .previous.storage()
@@ -478,11 +641,16 @@ public impl ImageReader
     // Reports whether encoded input is open.
     mtd const isOpen()->bool => .decoder != null
 
-    // Indexes an owned copy of encoded bytes, selecting the decoder by the extension of `fileName`.
+    // Indexes an owned copy of encoded bytes, selecting the decoder by content and the `fileName` hint.
     //
-    // Unsupported or malformed input reports `fail`. Still-only registered decoders automatically appear as a one-image set. Limits
-    // apply before frame decoding. The first frame represents animated containers;
+    // A unique registered signature takes precedence over the extension; the extension breaks ties
+    // and is the fallback for formats without a distinctive signature. Unsupported, ambiguous, or
+    // malformed input reports `fail`. Still-only registered decoders automatically appear as a
+    // one-image set. Limits apply before frame decoding. The first frame represents animated containers;
     // icon containers retain their largest-entry representative selection.
+    // [[Pixel.DecodeOptions.maxRetainedBytes]] estimates the reader's encoded input, public index,
+    // decoder value, and active animation buffers. Decoder-private indexes and scratch storage
+    // are not included.
     func decode(fileName: string, bytes: [..] const u8, options: DecodeOptions = {})->ImageReader fail
     {
         if options.maxInputBytes and bytes.count > options.maxInputBytes
@@ -490,14 +658,13 @@ public impl ImageReader
             fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
         }
 
-        let found = Image.getDecoder(fileName)
-        if not found
-        {
-            fail UnsupportedFormatError{"no matching image decoder"}
-        }
+        try options.checkRetainedBytes(0, bytes.count)
+
+        let found = try Image.selectDecoder(fileName, bytes)
 
         var result: #returntype
         result.bytes.add(bytes)
+        try options.checkRetainedBytes(result.bytes.capacity, 0)
         try result.indexImages(found.type, options)
         return result
     }
@@ -540,6 +707,8 @@ public impl ImageReader
 
     private mtd indexImages() fail
     {
+        try .checkAdditionalRetainedBytes(0)
+
         let bytes = .encoded()
         if .multiple
         {
@@ -559,13 +728,13 @@ public impl ImageReader
             fail InvalidFormatError{"image container has no representative image"}
         }
 
-        try options.checkFrameCount(.info.frames.count)
+        try .options.checkFrameCount(.info.frames.count)
         for frame in .info.frames
         {
-            try options.checkImage(frame.width, frame.height, frame.pixelFormat)
+            try .options.checkImage(frame.width, frame.height, frame.pixelFormat)
             if frame.kind == .Animation
             {
-                try options.checkImage(.info.canvasWidth, .info.canvasHeight, frame.pixelFormat.bitDepth() > 8 ? .RGBA16 : .RGBA8)
+                try .options.checkImage(.info.canvasWidth, .info.canvasHeight, frame.pixelFormat.bitDepth() > 8 ? .RGBA16 : .RGBA8)
                 if frame.x < 0 or
                    frame.y < 0 or
                    frame.x > .info.canvasWidth - frame.width or
@@ -575,9 +744,11 @@ public impl ImageReader
                 }
             }
         }
+
+        try .checkAdditionalRetainedBytes(0)
     }
 
-    // Loads a file into owned storage and indexes its images.
+    // Loads a file into owned storage and indexes its images using content and the filename hint.
     #[Swag.Propagate]
     func load(fileName: string, options: DecodeOptions = {})->ImageReader fail
     {
@@ -586,6 +757,8 @@ public impl ImageReader
         {
             fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
         }
+
+        options.checkRetainedBytes(0, file.size())
 
         let region = file.mapAll()
         return decode(fileName, region.bytes(), options)
@@ -596,21 +769,18 @@ public impl ImageReader
     // On Windows the mapping allows replacement of the path and prevents opening the backing
     // file for writing until the reader closes. On Linux the reader maps an owned temporary
     // snapshot which is copied at open and reclaimed on close. The file must stay unchanged
-    // while a snapshot is taken. Use [[Pixel.ImageReader.load]] to own a heap copy.
+    // while a snapshot is taken. The mapped content selects the decoder, with the extension as a
+    // tie-breaker and fallback. Use [[Pixel.ImageReader.load]] to own a heap copy.
     func map(fileName: string, options: DecodeOptions = {})->ImageReader fail
     {
-        let found = Image.getDecoder(fileName)
-        if not found
-        {
-            fail UnsupportedFormatError{"no matching image decoder"}
-        }
-
         var file = try File.MappedFile.open(fileName, share: .Read | .Delete)
         let size = try file.size()
         if options.maxInputBytes and size > options.maxInputBytes
         {
             fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
         }
+
+        try options.checkRetainedBytes(0, size)
 
         #static if #os == Swag.TargetOs.Linux
         {
@@ -624,6 +794,8 @@ public impl ImageReader
 
         var result: #returntype
         result.mapping = try file.mapAll()
+        try options.checkRetainedBytes(result.mapping.bytes().count, 0)
+        let found = try Image.selectDecoder(fileName, result.mapping.bytes())
         try result.indexImages(found.type, options)
         return result
     }
@@ -669,8 +841,98 @@ public impl ImageReader
             fail InvalidFormatError{"region lies outside the image"}
         }
 
+        if .options.decodePixels
+        {
+            let outputWidth  = (width - 1) / step + 1
+            let outputHeight = (height - 1) / step + 1
+            let bytes        = try decodedPixelByteCount(outputWidth, outputHeight, frame.pixelFormat)
+            try .checkAdditionalRetainedBytes(bytes)
+        }
+
         let decoder = unwrap Swag.makeInterface(.decoder, unwrap .decoderType, IImageRegionDecoder)
-        return try decoder.decodeRegion(.encoded(), index, {x, y, width, height, step}, .options)
+        let image   = try decoder.decodeRegion(.encoded(), index, {x, y, width, height, step}, .options)
+        try .checkDecodedFrame(ref image)
+        return image
+    }
+
+    // Decodes an image and fits it inside a square pixel bound without upscaling.
+    //
+    // A codec may decode reduced samples natively; unsupported layouts use a full-decode resize
+    // fallback. The result reports the selected path in `decodeKind`. Native previews may use an
+    // additional resize to fit `maximumSide`, and their pixels need not match a full decode followed
+    // by resizing. This operation is distinct from [[Pixel.ImageReader.readRegion]], which samples
+    // centre pixels from a requested rectangle. Pixel decoding must be enabled in the reader's
+    // [[Pixel.DecodeOptions]]. The result owns its pixels and metadata.
+    mtd readPreview(index: u32, maximumSide: s32, mode = Image.ResizeMode.Bicubic)->ImagePreview fail
+    {
+        if not .decoder or index >= .info.frames.count
+        {
+            fail InvalidFormatError{"image index is outside the open container"}
+        }
+
+        if maximumSide <= 0
+        {
+            fail InvalidFormatError{"preview maximum side must be positive"}
+        }
+
+        if not .options.decodePixels
+        {
+            fail UnsupportedFormatError{"preview decoding requires pixel decoding"}
+        }
+
+        let frame          = ref .info.frames[index]
+        var image: Image
+        var decodeKind     = ImagePreviewDecodeKind.FullDecodeFallback
+        let previewDecoder = Swag.makeInterface(.decoder, unwrap .decoderType, IImagePreviewDecoder)
+        if previewDecoder
+        {
+            let reducedWidth  = (frame.width - 1) / 4 + 1
+            let reducedHeight = (frame.height - 1) / 4 + 1
+            let reducedBytes  = try decodedPixelByteCount(reducedWidth, reducedHeight, frame.pixelFormat)
+            try .checkAdditionalRetainedBytes(reducedBytes)
+
+            if try previewDecoder.decodePreview(ref image, .encoded(), index, frame.width, frame.height, maximumSide, .options)
+            {
+                if not image.isValid() or
+                   image.width > frame.width or
+                   image.height > frame.height or
+                   image.pixelFormat != frame.pixelFormat
+                {
+                    fail InvalidFormatError{"preview decoder returned inconsistent image data"}
+                }
+
+                try .checkDecodedFrame(ref image)
+                decodeKind = ImagePreviewDecodeKind.NativeReduced
+            }
+            else
+            {
+                image = try .readFrame(index, composeAnimation: true)
+            }
+        }
+        else
+        {
+            image = try .readFrame(index, composeAnimation: true)
+        }
+
+        if Math.max(image.width, image.height) > maximumSide
+        {
+            let outputWidth = image.width >= image.height ? maximumSide :
+                              Math.max(1, cast(s32, cast(s64, image.width) * maximumSide / image.height))
+            let outputHeight = image.height >= image.width ? maximumSide :
+                               Math.max(1, cast(s32, cast(s64, image.height) * maximumSide / image.width))
+            let sourceBytes     = try decodedPixelByteCount(image.width, image.height, image.pixelFormat)
+            let outputBytes     = try decodedPixelByteCount(outputWidth, outputHeight, image.pixelFormat)
+            var additionalBytes = sourceBytes
+            try .addRetainedBytes(ref additionalBytes, outputBytes)
+            try .addRetainedBytes(ref additionalBytes, try .metadataByteCount(image.metadata.toSlice()))
+            try .checkAdditionalRetainedBytes(additionalBytes)
+            image.fitInside(maximumSide, maximumSide, mode)
+        }
+
+        var result: #returntype
+        result.image      = #move image
+        result.decodeKind = decodeKind
+        return result
     }
 
     // Decodes a zero-based image index, failing for a closed reader or an out-of-range index.
@@ -687,14 +949,18 @@ public impl ImageReader
         if not multiple
         {
             let single = unwrap .single
-            let image  = try single.decode(.encoded(), .options)
+            try .checkFrameAllocation(.info.frames[index])
+            let image = try single.decode(.encoded(), .options)
+            try .checkDecodedFrame(ref image)
             try .validateDecodedFrame(.info.frames[index], image)
             return image
         }
 
         if not composeAnimation or .info.frames[index].kind != .Animation
         {
+            try .checkFrameAllocation(.info.frames[index])
             let image = try multiple.readFrame(index, .options)
+            try .checkDecodedFrame(ref image)
             try .validateDecodedFrame(.info.frames[index], image)
             return image
         }
@@ -702,7 +968,9 @@ public impl ImageReader
         if not .options.decodePixels
         {
             let frame = try multiple.readFrame(index, .options)
+            try .checkDecodedFrame(ref frame)
             try .validateDecodedFrame(.info.frames[index], frame)
+            try .options.checkRetainedBytes(try .retainedBytes(), try .metadataByteCount(frame.metadata.toSlice()))
             var result: #returntype
             result.init(.info.canvasWidth, .info.canvasHeight, .animationCanvasFormat())
             result.metadata = frame.metadata
@@ -735,8 +1003,11 @@ public impl ImageReader
 
         if reset
         {
-            let format = .animationCanvasFormat()
+            let format      = .animationCanvasFormat()
+            let canvasBytes = try decodedPixelByteCount(.info.canvasWidth, .info.canvasHeight, format)
+            try .checkAdditionalRetainedBytes(canvasBytes)
             .canvas = Image.create(.info.canvasWidth, .info.canvasHeight, format)
+            try .checkAdditionalRetainedBytes(0)
             if replay == next
             {
                 .canvas.fill(.info.background)
@@ -754,9 +1025,13 @@ public impl ImageReader
             }
             else
             {
+                try .checkFrameAllocation(.info.frames[replay])
                 let image = try multiple.readFrame(cast(u32, replay), .options)
+                try .checkDecodedFrame(ref image)
                 try .composite(.info.frames[replay], image)
+                try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
+                try .checkDecodedFrame(ref image)
             }
 
             .lastIndex = replay
@@ -782,7 +1057,7 @@ public impl ImageReader
                                             prior.height == .canvas.height
 
                 case .Previous:
-                    .copyPreviousRectangle!{false}(deref prior)
+                    try .copyPreviousRectangle!{false}(deref prior)
                 }
             }
 
@@ -790,7 +1065,7 @@ public impl ImageReader
             let descriptor = ref .info.frames[current]
             if descriptor.disposal == .Previous
             {
-                .copyPreviousRectangle!{true}(deref descriptor)
+                try .copyPreviousRectangle!{true}(deref descriptor)
             }
 
             if gif
@@ -800,15 +1075,20 @@ public impl ImageReader
             }
             else
             {
+                try .checkFrameAllocation(deref descriptor)
                 let image = try multiple.readFrame(current, .options)
+                try .checkDecodedFrame(ref image)
                 try .composite(deref descriptor, image, transparentBackground)
+                try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
+                try .checkDecodedFrame(ref image)
             }
 
             .lastIndex += 1
         }
 
         succeeded = true
+        try .checkAdditionalRetainedBytes(0)
         return .canvas
     }
 }

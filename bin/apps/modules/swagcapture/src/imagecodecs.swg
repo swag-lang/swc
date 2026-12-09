@@ -15,27 +15,11 @@ var Encoders: [8] ImageFileEncoder
 func canLoad(fileName: string)->bool => ImageFileDecoder.find(fileName, Decoders) != null
 func canSave(fileName: string)->bool => ImageFileEncoder.find(fileName, Encoders) != null
 
-func load(fileName: string)->Image fail
-{
-    let codec = ImageFileDecoder.find(fileName, Decoders)
-    if not codec
-    {
-        fail UnsupportedFormatError{"no matching image decoder"}
-    }
+func load(fileName: string)->Image fail =>
+    try ImageFileDecoder.load(fileName, Decoders)
 
-    return try codec.load(fileName)
-}
-
-func openAnimation(fileName: string)->ImageReader fail
-{
-    let codec = ImageFileDecoder.find(fileName, Decoders)
-    if not codec
-    {
-        fail UnsupportedFormatError{"no matching image decoder"}
-    }
-
-    return try codec.openAnimation(fileName)
-}
+func openAnimation(fileName: string)->ImageReader fail =>
+    try ImageFileDecoder.openAnimation(fileName, Decoders)
 
 func encode(image: *const Image, fileName: string, options: maybe any)->ConcatBuffer fail
 {

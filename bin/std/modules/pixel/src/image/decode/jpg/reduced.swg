@@ -217,6 +217,30 @@ impl Decoder
     }
 }
 
+// Decodes an approximate whole-image JPEG preview at one-quarter or one-eighth linear scale.
+//
+// The output dimensions are the encoded dimensions rounded up after division by `factor`.
+// This filtered preview is not pixel-equivalent to full decoding followed by a resize, and it
+// does not implement [[Pixel.ImageReader.readRegion]]'s centre-point sampling contract. Fails
+// when `factor` is not 4 or 8, the JPEG uses an unsupported scan layout, or the input is invalid.
+// Pixel allocation follows `options.decodePixels`; image geometry and encoded-byte limits are
+// checked before decoding.
+public func decodePreview(bytes: [..] const u8, factor: u32, options: DecodeOptions = {})->Image fail
+{
+    if factor != 4 and factor != 8
+    {
+        fail InvalidFormatError{"JPEG preview factor must be 4 or 8"}
+    }
+
+    var result: Image
+    if not try decodeReduced(ref result, bytes, factor, options)
+    {
+        fail UnsupportedFormatError{"JPEG scan layout does not support reduced previews"}
+    }
+
+    return result
+}
+
 // Decode a JPEG preview at one-quarter or one-eighth linear scale. Returns false
 // for other scales or unsupported scan layouts. On failure or when returning false,
 // the caller retains its target image. Geometry and storage limits apply to the
@@ -269,6 +293,29 @@ internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, o
     }
 
     result.metadata = #move decoder.metadata
-    deref target    = #move result
+    deref target = #move result
     return true
+}
+
+internal impl IImagePreviewDecoder for Decoder
+{
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
+                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    {
+        if index != 0
+        {
+            return false
+        }
+
+        let sourceSide = Math.max(sourceWidth, sourceHeight)
+        let quarterSide = (sourceSide - 1) / 4 + 1
+        if quarterSide < maximumSide
+        {
+            return false
+        }
+
+        let eighthSide = (sourceSide - 1) / 8 + 1
+        let factor     = eighthSide >= maximumSide ? 8_u32 : 4_u32
+        return try decodeReduced(target, buffer, factor, options)
+    }
 }

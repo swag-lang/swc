@@ -286,8 +286,10 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
 {
     let path   = Gui.Testing.tempFilePath("capture-format-", ".JFIF")
     let target = Gui.Testing.tempFilePath("capture-format-", ".fits")
+    let pngWithJpegName = Gui.Testing.tempFilePath("capture-format-", ".jpg")
     defer discard catch File.delete(path)
     defer discard catch File.delete(target)
+    defer discard catch File.delete(pngWithJpegName)
 
     var image = Gui.Testing.indexedImage(17, 13)
     expect saveCaptureImageFile(ref image, "source.scc", path)
@@ -295,6 +297,11 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     Swag.require(opened.width == image.width and opened.height == image.height)
     Swag.require(CaptureImages.canLoad(path) and CaptureImages.canSave(path))
     Swag.require(not CaptureImages.canLoad(target) and not CaptureImages.canSave(target))
+
+    let png = expect Png.encodeToBytes(image)
+    expect File.writeAllBytes(pngWithJpegName, png.toSlice())
+    let decoded = expect CaptureImages.load(pngWithJpegName)
+    Swag.require(decoded.pixelColor(4, 4) == image.pixelColor(4, 4))
 
     var failure: Swag.Error
     catch saveCaptureImageFile(ref image, "source.scc", target) into failure

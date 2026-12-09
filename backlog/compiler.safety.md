@@ -494,6 +494,17 @@ is the current scorecard.
   receivers by value), and for what a proof cannot reach, let the code state the disjointness
   with an annotation checked in the configurations that guard, with no cost in `release`. The
   `.ValueBorrow` registry stays out of the optimized path.
+- Unexplained failure: once, in a full `std` campaign built `devmode`, `video`'s
+  `image.heif.444.swg:14` panicked with a value-borrow report: a 3,168,816-byte write by
+  `Decoder.swagLifecycleDropWrapper` (called from `Reader.close`) conflicted with the 16 bytes a
+  call of `Core.Memory.realloc` borrowed for its `allocator` argument (`array.swg:294`). The
+  same test alone, and the whole `video` module, passed afterwards with the same compiler, so
+  the report looks address- or timing-dependent: a borrow registered for a call that already
+  returned, or one thread's entry seen by another's write. Reproduce under load before
+  trusting the registry. Not reproduced since: twelve decodes of `ffmpeg-hevc-main444-8.mp4` in a
+  row, in JIT and native runs, on every core kept busy. `Swag.Executor.close` joins its thread, and
+  the lane executors the HEVC decoder owns are closed by `opDrop` before the drop wrapper
+  poisons the stream, so the check is whether a lane thread can still hold a borrow then.
 - Done when: a value argument is either proven stable or copied, in every configuration, the
   `.ValueBorrow` registry is no longer needed for sites the compiler classified, and the
   reference states the rule beside the borrow rules.

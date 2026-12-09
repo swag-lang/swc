@@ -54,6 +54,8 @@ namespace CodeGenSafety
     MicroGuardReport::BorrowValueKind borrowValueKind(CodeGen& codeGen, TypeRef typeRef);
     bool hasValueBorrowSafety(const CodeGen& codeGen);
     bool isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
+    // A write into this function's own return slot, which the prologue already checked.
+    bool isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef targetRef);
 
     Result prepareValueBorrowSafety(CodeGen& codeGen);
     Utf8   valueBorrowerName(CodeGen& codeGen, const SymbolVariable* param, const SymbolFunction* function, std::string_view role);

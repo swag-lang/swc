@@ -518,6 +518,9 @@ public:
     RefSet<AstNodeRef>           valueBorrowValueScopeRefs; // Scopes of the non-home sites: every node tests this, not the list
     RefSet<AstNodeRef>           valueBorrowExpressionRefs; // Values the sites borrow, for the same per-node test
     bool                         needsValueBorrowRuntime = false;
+    // The prologue of the function being lowered checked its whole indirect return slot against
+    // the open borrows, so a later write inside the slot needs no check of its own.
+    bool returnStorageBorrowChecked = false;
 
     void registerImplicitDrop(const SymbolVariable& symVar, const CodeGenFunctionHelpers::FunctionParameterInfo* paramInfo = nullptr);
     void initializeLocalStorageAtScopeEntry(const SymbolVariable& symVar);

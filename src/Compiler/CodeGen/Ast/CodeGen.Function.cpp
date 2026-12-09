@@ -543,7 +543,10 @@ namespace
         }
 
         if (normalizedRet.isIndirect)
+        {
             SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, codeGen.ensureCurrentFunctionIndirectReturnReg(callConvKind), normalizedRet.indirectSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::ReturnStorage)));
+            codeGen.returnStorageBorrowChecked = normalizedRet.indirectSize != 0 && CodeGenSafety::hasValueBorrowSafety(codeGen);
+        }
 
         codeGen.registerImplicitParameterDrops(paramInfos);
 

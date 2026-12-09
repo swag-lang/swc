@@ -707,6 +707,7 @@ namespace
 void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyRef, uint64_t& frameSize)
 {
     codeGen.valueBorrowSites.clear();
+    codeGen.returnStorageBorrowChecked = false;
     codeGen.needsValueBorrowRuntime = hasValueBorrowSafety(codeGen);
 
     RefSet<AstNodeRef> visited;
@@ -1008,6 +1009,65 @@ bool CodeGenSafety::isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef target
     if (!symVar->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) || !codeGen.localStackBaseReg().isValid())
         return false;
     if (CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *symVar))
+        return false;
+
+    return !codeGen.openLocalValueBorrowMayCover(*symVar);
+}
+
+// The prologue checks the whole return slot once, after the borrows of the function's own
+// parameters are registered, so no borrow a caller or a parameter holds can cover it. A write
+// inside the slot meets a borrow only if this function opens one over the slot itself, which
+// 'openLocalValueBorrowMayCover' answers like it does for a plain local. The path may cross
+// struct fields and array elements (when the index is bound-checked), never a pointer.
+bool CodeGenSafety::isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef targetRef)
+{
+    if (!codeGen.returnStorageBorrowChecked)
+        return false;
+
+    targetRef = stripParens(codeGen, targetRef);
+    while (targetRef.isValid())
+    {
+        const AstNode& node = codeGen.node(targetRef);
+        if (const auto* member = node.safeCast<AstMemberAccessExpr>())
+        {
+            const AstNodeRef leftRef = stripParens(codeGen, member->nodeLeftRef);
+            if (leftRef.isInvalid() || !isStructValue(codeGen, leftRef))
+                return false;
+            targetRef = leftRef;
+            continue;
+        }
+        if (const auto* index = node.safeCast<AstIndexExpr>())
+        {
+            const AstNodeRef baseRef = stripParens(codeGen, index->nodeExprRef);
+            if (baseRef.isInvalid() || !hasRuntimeSafety(codeGen, Runtime::SafetyWhat::BoundCheck))
+                return false;
+            const TypeRef baseTypeRef = SemaNodeView(codeGen.sema(), baseRef, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+            if (baseTypeRef.isInvalid() || !codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), baseTypeRef).isArray())
+                return false;
+            targetRef = baseRef;
+            continue;
+        }
+        break;
+    }
+
+    if (targetRef.isInvalid() || !codeGen.node(targetRef).is(AstNodeId::Identifier))
+        return false;
+
+    const Symbol* symbol = codeGen.viewSymbol(targetRef).sym();
+    const auto*   symVar = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+    if (!symVar || symVar->hasGlobalStorage() || symVar->isClosureCapture())
+        return false;
+
+    // The function's own return variable, or a local built in its slot (a local that an inline
+    // expansion builds in the expansion's result is another storage and keeps its check).
+    if (symVar->hasExtraFlag(SymbolVariableFlagsE::RetVal))
+    {
+        if (SemaHelpers::retValStorageOwner(codeGen.sema(), *symVar) || codeGen.isDemotedReturnStorage(*symVar))
+            return false;
+    }
+    else if (!codeGen.isReturnStorageLocal(*symVar) || codeGen.returnStorageLocalContext(*symVar))
+        return false;
+    if (!CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *symVar))
         return false;
 
     return !codeGen.openLocalValueBorrowMayCover(*symVar);

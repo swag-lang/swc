@@ -51,10 +51,23 @@ private struct ValueBorrowRegistry
 // A conservative address range covering every open borrow.
 // It has a process-wide storage of its own, so the view generated guards read stays fixed: they
 // skip the call for a write outside it. The compiler mirrors this layout.
+private const ValueBorrowBlockShift = 6
+private const ValueBorrowBlockCells = 65536
+private const ValueBorrowBlockSpan  = 16
+
 private struct ValueBorrowExtent
 {
     low:  u64
     high: u64     // Zero until the first borrow is published.
+
+    // Open borrows too large or wrapping to be marked block by block.
+    wide: u64
+    pad:  u64
+
+    // Counts, by hashed 64-byte block, the open borrows touching the block or the one after it.
+    // A write of at most one block misses every borrow when its first block has a zero count.
+    // The compiler mirrors this layout and the hash.
+    blocks: [ValueBorrowBlockCells] u64
 }
 
 private const ValueBorrowRegistryKey = 5_u32
@@ -179,6 +192,30 @@ private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, en
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowCell(block: u64)->u64 => (block ^ (block >> 12) ^ (block >> 24)) & (cast(u64, ValueBorrowCellCount) - 1_u64)
 
+#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
+private func valueBorrowBlockCell(block: u64)->u64 => (block ^ (block >> 16)) & (cast(u64, ValueBorrowBlockCells) - 1_u64)
+
+// The blocks a borrow marks: its own, and the one before the first, so a write ending in the
+// first block of the borrow is seen from the write's own first block.
+#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
+private func valueBorrowBlocksChange(address: *void, size, delta: u64)
+{
+    let extent = valueBorrowExtent()
+    let start  = cast(u64, address)
+    if size - 1_u64 > ~start or ((start + size - 1_u64) >> ValueBorrowBlockShift) - (start >> ValueBorrowBlockShift) >= cast(u64, ValueBorrowBlockSpan)
+    {
+        discard Swag.atomicAdd(ref extent.wide, delta)
+        return
+    }
+
+    let first = start >> ValueBorrowBlockShift
+    let last  = (start + size - 1_u64) >> ValueBorrowBlockShift
+    for var block = first == 0 ? 0_u64 : first - 1_u64; block <= last; block += 1_u64
+    {
+        discard Swag.atomicAdd(ref extent.blocks[valueBorrowBlockCell(block)], delta)
+    }
+}
+
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowFilterChange(shard: *ValueBorrowShard, address: *void, size, delta: u64)
 {
@@ -186,6 +223,8 @@ private func valueBorrowFilterChange(shard: *ValueBorrowShard, address: *void, s
     {
         return
     }
+
+    valueBorrowBlocksChange(address, size, delta)
 
     // The shard lock serializes writers. Atomic publication is needed for the
     // lock-free readers, but locked read-modify-write instructions are redundant.

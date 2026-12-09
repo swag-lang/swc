@@ -491,6 +491,16 @@ is the current scorecard.
   without `.ValueBorrow` no longer has the callee cover it. Windows and `--release` are not yet run.
   The next blocks are writes through `me` and pointer parameters (2,110), which need the caller to
   prove disjointness, and the 474 slot checks that remain at calls.
+- Block filter: measured on `std/core` in `release-safe`, the cost of the guard was not the checks
+  or the registrations alone (each removed alone gives about 5.6x on `encode zstd-balanced`, 510 ms
+  to 90 ms) but their interaction: one borrow of static data drags `extent.low` down and the single
+  interval then covers the whole address space, so nearly every write called the slow path. The
+  extent now also holds a process-wide table of 64K counters indexed by a hash of the 64-byte block
+  (a borrow marks its blocks and the one before the first; one of 16 blocks or more, or wrapping,
+  goes to a `wide` counter). After the interval test, a write of at most 64 bytes with a constant
+  size reads `wide` and the counter of its first block and skips the call when both are zero.
+  `encode zstd-balanced` 510 ms to 140 ms; unit tests and the native suite pass in devmode and
+  `release-safe`. Writes of non-constant size still take the slow path inside the interval.
 - Existing fact: `Swag.ReadOnly` already promises that a call writes no memory visible to its
   caller, which is the fact a value argument needs, so no attribute is added. Infer it from the
   function summaries the compiler computes, let a call to a function that has it register

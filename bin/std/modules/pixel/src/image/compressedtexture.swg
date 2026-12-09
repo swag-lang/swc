@@ -52,6 +52,17 @@ internal func compressedBlockByteCount(format: CompressedTextureFormat, width, h
     return columns * rows * bytes
 }
 
+private func flipBcColorRows(block: [*] u8)
+{
+    // Each byte after the two RGB565 endpoints holds one row of color indices.
+    let first  = block[4]
+    let second = block[5]
+    block[4] = block[7]
+    block[5] = block[6]
+    block[6] = second
+    block[7] = first
+}
+
 private func flipBcChannelRows(block: [*] u8)
 {
     var indices = 0_u64
@@ -66,7 +77,7 @@ private func flipBcChannelRows(block: [*] u8)
                   ((indices & (0xFFF_u64 << 36)) >> 36)
     for byte in 0 until 6
     {
-        block[2 + byte] = cast(u8, flipped >> (byte * 8))
+        block[2 + byte] = cast(u8, (flipped >> (byte * 8)) & 0xFF)
     }
 }
 
@@ -136,20 +147,7 @@ impl CompressedTextureSource
                 let address = bytes + block * blockSize
                 if .format == .BC1
                 {
-                    // The four bytes after the two RGB565 endpoints contain four rows of
-                    // two-bit color indices. Reverse those rows within the block.
-                    let indices = cast(u32, address[4]) |
-                                  (cast(u32, address[5]) << 8) |
-                                  (cast(u32, address[6]) << 16) |
-                                  (cast(u32, address[7]) << 24)
-                    let flipped = ((indices & 0x000000FF) << 24) |
-                                  ((indices & 0x0000FF00) << 8) |
-                                  ((indices & 0x00FF0000) >> 8) |
-                                  ((indices & 0xFF000000) >> 24)
-                    for byte in 0 until 4
-                    {
-                        address[4 + byte] = cast(u8, flipped >> (byte * 8))
-                    }
+                    flipBcColorRows(address)
                     continue
                 }
 
@@ -167,18 +165,7 @@ impl CompressedTextureSource
                         address[4 + byte] = second
                     }
 
-                    let indices = cast(u32, address[12]) |
-                                  (cast(u32, address[13]) << 8) |
-                                  (cast(u32, address[14]) << 16) |
-                                  (cast(u32, address[15]) << 24)
-                    let flipped = ((indices & 0x000000FF) << 24) |
-                                  ((indices & 0x0000FF00) << 8) |
-                                  ((indices & 0x00FF0000) >> 8) |
-                                  ((indices & 0xFF000000) >> 24)
-                    for byte in 0 until 4
-                    {
-                        address[12 + byte] = cast(u8, flipped >> (byte * 8))
-                    }
+                    flipBcColorRows(address + 8)
                     continue
                 }
 
@@ -196,19 +183,7 @@ impl CompressedTextureSource
                 }
 
                 flipBcChannelRows(address)
-
-                let color = cast(u32, address[12]) |
-                             (cast(u32, address[13]) << 8) |
-                             (cast(u32, address[14]) << 16) |
-                             (cast(u32, address[15]) << 24)
-                let colorFlipped = ((color & 0x000000FF) << 24) |
-                                   ((color & 0x0000FF00) << 8) |
-                                   ((color & 0x00FF0000) >> 8) |
-                                   ((color & 0xFF000000) >> 24)
-                for byte in 0 until 4
-                {
-                    address[12 + byte] = cast(u8, colorFlipped >> (byte * 8))
-                }
+                flipBcColorRows(address + 8)
             }
 
             .sourceTopDown = false

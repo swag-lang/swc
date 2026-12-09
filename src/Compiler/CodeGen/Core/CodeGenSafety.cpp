@@ -742,6 +742,7 @@ namespace
                     case AstNodeId::RelationalExpr:
                     case AstNodeId::LogicalExpr:
                     case AstNodeId::ConditionalExpr:
+                    case AstNodeId::CastExpr:
                     case AstNodeId::IndexExpr:
                     {
                         if (storedIsStruct(ref))
@@ -769,6 +770,15 @@ namespace
 
             if (!isRoot)
             {
+                // A value with copy, move or drop hooks runs them where it is built or copied: only a
+                // node that merely names storage is exempt, the node that consumes it is judged itself.
+                if (!node.is(AstNodeId::Identifier) && !node.is(AstNodeId::MemberAccessExpr) && !node.is(AstNodeId::AutoMemberAccessExpr) && !node.is(AstNodeId::ParenExpr))
+                {
+                    const TypeRef nodeTypeRef = codeGen.viewType(ref).typeRef();
+                    if (nodeTypeRef.isValid() && SemaHelpers::typeHasLifecycle(codeGen.ctx(), nodeTypeRef))
+                        return false;
+                }
+
                 // A call that itself writes nothing visible, with arguments that hold none, cannot write
                 // either; any other call, or an expansion of one, is an effect.
                 // The nodes of an expansion carry its payload; only its root stands for the call.
@@ -813,6 +823,8 @@ namespace
                     case AstNodeId::ConditionalExpr:
                     case AstNodeId::IndexExpr:
                     case AstNodeId::CountOfExpr:
+                    case AstNodeId::NullCoalescingExpr:
+                    case AstNodeId::RangeExpr:
                     case AstNodeId::UnnamedArgument:
                     case AstNodeId::NamedArgument:
                     case AstNodeId::UnnamedArgumentList:
@@ -827,20 +839,18 @@ namespace
                     case AstNodeId::StringLiteral:
                     case AstNodeId::CompilerLiteral:
                         break;
+                    case AstNodeId::GenericArgListExpr:
+                        // The type arguments of an instantiation name types and run nothing.
+                        continue;
                     case AstNodeId::CastExpr:
                     {
-                        // A cast of plain values runs nothing but its operand; its type child names a
-                        // type. A cast that touches a struct may run a conversion, so it is an effect.
+                        // A conversion that runs user code carries resolved call arguments and was judged
+                        // above; any other runs nothing but its operand, and its type child names a type.
                         const AstNodeRef operandRef = node.cast<AstCastExpr>().nodeExprRef;
-                        const auto       dstView    = codeGen.viewType(ref);
-                        const auto       srcView    = codeGen.viewType(operandRef);
-                        if (!dstView.type() || !srcView.type())
-                            return false;
 
-                        // Only the conversion of a struct to an interface it implements builds a table
-                        // reference with no code of the program.
-                        const bool toInterface = dstView.type()->isInterface();
-                        if (dstView.type()->isStruct() || (srcView.type()->isStruct() && !toInterface))
+                        // A copy of a value that has copy or move hooks runs them.
+                        const TypeRef castTypeRef = codeGen.viewType(ref).typeRef();
+                        if (castTypeRef.isValid() && SemaHelpers::typeHasLifecycle(codeGen.ctx(), castTypeRef))
                             return false;
                         if (operandRef.isValid())
                             pendingRefs.push_back(operandRef);
@@ -1100,7 +1110,10 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                         {
                             bool ok = evaluatesWithoutWrites(codeGen, ref, true);
                             for (const auto& other : args)
-                                ok = ok && evaluatesWithoutWrites(codeGen, other.argRef, false);
+                            {
+                                const bool one = evaluatesWithoutWrites(codeGen, other.argRef, false);
+                                ok = ok && one;
+                            }
                             callArgumentsWriteFree = ok ? 1 : 0;
                         }
 

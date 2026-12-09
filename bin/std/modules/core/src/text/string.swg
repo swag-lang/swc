@@ -604,10 +604,12 @@ impl String
             return
         }
 
+        // `value` is read before the growth can write anything: it does not alias this string's content.
+        let source    = value!.buffer
         let newLength = .length + concatLength + 1
         .grow(newLength)
         let buffer = unwrap .buffer
-        Memory.copy(buffer + .length, value!.buffer, concatLength)
+        Memory.copy(buffer + .length, source, concatLength)
         .length         = newLength - 1
         buffer[.length] = 0
     }

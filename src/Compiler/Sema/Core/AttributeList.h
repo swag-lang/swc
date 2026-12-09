@@ -124,6 +124,9 @@ struct AttributeList
     std::optional<bool> backendOptimize;
     std::optional<bool> observesExternalBorrows;
 
+    // 'Swag.BorrowSummary(writesNothing: true)': the call writes no memory its caller can see.
+    bool writesNothingVisible = false;
+
     bool                        hasForeign = false;
     Utf8                        foreignModuleName;
     Utf8                        foreignFunctionName;
@@ -158,6 +161,7 @@ struct AttributeList
                writeGlobalKeys.empty() &&
                resetGlobalKeys.empty() &&
                !observesExternalBorrows.has_value() &&
+               !writesNothingVisible &&
                returnsIndirectParamsMask == 0 &&
                storesIndirectParamsMask == 0 &&
                storesIndirectIntoParamPairs == 0 &&

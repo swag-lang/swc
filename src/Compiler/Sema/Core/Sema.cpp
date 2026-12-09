@@ -13,6 +13,7 @@
 #include "Compiler/Sema/Helpers/SemaEscape.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
+#include "Compiler/Sema/Helpers/SemaPurity.h"
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/Sema/Symbol/Symbols.h"
@@ -2281,6 +2282,7 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
     // Every sema job of this wave is done: the per-function borrow summaries are final,
     // so the call sites that snapshotted their argument borrows can be judged now.
     SemaEscape::reportDeferredChecks(ctx);
+    SemaPurity::finalizeWriteSummaries(ctx);
     if (!Stats::hasError() && ctx.cmdLine().command != CommandKind::Test)
     {
         for (SourceFile* f : ctx.compiler().files())

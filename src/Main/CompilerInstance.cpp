@@ -1561,6 +1561,18 @@ bool CompilerInstance::registerReportedDiagnostic(bool& outExpected, const TaskC
     return firstReport;
 }
 
+void CompilerInstance::addPendingWriteSummary(SymbolFunction* function)
+{
+    const std::scoped_lock lock(pendingWriteSummariesMutex_);
+    pendingWriteSummaries_.push_back(function);
+}
+
+std::vector<SymbolFunction*> CompilerInstance::takePendingWriteSummaries()
+{
+    const std::scoped_lock lock(pendingWriteSummariesMutex_);
+    return std::exchange(pendingWriteSummaries_, {});
+}
+
 void CompilerInstance::addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check)
 {
     const std::unique_lock lock(deferredEscapeChecksMutex_);

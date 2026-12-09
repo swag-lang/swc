@@ -158,6 +158,21 @@ public:
     bool buildsReturnStorageBlind() const noexcept { return returnStorageBlind_; }
     void setBuildsReturnStorageBlind(bool value) noexcept { returnStorageBlind_ = value; }
 
+    // A call writes no memory its caller can see: the body assigns only locals the function
+    // declares and its own return storage, and every function it calls has the same fact. A
+    // value argument can then lose no borrow during the call, because a borrow is only ever
+    // violated by a write. Body sema records the candidate; the module-wide drain closes it over
+    // the callees ('SemaPurity::finalizeWriteSummaries'), so before that, for a function whose
+    // body is unknown (foreign, indirect, interface, not analyzed) and for an imported function
+    // without the summary, the answer is false. An import carries it in 'Swag.BorrowSummary'.
+    // 'Swag.ReadOnly' on a function the compiler cannot inspect is trusted as the same promise.
+    bool writesNothingVisible() const noexcept;
+    bool isWriteSummaryCandidate() const noexcept { return writeSummary_.load(std::memory_order_acquire) == WriteSummary::Candidate; }
+    void setWriteSummaryCandidate(std::vector<const SymbolFunction*>&& callees);
+    void setWriteSummaryWrites() noexcept { writeSummary_.store(WriteSummary::Writes, std::memory_order_release); }
+    void finalizeWriteSummaryReadOnly() noexcept { writeSummary_.store(WriteSummary::ReadOnly, std::memory_order_release); }
+    bool writeSummaryCalleesAreReadOnly() const noexcept;
+
     uint64_t storesParamsMask() const noexcept;
     bool     isAllocatorRelease(const TaskContext& ctx) const;
 
@@ -700,6 +715,16 @@ private:
     bool                               observesExternalBorrows_        = false;
     bool                               borrowEffectsComputed_          = false;
     bool                               returnStorageBlind_             = false;
+
+    enum class WriteSummary : uint8_t
+    {
+        Unknown,
+        Candidate,
+        Writes,
+        ReadOnly,
+    };
+    std::atomic<WriteSummary>          writeSummary_ = WriteSummary::Unknown;
+    std::vector<const SymbolFunction*> writeSummaryCallees_;
     std::vector<std::string>           returnGlobalKeys_;
     std::vector<const SymbolVariable*> resetGlobalCandidates_;
     std::vector<const SymbolVariable*> resetGlobals_;

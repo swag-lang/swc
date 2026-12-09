@@ -681,6 +681,72 @@ namespace
         }
     }
 
+    // The expressions a call evaluates before it runs can only write when they hold a call, an
+    // assignment or another effect; a borrow opened for the call is judged by those writes too,
+    // so the registration may go only when this walk finds none. Unknown nodes count as effects.
+    bool evaluatesWithoutWrites(CodeGen& codeGen, AstNodeRef rootRef, bool skipRoot)
+    {
+        SmallVector<AstNodeRef> pendingRefs;
+        SmallVector<AstNodeRef> childRefs;
+        RefSet<AstNodeRef>      seen;
+        pendingRefs.push_back(rootRef);
+        bool first = true;
+        while (!pendingRefs.empty())
+        {
+            const AstNodeRef ref = codeGen.resolvedNodeRef(pendingRefs.back());
+            pendingRefs.pop_back();
+            if (ref.isInvalid() || !seen.insert(ref))
+                continue;
+
+            const AstNode& node   = codeGen.node(ref);
+            const bool     isRoot = first && skipRoot;
+            first                 = false;
+            if (!isRoot)
+            {
+                if (codeGen.sema().inlinePayload(ref) || codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
+                    return false;
+
+                switch (node.id())
+                {
+                    case AstNodeId::Identifier:
+                    case AstNodeId::MemberAccessExpr:
+                    case AstNodeId::AutoMemberAccessExpr:
+                    case AstNodeId::ParenExpr:
+                    case AstNodeId::UnaryExpr:
+                    case AstNodeId::BinaryExpr:
+                    case AstNodeId::LogicalExpr:
+                    case AstNodeId::RelationalExpr:
+                    case AstNodeId::ConditionalExpr:
+                    case AstNodeId::IndexExpr:
+                    case AstNodeId::CastExpr:
+                    case AstNodeId::CountOfExpr:
+                    case AstNodeId::UnnamedArgument:
+                    case AstNodeId::NamedArgument:
+                    case AstNodeId::UnnamedArgumentList:
+                    case AstNodeId::NamedArgumentList:
+                    case AstNodeId::BoolLiteral:
+                    case AstNodeId::CharacterLiteral:
+                    case AstNodeId::FloatLiteral:
+                    case AstNodeId::IntegerLiteral:
+                    case AstNodeId::BinaryLiteral:
+                    case AstNodeId::HexaLiteral:
+                    case AstNodeId::NullLiteral:
+                    case AstNodeId::StringLiteral:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            childRefs.clear();
+            node.collectChildrenFromAst(childRefs, codeGen.ast());
+            for (const AstNodeRef child : childRefs)
+                pendingRefs.push_back(child);
+        }
+
+        return true;
+    }
+
     // The stability of a value argument is proven, and its borrow not registered, when no code
     // can write the storage the parameter borrows while the call runs. That holds for a value
     // built blind for this argument, and for a local or a by-value parameter, or a field of
@@ -746,9 +812,28 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
         codeGen.needsValueBorrowRuntime |= callerEnabled;
         if (callerEnabled && expansion->inlineRootRef == ref)
         {
+            bool bindingsWriteFree = expansion->sourceFunction && expansion->sourceFunction->writesNothingVisible();
+            for (const auto& binding : expansion->argMappings)
+                bindingsWriteFree = bindingsWriteFree && evaluatesWithoutWrites(codeGen, binding.exprRef, false);
+
+            // The written call is what evaluates its arguments, whatever they were bound to.
+            bindingsWriteFree = bindingsWriteFree && evaluatesWithoutWrites(codeGen, ref, true);
+            if (bindingsWriteFree && codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
+            {
+                SmallVector<ResolvedCallArgument> resolvedArgs;
+                codeGen.appendResolvedCallArguments(ref, resolvedArgs);
+                for (const auto& arg : resolvedArgs)
+                    bindingsWriteFree = bindingsWriteFree && evaluatesWithoutWrites(codeGen, arg.argRef, false);
+            }
+
             for (const auto& binding : expansion->argMappings)
             {
                 if (binding.valueBorrowHomeRef.isInvalid() || binding.valueBorrowFreshStorage)
+                    continue;
+
+                // The body of a function that writes nothing visible runs without a write that
+                // could meet this borrow.
+                if (bindingsWriteFree)
                     continue;
 
                 frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));
@@ -768,7 +853,19 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                     function = &callee.type()->payloadSymFunction();
             }
 
-            if (function)
+            // A call that writes nothing its caller can see cannot violate a borrow of its arguments:
+            // a borrow is only ever judged by a write.
+            bool skipsBorrows = function && function->writesNothingVisible() && evaluatesWithoutWrites(codeGen, ref, true);
+            if (skipsBorrows)
+            {
+                // The resolved arguments are the ones that run; they may differ from the written ones.
+                SmallVector<ResolvedCallArgument> resolvedArgs;
+                codeGen.appendResolvedCallArguments(ref, resolvedArgs);
+                for (const auto& arg : resolvedArgs)
+                    skipsBorrows = skipsBorrows && evaluatesWithoutWrites(codeGen, arg.argRef, false);
+            }
+
+            if (function && !skipsBorrows)
             {
                 SmallVector<ResolvedCallArgument> args;
                 codeGen.appendResolvedCallArguments(ref, args);

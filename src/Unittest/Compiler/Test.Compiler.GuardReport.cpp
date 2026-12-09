@@ -24,6 +24,12 @@ namespace
     // 'makePublished' hands the address of its result out and 'viaPublished' keeps the borrow.
     // 'viaLocal' registers none either: its local is named by this function alone; 'viaExposed'
     // hands the address of its local out first.
+    // A callee whose body writes nothing its caller can see has no borrow to violate, whatever
+    // it receives: 'sumGlobal' only reads and assigns its own locals, so neither the call that
+    // passes it a global nor its own entry registers a borrow, and the same holds through the
+    // function 'sumVia' that only calls it. 'storeGlobal' writes a global, so it keeps its entry
+    // borrow and the call of 'viaStorer' keeps the call-site borrow; 'sumThroughPointer' writes
+    // through a pointer, and 'viaPointerWriter' keeps its borrow.
     constexpr std::string_view GUARD_REPORT_SOURCE = R"(#global private
 
 #[Swag.Safety(.BoundCheck, true)]
@@ -132,8 +138,54 @@ func viaExposed()
     consume(quad)
 }
 
+var globalQuad: Quad = Quad{1, 2, 3, 4}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func sumGlobal(quad: Quad)->s64
+{
+    var total = quad.a
+    var parts: [2] s64
+    parts[0] = quad.b
+    parts[1] = quad.c
+    for i in 2
+    {
+        total += parts[i]
+    }
+
+    return total + quad.d
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func sumVia(quad: Quad)->s64 => sumGlobal(quad) + 1
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaReader()->s64 => sumVia(globalQuad)
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func storeGlobal(quad: Quad)->s64
+{
+    counter = quad.a
+    return counter
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func sumThroughPointer(quad: Quad, target: *s64)->s64
+{
+    target[0] = quad.a
+    return quad.d
+}
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaStorer()->s64 => storeGlobal(globalQuad)
+
+#[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
+func viaPointerWriter()->s64 => sumThroughPointer(globalQuad, ref counter)
+
 #run
 {
+    Swag.assert(viaReader() == 11)
+    Swag.assert(viaStorer() == 1)
+    Swag.assert(viaPointerWriter() == 4)
     viaConstant()
     viaResult()
     viaPublished()
@@ -226,6 +278,13 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_GuardReportListsOnlyUnprovenGuards)
         listsGuard(sites.output, "value-borrow", "viaResult") ||
         listsGuard(sites.output, "value-borrow", "viaLocal") ||
         listsGuard(sites.output, "value-borrow", "viaConstant") ||
+        listsGuard(sites.output, "value-borrow", "sumGlobal") ||
+        listsGuard(sites.output, "value-borrow", "sumVia") ||
+        listsGuard(sites.output, "value-borrow", "viaReader") ||
+        !listsGuard(sites.output, "value-borrow", "storeGlobal") ||
+        !listsGuard(sites.output, "value-borrow", "viaStorer") ||
+        !listsGuard(sites.output, "value-borrow", "sumThroughPointer") ||
+        !listsGuard(sites.output, "value-borrow", "viaPointerWriter") ||
         sites.output.find("guard_report.swg:4:") == std::string::npos ||
         sites.output.find("Runtime guards:") == std::string::npos)
     {

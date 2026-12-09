@@ -271,7 +271,7 @@ namespace
         {
             frameSize                      = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));
             codeGen.valueBorrowStackOffset = static_cast<uint32_t>(frameSize);
-            for (size_t i = 0; i < params.size(); ++i)
+            for (size_t i = 0; i < params.size() && !codeGen.function().writesNothingVisible(); ++i)
             {
                 if (paramInfos[i].isIndirect && !paramInfos[i].needsIndirectCopy && CodeGenSafety::isBorrowedValueType(codeGen, params[i]->typeRef()))
                     frameSize += sizeof(Runtime::ValueBorrowRecord);
@@ -525,7 +525,7 @@ namespace
         CodeGenSafety::initializeValueBorrowSites(codeGen);
 
         codeGen.pushDeferScope(declRef);
-        if (CodeGenSafety::hasValueBorrowSafety(codeGen))
+        if (CodeGenSafety::hasValueBorrowSafety(codeGen) && !symbolFunc.writesNothingVisible())
         {
             uint32_t recordOffset = codeGen.valueBorrowStackOffset;
             for (size_t i = 0; i < paramInfos.size(); ++i)

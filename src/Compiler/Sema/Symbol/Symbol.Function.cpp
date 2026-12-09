@@ -1145,6 +1145,37 @@ bool SymbolFunction::observesExternalBorrows() const noexcept
     return !borrowEffectsComputed_;
 }
 
+bool SymbolFunction::writesNothingVisible() const noexcept
+{
+    if (writeSummary_.load(std::memory_order_acquire) == WriteSummary::ReadOnly)
+        return true;
+
+    const AttributeList* attrs = attributesIfAny();
+    if (attrs && attrs->writesNothingVisible)
+        return true;
+
+    // A function the compiler cannot inspect keeps its promise in 'Swag.ReadOnly'.
+    return attrs && attrs->hasRtFlag(RtAttributeFlagsE::ReadOnly) && (isForeign() || isEmpty());
+}
+
+void SymbolFunction::setWriteSummaryCandidate(std::vector<const SymbolFunction*>&& callees)
+{
+    writeSummaryCallees_ = std::move(callees);
+    writeSummary_.store(WriteSummary::Candidate, std::memory_order_release);
+}
+
+bool SymbolFunction::writeSummaryCalleesAreReadOnly() const noexcept
+{
+    for (const SymbolFunction* callee : writeSummaryCallees_)
+    {
+        if (callee == this || callee->isWriteSummaryCandidate() || callee->writesNothingVisible())
+            continue;
+        return false;
+    }
+
+    return true;
+}
+
 uint64_t SymbolFunction::storesParamsMask() const noexcept
 {
     const AttributeList* attrs = attributesIfAny();

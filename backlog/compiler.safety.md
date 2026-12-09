@@ -491,6 +491,25 @@ is the current scorecard.
   without `.ValueBorrow` no longer has the callee cover it. Windows and `--release` are not yet run.
   The next blocks are writes through `me` and pointer parameters (2,110), which need the caller to
   prove disjointness, and the 474 slot checks that remain at calls.
+- Write-free callees: sema infers per function that it writes no memory a caller can see
+  (`SymbolFunction::writesNothingVisible`, kept apart from `Swag.ReadOnly`, which LICM and read
+  motion consume). A whitelist scan of the body accepts only reads, writes to the function's own
+  locals and its return slot, and calls to functions that qualify too, plus the lifecycle hooks of
+  its own locals; pointer, slice and global writes, `#move` and `#relocate`, intrinsics that
+  write (init, drop, memcpy, atomics), interface and closure calls, `try`/`catch`/`throw` and any
+  node the scan does not know reject the function. Candidates are demoted to a fixpoint once the
+  module is done (`finalizeWriteSummaries`), and the fact is exported as `writesNothing: true` in
+  `Swag.BorrowSummary`, so it crosses modules; a fact not yet final reads as false. A function that
+  qualifies registers no borrow at entry, and a call to it registers none for its by-value
+  arguments, but only when no other argument expression of that call holds a call or another effect:
+  a borrow also covers the evaluation of the later arguments, which
+  `value_borrow_dynamic.swg` requires to stay detected (`inlineReadBeside` and `readBeside`).
+  `std/core` `release-safe`: `value-borrow` 8,270 to 7,782 (call-struct 742 to 660, call-string-slice
+  1,227 to 1,144, entry-struct 434 to 388, entry-string-slice 1,089 to 1,032). `aoc2017` `release-safe`
+  stays at about 4 s: its hot calls are not write-free. Not proven: any function writing through a
+  pointer, slice or global, calls through interfaces or closures, foreign code without
+  `Swag.ReadOnly`, error-managed bodies, and inline bodies the scan cannot read. Tests:
+  `bin/unittests/native/functions/value_borrow_write_free.swg` and the `GuardReport` C++ cases.
 - Block filter: measured on `std/core` in `release-safe`, the cost of the guard was not the checks
   or the registrations alone (each removed alone gives about 5.6x on `encode zstd-balanced`, 510 ms
   to 90 ms) but their interaction: one borrow of static data drags `extent.low` down and the single

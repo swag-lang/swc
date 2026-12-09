@@ -301,6 +301,8 @@ public:
     bool                                 registerReportedDiagnostic(bool& outExpected, const TaskContext& ctx, const Diagnostic& diagnostic, std::string_view message);
     bool                                 hasErrorDiagnostic() const { return hasErrorDiagnostic_.load(std::memory_order_acquire); }
     void                                 recordErrorDiagnostic() { hasErrorDiagnostic_.store(true, std::memory_order_release); }
+    void                                 addPendingWriteSummary(SymbolFunction* function);
+    std::vector<SymbolFunction*>         takePendingWriteSummaries();
     void                                 addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check);
     std::vector<SemaEscapeDeferredCheck> takeDeferredEscapeChecks();
     // The callees whose final borrow summaries the recorded escape checks and summary edges read.
@@ -716,6 +718,8 @@ private:
     std::mutex                                     reportedDiagnosticsMutex_;
     std::atomic<bool>                              hasErrorDiagnostic_ = false;
     std::unordered_set<Utf8>                       reportedDiagnostics_;
+    std::mutex                                     pendingWriteSummariesMutex_;
+    std::vector<SymbolFunction*>                   pendingWriteSummaries_;
     mutable std::shared_mutex                      deferredEscapeChecksMutex_;
     std::vector<SemaEscapeDeferredCheck>           deferredEscapeChecks_;
     std::vector<SemaEscapeSummaryEdge>             escapeSummaryEdges_;

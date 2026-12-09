@@ -21,6 +21,7 @@ struct PdfResidentPage
     fitted:               PdfFittedPage
     tiles, previousTiles: PdfTileLayer
     paintIndex:           Pdf.TilePaintIndex
+    rasterOnCpu:          bool
     rasterFailed:         bool
     rasterNeedsFullPaint: bool
 

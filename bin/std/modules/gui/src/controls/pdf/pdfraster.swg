@@ -2,6 +2,8 @@
 
 using Core, Pixel
 
+const PdfRasterItemThreshold = 8_192
+
 struct PdfRasterTile
 {
     bounds:      Math.Rectangle
@@ -69,7 +71,7 @@ struct PdfRasterJob
     request: PdfRasterRequest
     tiles:   Array!{PdfRasterTile}
 
-    // The worker publishes an immutable prefix once the GPU has finished drawing it.
+    // The worker publishes an immutable prefix after each tile is ready to present.
     published:     Swag.AtomicValue!{u64}
     adopted:       u64
     signalled:     u64
@@ -89,6 +91,7 @@ struct PdfRasterJob
     }
 
     failed:     bool
+    useCpu:     bool
     bytes:      u64
     dispatched: bool
 }
@@ -106,7 +109,6 @@ impl PdfView
                        renderer.needsNativeWindow() and
                        renderer is RenderOgl and
                        base.isTranslationOnly() and
-                       not entry.rasterFailed and
                        (tiled or (singlePage and background.a == 255 and viewport.contains(box)))
         var request = PdfRasterRequest{
             tiled: tiled, scale: scale, density: density, flatten: flatten,
@@ -159,9 +161,23 @@ impl PdfView
             .raster.clear()
         }
 
+        if eligible and entry.rasterOnCpu and entry.rasterFailed
+        {
+            if tiled
+            {
+                .paintPendingTiles(painter, surface, entry, box, viewport, scale, flatten, border, background)
+            }
+            else
+            {
+                discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
+            }
+
+            return true
+        }
+
         if not eligible or
            entry.rasterFailed or
-           entry.page.items.count < 8192 or
+           entry.page.items.count < PdfRasterItemThreshold or
            (.preparing and .preparingPage == entry) or
            Swag.workerCount() == 0
         {
@@ -216,7 +232,7 @@ impl PdfView
             expect entry.paintFitted(painter,
                                      surface,
                                      box,
-                                     request.placement,
+                                     #copy request.placement,
                                      scale * density,
                                      flatten,
                                      border,
@@ -320,14 +336,14 @@ impl PdfView
         for index in .raster.adopted until published
         {
             let tile    = ref .raster.tiles[index]
-            let texture = tile.texture.isValid() ? tile.texture : renderer.addImage(tile.image)
+            let texture = tile.image.isValid() ? renderer.addImage(tile.image) : tile.texture
             tile.texture    = {}
             tile.image      = {}
             .raster.adopted = index + 1
             if not texture.isValid()
             {
-                entry.rasterFailed = true
-                return
+                .handleRasterFailure(entry)
+                continue
             }
 
             var stored = PdfPageTile{renderer, null, texture}
@@ -344,16 +360,14 @@ impl PdfView
 
     private mtd adoptRaster(entry: *PdfResidentPage, renderer: IRenderer)
     {
-        if .raster.failed
-        {
-            entry.rasterFailed = true
-            return
-        }
-
         let request = ref .raster.request
         if request.tiled
         {
             .adoptRasterTiles(entry, renderer, .raster.published.loadAcquire())
+        }
+        else if .raster.failed
+        {
+            .handleRasterFailure(entry)
         }
         else if .raster.fittedTexture.isValid() or .raster.fitted.isValid()
         {
@@ -361,7 +375,7 @@ impl PdfView
             .raster.fittedTexture = {}
             if not texture.isValid()
             {
-                entry.rasterFailed = true
+                .handleRasterFailure(entry)
                 return
             }
 
@@ -371,7 +385,24 @@ impl PdfView
                             background: request.background.argb}
         }
 
+        if request.tiled and .raster.failed
+        {
+            .handleRasterFailure(entry)
+        }
+
         entry.bytes = .raster.bytes
+    }
+
+    private mtd handleRasterFailure(entry: *PdfResidentPage)
+    {
+        if .raster.useCpu
+        {
+            entry.rasterFailed = true
+        }
+        else
+        {
+            entry.rasterOnCpu = true
+        }
     }
 }
 
@@ -392,6 +423,7 @@ impl PdfRasterJob
         .page         = page
         .request      = request
         .failed       = false
+        .useCpu       = page.rasterOnCpu
         .bytes        = page.bytes
         .owner        = owner
         .ownerContext = ownerContext

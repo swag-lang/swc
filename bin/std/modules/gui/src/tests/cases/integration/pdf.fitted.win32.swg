@@ -92,6 +92,63 @@ using Core, Pixel, Pdf
     Swag.require(Slice.equals(settled.pixels.toSlice(), direct.pixels.toSlice()))
 }
 
+// After rejecting an oversized vertex stream, the worker still publishes the fitted page
+// and all visible tiles without making the window paint the vector scene on OpenGL.
+#[Swag.TestTag("integration.host.windows.stress")]
+#test
+{
+    let fileName = Testing.tempFilePath("gui-pdf-raster-budget-", ".pdf")
+    defer discard catch File.delete(fileName)
+
+    var document = Document.create()
+    var paper    = Page.create(360, 300)
+    document.addPage(#move paper)
+    expect document.save(fileName)
+    var reader = #move expect Reader.open(fileName.toString())
+    var page   = Page.create(360, 300)
+    for row in 92
+    {
+        for column in 92
+        {
+            let x    = 20 + cast(f32, column) * 3
+            let y    = 16 + cast(f32, row) * 2.8
+            var shape: LinePathList
+            let line = shape.newPath()
+            line.start(x, y)
+            for segment in 20
+            {
+                line.lineTo(x + cast(f32, segment + 1) * 0.14, y + ((segment & 1) == 0 ? 1.6 : 0))
+            }
+
+            page.addPath(shape, fill: false, stroke: true, strokeWidth: 0.6)
+        }
+    }
+
+    var app: Application
+    let surface = expect app.createSurface(40, 40, 640, 480)
+    let view    = PdfView.create(surface.wnd.view)
+    view.dockStyle = .Center
+    surface.show()
+    app.runFrame()
+    view.exchangeDocument(ref reader, ref page)
+
+    view.setZoom(PdfView.ActualSizeZoom * 0.6)
+    surface.paint()
+    let entry = unwrap view.cache.resident(0)
+    Swag.require(view.raster.page == entry and not view.raster.useCpu)
+    finishRaster(ref app, view)
+    Swag.require(entry.rasterOnCpu and not entry.rasterFailed and entry.fitted.image.texture.isValid())
+
+    view.setZoom(PdfView.ActualSizeZoom * 3.4)
+    view.showPosition(0, {32, 28})
+    surface.paint()
+    Swag.require(view.raster.page == entry and view.raster.useCpu and view.raster.tiles.count > 0)
+    let requested = view.raster.tiles.count
+    finishRaster(ref app, view)
+    Swag.require(entry.tiles.count() == requested and not entry.rasterFailed)
+    Swag.require(surface.renderFailure.isEmpty() and app.rendererOgl.deviceResets == 0)
+}
+
 func finishRaster(app: *Application, view: *PdfView)
 {
     var wait: Time.Stopwatch

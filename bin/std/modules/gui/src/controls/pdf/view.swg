@@ -989,10 +989,20 @@ internal impl PdfView
                 continue
             }
 
-            let tiled = devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
+            let overflows = box.width > viewport.x or box.height > viewport.y
+            var tiled     = devicePerPoint > 1 and overflows
 
             #static if #os == Swag.TargetOs.Windows
             {
+                // A large map can overflow the viewport even below one pixel per PDF point.
+                if overflows and
+                   captureSurface and
+                   painter.renderer().needsNativeWindow() and
+                   entry.page.items.count >= PdfRasterItemThreshold
+                {
+                    tiled = true
+                }
+
                 if .paintOnWorker(painter,
                                   captureSurface,
                                   entry,

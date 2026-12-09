@@ -3,50 +3,27 @@
 
 using Core, Pixel
 
+// Bound each PDF vertex upload. A dense fitted map can record hundreds of megabytes.
+const PdfGpuVertexBudget = 32 * 1024 * 1024
+
 impl PdfRasterJob
 {
-    private mtd publishSharedTiles(fences: [..] RenderOglSharedFence)->bool
+    private mtd submitRaster(renderer: IRenderer, painter: *Painter)->bool fail
     {
-        let published = .published.loadRelaxed()
-        var ready     = published
-        while ready < fences.count
+        if not .useCpu and painter.vertexBuffer.count > PdfGpuVertexBudget / #sizeof(VertexLayout)
         {
-            let fence = ref fences[ready]
-            let state = fence.poll()
-            if state == .Pending
-            {
-                break
-            }
-
-            if state == .Failed
-            {
-                return false
-            }
-
-            fence.release()
-            ready += 1
+            .failed = true
+            return false
         }
 
-        if ready > published
-        {
-            .published.storeRelease(ready)
-        }
-
+        try renderer.draw(painter)
         return true
     }
 
-    private mtd rasterizeTiles(ogl: *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page, fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
+    private mtd rasterizeTiles(peer: maybe *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page, fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
     {
         let request = ref .request
         var paintIndex: Pdf.TilePaintIndex
-        var fences:     Array!{RenderOglSharedFence}
-        defer
-        {
-            for ref fence in fences
-            {
-                fence.release()
-            }
-        }
 
         for ref tile, index in .tiles
         {
@@ -75,40 +52,26 @@ impl PdfRasterJob
                 return
             }
 
-            // The previous draw can finish while this tile is recorded. Query the fence
-            // here so the window timer only reads a count of completed tiles.
-            if not .publishSharedTiles(fences.toSlice())
+            if not try .submitRaster(renderer, painter)
             {
-                .failed = true
                 return
             }
 
-            try renderer.draw(painter)
-            if .sharedContext
+            if peer
             {
-                var fence = #move try ogl.createSharedDrawingFence()
-                tile.texture = ogl.takeSharedColorTexture(target)
-                .failed      = not tile.texture.isValid()
-                if .failed
+                // Finish the tile before submitting another stream to the shared device.
+                if not peer.waitForSharedDrawing()
                 {
-                    fence.release()
+                    .failed = not Swag.isCancelled()
                     return
                 }
 
-                if index == 0
+                tile.texture = peer.takeSharedColorTexture(target)
+                if not tile.texture.isValid()
                 {
-                    if not fence.wait()
-                    {
-                        fence.release()
-                        .failed = not Swag.isCancelled()
-                        return
-                    }
-
-                    fence.release()
-                    .published.storeRelease(1)
+                    .failed = true
+                    return
                 }
-
-                fences.add(#move fence)
             }
             else
             {
@@ -118,27 +81,15 @@ impl PdfRasterJob
                 {
                     return
                 }
-
-                .published.storeRelease(index + 1)
             }
+
+            .published.storeRelease(index + 1)
 
             // Text bounds recorded by the first tile seed the spatial index. Build it
             // after publishing that tile so the window can present it during the build.
             if index == 0 and not Swag.isCancelled() and .tiles.count > 1
             {
                 paintIndex.build(page, fonts, request.gridSize, request.scale, request.density, PdfTileSide)
-            }
-        }
-
-        if .published.loadRelaxed() < fences.count
-        {
-            if fences[fences.count - 1].wait()
-            {
-                .published.storeRelease(fences.count)
-            }
-            else
-            {
-                .failed = not Swag.isCancelled()
             }
         }
     }
@@ -152,7 +103,7 @@ impl PdfRasterJob
         }
 
         .requestedEpoch = owner.deviceResets
-        if not .workerContext.data or .workerEpoch != .requestedEpoch
+        if not .useCpu and (not .workerContext.data or .workerEpoch != .requestedEpoch)
         {
             var peer = catch owner.reserveSharedOffscreenContext() orelse RenderOglPeerContext{}
             .peer = #move peer
@@ -222,6 +173,20 @@ impl PdfRasterJob
             })
         }
 
+        if .useCpu
+        {
+            preparation.wait()
+            var cpu:      RenderCpu
+            let renderer: IRenderer = ref cpu
+            var context = try renderer.createContext(null, request.width, request.height)
+            defer renderer.deleteContext(ref context)
+            renderer.begin(context)
+            defer renderer.end()
+            renderer.init()
+            try .rasterizePage(renderer, null)
+            return
+        }
+
         if .workerContext.data and .workerEpoch != .requestedEpoch
         {
             .releaseWorkerContext()
@@ -257,13 +222,18 @@ impl PdfRasterJob
 
         defer renderer.end()
         preparation.wait()
+        try .rasterizePage(renderer, .sharedContext ? ogl : null)
+    }
+
+    private mtd rasterizePage(renderer: IRenderer, peer: maybe *RenderOgl) fail
+    {
         if Swag.isCancelled()
         {
             return
         }
 
-        let shared = .sharedContext
-
+        let request = ref .request
+        let page    = ref .page!.page
         var fonts: Pdf.RenderFontCache
         fonts.reset(page.fonts.count)
         var textures: Array!{Texture}
@@ -298,10 +268,22 @@ impl PdfRasterJob
         var cropped: RenderTarget
         defer renderer.deleteRenderTarget(ref cropped)
         var painter = Painter.create(renderer)
+        if renderer is RenderCpu as cpu
+        {
+            painter = Painter.createScanline(cpu)
+        }
+
+        // A cancelled or oversized recording can own resources which were never submitted.
+        defer
+        {
+            painter.begin(layoutOnly: true)
+            painter.end()
+        }
+
         painter.setContentScale(request.density)
         if request.tiled
         {
-            try .rasterizeTiles(ogl, renderer, ref painter, page, ref fonts, textureSource)
+            try .rasterizeTiles(peer, renderer, ref painter, page, ref fonts, textureSource)
         }
         else
         {
@@ -313,7 +295,7 @@ impl PdfRasterJob
             }
 
             let pixels = request.pixels
-            if shared
+            if peer
             {
                 cropped = renderer.createRenderTarget(cast(s32, pixels.width), cast(s32, pixels.height))
                 if not cropped.colorBuffer.isValid()
@@ -323,52 +305,63 @@ impl PdfRasterJob
                 }
             }
 
-            painter.begin()
-            painter.bindRenderTarget(ref target)
-            painter.setColorMaskFull()
-            painter.clear(request.background)
-            painter.setColorMaskColor()
-            painter.setParams(request.params, PaintParams.Default & ~request.params)
-            painter.setQuality(request.quality)
-            painter.setTransform(request.base)
-            var theme: Theme
-            theme.colors.floating_Shadow         = request.shadow
-            theme.metrics.floating_ShadowBlur    = request.shadowBlur
-            theme.metrics.floating_ShadowOffsetY = request.shadowOffset
-            theme.drawFloatingShadow(ref painter, request.paper, 0)
-            painter.fillRect(request.paper, Color.fromArgb(Argb.White))
-            painter.drawRect(request.paper, request.border, 1)
-            painter.pushClippingRect(request.paper)
-            try Pdf.drawPageItems(ref painter,
-                                  page,
-                                  request.placement,
-                                  request.scale * request.density,
-                                  request.flatten,
-                                  ref fonts,
-                                  "",
-                                  textureSource,
-                                  textBoundsMode: .Record,
-                                  cancellable: true)
-            painter.popClippingRect()
-            if shared and not painter.tryCopyTargetRegion(ref cropped, pixels)
+            scope
             {
-                .failed = true
-                return
+                painter.begin()
+                defer painter.end()
+                painter.bindRenderTarget(ref target)
+                defer painter.unbindRenderTarget()
+                painter.setColorMaskFull()
+                painter.clear(request.background)
+                painter.setColorMaskColor()
+                painter.setParams(request.params, PaintParams.Default & ~request.params)
+                painter.setQuality(request.quality)
+                painter.setTransform(request.base)
+                var theme: Theme
+                theme.colors.floating_Shadow         = request.shadow
+                theme.metrics.floating_ShadowBlur    = request.shadowBlur
+                theme.metrics.floating_ShadowOffsetY = request.shadowOffset
+                theme.drawFloatingShadow(ref painter, request.paper, 0)
+                painter.fillRect(request.paper, Color.fromArgb(Argb.White))
+                painter.drawRect(request.paper, request.border, 1)
+                scope
+                {
+                    painter.pushClippingRect(request.paper)
+                    defer painter.popClippingRect()
+                    try Pdf.drawPageItems(ref painter,
+                                          page,
+                                          request.placement,
+                                          request.scale * request.density,
+                                          request.flatten,
+                                          ref fonts,
+                                          "",
+                                          textureSource,
+                                          textBoundsMode: .Record,
+                                          cancellable: true)
+                }
+
+                if peer and not painter.tryCopyTargetRegion(ref cropped, pixels)
+                {
+                    .failed = true
+                    return
+                }
             }
 
-            painter.unbindRenderTarget()
-            painter.end()
             if Swag.isCancelled()
             {
                 return
             }
 
-            try renderer.draw(ref painter)
-            if shared
+            if not try .submitRaster(renderer, ref painter)
             {
-                if ogl.waitForSharedDrawing()
+                return
+            }
+
+            if peer
+            {
+                if peer.waitForSharedDrawing()
                 {
-                    .fittedTexture = ogl.takeSharedColorTexture(ref cropped)
+                    .fittedTexture = peer.takeSharedColorTexture(ref cropped)
                 }
 
                 .failed = not .fittedTexture.isValid() and not Swag.isCancelled()

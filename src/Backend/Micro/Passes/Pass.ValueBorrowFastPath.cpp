@@ -374,6 +374,203 @@ namespace
         insertLabel(storage, operands, at, readyId);
     }
 
+    // The address of a check as a value of the SSA form and a constant offset from it.
+    bool resolveAddressKey(const MicroPassContext& context, const GuardCall& guard, const MicroSsaState& ssa, uint32_t& outValue, int64_t& outOffset)
+    {
+        MicroReg      reg    = guard.args[0];
+        MicroInstrRef at     = guard.argRefs[0];
+        int64_t       offset = 0;
+        for (uint32_t depth = 0; depth < 12; ++depth)
+        {
+            const auto def = ssa.reachingDef(reg, at);
+            if (!def.valid())
+                return false;
+            if (def.isPhi || !def.inst)
+            {
+                outValue  = def.valueId;
+                outOffset = offset;
+                return true;
+            }
+
+            const auto* ops = def.inst->ops(*context.operands);
+            if (def.inst->op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64 && ops[1].reg.isVirtualInt())
+            {
+                reg = ops[1].reg;
+                at  = def.instRef;
+                continue;
+            }
+
+            if (def.inst->op == MicroInstrOpcode::OpBinaryRegImm && ops[1].opBits == MicroOpBits::B64 && !ops[3].hasWideImmediateValue() &&
+                (ops[2].microOp == MicroOp::Add || ops[2].microOp == MicroOp::Subtract) && ops[3].valueU64 < (1ull << 31))
+            {
+                const int64_t delta = static_cast<int64_t>(ops[3].valueU64);
+                offset += ops[2].microOp == MicroOp::Add ? delta : -delta;
+                at = def.instRef;
+                continue;
+            }
+
+            outValue  = def.valueId;
+            outOffset = offset;
+            return true;
+        }
+
+        return false;
+    }
+
+    struct KeptCheck
+    {
+        uint32_t index;
+        uint32_t value;
+        int64_t  offset;
+        uint64_t size;
+    };
+
+    void reach(std::vector<uint8_t>& visited, const MicroControlFlowGraph& cfg, uint32_t from, bool forward)
+    {
+        visited.assign(cfg.instructionCount(), 0);
+        std::vector<uint32_t> work;
+        work.push_back(from);
+        while (!work.empty())
+        {
+            const uint32_t node = work.back();
+            work.pop_back();
+            const auto& edges = forward ? cfg.successors(node) : cfg.predecessors(node);
+            for (const uint32_t next : edges)
+            {
+                if (next < visited.size() && !visited[next])
+                {
+                    visited[next] = 1;
+                    work.push_back(next);
+                }
+            }
+        }
+    }
+
+    // A write already checked in full by a dominating check of the same function needs none:
+    // the checks it follows leave the same borrows open when no registration runs between them.
+    uint32_t eliminateRedundantChecks(MicroPassContext& context, SmallVector<MicroInstrRef>& calls, MicroSsaState& ssaStorage)
+    {
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (cfg.hasUnsupportedControlFlowForCfgLiveness() || calls.size() < 2)
+            return 0;
+        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
+        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
+            return 0;
+        const MicroPassHelpers::MicroDomTree dom = MicroPassHelpers::computeInstructionDominators(cfg, entry);
+
+        const IdentifierRef      enterId = context.taskContext->idMgr().runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter);
+        std::vector<uint32_t>    enters;
+        for (const MicroRelocation& relocation : context.builder->codeRelocations())
+        {
+            if (relocation.instructionRef.isValid() && relocation.targetSymbol && relocation.targetSymbol->idRef() == enterId)
+            {
+                const uint32_t index = cfg.indexOf(relocation.instructionRef);
+                if (index != MicroControlFlowGraph::K_NO_INDEX)
+                    enters.push_back(index);
+            }
+        }
+
+        struct Candidate
+        {
+            uint32_t      index;
+            MicroInstrRef callRef;
+            GuardCall     guard;
+            uint32_t      value;
+            int64_t       offset;
+            uint64_t      size;
+        };
+
+        const MicroSsaState& ssa = *MicroSsaState::ensureFor(context, ssaStorage);
+        std::vector<Candidate> candidates;
+        for (const MicroInstrRef callRef : calls)
+        {
+            Candidate candidate;
+            candidate.callRef = callRef;
+            candidate.index   = cfg.indexOf(callRef);
+            if (candidate.index == MicroControlFlowGraph::K_NO_INDEX || !dom.reachable(candidate.index))
+                continue;
+            if (!readGuardCall(candidate.guard, *context.instructions, *context.operands, callRef))
+                continue;
+            const auto size = resolveConstantArgument(context, candidate.guard, ssa, 1);
+            if (!size || !*size || !resolveAddressKey(context, candidate.guard, ssa, candidate.value, candidate.offset))
+                continue;
+            candidate.size = *size;
+            candidates.push_back(candidate);
+        }
+
+        std::ranges::sort(candidates, {}, &Candidate::index);
+        std::vector<KeptCheck> kept;
+        std::vector<uint8_t>   forward, backward;
+        std::vector<Candidate> removed;
+        for (const Candidate& candidate : candidates)
+        {
+            bool redundant = false;
+            for (const KeptCheck& other : kept)
+            {
+                if (other.value != candidate.value || candidate.offset < other.offset ||
+                    candidate.offset + static_cast<int64_t>(candidate.size) > other.offset + static_cast<int64_t>(other.size))
+                    continue;
+                if (!dom.dominates(other.index, candidate.index))
+                    continue;
+                bool between = false;
+                if (!enters.empty())
+                {
+                    reach(forward, cfg, other.index, true);
+                    reach(backward, cfg, candidate.index, false);
+                    for (const uint32_t enter : enters)
+                    {
+                        if (forward[enter] && backward[enter])
+                        {
+                            between = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!between)
+                {
+                    redundant = true;
+                    break;
+                }
+            }
+
+            if (redundant)
+                removed.push_back(candidate);
+            else
+                kept.push_back({candidate.index, candidate.value, candidate.offset, candidate.size});
+        }
+
+        for (const Candidate& candidate : removed)
+        {
+            MicroInstrRef ref = candidate.guard.firstRef;
+            while (ref.isValid())
+            {
+                const MicroInstrRef next = context.instructions->findNextInstructionRef(ref);
+                const bool          last = ref == candidate.guard.lastRef;
+                context.builder->invalidateRelocationForInstruction(ref);
+                context.instructions->erase(ref);
+                if (last)
+                    break;
+                ref = next;
+            }
+        }
+
+        if (!removed.empty())
+        {
+            SmallVector<MicroInstrRef> remaining;
+            for (const MicroInstrRef ref : calls)
+            {
+                if (!std::ranges::any_of(removed, [&](const Candidate& candidate) { return candidate.callRef == ref; }))
+                    remaining.push_back(ref);
+            }
+
+            calls = std::move(remaining);
+            context.builder->invalidateControlFlowGraph();
+        }
+
+        return static_cast<uint32_t>(removed.size());
+    }
+
     void insertShiftImm(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg reg, MicroOp op, uint64_t amount)
     {
         MicroInstrOperand ops[4] = {};
@@ -522,6 +719,18 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
     if (calls.empty())
         return Result::Continue;
 
+    thread_local MicroSsaState guardSsa;
+    guardSsa.clear(static_cast<uint32_t>(context.instructions->slotCount()));
+    const uint32_t eliminated = eliminateRedundantChecks(context, calls, guardSsa);
+    if (eliminated)
+    {
+        context.builder->pruneDeadRelocations();
+        context.passChanged = true;
+    }
+
+    if (calls.empty())
+        return Result::Continue;
+
     FlatKeyMap<uint32_t> argumentSources;
     for (uint32_t index = 0; index < context.builder->codeRelocations().size(); ++index)
     {
@@ -529,7 +738,6 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
         if (relocation.instructionRef.isValid() && relocation.form == MicroRelocation::Form::Absolute64)
             argumentSources.getOrInsert(relocation.instructionRef.get()) = index;
     }
-    thread_local MicroSsaState guardSsa;
     guardSsa.clear(static_cast<uint32_t>(context.instructions->slotCount()));
     const MicroSsaState& ssa = *MicroSsaState::ensureFor(context, guardSsa);
 

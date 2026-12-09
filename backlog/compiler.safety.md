@@ -501,6 +501,17 @@ is the current scorecard.
   size reads `wide` and the counter of its first block and skips the call when both are zero.
   `encode zstd-balanced` 510 ms to 140 ms; unit tests and the native suite pass in devmode and
   `release-safe`. Writes of non-constant size still take the slow path inside the interval.
+- Redundant write checks: writes through `me` and pointer parameters (2,110 sites) cannot be proven
+  disjoint from a borrow by the callee or by its callers without a closed world (unknown and
+  indirect callees, sub-objects the language allows to be written while a sibling is borrowed), and
+  removing all of them gains about 15% (122 to 104 ms) on `encode zstd-balanced`. What is sound
+  locally: a check dominated by a kept check of the same SSA address and a range that covers it,
+  with no `__valueBorrowEnter` on any path between them, leaves the same borrows open. The
+  backend drops those (`Pass.ValueBorrowFastPath`): 1,359 checks in `std/core`, unit tests and the
+  native suite pass in devmode and `release-safe`. No speed-up is measurable on the benchmark
+  (the hot checks are not dominated by another). Counting the slow calls that remain: about
+  25,000 in all, nearly all from the `Swag.memcpy` of `memory.swg:15`, against 16 million before
+  the block filter.
 - Existing fact: `Swag.ReadOnly` already promises that a call writes no memory visible to its
   caller, which is the fact a value argument needs, so no attribute is added. Infer it from the
   function summaries the compiler computes, let a call to a function that has it register

@@ -389,7 +389,7 @@ ships; history lives in Git, not here.
   capabilities, metadata ownership, and HDR-to-SDR fallback before choosing a tone mapper.
 - Done when: an HDR fixture reaches a capable display without clipping, produces a stable SDR
   rendering through an explicit tone mapper, and never silently treats encoded PQ as linear RGB.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.pixel.image.026
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.video.045
 
 ### std.pixel.012 — No public image-filter graph
 

@@ -91,17 +91,22 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
 
 #test
 {
+    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-phase-one-fallback-%.IIQ", Guid128.random()))
+    defer discard catch File.delete(name)
     var fixture = iiqFixture(true, firstStrip: Swag.U32.Max)
-    let preview = expect Image.decode("damaged.iiq", fixture.toSlice())
-    Swag.require(preview.width == 1 and preview.height == 1)
+    expect File.writeAllBytes(name, fixture.toSlice())
+    let preview = expect Raw.loadPreview(name)
+    Swag.require(preview.image.width == 1 and preview.image.height == 1)
 
     let overlapsHeader = iiqFixture(true, firstStrip: 8)
-    let fallback       = expect Image.decode("overlap.iiq", overlapsHeader.toSlice())
-    Swag.require(fallback.width == 1 and fallback.height == 1)
+    expect File.writeAllBytes(name, overlapsHeader.toSlice())
+    let fallback = expect Raw.loadPreview(name)
+    Swag.require(fallback.image.width == 1 and fallback.image.height == 1)
 
     fixture.toSlice()[12] = 0
     fixture.toSlice()[13] = 0
     var outcome: Swag.Error
-    discard catch Image.decode("ordinary.iiq", fixture.toSlice()) into outcome
+    expect File.writeAllBytes(name, fixture.toSlice())
+    discard catch Raw.loadPreview(name) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }

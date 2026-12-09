@@ -71,6 +71,14 @@ func requireSameRawPixels(preview, reference: Image)
     Swag.require(Memory.compare(preview.pixels.storage(), reference.pixels.storage(), reference.pixels.count) == 0)
 }
 
+func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferredSide: u32 = 0)->Raw.Preview fail
+{
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-raw-fixture-%.DNG", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    try File.writeAllBytes(fileName, bytes)
+    return try Raw.loadPreview(fileName, options, preferredSide)
+}
+
 #test
 {
     for name in ["camera.Cr2", "camera.NeF", "camera.NrW", "camera.ArW", "camera.SrF", "camera.Sr2", "camera.DnG"]
@@ -90,8 +98,8 @@ func requireSameRawPixels(preview, reference: Image)
     {
         let raw = rawPreviewFixture(large.toSlice(), small.toSlice(), littleEndian)
         expect File.writeAllBytes(fileName, raw.toSlice())
-        let decoded = expect Image.decode("camera.DNG", raw.toSlice())
-        requireSameRawPixels(decoded, main)
+        let decoded = expect Raw.loadPreview(fileName)
+        requireSameRawPixels(decoded.image, main)
 
         // Sony SR2 stores the same TIFF-declared JPEG ranges with a Sony Make field.
         const SonyMake: [5] u8 = ['S', 'O', 'N', 'Y', 0]
@@ -100,7 +108,8 @@ func requireSameRawPixels(preview, reference: Image)
         const SonyRoot: [3][4] u32 = [[271, 2, SonyMake.count, MakeOffset], [274, 3, 1, 6], [330, 13, 1, 64]]
         rawPutDirectory(sony.toSlice(), 8, SonyRoot, 112, littleEndian)
         Memory.copy(sony.storage() + MakeOffset, SonyMake.buffer, SonyMake.count)
-        requireSameRawPixels(expect Image.decode("camera.SR2", sony.toSlice()), main)
+        expect File.writeAllBytes(fileName, sony.toSlice())
+        requireSameRawPixels(expect Raw.loadPreview(fileName).image, main)
 
         let full = expect Raw.loadPreview(fileName)
         requireSameRawPixels(full.image, main)
@@ -123,14 +132,18 @@ func requireSameRawPixels(preview, reference: Image)
     let large      = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let small      = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
     let thumb      = expect Image.decode("thumb.jpg", small.toSlice())
+    let fileName   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-fallback-%.DNG", Guid128.random()))
+    defer discard catch File.delete(fileName)
     var missingEnd = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     missingEnd[192 + large.count - 1] = 0
-    let fallback = expect Image.decode("camera.dng", missingEnd.toSlice())
-    requireSameRawPixels(fallback, thumb)
+    expect File.writeAllBytes(fileName, missingEnd.toSlice())
+    let fallback = expect Raw.loadPreview(fileName)
+    requireSameRawPixels(fallback.image, thumb)
 
-    let sensor   = rawPreviewFixture(Lossless, small.toSlice(), true)
-    let selected = expect Image.decode("camera.dng", sensor.toSlice())
-    requireSameRawPixels(selected, thumb)
+    let sensor = rawPreviewFixture(Lossless, small.toSlice(), true)
+    expect File.writeAllBytes(fileName, sensor.toSlice())
+    let selected = expect Raw.loadPreview(fileName)
+    requireSameRawPixels(selected.image, thumb)
 }
 
 #test
@@ -138,18 +151,23 @@ func requireSameRawPixels(preview, reference: Image)
     let large   = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let small   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
     var invalid = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-invalid-%.DNG", Guid128.random()))
+    defer discard catch File.delete(fileName)
     var outcome: Swag.Error
     rawPutNumber(invalid.toSlice(), 46, 4, 8, true)
-    discard catch Image.decode("cycle.dng", invalid.toSlice()) into outcome
+    expect File.writeAllBytes(fileName, invalid.toSlice())
+    discard catch Raw.loadPreview(fileName) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     rawPutNumber(invalid.toSlice(), 46, 4, 112, true)
     rawPutNumber(invalid.toSlice(), 164, 4, Swag.U32.Max, true)
-    discard catch Image.decode("bounds.dng", invalid.toSlice()) into outcome
+    expect File.writeAllBytes(fileName, invalid.toSlice())
+    discard catch Raw.loadPreview(fileName) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     rawPutNumber(invalid.toSlice(), 34, 2, 0, true)
-    discard catch Image.decode("ordinary-tiff.dng", invalid.toSlice()) into outcome
+    expect File.writeAllBytes(fileName, invalid.toSlice())
+    discard catch Raw.loadPreview(fileName) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -246,13 +264,12 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         requireSameRawPixels(preview.image, expected)
         Swag.require(preview.orientation == 6 and preview.encodedBytes == jpeg.count)
 
-        let nrw = expect Image.decode("preview.nrw", raw.toSlice())
-        requireSameRawPixels(nrw, expected)
+        requireSameRawPixels(expect decodeRawFixture(raw.toSlice()).image, expected)
 
         // The JPEG still lives in the outer file but its last byte falls outside the maker note.
         rawPutNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
         var outcome: Swag.Error
-        discard catch Image.decode("bounds.nef", raw.toSlice()) into outcome
+        discard catch decodeRawFixture(raw.toSlice()) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
@@ -264,18 +281,18 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     for innerLittleEndian in [true, false]
     {
         var raw = rawNikonNoteFixture(jpeg.toSlice(), innerLittleEndian, scan: true)
-        requireSameRawPixels(expect Image.decode("scan.nef", raw.toSlice()), expected)
+        requireSameRawPixels(expect decodeRawFixture(raw.toSlice()).image, expected)
 
         // Ordinary Nikon MakerNotes must still contain their own preview range.
         raw[NikonScanSoftwareOffset] = 'X'
         var ordinary: Swag.Error
-        discard catch Image.decode("camera.nef", raw.toSlice()) into ordinary
+        discard catch decodeRawFixture(raw.toSlice()) into ordinary
         Swag.require(ordinary.value() is InvalidFormatError)
 
         raw[NikonScanSoftwareOffset] = 'N'
         raw.resize(raw.count - 1)
         var truncated: Swag.Error
-        discard catch Image.decode("bounds.nef", raw.toSlice()) into truncated
+        discard catch decodeRawFixture(raw.toSlice()) into truncated
         Swag.require(truncated.value() is InvalidFormatError)
     }
 }
@@ -300,7 +317,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     padded.toSlice()[padded.count - 1] = 0x7F
     let malformed = rawNikonNoteFixture(padded.toSlice(), true)
     var outcome: Swag.Error
-    discard catch Image.decode("preview.nrw", malformed.toSlice()) into outcome
+    discard catch decodeRawFixture(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -337,7 +354,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     jpegWithApp.add(App)
     let invalid = rawNikonNoteFixture(jpegWithApp.toSlice(), false, p7100: true)
     var outcome: Swag.Error
-    discard catch Image.decode("truncated.nrw", invalid.toSlice(), {decodePixels: false}) into outcome
+    discard catch decodeRawFixture(invalid.toSlice(), {decodePixels: false}) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -418,8 +435,8 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
         // The bitmap remains usable if the JPEG's declared range contains damaged pixels.
         raw[raw.count - 1] = 0
-        let fallback = expect Image.decode("preview.nrw", raw.toSlice())
-        requireSameRawPixels(fallback, thumb.image)
+        let fallback = expect decodeRawFixture(raw.toSlice())
+        requireSameRawPixels(fallback.image, thumb.image)
     }
 }
 
@@ -446,11 +463,11 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         rawPutDirectory(tiff, Child, preview, 0, littleEndian)
         rawPutNumber(tiff, Child, 2, 3, littleEndian)
         raw.add(jpeg.toSlice())
-        requireSameRawPixels(expect Image.decode("camera.nef", raw.toSlice()), expected)
+        requireSameRawPixels(expect decodeRawFixture(raw.toSlice()).image, expected)
 
         rawPutNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
         var error: Swag.Error
-        discard catch Image.decode("broken.nef", raw.toSlice()) into error
+        discard catch decodeRawFixture(raw.toSlice()) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }

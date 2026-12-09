@@ -128,7 +128,8 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
 
         // The declared strip still fits, but its final block ends beyond the encoded bytes.
         putKodakInteger(bytes, KodakRoot + 2 + 13 * 12 + 8, 4, 9, littleEndian)
-        discard catch Image.decode("preview.dcr", bytes) into outcome
+        expect File.writeAllBytes(fileName, bytes)
+        discard catch Raw.loadPreview(fileName) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }

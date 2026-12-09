@@ -79,8 +79,8 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
     expect File.writeAllBytes(name, fixture.toSlice())
 
     Swag.require(Raw.matchesFileName(name) and Image.canLoad(name))
-    let full = expect Image.decode(name, fixture.toSlice())
-    Swag.require(full.width == 1024 and full.height == 768)
+    let full = expect Raw.loadPreview(name)
+    Swag.require(full.image.width == 1024 and full.image.height == 768)
 
     let thumbnail = expect Raw.loadPreview(name, preferredSide: 1)
     Swag.require(thumbnail.image.width == 1 and thumbnail.image.height == 1 and thumbnail.orientation == 6)
@@ -95,5 +95,5 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
     let truncated = pefFixture(large.toSlice(), medium.toSlice(), small.toSlice(), shortenNote: true)
     expect File.writeAllBytes(name, truncated.toSlice())
     let fallback = expect Raw.loadPreview(name, preferredSide: 12)
-    Swag.require(fallback.image.width == full.width and fallback.image.height == full.height)
+    Swag.require(fallback.image.width == full.image.width and fallback.image.height == full.image.height)
 }

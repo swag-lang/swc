@@ -2034,6 +2034,7 @@ namespace
 
         SemaPurity::computePurityFlag(sema, sym);
         SemaPurity::computeReturnStorageFlag(sema, sym);
+        SemaPurity::computeWriteSummary(sema, sym);
         return Result::Continue;
     }
 

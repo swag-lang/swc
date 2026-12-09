@@ -491,6 +491,12 @@ namespace
             SWC_RESULT(collectBorrowSummaryGlobalKeys(sema, args[19], outAttributes.writeGlobalKeys));
         if (args.size() >= 21 && args[20].argRef.isValid())
             SWC_RESULT(collectBorrowSummaryGlobalKeys(sema, args[20], outAttributes.resetGlobalKeys));
+        if (args.size() >= 22 && args[21].argRef.isValid())
+        {
+            bool writesNothing = false;
+            SWC_RESULT(collectResolvedBoolValue(sema, args[21], writesNothing));
+            outAttributes.writesNothingVisible = outAttributes.writesNothingVisible || writesNothing;
+        }
 
         outAttributes.addBorrowSummary(returnsMask, storesMask, intoPairs, freesMask, reallocatesMask, returnsPayloadMask, returnsStorageMask, observesExternal, returnsIndirectMask, storesIndirectMask, intoIndirectPairs, freesIndirectMask);
         return Result::Continue;

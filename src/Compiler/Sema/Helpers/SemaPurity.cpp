@@ -1,10 +1,14 @@
 #include "pch.h"
 #include "Compiler/Sema/Helpers/SemaPurity.h"
+#include "Compiler/Sema/Ast/Sema.Index.h"
+#include "Compiler/Sema/Ast/Sema.Loop.h"
+#include "Compiler/Sema/Cast/Cast.h"
 #include "Compiler/Sema/Core/CodeGenLoweringPayload.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Symbol/Symbols.h"
+#include "Main/CompilerInstance.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -483,8 +487,543 @@ namespace
     }
 }
 
+
+namespace
+{
+    // Whether a function body writes memory its caller can see, decided from the body alone.
+    // The proof is a whitelist: every construct it does not know writes. A write is accepted
+    // only into a local the body declares itself (through struct fields and fixed array
+    // elements, never through a pointer, slice, string or reference), and a call only to a
+    // function the module drain proves to have the same fact. The result storage of the function
+    // is written freely: the caller hands it a slot that nothing else names.
+    class WriteScan
+    {
+    public:
+        WriteScan(Sema& sema, const SymbolFunction& fn) :
+            sema_(sema),
+            fn_(fn)
+        {
+        }
+
+        bool run(AstNodeRef bodyRef)
+        {
+            const TypeRef returnTypeRef = fn_.returnTypeRef();
+            if (returnTypeRef.isValid() && SemaHelpers::typeHasLifecycle(sema_.ctx(), returnTypeRef))
+                return false;
+            for (const SymbolVariable* param : fn_.parameters())
+            {
+                if (!param || SemaHelpers::typeHasLifecycle(sema_.ctx(), param->typeRef()))
+                    return false;
+            }
+            for (const SymbolVariable* local : fn_.localVariables())
+            {
+                if (local && SemaHelpers::typeHasLifecycle(sema_.ctx(), local->typeRef()))
+                    return false;
+            }
+
+            SmallVector<AstNodeRef> pending;
+            SmallVector<AstNodeRef> children;
+            RefSet<AstNodeRef>      visited;
+            pending.push_back(bodyRef);
+
+            uint32_t budget = 16384;
+            while (!pending.empty())
+            {
+                if (!budget--)
+                    return false;
+
+                const AstNodeRef ref = sema_.resolvedNodeRef(pending.back());
+                pending.pop_back();
+                if (ref.isInvalid() || !visited.insert(ref))
+                    continue;
+
+                bool descend = true;
+                if (!scanNode(ref, descend))
+                    return false;
+                if (!descend)
+                    continue;
+
+                children.clear();
+                sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+                for (const AstNodeRef child : children)
+                {
+                    if (child.isValid())
+                        pending.push_back(child);
+                }
+            }
+
+            return true;
+        }
+
+        std::vector<const SymbolFunction*>& callees() { return callees_; }
+
+    private:
+        const TypeInfo* storedTypeOf(AstNodeRef ref) const
+        {
+            const TypeRef typeRef = SemaNodeView(sema_, ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+            return typeRef.isValid() ? &sema_.typeMgr().unwrapAliasEnumTypeOrSelf(sema_.ctx(), typeRef) : nullptr;
+        }
+
+        bool addCallee(const SymbolFunction* callee)
+        {
+            if (!callee)
+                return false;
+            if (callee != &fn_ && std::ranges::find(callees_, callee) == callees_.end())
+                callees_.push_back(callee);
+            return true;
+        }
+
+        const SymbolFunction* calledFunctionOf(AstNodeRef callRef, AstNodeRef calleeRef) const
+        {
+            if (const SymbolFunction* fn = sema_.viewSymbol(callRef).singleFunction())
+                return fn;
+            if (calleeRef.isValid())
+            {
+                if (const SymbolFunction* fn = sema_.viewSymbol(sema_.resolvedNodeRef(calleeRef)).singleFunction())
+                    return fn;
+            }
+            return nullptr;
+        }
+
+        // The user code an operator, a conversion, an index or an assignment resolved to. A payload
+        // naming no function, or a form this scan does not know, is code it cannot follow.
+        bool followSpecOps(AstNodeRef ref, const AstNode& node)
+        {
+            // Payloads are untyped: the node kind says which one a node can carry.
+            const auto follow = [&](const SymbolFunction* function) { return !function || addCallee(function); };
+            switch (node.id())
+            {
+                case AstNodeId::AssignStmt:
+                    if (const auto* payload = sema_.semaPayload<AssignSpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return true;
+                case AstNodeId::SingleVarDecl:
+                case AstNodeId::MultiVarDecl:
+                    if (const auto* payload = sema_.semaPayload<VarInitSpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return true;
+                case AstNodeId::CountOfExpr:
+                    if (const auto* payload = sema_.semaPayload<CountOfSpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return true;
+                case AstNodeId::IntrinsicCallExpr:
+                {
+                    const TokenId id = node.cast<AstIntrinsicCallExpr>().intrinsicId;
+                    if (id == TokenId::IntrinsicCountOf)
+                    {
+                        if (const auto* payload = sema_.semaPayload<CountOfSpecOpPayload>(ref))
+                            return follow(payload->calledFn);
+                    }
+                    else if (id == TokenId::IntrinsicDataOf)
+                    {
+                        if (const auto* payload = sema_.semaPayload<DataOfSpecOpPayload>(ref))
+                            return follow(payload->calledFn);
+                    }
+                    return true;
+                }
+                case AstNodeId::UnaryExpr:
+                    if (const auto* payload = sema_.semaPayload<UnarySpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return true;
+                case AstNodeId::BinaryExpr:
+                    if (const auto* payload = sema_.semaPayload<BinarySpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return true;
+                case AstNodeId::RelationalExpr:
+                    if (const auto* payload = sema_.semaPayload<RelationalSpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return true;
+                case AstNodeId::CastExpr:
+                case AstNodeId::AsCastExpr:
+                    // Both cast payloads start with the same two fields; a cast that calls user code
+                    // carries resolved arguments, and any other cast keeps an unrelated payload.
+                    if (!sema_.currentNodePayloadContext().hasResolvedCallArguments(ref))
+                        return true;
+                    if (const auto* payload = sema_.semaPayload<CastSpecOpPayload>(ref))
+                        return follow(payload->calledFn);
+                    return false;
+                case AstNodeId::IndexExpr:
+                {
+                    // Only a user-defined index carries this payload; slicing a builtin keeps another.
+                    const TypeInfo* indexed = storedTypeOf(sema_.resolvedNodeRef(node.cast<AstIndexExpr>().nodeExprRef));
+                    if (!indexed || !indexed->isStructOrAggregateStruct())
+                        return true;
+                    const auto* base = sema_.semaPayload<IndexSpecOpPayloadBase>(ref);
+                    if (!base)
+                        return true;
+                    if (base->kind == IndexSpecOpPayloadKind::Read)
+                        return follow(static_cast<const IndexSpecOpSemaPayload*>(base)->calledFn);
+                    if (base->kind == IndexSpecOpPayloadKind::ReadSlice)
+                    {
+                        const auto* slice = static_cast<const SliceSpecOpSemaPayload*>(base);
+                        return follow(slice->calledFn) && follow(slice->countFn);
+                    }
+                    return base->kind == IndexSpecOpPayloadKind::None;
+                }
+                case AstNodeId::CallExpr:
+                    return true;
+                default:
+                    // A node that carries resolved call arguments is a call the switch above does not know.
+                    return !sema_.currentNodePayloadContext().hasResolvedCallArguments(ref);
+            }
+        }
+
+        static bool isWriteFreeIntrinsic(TokenId id)
+        {
+            if (Token::isCompilerIntrinsic(id))
+                return true;
+            if (Token::isPortableIntrinsic(id) && Token::isIntrinsicReturn(id))
+                return true;
+
+            switch (id)
+            {
+                case TokenId::IntrinsicGetContext:
+                case TokenId::IntrinsicCompiler:
+                case TokenId::IntrinsicAssert:
+                case TokenId::IntrinsicPanic:
+                case TokenId::IntrinsicSafetyPanic:
+                case TokenId::IntrinsicKindOf:
+                case TokenId::IntrinsicCountOf:
+                case TokenId::IntrinsicDataOf:
+                case TokenId::IntrinsicMakeSlice:
+                case TokenId::IntrinsicMakeString:
+                case TokenId::IntrinsicMakeAny:
+                case TokenId::IntrinsicMakeInterface:
+                case TokenId::IntrinsicTableOf:
+                case TokenId::IntrinsicArgs:
+                case TokenId::IntrinsicJit:
+                case TokenId::IntrinsicRtFlags:
+                case TokenId::IntrinsicProcessInfo:
+                case TokenId::IntrinsicModules:
+                case TokenId::IntrinsicAtomicGet:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // A write target the function owns: a local it declares, reached through struct fields and
+        // fixed array elements only.
+        bool isOwnStorageTarget(AstNodeRef targetRef)
+        {
+            targetRef = sema_.resolvedNodeRef(targetRef);
+            for (uint32_t depth = 0; depth < 32 && targetRef.isValid(); ++depth)
+            {
+                const AstNode&  node = sema_.node(targetRef);
+                const TypeInfo* type = storedTypeOf(targetRef);
+                if (!type || type->isMoveReference())
+                    return false;
+
+                if (node.is(AstNodeId::ParenExpr))
+                {
+                    targetRef = sema_.resolvedNodeRef(node.cast<AstParenExpr>().nodeExprRef);
+                    continue;
+                }
+
+                if (node.is(AstNodeId::MemberAccessExpr))
+                {
+                    const SemaNodeView member = sema_.viewSymbol(targetRef);
+                    if (!member.sym() || !member.sym()->isVariable() || member.sym()->cast<SymbolVariable>().hasGlobalStorage())
+                        return false;
+
+                    const AstNodeRef leftRef  = sema_.resolvedNodeRef(node.cast<AstMemberAccessExpr>().nodeLeftRef);
+                    const TypeInfo*  leftType = leftRef.isValid() ? storedTypeOf(leftRef) : nullptr;
+                    if (!leftType || !leftType->isStructOrAggregateStruct())
+                        return false;
+                    targetRef = leftRef;
+                    continue;
+                }
+
+                if (node.is(AstNodeId::IndexExpr))
+                {
+                    const AstNodeRef baseRef  = sema_.resolvedNodeRef(node.cast<AstIndexExpr>().nodeExprRef);
+                    const TypeInfo*  baseType = baseRef.isValid() ? storedTypeOf(baseRef) : nullptr;
+                    if (!baseType || !baseType->isArray())
+                        return false;
+                    targetRef = baseRef;
+                    continue;
+                }
+
+                if (!node.is(AstNodeId::Identifier))
+                    return false;
+
+                const SemaNodeView view = sema_.viewSymbol(targetRef);
+                if (!view.sym() || !view.sym()->isVariable())
+                    return false;
+
+                const auto& var = view.sym()->cast<SymbolVariable>();
+                if (!var.hasExtraFlag(SymbolVariableFlagsE::FunctionLocal) || var.hasGlobalStorage() || var.isClosureCapture() ||
+                    var.hasExtraFlag(SymbolVariableFlagsE::Parameter) || var.hasExtraFlag(SymbolVariableFlagsE::RetVal))
+                    return false;
+
+                // Only a variable declared by a plain 'var' owns its storage: a loop alias or a
+                // binding can name the storage of something else.
+                const AstNode* decl = var.decl();
+                return decl && (decl->is(AstNodeId::SingleVarDecl) || decl->is(AstNodeId::MultiVarDecl));
+            }
+
+            return false;
+        }
+
+        bool scanNode(AstNodeRef ref, bool& descend)
+        {
+            const AstNode& node = sema_.node(ref);
+
+            // Lifecycle hooks are calls no node shows: a drop at scope exit, a copy or move hook.
+            const SemaNodeView typeView = sema_.viewType(ref);
+            if (typeView.typeRef().isValid() && SemaHelpers::typeHasLifecycle(sema_.ctx(), typeView.typeRef()))
+                return false;
+            if (!followSpecOps(ref, node))
+                return false;
+
+            if (const auto* expansion = sema_.inlinePayload(ref); expansion && expansion->inlineRootRef == ref)
+            {
+                if (!addCallee(expansion->sourceFunction))
+                    return false;
+            }
+
+            switch (node.id())
+            {
+                // Types, nested declarations and literals run nothing.
+                case AstNodeId::NamedType:
+                case AstNodeId::QualifiedType:
+                case AstNodeId::BuiltinType:
+                case AstNodeId::ValuePointerType:
+                case AstNodeId::BlockPointerType:
+                case AstNodeId::MoveRefType:
+                case AstNodeId::SliceType:
+                case AstNodeId::ArrayType:
+                case AstNodeId::TupleType:
+                case AstNodeId::SimdType:
+                case AstNodeId::LambdaType:
+                case AstNodeId::CurrentReturnType:
+                case AstNodeId::VariadicType:
+                case AstNodeId::TypedVariadicType:
+                case AstNodeId::GenericArgListExpr:
+                case AstNodeId::FunctionDecl:
+                case AstNodeId::StructDecl:
+                case AstNodeId::UnionDecl:
+                case AstNodeId::EnumDecl:
+                case AstNodeId::InterfaceDecl:
+                case AstNodeId::AliasDecl:
+                case AstNodeId::UsingDecl:
+                case AstNodeId::AttrDecl:
+                case AstNodeId::BoolLiteral:
+                case AstNodeId::CharacterLiteral:
+                case AstNodeId::FloatLiteral:
+                case AstNodeId::IntegerLiteral:
+                case AstNodeId::BinaryLiteral:
+                case AstNodeId::HexaLiteral:
+                case AstNodeId::NullLiteral:
+                case AstNodeId::StringLiteral:
+                case AstNodeId::AssignIgnore:
+                case AstNodeId::BreakStmt:
+                case AstNodeId::ScopedBreakStmt:
+                case AstNodeId::ContinueStmt:
+                case AstNodeId::FallThroughStmt:
+                case AstNodeId::UnreachableStmt:
+                    descend = false;
+                    return true;
+
+                // Control flow and plain expressions: the children carry whatever they do.
+                case AstNodeId::FunctionBody:
+                case AstNodeId::EmbeddedBlock:
+                case AstNodeId::ScopeStmt:
+                case AstNodeId::IfStmt:
+                case AstNodeId::ElseIfStmt:
+                case AstNodeId::ElseStmt:
+                case AstNodeId::IfVarDecl:
+                case AstNodeId::WhileStmt:
+                case AstNodeId::ForStmt:
+                case AstNodeId::ForCStyleStmt:
+                case AstNodeId::InfiniteLoopStmt:
+                case AstNodeId::SwitchStmt:
+                case AstNodeId::SwitchCaseStmt:
+                case AstNodeId::SwitchCaseBody:
+                case AstNodeId::ReturnStmt:
+                case AstNodeId::DeferStmt:
+                case AstNodeId::ParenExpr:
+                case AstNodeId::RangeExpr:
+                case AstNodeId::CountOfExpr:
+                case AstNodeId::BinaryExpr:
+                case AstNodeId::LogicalExpr:
+                case AstNodeId::NullCoalescingExpr:
+                case AstNodeId::ConditionalExpr:
+                case AstNodeId::IndexExpr:
+                case AstNodeId::MemberAccessExpr:
+                case AstNodeId::AutoMemberAccessExpr:
+                case AstNodeId::Identifier:
+                case AstNodeId::StructInitializerList:
+                case AstNodeId::StructLiteral:
+                case AstNodeId::ArrayLiteral:
+                case AstNodeId::TaggedUnionLiteral:
+                case AstNodeId::SuffixLiteral:
+                case AstNodeId::UnnamedArgument:
+                case AstNodeId::UnnamedArgumentList:
+                case AstNodeId::NamedArgument:
+                case AstNodeId::NamedArgumentList:
+                case AstNodeId::DiscardExpr:
+                case AstNodeId::AsCastExpr:
+                case AstNodeId::IsTypeExpr:
+                case AstNodeId::CastExpr:
+                    return true;
+
+                case AstNodeId::RelationalExpr:
+                {
+                    // A comparison of aggregates runs the equality of their fields.
+                    const auto& relational = node.cast<AstRelationalExpr>();
+                    for (const AstNodeRef operandRef : {relational.nodeLeftRef, relational.nodeRightRef})
+                    {
+                        const TypeInfo* operandType = operandRef.isValid() ? storedTypeOf(sema_.resolvedNodeRef(operandRef)) : nullptr;
+                        if (operandType && (operandType->isStructOrAggregateStruct() || operandType->isArray() || operandType->isInterface() || operandType->isAny()))
+                            return sema_.semaPayload<RelationalSpecOpPayload>(ref) != nullptr;
+                    }
+                    return true;
+                }
+
+                case AstNodeId::InitializerExpr:
+                    // '#move' and '#relocate' reset the source they take from.
+                    return !node.cast<AstInitializerExpr>().modifierFlags.hasAny({AstModifierFlagsE::Move, AstModifierFlagsE::Relocate});
+
+                case AstNodeId::UnaryExpr:
+                    // '#move' and its siblings abandon, and may poison, their source.
+                    return !Token::isModifier(sema_.token(node.codeRef()).id);
+
+                case AstNodeId::SingleVarDecl:
+                case AstNodeId::MultiVarDecl:
+                {
+                    const SemaNodeView view = sema_.viewSymbol(ref);
+                    return !(view.sym() && view.sym()->isVariable() && view.sym()->cast<SymbolVariable>().hasGlobalStorage());
+                }
+
+                case AstNodeId::ForeachStmt:
+                {
+                    const auto* loop = sema_.semaPayload<LoopSemaPayload>(ref);
+                    return loop && !loop->usesCustomVisit && !loop->visitFn;
+                }
+
+                case AstNodeId::AssignStmt:
+                {
+                    const auto& assign = node.cast<AstAssignStmt>();
+                    if (assign.modifierFlags.hasAny({AstModifierFlagsE::Move, AstModifierFlagsE::Relocate}))
+                        return false;
+
+                    const AstNodeRef leftRef = sema_.resolvedNodeRef(assign.nodeLeftRef);
+                    if (leftRef.isInvalid())
+                        return false;
+                    if (sema_.node(leftRef).is(AstNodeId::AssignList))
+                    {
+                        SmallVector<AstNodeRef> targets;
+                        sema_.node(leftRef).collectChildrenFromAst(targets, sema_.ast());
+                        for (const AstNodeRef targetRef : targets)
+                        {
+                            const AstNodeRef resolved = sema_.resolvedNodeRef(targetRef);
+                            if (resolved.isInvalid() || (!sema_.node(resolved).is(AstNodeId::AssignIgnore) && !isOwnStorageTarget(resolved)))
+                                return false;
+                        }
+                        return true;
+                    }
+
+                    return sema_.node(leftRef).is(AstNodeId::AssignIgnore) || isOwnStorageTarget(leftRef);
+                }
+
+                case AstNodeId::CallExpr:
+                {
+                    const SymbolFunction* callee = calledFunctionOf(ref, node.cast<AstCallExpr>().nodeExprRef);
+                    return callee && !callee->hasInterfaceMethodSlot() && addCallee(callee);
+                }
+
+                case AstNodeId::IntrinsicCallExpr:
+                    return isWriteFreeIntrinsic(node.cast<AstIntrinsicCallExpr>().intrinsicId);
+
+                case AstNodeId::IntrinsicCall:
+                    return isWriteFreeIntrinsic(node.cast<AstIntrinsicCall>().intrinsicId);
+
+                // Compile-time directives run no code in the function.
+                case AstNodeId::CompilerLiteral:
+                case AstNodeId::CompilerExpression:
+                case AstNodeId::VarDeclList:
+                case AstNodeId::VarDeclDestructuring:
+                case AstNodeId::CompilerCallOne:
+                case AstNodeId::CompilerCall:
+                case AstNodeId::CompilerIf:
+                case AstNodeId::CompilerSwitch:
+                case AstNodeId::CompilerSwitchCase:
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        Sema&                              sema_;
+        const SymbolFunction&              fn_;
+        std::vector<const SymbolFunction*> callees_;
+    };
+}
+
+
 namespace SemaPurity
 {
+    void computeWriteSummary(Sema& sema, SymbolFunction& sym)
+    {
+        if (sym.isForeign() || sym.isEmpty() || sym.attributes().hasMacroOrMixin() || (sym.isGenericRoot() && !sym.isGenericInstance()))
+            return;
+
+        const AstFunctionDecl* decl = nullptr;
+        if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
+            return;
+
+        const AstNodeRef bodyRef = functionBodyRef(*decl);
+        if (bodyRef.isInvalid())
+            return;
+
+        WriteScan scan(sema, sym);
+        if (!scan.run(bodyRef))
+        {
+            sym.setWriteSummaryWrites();
+            return;
+        }
+
+        // The lifecycle calls of its own locals are callees as well.
+        SmallVector<SymbolFunction*> lifecycle;
+        sym.appendLifecycleEffectDependencies(lifecycle);
+        for (const SymbolFunction* callee : lifecycle)
+        {
+            if (callee && callee != &sym && std::ranges::find(scan.callees(), callee) == scan.callees().end())
+                scan.callees().push_back(callee);
+        }
+
+        sym.setWriteSummaryCandidate(std::move(scan.callees()));
+        sema.compiler().addPendingWriteSummary(&sym);
+    }
+
+    void finalizeWriteSummaries(TaskContext& ctx)
+    {
+        const std::vector<SymbolFunction*> pending = ctx.compiler().takePendingWriteSummaries();
+
+        // A candidate falls when a callee it relies on is neither proven nor still a candidate;
+        // the facts only fall, so the loop ends.
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            for (SymbolFunction* function : pending)
+            {
+                if (function->isWriteSummaryCandidate() && !function->writeSummaryCalleesAreReadOnly())
+                {
+                    function->setWriteSummaryWrites();
+                    changed = true;
+                }
+            }
+        }
+
+        for (SymbolFunction* function : pending)
+        {
+            if (function->isWriteSummaryCandidate())
+                function->finalizeWriteSummaryReadOnly();
+        }
+    }
+
     void computeReturnStorageFlag(Sema& sema, SymbolFunction& sym)
     {
         sym.setBuildsReturnStorageBlind(false);

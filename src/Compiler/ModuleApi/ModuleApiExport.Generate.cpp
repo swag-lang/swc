@@ -956,6 +956,7 @@ namespace
         const uint64_t    intoIndirectPairs            = symbolFunction.storesIndirectIntoParamPairs() | (fwdMoveVariant ? fwdMoveVariant->storesIndirectIntoParamPairs() : 0);
         const uint64_t    freesIndirectMask            = symbolFunction.freesIndirectParamsMask() | (fwdMoveVariant ? fwdMoveVariant->freesIndirectParamsMask() : 0);
         const bool        observesExternal             = symbolFunction.observesExternalBorrows() || (fwdMoveVariant && fwdMoveVariant->observesExternalBorrows());
+        const bool        writesNothing                = symbolFunction.writesNothingVisible() && (!fwdMoveVariant || fwdMoveVariant->writesNothingVisible());
         const std::string returnFieldOrigins           = encodeReturnFieldOrigins(symbolFunction, fwdMoveVariant);
         const std::string freedFieldOrigins            = encodeEffectFields(symbolFunction, fwdMoveVariant, false);
         const std::string writtenFieldOrigins          = encodeEffectFields(symbolFunction, fwdMoveVariant, true);
@@ -987,6 +988,7 @@ namespace
              !writtenGlobalKeys.empty() ||
              !resetGlobalKeys.empty() ||
              completePossibleWriteSummary ||
+             writesNothing ||
              !observesExternal) &&
             (!hasExportedBody || !snippetSpellsAttribute(snippet.view(), "BorrowSummary")))
         {
@@ -1025,6 +1027,8 @@ namespace
                 summary += std::format(", writesGlobals: \"{}\"", writtenGlobalKeys);
             if (!resetGlobalKeys.empty())
                 summary += std::format(", resetsGlobals: \"{}\"", resetGlobalKeys);
+            if (writesNothing)
+                summary += ", writesNothing: true";
 
             summary += ")";
             ioAttributes.push_back(std::move(summary));

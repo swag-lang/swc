@@ -127,6 +127,9 @@ struct AttributeList
     // 'Swag.BorrowSummary(writesNothing: true)': the call writes no memory its caller can see.
     bool writesNothingVisible = false;
 
+    // 'Swag.BorrowSummary(earlyReadParams: mask)': by-value parameters read before any visible write.
+    uint64_t earlyReadParams = 0;
+
     bool                        hasForeign = false;
     Utf8                        foreignModuleName;
     Utf8                        foreignFunctionName;
@@ -162,6 +165,7 @@ struct AttributeList
                resetGlobalKeys.empty() &&
                !observesExternalBorrows.has_value() &&
                !writesNothingVisible &&
+               earlyReadParams == 0 &&
                returnsIndirectParamsMask == 0 &&
                storesIndirectParamsMask == 0 &&
                storesIndirectIntoParamPairs == 0 &&

@@ -510,6 +510,38 @@ is the current scorecard.
   pointer, slice or global, calls through interfaces or closures, foreign code without
   `Swag.ReadOnly`, error-managed bodies, and inline bodies the scan cannot read. Tests:
   `bin/unittests/native/functions/value_borrow_write_free.swg` and the `GuardReport` C++ cases.
+- Early-read parameters: a by-value parameter needs no borrow, at the function's entry or at its
+  callers, when the body reads it only before it can write memory a caller can see
+  (`SymbolFunction::readsParamBeforeWrites`, a per-parameter bitmask next to `writesNothingVisible`,
+  exported as `earlyReadParams` in `Swag.BorrowSummary`). The scan follows textual evaluation order
+  with one flag, set by the first pointer, slice or global write, call not proven write-free
+  (indirect, interface, closure, foreign without `ReadOnly`, unknown or not yet final), writing
+  intrinsic, `#move` or `#relocate`; the argument and receiver expressions of a call are read before
+  the call sets it, writes to the function's own locals do not set it, and a write-free function is
+  early for every parameter. A read after the flag, an address taken of the parameter (`ref`,
+  `&`, closure capture, a pointer or `ref` argument, `#move`), a read in a loop whose body holds a
+  flagging operation, a `defer` that reads it while the function has any flagging operation, and
+  `try`/`catch`/`throw` or any node kind the scan does not know, leave the parameter guarded.
+  Sibling operands of one expression have no order, so one that holds an effect puts every read of
+  the expression after it. Passing the parameter by value to a callee counts as a read; that callee
+  keeps its own registration unless it is early for that parameter. At a call site (and for an
+  inline expansion's argument bindings) the skip needs the same condition as the write-free one: no
+  other argument expression holds a call or another effect. Operands an implicit conversion
+  replaced are walked under their own reference, because a walker that resolved them through the
+  substitution found the conversion again and skipped the operand, hiding calls under a widening.
+  This also corrects the write-free scan, which had the same hole. `Core.Memory.alloc` and
+  `Core.Memory.free` now skip the `allocator` descriptor (read, then an interface call); `hint` and
+  `loc` stay guarded in `alloc` because they are read after that call, `addBytes`, `Core.Format`
+  and `String.append` write through pointers before they finish reading their parameters.
+  `aoc2017` `release-safe`: `__valueBorrowEnter` about 14.5M to 11.0M, best of five runs 1.05 s to
+  0.92 s; `std/core` `value-borrow` 7,738 to 7,697. What is lost: a free of storage that a caller
+  lent by value is no longer reported when the callee read it before freeing
+  (`value_borrow_allocator_capabilities.swg` now asserts that, and keeps the report for a read after
+  the free), and a write by another thread inside the window before the last read is no longer
+  seen. Tests: `bin/unittests/native/functions/value_borrow_early_read.swg` (the allocator shape as
+  positive; reads after a pointer write, after an indirect or interface call, in a writing loop,
+  passed on after a write, beside an argument that writes, with the address taken, and behind a
+  widening conversion as negatives).
 - Block filter: measured on `std/core` in `release-safe`, the cost of the guard was not the checks
   or the registrations alone (each removed alone gives about 5.6x on `encode zstd-balanced`, 510 ms
   to 90 ms) but their interaction: one borrow of static data drags `extent.low` down and the single

@@ -126,8 +126,9 @@ impl Indexer
     }
 }
 
+// The parameter is read after the call that writes, so the borrow stays.
 #[Swag.NoInline]
-func readThroughIndexer(value: Value, indexer: Indexer)->u64 => indexer[value.second]
+func readThroughIndexer(value: Value, indexer: Indexer)->u64 => indexer[1] + value.second
 
 #test
 {

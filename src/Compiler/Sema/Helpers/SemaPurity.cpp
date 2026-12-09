@@ -532,10 +532,20 @@ namespace
                 if (!budget--)
                     return false;
 
-                const AstNodeRef ref = sema_.resolvedNodeRef(pending.back());
+                const AstNodeRef raw = pending.back();
                 pending.pop_back();
-                if (ref.isInvalid() || !visited.insert(ref))
+                AstNodeRef ref = sema_.resolvedNodeRef(raw);
+                if (ref.isInvalid())
                     continue;
+
+                // An implicit conversion replaces its operand by itself: the operand is then reached
+                // under its own reference.
+                if (!visited.insert(ref))
+                {
+                    if (raw == ref || !visited.insert(raw))
+                        continue;
+                    ref = raw;
+                }
 
                 bool descend = true;
                 if (!scanNode(ref, descend))
@@ -557,6 +567,325 @@ namespace
 
         std::vector<const SymbolFunction*>& callees() { return callees_; }
 
+        // The by-value parameters whose every use comes before anything the body does that may write
+        // memory a caller can see, and that the body never exposes by address. A use after such an
+        // operation, a use of unknown form and an unknown construct all leave the parameter out.
+        // Order is textual; sibling operands of one expression have no order, so one that holds an
+        // effect puts every read of the expression after it; a loop that holds an effect puts all
+        // its reads after it; a deferred read runs last.
+
+        uint64_t runEarly(AstNodeRef bodyRef)
+        {
+            earlyMode_ = true;
+            visit(bodyRef, false, 0);
+            if (bail_ || unknownNode_)
+                return 0;
+            if (written_)
+                bad_ |= deferReads_;
+
+            uint64_t       mask  = 0;
+            const uint64_t count = std::min<uint64_t>(fn_.parameters().size(), 64);
+            for (uint64_t i = 0; i < count; ++i)
+            {
+                if (!((bad_ >> i) & 1))
+                    mask |= uint64_t{1} << i;
+            }
+            return mask;
+        }
+
+    private:
+        bool isScalarExpr(AstNodeRef ref) const
+        {
+            const TypeInfo* type = storedTypeOf(sema_.resolvedNodeRef(ref));
+            return type && (type->isBool() || type->isIntLike() || type->isFloat());
+        }
+
+        // Whether evaluating the subtree can write memory a caller can see, or runs code this scan
+        // cannot classify.
+        bool flags(AstNodeRef ref, uint32_t depth)
+        {
+            const AstNodeRef raw = ref;
+            ref                  = sema_.resolvedNodeRef(raw);
+            if (ref.isInvalid())
+                return false;
+            if (const auto it = flagMemo_.find(ref.get()); it != flagMemo_.end())
+                return it->second;
+            if (depth > 200)
+            {
+                bail_ = true;
+                return true;
+            }
+
+            // An implicit conversion replaces its operand by itself: the operand is then judged
+            // under its own reference. Any other node reached again through itself was judged on
+            // the way in.
+            if (!flagStack_.insert(ref.get()).second)
+            {
+                if (raw == ref || !flagStack_.insert(raw.get()).second)
+                    return false;
+                ref = raw;
+            }
+
+            bool descend = true;
+            bool result  = !scanNode(ref, descend);
+            if (!result && descend)
+            {
+                SmallVector<AstNodeRef> children;
+                sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+                for (const AstNodeRef child : children)
+                {
+                    if (child.isValid() && flags(child, depth + 1))
+                    {
+                        result = true;
+                        break;
+                    }
+                }
+            }
+
+            flagStack_.erase(ref.get());
+            flagMemo_[ref.get()] = result;
+            return result;
+        }
+
+        void noteParameterUse(AstNodeRef ref, bool address)
+        {
+            const SemaNodeView view(sema_, ref, SemaNodeViewPartE::Symbol, SemaNodeViewResolveE::Stored);
+            if (!view.sym() || !view.sym()->isVariable())
+                return;
+
+            const auto& var = view.sym()->cast<SymbolVariable>();
+            if (!var.hasExtraFlag(SymbolVariableFlagsE::Parameter))
+                return;
+
+            const auto& params = fn_.parameters();
+            const auto  it     = std::ranges::find(params, &var);
+            if (it == params.end())
+                return;
+
+            const size_t index = static_cast<size_t>(it - params.begin());
+            if (index >= 64)
+                return;
+
+            const uint64_t bit = uint64_t{1} << index;
+            if (address)
+                bad_ |= bit;
+            else if (inDefer_)
+                deferReads_ |= bit;
+            else if (written_)
+                bad_ |= bit;
+        }
+
+        void visitChildren(AstNodeRef ref, bool address, uint32_t depth)
+        {
+            SmallVector<AstNodeRef> children;
+            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+            for (const AstNodeRef child : children)
+            {
+                if (child.isValid())
+                    visit(child, address, depth + 1);
+            }
+        }
+
+        bool flagsInChildren(AstNodeRef ref)
+        {
+            SmallVector<AstNodeRef> children;
+            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+            for (const AstNodeRef child : children)
+            {
+                if (child.isValid() && flags(child, 0))
+                    return true;
+            }
+            return false;
+        }
+
+        // The callee expression and the arguments of a call. A method reached through an address
+        // receives the address of its receiver; a call through an interface only reads the interface.
+        void visitCall(AstNodeRef ref, uint32_t depth)
+        {
+            const auto&           call         = sema_.node(ref).cast<AstCallExpr>();
+            const SymbolFunction* callee       = calledFunctionOf(ref, call.nodeExprRef);
+            const bool            viaInterface = callee && callee->hasInterfaceMethodSlot();
+
+            SmallVector<AstNodeRef> children;
+            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+            const AstNodeRef calleeRef = sema_.resolvedNodeRef(call.nodeExprRef);
+            for (const AstNodeRef child : children)
+            {
+                if (child.isInvalid())
+                    continue;
+                visit(child, sema_.resolvedNodeRef(child) == calleeRef && !viaInterface, depth + 1);
+            }
+        }
+
+        // An argument, or the operand of a cast, that is not a scalar may be handed on by address.
+        void visitArgumentLike(AstNodeRef ref, uint32_t depth)
+        {
+            SmallVector<AstNodeRef> children;
+            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+            for (const AstNodeRef child : children)
+            {
+                if (child.isInvalid())
+                    continue;
+                visit(child, argUnsafe_ && !isScalarExpr(child), depth + 1);
+            }
+        }
+
+        // 'address' is set while visiting a chain of field accesses, indexes and parentheses that
+        // some enclosing operation may take the storage of.
+        void visit(AstNodeRef ref, bool address, uint32_t depth)
+        {
+            if (bail_)
+                return;
+            const AstNodeRef raw = ref;
+            ref                  = sema_.resolvedNodeRef(raw);
+            if (ref.isInvalid())
+                return;
+
+            // An implicit conversion replaces its operand by itself: the operand is then visited
+            // under its own reference. Any other node reached again through itself was visited on
+            // the way in.
+            if (!visitStack_.insert(ref.get()).second)
+            {
+                if (raw == ref || !visitStack_.insert(raw.get()).second)
+                    return;
+                ref = raw;
+            }
+
+            visitNode(ref, address, depth);
+            visitStack_.erase(ref.get());
+        }
+
+        void visitNode(AstNodeRef ref, bool address, uint32_t depth)
+        {
+            if (depth > 120)
+            {
+                bail_ = true;
+                return;
+            }
+
+            const AstNode& node = sema_.node(ref);
+            if (node.is(AstNodeId::Identifier))
+            {
+                noteParameterUse(ref, address);
+                bool descend = true;
+                if (!scanNode(ref, descend))
+                    written_ = true;
+                return;
+            }
+
+            // The expansion of an inline callee names the caller's expressions through its own
+            // parameters, which this scan cannot follow: they count as exposed.
+            if (const auto* expansion = sema_.inlinePayload(ref); expansion && expansion->inlineRootRef == ref)
+            {
+                for (const auto& binding : expansion->argMappings)
+                {
+                    if (binding.exprRef.isValid())
+                        visit(binding.exprRef, true, depth + 1);
+                }
+            }
+
+            bool       descend   = true;
+            const bool selfFlags = !scanNode(ref, descend);
+            if (unknownNode_)
+            {
+                bail_ = true;
+                return;
+            }
+
+            if (descend)
+            {
+                bool       childAddress = false;
+                bool       ordered      = false;
+                const bool saveUnsafe   = argUnsafe_;
+                const bool saveDefer    = inDefer_;
+                switch (node.id())
+                {
+                    case AstNodeId::FunctionBody:
+                    case AstNodeId::EmbeddedBlock:
+                    case AstNodeId::ScopeStmt:
+                    case AstNodeId::SwitchCaseBody:
+                    case AstNodeId::IfStmt:
+                    case AstNodeId::ElseIfStmt:
+                    case AstNodeId::ElseStmt:
+                    case AstNodeId::ReturnStmt:
+                    case AstNodeId::SingleVarDecl:
+                    case AstNodeId::MultiVarDecl:
+                    case AstNodeId::IfVarDecl:
+                    case AstNodeId::InitializerExpr:
+                    case AstNodeId::WithStmt:
+                    case AstNodeId::WithVarDecl:
+                        ordered = true;
+                        break;
+
+                    case AstNodeId::DeferStmt:
+                        ordered  = true;
+                        inDefer_ = true;
+                        break;
+
+                    case AstNodeId::ParenExpr:
+                    case AstNodeId::MemberAccessExpr:
+                    case AstNodeId::IndexExpr:
+                    case AstNodeId::ConditionalExpr:
+                    case AstNodeId::NullCoalescingExpr:
+                        childAddress = address;
+                        break;
+
+                    case AstNodeId::UnaryExpr:
+                    {
+                        const TokenId id = sema_.token(node.codeRef()).id;
+                        childAddress     = !(id == TokenId::SymMinus || id == TokenId::SymPlus || id == TokenId::KwdNot || id == TokenId::SymTilde || id == TokenId::KwdDeref);
+                        break;
+                    }
+
+                    case AstNodeId::CallExpr:
+                    {
+                        const SymbolFunction* callee = calledFunctionOf(ref, node.cast<AstCallExpr>().nodeExprRef);
+                        bool                  safe   = callee != nullptr;
+                        if (callee)
+                        {
+                            for (const SymbolVariable* param : callee->parameters())
+                            {
+                                const TypeInfo& paramType = sema_.typeMgr().unwrapAliasEnumTypeOrSelf(sema_.ctx(), param->typeRef());
+                                if (paramType.isPointerOrReference() || paramType.isAnyVariadic() || paramType.isCodeBlock())
+                                    safe = false;
+                            }
+                        }
+
+                        argUnsafe_ = !safe;
+                        break;
+                    }
+
+                    case AstNodeId::IntrinsicCallExpr:
+                    case AstNodeId::IntrinsicCall:
+                    case AstNodeId::CastExpr:
+                    case AstNodeId::AsCastExpr:
+                        argUnsafe_ = true;
+                        break;
+
+                    default:
+                        break;
+                }
+
+                if (!ordered && flagsInChildren(ref))
+                    written_ = true;
+
+                if (node.is(AstNodeId::CallExpr))
+                    visitCall(ref, depth);
+                else if (node.is(AstNodeId::UnnamedArgument) || node.is(AstNodeId::NamedArgument) || node.is(AstNodeId::CastExpr) || node.is(AstNodeId::AsCastExpr))
+                    visitArgumentLike(ref, depth);
+                else
+                    visitChildren(ref, childAddress, depth);
+
+                argUnsafe_ = saveUnsafe;
+                inDefer_   = saveDefer;
+            }
+
+            if (selfFlags)
+            {
+                written_ = true;
+            }
+        }
+
     private:
         const TypeInfo* storedTypeOf(AstNodeRef ref) const
         {
@@ -568,6 +897,8 @@ namespace
         {
             if (!callee)
                 return false;
+            if (earlyMode_)
+                return callee->writesNothingVisible();
             if (callee != &fn_ && std::ranges::find(callees_, callee) == callees_.end())
                 callees_.push_back(callee);
             return true;
@@ -765,8 +1096,64 @@ namespace
             return false;
         }
 
+        // A node an implicit conversion replaced, reached under its own reference: its resolved
+        // facts belong to the conversion, so only forms that cannot run user code are accepted.
+        bool scanReplacedOperand(AstNodeRef ref, bool& descend)
+        {
+            const AstNode& node = sema_.node(ref);
+            descend             = true;
+            switch (node.id())
+            {
+                case AstNodeId::Identifier:
+                case AstNodeId::MemberAccessExpr:
+                case AstNodeId::AutoMemberAccessExpr:
+                case AstNodeId::ParenExpr:
+                case AstNodeId::BoolLiteral:
+                case AstNodeId::CharacterLiteral:
+                case AstNodeId::FloatLiteral:
+                case AstNodeId::IntegerLiteral:
+                case AstNodeId::BinaryLiteral:
+                case AstNodeId::HexaLiteral:
+                case AstNodeId::NullLiteral:
+                case AstNodeId::StringLiteral:
+                    return true;
+
+                case AstNodeId::BinaryExpr:
+                case AstNodeId::UnaryExpr:
+                case AstNodeId::RelationalExpr:
+                case AstNodeId::LogicalExpr:
+                case AstNodeId::ConditionalExpr:
+                case AstNodeId::IndexExpr:
+                case AstNodeId::NullCoalescingExpr:
+                {
+                    // An operator on a struct can be user code.
+                    const TypeInfo* self = storedTypeOf(ref);
+                    if (!self || self->isStructOrAggregateStruct())
+                        return false;
+                    SmallVector<AstNodeRef> children;
+                    node.collectChildrenFromAst(children, sema_.ast());
+                    for (const AstNodeRef child : children)
+                    {
+                        if (child.isInvalid())
+                            continue;
+                        const TypeInfo* operand = storedTypeOf(child);
+                        if (operand && operand->isStructOrAggregateStruct())
+                            return false;
+                    }
+
+                    return true;
+                }
+
+                default:
+                    return false;
+            }
+        }
+
         bool scanNode(AstNodeRef ref, bool& descend)
         {
+            if (sema_.resolvedNodeRef(ref) != ref)
+                return scanReplacedOperand(ref, descend);
+
             const AstNode& node = sema_.node(ref);
 
             // Lifecycle hooks are calls no node shows: a drop at scope exit, a copy or move hook.
@@ -841,6 +1228,8 @@ namespace
                 case AstNodeId::SwitchCaseStmt:
                 case AstNodeId::SwitchCaseBody:
                 case AstNodeId::ReturnStmt:
+                case AstNodeId::WithStmt:
+                case AstNodeId::WithVarDecl:
                 case AstNodeId::DeferStmt:
                 case AstNodeId::ParenExpr:
                 case AstNodeId::RangeExpr:
@@ -880,6 +1269,16 @@ namespace
                     }
                     return true;
                 }
+
+                case AstNodeId::ErrorManagementExpr:
+                    // An asserted access or an 'unwrap' reads its operand and panics when it is null; every
+                    // other form manages an error the function has to propagate or handle.
+                    if (!Token::isPresenceAssertion(sema_.token(node.codeRef()).id))
+                    {
+                        unknownNode_ = true;
+                        return false;
+                    }
+                    return true;
 
                 case AstNodeId::InitializerExpr:
                     // '#move' and '#relocate' reset the source they take from.
@@ -952,6 +1351,7 @@ namespace
                     return true;
 
                 default:
+                    unknownNode_ = true;
                     return false;
             }
         }
@@ -959,6 +1359,19 @@ namespace
         Sema&                              sema_;
         const SymbolFunction&              fn_;
         std::vector<const SymbolFunction*> callees_;
+
+        // State of 'runEarly'.
+        bool                               earlyMode_   = false;
+        bool                               unknownNode_ = false;
+        bool                               bail_        = false;
+        bool                               written_     = false;
+        bool                               inDefer_     = false;
+        bool                               argUnsafe_   = false;
+        uint64_t                           bad_         = 0;
+        uint64_t                           deferReads_  = 0;
+        std::unordered_map<uint32_t, bool> flagMemo_;
+        std::unordered_set<uint32_t>       flagStack_;
+        std::unordered_set<uint32_t>       visitStack_;
     };
 }
 
@@ -996,6 +1409,26 @@ namespace SemaPurity
 
         sym.setWriteSummaryCandidate(std::move(scan.callees()));
         sema.compiler().addPendingWriteSummary(&sym);
+    }
+
+    void computeEarlyReadParams(Sema& sema, SymbolFunction& sym)
+    {
+        if (sym.isForeign() || sym.isEmpty() || sym.attributes().hasMacroOrMixin() || (sym.isGenericRoot() && !sym.isGenericInstance()))
+            return;
+        if (sym.parameters().empty() || sym.writesNothingVisible())
+            return;
+
+        const AstFunctionDecl* decl = nullptr;
+        if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
+            return;
+
+        const AstNodeRef bodyRef = functionBodyRef(*decl);
+        if (bodyRef.isInvalid())
+            return;
+
+        WriteScan scan(sema, sym);
+        const uint64_t earlyMask = scan.runEarly(bodyRef);
+        sym.setEarlyReadParams(earlyMask);
     }
 
     void finalizeWriteSummaries(TaskContext& ctx)

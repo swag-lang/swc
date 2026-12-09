@@ -409,7 +409,7 @@ namespace Swag
     // globals the callee may reassign. Each entry is a fully scoped symbol name in
     // UTF-8 hex; entries are separated by semicolons. Generated module APIs use this
     // encoding so an importer can match a returned alias with a later global release.
-    attr BorrowSummary(returns: u64, stores: u64 = 0, into: u64 = 0, frees: u64 = 0, reallocates: u64 = 0, returnsPayload: u64 = 0, returnsStorage: u64 = 0xFFFFFFFFFFFFFFFF, observesExternal: bool = true, returnsIndirect: u64 = 0, storesIndirect: u64 = 0, intoIndirect: u64 = 0, freesIndirect: u64 = 0, returnsFields: string = "", freesFields: string = "", resetsFields: string = "", writesFields: string = "", writesFieldsComplete: bool = false, returnsGlobals: string = "", freesGlobals: string = "", writesGlobals: string = "", resetsGlobals: string = "", writesNothing: bool = false)
+    attr BorrowSummary(returns: u64, stores: u64 = 0, into: u64 = 0, frees: u64 = 0, reallocates: u64 = 0, returnsPayload: u64 = 0, returnsStorage: u64 = 0xFFFFFFFFFFFFFFFF, observesExternal: bool = true, returnsIndirect: u64 = 0, storesIndirect: u64 = 0, intoIndirect: u64 = 0, freesIndirect: u64 = 0, returnsFields: string = "", freesFields: string = "", resetsFields: string = "", writesFields: string = "", writesFieldsComplete: bool = false, returnsGlobals: string = "", freesGlobals: string = "", writesGlobals: string = "", resetsGlobals: string = "", writesNothing: bool = false, earlyReadParams: u64 = 0)
 
     // Safety checks, selected by [[Safety]] at runtime and by [[Sanity]] at compile time.
     #[Swag.EnumFlags]

@@ -179,6 +179,15 @@ public:
     }
     bool writeSummaryCalleesAreReadOnly() const noexcept;
 
+    // The by-value parameters (bit per parameter index) the body reads only before anything it does
+    // can write memory its caller can see, never takes the address of and never writes. A write
+    // to the storage such a parameter borrows cannot be observed by the body, so neither the
+    // entry nor a call needs to register the borrow. A function that writes nothing visible
+    // qualifies for every parameter.
+    bool     readsParamBeforeWrites(size_t paramIndex) const noexcept;
+    uint64_t earlyReadParamsMask() const noexcept { return earlyReadParams_.load(std::memory_order_acquire); }
+    void     setEarlyReadParams(uint64_t mask) noexcept { earlyReadParams_.store(mask, std::memory_order_release); }
+
     uint64_t storesParamsMask() const noexcept;
     bool     isAllocatorRelease(const TaskContext& ctx) const;
 
@@ -731,6 +740,7 @@ private:
     };
     std::atomic<WriteSummary>          writeSummary_ = WriteSummary::Unknown;
     std::vector<const SymbolFunction*> writeSummaryCallees_;
+    std::atomic<uint64_t>              earlyReadParams_ = 0;
     std::vector<std::string>           returnGlobalKeys_;
     std::vector<const SymbolVariable*> resetGlobalCandidates_;
     std::vector<const SymbolVariable*> resetGlobals_;

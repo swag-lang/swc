@@ -387,6 +387,45 @@ func ddsRoundtrip(source: Image)->Image
     Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
 }
 
+// DX10 DDS preserves the linear and sRGB labels for BC1, BC2, and BC3.
+#test
+{
+    const DxgiFormats: [6] u32 = [71, 72, 74, 75, 77, 78]
+    const Formats: [6] CompressedTextureFormat = [.BC1, .BC1, .BC2, .BC2, .BC3, .BC3]
+    const Srgb: [6] bool = [false, true, false, true, false, true]
+    const Bc1: [8] u8 = [0, 0xF8, 0xE0, 0x07, 0, 0x55, 0xAA, 0xFF]
+    const Bc2: [16] u8 = [0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE,
+                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    for index in DxgiFormats.count
+    {
+        var blocks: [..] const u8
+        if index < 2
+        {
+            blocks = Bc1
+        }
+        else if index < 4
+        {
+            blocks = Bc2
+        }
+        else
+        {
+            blocks = Bc3
+        }
+
+        let fixture = ddsDxgiBlockFixture(DxgiFormats[index], blocks)
+        var reader = expect ImageReader.decode("bc-srgb.dx10.dds", nnBytes(fixture.toSlice()))
+        let source = expect reader.readCompressedTexture(0)
+        Swag.require(source.format == Formats[index] and source.isSrgb == Srgb[index] and source.hasAlpha and
+                     source.data().count == blocks.count)
+        let decoded = expect source.decode()
+        let regular = expect reader.read(0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+        reader.close()
+    }
+}
+
 // BC3 packs interpolated alpha over a full block and clips the neighboring partial block.
 #test
 {

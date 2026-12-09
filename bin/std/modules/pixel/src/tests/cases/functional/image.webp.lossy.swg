@@ -2,6 +2,106 @@
 
 using Swag, Core, Core.Errors
 
+func makeWebpUiCompressionFixture()->Image
+{
+    const Width  = 256
+    const Height = 160
+    var image = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let offset = cast(u64, (y * Width + x) * 3)
+            var red, green, blue: u8
+            if y < 28
+            {
+                red = 31
+                green = 47
+                blue = 71
+            }
+            else if x < 42
+            {
+                red = 225
+                green = 230
+                blue = 235
+            }
+            else
+            {
+                red = 248
+                green = 249
+                blue = 250
+            }
+
+            image.pixels[offset] = red
+            image.pixels[offset + 1] = green
+            image.pixels[offset + 2] = blue
+        }
+    }
+
+    // Buttons, cards, and thin text-like rules create an interface-style raster.
+    for y in 42 until 72
+    {
+        for x in 58 until 126
+        {
+            let offset = cast(u64, (y * Width + x) * 3)
+            image.pixels[offset] = 38
+            image.pixels[offset + 1] = 111
+            image.pixels[offset + 2] = 187
+        }
+    }
+    for row in 5
+    {
+        let y = 90 + row * 12
+        for x in 58 until 224 - ((row * 29) % 70)
+        {
+            let offset = cast(u64, (y * Width + x) * 3)
+            image.pixels[offset] = 93
+            image.pixels[offset + 1] = 102
+            image.pixels[offset + 2] = 112
+        }
+    }
+    return image
+}
+
+func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
+{
+    var error: u64
+    let pixels = cast(u64, source.width) * cast(u64, source.height)
+    for pixel in pixels
+    {
+        let sourceOffset = pixel * 3
+        let decodedOffset = pixel * 4
+        for channel in 3
+        {
+            let a = cast(s32, source.pixels[sourceOffset + channel])
+            let b = cast(s32, decoded.pixels[decodedOffset + channel])
+            error += cast(u64, Math.abs(a - b))
+        }
+    }
+    return error / (pixels * 3)
+}
+
+// Quality settings trade encoded size for distortion on interface-like artwork.
+#test
+{
+    let image = makeWebpUiCompressionFixture()
+    const Qualities: [3] u8 = [40, 70, 95]
+    var sizes: [3] u64
+    var errors: [3] u64
+    for quality, index in Qualities
+    {
+        let encoded = expect image.encodeToBytes("ui-quality.webp", Webp.EncodeOptions{compression: .Lossy, quality: quality})
+        let decoded = expect Image.decode("ui-quality.webp", encoded.toSlice())
+        sizes[index] = encoded.count
+        errors[index] = webpMeanAbsoluteRgbError(ref image, ref decoded)
+    }
+
+    Swag.require(sizes[0] == 1610 and sizes[1] == 2458 and sizes[2] == 4676)
+    Swag.require(errors[0] == 4 and errors[1] == 2 and errors[2] == 0)
+    Swag.require(sizes[0] < sizes[1] and sizes[1] < sizes[2])
+    Swag.require(errors[0] > errors[1] and errors[1] > errors[2])
+}
+
 // WebP format dispatch selects a lossy VP8 stream and preserves bottom-up image geometry.
 #test
 {

@@ -501,7 +501,12 @@ ships; history lives in Git, not here.
   The still encoder preserves ICC, EXIF and XMP metadata in VP8L/VP8 output.
   Combined metadata round-trips across lossless/lossy and RGB/RGBA inputs;
   odd ICC and XMP payloads exercise RIFF padding.
-- Next: reduce VP8 file size for UI pictures and measure bounded quality tradeoffs.
+  A deterministic 256 × 160 interface-style fixture measures the existing size/quality
+  tradeoff: qualities 40, 70 and 95 encode to 1,610, 2,458 and 4,676 bytes with
+  RGB mean absolute errors of 4, 2 and 0. No `cwebp`/`dwebp` CLI is installed in the
+  validation environment for an external comparison.
+- Next: use the interface fixture to test VP8 coding-probability adaptation, retaining
+  the current stream when a candidate does not improve size at comparable distortion.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

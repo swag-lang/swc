@@ -280,6 +280,44 @@ func ktx2Roundtrip(source: Image)->Image
     plainReader.close()
 }
 
+// Supercompressed KTX2 extraction selects the indexed array layer from the inflated level.
+#test
+{
+    const Blocks: [32] u8 = [
+        255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0, 0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0,
+        0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0, 0xE0, 0x07, 0x00, 0xF8, 0, 0, 0, 0]
+    var plainFixture = ktx2BcFixture(137, Blocks)
+    plainFixture.makeLinear()
+    var plainBytes = unwrap plainFixture.toSlice()
+    deref cast(*u32, plainBytes.buffer + 32) = 2
+    var plainReader = expect ImageReader.decode("array.ktx2", nnBytes(plainBytes))
+    let expected = expect plainReader.readCompressedTexture(1)
+
+    var fixture = ktx2BcFixture(137, Blocks)
+    fixture.makeLinear()
+    var header = unwrap fixture.toSlice()
+    deref cast(*u32, header.buffer + 32) = 2
+    let compressed = Compress.Zstd.compress(Blocks)
+    header[44] = 2
+    deref cast(*u64, header.buffer + 88) = compressed.count
+    var encoded: ConcatBuffer
+    encoded.addBytes(header[until 136])
+    encoded.addBytes(compressed.toSlice())
+
+    var reader = expect ImageReader.decode("array-supercompressed.ktx2", nnBytes(encoded.toSlice()))
+    Swag.require(reader.info.frames.count == 2)
+    let source = expect reader.readCompressedTexture(1)
+    Swag.require(source.format == .BC3 and source.layer == 1 and source.data().count == 16 and
+                 Slice.equals(source.data(), expected.data()))
+    let decoded = expect source.decode()
+    let regular = expect reader.read(1)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+    plainReader.close()
+}
+
 // KTX2 bounds supercompressed block extraction by the declared decoded level size.
 #test
 {

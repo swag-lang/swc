@@ -44,7 +44,8 @@ ships; history lives in Git, not here.
   per-level streaming and Basis Universal transcoding to a GPU-native block format.
 - Evidence: `ImageReader.readCompressedTexture` exposes owned BC1 through BC5 and BC7 blocks from
   indexed DDS and KTX2 subresources. KTX2 Zstandard and ZLIB levels are bounded by
-  `maxDecodedBytes`; payloads remain valid after reader close and match the ordinary pixel path.
+  `maxDecodedBytes`; selected array layers remain valid after reader close and match the ordinary
+  pixel path.
 - Evidence: `CompressedTextureSource.upload` offers a CPU decode fallback, while OpenGL uploads
   linear straight-alpha BC1/BC2/BC3 (DXT1/DXT3/DXT5) blocks with S3TC, BC4/BC5 with RGTC, and BC7
   with BPTC when the backend supports them. BC4 swizzles red to grayscale. Unsupported color,

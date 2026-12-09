@@ -66,6 +66,39 @@ func makeMalformedImage()->Image
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
+// Fixed-format callers keep the same clipboard bytes and decoder limits as filename dispatch.
+#test
+{
+    const Samples: [8] u8 = [200, 80, 14, 128, 24, 132, 220, 255]
+    let straight = Image.create(2, 1, .RGBA8, Samples)
+    let image    = straight.convertedAlphaTo(.Premultiplied)
+
+    let pngOptions  = Png.EncodeOptions{compressionLevel: .BestSpeed}
+    let png         = expect Png.encodeToBytes(image, pngOptions)
+    let expectedPng = expect image.encodeToBytes("clipboard.png", pngOptions)
+    Swag.require(Slice.equals(png.toSlice(), expectedPng.toSlice()))
+    let fromPng     = expect Png.decode(png.toSlice())
+    let expected    = expect Image.decode("clipboard.png", png.toSlice())
+    Swag.require(fromPng.pixelFormat == expected.pixelFormat)
+    Swag.require(Slice.equals(fromPng.pixels.toSlice(), expected.pixels.toSlice()))
+
+    let bmpOptions = Bmp.EncodeOptions{fileHeader: false}
+    let bmp        = expect Bmp.encodeToBytes(image, bmpOptions)
+    let expectedBmp = expect image.encodeToBytes("clipboard.bmp", bmpOptions)
+    Swag.require(Slice.equals(bmp.toSlice(), expectedBmp.toSlice()))
+    let fromBmp     = expect Bmp.decode(bmp.toSlice())
+    let expectedDib = expect Image.decode("clipboard.bmp", bmp.toSlice())
+    Swag.require(fromBmp.pixelFormat == expectedDib.pixelFormat)
+    Swag.require(Slice.equals(fromBmp.pixels.toSlice(), expectedDib.pixels.toSlice()))
+
+    var pngError: Swag.Error
+    discard catch Png.decode(png.toSlice(), {maxInputBytes: 1}) into pngError
+    Swag.require(pngError.value() is Errors.UnsupportedFormatError)
+    var bmpError: Swag.Error
+    discard catch Bmp.decode(bmp.toSlice(), {maxPixels: 1}) into bmpError
+    Swag.require(bmpError.value() is Errors.UnsupportedFormatError)
+}
+
 // Type-erased encoder options are rejected before any typed cast.
 #test
 {

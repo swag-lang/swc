@@ -29,9 +29,62 @@ public interface IImageEncoder
     mtd encode(buf: *ConcatBuffer, img: Image, opt: maybe any) fail
 }
 
+// Built-in entries are immutable and can be dropped with the extension-based API.
+// Read the format directly at compile time. Building an interface table here would
+// also need the codec's methods, which can call back into the registry.
+#[Swag.Compiler]
+private func builtinEncoderFormat!{T}()->ImageFormat
+{
+    var codec: T
+    return codec.IImageEncoder.format()
+}
+
+#[Swag.Macro]
+private func builtinEncoder!{T}()->ImageEncoder =>
+    {#run builtinEncoderFormat!{T}(), #typeof(T)}
+
+private const BuiltinEncoders = [
+    builtinEncoder!{Bmp.Encoder}(),
+    builtinEncoder!{Wbmp.Encoder}(),
+    builtinEncoder!{Tga.Encoder}(),
+    builtinEncoder!{Jpg.Encoder}(),
+    builtinEncoder!{Png.Encoder}(),
+    builtinEncoder!{Pcx.Encoder}(),
+    builtinEncoder!{Mng.Encoder}(),
+    builtinEncoder!{Jng.Encoder}(),
+    builtinEncoder!{Gif.Encoder}(),
+    builtinEncoder!{Tiff.Encoder}(),
+    builtinEncoder!{Ico.Encoder}(),
+    builtinEncoder!{Webp.Encoder}(),
+    builtinEncoder!{Qoi.Encoder}(),
+    builtinEncoder!{Pfm.Encoder}(),
+    builtinEncoder!{Dds.Encoder}(),
+    builtinEncoder!{Ktx2.Encoder}(),
+    builtinEncoder!{Exr.Encoder}(),
+    builtinEncoder!{Dpx.Encoder}(),
+    builtinEncoder!{Cineon.Encoder}(),
+    builtinEncoder!{Sgi.Encoder}(),
+    builtinEncoder!{Fits.Encoder!{false}}(),
+    builtinEncoder!{Fits.Encoder!{true}}(),
+    builtinEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Auto}}(),
+    builtinEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Bitmap}}(),
+    builtinEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Gray}}(),
+    builtinEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Color}}(),
+    builtinEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Arbitrary}}(),
+    builtinEncoder!{Xpm.Encoder}(),
+    builtinEncoder!{Xbm.Encoder}(),
+    builtinEncoder!{Ras.Encoder}(),
+    builtinEncoder!{Hdr.Encoder}(),
+    builtinEncoder!{Xwd.Encoder}(),
+    builtinEncoder!{Jp2.Encoder}(),
+    builtinEncoder!{Jp2.CodestreamEncoder}(),
+    builtinEncoder!{Jxr.Encoder}(),
+    builtinEncoder!{Jxl.Encoder}(),
+]
+
 public impl Image
 {
-    private var encoders: Array!{ImageEncoder}
+    private var customEncoders: Array!{ImageEncoder}
 
     // Returns the registered encoder claiming `fileName`, or `null` when none does.
     private func getEncoder(fileName: string)->maybe *const ImageEncoder
@@ -43,7 +96,12 @@ public impl Image
             return null
         }
 
-        for ref encoder in encoders where encoder.format.matchesLowercaseExtension(ext)
+        for ref encoder in BuiltinEncoders where encoder.format.matchesLowercaseExtension(ext)
+        {
+            return encoder
+        }
+
+        for ref encoder in customEncoders where encoder.format.matchesLowercaseExtension(ext)
         {
             return encoder
         }
@@ -65,13 +123,18 @@ public impl Image
     // an encoding already in progress keeps using its selected type.
     func registerEncoder(type: *const TypeInfoStruct)
     {
-        for ref encoder in encoders where encoder.type == type
+        for ref encoder in BuiltinEncoders where encoder.type == type
+        {
+            return
+        }
+
+        for ref encoder in customEncoders where encoder.type == type
         {
             return
         }
 
         let itf = unwrap Swag.makeInterface(null, type, IImageEncoder)
-        encoders.add(ImageEncoder{itf.format(), type})
+        customEncoders.add(ImageEncoder{itf.format(), type})
     }
 
     // Returns the format written by each registered encoder, in registration order.
@@ -81,8 +144,13 @@ public impl Image
     func encodableFormats()->Array!{ImageFormat}
     {
         var result: #returntype
-        result.reserve(encoders.count)
-        for ref encoder in encoders
+        result.reserve(BuiltinEncoders.count + customEncoders.count)
+        for ref encoder in BuiltinEncoders
+        {
+            result.add(encoder.format)
+        }
+
+        for ref encoder in customEncoders
         {
             result.add(encoder.format)
         }
@@ -113,9 +181,25 @@ public impl Image
             fail UnsupportedFormatError{"no matching image encoder"}
         }
 
-        // Codec code may register more encoders and relocate the registry.
-        let encoderType = found.type
+        return try .encodeDataWith(found.type, options)
+    }
 
+    // Encodes with a selected codec, without consulting the filename registry.
+    internal mtd const encodeWith!{T}(options: maybe any)->ConcatBuffer fail
+    {
+        if not .isValid()
+        {
+            fail InvalidFormatError{"invalid image"}
+        }
+
+        let encoder = Memory.new!{T}()
+        defer Memory.delete(encoder)
+        let itf: IImageEncoder = encoder
+        return try .encodeUsing(itf, options)
+    }
+
+    private mtd const encodeDataWith(encoderType: *const TypeInfoStruct, options: maybe any)->ConcatBuffer fail
+    {
         // Create an encoder instance
         let ptrEncoder = Memory.new(encoderType)
         defer
@@ -128,9 +212,13 @@ public impl Image
             Memory.free(ptrEncoder, cast(u64, encoderType.sizeof))
         }
 
-        // Encode
         // The registry only ever holds types that implement the interface, so the table resolves.
         let itf = unwrap Swag.makeInterface(ptrEncoder, encoderType, IImageEncoder)
+        return try .encodeUsing(itf, options)
+    }
+
+    private mtd const encodeUsing(itf: IImageEncoder, options: maybe any)->ConcatBuffer fail
+    {
         var result: #returntype
         if .alphaMode == .Premultiplied
         {
@@ -165,45 +253,4 @@ public impl Image
         var result = try .encode(fileName, options)
         try File.writeAllBytes(fileName, result)
     }
-}
-
-// Initialize predefined encoders
-#init
-{
-    Image.registerEncoder!{Bmp.Encoder}()
-    Image.registerEncoder!{Wbmp.Encoder}()
-    Image.registerEncoder!{Tga.Encoder}()
-    Image.registerEncoder!{Jpg.Encoder}()
-    Image.registerEncoder!{Png.Encoder}()
-    Image.registerEncoder!{Pcx.Encoder}()
-    Image.registerEncoder!{Mng.Encoder}()
-    Image.registerEncoder!{Jng.Encoder}()
-    Image.registerEncoder!{Gif.Encoder}()
-    Image.registerEncoder!{Tiff.Encoder}()
-    Image.registerEncoder!{Ico.Encoder}()
-    Image.registerEncoder!{Webp.Encoder}()
-    Image.registerEncoder!{Qoi.Encoder}()
-    Image.registerEncoder!{Pfm.Encoder}()
-    Image.registerEncoder!{Dds.Encoder}()
-    Image.registerEncoder!{Ktx2.Encoder}()
-    Image.registerEncoder!{Exr.Encoder}()
-    Image.registerEncoder!{Dpx.Encoder}()
-    Image.registerEncoder!{Cineon.Encoder}()
-    Image.registerEncoder!{Sgi.Encoder}()
-    Image.registerEncoder!{Fits.Encoder!{false}}()
-    Image.registerEncoder!{Fits.Encoder!{true}}()
-    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Auto}}()
-    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Bitmap}}()
-    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Gray}}()
-    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Color}}()
-    Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Arbitrary}}()
-    Image.registerEncoder!{Xpm.Encoder}()
-    Image.registerEncoder!{Xbm.Encoder}()
-    Image.registerEncoder!{Ras.Encoder}()
-    Image.registerEncoder!{Hdr.Encoder}()
-    Image.registerEncoder!{Xwd.Encoder}()
-    Image.registerEncoder!{Jp2.Encoder}()
-    Image.registerEncoder!{Jp2.CodestreamEncoder}()
-    Image.registerEncoder!{Jxr.Encoder}()
-    Image.registerEncoder!{Jxl.Encoder}()
 }

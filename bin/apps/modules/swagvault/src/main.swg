@@ -73,7 +73,7 @@ const ApplicationId     = "swagvault"
     }
 
     // Only non-sensitive preferences are persisted: no path is written while privacy mode is on.
-    g_App.setAppIcon(expect Image.decode(".png", AppIcon))
+    g_App.setAppIcon(expect Png.decode(AppIcon))
     g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "vault", "settings.scc"))
     registerAppStrings(ref g_App.resources)
 

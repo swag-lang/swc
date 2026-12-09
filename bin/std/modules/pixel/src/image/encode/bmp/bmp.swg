@@ -17,6 +17,16 @@ public struct EncodeOptions
 // Encodes 24-bit or 32-bit uncompressed Windows BMP images.
 internal struct Encoder {}
 
+// Encodes an image as BMP and returns the encoded bytes in one owned buffer.
+//
+// Premultiplied images are converted to straight alpha. Invalid images and BMP
+// encoding errors are reported through `fail`.
+public func encodeToBytes(image: Image, options: EncodeOptions = {})->Array!{u8} fail
+{
+    var buffer = try image.encodeWith!{Encoder}(options)
+    return buffer.moveToArray()
+}
+
 internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"BMP - Windows Bitmap", ".bmp"}

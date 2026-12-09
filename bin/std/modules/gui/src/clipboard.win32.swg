@@ -234,14 +234,14 @@ func addImage(image: Image)->bool
 
     // Pixel owns DIB channel ordering, row padding, and straight-alpha conversion.
     var dibErrorOutcome: Swag.Error
-    var dib: #decltype(expect image.encodeToBytes("clipboard.bmp", Bmp.EncodeOptions{fileHeader: false}))
-    catch { dib = try image.encodeToBytes("clipboard.bmp", Bmp.EncodeOptions{fileHeader: false}) } into dibErrorOutcome
+    var dib: #decltype(expect Bmp.encodeToBytes(image, Bmp.EncodeOptions{fileHeader: false}))
+    catch { dib = try Bmp.encodeToBytes(image, Bmp.EncodeOptions{fileHeader: false}) } into dibErrorOutcome
     let dibError    = dibErrorOutcome.value()
     let bitmapAdded = dibError == null and addNativeData(CF_DIB, dib.toSlice())
 
     var pngErrorOutcome: Swag.Error
-    var png: #decltype(expect image.encodeToBytes("clipboard.png", Png.EncodeOptions{compressionLevel: .NoCompression}))
-    catch { png = try image.encodeToBytes("clipboard.png", Png.EncodeOptions{compressionLevel: .NoCompression}) } into pngErrorOutcome
+    var png: #decltype(expect Png.encodeToBytes(image, Png.EncodeOptions{compressionLevel: .NoCompression}))
+    catch { png = try Png.encodeToBytes(image, Png.EncodeOptions{compressionLevel: .NoCompression}) } into pngErrorOutcome
     let pngError = pngErrorOutcome.value()
     let pngAdded = pngError == null and addNativeData(g_PngFormat, png.toSlice())
     return bitmapAdded or pngAdded
@@ -286,7 +286,7 @@ func getImage()->Image
             }
 
             defer discard GlobalUnlock(hglob)
-            return catch Image.decode("clipboard.png", Swag.makeSlice(pz, size), {}) orelse Image{}
+            return catch Png.decode(Swag.makeSlice(pz, size), {}) orelse Image{}
         }
     }
 
@@ -304,7 +304,7 @@ func getImage()->Image
             }
 
             defer discard GlobalUnlock(hglob)
-            return catch Image.decode("clipboard.bmp", Swag.makeSlice(pz, size), {}) orelse Image{}
+            return catch Bmp.decode(Swag.makeSlice(pz, size), {}) orelse Image{}
         }
     }
 

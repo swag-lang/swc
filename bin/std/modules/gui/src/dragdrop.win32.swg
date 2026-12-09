@@ -643,7 +643,7 @@ private func buildDib(data: *DragData)->HGLOBAL
         return null
     }
 
-    let bytes = catch image.encodeToBytes("drag.bmp", Bmp.EncodeOptions{fileHeader: false}) { return null }
+    let bytes = catch Bmp.encodeToBytes(deref image, Bmp.EncodeOptions{fileHeader: false}) { return null }
     return toGlobalBlock(bytes.toSlice())
 }
 

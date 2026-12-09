@@ -77,11 +77,13 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     Swag.require(Memory.compare(bitmap.image.pixels.storage(), RgbRows.buffer + 9, 9) == 0)
     Swag.require(Memory.compare(bitmap.image.pixels.storage() + 9, RgbRows.buffer, 9) == 0)
 
+    // The TIFF signature wins over the RAW extension hint and applies its orientation.
     Swag.require(Raw.matchesFileName("hasselblad.FfF") and Image.canLoad("hasselblad.FfF"))
     let fff = expect Image.decode("hasselblad.FfF", rgb.toSlice())
-    Swag.require(fff.width == bitmap.image.width and fff.height == bitmap.image.height)
-    Swag.require(fff.pixelFormat == bitmap.image.pixelFormat and fff.pixels.count == bitmap.image.pixels.count)
-    Swag.require(Memory.compare(fff.pixels.storage(), bitmap.image.pixels.storage(), fff.pixels.count) == 0)
+    let oriented = bitmap.image.oriented(bitmap.orientation)
+    Swag.require(fff.width == oriented.width and fff.height == oriented.height)
+    Swag.require(fff.pixelFormat == oriented.pixelFormat and fff.pixels.count == oriented.pixels.count)
+    Swag.require(Memory.compare(fff.pixels.storage(), oriented.pixels.storage(), fff.pixels.count) == 0)
 
     let jpeg    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let fixture = threeFrFixture(jpeg.toSlice(), jpeg: true)

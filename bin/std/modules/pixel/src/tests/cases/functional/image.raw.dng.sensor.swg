@@ -223,12 +223,15 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 {
     const Offsets = 480_u32
     const Lengths = 496_u32
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-strips-%.dng", Guid128.random()))
+    defer discard catch File.delete(fileName)
     for littleEndian in [true, false]
     {
         for depth in [8_u32, 12, 14, 16]
         {
             var fixture  = makeSensorDng(littleEndian, sampleBits: depth)
-            let full     = expect Image.decode("contiguous.dng", fixture.toSlice())
+            expect File.writeAllBytes(fileName, fixture.toSlice())
+            let full     = expect Raw.loadPreview(fileName)
             let rowBytes = (4 * depth + 7) / 8
             let source   = fixture.toSlice()[SensorData until SensorData + 4 * rowBytes]
             var payload: [32] u8
@@ -247,14 +250,16 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
                 Memory.copy(fixture.storage() + offset, payload.buffer + row * rowBytes, rowBytes)
             }
 
-            let separated = expect Image.decode("separated.dng", bytes)
-            Swag.require(separated.width == full.width and separated.height == full.height)
-            Swag.require(Memory.compare(separated.pixels.storage(), full.pixels.storage(), full.byteCount) == 0)
+            expect File.writeAllBytes(fileName, bytes)
+            let separated = expect Raw.loadPreview(fileName)
+            Swag.require(separated.image.width == full.image.width and separated.image.height == full.image.height)
+            Swag.require(Memory.compare(separated.image.pixels.storage(), full.image.pixels.storage(), full.image.byteCount) == 0)
 
             // Truncated strips must also be rejected during a geometry-only probe.
             writeSensorValue(bytes, Lengths + 4, 4, rowBytes - 1, littleEndian)
             var rejected = false
-            discard catch Image.decode("separated.dng", bytes, {decodePixels: false}) as e
+            expect File.writeAllBytes(fileName, bytes)
+            discard catch Raw.loadPreview(fileName, {decodePixels: false}) as e
             {
                 Swag.require(e is InvalidFormatError)
                 rejected = true
@@ -361,10 +366,14 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 
     let singleStrip = tinyLosslessJpeg(4)
     let single      = makeSensorDng(true, singleStrip.toSlice())
-    let expected    = expect Image.decode("sensor.dng", single.toSlice())
-    let actual      = expect Image.decode("sensor.dng", bytes)
-    Swag.require(actual.width == expected.width and actual.height == expected.height)
-    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-strips-%.dng", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, single.toSlice())
+    let expected = expect Raw.loadPreview(fileName)
+    expect File.writeAllBytes(fileName, bytes)
+    let actual = expect Raw.loadPreview(fileName)
+    Swag.require(actual.image.width == expected.image.width and actual.image.height == expected.image.height)
+    Swag.require(Memory.compare(actual.image.pixels.storage(), expected.image.pixels.storage(), expected.image.byteCount) == 0)
 }
 
 #test
@@ -399,8 +408,11 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         }
     }
 
-    let image = expect Image.decode("tiled.dng", bytes)
-    Swag.require(image.width == 3 and image.height == 3)
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-tiles-%.dng", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes)
+    let preview = expect Raw.loadPreview(fileName)
+    Swag.require(preview.image.width == 3 and preview.image.height == 3)
 
     // At full sensor width the first tile can write directly, while the last needs bottom clipping.
     writeSensorField(bytes, 1, [256, 4, 1, 4], true)

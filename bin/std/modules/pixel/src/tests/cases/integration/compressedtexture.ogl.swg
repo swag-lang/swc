@@ -37,6 +37,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     case .BC3: addCompressedDdsU32(ref result, 0x35545844) // DXT5.
     case .BC4: addCompressedDdsU32(ref result, 0x31495441) // ATI1.
     case .BC5: addCompressedDdsU32(ref result, 0x32495441) // ATI2.
+    case .BC7: unreachable // BC7 needs a dedicated DX10 block fixture.
     }
     for 5
     {
@@ -127,6 +128,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     defer gpu.end()
 
     let s3tc = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
+    let compressedRenderer: ICompressedTextureRenderer = ref ogl
     for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4, .BC5]
     {
         let encoded = compressedDdsFixture(format)
@@ -136,7 +138,6 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
 
         // A direct upload is accepted exactly when the backend exposes S3TC. The same source
         // must still upload through the decoded-image fallback when the extension is absent.
-        let compressedRenderer: ICompressedTextureRenderer = ref ogl
         var direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
         Swag.require(direct.isValid() == (s3tc and format != .BC4 and format != .BC5), "BC texture upload capability did not match the backend format support")
         if direct.isValid()
@@ -160,4 +161,13 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         // across hardware; the shared parity check allows that without accepting changed texel rows.
         Testing.assertRenderersAgree(ref expected, ref actual, "compressed.texture.cpu-ogl")
     }
+
+    var bc7Reader = expect ImageReader.load(getTestDataPath("bc7-srgb-clipped.ktx2"))
+    var bc7Source = expect bc7Reader.readCompressedTexture(0)
+    bc7Reader.close()
+    var bc7Direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7Source))
+    Swag.require(not bc7Direct.isValid(), "BC7 must use the decoded-image upload fallback")
+    var bc7Texture = expect bc7Source.upload(gpu)
+    Swag.require(bc7Texture.width == 13 and bc7Texture.height == 7)
+    gpu.removeTexture(ref bc7Texture)
 }

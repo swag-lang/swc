@@ -372,6 +372,25 @@ func ktx2Roundtrip(source: Image)->Image
     Swag.require(Slice.equals(result.pixels.toSlice(), frame.pixels.toSlice()))
 }
 
+// BC7 sRGB blocks remain owned and preserve their clipped edge pixels through CPU decode.
+#test
+{
+    let path = getTestDataPath("bc7-srgb-clipped.ktx2")
+    var reader = expect ImageReader.load(path)
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC7 and source.width == 13 and source.height == 7 and
+                 source.data().count == 128 and source.hasAlpha and source.isSrgb)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    Swag.require(source.alphaMode == regular.alphaMode)
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
+}
+
 // Four-byte rows reverse in complete vectors with a separate odd-height tail.
 #test
 {

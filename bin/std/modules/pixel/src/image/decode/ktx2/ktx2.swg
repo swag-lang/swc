@@ -2,8 +2,8 @@
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
 //!            BC1 through BC5 and BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
 //!            Original BC1/BC2/BC3 extraction supports uncompressed levels, BC1 RGB/RGBA variants,
-//!            sRGB format labels, and DFD alpha association metadata. Unsigned BC4/BC5 extraction is
-//!            supported for uncompressed levels.
+//!            sRGB format labels, and DFD alpha association metadata. Unsigned BC4/BC5 and BC7
+//!            extraction is supported for uncompressed levels.
 //! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
@@ -318,7 +318,7 @@ impl Decoder
 
         if compressedTarget and compressedReady and compressedFrame
         {
-            if (blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC4 or blocks == .BC5) and compression == 0
+            if (blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC4 or blocks == .BC5 or blocks == .BC7) and compression == 0
             {
                 if levelLength != rawLength
                 {
@@ -336,11 +336,12 @@ impl Decoder
                 case .BC3:  compressedFormat = .BC3
                 case .BC4:  compressedFormat = .BC4
                 case .BC5:  compressedFormat = .BC5
-                case .BC7:  return result
+                case .BC7:  compressedFormat = .BC7
                 }
 
-                let isSrgb = vkFormat == 132 or vkFormat == 134 or vkFormat == 136 or vkFormat == 138
-                let hasAlpha = (blocks == .BC2 or blocks == .BC3) or (blocks == .BC1 and (vkFormat == 133 or vkFormat == 134))
+                let isSrgb = vkFormat == 132 or vkFormat == 134 or vkFormat == 136 or vkFormat == 138 or vkFormat == 146
+                let hasAlpha = blocks == .BC2 or blocks == .BC3 or blocks == .BC7 or
+                               (blocks == .BC1 and (vkFormat == 133 or vkFormat == 134))
                 try (deref compressedTarget).initialize(compressedFormat, deref compressedFrame, isSrgb, hasAlpha,
                                                         alphaMode, sourceTopDown,
                                                         level[imageOffset until imageOffset + oneImageLength])

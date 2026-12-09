@@ -453,7 +453,11 @@ ships; history lives in Git, not here.
 - Evidence: unsigned BC5 payloads are exposed from DDS ATI2/BC5U, DXGI 83, and uncompressed KTX2.
   The owned sixteen-byte blocks preserve both channels, alpha remains opaque, and the CPU fallback
   matches ordinary DDS/KTX2 decoding.
-- Next: add BC7 payload extraction while keeping mode decoding and backend upload support explicit.
+- Evidence: BC7 payloads are exposed from DDS DXGI 98/99 and uncompressed KTX2 145/146. Their
+  mode-coded blocks preserve source orientation, sRGB and alpha metadata, and match the regular CPU
+  decoder; renderers without BC7 upload support use that decode path.
+- Next: add bounded extraction from supercompressed KTX2 levels after applying the selected
+  Zstandard or ZLIB decompressor.
 - Done when: a caller can retain or borrow a selected subresource's original block payload
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066

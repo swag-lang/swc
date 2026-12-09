@@ -2031,6 +2031,7 @@ impl RenderOgl
         case .BC3: internalFormat = 0x83F3
         case .BC4: return {}
         case .BC5: return {}
+        case .BC7: return {}
         }
 
         let blocks = source.data()

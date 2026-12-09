@@ -237,6 +237,22 @@ func ddsRoundtrip(source: Image)->Image
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 }
 
+// DXGI format 99 marks the BC7 payload as sRGB without changing its encoded samples.
+#test
+{
+    const Name = "bc7-eight-modes.dds"
+    var texture = expect File.readAllBytes(getTestDataPath(Name))
+    Swag.require(deref cast(*const u32, texture.storage() + 128) == 98)
+    deref cast(*u32, texture.storage() + 128) = 99
+
+    var reader = expect ImageReader.decode(Name, texture.toSlice())
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC7 and source.isSrgb)
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+}
+
 // DXT1 alpha is retained only when the legacy DDS pixel format declares alpha pixels.
 #test
 {
@@ -712,4 +728,23 @@ func ddsRoundtrip(source: Image)->Image
     var truncated: Swag.Error
     discard catch Image.decode(Name, texture.toSlice()[until texture.count - 1]) into truncated
     Swag.require(truncated.value() != null)
+}
+
+// BC7 payload extraction preserves the container blocks and decodes after the reader closes.
+#test
+{
+    const Name = "bc7-eight-modes.dds"
+    var reader = expect ImageReader.load(getTestDataPath(Name))
+    let source = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC7 and source.width == 16 and source.height == 8 and
+                 source.data().count == 128 and source.hasAlpha and not source.isSrgb)
+
+    let decoded = expect source.decode()
+    let regular = expect reader.read(0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
+    Swag.require(source.alphaMode == regular.alphaMode)
+
+    reader.close()
+    let retained = expect source.decode()
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 }

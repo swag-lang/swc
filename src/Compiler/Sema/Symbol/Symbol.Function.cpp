@@ -1177,6 +1177,18 @@ void SymbolFunction::setWriteSummaryCandidate(std::vector<const SymbolFunction*>
     writeSummary_.store(WriteSummary::Candidate, std::memory_order_release);
 }
 
+bool SymbolFunction::readsParamBeforeWrites(size_t paramIndex) const noexcept
+{
+    if (writesNothingVisible())
+        return true;
+    if (paramIndex >= 64)
+        return false;
+
+    const AttributeList* attrs = attributesIfAny();
+    const uint64_t       mask  = earlyReadParams_.load(std::memory_order_acquire) | (attrs ? attrs->earlyReadParams : 0);
+    return (mask >> paramIndex) & 1;
+}
+
 bool SymbolFunction::candidateClosureIsReadOnly() const noexcept
 {
     std::vector<const SymbolFunction*> visited;

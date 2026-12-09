@@ -693,24 +693,93 @@ namespace
         bool first = true;
         while (!pendingRefs.empty())
         {
-            const AstNodeRef ref = codeGen.resolvedNodeRef(pendingRefs.back());
+            const AstNodeRef raw = pendingRefs.back();
             pendingRefs.pop_back();
-            if (ref.isInvalid() || !seen.insert(ref))
+            AstNodeRef ref = codeGen.resolvedNodeRef(raw);
+            if (ref.isInvalid())
                 continue;
+
+            // An implicit conversion replaces its operand by itself: the operand is then reached
+            // under its own reference, and its resolved facts belong to the conversion.
+            bool replacedOperand = false;
+            if (!seen.insert(ref))
+            {
+                if (raw == ref || !seen.insert(raw))
+                    continue;
+                ref             = raw;
+                replacedOperand = true;
+            }
 
             const AstNode& node   = codeGen.node(ref);
             const bool     isRoot = first && skipRoot;
+            const SemaInlinePayload* rootExpansion = nullptr;
             first                 = false;
+            if (replacedOperand)
+            {
+                // Only forms that cannot run user code are accepted for such an operand.
+                const auto storedIsStruct = [&](AstNodeRef nodeRef) {
+                    const SemaNodeView view(codeGen.sema(), nodeRef, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored);
+                    return !view.type() || view.type()->isStructOrAggregateStruct();
+                };
+
+                switch (node.id())
+                {
+                    case AstNodeId::Identifier:
+                    case AstNodeId::MemberAccessExpr:
+                    case AstNodeId::AutoMemberAccessExpr:
+                    case AstNodeId::ParenExpr:
+                    case AstNodeId::BoolLiteral:
+                    case AstNodeId::CharacterLiteral:
+                    case AstNodeId::FloatLiteral:
+                    case AstNodeId::IntegerLiteral:
+                    case AstNodeId::BinaryLiteral:
+                    case AstNodeId::HexaLiteral:
+                    case AstNodeId::NullLiteral:
+                    case AstNodeId::StringLiteral:
+                        break;
+                    case AstNodeId::BinaryExpr:
+                    case AstNodeId::UnaryExpr:
+                    case AstNodeId::RelationalExpr:
+                    case AstNodeId::LogicalExpr:
+                    case AstNodeId::ConditionalExpr:
+                    case AstNodeId::IndexExpr:
+                    {
+                        if (storedIsStruct(ref))
+                            return false;
+                        childRefs.clear();
+                        node.collectChildrenFromAst(childRefs, codeGen.ast());
+                        for (const AstNodeRef child : childRefs)
+                        {
+                            if (child.isValid() && storedIsStruct(child))
+                                return false;
+                        }
+
+                        break;
+                    }
+                    default:
+                        return false;
+                }
+
+                childRefs.clear();
+                node.collectChildrenFromAst(childRefs, codeGen.ast());
+                for (const AstNodeRef child : childRefs)
+                    pendingRefs.push_back(child);
+                continue;
+            }
+
             if (!isRoot)
             {
                 // A call that itself writes nothing visible, with arguments that hold none, cannot write
                 // either; any other call, or an expansion of one, is an effect.
-                bool verifiedCall = false;
-                if (const auto* expansion = codeGen.sema().inlinePayload(ref))
+                // The nodes of an expansion carry its payload; only its root stands for the call.
+                bool                      verifiedCall = false;
+                const auto*               expansion = codeGen.sema().inlinePayload(ref);
+                if (expansion && codeGen.resolvedNodeRef(expansion->inlineRootRef) == ref)
                 {
                     if (!expansion->sourceFunction || !expansion->sourceFunction->writesNothingVisible())
                         return false;
                     verifiedCall = true;
+                    rootExpansion = expansion;
                 }
                 else if (codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
                 {
@@ -727,6 +796,10 @@ namespace
                     verifiedCall = true;
                 }
 
+                // A value known at compile time runs nothing.
+                if (!verifiedCall && codeGen.sema().viewTypeConstant(ref).hasConstant())
+                    continue;
+
                 switch (node.id())
                 {
                     case AstNodeId::Identifier:
@@ -739,7 +812,6 @@ namespace
                     case AstNodeId::RelationalExpr:
                     case AstNodeId::ConditionalExpr:
                     case AstNodeId::IndexExpr:
-                    case AstNodeId::CastExpr:
                     case AstNodeId::CountOfExpr:
                     case AstNodeId::UnnamedArgument:
                     case AstNodeId::NamedArgument:
@@ -753,6 +825,44 @@ namespace
                     case AstNodeId::HexaLiteral:
                     case AstNodeId::NullLiteral:
                     case AstNodeId::StringLiteral:
+                    case AstNodeId::CompilerLiteral:
+                        break;
+                    case AstNodeId::CastExpr:
+                    {
+                        // A cast of plain values runs nothing but its operand; its type child names a
+                        // type. A cast that touches a struct may run a conversion, so it is an effect.
+                        const AstNodeRef operandRef = node.cast<AstCastExpr>().nodeExprRef;
+                        const auto       dstView    = codeGen.viewType(ref);
+                        const auto       srcView    = codeGen.viewType(operandRef);
+                        if (!dstView.type() || !srcView.type())
+                            return false;
+
+                        // Only the conversion of a struct to an interface it implements builds a table
+                        // reference with no code of the program.
+                        const bool toInterface = dstView.type()->isInterface();
+                        if (dstView.type()->isStruct() || (srcView.type()->isStruct() && !toInterface))
+                            return false;
+                        if (operandRef.isValid())
+                            pendingRefs.push_back(operandRef);
+                        continue;
+                    }
+                    case AstNodeId::SingleVarDecl:
+                    {
+                        // An argument an inline expansion materialized in a local of its own.
+                        const Symbol* declared = codeGen.viewSymbol(ref).sym();
+                        const auto*   declVar  = declared ? declared->safeCast<SymbolVariable>() : nullptr;
+                        if (!declVar || SemaHelpers::typeHasLifecycle(codeGen.ctx(), declVar->typeRef()))
+                            return false;
+
+                        // Its type names run nothing: only the initializer is evaluated.
+                        const AstNodeRef initRef = node.cast<AstSingleVarDecl>().nodeInitRef;
+                        if (initRef.isValid())
+                            pendingRefs.push_back(initRef);
+                        continue;
+                    }
+                    case AstNodeId::InitializerExpr:
+                        if (node.cast<AstInitializerExpr>().modifierFlags.hasAny({AstModifierFlagsE::Move, AstModifierFlagsE::Relocate}))
+                            return false;
                         break;
                     case AstNodeId::CallExpr:
                         if (!verifiedCall)
@@ -765,8 +875,22 @@ namespace
 
             childRefs.clear();
             node.collectChildrenFromAst(childRefs, codeGen.ast());
+            const AstNodeRef bodyStartRef = rootExpansion ? codeGen.resolvedNodeRef(rootExpansion->narrowFactsBodyStartRef) : AstNodeRef::invalid();
+            bool             reachedBody  = false;
             for (const AstNodeRef child : childRefs)
+            {
+                // The body of a write-free function runs nothing visible; only its arguments count.
+                if (rootExpansion && bodyStartRef.isValid() && codeGen.resolvedNodeRef(child) == bodyStartRef)
+                {
+                    reachedBody = true;
+                    break;
+                }
+
                 pendingRefs.push_back(child);
+            }
+
+            if (rootExpansion && !reachedBody)
+                return false;
         }
 
         return true;
@@ -791,6 +915,16 @@ namespace
             buildStorageExposure(codeGen, exposure, bodyRef);
         if (!root->hasExtraFlag(SymbolVariableFlagsE::Parameter) && !exposure.blindLocals.contains(root))
             return false;
+
+        // A parameter this function registers no borrow for cannot vouch for what a callee reads.
+        if (root->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+        {
+            const auto& functionParams = codeGen.function().parameters();
+            const auto  found          = std::ranges::find(functionParams, root);
+            if (found != functionParams.end() && codeGen.function().readsParamBeforeWrites(static_cast<size_t>(found - functionParams.begin())))
+                return false;
+        }
+
         return !exposure.exposed.contains(root);
     }
 }
@@ -837,19 +971,52 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
         codeGen.needsValueBorrowRuntime |= callerEnabled;
         if (callerEnabled && expansion->inlineRootRef == ref)
         {
-            bool bindingsWriteFree = expansion->sourceFunction && expansion->sourceFunction->writesNothingVisible();
-            for (const auto& binding : expansion->argMappings)
-                bindingsWriteFree = bindingsWriteFree && evaluatesWithoutWrites(codeGen, binding.exprRef, false);
+            // A borrow also covers the evaluation of the other arguments: it may go only when they hold
+            // no effect, and then only for a parameter the body cannot observe a write to.
+            const bool fnFree = expansion->sourceFunction && expansion->sourceFunction->writesNothingVisible();
+            const auto parameterEarly = [&](const auto& binding) {
+                if (!expansion->sourceFunction || !binding.sourceParam)
+                    return false;
+                const auto& sourceParams = expansion->sourceFunction->parameters();
+                const auto  found        = std::ranges::find(sourceParams, binding.sourceParam);
+                return found != sourceParams.end() && !binding.sourceParam->type(codeGen.ctx()).isVariadic() &&
+                       expansion->sourceFunction->readsParamBeforeWrites(static_cast<size_t>(found - sourceParams.begin()));
+            };
 
-            // The written call is what evaluates its arguments, whatever they were bound to.
-            bindingsWriteFree = bindingsWriteFree && evaluatesWithoutWrites(codeGen, ref, true);
-            if (bindingsWriteFree && codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
-            {
-                SmallVector<ResolvedCallArgument> resolvedArgs;
-                codeGen.appendResolvedCallArguments(ref, resolvedArgs);
-                for (const auto& arg : resolvedArgs)
-                    bindingsWriteFree = bindingsWriteFree && evaluatesWithoutWrites(codeGen, arg.argRef, false);
-            }
+            int  argsOk      = -1;
+            const auto argumentsWriteFree = [&]() {
+                if (argsOk >= 0)
+                    return argsOk != 0;
+                bool ok = true;
+                for (const auto& binding : expansion->argMappings)
+                {
+                    ok = ok && evaluatesWithoutWrites(codeGen, binding.exprRef, false);
+                }
+
+                // The statements an expansion opens with are the caller's arguments, evaluated into
+                // locals of their own, and the callee's body starts at 'narrowFactsBodyStartRef'.
+                // Without that boundary nothing is known about them.
+                const AstNodeRef bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
+                SmallVector<AstNodeRef> rootChildren;
+                codeGen.node(ref).collectChildrenFromAst(rootChildren, codeGen.ast());
+                bool reachedBody = false;
+                for (const AstNodeRef child : rootChildren)
+                {
+                    if (!ok || child.isInvalid())
+                        continue;
+                    if (bodyStartRef.isValid() && codeGen.resolvedNodeRef(child) == bodyStartRef)
+                    {
+                        reachedBody = true;
+                        break;
+                    }
+
+                    ok = evaluatesWithoutWrites(codeGen, child, false);
+                }
+
+                ok = ok && reachedBody;
+                argsOk = ok ? 1 : 0;
+                return ok;
+            };
 
             for (const auto& binding : expansion->argMappings)
             {
@@ -857,8 +1024,8 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                     continue;
 
                 // The body of a function that writes nothing visible runs without a write that
-                // could meet this borrow.
-                if (bindingsWriteFree)
+                // could meet this borrow, and so does one that reads the parameter before it can write.
+                if ((fnFree || parameterEarly(binding)) && argumentsWriteFree())
                     continue;
 
                 frameSize = Math::alignUpU64(frameSize, alignof(Runtime::ValueBorrowRecord));
@@ -897,6 +1064,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
                 const auto& params     = function->parameters();
                 size_t      paramIndex = 0;
+                int         callArgumentsWriteFree = -1;
 
                 for (size_t i = 0; i < args.size() && !params.empty(); ++i)
                 {
@@ -923,6 +1091,22 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
                     if (!isBorrowedValueType(codeGen, borrowType))
                         continue;
+
+                    // The callee reads this parameter before anything it does can write: a write
+                    // meets the borrow only while the other arguments are still being evaluated.
+                    if (!param->type(codeGen.ctx()).isVariadic() && function->readsParamBeforeWrites(argParamIndex))
+                    {
+                        if (callArgumentsWriteFree < 0)
+                        {
+                            bool ok = evaluatesWithoutWrites(codeGen, ref, true);
+                            for (const auto& other : args)
+                                ok = ok && evaluatesWithoutWrites(codeGen, other.argRef, false);
+                            callArgumentsWriteFree = ok ? 1 : 0;
+                        }
+
+                        if (callArgumentsWriteFree)
+                            continue;
+                    }
 
                     // An array passed as a slice gets a header built for this call alone: no
                     // other code can name, let alone write, the storage the parameter borrows.

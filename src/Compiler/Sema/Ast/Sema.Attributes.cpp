@@ -497,6 +497,12 @@ namespace
             SWC_RESULT(collectResolvedBoolValue(sema, args[21], writesNothing));
             outAttributes.writesNothingVisible = outAttributes.writesNothingVisible || writesNothing;
         }
+        if (args.size() >= 23 && args[22].argRef.isValid())
+        {
+            uint64_t earlyRead = 0;
+            SWC_RESULT(collectResolvedEnumMaskValue(sema, args[22], earlyRead));
+            outAttributes.earlyReadParams |= earlyRead;
+        }
 
         outAttributes.addBorrowSummary(returnsMask, storesMask, intoPairs, freesMask, reallocatesMask, returnsPayloadMask, returnsStorageMask, observesExternal, returnsIndirectMask, storesIndirectMask, intoIndirectPairs, freesIndirectMask);
         return Result::Continue;

@@ -50,9 +50,13 @@ def plan(args, scratch, compiler, dev_compiler, output_root=None):
     # A test that needs a capability this host lacks is skipped, never reported as a failure.
     # Exclude it only in modules that declare such a test: a filter that selects zero tests fails.
     missing = {f'needs.{name}' for name, ok in probe_capabilities().items() if not ok}
+    # Golden checks compare against Release references and fail in any other configuration.
+    if args.build_cfg != 'release' and 'golden' not in args.test_tag:
+        missing.add('golden')
     declared = {(workspace, module): tags & missing for workspace, module, tags in tagged_modules(scratch, windows=False)}
     for tag in sorted(set().union(*declared.values())):
-        print(f'SKIPPED tests tagged {tag}: this host lacks {tag[len("needs."):]}', flush=True)
+        reason = f'this host lacks {tag[len("needs."):]}' if tag.startswith('needs.') else f'it needs the release configuration, not {args.build_cfg}'
+        print(f'SKIPPED tests tagged {tag}: {reason}', flush=True)
 
     def exclusions(workspace, module):
         return [arg for tag in sorted(declared.get((workspace, module), ())) for arg in ('--test-tag', '!' + tag)]

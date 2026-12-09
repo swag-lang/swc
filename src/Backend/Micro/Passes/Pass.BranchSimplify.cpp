@@ -10306,6 +10306,8 @@ namespace
             if (flag == temp || flag == acc || isAndResult(flag) || defsOf[temp.index()].size() != 2 || usesOf[temp.index()] != 2 || !isBoolean(isBoolean, flag) || !flagsDeadFrom(i + 6))
                 return false;
 
+            // Inserting appends to the operand storage and may move it: read the operation now.
+            const MicroOp addOp = addOps[2].microOp;
             MicroInstrOperand extOps[4];
             extOps[0].reg    = temp;
             extOps[1].reg    = flag;
@@ -10316,7 +10318,7 @@ namespace
             addRegOps[0].reg     = acc;
             addRegOps[1].reg     = temp;
             addRegOps[2].opBits  = bits;
-            addRegOps[3].microOp = addOps[2].microOp;
+            addRegOps[3].microOp = addOp;
             storage.insertDerivedBefore(operands, order[i], MicroInstrOpcode::OpBinaryRegReg, addRegOps);
             for (size_t k = i; k < i + 6; ++k)
                 storage.erase(order[k]);

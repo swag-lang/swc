@@ -583,10 +583,10 @@ impl AllocatorPage
     // Reports whether the block at 'address' is currently waiting on one of the page's free lists.
     //
     // Linear in the number of free blocks, so this belongs to a check a caller asked for, never to the free
-    // path.
-    mtd holdsFreeBlock(address: u64)->bool
+    // path. Only the owner may read its free list while it changes.
+    mtd holdsFreeBlock(address: u64, heap: maybe *AllocatorThreadHeap)->bool
     {
-        if .holdsOwnFreeBlock(address)
+        if (not .ownerHeap or .ownerHeap == heap) and .holdsOwnFreeBlock(address)
         {
             return true
         }

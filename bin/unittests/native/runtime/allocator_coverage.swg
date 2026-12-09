@@ -258,18 +258,18 @@ func freeOne(itf: IAllocator, address: maybe *void)
     let gone = unwrap allocOne(itf, 96)
     let page = unwrap allocatorPageOf(cast(u64, live))
 
-    Swag.require(not page.holdsFreeBlock(cast(u64, live)))
-    Swag.require(not page.holdsFreeBlock(cast(u64, gone)))
+    Swag.require(not page.holdsFreeBlock(cast(u64, live), currentAllocatorThreadHeap()))
+    Swag.require(not page.holdsFreeBlock(cast(u64, gone), currentAllocatorThreadHeap()))
 
     freeOne(itf, gone)
-    Swag.require(page.holdsFreeBlock(cast(u64, gone)))
-    Swag.require(not page.holdsFreeBlock(cast(u64, live)))
+    Swag.require(page.holdsFreeBlock(cast(u64, gone), currentAllocatorThreadHeap()))
+    Swag.require(not page.holdsFreeBlock(cast(u64, live), currentAllocatorThreadHeap()))
     Swag.require(page.isBlockAddress(cast(u64, gone)))
 
     // Handing it back out takes it off the list again.
     let again = unwrap allocOne(itf, 96)
     Swag.require(again == gone)
-    Swag.require(not page.holdsFreeBlock(cast(u64, again)))
+    Swag.require(not page.holdsFreeBlock(cast(u64, again), currentAllocatorThreadHeap()))
 
     freeOne(itf, live)
     freeOne(itf, again)

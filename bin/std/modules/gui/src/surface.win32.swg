@@ -220,7 +220,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             var evt = SysUserEvent{}
             evt.kind      = .CustomMessage
             evt.messageId = msg - WM_APP
-            evt.param     = lParam
+            evt.param     = cast #bit (u64, lParam)
             surface.wnd.view.sendEvent(ref evt)
             return TRUE
         }
@@ -1347,7 +1347,7 @@ impl Surface
             }
         }
 
-        discard SendMessageA(hwnd, WM_APP + id, 0, param)
+        discard SendMessageA(hwnd, WM_APP + id, 0, cast #bit (LPARAM, param))
         return true
     }
 

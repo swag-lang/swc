@@ -2505,7 +2505,7 @@ impl Allocator
                 // Being a block of the page is not enough: a freed block still looks like one. Walking
                 // the free list is what separates the two, and only a caller that asked for the check
                 // pays for it.
-                if page.holdsFreeBlock(address)
+                if page.holdsFreeBlock(address, currentAllocatorThreadHeap())
                 {
                     Swag.panic("memory block is not allocated", callerLoc)
                 }

@@ -84,7 +84,8 @@ using Core, Gui, Pixel, Win32
     Swag.require(window.resident.menu == null and not surface.isHidden)
     window.resident.hideWindow()
 
-    Swag.require(Surface.sendCustomMessage("vault-resident-journey", ShowWindowMessage, 0))
+    let token = 0x8000_0000_0000_0001_u64
+    Swag.require(Surface.sendCustomMessage("vault-resident-journey", ShowWindowMessage, token))
     Swag.require(not surface.isHidden)
     window.resident.hideWindow()
     var activation = SysUserEvent{kind: .TrayIcon, trayAction: .Activate}

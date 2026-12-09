@@ -1010,3 +1010,28 @@ impl IImageRegionDecoder for Decoder
         return try .decodePage(buffer, options, .directories[index], region: ref region)
     }
 }
+
+internal impl IImagePreviewDecoder for Decoder
+{
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
+                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    {
+        if index >= .regions.count or not .regions[index] or maximumSide <= 0
+        {
+            return false
+        }
+
+        let sourceSide  = Math.max(sourceWidth, sourceHeight)
+        let quarterSide = (sourceSide - 1) / 4 + 1
+        if quarterSide < maximumSide
+        {
+            return false
+        }
+
+        let region = ImageRegion{0, 0, sourceWidth, sourceHeight, 4}
+        let preview = try .decodePage(buffer, options, .directories[index], applyOrientation: false,
+                                      region: ref region)
+        deref target = #move preview
+        return true
+    }
+}

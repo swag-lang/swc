@@ -52,6 +52,36 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(preview.image.pixels.toSlice(), region.pixels.toSlice()))
 }
 
+// Uncompressed TIFF previews use sampled strips; compressed strips retain the full-decode fallback.
+#test
+{
+    var source = Image.create(64, 40, .RGB8)
+    for index in source.pixels.count
+    {
+        source.pixels[index] = cast(u8, (index * 17 + 3) & 255)
+    }
+
+    var encoded = expect source.encodeToBytes("preview.tiff")
+    var reader  = expect ImageReader.decode("preview.tiff", encoded.toSlice())
+    Swag.require(reader.canReadRegion(0))
+    let preview = expect reader.readPreview(0, 16)
+    let region  = expect reader.readRegion(0, 0, 0, 64, 40, 4)
+    Swag.require(preview.decodeKind == .NativeReduced)
+    Swag.require(preview.image.width == 16 and preview.image.height == 10)
+    Swag.require(Slice.equals(preview.image.pixels.toSlice(), region.pixels.toSlice()))
+
+    var encodeOptions: Tiff.EncodeOptions
+    encodeOptions.compression = .Lzw
+    encoded = expect source.encodeToBytes("preview.tiff", encodeOptions)
+    var compressed = expect ImageReader.decode("preview.tiff", encoded.toSlice())
+    Swag.require(not compressed.canReadRegion(0))
+    let fallback = expect compressed.readPreview(0, 16)
+    var full      = expect compressed.read(0)
+    full.fitInside(16, 16)
+    Swag.require(fallback.decodeKind == .FullDecodeFallback)
+    Swag.require(Slice.equals(fallback.image.pixels.toSlice(), full.pixels.toSlice()))
+}
+
 // Static lossy VP8 WebP has a native reduced preview; lossless and animated inputs fall back.
 #test
 {

@@ -99,14 +99,15 @@ ships; history lives in Git, not here.
 - Evidence: static PNG now samples noninterlaced 8-bit, non-palette images without `tRNS` into a
   reduced output while retaining only one reconstructed row. It still inflates the complete zlib
   scanline stream; APNG, Adam7, palette, `tRNS`, and other sample depths use the normal fallback.
-- Evidence: uncompressed BMP now uses its native region decoder for quarter-scale `ImageReader`
-  previews; region-capable TIFF still falls back because its region result does not carry metadata.
+- Evidence: uncompressed BMP and eligible TIFF pages use native region decoders for quarter-scale
+  `ImageReader` previews. TIFF decoding currently returns no metadata, so previews preserve the
+  existing empty metadata result; adding TIFF metadata extraction remains a separate contract.
 - Evidence: `Svg.ParseOptions.rasterPreviewMaxSide` opts SVG raster placements into
   `ImageReader.readPreview`; zero keeps full-resolution loading. Larger later rasterization scales
   the bounded preview up, and unsupported codecs still decode fully before resizing.
-- Next: add native preview capabilities for other codecs, preserve TIFF metadata through a native
-  region preview, profile the embedded JPEG decode separately from SVG parsing, then evaluate
-  independently compressed TIFF storage and tiled OpenEXR.
+- Next: add native preview capabilities for other codecs, define TIFF metadata extraction and
+  ownership before preserving those records in previews, profile the embedded JPEG decode
+  separately from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.

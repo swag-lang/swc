@@ -6,7 +6,7 @@ using Swag, Core
 #test
 {
     let structure = assume cast(*const Swag.TypeInfoStruct, #typeof(Scc.ChunkInfo))
-    for field in structure.fields where field.name == "tagBinUnknownFields"
+    for field in structure.fields where field.name() == "tagBinUnknownFields"
     {
         Swag.require(Reflection.hasAttribute(field, Serialization.NoSerialize))
         return

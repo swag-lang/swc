@@ -609,11 +609,21 @@ internal func writeLeb128(destination: [*] u8, value, length: u64)
 // unannotated fields retain the source name as their wire key.
 internal func wireFieldKey(val: Swag.TypeValue)->string
 {
+    return wireFieldKey(val.name, val.attributes)
+}
+
+internal func wireFieldKey(field: *const Swag.TypeField)->string
+{
+    return wireFieldKey(field.name(), field.attributes())
+}
+
+private func wireFieldKey(name: maybe string, attributes: maybe [..] const Swag.Attribute)->string
+{
     // Inspect the field's own attribute slice. Going through the overload that also
     // accepts `typeinfo` can select the enclosing struct and leak a type-level
     // attribute onto every field.
     let keyType = #typeof(Serialization.Key)
-    for ref attribute in val.attributes
+    for ref attribute in attributes
     {
         if not attribute.type
         {
@@ -632,7 +642,7 @@ internal func wireFieldKey(val: Swag.TypeValue)->string
         }
     }
 
-    return val.name orelse ""
+    return name orelse ""
 }
 
 // Returns the explicit stable key of a struct type.

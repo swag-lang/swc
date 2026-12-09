@@ -42,20 +42,20 @@ public impl Plan
         .fields.reserve(structType.fields.count)
         for field in structType.fields
         {
-            if Reflection.hasAttribute(field, NoSerialize) or Reflection.hasAttribute(field.pointedType, NoSerialize)
+            if Reflection.hasAttribute(field, NoSerialize) or Reflection.hasAttribute(field.pointedType(), NoSerialize)
             {
                 continue
             }
 
-            Swag.assert(field.pointedType != null)
+            Swag.assert(field.pointedType() != null)
 
             with var planned: PlanField
             {
-                .value = field
-                .key   = wireFieldKey(field)
+                .value = field.toValue()
+                .key   = wireFieldKey(.value)
                 if .key == ""
                 {
-                    fail SerializationError{"serialized field needs a non-empty key", field: field}
+                    fail SerializationError{"serialized field needs a non-empty key", field: field.toValue()}
                 }
             }
 
@@ -65,9 +65,9 @@ public impl Plan
                 let message = Format.toString("serialized struct [[%]] fields [[%]] and [[%]] use key [[%]]",
                                               structType.fullname,
                                               .fields[existing.value].value.name,
-                                              field.name,
+                                              field.name(),
                                               planned.key)
-                fail SerializationError{Errors.mkString(message), field: field}
+                fail SerializationError{Errors.mkString(message), field: field.toValue()}
             }
 
             let index = .fields.count

@@ -58,9 +58,10 @@ public impl TagBinPlan
 
         for field in type.fields
         {
+            let fieldType = field.pointedType()
             if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
                Reflection.hasAttribute(field, Serialization.NoSerialize) or
-               Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+               Reflection.hasAttribute(fieldType, Serialization.NoSerialize)
             {
                 if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
                 {
@@ -74,28 +75,28 @@ public impl TagBinPlan
             let idValue = Reflection.attributeValue(field, Serialization.TagBinFieldId, "value")
             Swag.assert(idValue != null)
             var planned: TagBinPlanField
-            planned.value      = field
+            planned.value      = field.toValue()
             planned.id         = assume cast(u32, idValue)
             planned.compressed = Reflection.hasAttribute(field, Serialization.Compress) or
-                                 Reflection.hasAttribute(field.pointedType, Serialization.Compress)
+                                 Reflection.hasAttribute(fieldType, Serialization.Compress)
             if not planned.compressed and
-               field.pointedType and
-               field.pointedType.flags & .Nullable == 0
+               fieldType and
+               fieldType.flags & .Nullable == 0
             {
-                let fieldType = Reflection.resolveAliases(field.pointedType)
-                if fieldType == #typeof(bool)
+                let resolvedFieldType = Reflection.resolveAliases(fieldType)
+                if resolvedFieldType == #typeof(bool)
                 {
                     planned.writeKind = .Boolean
                 }
-                else if fieldType == #typeof(s64)
+                else if resolvedFieldType == #typeof(s64)
                 {
                     planned.writeKind = .Signed64
                 }
-                else if fieldType == #typeof(Core.String)
+                else if resolvedFieldType == #typeof(Core.String)
                 {
                     planned.writeKind = .Text
                 }
-                else if Reflection.dynamicArrayElementType(fieldType) == #typeof(u8)
+                else if Reflection.dynamicArrayElementType(resolvedFieldType) == #typeof(u8)
                 {
                     planned.writeKind = .Bytes
                 }

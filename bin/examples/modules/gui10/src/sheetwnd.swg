@@ -155,7 +155,7 @@ impl SheetView
 
         for field in type.fields
         {
-            let name = unwrap field.name
+            let name = unwrap field.name()
             if not .keeps(name)
             {
                 continue
@@ -188,7 +188,7 @@ impl SheetView
         let type = assume cast(*const Swag.TypeInfoStruct, #typeof(ThemeColors))
         for field in type.fields
         {
-            let name = unwrap field.name
+            let name = unwrap field.name()
             if not .keeps(name)
             {
                 continue
@@ -213,7 +213,7 @@ impl SheetView
 
         for field in type.fields
         {
-            let name = unwrap field.name
+            let name = unwrap field.name()
             if not .keeps(name)
             {
                 continue
@@ -226,11 +226,11 @@ impl SheetView
             with var row: SheetRow
             {
                 .name = name
-                if field.pointedType == #typeof(f32)
+                if field.pointedType() == #typeof(f32)
                 {
                     .text = Format.toString("%", deref cast(*const f32, raw))
                 }
-                else if field.pointedType == #typeof(u32)
+                else if field.pointedType() == #typeof(u32)
                 {
                     .text = Format.toString("%", deref cast(*const u32, raw))
                 }

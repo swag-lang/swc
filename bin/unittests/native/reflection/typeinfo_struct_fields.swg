@@ -45,10 +45,10 @@ struct Node
 #test
 {
     let info = cast(*const Swag.TypeInfoStruct, #typeof(Rect))
-    Swag.require(info.fields[0].name == "x")
-    Swag.require(info.fields[1].name == "y")
-    Swag.require(info.fields[2].name == "w")
-    Swag.require(info.fields[3].name == "h")
+    Swag.require(info.fields[0].name() == "x")
+    Swag.require(info.fields[1].name() == "y")
+    Swag.require(info.fields[2].name() == "w")
+    Swag.require(info.fields[3].name() == "h")
 }
 
 // Check field types at runtime.
@@ -56,9 +56,9 @@ struct Node
 {
     let info = cast(*const Swag.TypeInfoStruct, #typeof(Node))
     Swag.require(info.fields.count == 3)
-    Swag.require(info.fields[0].pointedType == string)
-    Swag.require(info.fields[1].pointedType == s32)
-    Swag.require(info.fields[2].pointedType == bool)
+    Swag.require(info.fields[0].pointedType() == string)
+    Swag.require(info.fields[1].pointedType() == s32)
+    Swag.require(info.fields[2].pointedType() == bool)
 }
 
 // Field count and names for single-field struct.
@@ -69,8 +69,8 @@ struct Single { only: f64 }
 {
     let info = cast(*const Swag.TypeInfoStruct, #typeof(Single))
     Swag.require(info.fields.count == 1)
-    Swag.require(info.fields[0].name == "only")
-    Swag.require(info.fields[0].pointedType == f64)
+    Swag.require(info.fields[0].name() == "only")
+    Swag.require(info.fields[0].pointedType() == f64)
 }
 
 // Enum type info: iterate values at runtime.

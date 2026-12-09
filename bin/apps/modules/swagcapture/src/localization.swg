@@ -623,7 +623,7 @@ func resolvePropertyText(key: string)->maybe string
     let reference = cast([*] const u8, ref g_PropertyKeys)
     let active    = cast([*] const u8, ref g_AppStrings)
 
-    for field in unwrap type.fields where Utf8.startsWith(field.name orelse "", PropertyKeyPrefix)
+    for field in unwrap type.fields where Utf8.startsWith(field.name() orelse "", PropertyKeyPrefix)
     {
         if deref cast(*const string, reference + field.offset) == key
         {
@@ -664,7 +664,7 @@ private func checkPropertyKeysAreDistinct()
 
     for field in unwrap type.fields
     {
-        let name = field.name orelse ""
+        let name = field.name() orelse ""
         if not Utf8.startsWith(name, PropertyKeyPrefix)
         {
             continue
@@ -678,7 +678,7 @@ private func checkPropertyKeysAreDistinct()
                 break
             }
 
-            if not Utf8.startsWith(other.name orelse "", PropertyKeyPrefix)
+            if not Utf8.startsWith(other.name() orelse "", PropertyKeyPrefix)
             {
                 continue
             }
@@ -688,7 +688,7 @@ private func checkPropertyKeysAreDistinct()
                 continue
             }
 
-            let clash = Format.toString("property key [[%]] is declared by both [[%]] and [[%]]", value, other.name orelse "", name)
+            let clash = Format.toString("property key [[%]] is declared by both [[%]] and [[%]]", value, other.name() orelse "", name)
             Swag.assert(false, clash)
         }
     }

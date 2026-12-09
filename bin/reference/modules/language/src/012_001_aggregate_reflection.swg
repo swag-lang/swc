@@ -39,10 +39,10 @@ enum ReflectedState: u8
     Swag.require(type.structName == "ReflectedPoint")
     Swag.require(type.sizeof == #sizeof(ReflectedPoint))
     Swag.require(fields.count == 2)
-    Swag.require(fields[0].name == "x")
-    Swag.require(fields[0].pointedType == s32)
+    Swag.require(fields[0].name() == "x")
+    Swag.require(fields[0].pointedType() == s32)
     Swag.require(fields[0].offset == #offsetof(ReflectedPoint.x))
-    Swag.require(fields[1].name == "y")
+    Swag.require(fields[1].name() == "y")
     Swag.require(fields[1].offset == #offsetof(ReflectedPoint.y))
 
     let methods = unwrap type.methods
@@ -77,7 +77,7 @@ typed reflection helper before reading it in general-purpose code.
 Reflection describes declarations; it does not bypass visibility, constness, or
 ownership. When writing a generic serializer or editor, check the descriptor with an 'is' pattern, check
 nullable descriptor slices, and derive field addresses from a live instance
-plus 'TypeValue.offset'.
+plus 'TypeField.offset'.
 */
 
 func reflectedFieldCount(type: typeinfo)->u64

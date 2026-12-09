@@ -44,7 +44,7 @@ internal impl Properties
             {
                 .dockStyle = .Left
                 .margin.z  = .themeMetrics().property_FieldGap
-                .setPrefix(v.name![0 to 0])
+                .setPrefix(v.name()![0 to 0])
                 .setFloatingPointRange()
                 .sigCommitted += func|prop = me, item, fieldOffset|(ed)
                 {

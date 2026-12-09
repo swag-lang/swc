@@ -203,7 +203,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
                 break
             }
 
-            one = try parseValue(cast([*] u8, addr) + field.offset, unwrap field.pointedType, one)
+            one = try parseValue(cast([*] u8, addr) + field.offset, unwrap field.pointedType(), one)
             one = Tokenize.eatSpaces(one)
             if one.count and one[0] == ','
             {

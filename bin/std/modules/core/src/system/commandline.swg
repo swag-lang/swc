@@ -31,7 +31,7 @@ struct IsSet!{T}
             let typeInfo = #typeof(T)
             for field in typeInfo.fields
             {
-                builder.appendFormat("%: bool\n", field.name)
+                builder.appendFormat("%: bool\n", field.name())
             }
 
             let generated = builder.moveToString()
@@ -157,7 +157,7 @@ struct FieldResult
 {
     public
     {
-        field: maybe *const Swag.TypeValue     // Designated field, or null when the option designates none.
+        field: maybe *const Swag.TypeField     // Designated field, or null when the option designates none.
         index: u64 = Swag.U64.Max     // Index of the field in its struct, or [[Swag.U64.Max]] when there is none.
     }
 }
@@ -212,7 +212,7 @@ func getField(typeStruct: *const Swag.TypeInfoStruct, name: string)->FieldResult
 
     for ref field, index in typeStruct.fields
     {
-        if isSameName(field.name orelse "", name)
+        if isSameName(field.name() orelse "", name)
         {
             result.field = field
             result.index = index
@@ -314,7 +314,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
             fail SyntaxError{Errors.mkString(Format.toString("unknown option [[%]]", argument))}
         }
 
-        let typeField   = field.pointedType orelse #typeof(u8)
+        let typeField   = field.pointedType() orelse #typeof(u8)
         let destination = cast([*] u8, st) + field.offset
 
         // Bool: Result is true if the option does not have an associated value

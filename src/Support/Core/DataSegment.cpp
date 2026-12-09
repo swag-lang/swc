@@ -102,6 +102,24 @@ void DataSegment::addRelocation(uint32_t offset, const DataSegmentRef targetRef)
     recordRelocationIndexLocked(relocationIndex);
 }
 
+bool DataSegment::tryAddRelativeRelocation(const uint32_t offset, const uint32_t targetOffset)
+{
+    auto*         field        = ptr<int32_t>(offset);
+    const auto*   target       = ptr<std::byte>(targetOffset);
+    const auto    sourceEnd    = reinterpret_cast<intptr_t>(field) + static_cast<intptr_t>(sizeof(int32_t));
+    const int64_t displacement = reinterpret_cast<intptr_t>(target) - sourceEnd;
+    if (!displacement || !std::in_range<int32_t>(displacement))
+        return false;
+
+    *field = static_cast<int32_t>(displacement);
+
+    const std::unique_lock lock(relocationsMutex_);
+    const auto             relocationIndex = static_cast<uint32_t>(relocations_.size());
+    relocations_.push_back({.offset = offset, .relative32 = true, .targetOffset = targetOffset});
+    recordRelocationIndexLocked(relocationIndex);
+    return true;
+}
+
 void DataSegment::addFunctionRelocation(uint32_t offset, const SymbolFunction* targetSymbol, bool allowUnresolvedFunction)
 {
     const std::unique_lock lock(relocationsMutex_);

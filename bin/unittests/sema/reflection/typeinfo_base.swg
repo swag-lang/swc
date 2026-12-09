@@ -29,10 +29,10 @@ func semaTest001()
 }
 
 const PA = assume cast(*const Swag.TypeInfoStruct, #typeof(A))
-#assert(PA.fields[0].name == "R")
-#assert(PA.fields[1].name == "G")
-#assert(PA.fields[2].name == "B")
-#assert(PA.fields[2].pointedType == s32)
+#assert(PA.fields[0].name() == "R")
+#assert(PA.fields[1].name() == "G")
+#assert(PA.fields[2].name() == "B")
+#assert(PA.fields[2].pointedType() == s32)
 #assert(PA.fields[0].offset == 0)
 #assert(PA.fields[1].offset == 4)
 #assert(PA.fields[2].offset == 8)
@@ -77,7 +77,7 @@ func semaTest005()
 #[Swag.ConstExpr]
 func switchFieldTypeHit()->bool
 {
-    switch PA.fields[2].pointedType
+    switch PA.fields[2].pointedType()
     {
     case s32:
         return true

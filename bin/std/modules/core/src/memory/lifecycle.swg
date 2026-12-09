@@ -42,7 +42,7 @@ internal func copyValueStorage(dst: *void, src: *const void, type: typeinfo)
     let info = assume cast(*const TypeInfoStruct, concreteType)
     for field in info.fields
     {
-        copyValueStorage(target + field.offset, source + field.offset, unwrap field.pointedType)
+        copyValueStorage(target + field.offset, source + field.offset, unwrap field.pointedType())
     }
 }
 
@@ -136,7 +136,7 @@ internal func canDefaultInit(type: typeinfo)->bool
 
     for field in typeStruct.fields
     {
-        let pointedType = field.pointedType
+        let pointedType = field.pointedType()
         if not pointedType
         {
             return false
@@ -194,7 +194,7 @@ internal func defaultInit(dst: maybe *void, type: typeinfo)
 
         for field in typeStruct.fields
         {
-            let pointedType = field.pointedType
+            let pointedType = field.pointedType()
             if not pointedType
             {
                 return
@@ -251,7 +251,7 @@ internal func dropType(dst: maybe *void, type: typeinfo)
         {
             for field in typeStruct.fields!.reversed()
             {
-                let pointedType = field.pointedType
+                let pointedType = field.pointedType()
                 if not pointedType
                 {
                     return
@@ -305,7 +305,7 @@ internal func postCopyType(dst: maybe *void, type: typeinfo)
         {
             for field in typeStruct.fields
             {
-                let pointedType = field.pointedType
+                let pointedType = field.pointedType()
                 if not pointedType
                 {
                     return
@@ -359,7 +359,7 @@ internal func postMoveType(dst: maybe *void, type: typeinfo)
         {
             for field in typeStruct.fields
             {
-                let pointedType = field.pointedType
+                let pointedType = field.pointedType()
                 if not pointedType
                 {
                     return

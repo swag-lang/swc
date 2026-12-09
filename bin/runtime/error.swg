@@ -1023,7 +1023,7 @@ func __failedExpect(loc: SourceCodeLocation)
     if type is Swag.TypeInfoStruct as typeStruct
     {
         let fields = typeStruct.fields
-        if (fields != null and fields.count > 0 and fields[0].pointedType == Swag.BaseError) or
+        if (fields != null and fields.count > 0 and fields[0].pointedType() == Swag.BaseError) or
            (type == Swag.BaseError)
         {
             let data = raised.buffer

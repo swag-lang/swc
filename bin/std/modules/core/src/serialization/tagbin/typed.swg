@@ -28,24 +28,24 @@ private func tagBinSchemaVersion(type: *const Swag.TypeInfoStruct)->u32
     return assume cast(u32, value)
 }
 
-private func tagBinFieldId(field: *const Swag.TypeValue)->u32 fail
+private func tagBinFieldId(field: *const Swag.TypeField)->u32 fail
 {
     let value = Reflection.attributeValue(field, Serialization.TagBinFieldId, "value")
     if value == null
     {
-        fail SerializationError{"TagBin serialized field is missing Serialization.TagBinFieldId", field: field}
+        fail SerializationError{"TagBin serialized field is missing Serialization.TagBinFieldId", field: field.toValue()}
     }
 
     let id = assume cast(u32, value)
     if not id
     {
-        fail SerializationError{"TagBin field ID cannot be zero", field: field}
+        fail SerializationError{"TagBin field ID cannot be zero", field: field.toValue()}
     }
 
     return id
 }
 
-private func tagBinUnknownFieldsField(type: *const Swag.TypeInfoStruct)->maybe *const Swag.TypeValue
+private func tagBinUnknownFieldsField(type: *const Swag.TypeInfoStruct)->maybe *const Swag.TypeField
 {
     for field in type.fields
     {
@@ -149,12 +149,12 @@ private func tagBinDirectTypedCompatible(dataType: maybe typeinfo, depth: u64)->
     {
         if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
            Reflection.hasAttribute(field, Serialization.NoSerialize) or
-           Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+           Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
         {
             continue
         }
 
-        if not tagBinDirectTypedCompatible(field.pointedType, depth + 1)
+        if not tagBinDirectTypedCompatible(field.pointedType(), depth + 1)
         {
             return false
         }
@@ -344,12 +344,12 @@ internal func encodeTypedValue(data: [*] const u8, dataType: maybe typeinfo, dep
             var result    = Value.array()
             for field in tupleType.fields
             {
-                if tagBinIsBorrowedString(field.pointedType)
+                if tagBinIsBorrowedString(field.pointedType())
                 {
                     fail SerializationError{"TagBin borrowed strings in tuples are unsupported; use Core.String"}
                 }
 
-                var item = try encodeTypedValue(data + field.offset, field.pointedType, depth + 1)
+                var item = try encodeTypedValue(data + field.offset, field.pointedType(), depth + 1)
 
                 try result.appendMove(#move item)
             }
@@ -368,14 +368,14 @@ internal func encodeTypedValue(data: [*] const u8, dataType: maybe typeinfo, dep
             }
 
             if Reflection.hasAttribute(field, Serialization.NoSerialize) or
-               Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+               Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
             {
                 continue
             }
 
             let fieldId    = try tagBinFieldId(field)
             let fieldData  = data + field.offset
-            var fieldValue = try encodeTypedValue(fieldData, field.pointedType, depth + 1)
+            var fieldValue = try encodeTypedValue(fieldData, field.pointedType(), depth + 1)
             expect result.addFieldMove(fieldId, #move fieldValue)
         }
 
@@ -642,7 +642,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
             let items = try value.arrayItems()
             for field, index in tupleType.fields
             {
-                try decodeTypedValue(destination + field.offset, field.pointedType, ref items[index], depth + 1)
+                try decodeTypedValue(destination + field.offset, field.pointedType(), ref items[index], depth + 1)
             }
 
             return
@@ -694,7 +694,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
             }
 
             if Reflection.hasAttribute(field, Serialization.NoSerialize) or
-               Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+               Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
             {
                 continue
             }
@@ -726,7 +726,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
                 continue
             }
 
-            let fieldType = Reflection.resolveAliases(unwrap field.pointedType)
+            let fieldType = Reflection.resolveAliases(unwrap field.pointedType())
             if Reflection.isString(fieldType) and not Reflection.isEnum(fieldType)
             {
                 if fieldType.flags & .Nullable and fieldValue.valueKind() == .Null
@@ -789,7 +789,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
                 continue
             }
 
-            try decodeTypedValue(destination + field.offset, field.pointedType, fieldValue, depth + 1)
+            try decodeTypedValue(destination + field.offset, field.pointedType(), fieldValue, depth + 1)
         }
 
         if sidecar
@@ -801,7 +801,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, va
                 {
                     if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
                        Reflection.hasAttribute(field, Serialization.NoSerialize) or
-                       Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+                       Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
                     {
                         continue
                     }

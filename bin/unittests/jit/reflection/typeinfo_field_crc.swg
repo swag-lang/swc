@@ -24,9 +24,9 @@ enum CrcEnum
     let ts = cast(*const Swag.TypeInfoStruct, #typeof(CrcProbe))
     Swag.require(ts.fields.count == 3)
 
-    Swag.require(ts.fields[0].name == "bar" and ts.fields[0].crc == 1996459178)
-    Swag.require(ts.fields[1].name == "baz" and ts.fields[1].crc == 2015626392)
-    Swag.require(ts.fields[2].name == "label" and ts.fields[2].crc == 245846248)
+    Swag.require(ts.fields[0].name() == "bar" and ts.fields[0].crc == 1996459178)
+    Swag.require(ts.fields[1].name() == "baz" and ts.fields[1].crc == 2015626392)
+    Swag.require(ts.fields[2].name() == "label" and ts.fields[2].crc == 245846248)
 
     // Distinct names hash to distinct, non-zero CRCs.
     Swag.require(ts.fields[0].crc != 0 and ts.fields[1].crc != 0 and ts.fields[2].crc != 0)

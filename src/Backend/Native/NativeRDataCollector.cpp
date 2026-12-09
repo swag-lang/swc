@@ -247,6 +247,8 @@ Result NativeRDataCollector::emitReachableAllocations()
 
                 record.symbolName = *rdataBaseName;
                 record.addend     = targetOffset;
+                if (relocation.relative32)
+                    record.kind = NativeRelocationKind::Rel32;
                 builder_->mergedRData.relocations.push_back(std::move(record));
                 continue;
             }

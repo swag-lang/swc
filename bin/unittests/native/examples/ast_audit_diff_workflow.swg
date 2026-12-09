@@ -44,19 +44,19 @@ func appendAuditDiffFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
     for field in typeStruct.fields
     {
         len = appendAst(buffer, len, "changed_")
-        len = appendAst(buffer, len, unwrap field.name)
+        len = appendAst(buffer, len, unwrap field.name())
         len = appendAst(buffer, len, ": bool\n")
 
         len = appendAst(buffer, len, "old_")
-        len = appendAst(buffer, len, field.name)
+        len = appendAst(buffer, len, field.name())
         len = appendAst(buffer, len, ": ")
-        len = appendAst(buffer, len, unwrap field.pointedType!.name)
+        len = appendAst(buffer, len, unwrap field.pointedType()!.name)
         len = appendAst(buffer, len, "\n")
 
         len = appendAst(buffer, len, "new_")
-        len = appendAst(buffer, len, field.name)
+        len = appendAst(buffer, len, field.name())
         len = appendAst(buffer, len, ": ")
-        len = appendAst(buffer, len, unwrap field.pointedType.name)
+        len = appendAst(buffer, len, unwrap field.pointedType().name)
         len = appendAst(buffer, len, "\n")
     }
 
@@ -88,23 +88,23 @@ func buildAuditDiff!{T}(before: T, after: T)->AuditDiff!{T}
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "result.changed_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " = before.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, " != after.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, "\n")
 
             len = appendAst(ref buffer[0], len, "result.old_")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, " = before.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, "\n")
 
             len = appendAst(ref buffer[0], len, "result.new_")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, " = after.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, "\n")
         }
         if len == 0
@@ -127,7 +127,7 @@ func auditChangedCount!{T}(diff: AuditDiff!{T})->s32
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "if diff.changed_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " {\n")
             len = appendAst(ref buffer[0], len, "    count += 1\n    }\n")
         }
@@ -151,12 +151,12 @@ func applyAuditDiff!{T}(base: T, diff: AuditDiff!{T})->T
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "if diff.changed_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " {\n")
             len = appendAst(ref buffer[0], len, "    result.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, " = diff.new_")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, "\n    }\n")
         }
         if len == 0

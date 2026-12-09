@@ -143,7 +143,7 @@ internal func encodeNamedValue(data: [*] const u8, dataType: typeinfo, depth: u6
         var result    = Value.map()
         for field in structure.fields where not namedFieldSkipped(field)
         {
-            var value = try encodeNamedValue(data + field.offset, unwrap field.pointedType, depth + 1, substitute)
+            var value = try encodeNamedValue(data + field.offset, unwrap field.pointedType(), depth + 1, substitute)
             try result.addEntryMove(try Value.fromText(wireFieldKey(field)), #move value)
         }
 
@@ -281,7 +281,7 @@ private func restoreNamedValue(data: [*] u8,
         {
             if let item = try findNamedValue(value, wireFieldKey(field))
             {
-                try restoreNamedValue(data + field.offset, unwrap field.pointedType, item, allocations, depth + 1, substitute)
+                try restoreNamedValue(data + field.offset, unwrap field.pointedType(), item, allocations, depth + 1, substitute)
             }
         }
 
@@ -291,10 +291,10 @@ private func restoreNamedValue(data: [*] u8,
     try decodeTypedValue(data, dataType, value, depth)
 }
 
-private func namedFieldSkipped(field: Swag.TypeValue)->bool
+private func namedFieldSkipped(field: *const Swag.TypeField)->bool
 {
     return Reflection.hasAttribute(field, NoSerialize) or
-           Reflection.hasAttribute(field.pointedType, NoSerialize) or
+           Reflection.hasAttribute(field.pointedType(), NoSerialize) or
            Reflection.hasAttribute(field, TagBinUnknownFields)
 }
 

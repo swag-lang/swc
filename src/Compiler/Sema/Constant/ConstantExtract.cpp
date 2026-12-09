@@ -248,6 +248,20 @@ namespace
         if (hasFunctionPointerRelocation(sema, elemType, elemBytes.data()))
             return Result::Continue;
 
+        // Preserve the storage of noncopyable elements when a caller borrows them.
+        const TypeInfo& storageType = elemType.unwrapAliasEnumTypeOrSelf(ctx);
+        if (storageType.isStruct() && storageType.payloadSymStruct().attributes().hasRtFlag(RtAttributeFlagsE::NoCopy))
+        {
+            DataSegmentRef original;
+            if (sema.cstMgr().resolveDataSegmentRef(original, elemBytes.data()))
+            {
+                ConstantValue element = ConstantValue::makeStructBorrowed(ctx, elemTypeRef, elemBytes);
+                element.setDataSegmentRef(original);
+                outCstRef = sema.cstMgr().addUniqueMaterializedPayloadConstant(element);
+                return Result::Continue;
+            }
+        }
+
         const ConstantRef elemCstRef = ConstantHelpers::materializeStaticPayloadConstant(sema, elemTypeRef, elemBytes);
 
         if (elemCstRef.isInvalid())

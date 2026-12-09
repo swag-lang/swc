@@ -120,7 +120,7 @@ struct Undo
     maxP:      s32
     pointIdx:  u32
     valU32:    u32
-    valRef:    maybe *const Swag.TypeValue
+    valRef:    maybe *const Swag.TypeField
     mdlType:   maybe typeinfo
     mdlValue:  maybe *BaseForm
     text:      String

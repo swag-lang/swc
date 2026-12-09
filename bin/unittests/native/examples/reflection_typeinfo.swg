@@ -40,8 +40,8 @@ func checksumConfig(cfg: Config)->s32
     var sum: s32 = 0
     for i in info.fields.count
     {
-        let field = info.fields[i]
-        if field.pointedType == s32
+        let field = ref info.fields[i]
+        if field.pointedType() == s32
         {
             let ptr = cast(*const s32, (base + field.offset))
             sum += deref ptr
@@ -69,7 +69,7 @@ func countFieldsOfType(info: *const Swag.TypeInfoStruct, target: *const Swag.Typ
     let fields = unwrap info.fields
     for i in fields.count
     {
-        if fields[i].pointedType == target
+        if fields[i].pointedType() == target
         {
             n += 1
         }
@@ -97,7 +97,7 @@ func nameFingerprint(info: *const Swag.TypeInfoStruct)->s32
     let fields  = unwrap info.fields
     for i in fields.count
     {
-        let name = fields[i].name
+        let name = fields[i].name()
         if name.count > 0
         {
             fp += cast(s32, name![0])

@@ -243,12 +243,13 @@ func startsWithCodecHeader(type: *const Swag.TypeInfoStruct)->bool
 {
     for field in type.fields
     {
-        if field.offset != 0 or not field.pointedType
+        let fieldType = field.pointedType()
+        if field.offset != 0 or not fieldType
         {
             continue
         }
 
-        if field.pointedType.crc == #typeof(Codec).crc
+        if fieldType.crc == #typeof(Codec).crc
         {
             return true
         }

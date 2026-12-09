@@ -81,7 +81,19 @@ ConstantRef CodeGenConstantHelpers::materializeStaticArrayBufferConstant(CodeGen
 
     const std::array<uint64_t, 1> dims = {count};
 
-    const TypeRef arrayTypeRef = codeGen.typeMgr().addArrayType(dims, elementTypeRef);
+    const TypeRef   arrayTypeRef = codeGen.typeMgr().addArrayType(dims, elementTypeRef);
+    const TypeInfo& element      = codeGen.typeMgr().get(elementTypeRef).unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+    if (!payload.empty() && element.isStruct() && element.payloadSymStruct().attributes().hasRtFlag(RtAttributeFlagsE::NoCopy))
+    {
+        DataSegmentRef original;
+        if (codeGen.cstMgr().resolveDataSegmentRef(original, payload.data()))
+        {
+            ConstantValue array = ConstantValue::makeArrayBorrowed(codeGen.ctx(), arrayTypeRef, payload);
+            array.setDataSegmentRef(original);
+            return codeGen.cstMgr().addUniqueMaterializedPayloadConstant(array);
+        }
+    }
+
     return materializeStaticPayloadConstant(codeGen, arrayTypeRef, payload);
 }
 

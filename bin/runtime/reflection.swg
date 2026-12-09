@@ -163,6 +163,82 @@ namespace Swag
         }
     }
 
+    struct TypeFieldDetails
+    {
+        name:        maybe [*] const u8
+        pointedType: maybe *const TypeInfo
+        attributes:  maybe [..] const Attribute
+    }
+
+    // A field borrowed from an immutable runtime type descriptor. Use `toValue` to copy it.
+    #[Swag.NoCopy]
+    struct TypeField
+    {
+        private
+        {
+            nameReference: s32
+            typeReference: s32
+            nameLength:    u32
+        }
+
+        public
+        {
+            offset: u32              // Offset of the field in its declaring structure, in bytes.
+            crc:    u32              // CRC of the field name.
+            flags:  TypeValueFlags   // Declaration properties of the field.
+        }
+
+        private details: maybe *const TypeFieldDetails
+    }
+
+    impl TypeField
+    {
+        #[Swag.Inline, Swag.ConstExpr]
+        private func resolveReference(reference: *const s32)->[*] const u8
+        {
+            return cast([*] const u8, cast(*const void, reference)) + #sizeof(s32) + cast(s64, deref reference)
+        }
+
+        // Returns the borrowed name of the field.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const name()->maybe string
+        {
+            let address = .nameReference ? resolveReference(ref .nameReference) : .details?.name
+            return Swag.makeString(address, .nameLength)
+        }
+
+        // Reports whether the field has the given name.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const hasName(value: maybe string)->bool
+        {
+            return .nameLength == value.count and .name() == value
+        }
+
+        // Returns the type of the field.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const pointedType()->maybe *const TypeInfo
+        {
+            if .typeReference
+            {
+                let address = resolveReference(ref .typeReference)
+                return cast(*const TypeInfo, cast(*const void, address))
+            }
+
+            return .details?.pointedType
+        }
+
+        // Returns the field's borrowed attributes in declaration order.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const attributes()->maybe [..] const Attribute => .details?.attributes
+
+        // Copies the field into a standalone value. The name and attributes still borrow the type descriptor.
+        #[Swag.Inline, Swag.ConstExpr]
+        public mtd const toValue()->TypeValue
+        {
+            return {name: .name(), pointedType: .pointedType(), attributes: .attributes(), offset: .offset, crc: .crc, flags: .flags}
+        }
+    }
+
     // Describes a type at runtime; the base of every concrete type descriptor.
     //
     // The concrete descriptor can be borrowed with 'try cast', or extracted with 'assume cast'
@@ -242,8 +318,8 @@ namespace Swag
             structName:   maybe string     // User name of the struct
             fromGeneric:  maybe *const TypeInfo                  // If it comes from a generic instantiation, this is the original generic struct
             generics:     maybe [..] const TypeValue             // Generic parameters
-            fields:       maybe [..] const TypeValue             // All the fields
-            usingFields:  maybe [..] const TypeValue             // All the fields marked with 'using'
+            fields:       maybe [..] const TypeField             // All the fields
+            usingFields:  maybe [..] const TypeField             // All the fields marked with 'using'
             methods:      maybe [..] const TypeValue             // All the methods, if exported
             interfaces:   maybe [..] const TypeValue             // All the interfaces
             attributes:   maybe [..] const Attribute             // All the attributes

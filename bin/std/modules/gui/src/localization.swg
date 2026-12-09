@@ -489,9 +489,9 @@ func validateStrings(type: typeinfo, content: string, requireComplete = false) f
     if requireComplete
     {
         let structType = assume cast(*const Swag.TypeInfoStruct, type)
-        for field in structType.fields where field.pointedType == string and not seen.contains(field.name)
+        for field in structType.fields where field.pointedType() == string and not seen.contains(field.name())
         {
-            fail SyntaxError{Errors.mkString(Format.toString("missing string key [[%]] in the translation for [[%]]", field.name, type.name))}
+            fail SyntaxError{Errors.mkString(Format.toString("missing string key [[%]] in the translation for [[%]]", field.name(), type.name))}
         }
     }
 }
@@ -571,7 +571,7 @@ private func parseStringsContent(type: typeinfo, content: string, data: maybe [*
         }
 
         let safeField = field
-        if safeField.pointedType != string
+        if safeField.pointedType() != string
         {
             fail SyntaxError{Errors.mkString(Format.toString("string key [[%]] does not target a [[string]] field", id)), line: idx + 1}
         }

@@ -25,7 +25,8 @@ private func containsContentString(type: typeinfo)->bool
         let info = assume cast(*const TypeInfoStruct, type)
         for field in info.fields
         {
-            if field.pointedType and containsContentString(field.pointedType)
+            let fieldType = field.pointedType()
+            if fieldType and containsContentString(fieldType)
             {
                 return true
             }
@@ -110,7 +111,7 @@ private func hashDynamicStorage(type: typeinfo, data: [*] const u8)->u64
         var result = 0_u64
         for field in info.fields
         {
-            result = murmur3(result, hashDynamicStorage(unwrap field.pointedType, data + field.offset))
+            result = murmur3(result, hashDynamicStorage(unwrap field.pointedType(), data + field.offset))
         }
 
         return result

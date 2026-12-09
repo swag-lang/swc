@@ -98,13 +98,31 @@ func attributeValue(attribute: maybe *const Swag.Attribute, value: maybe string)
 #[ConstExpr]
 func attributes(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
 {
-    var result: #returntype
     if not value
     {
-        return result
+        return {}
     }
 
-    for ref it in value.attributes where sameAttributeType(attribute, it.type)
+    return attributesFromSlice(value.attributes, attribute)
+}
+
+// Returns every instance of `attribute` attached to a borrowed field.
+#[ConstExpr]
+func attributes(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
+{
+    if not field
+    {
+        return {}
+    }
+
+    return attributesFromSlice(field.attributes(), attribute)
+}
+
+#[ConstExpr]
+private func attributesFromSlice(attributes: maybe [..] const Swag.Attribute, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
+{
+    var result: #returntype
+    for ref it in attributes where sameAttributeType(attribute, it.type)
     {
         result.add(it)
     }
@@ -121,7 +139,36 @@ func attribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->m
         return null
     }
 
-    for ref it in value.attributes where sameAttributeType(attribute, it.type)
+    return attributeFromSlice(value.attributes, attribute)
+}
+
+// Returns whether a reflected field or value carries `attribute`.
+#[ConstExpr]
+func hasAttribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->bool => Reflection.attribute(value, attribute) != null
+
+// Returns the first instance of `attribute` on a borrowed field, or null.
+#[Swag.Inline, ConstExpr]
+func attribute(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+{
+    if not field
+    {
+        return null
+    }
+
+    let attributes = field.attributes()
+    if not attributes.count
+    {
+        return null
+    }
+
+    return attributeFromSlice(attributes, attribute)
+}
+
+// Returns the first matching attribute in the supplied slice, or null.
+#[ConstExpr]
+func attributeFromSlice(attributes: maybe [..] const Swag.Attribute, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+{
+    for ref it in attributes where sameAttributeType(attribute, it.type)
     {
         return it
     }
@@ -129,9 +176,30 @@ func attribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->m
     return null
 }
 
-// Returns whether a reflected field or value carries `attribute`.
+// Returns whether a borrowed field carries `attribute`.
 #[ConstExpr]
-func hasAttribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->bool => Reflection.attribute(value, attribute) != null
+func hasAttribute(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->bool => Reflection.attribute(field, attribute) != null
+
+// Returns the named parameter from the field's attribute, or null.
+#[ConstExpr]
+func attributeValue(field: maybe *const Swag.TypeField, attribute: maybe typeinfo, name: maybe string)->maybe any
+{
+    return attributeValue(Reflection.attribute(field, attribute), name)
+}
+
+// Returns the named parameter from the field's attribute, or `defaultValue`.
+// The caller guarantees that `T` matches the declared parameter type.
+#[ConstExpr]
+func attributeValue!{T}(field: maybe *const Swag.TypeField, attribute: maybe typeinfo, name: maybe string, defaultValue: T)->T
+{
+    let value = attributeValue(field, attribute, name)
+    if value == null
+    {
+        return defaultValue
+    }
+
+    return assume cast(T, value)
+}
 
 // Returns every instance of `attribute` attached to `type`.
 //

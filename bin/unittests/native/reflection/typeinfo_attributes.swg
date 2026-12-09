@@ -146,7 +146,15 @@ const REFLECTED_ENUM_INFO     = cast(*const Swag.TypeInfoEnum, #typeof(Reflected
 
     var foundFieldAttribute = false
     let fields = unwrap REFLECTED_STRUCT_INFO.fields
-    for fieldAttribute in fields[0].attributes
+    let value = fields[0].toValue()
+    let copy = value
+    Swag.require(copy.name == fields[0].name())
+    Swag.require(copy.pointedType == fields[0].pointedType())
+    Swag.require(copy.offset == fields[0].offset)
+    Swag.require(copy.crc == fields[0].crc)
+    Swag.require(copy.attributes.count == fields[0].attributes().count)
+
+    for fieldAttribute in copy.attributes
     {
         if fieldAttribute.type != #typeof(FieldReflectionAttr)
         {

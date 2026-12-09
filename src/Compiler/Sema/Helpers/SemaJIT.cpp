@@ -1189,6 +1189,15 @@ namespace
             if (!constantPayloadFitsByteSize(argConstantValue, pointeeByteSize))
                 return false;
 
+            const TypeInfo& storageType = pointeeType.unwrapAliasEnumTypeOrSelf(ctx);
+            if (argValueType.isConst() && argConstantValue.isStruct() && argConstantValue.isPayloadBorrowed() &&
+                argConstantValue.dataSegmentRef().isValid() && storageType.isStruct() &&
+                storageType.payloadSymStruct().attributes().hasRtFlag(RtAttributeFlagsE::NoCopy))
+            {
+                pushJitPointerArgument(outArgStorage, outJitArgs, argValueTypeRef, argStorageSize, argConstantValue.getStruct().data());
+                return true;
+            }
+
             auto& pointeeStorage = outArgStorage.emplace_back();
             reserveJitFoldStorage(pointeeStorage, pointeeByteSize);
             SWC_INTERNAL_CHECK(ConstantLower::lowerToBytes(sema, std::span{pointeeStorage.data(), pointeeByteSize}, argCstRef, pointeeType) == Result::Continue);

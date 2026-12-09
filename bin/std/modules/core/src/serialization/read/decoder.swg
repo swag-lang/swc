@@ -84,15 +84,15 @@ private func validateDecodedEnumOrBooleans(dataType: maybe typeinfo, data: [*] u
     if Reflection.isStruct(type) and type != String
     {
         let structType = assume cast(*const TypeInfoStruct, type)
-        for ref field in structType.fields where field.pointedType
+        for ref field in structType.fields where field.pointedType()
         {
             if Reflection.hasAttribute(field, NoSerialize) or
-               Reflection.hasAttribute(field.pointedType, NoSerialize)
+               Reflection.hasAttribute(field.pointedType(), NoSerialize)
             {
                 continue
             }
 
-            try validateDecodedEnumOrBooleans(field.pointedType,
+            try validateDecodedEnumOrBooleans(field.pointedType(),
                                               data + field.offset)
         }
     }

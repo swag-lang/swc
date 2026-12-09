@@ -113,6 +113,26 @@ namespace Runtime
         uint32_t       padding;
     };
 
+    struct TypeFieldDetails
+    {
+        const char*      name;
+        const TypeInfo*  pointedType;
+        Slice<Attribute> attributes;
+    };
+
+    struct TypeField
+    {
+        int32_t                 nameReference;
+        int32_t                 typeReference;
+        uint32_t                nameLength;
+        uint32_t                offset;
+        uint32_t                crc;
+        TypeValueFlags          flags;
+        const TypeFieldDetails* details;
+    };
+
+    static_assert(sizeof(TypeField) == 32);
+
     struct DynamicStructInfo;
 
     struct TypeInfo
@@ -174,8 +194,8 @@ namespace Runtime
         const TypeInfo*  fromGeneric;
         Slice<TypeValue> generics;
 
-        Slice<TypeValue>         fields;
-        Slice<TypeValue>         usingFields;
+        Slice<TypeField>         fields;
+        Slice<TypeField>         usingFields;
         Slice<TypeValue>         methods;
         Slice<TypeValue>         interfaces;
         Slice<Attribute>         attributes;

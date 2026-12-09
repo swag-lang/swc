@@ -137,7 +137,7 @@ func message(err: maybe any)->string
             break
         }
 
-        let fieldType = fields![0].pointedType
+        let fieldType = fields![0].pointedType()
         if fieldType == null
         {
             break

@@ -28,6 +28,7 @@ struct DataSegmentRelocation
     uint32_t                  offset                  = 0;
     DataSegmentRelocationKind kind                    = DataSegmentRelocationKind::DataSegmentOffset;
     bool                      allowUnresolvedFunction = false;
+    bool                      relative32              = false;
 
     uint32_t targetOffset     = INVALID_REF;
     uint32_t targetShardIndex = INVALID_REF;
@@ -112,6 +113,8 @@ public:
 
     void addRelocation(uint32_t offset, uint32_t targetOffset);
     void addRelocation(uint32_t offset, DataSegmentRef targetRef);
+    // The displacement is measured from the end of the four-byte field.
+    bool tryAddRelativeRelocation(uint32_t offset, uint32_t targetOffset);
     void addFunctionRelocation(uint32_t offset, const SymbolFunction* targetSymbol, bool allowUnresolvedFunction = false);
 
     // Add a relocation target at an absolute offset in this segment.
@@ -120,7 +123,10 @@ public:
         if (target.kind == DataSegmentRelocationKind::FunctionSymbol)
             addFunctionRelocation(offset, target.targetSymbol, target.allowUnresolvedFunction);
         else
+        {
+            SWC_ASSERT(!target.relative32);
             addRelocation(offset, {.shardIndex = target.targetShardIndex, .offset = target.targetOffset});
+        }
     }
 
     std::pair<uint32_t, std::byte*> reserveBytes(uint32_t size, uint32_t align, bool zeroInit);

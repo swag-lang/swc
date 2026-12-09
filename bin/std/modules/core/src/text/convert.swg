@@ -430,9 +430,9 @@ func convertStruct(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertF
             buf.addBytes(", ")
         }
 
-        buf.addBytes(field.name)
+        buf.addBytes(field.name())
         buf.addBytes(" = ")
-        let val = Swag.makeAny(ptr + field.offset, field.pointedType)
+        let val = Swag.makeAny(ptr + field.offset, field.pointedType())
         convertAny(buf, val, convFmt, strFormat)
     }
 

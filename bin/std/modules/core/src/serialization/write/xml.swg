@@ -91,12 +91,12 @@ internal func xmlCanWrite(type: maybe typeinfo)->bool
     for ref field in typeStruct.fields
     {
         if Reflection.hasAttribute(field, NoSerialize) or
-           Reflection.hasAttribute(field.pointedType, NoSerialize)
+           Reflection.hasAttribute(field.pointedType(), NoSerialize)
         {
             continue
         }
 
-        if not xmlCanWrite(field.pointedType)
+        if not xmlCanWrite(field.pointedType())
         {
             return false
         }

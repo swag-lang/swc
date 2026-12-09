@@ -21,6 +21,6 @@ func nativeAnyKindOfFunc(flag: bool)->string
 
     Swag.require(Swag.kindOf(structBox) == *const TypeInfoStruct)
     Swag.require(Swag.kindOf(funcBox) == *const TypeInfoFunc)
-    Swag.require(assume cast (*const TypeInfoStruct, structBox).fields![1].name == "right")
+    Swag.require(assume cast (*const TypeInfoStruct, structBox).fields![1].name() == "right")
     Swag.require(assume cast (*const TypeInfoFunc, funcBox).returnType == string)
 }

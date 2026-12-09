@@ -310,7 +310,7 @@ internal impl Properties
         // is essential for structures whose field order is also their persisted binary schema.
         for fieldIdx in typeStruct.fields.count
         {
-            let after = Reflection.attributeValue(tsFields[fieldIdx], Properties.After, "field")
+            let after = Reflection.attributeValue(ref tsFields[fieldIdx], Properties.After, "field")
             if after == null
             {
                 continue
@@ -326,7 +326,7 @@ internal impl Properties
                     curPos = pos
                 }
 
-                if tsFields[value].name == afterName
+                if tsFields[value].name() == afterName
                 {
                     afterPos = pos
                 }
@@ -348,7 +348,7 @@ internal impl Properties
 
         for idx in walkOrder
         {
-            let value = tsFields[idx]
+            let value = tsFields[idx].toValue()
 
             if Reflection.hasAttribute(value, Properties.Hidden)
             {

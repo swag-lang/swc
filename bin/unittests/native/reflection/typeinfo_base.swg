@@ -67,10 +67,10 @@ func getDeclaredType(useString: bool)->typeinfo
 }
 
 const PA = cast(*const Swag.TypeInfoStruct, #typeof(A))
-#assert(PA.fields[0].name == "R")
-#assert(PA.fields[1].name == "G")
-#assert(PA.fields[2].name == "B")
-#assert(PA.fields[2].pointedType == s32)
+#assert(PA.fields[0].name() == "R")
+#assert(PA.fields[1].name() == "G")
+#assert(PA.fields[2].name() == "B")
+#assert(PA.fields[2].pointedType() == s32)
 #assert(PA.fields[0].offset == 0)
 #assert(PA.fields[1].offset == 4)
 #assert(PA.fields[2].offset == 8)
@@ -110,7 +110,7 @@ const PScopedWrapper = cast(*const Swag.TypeInfo, #typeof(Scoped.Wrapper!{Scoped
 #test
 {
     var hit = false
-    switch PA.fields[2].pointedType
+    switch PA.fields[2].pointedType()
     {
     case s32:
         hit = true

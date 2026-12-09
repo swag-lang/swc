@@ -45,15 +45,15 @@ func appendPatchFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
     for field in typeStruct.fields
     {
         len = appendAst(buffer, len, "has_")
-        len = appendAst(buffer, len, unwrap field.name)
+        len = appendAst(buffer, len, unwrap field.name())
         len = appendAst(buffer, len, ": bool\n")
-        len = appendAst(buffer, len, field.name)
+        len = appendAst(buffer, len, field.name())
         len = appendAst(buffer, len, ": ")
-        if field.pointedType == string
+        if field.pointedType() == string
         {
             len = appendAst(buffer, len, "maybe ")
         }
-        len = appendAst(buffer, len, unwrap field.pointedType!.name)
+        len = appendAst(buffer, len, unwrap field.pointedType()!.name)
         len = appendAst(buffer, len, "\n")
     }
 
@@ -84,7 +84,7 @@ func clearPatch!{T}(patch: *ApiPatch!{T})
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " = false\n")
         }
         if len == 0
@@ -105,12 +105,12 @@ func capturePatch!{T}(patch: *ApiPatch!{T}, value: T)
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " = true\n")
             len = appendAst(ref buffer[0], len, "patch.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, " = value.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, "\n")
         }
         if len == 0
@@ -132,7 +132,7 @@ func patchChangedCount!{T}(patch: ApiPatch!{T})->s32
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "if patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " {\n")
             len = appendAst(ref buffer[0], len, "    count += 1\n    }\n")
         }
@@ -157,7 +157,7 @@ func patchChangedMask!{T}(patch: ApiPatch!{T})->u64
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "if patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " {\n")
             len = appendAst(ref buffer[0], len, "    mask |= bit\n    }\n")
             len = appendAst(ref buffer[0], len, "bit <<= 1\n")
@@ -182,18 +182,18 @@ func applyPatch!{T}(patch: ApiPatch!{T}, base: T)->T
         for field in typeStruct.fields
         {
             len = appendAst(ref buffer[0], len, "if patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name)
+            len = appendAst(ref buffer[0], len, unwrap field.name())
             len = appendAst(ref buffer[0], len, " {\n")
             len = appendAst(ref buffer[0], len, "    result.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, " = ")
             // A 'maybe string' field needs the assertion on the generated read.
-            if field.pointedType == string
+            if field.pointedType() == string
             {
                 len = appendAst(ref buffer[0], len, "unwrap ")
             }
             len = appendAst(ref buffer[0], len, "patch.")
-            len = appendAst(ref buffer[0], len, field.name)
+            len = appendAst(ref buffer[0], len, field.name())
             len = appendAst(ref buffer[0], len, "\n    }\n")
         }
         if len == 0

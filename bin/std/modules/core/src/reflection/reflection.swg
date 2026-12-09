@@ -410,7 +410,7 @@ private func registerTypeGraphNoLock(type: maybe typeinfo)
         let typeStruct = assume cast(*const TypeInfoStruct, nnType)
         for ref field in typeStruct.fields
         {
-            registerTypeGraphNoLock(field.pointedType)
+            registerTypeGraphNoLock(field.pointedType())
         }
 
         for ref generic in typeStruct.generics

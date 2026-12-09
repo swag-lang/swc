@@ -32,7 +32,7 @@ const ATTRIBUTE_USING_INFO = cast(*const Swag.TypeInfoStruct, #typeof(AttributeU
 
     for field in ATTRIBUTE_USING_INFO.fields
     {
-        for attribute in field.attributes
+        for attribute in field.attributes()
         {
             if attribute.type != #typeof(AttributeUsingScope.ScopedLabel)
             {
@@ -43,13 +43,13 @@ const ATTRIBUTE_USING_INFO = cast(*const Swag.TypeInfoStruct, #typeof(AttributeU
             let params = unwrap attribute.params
             Swag.require(params[0].name == "value")
 
-            if field.name == "grouped"
+            if field.name() == "grouped"
             {
                 foundGrouped = true
                 Swag.require(assume cast(maybe string, params[0].value) == "grouped")
             }
 
-            if field.name == "direct"
+            if field.name() == "direct"
             {
                 foundDirect = true
                 Swag.require(assume cast(maybe string, params[0].value) == "direct")

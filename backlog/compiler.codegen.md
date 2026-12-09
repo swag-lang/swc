@@ -360,18 +360,35 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Evidence: in a Release Swag Capture, `TypeValue` (64 bytes) arrays hold 1.10 MB and
   `TypeInfoStruct` (232 bytes) payloads 0.59 MB. A `TypeValue` spends 16 bytes on an `attributes`
-  slice that is empty for all but 135 arrays in the image, 4 on a `crc` no runtime code reads and
-  4 on padding. Each descriptor also owns a 24-byte sealed identity object and three relocations.
-  Self-relative 32-bit references would roughly halve the metadata and remove its base
-  relocations, at one extra add per access, but a descriptor copied by value would no longer be
-  valid, user-built descriptors need another representation, and every reader of `string`, slice
-  and pointer members in `bin/` changes.
-- Decisions: whether descriptors stay plain Swag structs with absolute pointers. If they do, which
-  members move out of the hot records (attributes to a side table keyed by member, `crc` and
-  padding dropped from `TypeValue`) and whether the sealed identity can become a self pointer.
-- Next: prototype the absolute-pointer variant first (32-byte `TypeValue`, side table for
-  attributes, identity as self pointer) and measure it on Swag Capture before considering a
-  relative encoding, which needs a language-level relative reference to stay readable.
+  slice that is empty for all but 135 arrays in the image, 4 on the public name CRC, and 4 on
+  padding. Each descriptor owns a 24-byte sealed identity object and three relocations.
+- Evidence: an image-level audit of Release Capture, Scope and Vault at `e59440fc9c` estimates
+  103 KB on Linux and 109 KB on Windows for a closed-interface policy that retains cast layout.
+  Assuming opacity behind pointers increases those totals to 420 KB and 491 KB. These policies
+  were simulated on the linked ELF and PE metadata. Unresolved references were pinned, and the
+  audit does not prove that app calls never observe the fields the policies would drop.
+- Evidence: a lossless prototype uses 16-byte member rows with two 32-bit references, dense
+  32-bit columns for the public CRC and a name filter, and optional constant values and
+  attributes. Exact name comparisons resolve filter collisions and retain declaration order.
+  The member rows and sparse descriptor tails together save a modeled 1.38 MB on ELF and
+  1.41 MB on PE across Release Capture, Scope and Vault at `538f344be3`. Scope contributes
+  0.69 and 0.70 MB. The model excludes final linker padding and relocation changes.
+  Separate ELF and PE fixtures link relative references in a read-only record. A reader of
+  the app data uses image-relative references and benchmarks field scans, exact-name lookup,
+  CRC lookup and full row access. The SIMD filter of the first and last four name bytes
+  improves exact-name lookup even for similar names, with field scans within or faster
+  than the baseline range on Linux and under Wine. Results and code live in
+  `/workspace/scratch/swc-reflection-native-pack-e42/`.
+- Evidence: struct fields and using-fields use 32-byte borrowed rows with optional attributes.
+  At `8f019010c4`, the three Release executables save 0.87 MB in ELF and 1.00 MB in PE
+  against the wide emitter. The direct name and attribute scans use the packed rows, with
+  no startup reconstruction. A standalone `TypeValue` copies out native pointers.
+- Decisions: preserve the sealed identity for dynamic casts. A relative reference belongs to a
+  stable packed row, including when a constant index is folded or a constexpr receiver is
+  borrowed by the JIT. Compiler-managed fields use a wide fallback if a relative reference
+  cannot reach its target.
+- Next: measure a 24-byte field row and typed enum and function rows against the 32-byte field
+  baseline. Retain the attribute and name scan benchmarks while testing each change.
 - Done when: the chosen layout is implemented in the compiler, the runtime and `bin/`, with image
   size, relocation count and reflection-heavy workloads (serialization, property grid) measured.
 - Related: compiler.codegen.017.

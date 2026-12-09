@@ -118,7 +118,7 @@ func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: maybe *void, view: m
     let current = DynamicViewVisit{fromType, ptr, previous}
     for field in fromStruct.usingFields
     {
-        var fieldType = __concreteAlias(unwrap field.pointedType)
+        var fieldType = __concreteAlias(unwrap field.pointedType())
         if fieldType.flags & .Const and not readOnly
         {
             continue
@@ -161,7 +161,7 @@ func __hasDynamicBase(toType, fromType: typeinfo)->bool
     let info = cast(*const TypeInfoStruct, cast(*const void, fromType))
     for field in info.usingFields
     {
-        let fieldType = __concreteAlias(unwrap field.pointedType)
+        let fieldType = __concreteAlias(unwrap field.pointedType())
         if fieldType.kind == .Struct and __hasDynamicBase(toType, fieldType)
         {
             return true
@@ -186,7 +186,7 @@ func __containsDynamicSubobject(toType, fromType: typeinfo, ptr, expected: *void
     let info = cast(*const TypeInfoStruct, cast(*const void, fromType))
     for field in info.usingFields
     {
-        let fieldType = __concreteAlias(unwrap field.pointedType)
+        let fieldType = __concreteAlias(unwrap field.pointedType())
         if fieldType.kind != .Struct
         {
             continue
@@ -217,7 +217,7 @@ func __findDynamicOwner(toType, fromType: typeinfo, ptr: *void, sourceType: type
     let info = cast(*const TypeInfoStruct, cast(*const void, fromType))
     for field in info.usingFields
     {
-        let fieldType = __concreteAlias(unwrap field.pointedType)
+        let fieldType = __concreteAlias(unwrap field.pointedType())
         if fieldType.kind != .Struct
         {
             continue
@@ -500,7 +500,7 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: maybe *const 
 
     for field in info.usingFields
     {
-        var fieldType = __concreteAlias(unwrap field.pointedType)
+        var fieldType = __concreteAlias(unwrap field.pointedType())
         if fieldType.flags & .Const and not readOnly and not (target.flags & .Const)
         {
             continue
@@ -792,8 +792,8 @@ func typeCmp(typeA, typeB: maybe typeinfo, cmpFlags: TypeCmpFlags)->bool
 
         for i in fields1.count
         {
-            let field1 = fields1[i]
-            let field2 = fields2[i]
+            let field1 = ref fields1[i]
+            let field2 = ref fields2[i]
 
             var namesAreEqual = false
             if field1.flags & .AutoName
@@ -806,12 +806,12 @@ func typeCmp(typeA, typeB: maybe typeinfo, cmpFlags: TypeCmpFlags)->bool
                 namesAreEqual = true
             }
 
-            if not namesAreEqual and field1.name != field2.name
+            if not namesAreEqual and field1.name() != field2.name()
             {
                 return false
             }
 
-            if not Swag.typeCmp(unwrap field1.pointedType, unwrap field2.pointedType, cmpFlags)
+            if not Swag.typeCmp(unwrap field1.pointedType(), unwrap field2.pointedType(), cmpFlags)
             {
                 return false
             }

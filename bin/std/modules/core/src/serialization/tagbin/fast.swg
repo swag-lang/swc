@@ -380,7 +380,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
         let tupleType = assume cast(*const Swag.TypeInfoStruct, fieldType)
         for item in tupleType.fields
         {
-            if tagBinIsBorrowedString(item.pointedType)
+            if tagBinIsBorrowedString(item.pointedType())
             {
                 return false
             }

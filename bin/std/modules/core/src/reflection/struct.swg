@@ -36,7 +36,7 @@ func findMethod(type: maybe typeinfo, name: maybe string)->maybe *const TypeValu
 
 // Returns the reflected field `name` of a struct type, or null when it does not exist.
 #[ConstExpr]
-func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
+func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeField
 {
     if not isStruct(type)
     {
@@ -44,9 +44,22 @@ func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
     }
 
     let typeStruct = assume cast(*const TypeInfoStruct, type)
-    for ref it in typeStruct.fields where it.name == name
+    let fields = typeStruct.fields
+    // Wide records can reject most fields without resolving their name pointers.
+    if fields.count >= 16 and name
     {
-        return it
+        let crc = Hash.Crc32.compute(name)
+        for ref field in fields where field.crc == crc and field.hasName(name)
+        {
+            return field
+        }
+
+        return null
+    }
+
+    for ref field in fields where field.hasName(name)
+    {
+        return field
     }
 
     return null
@@ -54,7 +67,7 @@ func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
 
 // Returns the CRC of the field `name` of a struct type, or 0 when the field does not exist.
 //
-// The value is the `crc` the compiler exported in the field's [[Swag.TypeValue]], so a caller
+// The value is the `crc` the compiler exported in the field's [[Swag.TypeField]], so a caller
 // can switch on `item.typeValue.crc` without recomputing the hash.
 #[ConstExpr]
 func fieldCrc(type: typeinfo, name: string)->u32 => findField(type, name)?.crc orelse 0
@@ -63,14 +76,14 @@ func fieldCrc(type: typeinfo, name: string)->u32 => findField(type, name)?.crc o
 //
 // The copy follows [[Core.Reflection.assign]]. Nothing happens when a pointer or the field type is null.
 #[ConstExpr]
-func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *void)
+func readFieldValue(destination: maybe *void, field: maybe *const TypeField, source: maybe *void)
 {
     if not destination or not field or not source
     {
         return
     }
 
-    let fieldType = field.pointedType
+    let fieldType = field.pointedType()
     if not fieldType
     {
         return
@@ -79,24 +92,44 @@ func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, sou
     Reflection.assign(destination, cast([*] u8, source) + field.offset, fieldType)
 }
 
+// Copies the field described by a standalone value from `source` to `destination`.
+#[ConstExpr]
+func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *void)
+{
+    if destination and field and source and field.pointedType
+    {
+        Reflection.assign(destination, cast([*] u8, source) + field.offset, field.pointedType)
+    }
+}
+
 // Copies the value at `source` into `field` of the struct at `destination`.
 //
 // The copy follows [[Core.Reflection.assign]]. Nothing happens when a pointer or the field type is null.
 #[ConstExpr]
-func writeFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *const void)
+func writeFieldValue(destination: maybe *void, field: maybe *const TypeField, source: maybe *const void)
 {
     if not destination or not field or not source
     {
         return
     }
 
-    let fieldType = field.pointedType
+    let fieldType = field.pointedType()
     if not fieldType
     {
         return
     }
 
     Reflection.assign(cast([*] u8, destination) + field.offset, source, fieldType)
+}
+
+// Copies `source` to the field described by a standalone value in `destination`.
+#[ConstExpr]
+func writeFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *const void)
+{
+    if destination and field and source and field.pointedType
+    {
+        Reflection.assign(cast([*] u8, destination) + field.offset, source, field.pointedType)
+    }
 }
 
 // Returns whether a struct type has the method `name`.

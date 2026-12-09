@@ -158,9 +158,28 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     Swag.require(not Reflection.isNamedStruct(type, "Other"))
 
     let fieldX = unwrap Reflection.findField(type, "x")
-    Swag.require(fieldX.name == "x")
-    Swag.require(fieldX.pointedType == s32)
+    Swag.require(fieldX.name() == "x")
+    Swag.require(fieldX.pointedType() == s32)
     Swag.require(Reflection.findField(type, "missing") == null)
+}
+
+#test
+{
+    struct WideRecord
+    {
+        first, second, third, fourth, fifth, sixth, seventh, eighth: u32
+        ninth, tenth, eleventh, twelfth, thirteenth, fourteenth: u32
+        plumless, buckeroo: u32
+    }
+
+    let type = #typeof(WideRecord)
+    let first = unwrap Reflection.findField(type, "plumless")
+    let second = unwrap Reflection.findField(type, "buckeroo")
+    Swag.require(first.crc == second.crc)
+    Swag.require(first.name() == "plumless")
+    Swag.require(second.name() == "buckeroo")
+    Swag.require(first.offset != second.offset)
+    Swag.require(Reflection.findField(type, "buckeroz") == null)
 }
 
 #test
@@ -186,7 +205,7 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
 
     Swag.require(assume cast (maybe string, Reflection.attributeValue(type, TypeMeta, "label")) == "probe")
     Swag.require(assume cast (s32, Reflection.attributeValue(type, TypeMeta, "priority")) == 3)
-    for ref it in typeStruct.fields where it.name == "x"
+    for ref it in typeStruct.fields where it.name() == "x"
     {
         Swag.require(Reflection.hasAttribute(it, FieldMeta))
         let attrib = unwrap Reflection.attribute(it, FieldMeta)

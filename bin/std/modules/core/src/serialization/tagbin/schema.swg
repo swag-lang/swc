@@ -54,17 +54,17 @@ public func validateTagBinFieldIds(type: *const Swag.TypeInfoStruct) fail
         if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
         {
             unknownFieldSidecars += 1
-            let elementType = Reflection.dynamicArrayElementType(field.pointedType)
+            let elementType = Reflection.dynamicArrayElementType(field.pointedType())
             if elementType != #typeof(Serialization.UnknownField)
             {
-                fail SerializationError{"TagBin unknown-field sidecar must be Array!{Serialization.UnknownField}", field: field}
+                fail SerializationError{"TagBin unknown-field sidecar must be Array!{Serialization.UnknownField}", field: field.toValue()}
             }
 
             continue
         }
 
         if Reflection.hasAttribute(field, Serialization.NoSerialize) or
-           Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+           Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
         {
             continue
         }
@@ -72,20 +72,20 @@ public func validateTagBinFieldIds(type: *const Swag.TypeInfoStruct) fail
         let value = Reflection.attributeValue(field, Serialization.TagBinFieldId, "value")
         if value == null
         {
-            fail SerializationError{"TagBin serialized field is missing Serialization.TagBinFieldId", field: field}
+            fail SerializationError{"TagBin serialized field is missing Serialization.TagBinFieldId", field: field.toValue()}
         }
 
         let id = assume cast (u32, value)
         if not id
         {
-            fail SerializationError{"TagBin field ID cannot be zero", field: field}
+            fail SerializationError{"TagBin field ID cannot be zero", field: field.toValue()}
         }
 
         for existing in ids
         {
             if existing == id
             {
-                fail SerializationError{"TagBin field IDs must be unique within a struct", field: field}
+                fail SerializationError{"TagBin field IDs must be unique within a struct", field: field.toValue()}
             }
         }
 

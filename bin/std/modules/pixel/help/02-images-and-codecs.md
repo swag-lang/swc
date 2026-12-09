@@ -25,7 +25,8 @@ and keeps its VP8 stream only when the complete file is smaller. It costs an
 extra encode pass and preserves the same decoded pixels.
 `adaptiveLossyPrediction` compares DC, TM, VE, and HE prediction for 4×4 luma blocks
 and keeps its VP8 stream only when the complete file is smaller. It can take several
-times as long to encode, and the selected stream can decode to different pixels.
+times as long to encode, and the selected stream can decode to different pixels than
+default VP8 encoding.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file

@@ -1,5 +1,6 @@
 //! Format: WebP image decoder component.
 //! Supported: RIFF WebP containing lossy VP8 or lossless VP8L images and animations, including alpha chunks.
+//! Supported: Native quarter and eighth previews for still lossy VP8 images.
 //! Not supported: Unsupported alpha preprocessing or compression methods.
 //! Role: This file owns RIFF chunk parsing, alpha integration, and top-level decoding.
 //
@@ -574,6 +575,49 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *I
     }
 }
 
+func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image,
+                            mbY, storageY, factor: s32)
+{
+    let yData       = cast([*] const u8, decoder.y.storage())
+    let cbData      = cast([*] const u8, decoder.cb.storage())
+    let crData      = cast([*] const u8, decoder.cr.storage())
+    let outData     = cast([*] u8, result.pixels.storage())
+    let width       = decoder.header.width
+    let height      = decoder.header.height
+    let outputWidth = (width - 1) / factor + 1
+    let outputHeight = (height - 1) / factor + 1
+    let firstY      = mbY * 16
+
+    for y in firstY until Math.min(firstY + 16, height)
+    {
+        let outputY = y / factor
+        if y != Math.min(outputY * factor + factor / 2, height - 1)
+        {
+            continue
+        }
+
+        let storedY = storageY * 16 + y - firstY
+        let luma    = yData + storedY * decoder.yStride
+        let cb      = cbData + (storedY >> 1) * decoder.cStride
+        let cr      = crData + (storedY >> 1) * decoder.cStride
+        let aOffset = cast(u64, y) * cast(u64, width)
+        let row     = outData + cast(u64, outputHeight - outputY - 1) * cast(u64, outputWidth) * 4
+
+        for outputX in outputWidth
+        {
+            let sourceX = Math.min(outputX * factor + factor / 2, width - 1)
+            let yValue  = cast(s32, luma[sourceX])
+            let cbValue = cast(s32, cb[sourceX >> 1])
+            let crValue = cast(s32, cr[sourceX >> 1])
+            let target  = row + outputX * 4
+            target[0] = vp8YuvToR(yValue, crValue)
+            target[1] = vp8YuvToG(yValue, cbValue, crValue)
+            target[2] = vp8YuvToB(yValue, cbValue)
+            target[3] = alpha ? alpha[aOffset + cast(u64, sourceX)] : 0xFF
+        }
+    }
+}
+
 #static if #os == Swag.TargetOs.Linux
 {
     private func vp8PreferOutputHugePages(image: *const Image)
@@ -597,7 +641,7 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *I
     }
 }
 
-func decodeLossy(container: Container, options: DecodeOptions)->Image fail
+func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u32 = 1)->Image fail
 {
     let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
     var decoder: Vp8Decoder = Vp8Decoder{source: imageData.buffer}
@@ -609,8 +653,11 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
         fail InvalidFormatError{"WebP VP8 dimensions differ from the VP8X canvas"}
     }
 
+    let factor = cast(s32, previewFactor)
+    let width  = (decoder.header.width - 1) / factor + 1
+    let height = (decoder.header.height - 1) / factor + 1
     var result: #returntype
-    result.init(decoder.header.width, decoder.header.height, .RGBA8)
+    result.init(width, height, .RGBA8)
     try options.checkImage(result.width, result.height, .RGBA8)
     if not options.decodePixels
     {
@@ -656,7 +703,14 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
 
         if mbY >= 2
         {
-            vp8WriteRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2)
+            if previewFactor == 1
+            {
+                vp8WriteRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2)
+            }
+            else
+            {
+                vp8WriteReducedRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2, factor)
+            }
         }
 
         storageY += 1
@@ -668,7 +722,16 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
     let remaining = Math.min(decoder.mbHeight, 2)
     for index in remaining
     {
-        vp8WriteRgbaRow(ref decoder, alpha, ref result, decoder.mbHeight - remaining + index, storageY - remaining + index)
+        let row = decoder.mbHeight - remaining + index
+        let rowStorage = storageY - remaining + index
+        if previewFactor == 1
+        {
+            vp8WriteRgbaRow(ref decoder, alpha, ref result, row, rowStorage)
+        }
+        else
+        {
+            vp8WriteReducedRgbaRow(ref decoder, alpha, ref result, row, rowStorage, factor)
+        }
     }
 
     return #move result
@@ -706,6 +769,32 @@ internal impl IImageDecoder for Decoder
         var result = #move decodeFrameImage(container, options)
         result.metadata = #move container.metadata
         return #move result
+    }
+}
+
+internal impl IImagePreviewDecoder for Decoder
+{
+    mtd impl decodePreview(target: *Image, _: [..] const u8, index: u32,
+                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    {
+        if index or .container.animated or .container.image.kind != WEBP_FOURCC_VP8
+        {
+            return false
+        }
+
+        let sourceSide  = Math.max(sourceWidth, sourceHeight)
+        let quarterSide = (sourceSide - 1) / 4 + 1
+        if quarterSide < maximumSide
+        {
+            return false
+        }
+
+        let eighthSide = (sourceSide - 1) / 8 + 1
+        let factor     = eighthSide >= maximumSide ? 8_u32 : 4_u32
+        var image      = #move try decodeLossy(.container, options, factor)
+        image.metadata = .container.metadata
+        deref target   = #move image
+        return true
     }
 }
 

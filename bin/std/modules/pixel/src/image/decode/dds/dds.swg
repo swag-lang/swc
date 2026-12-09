@@ -357,8 +357,15 @@ func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpa
 
 impl Decoder
 {
-    mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false)->Image fail
+    mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false,
+                      compressedTarget: maybe *CompressedTextureSource = null,
+                      compressedReady: maybe *bool = null)->Image fail
     {
+        if compressedReady
+        {
+            deref compressedReady = false
+        }
+
         if buffer.count < HeaderSize or readU32(buffer.buffer) != Magic
         {
             fail InvalidFormatError{"DDS signature or header is truncated"}
@@ -394,6 +401,7 @@ impl Decoder
         var offset    = HeaderSize
         var format    = PixelFormat.RGBA8
         var blocks:           TextureBlocks.Format
+        var isSrgb:           bool
         var directCopy:       bool
         var forceOpaqueAlpha: bool
         var alphaMode = AlphaMode.Straight
@@ -470,6 +478,8 @@ impl Decoder
                     fail UnsupportedFormatError{"DDS DXGI pixel format is not supported"}
                 }
 
+                isSrgb = dxgi == 78
+
                 let mode = readU32(buffer.buffer + 144) & 7
                 if mode == 2
                 {
@@ -545,6 +555,7 @@ impl Decoder
         var current    = 0_u64
         var selectedPitch:  u64
         var selectedLength: u64
+        var selectedFrame: ImageFrameInfo
         if collect
         {
             .frames.clear()
@@ -572,6 +583,7 @@ impl Decoder
                             fail InvalidFormatError{"DDS texture subresource is truncated"}
                         }
 
+                        let frame = ImageFrameInfo{kind: .Texture, width: cast(s32, frameWidth), height: cast(s32, frameHeight), pixelFormat: format, layer: layer, face: face, level: level, depthSlice: slice}
                         if current == selected
                         {
                             width          = frameWidth
@@ -579,11 +591,11 @@ impl Decoder
                             offset         = cursor
                             selectedPitch  = pitch
                             selectedLength = length
+                            selectedFrame  = frame
                         }
 
                         if collect
                         {
-                            let frame: ImageFrameInfo = ImageFrameInfo{kind: .Texture, width: cast(s32, frameWidth), height: cast(s32, frameHeight), pixelFormat: format, layer: layer, face: face, level: level, depthSlice: slice}
                             .frames.add(frame)
                         }
 
@@ -601,6 +613,18 @@ impl Decoder
 
         var result: #returntype
         result.init(cast(s32, width), cast(s32, height), format, alphaMode)
+        if compressedTarget and compressedReady
+        {
+            if blocks == .BC3
+            {
+                try (deref compressedTarget).initialize(selectedFrame, isSrgb, alphaMode, true,
+                                                         buffer[offset until offset + selectedLength])
+                deref compressedReady = true
+            }
+
+            return result
+        }
+
         if not options.decodePixels
         {
             return result
@@ -645,4 +669,18 @@ impl IImageSetDecoder for Decoder
     }
 
     mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail => try .decodeSurface(unwrap .bytes, options, index)
+}
+
+impl IImageCompressedTextureDecoder for Decoder
+{
+    mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8,
+                            index: u32, _: ImageFrameInfo, options: DecodeOptions)->bool fail
+    {
+        var probeOptions = options
+        probeOptions.decodePixels = false
+        var available: bool
+        discard try .decodeSurface(buffer, probeOptions, index,
+                                   compressedTarget: target, compressedReady: ref available)
+        return available
+    }
 }

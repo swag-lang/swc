@@ -121,6 +121,12 @@ interface IImageRegionDecoder
     mtd const decodeRegion(buffer: [..] const u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
 }
 
+interface IImageCompressedTextureDecoder
+{
+    mtd readCompressed(target: *CompressedTextureSource, buffer: [..] const u8,
+                       index: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+}
+
 interface IImagePreviewDecoder
 {
     // Returns false without changing `target` when native preview decoding is unavailable.
@@ -937,6 +943,39 @@ public impl ImageReader
 
     // Decodes a zero-based image index, failing for a closed reader or an out-of-range index.
     mtd read(index: u32)->Image fail => try .readFrame(index, composeAnimation: true)
+
+    // Copies one BC3 texture subresource into owned compressed storage.
+    //
+    // The returned blocks remain valid after this reader closes. Only DDS DXT5 and linear or sRGB
+    // KTX2 BC3 sources are exposed; other formats, unsupported KTX2 supercompression, or ordinary
+    // image containers fail with [[Core.Errors.UnsupportedFormatError]]. The payload allocation is
+    // checked against [[Pixel.DecodeOptions.maxRetainedBytes]].
+    mtd const readCompressedTexture(index: u32)->CompressedTextureSource fail
+    {
+        if not .decoder or index >= .info.frames.count
+        {
+            fail InvalidFormatError{"image index is outside the open container"}
+        }
+
+        let decoder = Swag.makeInterface(.decoder, unwrap .decoderType, IImageCompressedTextureDecoder)
+        if not decoder
+        {
+            fail UnsupportedFormatError{"image container does not expose BC3 texture blocks"}
+        }
+
+        let frame = ref .info.frames[index]
+        let expectedBytes = try bc3ByteCount(frame.width, frame.height)
+        try .checkAdditionalRetainedBytes(expectedBytes)
+
+        var result: CompressedTextureSource
+        if not try decoder.readCompressed(ref result, .encoded(), index, frame, .options)
+        {
+            fail UnsupportedFormatError{"image subresource does not expose BC3 texture blocks"}
+        }
+
+        try .checkAdditionalRetainedBytes(result.retainedCapacity())
+        return result
+    }
 
     internal mtd readFrame(index: u32, composeAnimation: bool)->Image fail
     {

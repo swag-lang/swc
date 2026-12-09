@@ -249,3 +249,8 @@ impl IRenderer for RenderOgl
         .releaseRenderTargetImpl(target)
     }
 }
+
+impl ICompressedTextureRenderer for RenderOgl
+{
+    mtd impl addCompressedImage(source: *const CompressedTextureSource)->Texture => .addCompressedImageImpl(source)
+}

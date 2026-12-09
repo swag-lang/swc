@@ -205,6 +205,7 @@ struct Drawing
     images:          Array!{SvgImage}                 // Raster placements referenced by the paint-order list.
     rasterImages:    Array!{Image}                    // Decoded bitmaps shared by their placements.
     items:           Array!{DrawingItem}              // Visible elements in paint order.
+    groupRanges:     Array!{DrawingGroupRange}        // Nested source groups and their paint-order item ranges.
     clipRanges:      Array!{ClipRange}                // Clips with more than one shape.
     paintIndex:      Array!{PaintIndex}               // Owned spatial index, mutable when text is first measured.
     paintBlocks:     Array!{PaintBlock}               // Bounds of consecutive runs of paint items.
@@ -226,6 +227,15 @@ struct Drawing
 private struct ClipRange
 {
     first, count: u64
+}
+
+private const NoDrawingGroup = Swag.U64.Max
+
+internal struct DrawingGroupRange
+{
+    firstItem: u64
+    itemCount: u64
+    parent:    u64 = NoDrawingGroup
 }
 
 private enum DrawingItemKind
@@ -521,6 +531,7 @@ private struct ElementScope
 {
     state:        GroupState
     firstShape, firstItem: u64
+    groupIndex:   u64 = NoDrawingGroup
     pathLength:   f32
     definitionId: maybe string
     isSvg:        bool
@@ -586,6 +597,7 @@ private struct Parser
     svgDepth:          u32
     inDefs:            bool     // Whether parsing currently sits inside a `defs` element.
     dimensionsOnly:    bool
+    activeGroup:       u64 = NoDrawingGroup
 
     paintTransforms: Array!{Math.Transform2}             // Element transforms used to resolve paint references.
     instanceBounds:  HashTable!{u64, InstanceBounds}     // Bounds of reused definitions before placement.
@@ -4906,6 +4918,14 @@ private impl Parser
 
             let firstShape = .drawing.shapes.count
             let firstItem  = .drawing.items.count
+            var groupIndex = NoDrawingGroup
+            if not .dimensionsOnly and
+               not state.inDefs and
+               (name == "svg" or name == "g" or name == "a" or name == "use")
+            {
+                groupIndex = .beginDrawingGroup(firstItem)
+            }
+
             var isSvg, consumedChildren: bool
 
             switch name
@@ -5273,6 +5293,7 @@ private impl Parser
                     frame.state        = #move state
                     frame.firstShape   = firstShape
                     frame.firstItem    = firstItem
+                    frame.groupIndex   = groupIndex
                     frame.pathLength   = .geoNumber(ref geo, .PathLength, -1)
                     frame.definitionId = .elementDefinitionId(ref frame.state, ref geo)
                     frame.isSvg        = isSvg
@@ -5286,7 +5307,8 @@ private impl Parser
                 .svgDepth -= 1
             }
 
-            .finishElement(ref state, firstShape, firstItem, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
+            .finishElement(ref state, firstShape, firstItem, groupIndex,
+                           .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
         }
 
         // As before, end of input completes any open scopes from the innermost out.
@@ -5304,7 +5326,8 @@ private impl Parser
             .svgDepth -= 1
         }
 
-        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.pathLength, frame.definitionId)
+        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex,
+                       frame.pathLength, frame.definitionId)
         scopes.removeBack()
     }
 
@@ -5321,7 +5344,15 @@ private impl Parser
         return null
     }
 
-    mtd finishElement(state: *GroupState, firstShape, firstItem: u64, pathLength: f32, definitionId: maybe string)
+    mtd beginDrawingGroup(firstItem: u64)->u64
+    {
+        let index = .drawing.groupRanges.count
+        .drawing.groupRanges.add({firstItem, parent: .activeGroup})
+        .activeGroup = index
+        return index
+    }
+
+    mtd finishElement(state: *GroupState, firstShape, firstItem, groupIndex: u64, pathLength: f32, definitionId: maybe string)
     {
         if .drawing.shapes.count > firstShape
         {
@@ -5339,6 +5370,12 @@ private impl Parser
         }
 
         .applyClipPath(state, firstItem)
+        if groupIndex != NoDrawingGroup
+        {
+            let group = ref .drawing.groupRanges[groupIndex]
+            group.itemCount = .drawing.items.count - group.firstItem
+            .activeGroup = group.parent
+        }
     }
 
     // Reads a `marker` element's viewport, reference point and orientation rule.

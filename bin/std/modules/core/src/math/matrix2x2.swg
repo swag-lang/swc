@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global namespace Math
 #global public
 

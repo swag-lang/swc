@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.Overflow)]
 #global export
 #global namespace Memory
 

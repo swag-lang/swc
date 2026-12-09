@@ -160,8 +160,6 @@ Result MachineCode::emit(TaskContext& ctx, MicroBuilder& builder, MicroReg debug
     encoder.clearDebugSourceRanges();
 
     SWC_RESULT(builder.runPasses(&encoder, passContext));
-    if (function && function->attributes().provenMask())
-        SWC_RESULT(MicroGuardReport::rejectUnprovenGuards(ctx, builder, *function));
 
     debugStackBasePhysReg = passContext.debugStackBasePhysReg;
     codeAlignment         = passContext.codeAlignment;

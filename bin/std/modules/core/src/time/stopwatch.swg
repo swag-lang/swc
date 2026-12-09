@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global namespace Time
 
 // Measures elapsed monotonic time across one or more start/stop periods.

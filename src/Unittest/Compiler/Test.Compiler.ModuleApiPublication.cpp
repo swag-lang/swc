@@ -539,7 +539,7 @@ func exposed(value: s32)->s32 => helper(value)
          {},
          "=> helper(value)"},
         // The export directive need not be the first '#global' of the file.
-        {"WholeFileAfterAttribute", R"(#global #[Swag.Proven(.BoundCheck)]
+        {"WholeFileAfterAttribute", R"(#global #[Swag.Safety(.BoundCheck, true)]
 #global export
 private func helper(value: s32)->s32 => value + 1
 #[Swag.Inline]

@@ -39,9 +39,6 @@ public:
     void merge(const MicroGuardReport& other);
     void print(const TaskContext& ctx, bool withSites) const;
 
-    // Reports every guard that is still in a function whose 'Swag.Proven' names its class.
-    static Result rejectUnprovenGuards(TaskContext& ctx, const MicroBuilder& builder, const SymbolFunction& function);
-
     // Remaining sites of one class, for deterministic tests.
     uint64_t sites(Runtime::SafetyWhat what) const;
 

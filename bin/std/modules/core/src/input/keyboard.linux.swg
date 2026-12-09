@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.Overflow)]
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
 

@@ -511,10 +511,6 @@ namespace
 MachineCodeCache::MachineCodeCache(TaskContext& ctx, const SymbolFunction& function, const MicroBuilder& builder)
 {
     const CommandLine& command = ctx.cmdLine();
-    // A proven function is judged on the code its passes leave, so it is lowered every time: a
-    // cached body would be accepted without that verdict.
-    if (function.attributes().provenMask())
-        return;
     if (!function.decl() || command.optimizerStats || command.guardReport || command.guardSites || command.command == CommandKind::Syntax || builder.hasPrintPassOptions() || builder.backendBuildCfg().debugInfo || ctx.compiler().buildCfg().backend.debugInfo)
         return;
 #if SWC_DEV_MODE

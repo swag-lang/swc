@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 
 // @LICENCE: Unicode-3.0
 // @ORIGIN: Unicode 17.0.0 CaseFolding.txt

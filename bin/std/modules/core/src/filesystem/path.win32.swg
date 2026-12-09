@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global if WINDOWS
 #global public
 #global namespace Path

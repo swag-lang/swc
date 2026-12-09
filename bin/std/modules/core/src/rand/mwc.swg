@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 // George Marsaglia's multiply-with-carry generator.
 #global namespace Random
 #global public

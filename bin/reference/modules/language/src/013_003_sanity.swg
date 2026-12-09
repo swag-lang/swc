@@ -155,66 +155,6 @@ reads that the static check cannot prove, but does not catch a stale pointer's w
 }
 
 /**
-# Requiring a Proof
-
-A runtime guard that the compiler cannot prove away is checked in 'devmode' and
-simply absent in 'release'. '#[Swag.Proven]' removes that difference for one
-function: the named 'SafetyWhat' checks are turned on for it in every build
-configuration, and the function is **rejected** when one of them is still in its
-generated code. A function that compiles carries no guard of those classes, and
-pays nothing for them.
-
-A check disappears when the program makes it unnecessary: a counter that stays
-inside a fixed array, or a test written before the operation.
-
-Written after '#global', or on a namespace, an 'impl' or a struct, the attribute
-applies to every function the file or the scope declares, so a file can require a
-class proven throughout. Turning that class off with '#[Swag.Safety]' inside the
-scope is an error, as it is inside one function.
-*/
-#[Swag.Proven(.BoundCheck)]
-func sanityProvenSum(values: [4] s32)->s32
-{
-    var total = 0
-    for i in 4
-    {
-        total += values[i]     // 'i' is in range by construction
-    }
-
-    return total
-}
-
-#[Swag.Proven(.BoundCheck)]
-func sanityProvenRead(values: [..] const s32, index: u64)->s32
-{
-    if index >= values.count
-    {
-        return 0
-    }
-
-    // return values[index + 1]  // Uncomment: error, cannot prove the 'bound-check' check
-    return values[index]     // The test above decides this one
-}
-
-#test
-{
-    let values = [1, 2, 3, 4]
-    Swag.require(sanityProvenSum(values) == 10)
-    Swag.require(sanityProvenRead(values, 1) == 2)
-    Swag.require(sanityProvenRead(values, 7) == 0)
-}
-
-/**
-> NOTE:
-> The requirement covers the code generated for the function itself, inlined calls
-> included. A function it calls without inlining states its own requirement. To
-> make the verdict the same in every configuration, a proven function is always
-> compiled with full optimization. A '#[Swag.Safety(what, false)]' that turns a
-> proven class off inside the function, or on it, is an error: the check would
-> vanish without a proof.
-*/
-
-/**
 # Opting Out
 
 Like safety, sanity can be disabled per scope with the attribute. Disabling

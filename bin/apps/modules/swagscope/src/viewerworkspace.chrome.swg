@@ -57,13 +57,39 @@ impl SceneTabs
 
     mtd hasGlyph(scene: u64)->bool
     {
-        return .workspace.scenes[scene]!.layout != .Single
+        let value = unwrap .workspace.scenes[scene]
+        return value.layout != .Single or value.views.count == 1 and not value.views[0].path.isEmpty()
     }
 
-    // The layout a tab shows by its glyph: the scene's own, whether or not a view is maximized.
+    mtd isExplorerTab(scene: u64)->bool
+    {
+        let value = unwrap .workspace.scenes[scene]
+        if value.views.count != 1
+        {
+            return false
+        }
+
+        let view     = ref value.views[0]
+        let document = view.document
+        return document ? document.isExploring() and not document.explorerTransition :
+                          not view.explorerState.path.isEmpty()
+    }
+
     mtd glyphLayout(scene: u64)->SceneLayout => .workspace.scenes[scene]!.layout
 
-    private mtd glyph(scene: u64)->Icon => .workspace.activeDocument().sceneLayoutGlyph(.glyphLayout(scene), GlyphSize)
+    // Grids show their layout; a single view shows the file kind or its Explorer folder.
+    private mtd glyph(scene: u64)->Icon
+    {
+        let value = unwrap .workspace.scenes[scene]
+        if value.layout != .Single
+        {
+            return .workspace.activeDocument().sceneLayoutGlyph(.glyphLayout(scene), GlyphSize)
+        }
+
+        let view = ref value.views[0]
+        return .isExplorerTab(scene) ? .theme().icon(.Folder, GlyphSize) :
+                                      .theme().fileGlyph(view.path, false, GlyphSize)
+    }
 
     mtd label(scene: u64)->String => .workspace.sceneName(unwrap .workspace.scenes[scene])
 
@@ -313,8 +339,7 @@ impl SceneTabs
             location = path
             let document  = view.document
             let explorer  = document?.explorer
-            let folderTab = document ? document.isExploring() and not document.explorerTransition :
-                            not view.explorerState.path.isEmpty()
+            let folderTab = .isExplorerTab(index)
             if folderTab
             {
                 let member  = explorer ? explorer.requestedFolder.toString() : view.explorerState.folder.toString()

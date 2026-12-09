@@ -892,10 +892,20 @@ Result CodeGenSafety::emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef)
 
         const Utf8       borrower = valueBorrowerName(codeGen, borrow.param, borrow.function, borrow.addressHome ? "parameter" : "the argument for parameter");
         const AstNodeRef rangeRef = borrow.addressHome ? homeRef : borrow.expressionRef;
-        SWC_RESULT(emitValueBorrowBegin(codeGen, borrow.stackOffset, address, codeGen.typeMgr().get(borrow.typeRef).sizeOf(codeGen.ctx()), codeGen.node(rangeRef).codeRangeWithChildren(codeGen.ctx(), codeGen.ast()), borrower));
+        SWC_RESULT(emitValueBorrowBegin(codeGen, borrow.stackOffset, address, codeGen.typeMgr().get(borrow.typeRef).sizeOf(codeGen.ctx()), codeGen.node(rangeRef).codeRangeWithChildren(codeGen.ctx(), codeGen.ast()), borrower, borrow.typeRef, borrow.addressHome));
     }
 
     return Result::Continue;
+}
+
+MicroGuardReport::BorrowValueKind CodeGenSafety::borrowValueKind(CodeGen& codeGen, TypeRef typeRef)
+{
+    const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
+    if (type.isStringOrSlice())
+        return MicroGuardReport::BorrowValueKind::StringOrSlice;
+    if (type.isInterface() || type.isAny() || type.isLambdaClosure())
+        return MicroGuardReport::BorrowValueKind::Descriptor;
+    return MicroGuardReport::BorrowValueKind::Struct;
 }
 
 bool CodeGenSafety::isBorrowedValueType(CodeGen& codeGen, TypeRef typeRef)
@@ -961,7 +971,7 @@ Result CodeGenSafety::prepareValueBorrowSafety(CodeGen& codeGen)
 
 namespace
 {
-    Result emitValueBorrowRuntimeCall(CodeGen& codeGen, IdentifierManager::RuntimeFunctionKind kind, SmallVector<MicroReg>& args, bool withLocation, bool frameWriteGuard = false, MicroReg trailingArg = MicroReg{})
+    Result emitValueBorrowRuntimeCall(CodeGen& codeGen, IdentifierManager::RuntimeFunctionKind kind, SmallVector<MicroReg>& args, bool withLocation, bool frameWriteGuard = false, MicroReg trailingArg = MicroReg{}, uint8_t refinedGuardClass = 0)
     {
         const auto* function = codeGen.compiler().runtimeFunctionSymbol(codeGen.idMgr().runtimeFunction(kind));
         SWC_ASSERT(function);
@@ -989,7 +999,7 @@ namespace
                 // Leaving a borrow closes what entering it opened; only the opening and the
                 // write checks are guards of their own.
                 if (kind != IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave)
-                    instruction->guardClass = MicroGuardReport::guardClass(Runtime::SafetyWhat::ValueBorrow);
+                    instruction->guardClass = refinedGuardClass ? refinedGuardClass : MicroGuardReport::guardClass(Runtime::SafetyWhat::ValueBorrow);
             }
         }
 
@@ -1016,7 +1026,7 @@ Utf8 CodeGenSafety::valueBorrowerName(CodeGen& codeGen, const SymbolVariable* pa
     return name;
 }
 
-Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower)
+Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower, TypeRef borrowedTypeRef, bool atEntry)
 {
     if (!size)
         return Result::Continue;
@@ -1035,7 +1045,8 @@ Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffs
     ConstantRef location;
     SWC_RESULT(ConstantHelpers::makeSourceCodeLocation(codeGen.sema(), location, borrowRange, borrower));
     args.push_back(CodeGenConstantHelpers::makeAddressPayloadFromConstant(codeGen, location).reg);
-    SWC_RESULT(emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter, args, false));
+    const uint8_t refinedClass = MicroGuardReport::borrowRegistrationClass(atEntry, borrowValueKind(codeGen, borrowedTypeRef));
+    SWC_RESULT(emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter, args, false, false, MicroReg{}, refinedClass));
     codeGen.registerValueBorrowEnd(recordOffset);
     return Result::Continue;
 }
@@ -1066,7 +1077,7 @@ Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, M
     // Only borrows opened by this function can cover its frame: caller storage
     // predates it and callee borrows end before return. With none open, the backend
     // can discard checks for writes it proves target this frame.
-    return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite, args, true, !codeGen.hasOpenLocalValueBorrow(), cacheReg);
+    return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite, args, true, !codeGen.hasOpenLocalValueBorrow(), cacheReg, MicroGuardReport::K_BORROW_WRITE_CLASS);
 }
 
 Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size)

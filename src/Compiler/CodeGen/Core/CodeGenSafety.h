@@ -1,4 +1,5 @@
 #pragma once
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Backend/Micro/MicroTypes.h"
 #include "Compiler/Parser/Ast/Ast.h"
@@ -49,12 +50,14 @@ namespace CodeGenSafety
     Result emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef);
 
     bool isBorrowedValueType(CodeGen& codeGen, TypeRef typeRef);
+    // The kind of value a borrow registers, for the guard report.
+    MicroGuardReport::BorrowValueKind borrowValueKind(CodeGen& codeGen, TypeRef typeRef);
     bool hasValueBorrowSafety(const CodeGen& codeGen);
     bool isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
 
     Result prepareValueBorrowSafety(CodeGen& codeGen);
     Utf8   valueBorrowerName(CodeGen& codeGen, const SymbolVariable* param, const SymbolFunction* function, std::string_view role);
-    Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower);
+    Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower, TypeRef borrowedTypeRef, bool atEntry);
     Result emitValueBorrowEnd(CodeGen& codeGen, uint32_t recordOffset);
     Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size);
     Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size);

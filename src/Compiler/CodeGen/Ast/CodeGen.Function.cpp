@@ -537,7 +537,7 @@ namespace
                 const auto* payload = codeGen.variablePayload(param);
                 SWC_ASSERT(payload && payload->isAddress());
                 const Utf8 borrower = CodeGenSafety::valueBorrowerName(codeGen, &param, &symbolFunc, "parameter");
-                SWC_RESULT(CodeGenSafety::emitValueBorrowBegin(codeGen, recordOffset, payload->reg, codeGen.typeMgr().get(param.typeRef()).sizeOf(codeGen.ctx()), param.codeRange(codeGen.ctx()), borrower));
+                SWC_RESULT(CodeGenSafety::emitValueBorrowBegin(codeGen, recordOffset, payload->reg, codeGen.typeMgr().get(param.typeRef()).sizeOf(codeGen.ctx()), param.codeRange(codeGen.ctx()), borrower, param.typeRef(), true));
                 recordOffset += sizeof(Runtime::ValueBorrowRecord);
             }
         }

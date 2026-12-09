@@ -629,6 +629,10 @@ impl Decoder
     }
 }
 
+// Decodes owned pixels from JPEG bytes, enforcing the limits in `options`.
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
+    try Image.decodeWith!{Decoder}(bytes, options)
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => DecoderFormat

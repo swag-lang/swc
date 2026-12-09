@@ -101,7 +101,7 @@ public interface IImageDecoder
 // Read the format directly at compile time. Building an interface table here would
 // also need the codec's methods, which can call back into the registry.
 #[Swag.Compiler]
-private func builtinDecoderFormat!{T}()->ImageFormat
+internal func builtinDecoderFormat!{T}()->ImageFormat
 {
     var codec: T
     return codec.IImageDecoder.format()
@@ -109,7 +109,7 @@ private func builtinDecoderFormat!{T}()->ImageFormat
 
 #[Swag.Macro]
 private func builtinDecoder!{T}()->ImageDecoder =>
-    {#run builtinDecoderFormat!{T}(), #typeof(T), true}
+{#run builtinDecoderFormat!{T}(), #typeof(T), true}
 
 private const BuiltinDecoders = [
     builtinDecoder!{Bmp.Decoder}(),
@@ -149,8 +149,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Dds.Decoder}(),
     builtinDecoder!{Ktx2.Decoder}(),
     builtinDecoder!{Exr.Decoder}(),
-    builtinDecoder!{Raw.Decoder}(),
-]
+    builtinDecoder!{Raw.Decoder}()]
 
 impl Image
 {

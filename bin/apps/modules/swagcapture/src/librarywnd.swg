@@ -1343,8 +1343,9 @@ impl LibraryWnd
 
         case .Picture:
             name += ".png"
-            var image = capture.toImage()
-            try image.save(Library.uniqueName(folder, name))
+            var image   = capture.toImage()
+            let encoded = try Png.encodeToBytes(image)
+            try File.writeAllBytes(Library.uniqueName(folder, name), encoded.toSlice())
         }
     }
 

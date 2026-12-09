@@ -197,8 +197,6 @@ impl IRenderer for RenderOgl
         .deleteRenderTargetImpl(target)
     }
 
-    mtd impl addImage(fullName: string)->Texture fail => try .addImageImpl(fullName)
-
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)

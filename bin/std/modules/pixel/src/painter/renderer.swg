@@ -113,9 +113,6 @@ interface IRenderer
     // Releases an off-screen target and invalidates its descriptor.
     mtd deleteRenderTarget(target: *RenderTarget)
 
-    // Loads an image file into a texture owned by this renderer.
-    mtd addImage(fullName: string)->Texture fail
-
     // Copies an image into a texture owned by this renderer.
     //
     // Returns an invalid texture if the source is invalid or the backend cannot upload it.
@@ -180,4 +177,14 @@ interface IRenderer
 
     // Returns a pooled target to this renderer; `null` is ignored.
     mtd releaseRenderTarget(target: maybe *RenderTarget)
+}
+
+// Loads pixels from an image file and uploads them to a texture owned by `renderer`.
+//
+// File access and decoding errors use `fail`. A backend that cannot upload the decoded
+// pixels returns an invalid texture, as with [[Pixel.IRenderer.addImage]].
+func loadTexture(renderer: IRenderer, fileName: string)->Texture fail
+{
+    let image = try Image.load(fileName)
+    return renderer.addImage(image)
 }

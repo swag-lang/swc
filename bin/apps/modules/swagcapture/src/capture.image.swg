@@ -39,7 +39,7 @@ impl Capture
             return
         }
 
-        .preview = try Image.decode("preview.png", .previewBytes.toSlice())
+        .preview = try Png.decode(.previewBytes.toSlice())
     }
 
     // Renders the capture, or only its selected forms, into an image at `zoom`. Pixel selections

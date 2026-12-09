@@ -699,7 +699,7 @@ internal impl IImageDecoder for Decoder
         var container = #move parseContainer(buffer, options)
         if container.animated
         {
-            var reader = ImageReader.decode("image.webp", buffer, options)
+            var reader = ImageReader.decodeAnimationWith!{Decoder}(buffer, options)
             return reader.read(0)
         }
 

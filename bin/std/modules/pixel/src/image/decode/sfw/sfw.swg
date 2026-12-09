@@ -213,7 +213,7 @@ internal impl IImageDecoder for Decoder
         // Abbreviated SFW scans use the JPEG decoder's standard Huffman tables. If the file
         // supplies tables, the restored DHT segments take their normal precedence.
         let jpeg  = try restoreJpeg(buffer, options.decodePixels)
-        var image = try Image.decode("frame.jpg", jpeg.toSlice(), options)
+        var image = try Jpg.decode(jpeg.toSlice(), options)
         if options.decodePixels
         {
             flipRows(ref image)

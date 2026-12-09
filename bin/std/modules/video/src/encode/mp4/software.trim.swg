@@ -94,7 +94,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
     }
 
     var plan   = try SoftwareTrimPlan.create(sourceFileName, firstFrame, afterLastFrame)
-    var reader = try Reader.open(sourceFileName)
+    var reader = try openReader(sourceFileName)
     defer reader.close()
     if edits.ranges.count and not edits.render
     {

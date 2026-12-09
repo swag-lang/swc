@@ -1936,13 +1936,6 @@ impl RenderOgl
         return true
     }
 
-    // Loads an image file into a texture owned by this renderer.
-    internal mtd addImageImpl(fullName: string)->Texture fail
-    {
-        let image = try Image.load(fullName)
-        return .addImageImpl(ref image)
-    }
-
     // Copies an image into a texture owned by this renderer.
     internal mtd addImageImpl(image: *const Image)->Texture
     {

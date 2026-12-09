@@ -914,6 +914,10 @@ private func previewReduction(stream: *const Stream, preferredSide: u32)->u32 fa
     return reduction
 }
 
+// Decodes owned pixels from a JPEG 2000 file or codestream, enforcing the limits in `options`.
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
+    try Image.decodeWith!{Decoder}(bytes, options)
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => DecoderFormat

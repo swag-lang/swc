@@ -28,7 +28,7 @@ const OpenImageMessage = 1_u32
     // The first image named on the command line opens in the editor, in the running instance
     // when there is one.
     var imageToOpen: string = ""
-    for arg in Env.arguments() where Path.isValidPathName(arg) and Image.canLoad(arg)
+    for arg in Env.arguments() where Path.isValidPathName(arg) and CaptureImages.canLoad(arg)
     {
         imageToOpen = arg
         break
@@ -48,7 +48,7 @@ const OpenImageMessage = 1_u32
     // Settings use a role-based file name so a product rename does not change their identity.
     g_App.setStatePath(Library.getStatePath())
 
-    let appIcon = expect Image.decode(".png", AppIcon)
+    let appIcon = expect Png.decode(AppIcon)
     g_App.setAppIcon(appIcon)
     registerAppStrings(ref g_App.resources)
 

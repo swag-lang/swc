@@ -21,7 +21,7 @@ impl TimedReader
         result.media = media
         if media == .Video
         {
-            result.video   = try Reader.open(path, pictureOnly: true)
+            result.video   = try Video.Mp4.openReader(path, pictureOnly: true)
             result.width   = result.video.width()
             result.height  = result.video.height()
             result.endTime = cast(u64, Math.round(result.video.durationInSeconds() * 1_000_000))

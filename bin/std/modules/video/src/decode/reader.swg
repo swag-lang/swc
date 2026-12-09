@@ -14,6 +14,27 @@ internal struct DecoderDesc
     type:   *const Swag.TypeInfoStruct
 }
 
+// The default catalogue becomes reachable only through extension-based operations.
+#[Swag.Compiler]
+private func builtinDecoderFormat!{T}()->StreamFormat
+{
+    var codec: T
+    return codec.IDecoder.format()
+}
+
+#[Swag.Macro]
+private func builtinDecoder!{T}()->DecoderDesc =>
+{#run builtinDecoderFormat!{T}(), #typeof(T)}
+
+private const BuiltinDecoders = [
+    builtinDecoder!{Y4m.Decoder}(),
+    builtinDecoder!{Avi.Decoder}(),
+    builtinDecoder!{Mp4.Decoder}(),
+    builtinDecoder!{Matroska.Decoder}(),
+    builtinDecoder!{Mjpeg.Decoder}(),
+    builtinDecoder!{H264.AnnexBReader}(),
+    builtinDecoder!{Hevc.AnnexBReader}()]
+
 // Decodes one video format, one frame at a time, from a byte source.
 //
 // A decoder instance is created per [[Video.Reader]] and keeps whatever state its format
@@ -195,6 +216,11 @@ impl Reader
     #[Swag.NoDoc]
     func registerDecoderImplementation(type: *const Swag.TypeInfoStruct, itf: IDecoder)
     {
+        for codec in BuiltinDecoders where codec.type == type
+        {
+            return
+        }
+
         for decoder in decoders where decoder.type == type
         {
             return
@@ -210,7 +236,12 @@ impl Reader
     func decodableFormats()->Array!{StreamFormat}
     {
         var result: #returntype
-        result.reserve(decoders.count)
+        result.reserve(BuiltinDecoders.count + decoders.count)
+        for codec in BuiltinDecoders
+        {
+            result.add(codec.format)
+        }
+
         for decoder in decoders
         {
             result.add(decoder.format)
@@ -225,7 +256,12 @@ impl Reader
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
     internal func findDecoder(fileName: string)->maybe *const DecoderDesc
     {
-        for decoder in decoders where decoder.format.matches(fileName)
+        for ref codec in BuiltinDecoders where codec.format.matches(fileName)
+        {
+            return codec
+        }
+
+        for ref decoder in decoders where decoder.format.matches(fileName)
         {
             return decoder
         }
@@ -631,16 +667,4 @@ impl Reader
         .info.frameCount = .deferred.frameCount()
         .info.frameRate  = .deferred.frameRate()
     }
-}
-
-// Registers the built-in decoders.
-#init
-{
-    Reader.registerDecoder!{Y4m.Decoder}()
-    Reader.registerDecoder!{Avi.Decoder}()
-    Reader.registerDecoder!{Mp4.Decoder}()
-    Reader.registerDecoder!{Matroska.Decoder}()
-    Reader.registerDecoder!{Mjpeg.Decoder}()
-    Reader.registerDecoder!{H264.AnnexBReader}()
-    Reader.registerDecoder!{Hevc.AnnexBReader}()
 }

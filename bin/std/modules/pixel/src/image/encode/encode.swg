@@ -33,7 +33,7 @@ public interface IImageEncoder
 // Read the format directly at compile time. Building an interface table here would
 // also need the codec's methods, which can call back into the registry.
 #[Swag.Compiler]
-private func builtinEncoderFormat!{T}()->ImageFormat
+internal func builtinEncoderFormat!{T}()->ImageFormat
 {
     var codec: T
     return codec.IImageEncoder.format()
@@ -41,7 +41,7 @@ private func builtinEncoderFormat!{T}()->ImageFormat
 
 #[Swag.Macro]
 private func builtinEncoder!{T}()->ImageEncoder =>
-    {#run builtinEncoderFormat!{T}(), #typeof(T)}
+{#run builtinEncoderFormat!{T}(), #typeof(T)}
 
 private const BuiltinEncoders = [
     builtinEncoder!{Bmp.Encoder}(),
@@ -79,8 +79,7 @@ private const BuiltinEncoders = [
     builtinEncoder!{Jp2.Encoder}(),
     builtinEncoder!{Jp2.CodestreamEncoder}(),
     builtinEncoder!{Jxr.Encoder}(),
-    builtinEncoder!{Jxl.Encoder}(),
-]
+    builtinEncoder!{Jxl.Encoder}()]
 
 public impl Image
 {

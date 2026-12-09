@@ -14,6 +14,23 @@ internal struct EncoderDesc
     type:   *const Swag.TypeInfoStruct
 }
 
+// The default catalogue becomes reachable only through extension-based operations.
+#[Swag.Compiler]
+private func builtinEncoderFormat!{T}()->StreamFormat
+{
+    var codec: T
+    return codec.IEncoder.format()
+}
+
+#[Swag.Macro]
+private func builtinEncoder!{T}()->EncoderDesc =>
+{#run builtinEncoderFormat!{T}(), #typeof(T)}
+
+private const BuiltinEncoders = [
+    builtinEncoder!{Y4m.Encoder}(),
+    builtinEncoder!{Avi.Encoder}(),
+    builtinEncoder!{Mp4.Encoder}()]
+
 // Encodes one video format, one frame at a time, into a byte sink.
 //
 // An encoder instance is created per [[Video.Writer]] and keeps whatever state its format
@@ -97,6 +114,11 @@ impl Writer
     #[Swag.NoDoc]
     func registerEncoderImplementation(type: *const Swag.TypeInfoStruct, itf: IEncoder)
     {
+        for codec in BuiltinEncoders where codec.type == type
+        {
+            return
+        }
+
         for encoder in encoders where encoder.type == type
         {
             return
@@ -112,7 +134,12 @@ impl Writer
     func encodableFormats()->Array!{StreamFormat}
     {
         var result: #returntype
-        result.reserve(encoders.count)
+        result.reserve(BuiltinEncoders.count + encoders.count)
+        for codec in BuiltinEncoders
+        {
+            result.add(codec.format)
+        }
+
         for encoder in encoders
         {
             result.add(encoder.format)
@@ -127,7 +154,12 @@ impl Writer
     // Returns the registered encoder claiming `fileName`, or `null` when none does.
     internal func findEncoder(fileName: string)->maybe *const EncoderDesc
     {
-        for encoder in encoders where encoder.format.matches(fileName)
+        for ref codec in BuiltinEncoders where codec.format.matches(fileName)
+        {
+            return codec
+        }
+
+        for ref encoder in encoders where encoder.format.matches(fileName)
         {
             return encoder
         }
@@ -344,12 +376,4 @@ impl Writer
         .encoder     = null
         .encoderType = null
     }
-}
-
-// Registers the built-in encoders.
-#init
-{
-    Writer.registerEncoder!{Y4m.Encoder}()
-    Writer.registerEncoder!{Avi.Encoder}()
-    Writer.registerEncoder!{Mp4.Encoder}()
 }

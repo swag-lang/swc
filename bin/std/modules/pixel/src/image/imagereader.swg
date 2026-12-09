@@ -128,6 +128,8 @@ public struct ImageReader
     decoder:              maybe *void
     decoderType:          maybe *const TypeInfoStruct
     decoderAllocator:     maybe IAllocator
+    single:               maybe IImageDecoder
+    multiple:             maybe IImageSetDecoder
     options:              DecodeOptions
     canvas:               Image
     previous:             Array!{u8}
@@ -500,25 +502,55 @@ public impl ImageReader
         return result
     }
 
-    internal mtd indexImages(decoderType: *const TypeInfoStruct, options: DecodeOptions) fail
+    internal func decodeAnimationWith!{T}(bytes: [..] const u8, options: DecodeOptions)->ImageReader fail
+    {
+        if options.maxInputBytes and bytes.count > options.maxInputBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
+        }
+
+        var result: #returntype
+        result.bytes.add(bytes)
+        let decoder = result.createDecoder(#typeof(T), options)
+        result.multiple = cast(*T, decoder)
+        try result.indexImages()
+        return result
+    }
+
+    private mtd createDecoder(decoderType: *const TypeInfoStruct, options: DecodeOptions)->*void
     {
         .options          = options
         .decoderType      = decoderType
         .decoderAllocator = Swag.getContext().allocator
         .decoder          = Memory.new(decoderType, .decoderAllocator)
-        let bytes    = .encoded()
-        let multiple = Swag.makeInterface(.decoder, decoderType, IImageSetDecoder)
-        if multiple
+        return .decoder
+    }
+
+    internal mtd indexImages(decoderType: *const TypeInfoStruct, options: DecodeOptions) fail
+    {
+        let decoder = .createDecoder(decoderType, options)
+        .multiple = Swag.makeInterface(decoder, decoderType, IImageSetDecoder)
+        if not .multiple
         {
-            .info = try multiple.open(bytes, options)
+            .single = unwrap Swag.makeInterface(decoder, decoderType, IImageDecoder)
+        }
+
+        try .indexImages()
+    }
+
+    private mtd indexImages() fail
+    {
+        let bytes = .encoded()
+        if .multiple
+        {
+            .info = try .multiple.open(bytes, .options)
         }
         else
         {
-            let single       = unwrap Swag.makeInterface(.decoder, decoderType, IImageDecoder)
-            var probeOptions = options
+            var probeOptions = .options
             probeOptions.decodePixels   = false
             probeOptions.decodeMetadata = false
-            let probe = try single.decode(bytes, probeOptions)
+            let probe = try (unwrap .single).decode(bytes, probeOptions)
             .info.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
         }
 
@@ -651,10 +683,10 @@ public impl ImageReader
             fail InvalidFormatError{"image index is outside the open container"}
         }
 
-        let multiple = Swag.makeInterface(.decoder, unwrap .decoderType, IImageSetDecoder)
+        let multiple = .multiple
         if not multiple
         {
-            let single = unwrap Swag.makeInterface(.decoder, .decoderType, IImageDecoder)
+            let single = unwrap .single
             let image  = try single.decode(.encoded(), .options)
             try .validateDecodedFrame(.info.frames[index], image)
             return image

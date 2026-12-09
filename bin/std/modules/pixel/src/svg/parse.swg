@@ -551,11 +551,14 @@ private struct ClipPlacement
     shareable:  bool
 }
 
+private alias RasterLoader = func(*Parser, string)->u64 fail
+
 private struct Parser
 {
-    text:    string     // Whole document.
-    pos:     u64        // Read position.
-    drawing: *Drawing
+    rasterLoader: maybe RasterLoader
+    text:         string     // Whole document.
+    pos:          u64        // Read position.
+    drawing:      *Drawing
 
     // Shapes defined inside `defs`, by id, instantiated by `use` elements. The
     // ranges index the drawing's shape array: defs shapes are parsed in place and
@@ -4425,9 +4428,14 @@ private impl Parser
             return
         }
 
+        if not .rasterLoader
+        {
+            fail Swag.SystemError{"raster images are not allowed in a vector SVG"}
+        }
+
         let index = .drawing.images.count
         let item  = .drawing.images.emplaceInitAddress()
-        item.rasterIndex = try .loadRaster(href.value)
+        item.rasterIndex = try .rasterLoader(me, href.value)
 
         // The rectangle stays in user units and carries its transform, so a mirrored or turned
         // picture is painted through the same matrix as its siblings instead of being
@@ -6463,12 +6471,22 @@ impl Drawing
     //
     // `options` confines external image references and selects the typefaces for text;
     // see [[Pixel.Svg.ParseOptions]]. Unknown elements and attributes are ignored.
-    func parse(text: string, options: ParseOptions = {})->Drawing fail
+    func parse(text: string, options: ParseOptions = {})->Drawing fail =>
+        try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadRaster(href))
+
+    // Parses an SVG document that contains vector shapes and text only.
+    //
+    // Uses the same geometry and paint rules as [[Pixel.Svg.Drawing.parse]]. A visible raster
+    // image reference fails without loading it. Use this for vector assets such as icon sheets.
+    func parseVector(text: string, options: ParseOptions = {})->Drawing fail =>
+        try parseDrawing(text, options, null)
+
+    private func parseDrawing(text: string, options: ParseOptions, rasterLoader: maybe RasterLoader)->Drawing fail
     {
         var result: #returntype
         result.preferScanFills = options.preferScanFills
 
-        var parser = Parser{text: text, drawing: ref result, options: options}
+        var parser = Parser{text: text, drawing: ref result, options: options, rasterLoader: rasterLoader}
 
         var root: GroupState
         try parser.parseContent(root)

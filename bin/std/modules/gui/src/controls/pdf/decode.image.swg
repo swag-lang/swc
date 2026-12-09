@@ -2835,7 +2835,7 @@ private func readJpxImage(parser: *PdfParser, nodeId: u32, cmyk = false, sampled
         }
     }
 
-    var image = #move try Image.decode(".jp2", raw, {decodeMetadata: false})
+    var image = #move try Jp2.decode(raw, {decodeMetadata: false})
     if width != image.width or height != image.height
     {
         fail InvalidFormatError{"PDF JPEG 2000 image and codestream dimensions disagree"}
@@ -2911,7 +2911,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     {
         var owned: Array!{u8}
         let raw     = try jpegStreamBytes(parser, nodeId, ref owned)
-        var decoded = #move try Image.decode(".jpg", raw, {keepJpegGrayscale: true})
+        var decoded = #move try Jpg.decode(raw, {keepJpegGrayscale: true})
         result.width  = decoded.width
         result.height = decoded.height
         if decoded.pixelFormat == .Gray8
@@ -4470,7 +4470,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         }
         else
         {
-            decoded = #move try Image.decode(".jpg", raw, options)
+            decoded = #move try Jpg.decode(raw, options)
             if (keyComponents == 1 and decoded.pixelFormat == .Gray8) or
                (keyComponents == 3 and matchesJpegFrame(raw, decoded.width, decoded.height, 3))
             {

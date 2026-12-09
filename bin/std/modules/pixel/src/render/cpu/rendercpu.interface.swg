@@ -85,8 +85,6 @@ impl IRenderer for RenderCpu
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
 
-    mtd impl addImage(fullName: string)->Texture fail => try .addImageImpl(fullName)
-
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)

@@ -1940,13 +1940,36 @@ struct Decoder
         payload:               Array!{u8}
         nextIndex:             u64
         isCoded:               bool
-        video:                 PictureStream
+        video:                 CodedPictures
         soundTracks:           Array!{SoundFile}
         presentationTimes:     Array!{s64}
         editedPictureRanks:    Array!{u32}
         presentationTimescale: u32
         presentationEndTime:   s64
     }
+}
+
+// Opens an ISO Base Media File Format stream directly, independent of the filename extension.
+//
+// The returned [[Video.Reader]] owns the file. File access, malformed data, and unsupported codecs report `fail`.
+public func openReader(fileName: string, pictureOnly = false)->Reader fail
+{
+    var result: Reader
+    result.source = try ByteSource.openFile(fileName, .ReadWrite)
+
+    let decoder = Memory.new!{Decoder}()
+    result.decoder       = decoder
+    result.decoderType   = #typeof(Decoder)
+    result.format        = (result.decoder).format()
+    result.planarDecoder = decoder
+    result.timedDecoder  = decoder
+    if not pictureOnly
+    {
+        result.audioDecoder = decoder
+    }
+
+    result.info = try (result.decoder).open(ref result.source)
+    return result
 }
 
 impl IDecoder for Decoder
@@ -2231,7 +2254,7 @@ impl IDecoder for Decoder
             }
 
             .isCoded = true
-            try .video.open(layout.track.isHevc ? PictureHevc : PictureAvc, layout.track.videoConfig.toSlice(), samples.toSlice(), Video.storedNothing())
+            try .video.open(layout.track.isHevc, layout.track.videoConfig.toSlice(), #move samples)
             .info.width  = .video.width()
             .info.height = .video.height()
             let display = .video.displaySize(.info.width, .info.height, layout.track.pixelAspectWidth, layout.track.pixelAspectHeight)

@@ -58,7 +58,7 @@ impl CaptureMonitorGlyph
 
         svg += "</svg>"
 
-        expect .atlas.setup(svg.toString())
+        expect .atlas.setupVector(svg.toString())
         .icons.setup(renderer, ref .atlas)
     }
 

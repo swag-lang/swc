@@ -116,7 +116,8 @@ struct DragData
         readonly text: String
     }
 
-    imageBytes:   Array!{u8}      // Encoded image bytes, as offered or as encoded on demand.
+    imageBytes:   Array!{u8}     // Encoded image bytes, as offered or as encoded on demand.
+    imageDecoder: maybe func(string, [..] const u8)->Pixel.Image fail
     imageName:    String          // File name whose extension selects the decoder.
     imageValue:   Pixel.Image     // Picture handed in, or the result of the one decode.
     imageDecoded: bool            // Whether the decode was already attempted.
@@ -161,9 +162,9 @@ impl DragData
         if not .imageDecoded
         {
             .imageDecoded = true
-            if not .imageBytes.isEmpty()
+            if .imageDecoder and not .imageBytes.isEmpty()
             {
-                .imageValue = catch Pixel.Image.decode(.imageName.toString(), .imageBytes.toSlice(), {}) orelse {}
+                .imageValue = catch .imageDecoder(.imageName.toString(), .imageBytes.toSlice()) orelse {}
             }
         }
 
@@ -228,8 +229,14 @@ impl DragData
     // or `"drag.bmp"` for a device-independent bitmap. Nothing is decoded here.
     mtd setImage(name: string, bytes: [..] const u8)
     {
+        .setImage(name, bytes, func(fileName: string, input: [..] const u8)->Pixel.Image fail => try Pixel.Image.decode(fileName, input))
+    }
+
+    internal mtd setImage(name: string, bytes: [..] const u8, decoder: func(string, [..] const u8)->Pixel.Image fail)
+    {
         .imageBytes.clear()
         .imageBytes.add(bytes)
+        .imageDecoder = decoder
         .imageName    = name
         .imageDecoded = false
         .imageEncoded = true
@@ -244,6 +251,7 @@ impl DragData
     mtd setImage(image: Pixel.Image)
     {
         .imageBytes.clear()
+        .imageDecoder = null
         .imageName    = "drag.png"
         .imageDecoded = true
         .imageEncoded = false

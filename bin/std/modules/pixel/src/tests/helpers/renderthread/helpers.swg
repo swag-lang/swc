@@ -10,6 +10,7 @@ struct PresentProbe
     entered, allow: Sync.Event
     workerId:       u64
     presented:      u32
+    rejectContext:  bool
 }
 
 impl IRenderer for PresentProbe
@@ -20,6 +21,11 @@ impl IRenderer for PresentProbe
     {
         Swag.require(renderHandle == null, "CPU renderer contexts do not use a platform drawable")
         Swag.require(width > 0 and height > 0, "renderer context dimensions must be positive")
+        if .rejectContext
+        {
+            fail Errors.InvalidFormatError{Errors.mkString("backend rejected the context")}
+        }
+
         .workerId = Env.Process.currentThreadId()
         return RenderContext{renderHandle, null, width, height}
     }
@@ -97,8 +103,6 @@ impl IRenderer for PresentProbe
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .cpu.addImageImpl(view)
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .cpu.updatePlanarImpl(texture, view)
-
-    mtd impl addImage(fullName: string)->Texture fail => try .cpu.addImageImpl(fullName)
 
     mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(ref image)
 

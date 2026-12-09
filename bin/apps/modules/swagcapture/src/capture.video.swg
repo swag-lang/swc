@@ -170,7 +170,7 @@ impl Capture
             }
         }
 
-        var input = try Reader.open(source)
+        var input = try Video.Mp4.openReader(source)
         defer input.close()
         var audioConfigs: Array!{Mp4.SoftwareAudioConfig}
         for index in cast(u64, input.audioTrackCount())

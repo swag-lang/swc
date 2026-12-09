@@ -9343,7 +9343,6 @@ swc test -w path/to/workspace -m messages</span></div>
 <tbody>
 <tr><td>'Safety(what: SafetyWhat, value: bool)'</td><td>Enable or disable runtime guards</td></tr>
 <tr><td>'Sanity(what: SafetyWhat, value: bool)'</td><td>Enable or disable static proven-fault checks</td></tr>
-<tr><td>'Proven(what: SafetyWhat)'</td><td>Require the named runtime checks to be proven away in a function, a scope or a file</td></tr>
 <tr><td>'Warning(what: string, level: WarningLevel)'</td><td>Disable, restore, or promote named warnings</td></tr>
 <tr><td>'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)'</td><td>Describe pointer escape, payload borrowing, and invalidation behavior</td></tr>
 </tbody>
@@ -9993,10 +9992,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(type.structName == <span class="SStr">"ReflectedPoint"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(type.sizeof == <span class="SItr">#sizeof</span>(<span class="SCst">ReflectedPoint</span>))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields.count == <span class="SNum">2</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">0</span>].name == <span class="SStr">"x"</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">0</span>].pointedType == <span class="STpe">s32</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">0</span>].<span class="SFct">name</span>() == <span class="SStr">"x"</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">0</span>].<span class="SFct">pointedType</span>() == <span class="STpe">s32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">0</span>].offset == <span class="SItr">#offsetof</span>(<span class="SCst">ReflectedPoint</span>.x))
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">1</span>].name == <span class="SStr">"y"</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">1</span>].<span class="SFct">name</span>() == <span class="SStr">"y"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(fields[<span class="SNum">1</span>].offset == <span class="SItr">#offsetof</span>(<span class="SCst">ReflectedPoint</span>.y))
 
     <span class="SKwd">let</span> methods = <span class="SKwd">unwrap</span> type.methods
@@ -10020,7 +10019,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">2</span>].name == <span class="SStr">"Done"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].pointedType == <span class="SCst">ReflectedState</span>)
 }</span></div>
-<p>Reflection describes declarations; it does not bypass visibility, constness, or ownership. When writing a generic serializer or editor, check the descriptor with an <span class="code-inline">is</span> pattern, check nullable descriptor slices, and derive field addresses from a live instance plus <span class="code-inline">TypeValue.offset</span>.</p>
+<p>Reflection describes declarations; it does not bypass visibility, constness, or ownership. When writing a generic serializer or editor, check the descriptor with an <span class="code-inline">is</span> pattern, check nullable descriptor slices, and derive field addresses from a live instance plus <span class="code-inline">TypeField.offset</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">reflectedFieldCount</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">u64</span>
 {
     <span class="SLgc">if</span> type <span class="SLgc">is</span> <span class="SNsp">Swag</span>.<span class="SCst">TypeInfoStruct</span> <span class="SLgc">as</span> info
@@ -10792,45 +10791,6 @@ swc test -w path/to/workspace -m messages</span></div>
     a = <span class="SCst">Item</span>{x: <span class="SNum">2</span>}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a.x == <span class="SNum">2</span>)     <span class="SCmt">// Reassigning makes it readable again</span>
 }</span></div>
-<h3 id="_013_003_sanity_swg_Requiring_a_Proof">Requiring a Proof</h3>
-<p>A runtime guard that the compiler cannot prove away is checked in <span class="code-inline">devmode</span> and simply absent in <span class="code-inline">release</span>. <span class="code-inline">#[Swag.Proven]</span> removes that difference for one function: the named <span class="code-inline">SafetyWhat</span> checks are turned on for it in every build configuration, and the function is <b>rejected</b> when one of them is still in its generated code. A function that compiles carries no guard of those classes, and pays nothing for them.</p>
-<p>A check disappears when the program makes it unnecessary: a counter that stays inside a fixed array, or a test written before the operation.</p>
-<p>Written after <span class="code-inline">#global</span>, or on a namespace, an <span class="code-inline">impl</span> or a struct, the attribute applies to every function the file or the scope declares, so a file can require a class proven throughout. Turning that class off with <span class="code-inline">#[Swag.Safety]</span> inside the scope is an error, as it is inside one function.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Proven(.BoundCheck)]</span>
-<span class="SKwd">func</span> <span class="SFct">sanityProvenSum</span>(values: [<span class="SNum">4</span>] <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
-{
-    <span class="SKwd">var</span> total = <span class="SNum">0</span>
-    <span class="SLgc">for</span> i <span class="SLgc">in</span> <span class="SNum">4</span>
-    {
-        total += values[i]     <span class="SCmt">// 'i' is in range by construction</span>
-    }
-
-    <span class="SLgc">return</span> total
-}
-
-<span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Proven(.BoundCheck)]</span>
-<span class="SKwd">func</span> <span class="SFct">sanityProvenRead</span>(values: [..] <span class="SKwd">const</span> <span class="STpe">s32</span>, index: <span class="STpe">u64</span>)-&gt;<span class="STpe">s32</span>
-{
-    <span class="SLgc">if</span> index &gt;= values.count
-    {
-        <span class="SLgc">return</span> <span class="SNum">0</span>
-    }
-
-    <span class="SCmt">// return values[index + 1]  // Uncomment: error, cannot prove the 'bound-check' check</span>
-    <span class="SLgc">return</span> values[index]     <span class="SCmt">// The test above decides this one</span>
-}
-
-<span class="SFct">#test</span>
-{
-    <span class="SKwd">let</span> values = [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>]
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sanityProvenSum</span>(values) == <span class="SNum">10</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sanityProvenRead</span>(values, <span class="SNum">1</span>) == <span class="SNum">2</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sanityProvenRead</span>(values, <span class="SNum">7</span>) == <span class="SNum">0</span>)
-}</span></div>
-<div class="blockquote blockquote-note">
-<div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
-<p>The requirement covers the code generated for the function itself, inlined calls included. A function it calls without inlining states its own requirement. To make the verdict the same in every configuration, a proven function is always compiled with full optimization. A '#[Swag.Safety(what, false)]' that turns a proven class off inside the function, or on it, is an error: the check would vanish without a proof.</p>
-</div>
 <h3 id="_013_003_sanity_swg_Opting_Out">Opting Out</h3>
 <p>Like safety, sanity can be disabled per scope with the attribute. Disabling <span class="code-inline">.Lifecycle</span> turns off the analyses above that prove a lifetime fault — the use-after-free, double-free and use-after-move proofs. It does <b>not</b> reach the borrow rules: those are language rules and stay on.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> sanityOptedOutValue: <span class="STpe">s32</span>
@@ -12088,7 +12048,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1188</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1189</div>
 </footer>
 </section>
 </main>
@@ -13019,7 +12979,6 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Use After Free and Double Free|_013_003_sanity_swg_Use_After_Free_and_Double_Free|",
 "h|Allocation Leaks|_013_003_sanity_swg_Allocation_Leaks|",
 "h|Use of Moved-From Values|_013_003_sanity_swg_Use_of_Moved-From_Values|",
-"h|Requiring a Proof|_013_003_sanity_swg_Requiring_a_Proof|",
 "h|Opting Out|_013_003_sanity_swg_Opting_Out|",
 "h|The #sanity Intrinsic|_013_003_sanity_swg_The___sanity__Intrinsic|",
 "h|Borrowing|_013_004_borrowing_swg|",

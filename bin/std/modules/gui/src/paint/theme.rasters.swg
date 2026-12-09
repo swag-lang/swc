@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global internal
 
 using Pixel

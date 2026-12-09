@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core, Pixel
 
 // Hosts layout, painting, and keyboard navigation for property rows.

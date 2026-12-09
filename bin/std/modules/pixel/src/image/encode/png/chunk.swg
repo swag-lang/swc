@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: PNG-style chunk framing shared by PNG, MNG, and JNG.
 //! Role: Writes a big-endian size, chunk type and payload, and the CRC over the type and payload.
 

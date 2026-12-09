@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: CELT normative tables.
 //! Supported: The band layout, bit-allocation matrix, pulse cache, energy probability models, window, and the small decision tables the CELT decoder reads.
 //! Not supported: Nothing else of the format lives here.

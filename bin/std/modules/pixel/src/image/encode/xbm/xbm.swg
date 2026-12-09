@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: X BitMap (XBM) source encoder.
 //! Supported: Monochrome output thresholded from Gray8 pixels.
 //! Role: Writes LSB-first, byte-padded rows as an X11 C initializer.

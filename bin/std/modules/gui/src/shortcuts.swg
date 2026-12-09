@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core
 
 // A missing record uses the registered bindings. A record with no key disables them.

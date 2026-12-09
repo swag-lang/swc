@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: Calibrated Epson R-D1 Bayer previews.
 //! Role: Develops a half-resolution preview when the ERF contains no usable rendered image.
 

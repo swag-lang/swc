@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global namespace RealVideo
 #global internal
 

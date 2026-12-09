@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Swag, Core
 
 // Contains the active size and scaled face metrics.

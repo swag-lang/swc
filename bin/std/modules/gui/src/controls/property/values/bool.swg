@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 internal impl Properties
 {
     mtd refreshBool(item: *PropertiesItem)

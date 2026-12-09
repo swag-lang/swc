@@ -340,14 +340,11 @@ is the current scorecard.
   covered by `ModuleApi_InlineBodyExportContract`. A file inherits the guards of what it inlines,
   so a file calling an unproven function of another file fails with an error located in that
   other file; the adoption script maps the error back through the function name.
-- Other modules: `audio`, `net`, `truetype`, `screen`, `video`, `pixel` and `gui` follow the same rule,
-  `.BoundCheck | .Overflow` where both hold in `devmode`, `release` and `release-safe`, `.BoundCheck`
-  where only that does, nothing otherwise; the `test` command compiles the sources of a module
-  once more, so each module's tests were run in `release` as well (`video` needed seventeen files
-  downgraded after its first run). Generic files stay out because their instances are judged in
-  the module that instantiates them. Windows validation of these
-  headers is pending: the Windows builds of `std/core` needed thirteen of the Linux-proven headers
-  trimmed, so expect the same there.
+- Other modules: `audio`, `net`, `truetype`, `screen`, `video`, `pixel` and `gui` were given the same
+  header (215 files, `.BoundCheck | .Overflow` or `.BoundCheck`) on branch
+  `ccr-145082e0-0olhk1`, validated on Linux in `devmode`, `release`, `release-safe` and each module's
+  tests. It is not on `master`: the Windows builds of `std/core` needed thirteen of the Linux-proven
+  headers trimmed, so the branch needs the same Windows pass before it merges.
   `crypto/hmacsha3.swg` is left out too: in `devmode` the guards of the `sha3.swg` code it inlines
   count against it.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid

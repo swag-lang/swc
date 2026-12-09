@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: YUV4MPEG2 (Y4M) encoder options.
 //! Supported: Progressive 8-bit limited-range 4:1:1, 4:2:0, 4:2:2, and 4:4:4 chroma output.
 //! Not supported: Monochrome, interlaced, or full-range output.

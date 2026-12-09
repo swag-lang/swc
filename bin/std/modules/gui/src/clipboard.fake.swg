@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global namespace Clipboard
 
 using Core, Pixel

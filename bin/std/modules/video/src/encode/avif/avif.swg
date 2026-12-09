@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: AVIF still image with a single native AV1 palette key frame.
 //! Role: Adapts the fixed SDR palette encoder to Pixel's image encoder registry.
 #global namespace Avif

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
 //! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
 //! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.

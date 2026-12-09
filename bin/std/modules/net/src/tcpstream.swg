@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 #global public
 
 // Owns a blocking TCP connection; it cannot be copied.

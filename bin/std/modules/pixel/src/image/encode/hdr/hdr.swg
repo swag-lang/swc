@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: Radiance RGBE HDR encoder.
 //! Supported: GrayF32 and RGBF32, written as raw or planar RLE RGBE scanlines.
 //! Not supported: Alpha, negative values, non-finite samples, and dimensions above 32767.

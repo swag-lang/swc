@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Core
 
 // Shared file-catalog fallback policy. Native adapters supply only a snapshot and preferred names.

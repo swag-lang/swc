@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 using Pixel
 
 // Renders a callback into an owned offscreen image through the GUI renderer.

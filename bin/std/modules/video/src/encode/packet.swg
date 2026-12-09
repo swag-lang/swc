@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: Encoded media packet contract.
 //! Supported: Borrowed packet payloads, decode and presentation times, duration, and sync points.
 //! Role: This file carries encoded samples from a codec to a container writer.

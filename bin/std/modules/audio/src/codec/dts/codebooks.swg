@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: DTS Coherent Acoustics Core ADPCM prediction codebook.
 //! Supported: Every 12-bit predictor address and its four signed Q13 coefficients.
 //! Not supported: High-frequency VQ and extension-substream codebooks.

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Core
 
 // Converts a gain in decibels to a linear amplitude ratio.

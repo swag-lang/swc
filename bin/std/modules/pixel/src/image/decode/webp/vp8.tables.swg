@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: WebP still-image decoder component.
 //! Supported: RIFF WebP containing lossy VP8 or lossless VP8L still images, including supported alpha chunks.
 //! Not supported: Animated WebP and unsupported alpha preprocessing or compression methods.

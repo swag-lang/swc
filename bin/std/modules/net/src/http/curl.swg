@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global if #os == Swag.TargetOs.Linux
 #global internal
 #global namespace Curl

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global export
 
 // Identifies which Internet Protocol address family an address uses.

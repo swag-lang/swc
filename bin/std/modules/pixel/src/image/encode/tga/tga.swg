@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 //! Format: Truevision TGA encoder component.
 //! Supported: Raw or RLE grayscale 8-bit and true-color 24- and 32-bit output from 8-bit images.
 //! Not supported: Mapped, color-corrected, and non-true-color output.

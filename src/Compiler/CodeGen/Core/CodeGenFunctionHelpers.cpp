@@ -1182,7 +1182,7 @@ Result CodeGenFunctionHelpers::emitTypeDefaultValue(CodeGen& codeGen, const Type
 Result CodeGenFunctionHelpers::emitMovedFromDefaultValue(CodeGen& codeGen, TypeRef typeRef, MicroReg dstAddressReg)
 {
     const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
-    SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, dstAddressReg, type.sizeOf(codeGen.ctx())));
+    SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, dstAddressReg, type.sizeOf(codeGen.ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::DefaultFill)));
 
     if (!type.isStruct() || !type.payloadSymStruct().isDynamic())
         return emitImplicitDefaultValue(codeGen, type, dstAddressReg);

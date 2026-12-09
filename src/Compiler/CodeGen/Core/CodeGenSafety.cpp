@@ -908,6 +908,66 @@ MicroGuardReport::BorrowValueKind CodeGenSafety::borrowValueKind(CodeGen& codeGe
     return MicroGuardReport::BorrowValueKind::Struct;
 }
 
+uint8_t CodeGenSafety::borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef targetRef)
+{
+    using Kind = MicroGuardReport::BorrowWriteKind;
+
+    bool throughPointer = false;
+    for (uint32_t depth = 0; depth < 64; ++depth)
+    {
+        targetRef = stripParens(codeGen, targetRef);
+        if (targetRef.isInvalid())
+            break;
+
+        const AstNode& node = codeGen.node(targetRef);
+        const auto     typeOf = [&](AstNodeRef ref) -> const TypeInfo* {
+            const TypeRef typeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+            return typeRef.isValid() ? &codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef) : nullptr;
+        };
+        const auto reachesThroughPointer = [&](const TypeInfo* type) { return type && (type->isPointerOrReference() || type->isSlice() || type->isString()); };
+
+        if (const auto* member = node.safeCast<AstMemberAccessExpr>())
+        {
+            throughPointer |= reachesThroughPointer(typeOf(member->nodeLeftRef));
+            targetRef = member->nodeLeftRef;
+            continue;
+        }
+        if (const auto* index = node.safeCast<AstIndexExpr>())
+        {
+            throughPointer |= reachesThroughPointer(typeOf(index->nodeExprRef));
+            targetRef = index->nodeExprRef;
+            continue;
+        }
+        if (const auto* unary = node.safeCast<AstUnaryExpr>())
+        {
+            throughPointer = true;
+            targetRef      = unary->nodeExprRef;
+            continue;
+        }
+        if (node.is(AstNodeId::AutoMemberAccessExpr))
+            return MicroGuardReport::borrowWriteClass(Kind::ParamPointer);
+
+        if (!node.is(AstNodeId::Identifier))
+            break;
+
+        const Symbol* symbol = codeGen.viewSymbol(targetRef).sym();
+        const auto*   symVar = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+        if (!symVar)
+            break;
+        if (symVar->hasGlobalStorage())
+            return MicroGuardReport::borrowWriteClass(Kind::Global);
+
+        const bool pointerLike = reachesThroughPointer(&codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), symVar->typeRef()));
+        if (symVar->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+            return MicroGuardReport::borrowWriteClass(throughPointer || pointerLike ? Kind::ParamPointer : Kind::Frame);
+        if (symVar->hasExtraFlag(SymbolVariableFlagsE::FunctionLocal))
+            return MicroGuardReport::borrowWriteClass(throughPointer || pointerLike ? Kind::LocalPointer : Kind::Frame);
+        break;
+    }
+
+    return MicroGuardReport::borrowWriteClass(Kind::Other);
+}
+
 bool CodeGenSafety::isBorrowedValueType(CodeGen& codeGen, TypeRef typeRef)
 {
     const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
@@ -1060,7 +1120,7 @@ Result CodeGenSafety::emitValueBorrowEnd(CodeGen& codeGen, uint32_t recordOffset
     return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave, args, false);
 }
 
-Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size)
+Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size, uint8_t refinedClass)
 {
     if (!hasValueBorrowSafety(codeGen))
         return Result::Continue;
@@ -1077,17 +1137,17 @@ Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, M
     // Only borrows opened by this function can cover its frame: caller storage
     // predates it and callee borrows end before return. With none open, the backend
     // can discard checks for writes it proves target this frame.
-    return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite, args, true, !codeGen.hasOpenLocalValueBorrow(), cacheReg, MicroGuardReport::K_BORROW_WRITE_CLASS);
+    return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite, args, true, !codeGen.hasOpenLocalValueBorrow(), cacheReg, refinedClass);
 }
 
-Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size)
+Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size, uint8_t refinedClass)
 {
     if (!size || !hasValueBorrowSafety(codeGen))
         return Result::Continue;
 
     const MicroReg count = codeGen.nextVirtualIntRegister();
     codeGen.builder().emitLoadRegImm(count, ApInt(size, 64), MicroOpBits::B64);
-    return emitValueBorrowWrite(codeGen, address, count);
+    return emitValueBorrowWrite(codeGen, address, count, refinedClass);
 }
 
 bool CodeGenSafety::hasMathRuntimeSafety(const CodeGen& codeGen)
@@ -1111,12 +1171,12 @@ bool CodeGenSafety::hasLifecycleSanity(const CodeGen& codeGen)
     return (mask & static_cast<uint16_t>(Runtime::SafetyWhat::Lifecycle)) != 0;
 }
 
-Result CodeGenSafety::emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize)
+Result CodeGenSafety::emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize, uint8_t refinedClass)
 {
     if (!elementSize || !hasValueBorrowSafety(codeGen))
         return Result::Continue;
     if (elementSize == 1)
-        return emitValueBorrowWrite(codeGen, address, count);
+        return emitValueBorrowWrite(codeGen, address, count, refinedClass);
 
     auto&               builder  = codeGen.builder();
     const MicroReg      bytes    = codeGen.nextVirtualIntRegister();
@@ -1134,7 +1194,7 @@ Result CodeGenSafety::emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg ad
     builder.emitOpBinaryRegImm(bytes, ApInt(elementSize, 64), MicroOp::MultiplySigned, MicroOpBits::B64);
 
     builder.placeLabel(ready);
-    return emitValueBorrowWrite(codeGen, address, bytes);
+    return emitValueBorrowWrite(codeGen, address, bytes, refinedClass);
 }
 
 bool CodeGenSafety::hasLifecycleInvalidate(const CodeGen& codeGen)
@@ -1190,7 +1250,7 @@ Result CodeGenSafety::emitLifecycleInvalidate(CodeGen& codeGen, const MicroReg a
     const TypeInfo& type        = codeGen.typeMgr().get(typeRef);
     const uint64_t  sizeInBytes = type.sizeOf(codeGen.ctx());
 
-    SWC_RESULT(emitValueBorrowWrite(codeGen, addrReg, sizeInBytes));
+    SWC_RESULT(emitValueBorrowWrite(codeGen, addrReg, sizeInBytes, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle)));
 
     // Runtime poisoning follows Swag.Safety(.Lifecycle).
     if (hasLifecycleRuntimeSafety(codeGen))

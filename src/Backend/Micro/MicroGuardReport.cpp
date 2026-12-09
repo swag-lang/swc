@@ -35,14 +35,23 @@ namespace
     };
 
     // Indexed by refined class minus 'K_BORROW_WRITE_CLASS'.
-    constexpr std::array<std::string_view, 7> K_BORROW_DETAIL_NAMES = {
-        "value-borrow/write",
+    constexpr std::array<std::string_view, 16> K_BORROW_DETAIL_NAMES = {
+        "value-borrow/write-unclassified",
         "value-borrow/call-struct",
         "value-borrow/call-string-slice",
         "value-borrow/call-descriptor",
         "value-borrow/entry-struct",
         "value-borrow/entry-string-slice",
         "value-borrow/entry-descriptor",
+        "value-borrow/write-param-pointer",
+        "value-borrow/write-local-pointer",
+        "value-borrow/write-global",
+        "value-borrow/write-frame",
+        "value-borrow/write-other",
+        "value-borrow/write-lifecycle",
+        "value-borrow/write-return-storage",
+        "value-borrow/write-intrinsic",
+        "value-borrow/write-default-fill",
     };
 }
 
@@ -54,7 +63,7 @@ std::string_view MicroGuardReport::className(const uint8_t guardClass)
 
 void MicroGuardReport::collect(const TaskContext& ctx, const MicroBuilder& builder)
 {
-    std::vector<std::pair<MicroGuardSite, uint8_t>> found;
+    std::vector<std::pair<MicroGuardSite, uint16_t>> found;
     for (const MicroInstr& inst : builder.instructions().view())
     {
         if (!inst.guardClass || !inst.debugSourceInfo.isValid())
@@ -65,10 +74,10 @@ void MicroGuardReport::collect(const TaskContext& ctx, const MicroBuilder& build
         const SourceFile*     file    = srcView.file();
         const SourceCodeRange range   = srcView.tokenCodeRange(ctx, codeRef.tokRef);
         uint8_t guardClassOfSite = inst.guardClass;
-        uint8_t details          = 0;
+        uint16_t details         = 0;
         if (guardClassOfSite >= K_BORROW_WRITE_CLASS)
         {
-            details          = static_cast<uint8_t>(1u << (guardClassOfSite - K_BORROW_WRITE_CLASS));
+            details          = static_cast<uint16_t>(1u << (guardClassOfSite - K_BORROW_WRITE_CLASS));
             guardClassOfSite = guardClass(Runtime::SafetyWhat::ValueBorrow);
         }
         found.push_back({{.path = file ? file->formattedFileName() : Utf8{}, .line = range.line, .column = range.column, .columnEnd = range.column + range.len, .guardClass = guardClassOfSite}, details});
@@ -122,7 +131,7 @@ uint64_t MicroGuardReport::sites(const Runtime::SafetyWhat what) const
 uint64_t MicroGuardReport::borrowSites(const uint8_t refinedClass) const
 {
     SWC_ASSERT(refinedClass >= K_BORROW_WRITE_CLASS && refinedClass - K_BORROW_WRITE_CLASS < K_BORROW_DETAIL_NAMES.size());
-    const auto            bit = static_cast<uint8_t>(1u << (refinedClass - K_BORROW_WRITE_CLASS));
+    const auto            bit = static_cast<uint16_t>(1u << (refinedClass - K_BORROW_WRITE_CLASS));
     const std::lock_guard lock(mutex_);
     return static_cast<uint64_t>(std::ranges::count_if(sites_, [bit](const auto& entry) { return (entry.second.details & bit) != 0; }));
 }

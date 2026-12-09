@@ -1258,7 +1258,7 @@ Result CodeGen::emitLifecycleAction(const SymbolFunction& calledFunction, const 
 Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecycleKind, const MicroReg addressReg)
 {
     if (hasLifecycle(typeRef, lifecycleKind))
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(*this, addressReg, typeMgr().get(typeRef).sizeOf(ctx())));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(*this, addressReg, typeMgr().get(typeRef).sizeOf(ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle)));
 
     return emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg);
 }

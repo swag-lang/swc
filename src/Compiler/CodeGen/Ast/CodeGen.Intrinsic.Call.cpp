@@ -754,7 +754,7 @@ namespace
         SWC_ASSERT(opBits != MicroOpBits::Zero);
 
         const MicroReg ptrReg = materializeIntrinsicIntArgReg(codeGen, ptrPayload, MicroOpBits::B64);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx())));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         MicroReg valueReg = MicroReg::invalid();
         materializeIntrinsicNumericOperand(valueReg, codeGen, valuePayload, valueTypeRef, resultTypeRef);
@@ -806,7 +806,7 @@ namespace
         SWC_ASSERT(opBits != MicroOpBits::Zero);
 
         const MicroReg ptrReg = materializeIntrinsicIntArgReg(codeGen, ptrPayload, MicroOpBits::B64);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx())));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         MicroReg valueReg = MicroReg::invalid();
         materializeIntrinsicNumericOperand(valueReg, codeGen, valuePayload, valueTypeRef, resultTypeRef);
@@ -859,7 +859,7 @@ namespace
             builder.emitLoadRegReg(compareReg, observed, opBits);
             builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
             builder.placeLabel(mayWrite);
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx())));
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         }
         builder.emitCompareExchangeRegMemReg(compareReg, ptrReg, 0, exchangeReg, opBits);
         if (done.isValid())
@@ -919,7 +919,7 @@ namespace
 
         MicroReg valueReg = MicroReg::invalid();
         materializeIntrinsicNumericOperand(valueReg, codeGen, valuePayload, valueTypeRef, storageTypeRef);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, storageType.sizeOf(codeGen.ctx())));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, storageType.sizeOf(codeGen.ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         codeGen.builder().emitStoreVolatileMemReg(ptrReg, 0, valueReg, opBits);
         return Result::Continue;
     }
@@ -933,7 +933,7 @@ namespace
             const MicroReg state  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
             const MicroReg input  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
             const MicroReg groups = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, state, 4 * 8 * sizeof(uint64_t)));
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, state, 4 * 8 * sizeof(uint64_t), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
             const SemaNodeView stateView    = codeGen.viewType(children[0]);
             const TypeRef      stateTypeRef = codeGen.typeMgr().unwrapAliasEnum(codeGen.ctx(), stateView.type()->payloadTypeRef());
             const TypeInfo&    stateType    = codeGen.typeMgr().get(stateTypeRef);
@@ -957,7 +957,7 @@ namespace
         const MicroReg factor = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
         const MicroReg addend = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
         const bool     quad   = node.intrinsicId == TokenId::IntrinsicVecClmul2XorQuad;
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, value, (quad ? 8 : 4) * sizeof(uint64_t)));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, value, (quad ? 8 : 4) * sizeof(uint64_t), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         codeGen.builder().emitVecClmulXor(value, factor, addend, first, second, quad);
         return Result::Continue;
     }
@@ -971,7 +971,7 @@ namespace
         const MicroReg input   = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B64);
         const MicroReg weights = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
         const MicroReg groups  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[3]), MicroOpBits::B64);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, result, 2 * 16 * sizeof(uint32_t)));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, result, 2 * 16 * sizeof(uint32_t), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         codeGen.builder().emitVecWeightedByteSums(result, input, weights, groups);
         return Result::Continue;
     }
@@ -986,7 +986,7 @@ namespace
         const MicroReg factors = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B64);
         const MicroReg shuffle = CodeGenVectorHelpers::loadVectorOperand(codeGen, codeGen.payload(children[3]));
 
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, result, 4 * sizeof(uint64_t)));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, result, 4 * sizeof(uint64_t), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         codeGen.builder().emitVecCarrylessProductSum16(result, input, factors, shuffle);
         return Result::Continue;
     }
@@ -1013,7 +1013,7 @@ namespace
         const MicroReg output  = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[0]), MicroOpBits::B64);
         const MicroReg leaf    = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[1]), MicroOpBits::B32);
         const MicroReg subleaf = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(children[2]), MicroOpBits::B32);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, output, 4 * sizeof(uint32_t)));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, output, 4 * sizeof(uint32_t), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         constexpr MicroReg eax     = MicroReg::intReg(0);
         constexpr MicroReg ebx     = MicroReg::intReg(1);
@@ -1047,7 +1047,7 @@ namespace
             if (!isIntrinsicIntConstantZero(codeGen, addendRef))
                 addends[added++] = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(addendRef), MicroOpBits::B64);
         }
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, high, sizeof(uint64_t)));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, high, sizeof(uint64_t), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         constexpr MicroReg rax     = MicroReg::intReg(0);
         constexpr MicroReg rdx     = MicroReg::intReg(3);
@@ -1097,7 +1097,7 @@ namespace
 
         const MicroReg checkedDestination = materializeIntrinsicIntArgReg(codeGen, dstPayload, MicroOpBits::B64);
         const MicroReg checkedSize        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(sizeRef), MicroOpBits::B64);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         if (dstCheck)
             SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, checkedSize));
         if (srcCheck)
@@ -1134,7 +1134,7 @@ namespace
 
         const MicroReg checkedDestination = materializeIntrinsicIntArgReg(codeGen, dstPayload, MicroOpBits::B64);
         const MicroReg checkedSize        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(sizeRef), MicroOpBits::B64);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize));
+        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         if (dstCheck)
             SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, checkedSize));
 

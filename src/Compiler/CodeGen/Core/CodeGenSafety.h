@@ -59,9 +59,12 @@ namespace CodeGenSafety
     Utf8   valueBorrowerName(CodeGen& codeGen, const SymbolVariable* param, const SymbolFunction* function, std::string_view role);
     Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower, TypeRef borrowedTypeRef, bool atEntry);
     Result emitValueBorrowEnd(CodeGen& codeGen, uint32_t recordOffset);
-    Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size);
-    Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size);
-    Result emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize);
+    // 'refinedClass' only names the kind of write in the guard report; it changes no code.
+    Result  emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size, uint8_t refinedClass = MicroGuardReport::K_BORROW_WRITE_CLASS);
+    Result  emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size, uint8_t refinedClass = MicroGuardReport::K_BORROW_WRITE_CLASS);
+    Result  emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize, uint8_t refinedClass = MicroGuardReport::K_BORROW_WRITE_CLASS);
+    // The report class of an assignment to 'targetRef', by the root of the path it names.
+    uint8_t borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef targetRef);
 
     bool hasMathRuntimeSafety(const CodeGen& codeGen);
     bool hasOverflowRuntimeSafety(const CodeGen& codeGen);

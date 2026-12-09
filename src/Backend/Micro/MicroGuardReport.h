@@ -41,7 +41,22 @@ public:
         StringOrSlice,  // a string or slice header
         Descriptor,     // an interface, 'any' or closure descriptor
     };
+    // What a write check guards: the storage an assignment reaches (by its root and whether the
+    // path goes through a pointer), or the operation that writes.
+    enum class BorrowWriteKind : uint8_t
+    {
+        ParamPointer,  // an assignment through a pointer, reference or slice parameter ('me' included)
+        LocalPointer,  // an assignment through a pointer, reference or slice held by a local
+        Global,        // an assignment to global storage
+        Frame,         // an assignment to a frame variable by value that no proof cleared
+        Other,         // an assignment the classifier does not name
+        Lifecycle,     // a destructor, copy or move hook
+        ReturnStorage, // the hidden return slot
+        Intrinsic,     // an atomic, bulk memory or other intrinsic
+        DefaultFill,   // a moved-from or default value written over storage
+    };
     static constexpr uint8_t K_BORROW_WRITE_CLASS = 16;
+    static constexpr uint8_t borrowWriteClass(const BorrowWriteKind kind) { return static_cast<uint8_t>(23 + static_cast<uint8_t>(kind)); }
     static constexpr uint8_t borrowRegistrationClass(const bool atEntry, const BorrowValueKind kind) { return static_cast<uint8_t>(17 + (atEntry ? 3 : 0) + static_cast<uint8_t>(kind)); }
 
     // Adds the guards still present in a function whose passes have run.
@@ -64,7 +79,7 @@ private:
     struct SiteInfo
     {
         Utf8    function;
-        uint8_t details = 0; // bit i set: the site carries value-borrow refinement 16 + i
+        uint16_t details = 0; // bit i set: the site carries value-borrow refinement 16 + i
     };
     std::map<MicroGuardSite, SiteInfo> sites_;
 };

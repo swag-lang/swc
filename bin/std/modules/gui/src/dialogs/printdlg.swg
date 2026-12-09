@@ -22,7 +22,7 @@ public func printImage(from: *Surface, image: Image, name: string, dpi = 96.0_f3
 // file as needed, so it must remain available until the workflow ends.
 public func printPdf(from: *Surface, fileName: string)
 {
-    let name = Path.fileName(fileName) orelse ""
+    let name   = Path.fileName(fileName) orelse ""
     var reader = #move catch runWork(from, strings().print_Preparing, func|fileName|()->Pdf.Reader fail
     {
         return try Pdf.Reader.open(fileName)

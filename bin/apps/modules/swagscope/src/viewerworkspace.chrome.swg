@@ -72,7 +72,7 @@ impl SceneTabs
         let view     = ref value.views[0]
         let document = view.document
         return document ? document.isExploring() and not document.explorerTransition :
-                          not view.explorerState.path.isEmpty()
+               not view.explorerState.path.isEmpty()
     }
 
     mtd glyphLayout(scene: u64)->SceneLayout => .workspace.scenes[scene]!.layout
@@ -88,7 +88,7 @@ impl SceneTabs
 
         let view = ref value.views[0]
         return .isExplorerTab(scene) ? .theme().icon(.Folder, GlyphSize) :
-                                      .theme().fileGlyph(view.path, false, GlyphSize)
+               .theme().fileGlyph(view.path, false, GlyphSize)
     }
 
     mtd label(scene: u64)->String => .workspace.sceneName(unwrap .workspace.scenes[scene])

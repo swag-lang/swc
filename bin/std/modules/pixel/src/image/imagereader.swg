@@ -123,8 +123,7 @@ interface IImageRegionDecoder
 
 interface IImageCompressedTextureDecoder
 {
-    mtd readCompressed(target: *CompressedTextureSource, buffer: [..] const u8,
-                       index: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+    mtd readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
 }
 
 interface IImagePreviewDecoder
@@ -968,6 +967,7 @@ public impl ImageReader
         }
 
         let frame = ref .info.frames[index]
+
         // BC2/BC3 are the largest currently exposed blocks, so this conservative limit check
         // happens before the decoder copies any payload.
         let expectedBytes = try compressedTextureMaxByteCount(frame.width, frame.height)

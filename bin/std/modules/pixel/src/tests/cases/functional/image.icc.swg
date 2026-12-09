@@ -10,7 +10,7 @@ func writeIccWord(buffer: [*] u8, offset: u64, value: u32)
 
 func rgbMatrixProfile()->[280] u8
 {
-    const Colorants: [3][3] u32 = [[39961, 20390, 1276], [13451, 41003, 3989], [9778, 4143, 48800]]
+    const Colorants:  [3][3] u32 = [[39961, 20390, 1276], [13451, 41003, 3989], [9778, 4143, 48800]]
     const MatrixTags: [3] u32    = [0x7258595A, 0x6758595A, 0x6258595A]
     const GammaTags:  [3] u32    = [0x72545243, 0x67545243, 0x62545243]
     var bytes: [280] u8
@@ -48,7 +48,7 @@ func rgbMatrixProfile()->[280] u8
 // RGB matrix and tone curves convert to sRGB while preserving unrelated metadata.
 #test
 {
-    const Input: [18] u8 = [0, 0, 0, 255, 255, 255, 194, 143, 133, 36, 82, 211, 0, 255, 0, 128, 128, 128]
+    const Input:    [18] u8 = [0, 0, 0, 255, 255, 255, 194, 143, 133, 36, 82, 211, 0, 255, 0, 128, 128, 128]
     const Expected: [18] u8 = [0, 0, 0, 255, 255, 255, 211, 144, 134, 0, 81, 216, 0, 255, 0, 129, 129, 129]
     let profile = rgbMatrixProfile()
     var image   = Image.create(6, 1, .RGB8)

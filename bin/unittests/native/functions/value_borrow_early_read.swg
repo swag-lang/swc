@@ -85,7 +85,7 @@ func readInWritingLoop(value: Value, target: *Value)->u64
     var total = 0_u64
     for 3
     {
-        total += value.first
+        total        += value.first
         target.first = 0
     }
 
@@ -245,4 +245,3 @@ func forwardLate(value: Value, poker: IPoker)->u64 => inlineReadLast(value, poke
     mustReject(func|itf|() { discard forwardLate(shared, itf) })
     shared.first = 11
 }
-

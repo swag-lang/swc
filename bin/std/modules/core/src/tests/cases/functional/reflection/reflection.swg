@@ -168,12 +168,12 @@ func runtimeMethodReflectionWorks(type: typeinfo, seed: s32)->bool
     struct WideRecord
     {
         first, second, third, fourth, fifth, sixth, seventh, eighth: u32
-        ninth, tenth, eleventh, twelfth, thirteenth, fourteenth: u32
+        ninth, tenth, eleventh, twelfth, thirteenth, fourteenth:     u32
         plumless, buckeroo: u32
     }
 
-    let type = #typeof(WideRecord)
-    let first = unwrap Reflection.findField(type, "plumless")
+    let type   = #typeof(WideRecord)
+    let first  = unwrap Reflection.findField(type, "plumless")
     let second = unwrap Reflection.findField(type, "buckeroo")
     Swag.require(first.crc == second.crc)
     Swag.require(first.name() == "plumless")

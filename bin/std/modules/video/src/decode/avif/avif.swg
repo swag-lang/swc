@@ -50,14 +50,14 @@ internal impl IImageDecoder for Decoder
         }
 
         var storage: Array!{u8}
-        let packet = try readAv1(try container.itemBytes(item, ref storage))
-        let width  = cast(s32, packet.sequence.width)
-        let height = cast(s32, packet.sequence.height)
-        let format = packet.sequence.color ? PixelFormat.RGB8 : packet.sequence.depth > 8 ? PixelFormat.Gray16 : PixelFormat.Gray8
-        let orientation = try checkItemProperties(ref container, item, packet.sequence)
+        let packet          = try readAv1(try container.itemBytes(item, ref storage))
+        let width           = cast(s32, packet.sequence.width)
+        let height          = cast(s32, packet.sequence.height)
+        let format          = packet.sequence.color ? PixelFormat.RGB8 : packet.sequence.depth > 8 ? PixelFormat.Gray16 : PixelFormat.Gray8
+        let orientation     = try checkItemProperties(ref container, item, packet.sequence)
         let swapsDimensions = orientation >= 5
-        let outputWidth  = swapsDimensions ? height : width
-        let outputHeight = swapsDimensions ? width : height
+        let outputWidth     = swapsDimensions ? height : width
+        let outputHeight    = swapsDimensions ? width : height
         try options.checkImage(outputWidth, outputHeight, format)
         if not options.decodePixels
         {
@@ -171,7 +171,7 @@ private func checkStillBrand(bytes: [..] const u8) fail
 private func checkItemProperties(container: *const Heif.Container, item: *const Heif.Item, sequence: SequenceInfo)->u32 fail
 {
     var haveExtents, haveConfig, haveColor, havePrecision: bool
-    var turns: u8
+    var turns:    u8
     var mirrored: bool
     for association in item.associations
     {
@@ -287,7 +287,7 @@ private func checkItemProperties(container: *const Heif.Container, item: *const 
         fail InvalidFormatError{"AVIF image is missing spatial extents or AV1 configuration"}
     }
 
-    const Upright: [4] u32 = [1, 6, 3, 8]
+    const Upright:  [4] u32 = [1, 6, 3, 8]
     const Mirrored: [4] u32 = [2, 5, 4, 7]
     return mirrored ? Mirrored[turns] : Upright[turns]
 }

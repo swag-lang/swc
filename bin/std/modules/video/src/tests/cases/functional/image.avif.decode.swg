@@ -42,11 +42,11 @@ using Swag, Core, Core.Errors, Pixel
 #test
 {
     Avif.registerImageDecoder()
-    let path = videoFixturePath("generated-avif-libaom-monochrome-palette.avif")
-    var bytes = expect File.readAllBytes(path)
+    let path      = videoFixturePath("generated-avif-libaom-monochrome-palette.avif")
+    var bytes     = expect File.readAllBytes(path)
     let container = expect Heif.openContainer(bytes.toSlice())
-    let item = expect container.requireItem(container.primary)
-    var found = false
+    let item      = expect container.requireItem(container.primary)
+    var found     = false
     for association in item.associations
     {
         let index = association & 0x7FFF
@@ -78,12 +78,12 @@ using Swag, Core, Core.Errors, Pixel
         source.pixels[index] = cast(u8, (index % 8) * 32)
     }
 
-    var encoded = expect source.encodeToBytes("unrotated.avif")
-    var original = expect Image.decode("unrotated.avif", encoded.toSlice())
+    var encoded   = expect source.encodeToBytes("unrotated.avif")
+    var original  = expect Image.decode("unrotated.avif", encoded.toSlice())
     let container = expect Heif.openContainer(encoded.toSlice())
-    let item = expect container.requireItem(container.primary)
+    let item      = expect container.requireItem(container.primary)
     var propertyStart, propertyEnd: u64
-    var found = false
+    var found     = false
     for association in item.associations
     {
         let index = association & 0x7FFF
@@ -91,8 +91,8 @@ using Swag, Core, Core.Errors, Pixel
         {
             let property = container.properties[index - 1]
             propertyStart = property.data - 8
-            propertyEnd = property.end
-            found = true
+            propertyEnd   = property.end
+            found         = true
             break
         }
     }
@@ -130,7 +130,7 @@ using Swag, Core, Core.Errors, Pixel
 
     const QuarterTurnClockwise = 3_u8
     let replacementSize = 9_u64
-    let removed = propertyEnd - propertyStart - replacementSize
+    let removed         = propertyEnd - propertyStart - replacementSize
     var transformed: Array!{u8}
     transformed.add(encoded.toSlice()[until propertyStart])
     addBigEndianU32(ref transformed, cast(u32, replacementSize))
@@ -143,22 +143,22 @@ using Swag, Core, Core.Errors, Pixel
     let ipco = Slice.findSubslice(encoded.toSlice(), "ipco")
     let iprp = Slice.findSubslice(encoded.toSlice(), "iprp")
     let meta = Slice.findSubslice(encoded.toSlice(), "meta")
-    Swag.require(iloc != Swag.U64.Max and ipco != Swag.U64.Max and
-                 iprp != Swag.U64.Max and meta != Swag.U64.Max)
+    Swag.require(iloc != Swag.U64.Max and
+                 ipco != Swag.U64.Max and
+                 iprp != Swag.U64.Max and
+                 meta != Swag.U64.Max)
     Swag.require(encoded[iloc + 4] == 0 and
                  readBigEndianU16(encoded.toSlice(), iloc + 8) == 0x4400 and
                  readBigEndianU16(encoded.toSlice(), iloc + 10) == 1 and
                  readBigEndianU16(encoded.toSlice(), iloc + 16) == 1)
 
     let extentOffset = iloc + 18
-    let oldOffset = readBigEndianU32(encoded.toSlice(), extentOffset)
+    let oldOffset    = readBigEndianU32(encoded.toSlice(), extentOffset)
     Swag.require(oldOffset >= removed)
-    writeBigEndianU32(ref transformed, ipco - 4,
-                      readBigEndianU32(encoded.toSlice(), ipco - 4) - cast(u32, removed))
-    writeBigEndianU32(ref transformed, iprp - 4,
-                      readBigEndianU32(encoded.toSlice(), iprp - 4) - cast(u32, removed))
-    writeBigEndianU32(ref transformed, meta - 4,
-                      readBigEndianU32(encoded.toSlice(), meta - 4) - cast(u32, removed))
+    writeBigEndianU32(ref transformed, ipco - 4, readBigEndianU32(encoded.toSlice(), ipco - 4) - cast(u32, removed))
+    writeBigEndianU32(ref transformed, iprp - 4, readBigEndianU32(encoded.toSlice(), iprp - 4) - cast(u32, removed))
+    writeBigEndianU32(ref transformed, meta - 4, readBigEndianU32(encoded.toSlice(), meta - 4) - cast(u32, removed))
+
     // iloc follows iprp in this writer, so its field moved with the shortened property.
     writeBigEndianU32(ref transformed, extentOffset - removed, oldOffset - cast(u32, removed))
 

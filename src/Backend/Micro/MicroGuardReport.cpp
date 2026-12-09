@@ -69,12 +69,12 @@ void MicroGuardReport::collect(const TaskContext& ctx, const MicroBuilder& build
         if (!inst.guardClass || !inst.debugSourceInfo.isValid())
             continue;
 
-        const SourceCodeRef&  codeRef = inst.debugSourceInfo.sourceCodeRef;
-        const SourceView&     srcView = ctx.compiler().srcView(codeRef.srcViewRef);
-        const SourceFile*     file    = srcView.file();
-        const SourceCodeRange range   = srcView.tokenCodeRange(ctx, codeRef.tokRef);
-        uint8_t guardClassOfSite = inst.guardClass;
-        uint16_t details         = 0;
+        const SourceCodeRef&  codeRef          = inst.debugSourceInfo.sourceCodeRef;
+        const SourceView&     srcView          = ctx.compiler().srcView(codeRef.srcViewRef);
+        const SourceFile*     file             = srcView.file();
+        const SourceCodeRange range            = srcView.tokenCodeRange(ctx, codeRef.tokRef);
+        uint8_t               guardClassOfSite = inst.guardClass;
+        uint16_t              details          = 0;
         if (guardClassOfSite >= K_BORROW_WRITE_CLASS)
         {
             details          = static_cast<uint16_t>(1u << (guardClassOfSite - K_BORROW_WRITE_CLASS));
@@ -144,8 +144,8 @@ void MicroGuardReport::print(const TaskContext& ctx, const bool withSites) const
         sites = sites_;
     }
 
-    std::array<uint64_t, K_GUARD_CLASS_NAMES.size()> totals = {};
-    std::string                                      text;
+    std::array<uint64_t, K_GUARD_CLASS_NAMES.size()>   totals = {};
+    std::string                                        text;
     std::array<uint64_t, K_BORROW_DETAIL_NAMES.size()> detailTotals = {};
     for (const auto& [site, info] : sites)
     {

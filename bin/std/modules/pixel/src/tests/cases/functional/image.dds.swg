@@ -107,7 +107,7 @@ func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8)->ConcatBuffer
 
     ddsAddU32(ref result, 32)
     ddsAddU32(ref result, 4)
-    ddsAddU32(ref result, 0x30315844) // DX10.
+    ddsAddU32(ref result, 0x30315844)     // DX10.
     for 5
     {
         ddsAddU32(ref result, 0)
@@ -120,7 +120,7 @@ func ddsDxgiBlockFixture(dxgiFormat: u32, blocks: [..] const u8)->ConcatBuffer
     }
 
     ddsAddU32(ref result, dxgiFormat)
-    ddsAddU32(ref result, 3)  // D3D10_RESOURCE_DIMENSION_TEXTURE2D.
+    ddsAddU32(ref result, 3)     // D3D10_RESOURCE_DIMENSION_TEXTURE2D.
     ddsAddU32(ref result, 0)
     ddsAddU32(ref result, 1)
     ddsAddU32(ref result, 0)
@@ -205,13 +205,15 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Blocks: [8] u8 = [0, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF]
-    let bytes = ddsCompressedFixture(0x31545844, Blocks, hasAlpha: false)
+    let bytes  = ddsCompressedFixture(0x31545844, Blocks, hasAlpha: false)
     var reader = expect ImageReader.decode("bc1-owned.dds", nnBytes(bytes.toSlice()))
     let source = expect reader.readCompressedTexture(0)
     Swag.require(source.format == .BC1 and
-                 source.width == 4 and source.height == 4 and
+                 source.width == 4 and
+                 source.height == 4 and
                  source.data().count == Blocks.count and
-                 not source.isSrgb and not source.hasAlpha and
+                 not source.isSrgb and
+                 not source.hasAlpha and
                  source.alphaMode == .Straight)
 
     let decoded = expect source.decode()
@@ -222,7 +224,7 @@ func ddsRoundtrip(source: Image)->Image
         Swag.require(decoded.pixelColor(0, y).a == 255)
     }
 
-    var cpu: RenderCpu
+    var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu
     renderer.init()
     var texture = expect source.upload(renderer)
@@ -256,7 +258,7 @@ func ddsRoundtrip(source: Image)->Image
 // DXT1 alpha is retained only when the legacy DDS pixel format declares alpha pixels.
 #test
 {
-    let bytes = ddsBc1Fixture(hasAlpha: true)
+    let bytes  = ddsBc1Fixture(hasAlpha: true)
     var reader = expect ImageReader.decode("bc1-alpha.dds", nnBytes(bytes.toSlice()))
     let source = expect reader.readCompressedTexture(0)
     Swag.require(source.format == .BC1 and source.hasAlpha and source.alphaMode == .Straight)
@@ -269,17 +271,19 @@ func ddsRoundtrip(source: Image)->Image
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
     const Bc3: [16] u8 = [255, 255, 0, 0, 0, 0, 0, 0,
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
-    const FourCc: [2] u32 = [0x33545844, 0x35545844]
+    const FourCc:  [2] u32    = [0x33545844, 0x35545844]
     const Formats: [2] CompressedTextureFormat = [.BC2, .BC3]
-    const Blocks: [2][16] u8 = [Bc2, Bc3]
+    const Blocks:  [2][16] u8 = [Bc2, Bc3]
     for index in FourCc.count
     {
-        let bytes = ddsCompressedFixture(FourCc[index], Blocks[index])
+        let bytes  = ddsCompressedFixture(FourCc[index], Blocks[index])
         var reader = expect ImageReader.decode("compressed.dds", nnBytes(bytes.toSlice()))
         let source = expect reader.readCompressedTexture(0)
         Swag.require(source.format == Formats[index] and
-                     source.width == 4 and source.height == 4 and
-                     source.hasAlpha and source.data().count == 16)
+                     source.width == 4 and
+                     source.height == 4 and
+                     source.hasAlpha and
+                     source.data().count == 16)
         let decoded = expect source.decode()
         let regular = expect reader.read(0)
         Swag.require(Slice.equals(decoded.pixels.toSlice(), regular.pixels.toSlice()))
@@ -290,11 +294,15 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
-    let bytes = ddsCompressedFixture(0x31495441, Blocks, hasAlpha: false)
+    let bytes  = ddsCompressedFixture(0x31495441, Blocks, hasAlpha: false)
     var reader = expect ImageReader.decode("bc4.dds", nnBytes(bytes.toSlice()))
     let source = expect reader.readCompressedTexture(0)
-    Swag.require(source.format == .BC4 and source.width == 4 and source.height == 4 and
-                 source.data().count == 8 and not source.hasAlpha and not source.isSrgb and
+    Swag.require(source.format == .BC4 and
+                 source.width == 4 and
+                 source.height == 4 and
+                 source.data().count == 8 and
+                 not source.hasAlpha and
+                 not source.isSrgb and
                  source.alphaMode == .Straight)
     let decoded = expect source.decode()
     let regular = expect reader.read(0)
@@ -325,11 +333,15 @@ func ddsRoundtrip(source: Image)->Image
     const Blocks: [16] u8 = [
         255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
         0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0]
-    let bytes = ddsCompressedFixture(0x32495441, Blocks, hasAlpha: false)
+    let bytes  = ddsCompressedFixture(0x32495441, Blocks, hasAlpha: false)
     var reader = expect ImageReader.decode("bc5.dds", nnBytes(bytes.toSlice()))
     let source = expect reader.readCompressedTexture(0)
-    Swag.require(source.format == .BC5 and source.width == 4 and source.height == 4 and
-                 source.data().count == 16 and not source.hasAlpha and not source.isSrgb and
+    Swag.require(source.format == .BC5 and
+                 source.width == 4 and
+                 source.height == 4 and
+                 source.data().count == 16 and
+                 not source.hasAlpha and
+                 not source.isSrgb and
                  source.alphaMode == .Straight)
 
     let decoded = expect source.decode()
@@ -342,10 +354,11 @@ func ddsRoundtrip(source: Image)->Image
         {
             let pixel = decoded.pixelColor(x, y)
             Swag.require(pixel.b == 0 and pixel.a == 255)
-            seesRed = seesRed or pixel.r > pixel.g
+            seesRed   = seesRed or pixel.r > pixel.g
             seesGreen = seesGreen or pixel.g > pixel.r
         }
     }
+
     Swag.require(seesRed and seesGreen)
 
     reader.close()
@@ -363,7 +376,7 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
-    let bytes = ddsDxgiBlockFixture(80, Blocks) // DXGI_FORMAT_BC4_UNORM.
+    let bytes  = ddsDxgiBlockFixture(80, Blocks)     // DXGI_FORMAT_BC4_UNORM.
     var reader = expect ImageReader.decode("bc4-dxgi.dds", nnBytes(bytes.toSlice()))
     let source = expect reader.readCompressedTexture(0)
     Swag.require(source.format == .BC4 and source.data().count == 8 and not source.hasAlpha)
@@ -378,7 +391,7 @@ func ddsRoundtrip(source: Image)->Image
     const Blocks: [16] u8 = [
         255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
         0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0]
-    let bytes = ddsDxgiBlockFixture(83, Blocks) // DXGI_FORMAT_BC5_UNORM.
+    let bytes  = ddsDxgiBlockFixture(83, Blocks)     // DXGI_FORMAT_BC5_UNORM.
     var reader = expect ImageReader.decode("bc5-dxgi.dds", nnBytes(bytes.toSlice()))
     let source = expect reader.readCompressedTexture(0)
     Swag.require(source.format == .BC5 and source.data().count == 16 and not source.hasAlpha)
@@ -390,12 +403,12 @@ func ddsRoundtrip(source: Image)->Image
 // DX10 DDS preserves the linear and sRGB labels for BC1, BC2, and BC3.
 #test
 {
-    const DxgiFormats: [6] u32 = [71, 72, 74, 75, 77, 78]
-    const Formats: [6] CompressedTextureFormat = [.BC1, .BC1, .BC2, .BC2, .BC3, .BC3]
-    const Srgb: [6] bool = [false, true, false, true, false, true]
-    const Bc1: [8] u8 = [0, 0xF8, 0xE0, 0x07, 0, 0x55, 0xAA, 0xFF]
-    const Bc2: [16] u8 = [0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE,
-                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    const DxgiFormats: [6] u32  = [71, 72, 74, 75, 77, 78]
+    const Formats:     [6] CompressedTextureFormat = [.BC1, .BC1, .BC2, .BC2, .BC3, .BC3]
+    const Srgb:        [6] bool = [false, true, false, true, false, true]
+    const Bc1:         [8] u8   = [0, 0xF8, 0xE0, 0x07, 0, 0x55, 0xAA, 0xFF]
+    const Bc2:         [16] u8  = [0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE,
+                                   0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
     const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
     for index in DxgiFormats.count
@@ -415,9 +428,11 @@ func ddsRoundtrip(source: Image)->Image
         }
 
         let fixture = ddsDxgiBlockFixture(DxgiFormats[index], blocks)
-        var reader = expect ImageReader.decode("bc-srgb.dx10.dds", nnBytes(fixture.toSlice()))
-        let source = expect reader.readCompressedTexture(0)
-        Swag.require(source.format == Formats[index] and source.isSrgb == Srgb[index] and source.hasAlpha and
+        var reader  = expect ImageReader.decode("bc-srgb.dx10.dds", nnBytes(fixture.toSlice()))
+        let source  = expect reader.readCompressedTexture(0)
+        Swag.require(source.format == Formats[index] and
+                     source.isSrgb == Srgb[index] and
+                     source.hasAlpha and
                      source.data().count == blocks.count)
         let decoded = expect source.decode()
         let regular = expect reader.read(0)
@@ -775,8 +790,12 @@ func ddsRoundtrip(source: Image)->Image
     const Name = "bc7-eight-modes.dds"
     var reader = expect ImageReader.load(getTestDataPath(Name))
     let source = expect reader.readCompressedTexture(0)
-    Swag.require(source.format == .BC7 and source.width == 16 and source.height == 8 and
-                 source.data().count == 128 and source.hasAlpha and not source.isSrgb)
+    Swag.require(source.format == .BC7 and
+                 source.width == 16 and
+                 source.height == 8 and
+                 source.data().count == 128 and
+                 source.hasAlpha and
+                 not source.isSrgb)
 
     let decoded = expect source.decode()
     let regular = expect reader.read(0)

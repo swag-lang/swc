@@ -44,7 +44,8 @@ func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeField
     }
 
     let typeStruct = assume cast(*const TypeInfoStruct, type)
-    let fields = typeStruct.fields
+    let fields     = typeStruct.fields
+
     // Wide records can reject most fields without resolving their name pointers.
     if fields.count >= 16 and name
     {

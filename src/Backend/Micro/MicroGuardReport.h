@@ -37,9 +37,9 @@ public:
     // refine class 'value-borrow' in 'MicroInstr::guardClass' and fold back into it in the report.
     enum class BorrowValueKind : uint8_t
     {
-        Struct,         // a by-value struct or aggregate
-        StringOrSlice,  // a string or slice header
-        Descriptor,     // an interface, 'any' or closure descriptor
+        Struct,        // a by-value struct or aggregate
+        StringOrSlice, // a string or slice header
+        Descriptor,    // an interface, 'any' or closure descriptor
     };
     // What a write check guards: the storage an assignment reaches (by its root and whether the
     // path goes through a pointer), or the operation that writes.
@@ -78,7 +78,7 @@ private:
     // worker lowered an instance first.
     struct SiteInfo
     {
-        Utf8    function;
+        Utf8     function;
         uint16_t details = 0; // bit i set: the site carries value-borrow refinement 16 + i
     };
     std::map<MicroGuardSite, SiteInfo> sites_;

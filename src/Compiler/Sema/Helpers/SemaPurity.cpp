@@ -487,7 +487,6 @@ namespace
     }
 }
 
-
 namespace
 {
     // Whether a function body writes memory its caller can see, decided from the body alone.
@@ -771,9 +770,9 @@ namespace
         // values of the same kind copies them.
         bool castMayKeepOperandAddress(AstNodeRef castRef) const
         {
-            const auto&     cast    = sema_.node(castRef).cast<AstCastExpr>();
-            const TypeInfo* dst     = storedTypeOf(castRef);
-            const TypeInfo* src     = storedTypeOf(cast.nodeExprRef);
+            const auto&     cast = sema_.node(castRef).cast<AstCastExpr>();
+            const TypeInfo* dst  = storedTypeOf(castRef);
+            const TypeInfo* src  = storedTypeOf(cast.nodeExprRef);
             if (!dst || !src)
                 return true;
             if ((src->isInterface() && dst->isInterface()) || (src->isAny() && dst->isAny()) || (src->isString() && dst->isString()) ||
@@ -1013,7 +1012,9 @@ namespace
         bool followSpecOps(AstNodeRef ref, const AstNode& node)
         {
             // Payloads are untyped: the node kind says which one a node can carry.
-            const auto follow = [&](const SymbolFunction* function) { return !function || addCallee(function); };
+            const auto follow = [&](const SymbolFunction* function) {
+                return !function || addCallee(function);
+            };
             switch (node.id())
             {
                 case AstNodeId::AssignStmt:
@@ -1528,7 +1529,6 @@ namespace
     };
 }
 
-
 namespace SemaPurity
 {
     void computeWriteSummary(Sema& sema, SymbolFunction& sym)
@@ -1579,7 +1579,7 @@ namespace SemaPurity
         if (bodyRef.isInvalid())
             return;
 
-        WriteScan scan(sema, sym);
+        WriteScan      scan(sema, sym);
         const uint64_t earlyMask = scan.runEarly(bodyRef);
         sym.setEarlyReadParams(earlyMask);
     }

@@ -57,7 +57,11 @@ impl IImageDecoder for ImageReaderSpecificSignatureDecoder
 impl IImageSignatureProbe for ImageReaderSpecificSignatureDecoder
 {
     mtd impl matchesSignature(bytes: [..] const u8)->bool =>
-        bytes.count >= 4 and bytes[0] == 'S' and bytes[1] == 'I' and bytes[2] == 'G' and bytes[3] == 'B'
+        bytes.count >= 4 and
+        bytes[0] == 'S' and
+        bytes[1] == 'I' and
+        bytes[2] == 'G' and
+        bytes[3] == 'B'
 }
 
 struct ImageReaderMixedDepthDecoder {}
@@ -402,12 +406,12 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 {
     var source = Image.create(2, 2, .RGBA8)
     source.fill(Argb.Red)
-    var png = expect source.encode("signature.png")
-    let bytes = nnBytes(png.toSlice())
+    var png     = expect source.encode("signature.png")
+    let bytes   = nnBytes(png.toSlice())
     let decoded = expect Image.decode("misleading.bmp", bytes)
     Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
     var reader = expect ImageReader.decode("misleading.bmp", bytes)
-    let image = expect reader.read(0)
+    let image  = expect reader.read(0)
     Swag.require(image.pixelColor(0, 0).argb == 0xFFFF0000)
 
     var options: DecodeOptions
@@ -433,7 +437,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(hinted.pixelColor(0, 0).argb == 0xFF008000)
 
     var failure: Swag.Error
-    var image: #decltype(expect Image.decode("tied.unknown", nnBytes(Ambiguous)))
+    var image:   #decltype(expect Image.decode("tied.unknown", nnBytes(Ambiguous)))
     catch { image = try Image.decode("tied.unknown", nnBytes(Ambiguous)) } into failure
     Swag.require(failure.value() is InvalidFormatError)
 }

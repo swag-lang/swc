@@ -76,7 +76,7 @@ using Swag, Core, Core.Errors
     var compressed = expect ImageReader.decode("preview.tiff", encoded.toSlice())
     Swag.require(not compressed.canReadRegion(0))
     let fallback = expect compressed.readPreview(0, 16)
-    var full      = expect compressed.read(0)
+    var full     = expect compressed.read(0)
     full.fitInside(16, 16)
     Swag.require(fallback.decodeKind == .FullDecodeFallback)
     Swag.require(Slice.equals(fallback.image.pixels.toSlice(), full.pixels.toSlice()))
@@ -85,7 +85,7 @@ using Swag, Core, Core.Errors
 // Static lossy VP8 WebP has a native reduced preview; lossless and animated inputs fall back.
 #test
 {
-    var lossy = expect ImageReader.load(getTestDataPath("blue-purple-pink.lossy.webp"))
+    var lossy  = expect ImageReader.load(getTestDataPath("blue-purple-pink.lossy.webp"))
     let native = expect lossy.readPreview(0, 38)
     Swag.require(native.decodeKind == .NativeReduced)
     Swag.require(native.image.width == 38 and native.image.height == 25)

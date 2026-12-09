@@ -112,10 +112,7 @@ func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
 
 impl Decoder
 {
-    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0,
-                    compressedTarget: maybe *CompressedTextureSource = null,
-                    compressedReady: maybe *bool = null,
-                    compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
+    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
     {
         if compressedReady
         {
@@ -315,10 +312,14 @@ impl Decoder
             fail UnsupportedFormatError{"KTX2 level exceeds the decoded byte limit"}
         }
 
-        let canExtractBlocks = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or
-                               blocks == .BC4 or blocks == .BC5 or blocks == .BC7
+        let canExtractBlocks = blocks == .BC1 or
+                               blocks == .BC2 or
+                               blocks == .BC3 or
+                               blocks == .BC4 or
+                               blocks == .BC5 or
+                               blocks == .BC7
         let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and canExtractBlocks
-        let needsDecodedLevel = not compressedTarget and options.decodePixels
+        let needsDecodedLevel    = not compressedTarget and options.decodePixels
 
         var inflated: Array!{u8}
         var level = buffer[levelOffset until levelOffset + levelLength]
@@ -363,11 +364,21 @@ impl Decoder
                 case .BC7:  compressedFormat = .BC7
                 }
 
-                let isSrgb = vkFormat == 132 or vkFormat == 134 or vkFormat == 136 or vkFormat == 138 or vkFormat == 146
-                let hasAlpha = blocks == .BC2 or blocks == .BC3 or blocks == .BC7 or
+                let isSrgb = vkFormat == 132 or
+                             vkFormat == 134 or
+                             vkFormat == 136 or
+                             vkFormat == 138 or
+                             vkFormat == 146
+                let hasAlpha = blocks == .BC2 or
+                               blocks == .BC3 or
+                               blocks == .BC7 or
                                (blocks == .BC1 and (vkFormat == 133 or vkFormat == 134))
-                try (deref compressedTarget).initialize(compressedFormat, deref compressedFrame, isSrgb, hasAlpha,
-                                                        alphaMode, sourceTopDown,
+                try (deref compressedTarget).initialize(compressedFormat,
+                                                        deref compressedFrame,
+                                                        isSrgb,
+                                                        hasAlpha,
+                                                        alphaMode,
+                                                        sourceTopDown,
                                                         level[imageOffset until imageOffset + oneImageLength])
                 deref compressedReady = true
             }
@@ -455,16 +466,13 @@ impl IImageSetDecoder for Decoder
 
 impl IImageCompressedTextureDecoder for Decoder
 {
-    mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8,
-                            _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+    mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
     {
         let faces  = readU32(buffer.buffer + 36)
         let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
         let image  = (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice
         var available: bool
-        discard try .decodeImage(buffer, options, frame.level, image,
-                                 compressedTarget: target, compressedReady: ref available,
-                                 compressedFrame: ref frame)
+        discard try .decodeImage(buffer, options, frame.level, image, compressedTarget: target, compressedReady: ref available, compressedFrame: ref frame)
         return available
     }
 }

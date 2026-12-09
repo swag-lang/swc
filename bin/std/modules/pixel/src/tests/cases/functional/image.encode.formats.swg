@@ -77,13 +77,13 @@ func makeMalformedImage()->Image
     let png         = expect Png.encodeToBytes(image, pngOptions)
     let expectedPng = expect image.encodeToBytes("clipboard.png", pngOptions)
     Swag.require(Slice.equals(png.toSlice(), expectedPng.toSlice()))
-    let fromPng     = expect Png.decode(png.toSlice())
-    let expected    = expect Image.decode("clipboard.png", png.toSlice())
+    let fromPng  = expect Png.decode(png.toSlice())
+    let expected = expect Image.decode("clipboard.png", png.toSlice())
     Swag.require(fromPng.pixelFormat == expected.pixelFormat)
     Swag.require(Slice.equals(fromPng.pixels.toSlice(), expected.pixels.toSlice()))
 
-    let bmpOptions = Bmp.EncodeOptions{fileHeader: false}
-    let bmp        = expect Bmp.encodeToBytes(image, bmpOptions)
+    let bmpOptions  = Bmp.EncodeOptions{fileHeader: false}
+    let bmp         = expect Bmp.encodeToBytes(image, bmpOptions)
     let expectedBmp = expect image.encodeToBytes("clipboard.bmp", bmpOptions)
     Swag.require(Slice.equals(bmp.toSlice(), expectedBmp.toSlice()))
     let fromBmp     = expect Bmp.decode(bmp.toSlice())

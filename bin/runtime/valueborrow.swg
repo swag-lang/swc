@@ -24,8 +24,8 @@ private struct ValueBorrowShard
     low:  u64
     high: u64     // Inclusive, covering every range published by this shard.
     #[Swag.Align(64)]
-    lock:  u64
-    head:  maybe *ValueBorrowRecord
+    lock: u64
+    head: maybe *ValueBorrowRecord
 }
 
 // Independent threads can order their records for panic cleanup without sharing a

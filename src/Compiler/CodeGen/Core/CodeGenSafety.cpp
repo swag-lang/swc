@@ -710,10 +710,10 @@ namespace
                 replacedOperand = true;
             }
 
-            const AstNode& node   = codeGen.node(ref);
-            const bool     isRoot = first && skipRoot;
+            const AstNode&           node          = codeGen.node(ref);
+            const bool               isRoot        = first && skipRoot;
             const SemaInlinePayload* rootExpansion = nullptr;
-            first                 = false;
+            first                                  = false;
             if (replacedOperand)
             {
                 // Only forms that cannot run user code are accepted for such an operand.
@@ -782,13 +782,13 @@ namespace
                 // A call that itself writes nothing visible, with arguments that hold none, cannot write
                 // either; any other call, or an expansion of one, is an effect.
                 // The nodes of an expansion carry its payload; only its root stands for the call.
-                bool                      verifiedCall = false;
-                const auto*               expansion = codeGen.sema().inlinePayload(ref);
+                bool        verifiedCall = false;
+                const auto* expansion    = codeGen.sema().inlinePayload(ref);
                 if (expansion && codeGen.resolvedNodeRef(expansion->inlineRootRef) == ref)
                 {
                     if (!expansion->sourceFunction || !expansion->sourceFunction->writesNothingVisible())
                         return false;
-                    verifiedCall = true;
+                    verifiedCall  = true;
                     rootExpansion = expansion;
                 }
                 else if (codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
@@ -943,7 +943,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 {
     codeGen.valueBorrowSites.clear();
     codeGen.returnStorageBorrowChecked = false;
-    codeGen.needsValueBorrowRuntime = hasValueBorrowSafety(codeGen);
+    codeGen.needsValueBorrowRuntime    = hasValueBorrowSafety(codeGen);
 
     RefSet<AstNodeRef> visited;
     StorageExposure    exposure;
@@ -983,7 +983,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
         {
             // A borrow also covers the evaluation of the other arguments: it may go only when they hold
             // no effect, and then only for a parameter the body cannot observe a write to.
-            const bool fnFree = expansion->sourceFunction && expansion->sourceFunction->writesNothingVisible();
+            const bool fnFree         = expansion->sourceFunction && expansion->sourceFunction->writesNothingVisible();
             const auto parameterEarly = [&](const auto& binding) {
                 if (!expansion->sourceFunction || !binding.sourceParam)
                     return false;
@@ -993,7 +993,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                        expansion->sourceFunction->readsParamBeforeWrites(static_cast<size_t>(found - sourceParams.begin()));
             };
 
-            int  argsOk      = -1;
+            int        argsOk             = -1;
             const auto argumentsWriteFree = [&]() {
                 if (argsOk >= 0)
                     return argsOk != 0;
@@ -1006,7 +1006,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                 // The statements an expansion opens with are the caller's arguments, evaluated into
                 // locals of their own, and the callee's body starts at 'narrowFactsBodyStartRef'.
                 // Without that boundary nothing is known about them.
-                const AstNodeRef bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
+                const AstNodeRef        bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
                 SmallVector<AstNodeRef> rootChildren;
                 codeGen.node(ref).collectChildrenFromAst(rootChildren, codeGen.ast());
                 bool reachedBody = false;
@@ -1023,7 +1023,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                     ok = evaluatesWithoutWrites(codeGen, child, false);
                 }
 
-                ok = ok && reachedBody;
+                ok     = ok && reachedBody;
                 argsOk = ok ? 1 : 0;
                 return ok;
             };
@@ -1072,8 +1072,8 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                 SmallVector<ResolvedCallArgument> args;
                 codeGen.appendResolvedCallArguments(ref, args);
 
-                const auto& params     = function->parameters();
-                size_t      paramIndex = 0;
+                const auto& params                 = function->parameters();
+                size_t      paramIndex             = 0;
                 int         callArgumentsWriteFree = -1;
 
                 for (size_t i = 0; i < args.size() && !params.empty(); ++i)
@@ -1112,7 +1112,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                             for (const auto& other : args)
                             {
                                 const bool one = evaluatesWithoutWrites(codeGen, other.argRef, false);
-                                ok = ok && one;
+                                ok             = ok && one;
                             }
                             callArgumentsWriteFree = ok ? 1 : 0;
                         }
@@ -1239,12 +1239,14 @@ uint8_t CodeGenSafety::borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef tar
         if (targetRef.isInvalid())
             break;
 
-        const AstNode& node = codeGen.node(targetRef);
+        const AstNode& node   = codeGen.node(targetRef);
         const auto     typeOf = [&](AstNodeRef ref) -> const TypeInfo* {
             const TypeRef typeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
             return typeRef.isValid() ? &codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef) : nullptr;
         };
-        const auto reachesThroughPointer = [&](const TypeInfo* type) { return type && (type->isPointerOrReference() || type->isSlice() || type->isString()); };
+        const auto reachesThroughPointer = [&](const TypeInfo* type) {
+            return type && (type->isPointerOrReference() || type->isSlice() || type->isString());
+        };
 
         if (const auto* member = node.safeCast<AstMemberAccessExpr>())
         {

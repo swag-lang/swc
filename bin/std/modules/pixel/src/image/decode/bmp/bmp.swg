@@ -484,8 +484,7 @@ internal impl IImageRegionDecoder for Decoder
 
 internal impl IImagePreviewDecoder for Decoder
 {
-    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
-                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
     {
         if index or maximumSide <= 0
         {
@@ -506,8 +505,7 @@ internal impl IImagePreviewDecoder for Decoder
             return false
         }
 
-        let preview = try regionDecoder.decodeRegion(buffer, index,
-                                                     {0, 0, sourceWidth, sourceHeight, 4}, options)
+        let preview = try regionDecoder.decodeRegion(buffer, index, {0, 0, sourceWidth, sourceHeight, 4}, options)
         deref target = #move preview
         return true
     }

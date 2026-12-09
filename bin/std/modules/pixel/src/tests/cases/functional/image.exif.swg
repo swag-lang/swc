@@ -165,6 +165,6 @@ func exifCaptureTimeFixture()->Array!{u8}
     Swag.require(fromMetadata.found and fromMetadata.value.year == 2024)
 
     let withoutCapture = expect Exif.decode(exifFixture(true).toSlice())
-    let noCapture = expect Exif.captureTime(withoutCapture.toSlice())
+    let noCapture      = expect Exif.captureTime(withoutCapture.toSlice())
     Swag.require(not noCapture.found)
 }

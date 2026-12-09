@@ -147,17 +147,17 @@ struct SoundFile
 {
     internal
     {
-        path:          String                  // Source path used for deferred streaming reads.
-        data:          Array!{u8}              // Prefetched payload bytes in [[Audio.SoundFile.sampleEncoding]].
-        packets:       Array!{SoundPacket}     // Indexed source packets or chunks, empty for one contiguous byte stream.
-        packetStarts:  Array!{u64}             // Decoded sample-frame start of every packet.
-        decoderConfig: Array!{u8}              // Codec initialization bytes copied from the container.
+        path:                String                  // Source path used for deferred streaming reads.
+        data:                Array!{u8}              // Prefetched payload bytes in [[Audio.SoundFile.sampleEncoding]].
+        packets:             Array!{SoundPacket}     // Indexed source packets or chunks, empty for one contiguous byte stream.
+        packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
+        decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
         packetCodecResolver: maybe PacketCodecResolver
-        mediaName:     Array!{u8}              // Human-readable track name copied from the container.
-        mediaLanguage: Array!{u8}              // Media language code copied from the container.
-        leadingTrim:   u64                     // Decoded priming frames before audible frame zero.
-        trailingTrim:  u64                     // Decoded padding frames after the audible stream.
-        timelineStart: f64                     // Position of frame zero on an enclosing media timeline.
+        mediaName:           Array!{u8}     // Human-readable track name copied from the container.
+        mediaLanguage:       Array!{u8}     // Media language code copied from the container.
+        leadingTrim:         u64            // Decoded priming frames before audible frame zero.
+        trailingTrim:        u64            // Decoded padding frames after the audible stream.
+        timelineStart:       f64            // Position of frame zero on an enclosing media timeline.
 
         frameCount: u64     // Number of sample frames across all channels.
         dataSize:   u64     // Payload size in bytes.
@@ -488,14 +488,14 @@ impl SoundFile
 
         with var result: #returntype
         {
-            .path               = path
-            .encoding           = encoding
-            .sampleRate         = sampleRateHz
-            .channelCount       = channels
-            .bitsPerSample      = 16
-            .validBitsPerSample = 16
-            .waveSpeakerMask    = options.speakerMask
-            .timelineStart      = options.timelineStartSeconds
+            .path                = path
+            .encoding            = encoding
+            .sampleRate          = sampleRateHz
+            .channelCount        = channels
+            .bitsPerSample       = 16
+            .validBitsPerSample  = 16
+            .waveSpeakerMask     = options.speakerMask
+            .timelineStart       = options.timelineStartSeconds
             .packetCodecResolver = resolve
             .mediaName.add(cast([..] const u8, options.displayName))
             .mediaLanguage.add(cast([..] const u8, options.language))

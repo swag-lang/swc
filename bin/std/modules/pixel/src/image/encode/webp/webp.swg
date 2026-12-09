@@ -542,11 +542,11 @@ public enum Compression
 // VP8L supports images up to 16384 pixels per dimension.
 public struct EncodeOptions
 {
-    public compression     = Compression.Lossless     // Bitstream selection.
-    public quality         = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
-    public compactLossless = false     // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
-    public compactLossy    = false     // Try smaller VP8 output at extra encode time; decoded pixels stay the same.
-    public adaptiveLossyPrediction = false // Try all ten VP8 4x4 luma predictors; keep smaller output. Slower; decoded pixels may differ from default.
+    public compression             = Compression.Lossless     // Bitstream selection.
+    public quality                 = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
+    public compactLossless         = false     // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
+    public compactLossy            = false     // Try smaller VP8 output at extra encode time; decoded pixels stay the same.
+    public adaptiveLossyPrediction = false     // Try all ten VP8 4x4 luma predictors; keep smaller output. Slower; decoded pixels may differ from default.
 }
 
 // Encodes WebP images in a RIFF container.
@@ -613,14 +613,14 @@ impl Encoder
         writeU24(header + 7, heightMinusOne)
     }
 
-    func writeMetadataChunks(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image,
-                             icc, exif, xmp: maybe *const ImageMetadata) fail
+    func writeMetadataChunks(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image, icc, exif, xmp: maybe *const ImageMetadata) fail
     {
         let bytes = unwrap encoded.toSlice()
-        Swag.assert(bytes.count >= 20 and readU32(bytes.buffer) == WEBP_FOURCC_RIFF and
+        Swag.assert(bytes.count >= 20 and
+                    readU32(bytes.buffer) == WEBP_FOURCC_RIFF and
                     readU32(bytes.buffer + 8) == WEBP_FOURCC_WEBP)
 
-        let hasVp8x = readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8X
+        let hasVp8x        = readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8X
         let firstChunkSize = hasVp8x ? riffChunkSize(readU32(bytes.buffer + 16)) : 0_u64
         if firstChunkSize > bytes.count - 12
         {
@@ -632,11 +632,11 @@ impl Encoder
             fail UnsupportedFormatError{"WebP ICC profile does not fit in RIFF"}
         }
 
-        let iccChunkSize     = metadataChunkSize(icc)
-        let exifChunkSize    = metadataChunkSize(exif)
-        let xmpChunkSize     = metadataChunkSize(xmp)
-        let imageChunkSize   = bytes.count - 12 - firstChunkSize
-        var chunkBytes       = firstChunkSize + imageChunkSize + iccChunkSize + exifChunkSize + xmpChunkSize
+        let iccChunkSize   = metadataChunkSize(icc)
+        let exifChunkSize  = metadataChunkSize(exif)
+        let xmpChunkSize   = metadataChunkSize(xmp)
+        let imageChunkSize = bytes.count - 12 - firstChunkSize
+        var chunkBytes     = firstChunkSize + imageChunkSize + iccChunkSize + exifChunkSize + xmpChunkSize
         if not hasVp8x
         {
             chunkBytes += riffChunkSize(10)
@@ -648,10 +648,12 @@ impl Encoder
         {
             featureFlags |= WEBP_FEATURE_ICC
         }
+
         if exif
         {
             featureFlags |= WEBP_FEATURE_EXIF
         }
+
         if xmp
         {
             featureFlags |= WEBP_FEATURE_XMP
@@ -662,13 +664,14 @@ impl Encoder
         {
             Memory.copy(output, bytes.buffer + 12, firstChunkSize)
             output[8] |= featureFlags
-            cursor = output + firstChunkSize
+            cursor    = output + firstChunkSize
         }
         else
         {
             var flags = featureFlags
             if readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8L and
-               bytes.count > 24 and (bytes[24] & WEBP_FEATURE_ALPHA) != 0
+               bytes.count > 24 and
+               (bytes[24] & WEBP_FEATURE_ALPHA) != 0
             {
                 flags |= WEBP_FEATURE_ALPHA
             }
@@ -690,6 +693,7 @@ impl Encoder
         {
             cursor += writeMetadataChunk(cursor, WEBP_FOURCC_EXIF, exif)
         }
+
         if xmp
         {
             cursor += writeMetadataChunk(cursor, WEBP_FOURCC_XMP, xmp)
@@ -3156,12 +3160,12 @@ internal impl IImageEncoder for Encoder
             settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
-        let icc = Encoder.findMetadata(ref image, "ICC", 0)
-        let exif = Encoder.findMetadata(ref image, "Exif", 1)
-        let xmp = Encoder.findMetadata(ref image, "XMP", 0)
+        let icc         = Encoder.findMetadata(ref image, "ICC", 0)
+        let exif        = Encoder.findMetadata(ref image, "Exif", 1)
+        let xmp         = Encoder.findMetadata(ref image, "XMP", 0)
         let hasMetadata = icc != null or exif != null or xmp != null
         var encoded: ConcatBuffer
-        let output: *ConcatBuffer = hasMetadata ? ref encoded : result
+        let output:  *ConcatBuffer = hasMetadata ? ref encoded : result
         if settings.compression == .Lossy
         {
             if settings.adaptiveLossyPrediction

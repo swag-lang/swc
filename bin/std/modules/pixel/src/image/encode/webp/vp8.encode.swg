@@ -55,9 +55,9 @@ private struct Vp8TokenCounts
 // Accumulates the lower endpoint of the interval defined by RFC 6386 section 7.2.
 private struct Vp8BoolWriter!{TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool}
 {
-    bytes: Array!{u8}
+    bytes:         Array!{u8}
     width      = 255_u32
-    lower: u32
+    lower:         u32
     outputBits = -8_s32
     probabilities: maybe [*] const u8
     counts:        maybe *Vp8TokenCounts
@@ -178,7 +178,7 @@ impl Vp8BoolWriter
     mtd putY4Mode(mode: u8, topMode, leftMode: u8)
     {
         let probabilityIndex = cast(u64, topMode) * 90 + cast(u64, leftMode) * 9
-        let probability = cast([*] const u8, ref VP8_PRED_PROB[0]) + probabilityIndex
+        let probability      = cast([*] const u8, ref VP8_PRED_PROB[0]) + probabilityIndex
         if mode == VP8_PRED_DC
         {
             .put(false, probability[0])
@@ -200,28 +200,34 @@ impl Vp8BoolWriter
                 else
                 {
                     .put(true, probability[2])
+
                     // Follow the VP8 4x4 predictor tree used by the decoder.
                     switch mode
                     {
                     case VP8_PRED_HE:
                         .put(false, probability[3])
                         .put(false, probability[4])
+
                     case VP8_PRED_RD, VP8_PRED_VR:
                         .put(false, probability[3])
                         .put(true, probability[4])
                         .put(mode == VP8_PRED_VR, probability[5])
+
                     case VP8_PRED_LD:
                         .put(true, probability[3])
                         .put(false, probability[6])
+
                     case VP8_PRED_VL:
                         .put(true, probability[3])
                         .put(true, probability[6])
                         .put(false, probability[7])
+
                     case VP8_PRED_HD, VP8_PRED_HU:
                         .put(true, probability[3])
                         .put(true, probability[6])
                         .put(true, probability[7])
                         .put(mode == VP8_PRED_HU, probability[8])
+
                     default:
                         Swag.assert(false)
                     }
@@ -301,7 +307,7 @@ impl Vp8BoolWriter
     mtd putBlock(levels: *const ([16] s16), plane: s32, initialContext: u8)->u8
     {
         let bandIndex = plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE
-        var end: s32 = 16
+        var end: s32  = 16
         while end and not (deref levels)[VP8_ZIGZAG[end - 1]]
         {
             end -= 1
@@ -671,17 +677,17 @@ private func vp8EncodeQuantizer(step: s32)->Vp8EncodeQuantizer
 }
 
 private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool, AdaptivePrediction: bool}(writer: *Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities},
-                                                                   control: *Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities},
-                                                                   decoder: *Vp8Decoder,
-                                                                   source: [*] const u8,
-                                                                   dc,
-                                                                   ac: Vp8EncodeQuantizer,
-                                                                   mbX,
-                                                                   startY,
-                                                                   startX,
-                                                                   blocks,
-                                                                   maskOffset: s32,
-                                                                   luma: bool)
+                                                                                                                                                  control: *Vp8BoolWriter!{TrackShortcuts, TrackTokenCounts, UseTokenProbabilities},
+                                                                                                                                                  decoder: *Vp8Decoder,
+                                                                                                                                                  source: [*] const u8,
+                                                                                                                                                  dc,
+                                                                                                                                                  ac: Vp8EncodeQuantizer,
+                                                                                                                                                  mbX,
+                                                                                                                                                  startY,
+                                                                                                                                                  startX,
+                                                                                                                                                  blocks,
+                                                                                                                                                  maskOffset: s32,
+                                                                                                                                                  luma: bool)
 {
     using Math.Simd
 
@@ -715,8 +721,8 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
                 {
                     vp8Predict4(decoder, y, x, VP8_PRED_DC)
                     let sourceBlock = source + row * 4 * stride + column * 4
-                    var bestMode = VP8_PRED_DC
-                    var bestError = vp8PredictionError(sourceBlock, stride, y, x, decoder)
+                    var bestMode    = VP8_PRED_DC
+                    var bestError   = vp8PredictionError(sourceBlock, stride, y, x, decoder)
                     const Candidates: [9] u8 = [
                         VP8_PRED_TM, VP8_PRED_VE, VP8_PRED_HE,
                         VP8_PRED_RD, VP8_PRED_VR, VP8_PRED_LD,
@@ -736,7 +742,7 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
                     vp8Predict4(decoder, y, x, mode)
                     control.putY4Mode(mode, decoder.upMb[mbX].predictor[column], decoder.leftMb.predictor[row])
                     decoder.upMb[mbX].predictor[column] = mode
-                    decoder.leftMb.predictor[row] = mode
+                    decoder.leftMb.predictor[row]       = mode
                 }
                 else
                 {
@@ -920,10 +926,10 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: *const Image, vp8
 }
 
 func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts: bool, UseTokenProbabilities: bool, AdaptivePrediction: bool}(result: *ConcatBuffer,
-                                                               image: *const Image,
-                                                               quality: u8,
-                                                               probabilities: maybe [*] const u8 = null,
-                                                               counts: maybe *Vp8TokenCounts = null)->u64 fail
+                                                                                                                                              image: *const Image,
+                                                                                                                                              quality: u8,
+                                                                                                                                              probabilities: maybe [*] const u8 = null,
+                                                                                                                                              counts: maybe *Vp8TokenCounts = null)->u64 fail
 {
     if image.pixelFormat != .RGB8 and
        image.pixelFormat != .BGR8 and
@@ -958,7 +964,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
     for index in VP8_TOKEN_PROB_COUNT
     {
         let probability = probabilities ? probabilities[index] : VP8_DEFAULT_TOKEN_PROB[index]
-        let updated = probability != VP8_DEFAULT_TOKEN_PROB[index]
+        let updated     = probability != VP8_DEFAULT_TOKEN_PROB[index]
         control.put(updated, VP8_TOKEN_UPDATE_PROB[index])
         if updated
         {
@@ -968,7 +974,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
 
     control.put(false)     // Every macroblock carries residual tokens.
     tokens.probabilities = probabilities
-    tokens.counts = counts
+    tokens.counts        = counts
     var decoder: Vp8Decoder
     decoder.mbWidth  = (width + 15) >> 4
     decoder.mbHeight = (height + 15) >> 4
@@ -1002,6 +1008,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
             {
                 control.putMacroblockControl()
             }
+
             tile.load(image, mbX, mbY)
             vp8PrepareYbr(ref decoder, mbX, storageRow)
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
@@ -1012,6 +1019,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
             {
                 control.put(false, 142)     // Keep the chroma predictor at DC.
             }
+
             if gray
             {
                 // DC prediction reproduces the constant chroma value 128.
@@ -1087,7 +1095,7 @@ func encodeLossyVp8AdaptivePrediction!{FastPath: bool}(result: *ConcatBuffer, im
     }
 
     let selected = candidate.count() > 0 and candidate.count() < baseline.count() ? ref candidate : ref baseline
-    let bytes = unwrap selected.toSlice()
+    let bytes    = unwrap selected.toSlice()
     Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
 }
 
@@ -1118,6 +1126,7 @@ func encodeLossyVp8AdaptiveCompact!{FastPath: bool}(result: *ConcatBuffer, image
     {
         baseline = ref standard
     }
+
     var candidateError: Swag.Error
     catch
     {
@@ -1138,7 +1147,7 @@ func encodeLossyVp8AdaptiveCompact!{FastPath: bool}(result: *ConcatBuffer, image
     }
 
     let selected = candidate.count() > 0 and candidate.count() < baseline.count() ? ref candidate : baseline
-    let bytes = unwrap selected.toSlice()
+    let bytes    = unwrap selected.toSlice()
     Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
 }
 
@@ -1160,7 +1169,7 @@ func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *C
             continue
         }
 
-        let rounded = (256 * counts.zeros[index] + total / 2) / total
+        let rounded  = (256 * counts.zeros[index] + total / 2) / total
         let estimate = cast(u8, Math.min(255_u64, Math.max(1_u64, rounded)))
         if estimate == defaultProbability
         {
@@ -1168,11 +1177,11 @@ func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *C
         }
 
         // Avoid spending more update-header bits than the estimated token savings.
-        let defaultZero = cast(f64, defaultProbability) / 256
+        let defaultZero   = cast(f64, defaultProbability) / 256
         let candidateZero = cast(f64, estimate) / 256
-        let update = cast(f64, VP8_TOKEN_UPDATE_PROB[index]) / 256
-        let gain = cast(f64, counts.zeros[index]) * Math.log2(candidateZero / defaultZero) +
-                   cast(f64, counts.ones[index]) * Math.log2((1 - candidateZero) / (1 - defaultZero))
+        let update        = cast(f64, VP8_TOKEN_UPDATE_PROB[index]) / 256
+        let gain          = cast(f64, counts.zeros[index]) * Math.log2(candidateZero / defaultZero) +
+                            cast(f64, counts.ones[index]) * Math.log2((1 - candidateZero) / (1 - defaultZero))
         let overhead = 8 + Math.log2((1 - update) / update)
         if gain > overhead + 8
         {
@@ -1197,10 +1206,9 @@ func encodeLossyVp8Compact!{FastPath: bool, AdaptivePrediction: bool}(result: *C
                 fail candidateError.value()
             }
         }
-
     }
 
     let selected = hasCandidate and candidate.count() < baseline.count() ? ref candidate : ref baseline
-    let bytes = unwrap selected.toSlice()
+    let bytes    = unwrap selected.toSlice()
     Memory.copy(result.reserveInPlace(bytes.count), bytes.buffer, bytes.count)
 }

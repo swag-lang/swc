@@ -132,7 +132,7 @@ func hasFileTypeBrand(bytes: [..] const u8, brand: u32)->bool
             return false
         }
 
-        boxSize    = 0
+        boxSize = 0
         for index in 8
         {
             boxSize = (boxSize << 8) | bytes[8 + index]
@@ -171,8 +171,8 @@ func hasFileTypeBrand(bytes: [..] const u8, brand: u32)->bool
 }
 
 func hasAvifBrand(bytes: [..] const u8)->bool => hasFileTypeBrand(bytes, boxType("avif")) or
-                                                  hasFileTypeBrand(bytes, boxType("avis")) or
-                                                  hasFileTypeBrand(bytes, boxType("avio"))
+                                                 hasFileTypeBrand(bytes, boxType("avis")) or
+                                                 hasFileTypeBrand(bytes, boxType("avio"))
 
 private func hasCompleteFileTypeHeader(bytes: [..] const u8)->bool
 {
@@ -190,7 +190,7 @@ private func hasCompleteFileTypeHeader(bytes: [..] const u8)->bool
             return false
         }
 
-        boxSize    = 0
+        boxSize = 0
         for index in 8
         {
             boxSize = (boxSize << 8) | bytes[8 + index]

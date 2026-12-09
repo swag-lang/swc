@@ -360,9 +360,7 @@ func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpa
 
 impl Decoder
 {
-    mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false,
-                      compressedTarget: maybe *CompressedTextureSource = null,
-                      compressedReady: maybe *bool = null)->Image fail
+    mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null)->Image fail
     {
         if compressedReady
         {
@@ -482,7 +480,7 @@ impl Decoder
                     fail UnsupportedFormatError{"DDS DXGI pixel format is not supported"}
                 }
 
-                isSrgb = dxgi == 72 or dxgi == 75 or dxgi == 78 or dxgi == 99
+                isSrgb   = dxgi == 72 or dxgi == 75 or dxgi == 78 or dxgi == 99
                 hasAlpha = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC7
 
                 let mode = readU32(buffer.buffer + 144) & 7
@@ -497,7 +495,7 @@ impl Decoder
             }
             else
             {
-                blocks = blockFormat(fourCc)
+                blocks   = blockFormat(fourCc)
                 hasAlpha = blocks == .BC2 or blocks == .BC3 or (blocks == .BC1 and (pfFlags & AlphaFlag) != 0)
                 if blocks == .None
                 {
@@ -561,7 +559,7 @@ impl Decoder
         var current    = 0_u64
         var selectedPitch:  u64
         var selectedLength: u64
-        var selectedFrame: ImageFrameInfo
+        var selectedFrame:  ImageFrameInfo
         if collect
         {
             .frames.clear()
@@ -621,7 +619,12 @@ impl Decoder
         result.init(cast(s32, width), cast(s32, height), format, alphaMode)
         if compressedTarget and compressedReady
         {
-            if blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC4 or blocks == .BC5 or blocks == .BC7
+            if blocks == .BC1 or
+               blocks == .BC2 or
+               blocks == .BC3 or
+               blocks == .BC4 or
+               blocks == .BC5 or
+               blocks == .BC7
             {
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
@@ -635,8 +638,13 @@ impl Decoder
                 case .BC7:  compressedFormat = .BC7
                 }
 
-                try (deref compressedTarget).initialize(compressedFormat, selectedFrame, isSrgb, hasAlpha, alphaMode, true,
-                                                         buffer[offset until offset + selectedLength])
+                try (deref compressedTarget).initialize(compressedFormat,
+                                                        selectedFrame,
+                                                        isSrgb,
+                                                        hasAlpha,
+                                                        alphaMode,
+                                                        true,
+                                                        buffer[offset until offset + selectedLength])
                 deref compressedReady = true
             }
 
@@ -691,14 +699,12 @@ impl IImageSetDecoder for Decoder
 
 impl IImageCompressedTextureDecoder for Decoder
 {
-    mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8,
-                            index: u32, _: ImageFrameInfo, options: DecodeOptions)->bool fail
+    mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, _: ImageFrameInfo, options: DecodeOptions)->bool fail
     {
         var probeOptions = options
         probeOptions.decodePixels = false
         var available: bool
-        discard try .decodeSurface(buffer, probeOptions, index,
-                                   compressedTarget: target, compressedReady: ref available)
+        discard try .decodeSurface(buffer, probeOptions, index, compressedTarget: target, compressedReady: ref available)
         return available
     }
 }

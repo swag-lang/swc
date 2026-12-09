@@ -15,24 +15,24 @@ func makeWebpUiCompressionFixture()->Image
             var red, green, blue: u8
             if y < 28
             {
-                red = 31
+                red   = 31
                 green = 47
-                blue = 71
+                blue  = 71
             }
             else if x < 42
             {
-                red = 225
+                red   = 225
                 green = 230
-                blue = 235
+                blue  = 235
             }
             else
             {
-                red = 248
+                red   = 248
                 green = 249
-                blue = 250
+                blue  = 250
             }
 
-            image.pixels[offset] = red
+            image.pixels[offset]     = red
             image.pixels[offset + 1] = green
             image.pixels[offset + 2] = blue
         }
@@ -44,22 +44,24 @@ func makeWebpUiCompressionFixture()->Image
         for x in 58 until 126
         {
             let offset = cast(u64, (y * Width + x) * 3)
-            image.pixels[offset] = 38
+            image.pixels[offset]     = 38
             image.pixels[offset + 1] = 111
             image.pixels[offset + 2] = 187
         }
     }
+
     for row in 5
     {
         let y = 90 + row * 12
         for x in 58 until 224 - ((row * 29) % 70)
         {
             let offset = cast(u64, (y * Width + x) * 3)
-            image.pixels[offset] = 93
+            image.pixels[offset]     = 93
             image.pixels[offset + 1] = 102
             image.pixels[offset + 2] = 112
         }
     }
+
     return image
 }
 
@@ -69,7 +71,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     let pixels = cast(u64, source.width) * cast(u64, source.height)
     for pixel in pixels
     {
-        let sourceOffset = pixel * 3
+        let sourceOffset  = pixel * 3
         let decodedOffset = pixel * 4
         for channel in 3
         {
@@ -78,6 +80,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
             error += cast(u64, Math.abs(a - b))
         }
     }
+
     return error * 1000 / (pixels * 3)
 }
 
@@ -93,6 +96,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     {
         writer.putY4Mode(mode, mode, Modes[(index + 1) % Modes.count])
     }
+
     writer.finish()
 
     let data = cast([*] const u8, writer.bytes.storage())
@@ -101,11 +105,12 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     let probabilities = cast([*] const u8, ref Webp.VP8_PRED_PROB[0])
     for mode, index in Modes
     {
-        let top = mode
-        let left = Modes[(index + 1) % Modes.count]
+        let top     = mode
+        let left    = Modes[(index + 1) % Modes.count]
         let context = probabilities + cast(u64, top) * 90 + cast(u64, left) * 9
         Swag.require(Webp.vp8ReadPredY4(ref partition, context) == mode)
     }
+
     Swag.require(not partition.unexpectedEnd)
 }
 
@@ -114,21 +119,21 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 {
     let image = makeWebpUiCompressionFixture()
     const Qualities: [3] u8 = [40, 70, 95]
-    var sizes: [3] u64
-    var compactSizes: [3] u64
-    var errors: [3] u64
+    var sizes:         [3] u64
+    var compactSizes:  [3] u64
+    var errors:        [3] u64
     var compactErrors: [3] u64
     for quality, index in Qualities
     {
         let encoded = expect image.encodeToBytes("ui-quality.webp", Webp.EncodeOptions{compression: .Lossy, quality: quality})
         let decoded = expect Image.decode("ui-quality.webp", encoded.toSlice())
-        sizes[index] = encoded.count
+        sizes[index]  = encoded.count
         errors[index] = webpMeanAbsoluteRgbError(ref image, ref decoded)
 
         let compactOptions = Webp.EncodeOptions{compression: .Lossy, quality: quality, compactLossy: true}
-        let compact = expect image.encodeToBytes("ui-quality-compact.webp", compactOptions)
+        let compact        = expect image.encodeToBytes("ui-quality-compact.webp", compactOptions)
         let compactDecoded = expect Image.decode("ui-quality-compact.webp", compact.toSlice())
-        compactSizes[index] = compact.count
+        compactSizes[index]  = compact.count
         compactErrors[index] = webpMeanAbsoluteRgbError(ref image, ref compactDecoded)
         Swag.require(Slice.equals(decoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
     }
@@ -140,6 +145,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     {
         Swag.require(compactSizes[index] <= sizes[index] and compactErrors[index] == errors[index])
     }
+
     Swag.require(sizes[0] < sizes[1] and sizes[1] < sizes[2])
     Swag.require(errors[0] > errors[1] and errors[1] > errors[2])
 }
@@ -152,19 +158,19 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     for quality in Qualities
     {
         let standard = expect image.encodeToBytes("ui-standard.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: quality})
+                                                  Webp.EncodeOptions{compression: .Lossy, quality: quality})
         let adaptive = expect image.encodeToBytes("ui-adaptive.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: quality, adaptiveLossyPrediction: true})
+                                                  Webp.EncodeOptions{compression: .Lossy, quality: quality, adaptiveLossyPrediction: true})
         let standardDecoded = expect Image.decode("ui-standard.webp", standard.toSlice())
         let adaptiveDecoded = expect Image.decode("ui-adaptive.webp", adaptive.toSlice())
-        let standardError = webpMeanAbsoluteRgbError(ref image, ref standardDecoded)
-        let adaptiveError = webpMeanAbsoluteRgbError(ref image, ref adaptiveDecoded)
+        let standardError   = webpMeanAbsoluteRgbError(ref image, ref standardDecoded)
+        let adaptiveError   = webpMeanAbsoluteRgbError(ref image, ref adaptiveDecoded)
         Swag.require(adaptive.count <= standard.count)
         Swag.require(adaptiveError <= standardError)
 
         let compactAdaptive = expect image.encodeToBytes("ui-adaptive-compact.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: quality,
-                               compactLossy: true, adaptiveLossyPrediction: true})
+                                                         Webp.EncodeOptions{compression: .Lossy, quality: quality,
+                                                                            compactLossy: true, adaptiveLossyPrediction: true})
         let compactDecoded = expect Image.decode("ui-adaptive-compact.webp", compactAdaptive.toSlice())
         Swag.require(compactAdaptive.count <= standard.count)
         Swag.require(Slice.equals(adaptiveDecoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
@@ -174,11 +180,11 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 // Adaptive prediction lowers the file size and RGB error on a photographic fixture.
 #test
 {
-    let image = expect Image.load(getTestDataPath("testA.jpg"))
+    let image    = expect Image.load(getTestDataPath("testA.jpg"))
     let standard = expect image.encodeToBytes("photo-standard.webp",
-        Webp.EncodeOptions{compression: .Lossy, quality: 90})
+                                              Webp.EncodeOptions{compression: .Lossy, quality: 90})
     let adaptive = expect image.encodeToBytes("photo-adaptive.webp",
-        Webp.EncodeOptions{compression: .Lossy, quality: 90, adaptiveLossyPrediction: true})
+                                              Webp.EncodeOptions{compression: .Lossy, quality: 90, adaptiveLossyPrediction: true})
     let standardDecoded = expect Image.decode("photo-standard.webp", standard.toSlice())
     let adaptiveDecoded = expect Image.decode("photo-adaptive.webp", adaptive.toSlice())
     Swag.require(adaptive.count < standard.count)
@@ -186,8 +192,8 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
                  webpMeanAbsoluteRgbError(ref image, ref standardDecoded))
 
     let compactAdaptive = expect image.encodeToBytes("photo-adaptive-compact.webp",
-        Webp.EncodeOptions{compression: .Lossy, quality: 90,
-                           compactLossy: true, adaptiveLossyPrediction: true})
+                                                     Webp.EncodeOptions{compression: .Lossy, quality: 90,
+                                                                        compactLossy: true, adaptiveLossyPrediction: true})
     let compactDecoded = expect Image.decode("photo-adaptive-compact.webp", compactAdaptive.toSlice())
     Swag.require(compactAdaptive.count <= standard.count)
     Swag.require(Slice.equals(adaptiveDecoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
@@ -205,25 +211,28 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
         {
             let offset = cast(u64, (y * Width + x) * 3)
             let phase  = (((x + y) / 6) + ((x - y + Height) / 6)) & 1
-            image.pixels[offset] = phase ? 240 : 16
+            image.pixels[offset]     = phase ? 240 : 16
             image.pixels[offset + 1] = phase ? 52 : 214
             image.pixels[offset + 2] = phase ? 184 : 32
         }
     }
 
     let standard = expect image.encodeToBytes("diagonal-standard.webp",
-        Webp.EncodeOptions{compression: .Lossy, quality: 80})
+                                              Webp.EncodeOptions{compression: .Lossy, quality: 80})
     var searched: ConcatBuffer
     discard expect Webp.encodeLossyVp8Core!{true, false, false, false, true}(ref searched, ref image, 80)
     let directional = expect Image.decode("diagonal-directional.webp", searched.toSlice())
-    let adaptive = expect image.encodeToBytes("diagonal-adaptive.webp",
-        Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true})
+    let adaptive    = expect image.encodeToBytes("diagonal-adaptive.webp",
+                                                 Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true})
     let decoded = expect Image.decode("diagonal-adaptive.webp", adaptive.toSlice())
-    Swag.require(adaptive.count <= standard.count and decoded.width == Width and decoded.height == Height and
-                 directional.width == Width and directional.height == Height)
+    Swag.require(adaptive.count <= standard.count and
+                 decoded.width == Width and
+                 decoded.height == Height and
+                 directional.width == Width and
+                 directional.height == Height)
 
     let compact = expect image.encodeToBytes("diagonal-adaptive-compact.webp",
-        Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true, compactLossy: true})
+                                             Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true, compactLossy: true})
     let compactDecoded = expect Image.decode("diagonal-adaptive-compact.webp", compact.toSlice())
     Swag.require(compact.count <= standard.count and
                  Slice.equals(decoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
@@ -236,7 +245,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     const Height = 65
     for format in [PixelFormat.RGBA8, PixelFormat.GrayAlpha8]
     {
-        var image = Image.create(Width, Height, format)
+        var image    = Image.create(Width, Height, format)
         let channels = image.bytesPerPixel
         for y in Height
         {
@@ -253,17 +262,20 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
         }
 
         let standard = expect image.encodeToBytes("odd-alpha-standard.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: 80})
+                                                  Webp.EncodeOptions{compression: .Lossy, quality: 80})
         let adaptive = expect image.encodeToBytes("odd-alpha-adaptive.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true})
+                                                  Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true})
         let decoded = expect Image.decode("odd-alpha-adaptive.webp", adaptive.toSlice())
         let compact = expect image.encodeToBytes("odd-alpha-adaptive-compact.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true, compactLossy: true})
+                                                 Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true, compactLossy: true})
         let compactDecoded = expect Image.decode("odd-alpha-adaptive-compact.webp", compact.toSlice())
 
-        Swag.require(adaptive.count <= standard.count and compact.count <= standard.count and
-                     decoded.width == Width and decoded.height == Height and
-                     compactDecoded.width == Width and compactDecoded.height == Height)
+        Swag.require(adaptive.count <= standard.count and
+                     compact.count <= standard.count and
+                     decoded.width == Width and
+                     decoded.height == Height and
+                     compactDecoded.width == Width and
+                     compactDecoded.height == Height)
         Swag.require(Slice.equals(decoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
         for pixel in Width * Height
         {
@@ -276,17 +288,17 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 // Compact VP8 keeps the same reconstruction on photographic RGB and alpha sources.
 #test
 {
-    const FileNames: [2] string = ["jpeg-440-odd.jpg", "yellow_rose.lossy-with-alpha.webp"]
-    const StandardSizes: [2] u64 = [1212, 19890]
-    const CompactSizes: [2] u64 = [978, 19112]
+    const FileNames:     [2] string = ["jpeg-440-odd.jpg", "yellow_rose.lossy-with-alpha.webp"]
+    const StandardSizes: [2] u64    = [1212, 19890]
+    const CompactSizes:  [2] u64    = [978, 19112]
     for fileName, index in FileNames
     {
-        let image = expect Image.load(getTestDataPath(fileName))
+        let image    = expect Image.load(getTestDataPath(fileName))
         let standard = expect image.encodeToBytes("photo.webp", Webp.EncodeOptions{compression: .Lossy, quality: 75})
-        let compact = expect image.encodeToBytes("photo-compact.webp",
-            Webp.EncodeOptions{compression: .Lossy, quality: 75, compactLossy: true})
+        let compact  = expect image.encodeToBytes("photo-compact.webp",
+                                                  Webp.EncodeOptions{compression: .Lossy, quality: 75, compactLossy: true})
         let standardDecoded = expect Image.decode("photo.webp", standard.toSlice())
-        let compactDecoded = expect Image.decode("photo-compact.webp", compact.toSlice())
+        let compactDecoded  = expect Image.decode("photo-compact.webp", compact.toSlice())
         Swag.require(standard.count == StandardSizes[index] and compact.count == CompactSizes[index])
         Swag.require(compact.count < standard.count)
         Swag.require(Slice.equals(standardDecoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
@@ -355,7 +367,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     let decoded = expect Image.decode("lossy-single.webp", encoded.toSlice())
     Swag.require(decoded.width == 1 and decoded.height == 1 and decoded.pixels.count == 4)
     let compact = expect image.encodeToBytes("lossy-single-compact.webp",
-        Webp.EncodeOptions{compression: .Lossy, compactLossy: true})
+                                             Webp.EncodeOptions{compression: .Lossy, compactLossy: true})
     Swag.require(Slice.equals(encoded.toSlice(), compact.toSlice()))
 }
 
@@ -502,9 +514,9 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     }
 
     // One full-width macroblock and one cropped edge exercise both conversion paths.
-    let bgr      = rgb.convertedTo(.BGR8)
-    let rgba     = rgb.convertedTo(.RGBA8)
-    let bgra     = rgb.convertedTo(.BGRA8)
+    let bgr  = rgb.convertedTo(.BGR8)
+    let rgba = rgb.convertedTo(.RGBA8)
+    let bgra = rgb.convertedTo(.BGRA8)
     for compact in [false, true]
     {
         var options = choices
@@ -572,12 +584,12 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
                     let expected = expect color.encodeToBytes("gray.webp", options)
                     if compact
                     {
-                        let actualDecoded   = expect Image.decode("gray.webp", actual.toSlice())
-                        let expectedDecoded = expect Image.decode("gray.webp", expected.toSlice())
-                        let standardOptions = Webp.EncodeOptions{compression: .Lossy, quality: quality}
-                        let actualStandard = expect gray.encodeToBytes("gray-standard.webp", standardOptions)
-                        let expectedStandard = expect color.encodeToBytes("rgb-standard.webp", standardOptions)
-                        let actualStandardDecoded = expect Image.decode("gray-standard.webp", actualStandard.toSlice())
+                        let actualDecoded           = expect Image.decode("gray.webp", actual.toSlice())
+                        let expectedDecoded         = expect Image.decode("gray.webp", expected.toSlice())
+                        let standardOptions         = Webp.EncodeOptions{compression: .Lossy, quality: quality}
+                        let actualStandard          = expect gray.encodeToBytes("gray-standard.webp", standardOptions)
+                        let expectedStandard        = expect color.encodeToBytes("rgb-standard.webp", standardOptions)
+                        let actualStandardDecoded   = expect Image.decode("gray-standard.webp", actualStandard.toSlice())
                         let expectedStandardDecoded = expect Image.decode("rgb-standard.webp", expectedStandard.toSlice())
                         Swag.require(actual.count <= actualStandard.count and expected.count <= expectedStandard.count)
                         Swag.require(Slice.equals(actualDecoded.pixels.toSlice(), actualStandardDecoded.pixels.toSlice()))

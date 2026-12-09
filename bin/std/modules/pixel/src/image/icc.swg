@@ -132,7 +132,7 @@ internal func readProfile(bytes: [..] const u8)->Profile fail
                     fail InvalidFormatError{"ICC profile repeats its grayscale tone curve"}
                 }
 
-                found |= 1
+                found    |= 1
                 gamma[0] = try readGamma(bytes[offset until offset + length])
             }
             else if code == 0x77747074     // wtpt
@@ -152,7 +152,9 @@ internal func readProfile(bytes: [..] const u8)->Profile fail
                 let x = cast(f32, cast #bit(s32, readProfileWord(tag.buffer, 8))) * (1.0 / 65536)
                 let y = cast(f32, cast #bit(s32, readProfileWord(tag.buffer, 12))) * (1.0 / 65536)
                 let z = cast(f32, cast #bit(s32, readProfileWord(tag.buffer, 16))) * (1.0 / 65536)
-                if Math.abs(x - 0.96422) > 0.02 or Math.abs(y - 1.0) > 0.02 or Math.abs(z - 0.82521) > 0.02
+                if Math.abs(x - 0.96422) > 0.02 or
+                   Math.abs(y - 1.0) > 0.02 or
+                   Math.abs(z - 0.82521) > 0.02
                 {
                     fail UnsupportedFormatError{"ICC grayscale profile uses a non-D50 media white point"}
                 }
@@ -167,13 +169,11 @@ internal func readProfile(bytes: [..] const u8)->Profile fail
         case 0x7258595A, 0x72545243: channel = 0
         case 0x6758595A, 0x67545243: channel = 1
         case 0x6258595A, 0x62545243: channel = 2
-        case 0x41324230, 0x41324231, 0x41324232:
-            fail UnsupportedFormatError{"ICC profile uses a lookup-table color transform"}
-        default:
-            continue
+        case 0x41324230, 0x41324231, 0x41324232: fail UnsupportedFormatError{"ICC profile uses a lookup-table color transform"}
+        default: continue
         }
 
-        let tag      = bytes[offset until offset + length]
+        let tag        = bytes[offset until offset + length]
         let isColorant = (code & 255) == 0x5A
         let field      = (isColorant ? 1_u32 : 8_u32) << channel
         if found & field
@@ -248,7 +248,7 @@ private func profileBytes(metadata: [..] const ImageMetadata)->Array!{u8} fail
     {
         if record.signature == 0 and record.isTag("ICC")
         {
-            direct = record.toSlice()
+            direct      = record.toSlice()
             directCount += 1
         }
         else if record.signature == 2 and record.isTag("ICC_PROFILE")
@@ -341,8 +341,12 @@ internal func convertImageToSrgb(image: *Image, profile: *const Profile) fail
     }
 
     let format = image.pixelFormat
-    let rgb = format == .RGB8 or format == .BGR8 or format == .RGBA8 or format == .BGRA8 or
-              format == .RGB16 or format == .RGBA16
+    let rgb    = format == .RGB8 or
+                 format == .BGR8 or
+                 format == .RGBA8 or
+                 format == .BGRA8 or
+                 format == .RGB16 or
+                 format == .RGBA16
     let gray = format == .Gray8 or format == .Gray16 or format == .GrayAlpha8 or format == .GrayAlpha16
     if (profile.space == .Rgb and not rgb) or (profile.space == .Gray and not gray)
     {

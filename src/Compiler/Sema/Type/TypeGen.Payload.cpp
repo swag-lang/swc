@@ -77,7 +77,7 @@ namespace
             return {storage.findRef(field->details), const_cast<Runtime::TypeFieldDetails*>(field->details)};
 
         const auto [detailsOffset, details] = storage.reserve<Runtime::TypeFieldDetails>(DataSegmentAllocationKind::TypeMetadata);
-        field->details = details;
+        field->details                      = details;
         storage.addRelocation(fieldOffset + offsetof(Runtime::TypeField, details), detailsOffset);
         return {detailsOffset, details};
     }
@@ -85,14 +85,14 @@ namespace
     void setTypeFieldName(DataSegment& storage, uint32_t fieldOffset, std::string_view name)
     {
         const auto [stored, targetOffset] = storage.addString(name);
-        auto* field = storage.ptr<Runtime::TypeField>(fieldOffset);
-        field->nameLength = static_cast<uint32_t>(stored.size());
-        field->crc        = Math::crc32(name);
+        auto* field                       = storage.ptr<Runtime::TypeField>(fieldOffset);
+        field->nameLength                 = static_cast<uint32_t>(stored.size());
+        field->crc                        = Math::crc32(name);
         if (storage.tryAddRelativeRelocation(fieldOffset + offsetof(Runtime::TypeField, nameReference), targetOffset))
             return;
 
         const auto [detailsOffset, details] = typeFieldDetails(storage, fieldOffset);
-        details->name = stored.data();
+        details->name                       = stored.data();
         storage.addRelocation(detailsOffset + offsetof(Runtime::TypeFieldDetails, name), targetOffset);
     }
 
@@ -1011,8 +1011,8 @@ namespace
                 const uint32_t      usingElemOffset = usingFieldsOffset + static_cast<uint32_t>(usingIndex * sizeof(Runtime::TypeField));
 
                 setTypeFieldName(storage, usingElemOffset, fieldName);
-                usingTv.offset      = symField->offset();
-                usingTv.flags       = enumOr(usingTv.flags, Runtime::TypeValueFlags::HasUsing);
+                usingTv.offset = symField->offset();
+                usingTv.flags  = enumOr(usingTv.flags, Runtime::TypeValueFlags::HasUsing);
 
                 entry.usingFieldTypes.push_back(symField->typeRef());
                 ++usingIndex;
@@ -1434,7 +1434,7 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
 
                 if (!field->attributes().attributes.empty())
                 {
-                    const uint32_t elemOffset = entry.structFieldsOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeField));
+                    const uint32_t elemOffset           = entry.structFieldsOffset + static_cast<uint32_t>(i * sizeof(Runtime::TypeField));
                     const auto [detailsOffset, details] = typeFieldDetails(storage, elemOffset);
                     exportAttributes(sema, cache, storage, detailsOffset, offsetof(Runtime::TypeFieldDetails, attributes), field->attributes());
                 }
@@ -1445,7 +1445,7 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
                 SWC_ASSERT(usingIndex < entry.usingFieldsCount);
                 if (!field->attributes().attributes.empty())
                 {
-                    const uint32_t usingElemOffset = entry.usingFieldsOffset + static_cast<uint32_t>(usingIndex * sizeof(Runtime::TypeField));
+                    const uint32_t usingElemOffset      = entry.usingFieldsOffset + static_cast<uint32_t>(usingIndex * sizeof(Runtime::TypeField));
                     const auto [detailsOffset, details] = typeFieldDetails(storage, usingElemOffset);
                     exportAttributes(sema, cache, storage, detailsOffset, offsetof(Runtime::TypeFieldDetails, attributes), field->attributes());
                 }

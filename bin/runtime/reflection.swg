@@ -183,9 +183,9 @@ namespace Swag
 
         public
         {
-            offset: u32              // Offset of the field in its declaring structure, in bytes.
-            crc:    u32              // CRC of the field name.
-            flags:  TypeValueFlags   // Declaration properties of the field.
+            offset: u32     // Offset of the field in its declaring structure, in bytes.
+            crc:    u32     // CRC of the field name.
+            flags:  TypeValueFlags     // Declaration properties of the field.
         }
 
         private details: maybe *const TypeFieldDetails

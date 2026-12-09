@@ -514,7 +514,7 @@ func assertEncodedWebpRoundtrip(source: Image)
             for x in image.width
             {
                 let offset = cast(u64, (y * image.width + x) * image.bytesPerPixel)
-                image.pixels[offset] = cast(u8, (x * 19 + y * 7) & 255)
+                image.pixels[offset]     = cast(u8, (x * 19 + y * 7) & 255)
                 image.pixels[offset + 1] = cast(u8, (x * 3 + y * 23) & 255)
                 image.pixels[offset + 2] = cast(u8, (x * 31 + y * 11) & 255)
                 if withAlpha
@@ -551,24 +551,33 @@ func assertEncodedWebpRoundtrip(source: Image)
             var settings: Webp.EncodeOptions
             if lossy
             {
-                settings.compression = .Lossy
-                settings.quality = 80
+                settings.compression  = .Lossy
+                settings.quality      = 80
                 settings.compactLossy = withAlpha
                 settings.adaptiveLossyPrediction = withAlpha
             }
 
             let encoded = expect image.encodeToBytes("profile.webp", settings)
             Swag.require(encoded.count > 38 and
-                         encoded[12] == 'V' and encoded[13] == 'P' and encoded[14] == '8' and encoded[15] == 'X' and
-                         encoded[30] == 'I' and encoded[31] == 'C' and encoded[32] == 'C' and encoded[33] == 'P')
+                         encoded[12] == 'V' and
+                         encoded[13] == 'P' and
+                         encoded[14] == '8' and
+                         encoded[15] == 'X' and
+                         encoded[30] == 'I' and
+                         encoded[31] == 'C' and
+                         encoded[32] == 'C' and
+                         encoded[33] == 'P')
             Swag.require(encoded[21] == 0 and encoded[22] == 0 and encoded[23] == 0)
             Swag.require((encoded[20] & 0x20) != 0 and ((encoded[20] & 0x10) != 0) == withAlpha)
             Swag.require((encoded[20] & 0x0C) == 0x0C)
             let decoded = expect Image.decode("profile.webp", encoded.toSlice())
-            Swag.require(decoded.width == image.width and decoded.height == image.height and
-                         decoded.metadata.count == 3 and decoded.metadata[0].isTag("ICC") and
+            Swag.require(decoded.width == image.width and
+                         decoded.height == image.height and
+                         decoded.metadata.count == 3 and
+                         decoded.metadata[0].isTag("ICC") and
                          Slice.equals(decoded.metadata[0].value.toSlice(), profile.toSlice()) and
-                         decoded.metadata[1].isTag("Exif") and decoded.metadata[1].signature == 1 and
+                         decoded.metadata[1].isTag("Exif") and
+                         decoded.metadata[1].signature == 1 and
                          Slice.equals(decoded.metadata[1].value.toSlice(), "Exif bytes") and
                          decoded.metadata[2].isTag("XMP") and
                          Slice.equals(decoded.metadata[2].value.toSlice(), "xmp"))
@@ -589,7 +598,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     oddProfile.addBytes(profile.toSlice())
     let oddByte = oddProfile.reserveInPlace(1)
     oddByte[0] = 0
-    var oddImage = Image.create(2, 2, .RGB8)
+    var oddImage    = Image.create(2, 2, .RGB8)
     var oddMetadata = ImageMetadata{signature: 0}
     oddMetadata.tag.add('I')
     oddMetadata.tag.add('C')

@@ -15,11 +15,11 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
 {
     let blockBytes = format == .BC1 or format == .BC4 ? 8_u32 : 16_u32
     var result: ConcatBuffer
-    addCompressedDdsU32(ref result, 0x20534444) // DDS signature.
-    addCompressedDdsU32(ref result, 124)        // Header size.
-    addCompressedDdsU32(ref result, 0x00081007) // Required flags and linear-size flag.
-    addCompressedDdsU32(ref result, 4)           // Height.
-    addCompressedDdsU32(ref result, 4)           // Width.
+    addCompressedDdsU32(ref result, 0x20534444)     // DDS signature.
+    addCompressedDdsU32(ref result, 124)            // Header size.
+    addCompressedDdsU32(ref result, 0x00081007)     // Required flags and linear-size flag.
+    addCompressedDdsU32(ref result, 4)              // Height.
+    addCompressedDdsU32(ref result, 4)              // Width.
     addCompressedDdsU32(ref result, blockBytes)
     addCompressedDdsU32(ref result, 0)
     addCompressedDdsU32(ref result, 0)
@@ -28,23 +28,35 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
         addCompressedDdsU32(ref result, 0)
     }
 
-    addCompressedDdsU32(ref result, 32) // Pixel-format size.
-    addCompressedDdsU32(ref result, format == .BC1 ? 5 : 4) // FourCC and BC1 alpha pixels.
+    addCompressedDdsU32(ref result, 32)     // Pixel-format size.
+    addCompressedDdsU32(ref result, format == .BC1 ? 5 : 4)     // FourCC and BC1 alpha pixels.
     switch #complete format
     {
-    case .BC1: addCompressedDdsU32(ref result, 0x31545844) // DXT1.
-    case .BC2: addCompressedDdsU32(ref result, 0x33545844) // DXT3.
-    case .BC3: addCompressedDdsU32(ref result, 0x35545844) // DXT5.
-    case .BC4: addCompressedDdsU32(ref result, 0x31495441) // ATI1.
-    case .BC5: addCompressedDdsU32(ref result, 0x32495441) // ATI2.
-    case .BC7: unreachable // BC7 needs a dedicated DX10 block fixture.
+    case .BC1:
+        addCompressedDdsU32(ref result, 0x31545844)     // DXT1.
+
+    case .BC2:
+        addCompressedDdsU32(ref result, 0x33545844)     // DXT3.
+
+    case .BC3:
+        addCompressedDdsU32(ref result, 0x35545844)     // DXT5.
+
+    case .BC4:
+        addCompressedDdsU32(ref result, 0x31495441)     // ATI1.
+
+    case .BC5:
+        addCompressedDdsU32(ref result, 0x32495441)     // ATI2.
+
+    case .BC7:
+        unreachable     // BC7 needs a dedicated DX10 block fixture.
     }
+
     for 5
     {
         addCompressedDdsU32(ref result, 0)
     }
 
-    addCompressedDdsU32(ref result, 0x1000) // Texture caps.
+    addCompressedDdsU32(ref result, 0x1000)     // Texture caps.
     for 4
     {
         addCompressedDdsU32(ref result, 0)
@@ -59,7 +71,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     {
         // Distinct red and green gradients check both unsigned channels through the fallback.
         result.addBytes([255_u8, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
-                          0_u8, 255, 0x88, 0xC6, 0xFA, 0, 0, 0])
+                         0_u8, 255, 0x88, 0xC6, 0xFA, 0, 0, 0])
     }
     else
     {
@@ -69,7 +81,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
         }
         else if format == .BC3
         {
-            result.addBytes([255_u8, 0]) // Alpha endpoints.
+            result.addBytes([255_u8, 0])     // Alpha endpoints.
             var alphaIndices = 0_u64
             for y in 4
             {
@@ -88,6 +100,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
         // Red and green endpoints with distinct color-index rows make orientation errors visible.
         result.addBytes([0x00_u8, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF])
     }
+
     return result
 }
 
@@ -98,6 +111,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     {
         fail RenderResourceError{"could not allocate the compressed-texture test target"}
     }
+
     defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
@@ -130,21 +144,21 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     var major, minor: GLint
     glGetIntegerv(GL_MAJOR_VERSION, ref major)
     glGetIntegerv(GL_MINOR_VERSION, ref minor)
-    let s3tc   = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
-    let rgtc   = ogl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
-    let bptc   = ogl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
+    let s3tc    = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
+    let rgtc    = ogl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
+    let bptc    = ogl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
     let swizzle = ogl.hasExtension("GL_ARB_texture_swizzle") or major > 3 or (major == 3 and minor >= 3)
     let compressedRenderer: ICompressedTextureRenderer = ref ogl
     for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4, .BC5]
     {
         let encoded = compressedDdsFixture(format)
-        var reader = expect ImageReader.decode("compressed.dds", nnBytes(encoded.toSlice()))
-        var source = expect reader.readCompressedTexture(0)
+        var reader  = expect ImageReader.decode("compressed.dds", nnBytes(encoded.toSlice()))
+        var source  = expect reader.readCompressedTexture(0)
         reader.close()
 
         // A direct upload is accepted when this format and the source metadata are supported.
         // Every source also goes through upload() so the CPU fallback remains covered.
-        var direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
+        var direct    = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
         var supported = s3tc
         if format == .BC4
         {
@@ -154,8 +168,11 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         {
             supported = rgtc
         }
-        let eligible = not source.isSrgb and source.alphaMode == .Straight and
-                       (source.format != .BC1 or source.hasAlpha) and not source.sourceTopDown
+
+        let eligible = not source.isSrgb and
+                       source.alphaMode == .Straight and
+                       (source.format != .BC1 or source.hasAlpha) and
+                       not source.sourceTopDown
         Swag.require(eligible, "BC fixture must exercise the direct-upload eligibility checks")
         Swag.require(direct.isValid() == (supported and eligible), "BC texture upload capability did not match the backend format support")
         if direct.isValid()
@@ -164,7 +181,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         }
 
         var expectedImage = expect source.decode()
-        var cpu: RenderCpu
+        var cpu:         RenderCpu
         let cpuRenderer: IRenderer = ref cpu
         cpuRenderer.init()
         var cpuTexture = cpuRenderer.addImage(#move expectedImage)
@@ -175,6 +192,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         Swag.require(texture.isValid())
         let actual = expect renderCompressedTexture(gpu, texture)
         gpu.removeTexture(ref texture)
+
         // BC endpoint interpolation and framebuffer conversion can round by a few channel levels
         // across hardware; the shared parity check allows that without accepting changed texel rows.
         Testing.assertRenderersAgree(ref expected, ref actual, "compressed.texture.cpu-ogl")
@@ -184,11 +202,13 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     Swag.require(deref cast(*const u32, bc7Bytes.storage() + 12) == 146 and bc7Bytes.storage()[168] == 'd')
     deref cast(*u32, bc7Bytes.storage() + 12) = 145
     bc7Bytes.storage()[168] = 'u'
-    var bc7Reader = expect ImageReader.decode("bc7-linear-bottom-up.ktx2", nnBytes(bc7Bytes.toSlice()))
+    var bc7Reader       = expect ImageReader.decode("bc7-linear-bottom-up.ktx2", nnBytes(bc7Bytes.toSlice()))
     var bc7SourceLinear = expect bc7Reader.readCompressedTexture(0)
     bc7Reader.close()
-    var bc7Direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7SourceLinear))
-    let bc7Eligible = not bc7SourceLinear.isSrgb and bc7SourceLinear.alphaMode == .Straight and not bc7SourceLinear.sourceTopDown
+    var bc7Direct   = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7SourceLinear))
+    let bc7Eligible = not bc7SourceLinear.isSrgb and
+                      bc7SourceLinear.alphaMode == .Straight and
+                      not bc7SourceLinear.sourceTopDown
     Swag.require(bc7Eligible, "BC7 fixture must exercise the direct-upload eligibility checks")
     Swag.require(bc7Direct.isValid() == (bptc and bc7Eligible), "BC7 upload capability did not match the backend format support")
     if bc7Direct.isValid()
@@ -197,11 +217,11 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     }
 
     var bc7ExpectedImage = expect bc7SourceLinear.decode()
-    var bc7Cpu: RenderCpu
+    var bc7Cpu:         RenderCpu
     let bc7CpuRenderer: IRenderer = ref bc7Cpu
     bc7CpuRenderer.init()
     var bc7CpuTexture = bc7CpuRenderer.addImage(#move bc7ExpectedImage)
-    let bc7Expected = expect renderCompressedTexture(bc7CpuRenderer, bc7CpuTexture)
+    let bc7Expected   = expect renderCompressedTexture(bc7CpuRenderer, bc7CpuTexture)
     bc7CpuRenderer.removeTexture(ref bc7CpuTexture)
     var bc7Texture = expect bc7SourceLinear.upload(gpu)
     Swag.require(bc7Texture.isValid() and bc7Texture.width == 13 and bc7Texture.height == 7)
@@ -210,7 +230,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     Testing.assertRenderersAgree(ref bc7Expected, ref bc7Actual, "compressed.texture.bc7.cpu-ogl")
 
     var bc7SrgbReader = expect ImageReader.load(getTestDataPath("bc7-srgb-clipped.ktx2"))
-    var bc7Source = expect bc7SrgbReader.readCompressedTexture(0)
+    var bc7Source     = expect bc7SrgbReader.readCompressedTexture(0)
     bc7SrgbReader.close()
     var bc7SrgbDirect = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7Source))
     Swag.require(not bc7SrgbDirect.isValid(), "BC7 must use the decoded-image upload fallback")

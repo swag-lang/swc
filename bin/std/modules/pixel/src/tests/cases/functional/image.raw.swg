@@ -129,10 +129,10 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
 #test
 {
     const Lossless: [17] u8 = [0xFF, 0xD8, 0xFF, 0xC3, 0, 11, 12, 0, 1, 0, 1, 1, 1, 0x11, 0, 0xFF, 0xD9]
-    let large      = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let small      = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
-    let thumb      = expect Image.decode("thumb.jpg", small.toSlice())
-    let fileName   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-fallback-%.DNG", Guid128.random()))
+    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    let thumb    = expect Image.decode("thumb.jpg", small.toSlice())
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-fallback-%.DNG", Guid128.random()))
     defer discard catch File.delete(fileName)
     var missingEnd = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     missingEnd[192 + large.count - 1] = 0
@@ -148,9 +148,9 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
 
 #test
 {
-    let large   = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
-    let small   = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
-    var invalid = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
+    let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
+    var invalid  = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-invalid-%.DNG", Guid128.random()))
     defer discard catch File.delete(fileName)
     var outcome: Swag.Error

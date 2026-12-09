@@ -458,8 +458,8 @@ namespace
             return 0;
         const MicroPassHelpers::MicroDomTree dom = MicroPassHelpers::computeInstructionDominators(cfg, entry);
 
-        const IdentifierRef      enterId = context.taskContext->idMgr().runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter);
-        std::vector<uint32_t>    enters;
+        const IdentifierRef   enterId = context.taskContext->idMgr().runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter);
+        std::vector<uint32_t> enters;
         for (const MicroRelocation& relocation : context.builder->codeRelocations())
         {
             if (relocation.instructionRef.isValid() && relocation.targetSymbol && relocation.targetSymbol->idRef() == enterId)
@@ -480,7 +480,7 @@ namespace
             uint64_t      size;
         };
 
-        const MicroSsaState& ssa = *MicroSsaState::ensureFor(context, ssaStorage);
+        const MicroSsaState&   ssa = *MicroSsaState::ensureFor(context, ssaStorage);
         std::vector<Candidate> candidates;
         for (const MicroInstrRef callRef : calls)
         {

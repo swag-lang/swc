@@ -526,7 +526,10 @@ private impl SoundFile
         }
 
         try packetCodec.initialize(.decoderConfig.toSlice(), .sampleRate, .channelCount)
-        if descriptor.prepareOffline and .channelCount >= 6 and not Swag.jit() and Swag.workerCount() > 1
+        if descriptor.prepareOffline and
+           .channelCount >= 6 and
+           not Swag.jit() and
+           Swag.workerCount() > 1
         {
             try descriptor.prepareOffline(packetCodec, .decoderConfig.toSlice())
         }

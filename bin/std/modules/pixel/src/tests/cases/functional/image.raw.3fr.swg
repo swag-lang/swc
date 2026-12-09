@@ -79,7 +79,7 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
 
     // The TIFF signature wins over the RAW extension hint and applies its orientation.
     Swag.require(Raw.matchesFileName("hasselblad.FfF") and Image.canLoad("hasselblad.FfF"))
-    let fff = expect Image.decode("hasselblad.FfF", rgb.toSlice())
+    let fff      = expect Image.decode("hasselblad.FfF", rgb.toSlice())
     let oriented = bitmap.image.oriented(bitmap.orientation)
     Swag.require(fff.width == oriented.width and fff.height == oriented.height)
     Swag.require(fff.pixelFormat == oriented.pixelFormat and fff.pixels.count == oriented.pixels.count)

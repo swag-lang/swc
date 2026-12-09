@@ -10307,7 +10307,7 @@ namespace
                 return false;
 
             // Inserting appends to the operand storage and may move it: read the operation now.
-            const MicroOp addOp = addOps[2].microOp;
+            const MicroOp     addOp = addOps[2].microOp;
             MicroInstrOperand extOps[4];
             extOps[0].reg    = temp;
             extOps[1].reg    = flag;

@@ -662,18 +662,21 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     {
         for association in [1_u32, 2]
         {
-            let bytes = buildTiff(true, 2, 1, 2, photo, 1, 1, 8, PixelData, null, true,
-                                  extraSampleType: association)
+            let bytes = buildTiff(true, 2, 1, 2, photo, 1, 1, 8, PixelData, null, true, extraSampleType: association)
             let image = expect decodeTiff(nnBytes(bytes.toSlice()))
             Swag.require(image.pixelFormat == .RGBA8 and
                          image.alphaMode == (association == 1 ? .Premultiplied : .Straight))
             let firstGray  = photo == 0 ? 223_u8 : 32_u8
             let secondGray = photo == 0 ? 235_u8 : 20_u8
-            let pixels = image.pixels.storage()
-            Swag.require(pixels[0] == firstGray and pixels[1] == firstGray and
-                         pixels[2] == firstGray and pixels[3] == 128)
-            Swag.require(pixels[4] == secondGray and pixels[5] == secondGray and
-                         pixels[6] == secondGray and pixels[7] == 64)
+            let pixels     = image.pixels.storage()
+            Swag.require(pixels[0] == firstGray and
+                         pixels[1] == firstGray and
+                         pixels[2] == firstGray and
+                         pixels[3] == 128)
+            Swag.require(pixels[4] == secondGray and
+                         pixels[5] == secondGray and
+                         pixels[6] == secondGray and
+                         pixels[7] == 64)
         }
     }
 }
@@ -682,8 +685,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 #test
 {
     const Predicted: [4] u8 = [10, 100, 10, 80]
-    let bytes = buildTiff(true, 2, 1, 2, 1, 1, 1, 8, Predicted, null, true,
-                          predictor: 2, extraSampleType: 2)
+    let bytes = buildTiff(true, 2, 1, 2, 1, 1, 1, 8, Predicted, null, true, predictor: 2, extraSampleType: 2)
     let image = expect decodeTiff(nnBytes(bytes.toSlice()))
     Swag.require(image.pixelFormat == .RGBA8 and image.alphaMode == .Straight)
     Swag.require(image.pixelColor(0, 0).r == 10 and image.pixelColor(0, 0).a == 100)

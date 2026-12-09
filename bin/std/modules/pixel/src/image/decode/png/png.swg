@@ -362,9 +362,7 @@ impl Decoder
         }
     }
 
-    mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1,
-                                                          previewFactor: u32 = 1,
-                                                          previewReady: maybe *bool = null)->Image fail
+    mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1, previewFactor: u32 = 1, previewReady: maybe *bool = null)->Image fail
     {
         .stream.reset(buffer)
 
@@ -897,13 +895,13 @@ impl Decoder
         }
 
         .outChannels = outputFormat.channels()
-        let sourceWidth  = cast(s32, .header.width)
-        let sourceHeight = cast(s32, .header.height)
-        let outputBytes = cast(u64, sourceWidth) * cast(u64, sourceHeight) * cast(u64, outputFormat.bitsPerPixel() / 8)
-        let previewWidth = (cast(u64, sourceWidth) - 1) / previewFactor + 1
+        let sourceWidth   = cast(s32, .header.width)
+        let sourceHeight  = cast(s32, .header.height)
+        let outputBytes   = cast(u64, sourceWidth) * cast(u64, sourceHeight) * cast(u64, outputFormat.bitsPerPixel() / 8)
+        let previewWidth  = (cast(u64, sourceWidth) - 1) / previewFactor + 1
         let previewHeight = (cast(u64, sourceHeight) - 1) / previewFactor + 1
-        let previewBytes = previewWidth * previewHeight * cast(u64, outputFormat.bitsPerPixel() / 8)
-        let rowBytes = cast(u64, sourceWidth) * cast(u64, .inChannels)
+        let previewBytes  = previewWidth * previewHeight * cast(u64, outputFormat.bitsPerPixel() / 8)
+        let rowBytes      = cast(u64, sourceWidth) * cast(u64, .inChannels)
         let nativePreview = previewReady and
                             previewFactor > 1 and
                             .animation.frames.isEmpty() and
@@ -1169,14 +1167,15 @@ impl Decoder
             let sampleY = nextOutputY * factor + factor / 2
             if nextOutputY < targetHeight and sourceY == Math.min(sampleY, .header.height - 1)
             {
-                let source = current.storage()
-                let targetY = targetHeight - nextOutputY - 1
+                let source    = current.storage()
+                let targetY   = targetHeight - nextOutputY - 1
                 let outputRow = target + targetY * targetStride
                 for x in result.width
                 {
                     let sampleX = Math.min(cast(u64, x) * factor + factor / 2, cast(u64, .header.width - 1))
                     Memory.copy(outputRow + cast(u64, x) * cast(u64, .inChannels),
-                                source + sampleX * cast(u64, .inChannels), cast(u64, .inChannels))
+                                source + sampleX * cast(u64, .inChannels),
+                                cast(u64, .inChannels))
                 }
 
                 nextOutputY += 1
@@ -1230,8 +1229,7 @@ internal impl IImageDecoder for Decoder
 
 internal impl IImagePreviewDecoder for Decoder
 {
-    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
-                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
     {
         if index or maximumSide <= 0
         {

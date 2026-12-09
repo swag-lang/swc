@@ -27,12 +27,12 @@ func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, 
     ktx2AddU32(ref result, 1)     // Face count.
     ktx2AddU32(ref result, 1)     // Level count.
     ktx2AddU32(ref result, compression)
-    ktx2AddU32(ref result, 104)   // Data format descriptor offset.
-    ktx2AddU32(ref result, 28)    // Data format descriptor length.
-    ktx2AddU32(ref result, 0)     // Key/value data offset.
-    ktx2AddU32(ref result, 0)     // Key/value data length.
-    ktx2AddU64(ref result, 0)     // Supercompression global data offset.
-    ktx2AddU64(ref result, 0)     // Supercompression global data length.
+    ktx2AddU32(ref result, 104)     // Data format descriptor offset.
+    ktx2AddU32(ref result, 28)      // Data format descriptor length.
+    ktx2AddU32(ref result, 0)       // Key/value data offset.
+    ktx2AddU32(ref result, 0)       // Key/value data length.
+    ktx2AddU64(ref result, 0)       // Supercompression global data offset.
+    ktx2AddU64(ref result, 0)       // Supercompression global data length.
     ktx2AddU64(ref result, DataOffset)
     ktx2AddU64(ref result, blocks.count)
     ktx2AddU64(ref result, blocks.count)
@@ -87,15 +87,15 @@ func ktx2Roundtrip(source: Image)->Image
 // Compressed KTX2 subresources preserve their block family, metadata and pixel orientation.
 #test
 {
-    const Bc1: [8] u8 = [0, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF]
+    const Bc1: [8] u8  = [0, 0xF8, 0xE0, 0x07, 0x00, 0x55, 0xAA, 0xFF]
     const Bc2: [16] u8 = [0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE,
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
     const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
-    const VkFormats: [4] u32 = [131, 133, 135, 138]
-    const Formats: [4] CompressedTextureFormat = [.BC1, .BC1, .BC2, .BC3]
-    const Alpha: [4] bool = [false, true, true, true]
-    const Srgb: [4] bool = [false, false, false, true]
+    const VkFormats: [4] u32  = [131, 133, 135, 138]
+    const Formats:   [4] CompressedTextureFormat = [.BC1, .BC1, .BC2, .BC3]
+    const Alpha:     [4] bool = [false, true, true, true]
+    const Srgb:      [4] bool = [false, false, false, true]
     for index in VkFormats.count
     {
         let premultiplied = index == 2
@@ -114,11 +114,13 @@ func ktx2Roundtrip(source: Image)->Image
         }
 
         let fixture = ktx2BcFixture(VkFormats[index], blocks, premultiplied)
-        var reader = expect ImageReader.decode("compressed.ktx2", nnBytes(fixture.toSlice()))
-        let source = expect reader.readCompressedTexture(0)
+        var reader  = expect ImageReader.decode("compressed.ktx2", nnBytes(fixture.toSlice()))
+        let source  = expect reader.readCompressedTexture(0)
         Swag.require(source.format == Formats[index] and
-                     source.width == 4 and source.height == 4 and
-                     source.hasAlpha == Alpha[index] and source.isSrgb == Srgb[index] and
+                     source.width == 4 and
+                     source.height == 4 and
+                     source.hasAlpha == Alpha[index] and
+                     source.isSrgb == Srgb[index] and
                      source.data().count == blocks.count)
         Swag.require(source.alphaMode == (premultiplied ? .Premultiplied : .Straight))
 
@@ -136,10 +138,14 @@ func ktx2Roundtrip(source: Image)->Image
 {
     const Blocks: [8] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0]
     let fixture = ktx2BcFixture(139, Blocks)
-    var reader = expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice()))
-    let source = expect reader.readCompressedTexture(0)
-    Swag.require(source.format == .BC4 and source.width == 4 and source.height == 4 and
-                 source.data().count == 8 and not source.hasAlpha and not source.isSrgb and
+    var reader  = expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice()))
+    let source  = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC4 and
+                 source.width == 4 and
+                 source.height == 4 and
+                 source.data().count == 8 and
+                 not source.hasAlpha and
+                 not source.isSrgb and
                  source.alphaMode == .Straight)
     let decoded = expect source.decode()
     let regular = expect reader.read(0)
@@ -159,7 +165,7 @@ func ktx2Roundtrip(source: Image)->Image
 
     var badReader: #decltype(expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice())))
     var openError: Swag.Error
-    let bytes = nnBytes(fixture.toSlice())
+    let bytes     = nnBytes(fixture.toSlice())
     let truncated = bytes[until bytes.count - 1]
     catch { badReader = try ImageReader.decode("bc4.ktx2", nnBytes(truncated)) } into openError
     Swag.require(openError.value() != null)
@@ -172,10 +178,14 @@ func ktx2Roundtrip(source: Image)->Image
         255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
         0, 255, 0x88, 0xC6, 0xFA, 0, 0, 0]
     let fixture = ktx2BcFixture(141, Blocks, premultiplied: true)
-    var reader = expect ImageReader.decode("bc5.ktx2", nnBytes(fixture.toSlice()))
-    let source = expect reader.readCompressedTexture(0)
-    Swag.require(source.format == .BC5 and source.width == 4 and source.height == 4 and
-                 source.data().count == 16 and not source.hasAlpha and not source.isSrgb and
+    var reader  = expect ImageReader.decode("bc5.ktx2", nnBytes(fixture.toSlice()))
+    let source  = expect reader.readCompressedTexture(0)
+    Swag.require(source.format == .BC5 and
+                 source.width == 4 and
+                 source.height == 4 and
+                 source.data().count == 16 and
+                 not source.hasAlpha and
+                 not source.isSrgb and
                  source.alphaMode == .Straight)
 
     let decoded = expect source.decode()
@@ -188,17 +198,18 @@ func ktx2Roundtrip(source: Image)->Image
         {
             let pixel = decoded.pixelColor(x, y)
             Swag.require(pixel.b == 0 and pixel.a == 255)
-            seesRed = seesRed or pixel.r > pixel.g
+            seesRed   = seesRed or pixel.r > pixel.g
             seesGreen = seesGreen or pixel.g > pixel.r
         }
     }
+
     Swag.require(seesRed and seesGreen)
 
     reader.close()
     let retained = expect source.decode()
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 
-    let bytes = nnBytes(fixture.toSlice())
+    let bytes     = nnBytes(fixture.toSlice())
     let truncated = bytes[until bytes.count - 1]
     var badReader: #decltype(expect ImageReader.decode("bc5.ktx2", nnBytes(truncated)))
     var openError: Swag.Error
@@ -212,8 +223,8 @@ func ktx2Roundtrip(source: Image)->Image
     const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
     let plainFixture = ktx2BcFixture(137, Bc3)
-    var plainReader = expect ImageReader.decode("plain.ktx2", nnBytes(plainFixture.toSlice()))
-    let plainSource = expect plainReader.readCompressedTexture(0)
+    var plainReader  = expect ImageReader.decode("plain.ktx2", nnBytes(plainFixture.toSlice()))
+    let plainSource  = expect plainReader.readCompressedTexture(0)
     for scheme in [2_u8, 3]
     {
         var fixture = ktx2BcFixture(137, Bc3)
@@ -238,7 +249,8 @@ func ktx2Roundtrip(source: Image)->Image
 
         var reader = expect ImageReader.decode("supercompressed.ktx2", nnBytes(encoded.toSlice()))
         let source = expect reader.readCompressedTexture(0)
-        Swag.require(source.format == .BC3 and source.data().count == Bc3.count and
+        Swag.require(source.format == .BC3 and
+                     source.data().count == Bc3.count and
                      Slice.equals(source.data(), plainSource.data()))
         let decoded = expect source.decode()
         let regular = expect reader.read(0)
@@ -271,7 +283,7 @@ func ktx2Roundtrip(source: Image)->Image
         invalidBytes.addBytes(invalidCompressed.toSlice())
         var invalidReader = expect ImageReader.decode("oversized.ktx2", nnBytes(invalidBytes.toSlice()))
         var invalidSource: CompressedTextureSource
-        var invalidError: Swag.Error
+        var invalidError:  Swag.Error
         catch { invalidSource = try invalidReader.readCompressedTexture(0) } into invalidError
         Swag.require(invalidError.value() != null)
         invalidReader.close()
@@ -291,7 +303,7 @@ func ktx2Roundtrip(source: Image)->Image
     var plainBytes = unwrap plainFixture.toSlice()
     deref cast(*u32, plainBytes.buffer + 32) = 2
     var plainReader = expect ImageReader.decode("array.ktx2", nnBytes(plainBytes))
-    let expected = expect plainReader.readCompressedTexture(1)
+    let expected    = expect plainReader.readCompressedTexture(1)
 
     var fixture = ktx2BcFixture(137, Blocks)
     fixture.makeLinear()
@@ -307,7 +319,9 @@ func ktx2Roundtrip(source: Image)->Image
     var reader = expect ImageReader.decode("array-supercompressed.ktx2", nnBytes(encoded.toSlice()))
     Swag.require(reader.info.frames.count == 2)
     let source = expect reader.readCompressedTexture(1)
-    Swag.require(source.format == .BC3 and source.layer == 1 and source.data().count == 16 and
+    Swag.require(source.format == .BC3 and
+                 source.layer == 1 and
+                 source.data().count == 16 and
                  Slice.equals(source.data(), expected.data()))
     let decoded = expect source.decode()
     let regular = expect reader.read(1)
@@ -325,7 +339,7 @@ func ktx2Roundtrip(source: Image)->Image
                           0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
     var fixture = ktx2BcFixture(137, Bc3)
     fixture.makeLinear()
-    var header = unwrap fixture.toSlice()
+    var header     = unwrap fixture.toSlice()
     let compressed = Compress.Zstd.compress(Bc3)
     header[44] = 2
     deref cast(*u64, header.buffer + 88) = compressed.count
@@ -349,16 +363,16 @@ func ktx2Roundtrip(source: Image)->Image
     var fixture = ktx2BcFixture(137, Bc3)
     fixture.makeLinear()
     var header = unwrap fixture.toSlice()
-    deref cast(*u32, header.buffer + 12) = 37 // Uncompressed RGBA8.
+    deref cast(*u32, header.buffer + 12) = 37     // Uncompressed RGBA8.
     header[44] = 2
     deref cast(*u64, header.buffer + 88) = 1
     deref cast(*u64, header.buffer + 96) = 64
     var encoded: ConcatBuffer
     encoded.addBytes(header[until 136])
-    encoded.addNative(0_u8) // Not a valid Zstandard frame.
+    encoded.addNative(0_u8)     // Not a valid Zstandard frame.
 
     var reader = expect ImageReader.decode("non-bc-compressed.ktx2", nnBytes(encoded.toSlice()))
-    var source: CompressedTextureSource
+    var source:  CompressedTextureSource
     var failure: Swag.Error
     catch { source = try reader.readCompressedTexture(0) } into failure
     Swag.require(failure.value() is UnsupportedFormatError)
@@ -521,11 +535,15 @@ func ktx2Roundtrip(source: Image)->Image
 // BC7 sRGB blocks remain owned and preserve their clipped edge pixels through CPU decode.
 #test
 {
-    let path = getTestDataPath("bc7-srgb-clipped.ktx2")
+    let path   = getTestDataPath("bc7-srgb-clipped.ktx2")
     var reader = expect ImageReader.load(path)
     let source = expect reader.readCompressedTexture(0)
-    Swag.require(source.format == .BC7 and source.width == 13 and source.height == 7 and
-                 source.data().count == 128 and source.hasAlpha and source.isSrgb)
+    Swag.require(source.format == .BC7 and
+                 source.width == 13 and
+                 source.height == 7 and
+                 source.data().count == 128 and
+                 source.hasAlpha and
+                 source.isSrgb)
 
     let decoded = expect source.decode()
     let regular = expect reader.read(0)

@@ -5,12 +5,12 @@ using Core, Core.Errors
 // GPU block format preserved by a compressed texture source.
 public enum CompressedTextureFormat
 {
-    BC1 // Four-by-four DXT1 blocks with optional one-bit alpha.
-    BC2 // Four-by-four DXT3 blocks with explicit alpha.
-    BC3 // Four-by-four DXT5 blocks with interpolated alpha.
-    BC4 // Four-by-four unsigned single-channel blocks.
-    BC5 // Four-by-four unsigned two-channel blocks.
-    BC7 // Four-by-four mode-coded RGBA blocks.
+    BC1     // Four-by-four DXT1 blocks with optional one-bit alpha.
+    BC2     // Four-by-four DXT3 blocks with explicit alpha.
+    BC3     // Four-by-four DXT5 blocks with interpolated alpha.
+    BC4     // Four-by-four unsigned single-channel blocks.
+    BC5     // Four-by-four unsigned two-channel blocks.
+    BC7     // Four-by-four mode-coded RGBA blocks.
 }
 
 // Owns one validated compressed texture subresource extracted from a container.
@@ -22,16 +22,16 @@ public struct CompressedTextureSource
 {
     public readonly
     {
-        format:     CompressedTextureFormat = .BC3 // Block encoding used by the owned payload; BC4, BC5, and BC7 decode to grayscale, RG color, and RGBA.
-        width:      s32                      // Subresource width in texels.
-        height:     s32                      // Subresource height in texels.
-        level:      u32                      // Zero-based mip level in the source container.
-        layer:      u32                      // Zero-based array or document layer.
-        face:       u32                      // Cube face in +X, -X, +Y, -Y, +Z, -Z order.
-        depthSlice: u32                      // Zero-based depth slice at this mip level.
-        isSrgb:     bool                     // Whether the source container labels the blocks as sRGB.
-        hasAlpha:   bool                     // Whether the source format declares alpha samples; BC4/BC5 have color channels but no alpha.
-        alphaMode:  AlphaMode                // Alpha association declared by the source container.
+        format:     CompressedTextureFormat = .BC3     // Block encoding used by the owned payload; BC4, BC5, and BC7 decode to grayscale, RG color, and RGBA.
+        width:      s32           // Subresource width in texels.
+        height:     s32           // Subresource height in texels.
+        level:      u32           // Zero-based mip level in the source container.
+        layer:      u32           // Zero-based array or document layer.
+        face:       u32           // Cube face in +X, -X, +Y, -Y, +Z, -Z order.
+        depthSlice: u32           // Zero-based depth slice at this mip level.
+        isSrgb:     bool          // Whether the source container labels the blocks as sRGB.
+        hasAlpha:   bool          // Whether the source format declares alpha samples; BC4/BC5 have color channels but no alpha.
+        alphaMode:  AlphaMode     // Alpha association declared by the source container.
     }
 
     blocks: Array!{u8}
@@ -96,8 +96,7 @@ impl CompressedTextureSource
 
     internal mtd const retainedCapacity()->u64 => .blocks.capacity
 
-    internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode,
-                            sourceTopDown: bool, data: [..] const u8) fail
+    internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8) fail
     {
         let expected = try compressedBlockByteCount(format, frame.width, frame.height)
         if data.count != expected
@@ -108,23 +107,23 @@ impl CompressedTextureSource
         .width      = frame.width
         .height     = frame.height
         .format     = format
-        .level       = frame.level
-        .layer       = frame.layer
-        .face        = frame.face
-        .depthSlice  = frame.depthSlice
-        .isSrgb      = isSrgb
-        .hasAlpha    = hasAlpha
-        .alphaMode   = alphaMode
+        .level      = frame.level
+        .layer      = frame.layer
+        .face       = frame.face
+        .depthSlice = frame.depthSlice
+        .isSrgb     = isSrgb
+        .hasAlpha   = hasAlpha
+        .alphaMode  = alphaMode
         .blocks.add(data)
 
         // The CPU decoder returns bottom-up pixels. Convert complete block rows so direct GPU
         // upload has the same orientation; partial final block rows require CPU decoding.
         if sourceTopDown and .height % 4 == 0 and .format != .BC7
         {
-            let columns = (cast(u64, .width) + 3) / 4
-            let rows    = cast(u64, .height) / 4
+            let columns   = (cast(u64, .width) + 3) / 4
+            let rows      = cast(u64, .height) / 4
             let blockSize = .format == .BC1 or .format == .BC4 ? 8_u64 : 16_u64
-            let bytes   = .blocks.storage()
+            let bytes     = .blocks.storage()
             for row in 0 until rows / 2
             {
                 let opposite = rows - row - 1
@@ -214,6 +213,7 @@ impl CompressedTextureSource
         case .BC5: format = .BC5
         case .BC7: format = .BC7
         }
+
         try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
         if .format == .BC1 and not .hasAlpha
         {
@@ -224,6 +224,7 @@ impl CompressedTextureSource
                 pixels[index * 4 + 3] = 255
             }
         }
+
         return image
     }
 

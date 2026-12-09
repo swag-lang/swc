@@ -87,7 +87,7 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
     Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))
 
     let expected = expect Image.decode("expected.jpg", jpeg.toSlice())
-    let preview = expect Raw.loadPreview(path)
+    let preview  = expect Raw.loadPreview(path)
     Swag.require(preview.image.width == expected.width and
                  preview.image.height == expected.height and
                  preview.image.pixelFormat == expected.pixelFormat)

@@ -1,14 +1,14 @@
 using Core
 
-alias PacketCodecResolver = func(SoundFileEncoding)->PacketCodecDesc
-alias PacketCodecBinder = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
-alias PacketRangeDecoder = func(*const SoundFile, u64, u64, SoundPcm16Consumer)->bool fail
+alias PacketCodecResolver      = func(SoundFileEncoding)->PacketCodecDesc
+alias PacketCodecBinder        = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
+alias PacketRangeDecoder       = func(*const SoundFile, u64, u64, SoundPcm16Consumer)->bool fail
 alias PacketOfflinePreparation = func(IPacketCodec, [..] const u8) fail
 
 struct PacketCodecDesc
 {
-    type:               maybe *const Swag.TypeInfoStruct
-    bind:               maybe PacketCodecBinder
+    type:              maybe *const Swag.TypeInfoStruct
+    bind:              maybe PacketCodecBinder
     independentFrames: bool
     decodeRange:       maybe PacketRangeDecoder
     prepareOffline:    maybe PacketOfflinePreparation
@@ -73,7 +73,7 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     case .AdpcmMs, .AdpcmIma: return Adpcm.packetCodec()
     case .Vorbis: return Vorbis.packetCodec()
     case .Opus:   return Opus.packetCodec()
-    default: break
+    default:      break
     }
 
     for ref codec in g_PacketCodecs where codec.itf.canDecode(encoding)

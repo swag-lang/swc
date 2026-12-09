@@ -1712,12 +1712,12 @@ Result CodeGenCallHelpers::codeGenCallExprCommon(CodeGen& codeGen, AstNodeRef ca
     }
 
     isolatePreparedRegisterArgSources(codeGen, callConv, preparedArgs.args);
-    MicroReg        resultStorageReg        = MicroReg::invalid();
-    SymbolVariable* directVarInitStorageSym = nullptr;
-    SymbolVariable* directReturnStorageSym  = nullptr;
-    bool            usesDirectReturnStorage = false;
-    const bool      needsResultStorage      = normalizedRet.isIndirect || normalizedRet.isSystemVStorage();
-    const SymbolVariable* resultSlotSym     = nullptr;
+    MicroReg              resultStorageReg        = MicroReg::invalid();
+    SymbolVariable*       directVarInitStorageSym = nullptr;
+    SymbolVariable*       directReturnStorageSym  = nullptr;
+    bool                  usesDirectReturnStorage = false;
+    const bool            needsResultStorage      = normalizedRet.isIndirect || normalizedRet.isSystemVStorage();
+    const SymbolVariable* resultSlotSym           = nullptr;
     if (needsResultStorage)
     {
         // Reuse destination storage for both hidden-pointer and split-register results.

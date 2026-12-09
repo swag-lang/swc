@@ -575,18 +575,17 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *I
     }
 }
 
-func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image,
-                            mbY, storageY, factor: s32)
+func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image, mbY, storageY, factor: s32)
 {
-    let yData       = cast([*] const u8, decoder.y.storage())
-    let cbData      = cast([*] const u8, decoder.cb.storage())
-    let crData      = cast([*] const u8, decoder.cr.storage())
-    let outData     = cast([*] u8, result.pixels.storage())
-    let width       = decoder.header.width
-    let height      = decoder.header.height
-    let outputWidth = (width - 1) / factor + 1
+    let yData        = cast([*] const u8, decoder.y.storage())
+    let cbData       = cast([*] const u8, decoder.cb.storage())
+    let crData       = cast([*] const u8, decoder.cr.storage())
+    let outData      = cast([*] u8, result.pixels.storage())
+    let width        = decoder.header.width
+    let height       = decoder.header.height
+    let outputWidth  = (width - 1) / factor + 1
     let outputHeight = (height - 1) / factor + 1
-    let firstY      = mbY * 16
+    let firstY       = mbY * 16
 
     for y in firstY until Math.min(firstY + 16, height)
     {
@@ -722,7 +721,7 @@ func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u3
     let remaining = Math.min(decoder.mbHeight, 2)
     for index in remaining
     {
-        let row = decoder.mbHeight - remaining + index
+        let row        = decoder.mbHeight - remaining + index
         let rowStorage = storageY - remaining + index
         if previewFactor == 1
         {
@@ -774,8 +773,7 @@ internal impl IImageDecoder for Decoder
 
 internal impl IImagePreviewDecoder for Decoder
 {
-    mtd impl decodePreview(target: *Image, _: [..] const u8, index: u32,
-                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    mtd impl decodePreview(target: *Image, _: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
     {
         if index or .container.animated or .container.image.kind != WEBP_FOURCC_VP8
         {

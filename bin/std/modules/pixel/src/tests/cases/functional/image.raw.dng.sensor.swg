@@ -229,7 +229,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     {
         for depth in [8_u32, 12, 14, 16]
         {
-            var fixture  = makeSensorDng(littleEndian, sampleBits: depth)
+            var fixture = makeSensorDng(littleEndian, sampleBits: depth)
             expect File.writeAllBytes(fileName, fixture.toSlice())
             let full     = expect Raw.loadPreview(fileName)
             let rowBytes = (4 * depth + 7) / 8
@@ -366,7 +366,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 
     let singleStrip = tinyLosslessJpeg(4)
     let single      = makeSensorDng(true, singleStrip.toSlice())
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-strips-%.dng", Guid128.random()))
+    let fileName    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-strips-%.dng", Guid128.random()))
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, single.toSlice())
     let expected = expect Raw.loadPreview(fileName)

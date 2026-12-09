@@ -601,7 +601,7 @@ private struct Parser
     svgDepth:          u32
     inDefs:            bool     // Whether parsing currently sits inside a `defs` element.
     dimensionsOnly:    bool
-    activeGroup:       u64 = NoDrawingGroup
+    activeGroup:       u64    = NoDrawingGroup
 
     paintTransforms: Array!{Math.Transform2}             // Element transforms used to resolve paint references.
     instanceBounds:  HashTable!{u64, InstanceBounds}     // Bounds of reused definitions before placement.
@@ -4324,14 +4324,14 @@ private impl Parser
 
     mtd decodeRasterPreview(fileName: string, encoded: [..] const u8)->Image fail
     {
-        var reader = try ImageReader.decode(fileName, encoded, {maxInputBytes: .options.maxImageBytes})
+        var reader  = try ImageReader.decode(fileName, encoded, {maxInputBytes: .options.maxImageBytes})
         var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
         return #move preview.image
     }
 
     mtd loadRasterPreview(fileName: string)->Image fail
     {
-        var reader = try ImageReader.load(fileName, {maxInputBytes: .options.maxImageBytes})
+        var reader  = try ImageReader.load(fileName, {maxInputBytes: .options.maxImageBytes})
         var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
         return #move preview.image
     }
@@ -5384,8 +5384,7 @@ private impl Parser
                 .svgDepth -= 1
             }
 
-            .finishElement(ref state, firstShape, firstItem, groupIndex,
-                           .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
+            .finishElement(ref state, firstShape, firstItem, groupIndex, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
         }
 
         // As before, end of input completes any open scopes from the innermost out.
@@ -5403,8 +5402,7 @@ private impl Parser
             .svgDepth -= 1
         }
 
-        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex,
-                       frame.pathLength, frame.definitionId)
+        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex, frame.pathLength, frame.definitionId)
         scopes.removeBack()
     }
 
@@ -5451,7 +5449,7 @@ private impl Parser
         {
             let group = ref .drawing.groupRanges[groupIndex]
             group.itemCount = .drawing.items.count - group.firstItem
-            .activeGroup = group.parent
+            .activeGroup    = group.parent
         }
     }
 

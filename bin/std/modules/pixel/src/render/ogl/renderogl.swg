@@ -2022,39 +2022,71 @@ impl RenderOgl
     // and orientation policies to CompressedTextureSource.upload's decoded-image fallback.
     internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
     {
-        if source.isSrgb or source.alphaMode != .Straight or
+        if source.isSrgb or
+           source.alphaMode != .Straight or
            (source.format == .BC1 and not source.hasAlpha) or
-           source.sourceTopDown or source.width <= 0 or source.height <= 0
+           source.sourceTopDown or
+           source.width <= 0 or
+           source.height <= 0
         {
             return {}
         }
 
-        let s3tc = hasExtension("GL_EXT_texture_compression_s3tc")
-        let rgtc = hasExtension("GL_ARB_texture_compression_rgtc") or supportsCoreVersion(3, 0)
-        let bptc = hasExtension("GL_ARB_texture_compression_bptc") or supportsCoreVersion(4, 2)
-        let swizzle = hasExtension("GL_ARB_texture_swizzle") or supportsCoreVersion(3, 3)
+        let s3tc         = hasExtension("GL_EXT_texture_compression_s3tc")
+        let rgtc         = hasExtension("GL_ARB_texture_compression_rgtc") or supportsCoreVersion(3, 0)
+        let bptc         = hasExtension("GL_ARB_texture_compression_bptc") or supportsCoreVersion(4, 2)
+        let swizzle      = hasExtension("GL_ARB_texture_swizzle") or supportsCoreVersion(3, 3)
         var internalFormat: GLenum
         var replicateRed = false
         switch #complete source.format
         {
         case .BC1:
-            if not s3tc { return {} }
+            if not s3tc
+            {
+                return {}
+            }
+
             internalFormat = 0x83F1
+
         case .BC2:
-            if not s3tc { return {} }
+            if not s3tc
+            {
+                return {}
+            }
+
             internalFormat = 0x83F2
+
         case .BC3:
-            if not s3tc { return {} }
+            if not s3tc
+            {
+                return {}
+            }
+
             internalFormat = 0x83F3
+
         case .BC4:
-            if not rgtc or not swizzle { return {} }
+            if not rgtc or not swizzle
+            {
+                return {}
+            }
+
             internalFormat = GL_COMPRESSED_RED_RGTC1
-            replicateRed = true
+            replicateRed   = true
+
         case .BC5:
-            if not rgtc { return {} }
+            if not rgtc
+            {
+                return {}
+            }
+
             internalFormat = GL_COMPRESSED_RG_RGTC2
+
         case .BC7:
-            if not bptc { return {} }
+            if not bptc
+            {
+                return {}
+            }
+
             internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM
         }
 
@@ -2094,9 +2126,7 @@ impl RenderOgl
             glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, GraySwizzle)
         }
 
-        glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat,
-                               cast(GLsizei, source.width), cast(GLsizei, source.height), 0,
-                               cast(GLsizei, blocks.count), blocks.buffer)
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat, cast(GLsizei, source.width), cast(GLsizei, source.height), 0, cast(GLsizei, blocks.count), blocks.buffer)
         if glGetError() != GL_NO_ERROR
         {
             glDeleteTextures(1, ref textureID)

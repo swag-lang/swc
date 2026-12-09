@@ -182,6 +182,7 @@ private func readIccProfile(base, last: [*] const u8, le: bool, field: [*] const
     {
         data = base + entry.valoff
     }
+
     try checkBuffer(data, last, size)
 
     var profile: ImageMetadata
@@ -353,7 +354,7 @@ private func expandGrayAlphaRow(source: [*] const u8, destination: [*] u8, count
         let target = destination + offset * 4
         target[0], target[1], target[2] = gray
         target[3] = alpha
-        offset += 1
+        offset    += 1
     }
 }
 
@@ -520,7 +521,10 @@ private impl StripReader
             }
 
             // True-color PackBits can write directly to the bottom-up output rows.
-            if .compression == COMPRESSION_PACKBITS and samples != 1 and samples != 2 and .predictor == 1
+            if .compression == COMPRESSION_PACKBITS and
+               samples != 1 and
+               samples != 2 and
+               .predictor == 1
             {
                 let firstRow = .destination + cast(u64, .height - rowStart - 1) * .rowStride
                 try unpackBits(firstRow, stripBytes, srcPtr, srcPtr + srcCount, rowBytes)
@@ -1053,8 +1057,7 @@ impl IImageRegionDecoder for Decoder
 
 internal impl IImagePreviewDecoder for Decoder
 {
-    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
-                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
     {
         if index >= .regions.count or not .regions[index] or maximumSide <= 0
         {
@@ -1068,9 +1071,8 @@ internal impl IImagePreviewDecoder for Decoder
             return false
         }
 
-        let region = ImageRegion{0, 0, sourceWidth, sourceHeight, 4}
-        let preview = try .decodePage(buffer, options, .directories[index], applyOrientation: false,
-                                      region: ref region)
+        let region  = ImageRegion{0, 0, sourceWidth, sourceHeight, 4}
+        let preview = try .decodePage(buffer, options, .directories[index], applyOrientation: false, region: ref region)
         deref target = #move preview
         return true
     }

@@ -989,7 +989,7 @@ func encodeLossyVp8Compact!{FastPath: bool}(result: *ConcatBuffer, image: *const
         let gain = cast(f64, counts.zeros[index]) * Math.log2(candidateZero / defaultZero) +
                    cast(f64, counts.ones[index]) * Math.log2((1 - candidateZero) / (1 - defaultZero))
         let overhead = 8 + Math.log2((1 - update) / update)
-        if gain > overhead + 2
+        if gain > overhead + 8
         {
             probabilities[index] = estimate
             hasChanges = true

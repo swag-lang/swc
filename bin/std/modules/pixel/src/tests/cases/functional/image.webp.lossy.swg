@@ -107,7 +107,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 
     Swag.require(sizes[0] == 1610 and sizes[1] == 2458 and sizes[2] == 4676)
     Swag.require(errors[0] == 4643 and errors[1] == 2627 and errors[2] == 883)
-    Swag.require(compactSizes[0] == 1008 and compactSizes[1] == 1400 and compactSizes[2] == 2344)
+    Swag.require(compactSizes[0] == 986 and compactSizes[1] == 1380 and compactSizes[2] == 2324)
     for index in sizes.count
     {
         Swag.require(compactSizes[index] <= sizes[index] and compactErrors[index] == errors[index])
@@ -121,7 +121,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 {
     const FileNames: [2] string = ["jpeg-440-odd.jpg", "yellow_rose.lossy-with-alpha.webp"]
     const StandardSizes: [2] u64 = [1212, 19890]
-    const CompactSizes: [2] u64 = [1028, 19160]
+    const CompactSizes: [2] u64 = [978, 19112]
     for fileName, index in FileNames
     {
         let image = expect Image.load(getTestDataPath(fileName))

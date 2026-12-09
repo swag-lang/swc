@@ -605,10 +605,13 @@ ships; history lives in Git, not here.
   put Swag 1.79%/0.51% larger than Pillow 12.3/libjpeg-turbo 6.2 while running
   about 5.2×/5.1× faster; PSNR differs by only 0.0032/0.0053 dB. Swag writes
   four progressive scans and Pillow ten, so scan scheduling and entropy coding
-  both contribute to the remaining size difference.
-- Next: compare scan schedules on photographs and graphics at matching tables
-  and distortion, then target only a repeatable size gap that preserves the
-  measured encode-time advantage.
+  both contribute to the remaining size difference. Pillow exposes no custom
+  scan script, and this environment has neither `cjpeg` nor libjpeg-turbo headers,
+  so the scan-count effect could not be isolated.
+- Next: use a libjpeg-turbo build with custom scan scripts to compare four- and
+  ten-scan schedules on photographs and graphics at matching tables and distortion,
+  then target only a repeatable size gap that preserves the measured encode-time
+  advantage.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 

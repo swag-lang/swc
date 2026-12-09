@@ -9,6 +9,7 @@ public enum CompressedTextureFormat
     BC2 // Four-by-four DXT3 blocks with explicit alpha.
     BC3 // Four-by-four DXT5 blocks with interpolated alpha.
     BC4 // Four-by-four unsigned single-channel blocks.
+    BC5 // Four-by-four unsigned two-channel blocks.
 }
 
 // Owns one validated compressed texture subresource extracted from a container.
@@ -20,7 +21,7 @@ public struct CompressedTextureSource
 {
     public readonly
     {
-        format:     CompressedTextureFormat = .BC3 // Block encoding used by the owned payload; BC4 decodes to opaque grayscale.
+        format:     CompressedTextureFormat = .BC3 // Block encoding used by the owned payload; BC4 and BC5 decode to grayscale and RG color.
         width:      s32                      // Subresource width in texels.
         height:     s32                      // Subresource height in texels.
         level:      u32                      // Zero-based mip level in the source container.
@@ -28,7 +29,7 @@ public struct CompressedTextureSource
         face:       u32                      // Cube face in +X, -X, +Y, -Y, +Z, -Z order.
         depthSlice: u32                      // Zero-based depth slice at this mip level.
         isSrgb:     bool                     // Whether the source container labels the blocks as sRGB.
-        hasAlpha:   bool                     // Whether the source format declares alpha samples; BC4 is single-channel and opaque.
+        hasAlpha:   bool                     // Whether the source format declares alpha samples; BC4/BC5 have color channels but no alpha.
         alphaMode:  AlphaMode                // Alpha association declared by the source container.
     }
 
@@ -50,7 +51,25 @@ internal func compressedBlockByteCount(format: CompressedTextureFormat, width, h
     return columns * rows * bytes
 }
 
-// Maximum supported payload size for an image with these dimensions; BC2/BC3 use 16 bytes per block.
+private func flipBcChannelRows(block: [*] u8)
+{
+    var indices = 0_u64
+    for byte in 0 until 6
+    {
+        indices |= cast(u64, block[2 + byte]) << (byte * 8)
+    }
+
+    let flipped = ((indices & 0xFFF_u64) << 36) |
+                  ((indices & (0xFFF_u64 << 12)) << 12) |
+                  ((indices & (0xFFF_u64 << 24)) >> 12) |
+                  ((indices & (0xFFF_u64 << 36)) >> 36)
+    for byte in 0 until 6
+    {
+        block[2 + byte] = cast(u8, flipped >> (byte * 8))
+    }
+}
+
+// Maximum supported payload size for an image with these dimensions; BC2/BC3/BC5 use 16 bytes per block.
 internal func compressedTextureMaxByteCount(width, height: s32)->u64 fail
 {
     return try compressedBlockByteCount(.BC3, width, height)
@@ -58,7 +77,7 @@ internal func compressedTextureMaxByteCount(width, height: s32)->u64 fail
 
 impl CompressedTextureSource
 {
-    // Returns a read-only view of the owned BC1, BC2, BC3, or BC4 block payload.
+    // Returns a read-only view of the owned BC1, BC2, BC3, BC4, or BC5 block payload.
     //
     // The view remains valid while this source stays alive and unchanged.
     mtd const data()->[..] const u8 => .blocks.toSlice()
@@ -164,38 +183,18 @@ impl CompressedTextureSource
 
                 if .format == .BC4
                 {
-                    // BC4 stores one endpoint pair followed by four three-bit index rows.
-                    var indices = 0_u64
-                    for byte in 0 until 6
-                    {
-                        indices |= cast(u64, address[2 + byte]) << (byte * 8)
-                    }
-
-                    let flipped = ((indices & 0xFFF_u64) << 36) |
-                                  ((indices & (0xFFF_u64 << 12)) << 12) |
-                                  ((indices & (0xFFF_u64 << 24)) >> 12) |
-                                  ((indices & (0xFFF_u64 << 36)) >> 36)
-                    for byte in 0 until 6
-                    {
-                        address[2 + byte] = cast(u8, flipped >> (byte * 8))
-                    }
+                    flipBcChannelRows(address)
                     continue
                 }
 
-                var alpha = 0_u64
-                for byte in 0 until 6
+                if .format == .BC5
                 {
-                    alpha |= cast(u64, address[2 + byte]) << (byte * 8)
+                    flipBcChannelRows(address)
+                    flipBcChannelRows(address + 8)
+                    continue
                 }
 
-                let alphaFlipped = ((alpha & 0xFFF_u64) << 36) |
-                                   ((alpha & (0xFFF_u64 << 12)) << 12) |
-                                   ((alpha & (0xFFF_u64 << 24)) >> 12) |
-                                   ((alpha & (0xFFF_u64 << 36)) >> 36)
-                for byte in 0 until 6
-                {
-                    address[2 + byte] = cast(u8, alphaFlipped >> (byte * 8))
-                }
+                flipBcChannelRows(address)
 
                 let color = cast(u32, address[12]) |
                              (cast(u32, address[13]) << 8) |
@@ -219,9 +218,10 @@ impl CompressedTextureSource
         }
     }
 
-    // Decodes the owned BC1, BC2, BC3, or BC4 blocks into an RGBA8 image.
+    // Decodes the owned BC1, BC2, BC3, BC4, or BC5 blocks into an RGBA8 image.
     //
     // BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255.
+    // BC5 preserves unsigned red and green samples, sets blue to 0, and sets alpha to 255.
     mtd const decode()->Image fail
     {
         var image: #returntype
@@ -234,6 +234,7 @@ impl CompressedTextureSource
         case .BC2: format = .BC2
         case .BC3: format = .BC3
         case .BC4: format = .BC4
+        case .BC5: format = .BC5
         }
         try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
         if .format == .BC1 and not .hasAlpha
@@ -251,7 +252,7 @@ impl CompressedTextureSource
     // Creates a renderer-owned texture, uploading BC1, BC2, or BC3 directly when the backend supports it.
     //
     // Backends without the optional compressed-texture capability decode the blocks to an image
-    // and use [[Pixel.IRenderer.addImage]]. BC4, sRGB-labelled, premultiplied, top-down, and opaque RGB
+    // and use [[Pixel.IRenderer.addImage]]. BC4/BC5, sRGB-labelled, premultiplied, top-down, and opaque RGB
     // BC1 sources also use that fallback to preserve the current [[Pixel.Texture]] sampling and
     // alpha contract. The returned texture belongs to `renderer`; this source remains owned by the caller.
     mtd upload(renderer: IRenderer)->Texture fail

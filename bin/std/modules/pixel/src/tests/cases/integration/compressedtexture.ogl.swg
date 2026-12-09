@@ -36,6 +36,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     case .BC2: addCompressedDdsU32(ref result, 0x33545844) // DXT3.
     case .BC3: addCompressedDdsU32(ref result, 0x35545844) // DXT5.
     case .BC4: addCompressedDdsU32(ref result, 0x31495441) // ATI1.
+    case .BC5: addCompressedDdsU32(ref result, 0x32495441) // ATI2.
     }
     for 5
     {
@@ -52,6 +53,12 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     {
         // A BC4 red-channel gradient must use the decoded-image upload fallback.
         result.addBytes([255_u8, 0, 0x88, 0xC6, 0xFA, 0, 0, 0])
+    }
+    else if format == .BC5
+    {
+        // Distinct red and green gradients check both unsigned channels through the fallback.
+        result.addBytes([255_u8, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+                          0_u8, 255, 0x88, 0xC6, 0xFA, 0, 0, 0])
     }
     else
     {
@@ -120,7 +127,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     defer gpu.end()
 
     let s3tc = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
-    for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4]
+    for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4, .BC5]
     {
         let encoded = compressedDdsFixture(format)
         var reader = expect ImageReader.decode("compressed.dds", nnBytes(encoded.toSlice()))
@@ -131,7 +138,7 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         // must still upload through the decoded-image fallback when the extension is absent.
         let compressedRenderer: ICompressedTextureRenderer = ref ogl
         var direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
-        Swag.require(direct.isValid() == (s3tc and format != .BC4), "BC texture upload capability did not match the backend format support")
+        Swag.require(direct.isValid() == (s3tc and format != .BC4 and format != .BC5), "BC texture upload capability did not match the backend format support")
         if direct.isValid()
         {
             gpu.removeTexture(ref direct)

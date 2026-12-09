@@ -450,8 +450,10 @@ ships; history lives in Git, not here.
 - Evidence: unsigned BC4 payloads are also exposed from DDS ATI1/BC4U and uncompressed KTX2. Their
   eight-byte blocks retain one-channel metadata and decode through the CPU grayscale fallback;
   direct OpenGL upload remains limited to S3TC BC1/BC2/BC3.
-- Next: add unsigned BC5 payload extraction, preserving both channels in CPU fallback and leaving
-  direct upload gated on backend capability.
+- Evidence: unsigned BC5 payloads are exposed from DDS ATI2/BC5U, DXGI 83, and uncompressed KTX2.
+  The owned sixteen-byte blocks preserve both channels, alpha remains opaque, and the CPU fallback
+  matches ordinary DDS/KTX2 decoding.
+- Next: add BC7 payload extraction while keeping mode decoding and backend upload support explicit.
 - Done when: a caller can retain or borrow a selected subresource's original block payload
   without an RGBA expansion, while `ImageReader.read` and `Image.load` keep their pixel contracts.
 - Related: std.pixel.image.042, platform.portability.066

@@ -18,8 +18,10 @@ private const Av1Config         = Heif.boxType("av1C")
 // Reads single-item files with one reduced still-picture tile and dimensions
 // up to 4096 pixels per axis and 8,912,896 pixels. It accepts full-range AV1
 // Main monochrome at 8 or 10 bits, Professional monochrome at 12 bits, and
-// 8-bit High 4:4:4 identity sRGB samples. Higher precision expands to Gray16. Blocks use square palettes with
-// frozen or adaptive entropy probabilities and zero transform coefficients.
+// 8-bit High 4:4:4 identity sRGB samples. Higher precision expands to Gray16.
+// Blocks use square palettes with frozen or adaptive entropy probabilities and
+// zero transform coefficients. Quarter-turn rotations and mirrors in item
+// properties are applied before returning the image.
 // Call during startup before decoding from worker threads. Registration is idempotent.
 public func registerImageDecoder()
 {
@@ -52,11 +54,14 @@ internal impl IImageDecoder for Decoder
         let width  = cast(s32, packet.sequence.width)
         let height = cast(s32, packet.sequence.height)
         let format = packet.sequence.color ? PixelFormat.RGB8 : packet.sequence.depth > 8 ? PixelFormat.Gray16 : PixelFormat.Gray8
-        try options.checkImage(width, height, format)
-        try checkItemProperties(ref container, item, packet.sequence)
+        let orientation = try checkItemProperties(ref container, item, packet.sequence)
+        let swapsDimensions = orientation >= 5
+        let outputWidth  = swapsDimensions ? height : width
+        let outputHeight = swapsDimensions ? width : height
+        try options.checkImage(outputWidth, outputHeight, format)
         if not options.decodePixels
         {
-            return Image.describe(width, height, format)
+            return Image.describe(outputWidth, outputHeight, format)
         }
 
         var result = Image.create(width, height, format)
@@ -103,8 +108,14 @@ internal impl IImageDecoder for Decoder
             try decodeTile(packet, pixels, bottomUp: true)
         }
 
+        result.orient(orientation, keepWorkingBuffer: false)
         return #move result
     }
+}
+
+internal impl IImageSignatureProbe for Decoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool => Heif.hasAvifBrand(bytes)
 }
 
 private func checkStillBrand(bytes: [..] const u8) fail
@@ -157,9 +168,11 @@ private func checkStillBrand(bytes: [..] const u8) fail
     }
 }
 
-private func checkItemProperties(container: *const Heif.Container, item: *const Heif.Item, sequence: SequenceInfo) fail
+private func checkItemProperties(container: *const Heif.Container, item: *const Heif.Item, sequence: SequenceInfo)->u32 fail
 {
     var haveExtents, haveConfig, haveColor, havePrecision: bool
+    var turns: u8
+    var mirrored: bool
     for association in item.associations
     {
         let essential = association & 0x8000
@@ -239,8 +252,27 @@ private func checkItemProperties(container: *const Heif.Container, item: *const 
             try checkColorProperty(ref source, sequence.color)
             haveColor = true
 
-        case Heif.ApertureId, Heif.RotationId, Heif.MirrorId, Heif.PixelAspectId:
-            fail UnsupportedFormatError{"AVIF palette decoding does not support item geometry transformations"}
+        case Heif.RotationId:
+            let angle = try source.readNative!{u8}()
+            if angle > 3 or source.remainingBytes().count
+            {
+                fail InvalidFormatError{"AVIF rotation property is malformed"}
+            }
+
+            turns = (turns + (mirrored ? angle : 4 - angle)) & 3
+
+        case Heif.MirrorId:
+            let axis = try source.readNative!{u8}()
+            if axis > 1 or source.remainingBytes().count
+            {
+                fail InvalidFormatError{"AVIF mirror property is malformed"}
+            }
+
+            turns    = (turns + (axis == 0 ? 2 : 0)) & 3
+            mirrored = not mirrored
+
+        case Heif.ApertureId, Heif.PixelAspectId:
+            fail UnsupportedFormatError{"AVIF palette decoding does not support clean apertures or nonsquare pixels"}
 
         default:
             if essential
@@ -254,6 +286,10 @@ private func checkItemProperties(container: *const Heif.Container, item: *const 
     {
         fail InvalidFormatError{"AVIF image is missing spatial extents or AV1 configuration"}
     }
+
+    const Upright: [4] u32 = [1, 6, 3, 8]
+    const Mirrored: [4] u32 = [2, 5, 4, 7]
+    return mirrored ? Mirrored[turns] : Upright[turns]
 }
 
 private func checkColorProperty(source: *ByteStream, color: bool) fail

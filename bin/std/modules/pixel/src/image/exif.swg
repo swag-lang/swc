@@ -134,6 +134,27 @@ func decode(bytes: [..] const u8)->Array!{Property} fail
     return result
 }
 
+// Decodes the EXIF record retained in image metadata.
+//
+// JPEG APP1, PNG eXIf, and WebP EXIF payloads are recognized, with or without the optional
+// `Exif` identifier and its NUL terminator. The result owns its text. Fails when a retained EXIF
+// record is malformed; returns an empty array when the image has no EXIF record.
+func decodeMetadata(metadata: [..] const ImageMetadata)->Array!{Property} fail
+{
+    for record in metadata where record.signature == 1 and record.isTag("Exif")
+    {
+        var payload = record.toSlice()
+        while payload.count and payload[0] != 'I' and payload[0] != 'M'
+        {
+            payload = payload[1 to]
+        }
+
+        return try decode(payload)
+    }
+
+    return {}
+}
+
 // Returns the `Orientation` value of `properties`, from 1 to 8, or 1 when they hold none or one
 // outside that range.
 //
@@ -157,19 +178,56 @@ func orientation(properties: [..] const Property)->u32
 // TIFF header follows an `Exif` identifier, the NUL that ends it, or nothing.
 func orientationOf(metadata: [..] const ImageMetadata)->u32
 {
-    for record in metadata where record.signature == 1 and record.isTag("Exif")
-    {
-        var payload = record.toSlice()
-        while payload.count and payload[0] != 'I' and payload[0] != 'M'
-        {
-            payload = payload[1 to]
-        }
+    let properties = catch decodeMetadata(metadata) { return 1 }
+    return orientation(properties.toSlice())
+}
 
-        let properties = catch decode(payload) { return 1 }
-        return orientation(properties.toSlice())
+// Returns the local capture time recorded in EXIF and whether one was present.
+//
+// DateTimeOriginal takes precedence over DateTimeDigitized and DateTime. EXIF stores these values
+// without a timezone; OffsetTimeOriginal is not applied, so the returned value remains local time.
+// When `found` is false, ignore `value`. Malformed EXIF records fail through
+// [[Exif.decodeMetadata]].
+func captureTime(properties: [..] const Property)->{found: bool, value: Time.DateTime} fail
+{
+    for tag in [0x9003_u16, 0x9004, 0x0132]
+    {
+        let directory = tag == 0x0132 ? Directory.Image : Directory.Photo
+        for property in properties where property.directory == directory and property.tag == tag
+        {
+            let value = property.value.toString()
+            if value.count < 19 or value[4] != ':' or value[7] != ':' or value[10] != ' '
+            {
+                continue
+            }
+
+            var normalized: String
+            for index in 19
+            {
+                normalized += cast(rune, index == 4 or index == 7 ? '-' : value[index])
+            }
+
+            let parsed = catch Time.DateTime.parse(normalized.toString()) { continue }
+            if parsed.eat == 19
+            {
+                return {found: true, value: parsed.value}
+            }
+        }
     }
 
-    return 1
+    return {found: false, value: Time.DateTime{}}
+}
+
+// Returns the local capture time from the EXIF records retained by a decoded image.
+//
+// DateTimeOriginal takes precedence over DateTimeDigitized and DateTime. EXIF stores these values
+// without a timezone; OffsetTimeOriginal is not applied. The result's `found` field is false when
+// no supported time is present; ignore `value` in that case. The function fails when the retained
+// EXIF record is malformed.
+func captureTimeOf(metadata: [..] const ImageMetadata)->{found: bool, value: Time.DateTime} fail
+{
+    let properties = try decodeMetadata(metadata)
+    return try captureTime(properties.toSlice())
 }
 
 // Resets an inline EXIF Orientation field after the corresponding pixels are made upright.

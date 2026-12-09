@@ -96,6 +96,11 @@ internal impl IImageDecoder for Decoder
     }
 }
 
+internal impl IImageSignatureProbe for Decoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool => hasHeifBrand(bytes)
+}
+
 private func decodeFirstSequenceImage(bytes: [..] const u8, options: DecodeOptions)->Image fail
 {
     try checkDecodeCancellation()

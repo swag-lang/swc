@@ -127,7 +127,13 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     gpu.begin(context)
     defer gpu.end()
 
-    let s3tc = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
+    var major, minor: GLint
+    glGetIntegerv(GL_MAJOR_VERSION, ref major)
+    glGetIntegerv(GL_MINOR_VERSION, ref minor)
+    let s3tc   = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
+    let rgtc   = ogl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
+    let bptc   = ogl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
+    let swizzle = ogl.hasExtension("GL_ARB_texture_swizzle") or major > 3 or (major == 3 and minor >= 3)
     let compressedRenderer: ICompressedTextureRenderer = ref ogl
     for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4, .BC5]
     {
@@ -136,10 +142,22 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         var source = expect reader.readCompressedTexture(0)
         reader.close()
 
-        // A direct upload is accepted exactly when the backend exposes S3TC. The same source
-        // must still upload through the decoded-image fallback when the extension is absent.
+        // A direct upload is accepted when this format and the source metadata are supported.
+        // Every source also goes through upload() so the CPU fallback remains covered.
         var direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
-        Swag.require(direct.isValid() == (s3tc and format != .BC4 and format != .BC5), "BC texture upload capability did not match the backend format support")
+        var supported = s3tc
+        if format == .BC4
+        {
+            supported = rgtc and swizzle
+        }
+        else if format == .BC5
+        {
+            supported = rgtc
+        }
+        let eligible = not source.isSrgb and source.alphaMode == .Straight and
+                       (source.format != .BC1 or source.hasAlpha) and not source.sourceTopDown
+        Swag.require(eligible, "BC fixture must exercise the direct-upload eligibility checks")
+        Swag.require(direct.isValid() == (supported and eligible), "BC texture upload capability did not match the backend format support")
         if direct.isValid()
         {
             gpu.removeTexture(ref direct)
@@ -162,12 +180,41 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         Testing.assertRenderersAgree(ref expected, ref actual, "compressed.texture.cpu-ogl")
     }
 
-    var bc7Reader = expect ImageReader.load(getTestDataPath("bc7-srgb-clipped.ktx2"))
-    var bc7Source = expect bc7Reader.readCompressedTexture(0)
+    var bc7Bytes = expect File.readAllBytes(getTestDataPath("bc7-srgb-clipped.ktx2"))
+    Swag.require(deref cast(*const u32, bc7Bytes.storage() + 12) == 146 and bc7Bytes.storage()[168] == 'd')
+    deref cast(*u32, bc7Bytes.storage() + 12) = 145
+    bc7Bytes.storage()[168] = 'u'
+    var bc7Reader = expect ImageReader.decode("bc7-linear-bottom-up.ktx2", nnBytes(bc7Bytes.toSlice()))
+    var bc7SourceLinear = expect bc7Reader.readCompressedTexture(0)
     bc7Reader.close()
-    var bc7Direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7Source))
-    Swag.require(not bc7Direct.isValid(), "BC7 must use the decoded-image upload fallback")
-    var bc7Texture = expect bc7Source.upload(gpu)
-    Swag.require(bc7Texture.width == 13 and bc7Texture.height == 7)
+    var bc7Direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7SourceLinear))
+    let bc7Eligible = not bc7SourceLinear.isSrgb and bc7SourceLinear.alphaMode == .Straight and not bc7SourceLinear.sourceTopDown
+    Swag.require(bc7Eligible, "BC7 fixture must exercise the direct-upload eligibility checks")
+    Swag.require(bc7Direct.isValid() == (bptc and bc7Eligible), "BC7 upload capability did not match the backend format support")
+    if bc7Direct.isValid()
+    {
+        gpu.removeTexture(ref bc7Direct)
+    }
+
+    var bc7ExpectedImage = expect bc7SourceLinear.decode()
+    var bc7Cpu: RenderCpu
+    let bc7CpuRenderer: IRenderer = ref bc7Cpu
+    bc7CpuRenderer.init()
+    var bc7CpuTexture = bc7CpuRenderer.addImage(#move bc7ExpectedImage)
+    let bc7Expected = expect renderCompressedTexture(bc7CpuRenderer, bc7CpuTexture)
+    bc7CpuRenderer.removeTexture(ref bc7CpuTexture)
+    var bc7Texture = expect bc7SourceLinear.upload(gpu)
+    Swag.require(bc7Texture.isValid() and bc7Texture.width == 13 and bc7Texture.height == 7)
+    let bc7Actual = expect renderCompressedTexture(gpu, bc7Texture)
     gpu.removeTexture(ref bc7Texture)
+    Testing.assertRenderersAgree(ref bc7Expected, ref bc7Actual, "compressed.texture.bc7.cpu-ogl")
+
+    var bc7SrgbReader = expect ImageReader.load(getTestDataPath("bc7-srgb-clipped.ktx2"))
+    var bc7Source = expect bc7SrgbReader.readCompressedTexture(0)
+    bc7SrgbReader.close()
+    var bc7SrgbDirect = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref bc7Source))
+    Swag.require(not bc7SrgbDirect.isValid(), "BC7 must use the decoded-image upload fallback")
+    var bc7SrgbTexture = expect bc7Source.upload(gpu)
+    Swag.require(bc7SrgbTexture.width == 13 and bc7SrgbTexture.height == 7)
+    gpu.removeTexture(ref bc7SrgbTexture)
 }

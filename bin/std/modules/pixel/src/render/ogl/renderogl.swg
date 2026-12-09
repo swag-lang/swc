@@ -278,6 +278,14 @@ private impl RenderOgl
         return false
     }
 
+    internal func supportsCoreVersion(requiredMajor, requiredMinor: GLint)->bool
+    {
+        var major, minor: GLint
+        glGetIntegerv(GL_MAJOR_VERSION, ref major)
+        glGetIntegerv(GL_MINOR_VERSION, ref minor)
+        return major > requiredMajor or (major == requiredMajor and minor >= requiredMinor)
+    }
+
     func advancedBlendEquation(mode: BlendingMode)->GLenum
     {
         switch mode
@@ -2010,28 +2018,44 @@ impl RenderOgl
         return result
     }
 
-    // Uploads supported BC1/2/3 sources directly, leaving unsupported color, alpha, and orientation
-    // policies to CompressedTextureSource.upload's decoded-image fallback.
+    // Uploads supported BC1 through BC5 and BC7 sources directly, leaving unsupported color, alpha,
+    // and orientation policies to CompressedTextureSource.upload's decoded-image fallback.
     internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
     {
         if source.isSrgb or source.alphaMode != .Straight or
            (source.format == .BC1 and not source.hasAlpha) or
-           source.sourceTopDown or source.width <= 0 or source.height <= 0 or
-           not hasExtension("GL_EXT_texture_compression_s3tc")
+           source.sourceTopDown or source.width <= 0 or source.height <= 0
         {
             return {}
         }
 
-        // GL_EXT_texture_compression_s3tc uses these DXT1/3/5 compressed formats.
+        let s3tc = hasExtension("GL_EXT_texture_compression_s3tc")
+        let rgtc = hasExtension("GL_ARB_texture_compression_rgtc") or supportsCoreVersion(3, 0)
+        let bptc = hasExtension("GL_ARB_texture_compression_bptc") or supportsCoreVersion(4, 2)
+        let swizzle = hasExtension("GL_ARB_texture_swizzle") or supportsCoreVersion(3, 3)
         var internalFormat: GLenum
+        var replicateRed = false
         switch #complete source.format
         {
-        case .BC1: internalFormat = 0x83F1
-        case .BC2: internalFormat = 0x83F2
-        case .BC3: internalFormat = 0x83F3
-        case .BC4: return {}
-        case .BC5: return {}
-        case .BC7: return {}
+        case .BC1:
+            if not s3tc { return {} }
+            internalFormat = 0x83F1
+        case .BC2:
+            if not s3tc { return {} }
+            internalFormat = 0x83F2
+        case .BC3:
+            if not s3tc { return {} }
+            internalFormat = 0x83F3
+        case .BC4:
+            if not rgtc or not swizzle { return {} }
+            internalFormat = GL_COMPRESSED_RED_RGTC1
+            replicateRed = true
+        case .BC5:
+            if not rgtc { return {} }
+            internalFormat = GL_COMPRESSED_RG_RGTC2
+        case .BC7:
+            if not bptc { return {} }
+            internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM
         }
 
         let blocks = source.data()
@@ -2064,6 +2088,12 @@ impl RenderOgl
 
         glBindTexture(GL_TEXTURE_2D, textureID)
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
+        if replicateRed
+        {
+            const GraySwizzle: [4] GLint = [GL_RED, GL_RED, GL_RED, GL_ONE]
+            glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, GraySwizzle)
+        }
+
         glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat,
                                cast(GLsizei, source.width), cast(GLsizei, source.height), 0,
                                cast(GLsizei, blocks.count), blocks.buffer)
